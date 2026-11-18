@@ -33,6 +33,7 @@ export const onLiveEvent = (fn: (e: LiveEventMsg) => void): (() => void) => {
 }
 
 /** Kayıt türü → liste/ayrıntı anahtarı. */
+const PLAN_TYPES = new Set(['plan_item', 'document', 'phase', 'requirement', 'delivery', 'decision', 'risk', 'goal', 'issue', 'project'])
 const PLURAL: Record<string, string> = { issue: 'issues', question: 'questions', decision: 'decisions', spec: 'specs', approval: 'approvals', expectation: 'expectations', notification: 'notifications' }
 const META_TYPES = new Set(['label', 'cycle', 'module', 'project', 'issue_state'])
 const EVENT_NAMES = ['counter', 'notification', 'message', 'record.changed', 'maintenance', 'ready', 'reset'] as const
@@ -110,6 +111,8 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
       if (t === 'channel') queue(chatKeys.channels)
       // WP-4: iş kilidi/ajan değişince Ajanlar masası ve iş satırı rozetleri yenilenir.
       if (t === 'issue_claim' || t === 'agent' || t === 'agent_work_setting' || t === 'issue') queue(['agentwork'])
+      // WP-8: plan kalemi ya da müşteri özetine giren kayıt değişince Plan sayfasının sorguları yenilenir.
+      if (PLAN_TYPES.has(t)) queue(['plans'])
       const pl = PLURAL[t]
       if (pl) {
         queue(keys.list(pl))

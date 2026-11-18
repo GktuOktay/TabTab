@@ -296,7 +296,7 @@ export interface DocSummary {
   projectId: string
   visibility: 'customer' | 'internal'
   status: 'draft' | 'published'
-  kind: 'belge' | 'mimari' | 'adr' | 'plan' | 'rapor' | 'diger'
+  kind: 'belge' | 'mimari' | 'adr' | 'plan' | 'rapor' | 'diger' | 'musteri_plani' | 'teknik_plan'
   book: string
   format: 'markdown' | 'tiptap'
   versionN: number
@@ -531,6 +531,65 @@ export interface AgentWorkRepo {
   setPaused(agentId: string, paused: boolean): Promise<Result<null>>
 }
 
+/** WP-8: müşteri planı / teknik plan. Şekiller api-contract `plans.ts` ile eşittir (http modülü şemayla doğrular). */
+export type PlanLinkType = 'phase' | 'requirement' | 'issue' | 'document'
+export interface PlanLinkInfo {
+  type: PlanLinkType
+  id: string
+  key: string
+  title: string
+  customerVisible: boolean
+}
+export interface PlanItemInfo {
+  id: string
+  projectId: string
+  position: number
+  title: string
+  detail: string
+  links: PlanLinkInfo[]
+  createdAt: string
+  updatedAt: string
+  rowVersion: number
+}
+export interface PlanSetInfo {
+  projectId: string
+  customerDocId: string | null
+  technicalDocId: string | null
+  customerDocKey: string | null
+  technicalDocKey: string | null
+  items: PlanItemInfo[]
+}
+export interface CustomerSummaryInfo {
+  projectId: string
+  projectCode: string
+  projectTitle: string
+  customerName: string
+  generatedAt: string
+  goal: { purpose: string; objectives: string[]; successCriteria: string[] } | null
+  items: Array<{ id: string; title: string; detail: string; links: Array<{ type: PlanLinkType; key: string; title: string }> }>
+  phases: Array<{ key: string; title: string; status: 'planned' | 'active' | 'done'; start: string; end: string; progress: number; summary: string; late: boolean }>
+  requirements: Array<{ key: string; title: string; status: 'new' | 'planned' | 'in_progress' | 'delivered'; acceptance: string[] }>
+  deliveries: Array<{ key: string; title: string; status: 'planned' | 'in_review' | 'delivered'; version: string; releaseNotes: string }>
+  decisions: Array<{ key: string; title: string; chosen: string | null; why: string }>
+  risks: Array<{ key: string; title: string; level: 'low' | 'medium' | 'high'; mitigation: string }>
+  planBody: string | null
+}
+export interface PlanItemInput {
+  title: string
+  detail?: string
+  links?: Array<{ type: PlanLinkType; id: string }>
+}
+export interface PlansRepo {
+  set(projectId: string): Promise<Result<PlanSetInfo>>
+  ensure(projectId: string): Promise<Result<PlanSetInfo>>
+  summary(projectId: string): Promise<Result<CustomerSummaryInfo>>
+  createItem(projectId: string, input: PlanItemInput): Promise<Result<PlanItemInfo>>
+  patchItem(id: string, patch: Partial<PlanItemInput> & { position?: number }): Promise<Result<PlanItemInfo>>
+  deleteItem(id: string): Promise<Result<null>>
+  /** Müşteri planı HTML dışa aktarma adresi (GET; çerez oturumu ile açılır). Mock modunda boş. */
+  exportUrl(projectId: string, download: boolean): string
+}
+
 /** Veri kaynağı arayüzü (spec-0001 §12.1). Sohbet, belge, diyagram ve git B2'de eklenir; mock'ta store'da kalır. */
 export interface Repo {
   auth: AuthRepo
@@ -554,6 +613,8 @@ export interface Repo {
   search: SearchRepo
   /** WP-4 */
   agentWork: AgentWorkRepo
+  /** WP-8 */
+  plans: PlansRepo
 }
 
 export type { IssueStatus }

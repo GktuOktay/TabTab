@@ -267,6 +267,7 @@ export class DocsService {
         const parent = this.docs.documentByRef(scope, input.parentId)
         if (!parent || parent.project_id !== project.id) throw validation({ path: 'parentId', code: 'not_found' })
       }
+      this.assertPlanKind(project.id, input.kind, input.visibility ?? 'internal', null)
       const row = this.newDocRow(project, { title: input.title, kind: input.kind, book: input.book, parentId: input.parentId ?? null, format: input.format, status: input.status ?? 'draft', visibility: input.visibility ?? 'internal' }, actorLabel(p))
       this.docs.insertDocument(row)
       this.docs.insertVersion('document', row.id, this.versionRow(1, prep.body, prep.searchText, input.summary ?? '', actorLabel(p), agentOnly(p) ? 'agent' : 'ui', input.format))
@@ -274,6 +275,14 @@ export class DocsService {
       const v = this.docs.versionOf('document', row.id, 1)!
       return { row, body: { ...this.docView(scope, row), body: v.body, bodyHash: v.body_hash, sanitized: prep.changed } }
     })
+  }
+
+  /** WP-8: teknik plan hiçbir zaman müşteriye açılmaz; projede en çok bir müşteri planı ve bir teknik plan olur. */
+  private assertPlanKind(projectId: string, kind: DocumentRow['kind'], visibility: Visibility, selfId: string | null): void {
+    if (kind !== 'musteri_plani' && kind !== 'teknik_plan') return
+    if (kind === 'teknik_plan' && visibility === 'customer') throw validation({ path: 'visibility', code: 'technical_plan_internal' })
+    const other = this.docs.planDocument(projectId, kind)
+    if (other && other.id !== selfId) throw validation({ path: 'kind', code: 'plan_exists' })
   }
 
   private newDocRow(project: ProjectRow, o: { title: string; kind: DocumentRow['kind']; book: string; parentId: string | null; format: BodyFormat; status: 'draft' | 'published'; visibility: Visibility }, by: string): DocumentRow {
@@ -313,6 +322,7 @@ export class DocsService {
       assertMatch(match, cur)
       const fields: Record<string, string | number | null> = {}
       for (const k of ['title', 'kind', 'status', 'book', 'visibility'] as const) if (patch[k] !== undefined && patch[k] !== cur[k]) fields[k] = patch[k]!
+      if (fields.kind !== undefined || fields.visibility !== undefined) this.assertPlanKind(cur.project_id, (fields.kind as DocumentRow['kind'] | undefined) ?? cur.kind, (fields.visibility as Visibility | undefined) ?? cur.visibility, cur.id)
       if (patch.parentId !== undefined && patch.parentId !== cur.parent_id) {
         if (patch.parentId !== null) {
           const parent = this.docs.documentByRef(scope, patch.parentId)

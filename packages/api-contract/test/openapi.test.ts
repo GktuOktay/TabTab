@@ -63,6 +63,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
+      // WP-8
+      ['get', '/projects/{id}/plans'], ['post', '/projects/{id}/plans:ensure'], ['post', '/projects/{id}/plans/items'], ['patch', '/plans/items/{id}'], ['delete', '/plans/items/{id}'], ['get', '/projects/{id}/plans/customer-summary'], ['get', '/projects/{id}/plans/customer-export'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],

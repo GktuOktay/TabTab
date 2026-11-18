@@ -22,6 +22,7 @@ import * as sch from './search.js'
 import * as stp from './setup.js'
 import * as pln from './planning.js'
 import * as awk from './agentwork.js'
+import * as pln8 from './plans.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -259,6 +260,14 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/agent-work/claims/{id}:release', tag: 'agent-work', summary: 'Kilidi zorla bırak (CEO)', auth: 'C', params: z.object({ id: Ulid }), body: awk.ForceReleaseRequest, ok: { 204: null }, errors: [404, 409] })
   add({ method: 'get', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarları', auth: 'C', ok: { 200: awk.AgentWorkSettings } })
   add({ method: 'patch', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarlarını güncelle', auth: 'C', body: awk.AgentWorkSettingsPatch, ok: { 200: awk.AgentWorkSettings } })
+  /* ---------- WP-8: müşteri planı / teknik plan, müşteri özeti, dışa aktarma ---------- */
+  add({ method: 'get', path: '/projects/{id}/plans', tag: 'plans', summary: 'Plan belgeleri ve müşteri planı kalemleri', auth: 'CA', ok: { 200: pln8.PlanSet }, errors: [404], description: '`{id}`: proje kimliği ya da kodu. Müşteri görünümünde teknik plan yok ve bağlar yalnız müşteriye açık hedefleri gösterir.' })
+  add({ method: 'post', path: '/projects/{id}/plans:ensure', tag: 'plans', summary: 'İki plan belgesini aç (yoksa)', auth: 'C', idempotency: 'optional', ok: { 200: pln8.PlanSet }, errors: [404, 422], description: 'Müşteri planı (müşteriye açık) ve teknik plan (internal) belgelerini şablondan açar; varsa dokunmaz. Teknik plan müşteri planına [[bağ]] ile bağlanır.' })
+  add({ method: 'post', path: '/projects/{id}/plans/items', tag: 'plans', summary: 'Müşteri planı kalemi ekle', auth: 'C', body: pln8.CreatePlanItemInput, idempotency: 'optional', ok: { 201: pln8.PlanItem }, errors: [404, 422] })
+  add({ method: 'patch', path: '/plans/items/{id}', tag: 'plans', summary: 'Kalemi güncelle (başlık, ayrıntı, sıra, bağlar)', auth: 'C', body: pln8.PlanItemPatch, idempotency: 'optional', ok: { 200: pln8.PlanItem }, errors: [404, 422] })
+  add({ method: 'delete', path: '/plans/items/{id}', tag: 'plans', summary: 'Kalemi sil', auth: 'C', idempotency: 'optional', ok: { 204: null }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/plans/customer-summary', tag: 'plans', summary: 'Müşteri özeti (müşteri kapsamıyla derlenir)', auth: 'CA', ok: { 200: pln8.CustomerSummary }, errors: [404, 409], description: 'Amaç, ister, faz ilerlemesi, teslim, karar (neden metniyle), risk ve müşteri planı kalemleri; YALNIZ müşteriye açık kayıtlar (çağıran CEO olsa da). Proje müşteriye açık değilse 409.' })
+  add({ method: 'get', path: '/projects/{id}/plans/customer-export', tag: 'plans', summary: 'Müşteri planını statik HTML olarak dışa aktar', auth: 'CA', query: pln8.CustomerExportQuery, ok: { 200: z.string() }, errors: [404, 409, 422], description: 'text/html: betiksiz, kendi içinde yeterli, CSP ile kilitli; içerik müşteri özetiyle aynıdır (iç kayıt yok). `download=1` dosya olarak indirir. PDF: sunucu tarafı üretim yok; sayfa baskı için biçimlenmiştir (tarayıcıdan Yazdır → PDF olarak kaydet).' })
   add({ method: 'get', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış ajan işleri', auth: 'CA', ok: { 200: cht.ScheduleList } })
   add({ method: 'post', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış iş oluştur', auth: 'C', body: cht.CreateScheduleInput, idempotency: 'optional', ok: { 201: cht.Schedule }, errors: [404] })
   add({ method: 'patch', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş güncelle', auth: 'C', ifMatch: true, body: cht.SchedulePatch, ok: { 200: cht.Schedule }, errors: [404] })

@@ -2,6 +2,7 @@ import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
+import { PlansService } from './plans/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -85,6 +86,8 @@ export interface Services {
   setup: SetupService
   /** WP-4: ajan iş alımı ve kilit */
   agentWork: AgentWorkService
+  /** WP-8: müşteri planı / teknik plan, müşteri özeti, dışa aktarma */
+  plans: PlansService
 }
 
 export interface ServicesDeps {
@@ -158,5 +161,6 @@ export function createServices(d: ServicesDeps): Services {
     planeImporter: new PlaneImportService(core, projects),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     agentWork: new AgentWorkService(core),
+    plans: new PlansService(core, docs),
   }
 }

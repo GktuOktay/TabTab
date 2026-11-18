@@ -33,6 +33,13 @@ function lazyHttpRepo(): Repo {
           return mod[method]!(...args)
         },
     })
+  /** `exportUrl` eşzamanlıdır (bağlantı adresi): proxy'nin async çağrısı yerine adres doğrudan kurulur. */
+  const lazyPlans = (): Repo['plans'] => {
+    const base = (import.meta.env.VITE_API_BASE ?? '/api/v1').replace(/\/$/, '')
+    const lazy = lazyModule('plans')
+    const exportUrl: Repo['plans']['exportUrl'] = (id, download) => `${base}/projects/${encodeURIComponent(id)}/plans/customer-export?format=html${download ? '&download=1' : ''}`
+    return new Proxy(lazy, { get: (t, k) => (k === 'exportUrl' ? exportUrl : Reflect.get(t, k)) })
+  }
   return {
     auth: lazyModule('auth'),
     projects: lazyModule('projects'),
@@ -52,6 +59,7 @@ function lazyHttpRepo(): Repo {
     diagrams: lazyModule('diagrams'),
     search: lazyModule('search'),
     agentWork: lazyModule('agentWork'),
+    plans: lazyPlans(),
   }
 }
 

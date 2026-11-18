@@ -4,7 +4,7 @@ import { BodyHash } from './specs.js'
 
 // B3 belge sürümleri (spec-0003 §4-§7). Gövde sürümde durur; süzme sunucuda yazarken yapılır (§6).
 
-export const DocKind = z.enum(['belge', 'mimari', 'adr', 'plan', 'rapor', 'diger'])
+export const DocKind = z.enum(['belge', 'mimari', 'adr', 'plan', 'rapor', 'diger', 'musteri_plani', 'teknik_plan'])
 export const DocStatus = z.enum(['draft', 'published'])
 export const DocFormat = z.enum(['markdown', 'tiptap'])
 export const SyncState = z.enum(['none', 'clean', 'conflict'])

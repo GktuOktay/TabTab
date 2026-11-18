@@ -13,7 +13,7 @@ const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 const DCOLS = { project: 'd.project_id', visibility: 'd.visibility' }
 const GCOLS = { project: 'g.project_id', visibility: 'g.visibility' }
 
-export type DocKindDb = 'belge' | 'mimari' | 'adr' | 'plan' | 'rapor' | 'diger'
+export type DocKindDb = 'belge' | 'mimari' | 'adr' | 'plan' | 'rapor' | 'diger' | 'musteri_plani' | 'teknik_plan'
 
 export interface DocumentRow {
   id: string
@@ -113,6 +113,11 @@ export class DocsRepo {
     const w = scope.where(DCOLS)
     const col = isUlid(ref) ? 'd.id' : 'd.key'
     return (this.db.prepare(`SELECT d.* FROM document d WHERE ${col} = ? AND d.archived_at IS NULL AND ${w.sql}`).get(ref, ...w.params) as DocumentRow | undefined) ?? null
+  }
+
+  /** Projenin arşivlenmemiş plan belgesi (müşteri planı ya da teknik plan). */
+  planDocument(projectId: string, kind: 'musteri_plani' | 'teknik_plan'): DocumentRow | null {
+    return (this.db.prepare('SELECT * FROM document WHERE project_id = ? AND kind = ? AND archived_at IS NULL').get(projectId, kind) as DocumentRow | undefined) ?? null
   }
 
   rawDocument(id: string): DocumentRow | null {

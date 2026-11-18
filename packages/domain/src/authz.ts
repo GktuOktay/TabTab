@@ -111,6 +111,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   forceReleaseClaim: C(),
   setAgentWorkSettings: C(),
   readAgentDesk: C({ mutating: false, audited: false }),
+  /** WP-8: müşteri planı kalemleri ve plan belgeleri yalnız CEO yazar. */
+  ensurePlans: C(),
+  createPlanItem: C(),
+  updatePlanItem: C(),
+  deletePlanItem: C(),
   // okuma (ajan için `read` kapsamı); müşteri görünümünde de çalışır
   readRecords: A('read', { mutating: false, audited: false }),
   // yalnız CEO
