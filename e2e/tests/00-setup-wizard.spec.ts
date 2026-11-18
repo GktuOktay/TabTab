@@ -75,7 +75,7 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     await expect(page.getByRole('heading', { name: 'Bildirimler' })).toBeVisible()
     await page.getByRole('button', { name: 'Şimdilik atla' }).click()
     await expect(page.getByRole('heading', { name: 'Veri aktarımı' })).toBeVisible()
-    await expect(page.getByText('tt import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeVisible()
+    await expect(page.getByText('./stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeVisible()
     await page.getByRole('button', { name: 'Şimdilik atla' }).click()
     await expect(page.getByRole('heading', { name: 'Penpot' })).toBeVisible()
     await page.getByRole('button', { name: 'Şimdilik atla' }).click()

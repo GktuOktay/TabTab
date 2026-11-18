@@ -69,6 +69,15 @@ test('WP-14: CEO etiketi oturum onayına indirir (passkey), ajan etiket ister �
     await expect.poll(() => calls().filter((x) => x.actionId === tag.s.actionId).length).toBe(1)
     expect((await callTool(c, 'get_approval', { id: tag.s.approvalId })).s.status).toBe('approved')
 
+    // Temizlik: bekleyen push onayı paylaşılan Pano kuyruğunu kirletmesin; CEO gerekçeyle reddeder (passkey).
+    await ceo.getByRole('radio', { name: /^Bekleyen/ }).click()
+    await ceo.getByRole('button', { name: `Reddet: ${pushAp.json.title}` }).click()
+    const rej = ceo.getByRole('dialog')
+    await rej.getByLabel('Not (gerekçe)').fill('Politika sınaması bitti.')
+    await rej.getByRole('button', { name: 'Reddet' }).click()
+    await expect(rej).toBeHidden()
+    await expect.poll(async () => (await callTool(c, 'get_approval', { id: push.s.approvalId })).s.status).toBe('rejected')
+
     // Ajan politikayı DEĞİŞTİREMEZ (REST ve araç yok).
     const agentPut = await agentRest(origin, agent.token, 'PUT', '/approval-policies/git_tag', { mode: 'auto', nonce: 'x'.repeat(24), assertion: {} })
     expect([agentPut.status, agentPut.json.code]).toEqual([403, 'agent_not_allowed'])

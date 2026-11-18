@@ -7,7 +7,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  timeout: 60_000,
+  // CEO istek bütçesi (600/dk) bekleme süresi `ceo` fixture kurulumunda geçer ve test süresinden sayılır: bekleme (≤60 sn) + test payı.
+  timeout: 150_000,
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {

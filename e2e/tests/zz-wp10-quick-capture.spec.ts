@@ -51,9 +51,14 @@ test('WP-10: iş sayfasında Tab Tab → hızlı yakalama → işe bağlı bekle
   expect(ex!.description).toContain(issue.key)
 
   // Beklenenler merkezinde görünür ve denetim zincirinde yakalama izi var.
-  await ceo.goto('/')
-  await ceo.getByRole('button', { name: 'Beklenenler' }).click()
-  await expect(ceo.getByText('Sandbox anahtarını bana bırakın').first()).toBeVisible()
+  await ceo.goto('/?k=beklenen') // Pano kuyruğu, Beklenen süzgeci (kuyruk sayfalıdır: satır görünene dek "Daha fazla göster")
+  const row = ceo.getByText('Sandbox anahtarını bana bırakın').first()
+  for (let i = 0; i < 20 && (await row.count()) === 0; i++) {
+    const more = ceo.getByRole('button', { name: /Daha fazla göster/ })
+    if ((await more.count()) === 0) break
+    await more.click()
+  }
+  await expect(row).toBeVisible()
   const audit = (await api.ok(api.call('GET', '/audit?limit=50'))).json as { items: Array<{ action: string }> }
   expect(audit.items.some((a) => a.action === 'createCapture')).toBe(true)
 })

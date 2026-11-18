@@ -44,6 +44,7 @@ test('Arama: sohbet mesajı CEO için bulunur, müşteri görünümünde görün
   await ceo.getByRole('button', { name: /^Tümü/ }).click()
   const input = ceo.getByRole('combobox', { name: 'Aranacak metin' })
   await input.focus()
+  await expect(list.getByRole('option')).toHaveCount(3) // "Tümü" süzgeci uygulanana dek bekle (yarışı önler)
   const n = await list.getByRole('option').count()
   const order = await list.getByRole('option').evaluateAll((els) => els.map((e) => e.id))
   const target = order.findIndex((id) => id.startsWith('sr-chat-'))
