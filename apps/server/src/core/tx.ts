@@ -20,7 +20,7 @@ export type AuditEntry = Omit<AuditInput, 'principal' | 'result' | 'requestId'>
 export interface Tx {
   readonly ctx: WriteCtx
   /** Başarılı eylem denetim satırı (aynı işlemde). */
-  audit(entry: AuditEntry): SealedAudit
+  audit(entry: AuditEntry, opts?: { anchor?: boolean }): SealedAudit
   /** Savepoint içinde dener: hata olursa yalnız o kısım geri alınır (toplu işlemde kayıt başına sonuç). */
   attempt<R>(fn: () => R): { ok: true; value: R } | { ok: false; error: unknown }
 }
@@ -44,7 +44,7 @@ export class Uow {
     let last: SealedAudit | null = null
     const tx: Tx = {
       ctx,
-      audit: (entry) => (last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId })),
+      audit: (entry, opts) => (last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts)),
       attempt: (f) => {
         const name = `sp${++this.sp}`
         this.db.exec(`SAVEPOINT ${name}`)

@@ -99,6 +99,7 @@ function visibleClause(p: Principal): { sql: string; params: string[] } | null {
 
 export interface ListOptions {
   unreadOnly?: boolean
+  kinds?: readonly NotificationKind[]
   limit?: number
   /** Bu `createdAt:id` imlecinden eski kayıtlar. */
   before?: { createdAt: string; id: string }
@@ -143,6 +144,10 @@ export class NotificationService {
     const where = [vis.sql]
     const params: Array<string | number> = [...vis.params]
     if (opts.unreadOnly) where.push('read_at IS NULL')
+    if (opts.kinds?.length) {
+      where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`)
+      params.push(...opts.kinds)
+    }
     if (opts.before) {
       where.push('(created_at < ? OR (created_at = ? AND id < ?))')
       params.push(opts.before.createdAt, opts.before.createdAt, opts.before.id)
@@ -152,12 +157,36 @@ export class NotificationService {
     return rows.map(toRow)
   }
 
+  /** `list` ile aynı süzgeç, sayfalamasız toplam (`total`). */
+  count(principal: Principal, opts: Pick<ListOptions, 'unreadOnly' | 'kinds'> = {}): number {
+    const vis = visibleClause(principal)
+    if (!vis) return 0
+    const where = [vis.sql]
+    const params: Array<string | number> = [...vis.params]
+    if (opts.unreadOnly) where.push('read_at IS NULL')
+    if (opts.kinds?.length) {
+      where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`)
+      params.push(...opts.kinds)
+    }
+    return (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`).get(...params) as { c: number }).c
+  }
+
+  /** Bir kayda bağlı okunmamış bildirimleri okundu yapar (soru cevaplanınca, beklenen kapanınca; sistem eylemi). */
+  markRecordRead(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): number {
+    const k = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(',')})` : ''
+    return this.db.prepare(`UPDATE notification SET read_at = ? WHERE record_type = ? AND record_id = ? AND read_at IS NULL${k}`).run(this.clock.nowIso(), recordType, recordId, ...(kinds ?? [])).changes
+  }
+
   /** Okundu işaretler; yalnız principal'a görünen satırlar etkilenir. `ids` yoksa görünenlerin tümü. Etkilenen sayıyı döner. */
-  markRead(principal: Principal, ids?: readonly string[]): number {
+  markRead(principal: Principal, ids?: readonly string[], projectId?: string): number {
     const vis = visibleClause(principal)
     if (!vis) return 0
     const where = [vis.sql, 'read_at IS NULL']
     const params: Array<string | number> = [this.clock.nowIso(), ...vis.params]
+    if (projectId) {
+      where.push('project_id = ?')
+      params.push(projectId)
+    }
     if (ids) {
       if (ids.length === 0) return 0
       where.push(`id IN (${ids.map(() => '?').join(',')})`)

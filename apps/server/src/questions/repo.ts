@@ -1,0 +1,211 @@
+import { ULID_PATTERN } from '@tabtab/api-contract'
+import type { Visibility } from '@tabtab/domain'
+import type { Db } from '../db/connection.js'
+import { bumpRow } from '../core/rowops.js'
+import { runPage, type Page } from '../core/paging.js'
+import type { Scope } from '../core/scope.js'
+
+// Soru ve karar SQL'i (T-18). Okumalar `Scope` ile (§20.7 varsayılan-red); yazma yöntemleri yetki + kapsam kontrolünden
+// sonra, bulunan kaydın kimliğiyle çağrılır.
+
+type Val = string | number | null
+const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
+const QCOLS = { project: 'q.project_id', visibility: 'q.visibility' }
+const DCOLS = { project: 'd.project_id', visibility: 'd.visibility' }
+
+export interface QuestionRow {
+  id: string
+  key: string
+  project_id: string
+  phase_id: string | null
+  title: string
+  status: 'open' | 'answered' | 'withdrawn' | 'converted'
+  visibility: Visibility
+  created_at: string
+  updated_at: string
+  version: number
+  archived_at: string | null
+  created_by: string
+  body: string
+  asked_by: string
+  recommendation: string | null
+  source: string | null
+  message_id: string | null
+  withdrawn_reason: string | null
+}
+
+export interface OptionRow {
+  id: string
+  label: string
+  pros: string | null
+  cons: string | null
+  position: number
+}
+
+export interface AnswerRow {
+  question_id: string
+  seq: number
+  option_id: string | null
+  custom: string | null
+  comment: string | null
+  by: 'ceo'
+  at: string
+}
+
+export interface DecisionRow {
+  id: string
+  key: string
+  project_id: string
+  phase_id: string | null
+  title: string
+  status: 'proposed' | 'accepted' | 'superseded'
+  visibility: Visibility
+  created_at: string
+  updated_at: string
+  version: number
+  archived_at: string | null
+  created_by: string
+  context: string
+  chosen_option_id: string | null
+  superseded_by: string | null
+  question_id: string | null
+}
+
+export class QuestionRepo {
+  constructor(private readonly db: Db) {}
+
+  /* ---------- soru ---------- */
+
+  questionByRef(scope: Scope, ref: string): QuestionRow | null {
+    const w = scope.where(QCOLS)
+    const col = isUlid(ref) ? 'q.id' : 'q.key'
+    return (this.db.prepare(`SELECT q.* FROM question q WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as QuestionRow | undefined) ?? null
+  }
+
+  rawQuestion(id: string): QuestionRow | null {
+    return (this.db.prepare('SELECT * FROM question WHERE id = ?').get(id) as QuestionRow | undefined) ?? null
+  }
+
+  listQuestions(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionRow> {
+    const w = scope.where(QCOLS)
+    const sql = [w.sql]
+    const params: unknown[] = [...w.params]
+    if (f.projects) {
+      sql.push(f.projects.length ? `q.project_id IN (${f.projects.map(() => '?').join(',')})` : '0 = 1')
+      params.push(...f.projects)
+    }
+    if (f.status?.length) {
+      sql.push(`q.status IN (${f.status.map(() => '?').join(',')})`)
+      params.push(...f.status)
+    }
+    return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'q.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
+  }
+
+  insertQuestion(r: QuestionRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason)`,
+      )
+      .run(r)
+  }
+
+  insertOption(id: string, questionId: string, o: { label: string; pros?: string | undefined; cons?: string | undefined }, position: number): void {
+    this.db.prepare('INSERT INTO question_option (id, question_id, label, pros, cons, position) VALUES (?, ?, ?, ?, ?, ?)').run(id, questionId, o.label, o.pros ?? '', o.cons ?? '', position)
+  }
+
+  optionsOf(questionId: string): OptionRow[] {
+    return this.db.prepare('SELECT id, label, pros, cons, position FROM question_option WHERE question_id = ? ORDER BY position, id').all(questionId) as OptionRow[]
+  }
+
+  answerOf(questionId: string): AnswerRow | null {
+    return (this.db.prepare('SELECT * FROM question_answer WHERE question_id = ?').get(questionId) as AnswerRow | undefined) ?? null
+  }
+
+  insertAnswer(a: { questionId: string; seq: number; optionId: string | null; custom: string | null; comment: string | null; at: string }): void {
+    this.db.prepare("INSERT INTO question_answer (question_id, seq, option_id, custom, comment, by, at) VALUES (?, ?, ?, ?, ?, 'ceo', ?)").run(a.questionId, a.seq, a.optionId, a.custom, a.comment, a.at)
+  }
+
+  update(table: 'question' | 'decision', id: string, fields: Record<string, Val>, nowIso: string): void {
+    bumpRow(this.db, table, id, fields, nowIso)
+  }
+
+  /** Sorudan doğan karar (varsa). */
+  decisionIdOf(questionId: string): string | null {
+    return (this.db.prepare('SELECT id FROM decision WHERE question_id = ? ORDER BY rowid LIMIT 1').get(questionId) as { id: string } | undefined)?.id ?? null
+  }
+
+  openQuestionCount(scope: Scope): number {
+    const w = scope.where(QCOLS)
+    return (this.db.prepare(`SELECT COUNT(*) AS c FROM question q WHERE q.status = 'open' AND q.archived_at IS NULL AND ${w.sql}`).get(...w.params) as { c: number }).c
+  }
+
+  /* ---------- cevap imleci (§20.9 C-3) ---------- */
+
+  answersSince(scope: Scope, since: number, limit: number): Array<AnswerRow & { key: string }> {
+    const w = scope.where(QCOLS)
+    return this.db
+      .prepare(`SELECT a.*, q.key AS key FROM question_answer a JOIN question q ON q.id = a.question_id WHERE a.seq > ? AND ${w.sql} ORDER BY a.seq LIMIT ?`)
+      .all(since, ...w.params, limit) as Array<AnswerRow & { key: string }>
+  }
+
+  agentCursor(agentId: string): number {
+    return (this.db.prepare("SELECT last_seq FROM agent_cursor WHERE agent_id = ? AND kind = 'answers'").get(agentId) as { last_seq: number } | undefined)?.last_seq ?? 0
+  }
+
+  maxAnswerSeq(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM question_answer').get() as { m: number }).m
+  }
+
+  /** İmleç yalnız ileri gider (`MAX(last_seq, upTo)`); dönüş yeni değer. */
+  ackCursor(agentId: string, upTo: number): number {
+    this.db
+      .prepare("INSERT INTO agent_cursor (agent_id, kind, last_seq) VALUES (?, 'answers', ?) ON CONFLICT (agent_id, kind) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)")
+      .run(agentId, upTo)
+    return this.agentCursor(agentId)
+  }
+
+  /* ---------- karar ---------- */
+
+  decisionByRef(scope: Scope, ref: string): DecisionRow | null {
+    const w = scope.where(DCOLS)
+    const col = isUlid(ref) ? 'd.id' : 'd.key'
+    return (this.db.prepare(`SELECT d.* FROM decision d WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as DecisionRow | undefined) ?? null
+  }
+
+  rawDecision(id: string): DecisionRow | null {
+    return (this.db.prepare('SELECT * FROM decision WHERE id = ?').get(id) as DecisionRow | undefined) ?? null
+  }
+
+  listDecisions(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionRow> {
+    const w = scope.where(DCOLS)
+    const sql = [w.sql]
+    const params: unknown[] = [...w.params]
+    if (f.projects) {
+      sql.push(f.projects.length ? `d.project_id IN (${f.projects.map(() => '?').join(',')})` : '0 = 1')
+      params.push(...f.projects)
+    }
+    if (f.status?.length) {
+      sql.push(`d.status IN (${f.status.map(() => '?').join(',')})`)
+      params.push(...f.status)
+    }
+    return runPage<DecisionRow>({ db: this.db, select: 'SELECT d.* FROM decision d', idExpr: 'd.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'd.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as DecisionRow[] })
+  }
+
+  insertDecision(r: DecisionRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO decision (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, context, chosen_option_id, superseded_by, question_id)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @context, @chosen_option_id, @superseded_by, @question_id)`,
+      )
+      .run(r)
+  }
+
+  insertDecisionOption(id: string, decisionId: string, o: { label: string; pros: string | null; cons: string | null }, position: number): void {
+    this.db.prepare('INSERT INTO decision_option (id, decision_id, label, pros, cons, position) VALUES (?, ?, ?, ?, ?, ?)').run(id, decisionId, o.label, o.pros, o.cons, position)
+  }
+
+  decisionOptions(decisionId: string): OptionRow[] {
+    return this.db.prepare('SELECT id, label, pros, cons, position FROM decision_option WHERE decision_id = ? ORDER BY position, id').all(decisionId) as OptionRow[]
+  }
+}

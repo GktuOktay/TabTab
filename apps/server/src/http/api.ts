@@ -7,6 +7,10 @@ import { registerAgentRoutes } from '../agents/routes.js'
 import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
+import { registerApprovalRoutes } from '../approvals/routes.js'
+import { registerMiscRoutes } from '../misc/routes.js'
+import { registerQuestionRoutes } from '../questions/routes.js'
+import { registerSpecRoutes } from '../specs/routes.js'
 import { registerWorkRoutes } from '../work/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
@@ -190,4 +194,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   // T-15: genel Idempotency matrisi yetki katmanından sonra, çekirdek kaynak uçlarından önce kayıt edilir.
   registerIdempotency(app, s.idem)
   registerWorkRoutes(app, deps)
+  registerQuestionRoutes(app, deps)
+  registerSpecRoutes(app, deps)
+  registerApprovalRoutes(app, deps)
+  registerMiscRoutes(app, deps)
 }

@@ -14,6 +14,13 @@ import { SecretIdempotency } from './idempotency.js'
 import type { NotificationService } from './notifications/service.js'
 import { IdempotencyStore } from './core/idempotency.js'
 import { Uow } from './core/tx.js'
+import type { CoreDeps } from './core/deps.js'
+import { ApprovalService } from './approvals/service.js'
+import { MiscService } from './misc/service.js'
+import { CommentService, DecisionService, QuestionService } from './questions/service.js'
+import { QuestionRepo } from './questions/repo.js'
+import { SpecRepo } from './specs/repo.js'
+import { SpecService } from './specs/service.js'
 import { IssueService } from './work/issues.js'
 import { ProjectService } from './work/projects.js'
 import { WorkRepo } from './work/repo.js'
@@ -34,6 +41,13 @@ export interface Services {
   uow: Uow
   projects: ProjectService
   issues: IssueService
+  /** T-18..T-21 */
+  questions: QuestionService
+  decisions: DecisionService
+  comments: CommentService
+  specs: SpecService
+  approvals: ApprovalService
+  misc: MiscService
 }
 
 export interface ServicesDeps {
@@ -57,6 +71,8 @@ export function createServices(d: ServicesDeps): Services {
   const repo = new WorkRepo(d.db)
   const uow = new Uow(d.db, d.audit, d.logger)
   const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
+  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign }
+  const specs = new SpecService(core)
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -71,5 +87,11 @@ export function createServices(d: ServicesDeps): Services {
     uow,
     projects: new ProjectService(work),
     issues: new IssueService(work),
+    questions: new QuestionService(core),
+    decisions: new DecisionService(core),
+    comments: new CommentService(core),
+    specs,
+    approvals: new ApprovalService(core, specs),
+    misc: new MiscService(core),
   }
 }

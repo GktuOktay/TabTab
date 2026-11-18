@@ -14,6 +14,8 @@ export interface SignRequest {
 
 export interface SignSubject {
   purpose?: ChallengePurpose
+  /** Challenge satırına yazılan konu türü; verilmezse isteğin `subjectType`'ı (örn. imza onayı `spec` konusuna çözülür). */
+  subjectType?: string
   /** Normalleştirilmiş konu kimliği (DB'ye yazılır). */
   subjectId: string
   versionN?: number

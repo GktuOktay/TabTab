@@ -31,8 +31,19 @@ export const CreateApprovalInput = z
   })
   .openapi('CreateApprovalInput')
 
+/**
+ * İmza türünde `versionN` + `bodyHash` + `nonce` + `assertion` (onay = spec imzası, §20.11); ret WebAuthn istemez (K-9) —
+ * zarf türlerinde (push/deploy/silme) hem onay hem ret assertion ister. Eksik assertion `403 webauthn_required`; servis denetler.
+ */
 export const DecideApprovalInput = z
-  .strictObject({ decision: z.enum(['approved', 'rejected']), note: Reason.optional(), nonce: Nonce, assertion: AssertionResponse })
+  .strictObject({
+    decision: z.enum(['approved', 'rejected']),
+    note: Reason.optional(),
+    versionN: z.number().int().min(1).optional(),
+    bodyHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    nonce: Nonce.optional(),
+    assertion: AssertionResponse.optional(),
+  })
   .refine((v) => v.decision !== 'rejected' || (v.note?.length ?? 0) > 0, { message: 'ret notu zorunlu', path: ['note'] })
   .openapi('DecideApprovalInput')
 

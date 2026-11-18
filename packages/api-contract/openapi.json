@@ -500,6 +500,10 @@
               },
               "recoveryReview": {
                 "type": "boolean"
+              },
+              "csrfToken": {
+                "type": "string",
+                "minLength": 16
               }
             },
             "required": [
@@ -932,6 +936,7 @@
             "enum": [
               "spec",
               "approval",
+              "decision",
               "credential",
               "token"
             ]
@@ -946,55 +951,146 @@
             "minimum": 1
           },
           "bind": {
-            "type": "object",
-            "properties": {
-              "scopes": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "read",
-                    "write:issues",
-                    "write:questions",
-                    "write:specs",
-                    "write:comments",
-                    "write:approvals",
-                    "gate:spec-critic",
-                    "gate:appsec",
-                    "gate:architecture-board"
-                  ]
-                },
-                "minItems": 1,
-                "maxItems": 16
-              },
-              "projects": {
-                "anyOf": [
-                  {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "scopes": {
                     "type": "array",
                     "items": {
-                      "type": "string"
-                    }
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write:issues",
+                        "write:questions",
+                        "write:specs",
+                        "write:comments",
+                        "write:approvals",
+                        "gate:spec-critic",
+                        "gate:appsec",
+                        "gate:architecture-board"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
                   },
-                  {
+                  "projects": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "*"
+                        ]
+                      }
+                    ]
+                  },
+                  "ttlDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90
+                  }
+                },
+                "required": [
+                  "scopes",
+                  "projects",
+                  "ttlDays"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
                     "type": "string",
                     "enum": [
-                      "*"
+                      "accept"
+                    ]
+                  },
+                  "optionId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "action",
+                  "optionId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "supersede"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "context": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "summary": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "summary"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 10
+                  }
+                },
+                "required": [
+                  "action",
+                  "title",
+                  "context",
+                  "options"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
                     ]
                   }
-                ]
-              },
-              "ttlDays": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 90
+                },
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "scopes",
-              "projects",
-              "ttlDays"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [
@@ -3704,7 +3800,14 @@
             },
             "minItems": 1,
             "maxItems": 10
-          }
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "assertion": {}
         },
         "required": [
           "title",
@@ -4240,7 +4343,8 @@
           "status": {
             "type": "string",
             "enum": [
-              "review"
+              "review",
+              "awaiting_signature"
             ]
           },
           "signatureRevoked": {
@@ -4744,6 +4848,14 @@
             "minLength": 1,
             "maxLength": 2000
           },
+          "versionN": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bodyHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "nonce": {
             "type": "string",
             "minLength": 16,
@@ -4755,9 +4867,7 @@
           }
         },
         "required": [
-          "decision",
-          "nonce",
-          "assertion"
+          "decision"
         ],
         "additionalProperties": false
       },

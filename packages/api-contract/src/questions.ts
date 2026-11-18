@@ -89,6 +89,8 @@ export const SupersedeDecisionInput = z
     title: Title,
     context: z.string().max(20_000),
     options: z.array(z.strictObject({ label: z.string().trim().min(1).max(200), summary: z.string().max(2000) })).min(1).max(10),
+    nonce: Nonce.optional(),
+    assertion: z.unknown().optional(),
   })
   .openapi('SupersedeDecisionInput')
 export const CreateSpecFromDecisionInput = z

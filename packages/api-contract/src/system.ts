@@ -58,7 +58,7 @@ export const LoginVerifyResponse = z.strictObject({ csrfToken: z.string().min(16
 export const ProjectAccess = z.union([z.array(z.string()), z.literal('*')])
 export const Me = z
   .discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean(), recoveryReview: z.boolean().optional() }),
+    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean(), recoveryReview: z.boolean().optional(), csrfToken: z.string().min(16).optional() }),
     z.strictObject({ kind: z.literal('agent'), agentId: z.string(), scopes: z.array(Scope), projects: ProjectAccess }),
   ])
   .openapi('Me')
@@ -100,13 +100,24 @@ export const CreateTokenResponse = z.strictObject({ tokenId: Ulid, token: z.stri
 export const RevokeTokenRequest = z.strictObject({ reason: Reason }).openapi('RevokeTokenRequest')
 
 /* ---------- imza challenge ---------- */
+/** Challenge'a bağlanan alanlar (§20.11): token (kapsam, proje, süre), karar kabulü/yerini alma, zarf onayı kararı. */
+export const SignBind = z.union([
+  z.strictObject({ scopes: z.array(Scope).min(1).max(16), projects: ProjectAccess, ttlDays: z.number().int().min(1).max(90) }),
+  z.strictObject({ action: z.literal('accept'), optionId: z.string().min(1) }),
+  z.strictObject({
+    action: z.literal('supersede'),
+    title: Title,
+    context: z.string().max(20_000),
+    options: z.array(z.strictObject({ label: z.string().trim().min(1).max(200), summary: z.string().max(2000) })).min(1).max(10),
+  }),
+  z.strictObject({ decision: z.enum(['approved', 'rejected']) }),
+])
 export const SignOptionsRequest = z
   .strictObject({
-    subjectType: z.enum(['spec', 'approval', 'credential', 'token']),
+    subjectType: z.enum(['spec', 'approval', 'decision', 'credential', 'token']),
     subjectId: z.string().min(1).max(128),
     versionN: z.number().int().min(1).optional(),
-    /** Challenge'a bağlanan alanlar (token: kapsam, proje, süre; §20.11). Doğrulamada DB'deki kopyadan yeniden hesaplanır. */
-    bind: z.strictObject({ scopes: z.array(Scope).min(1).max(16), projects: ProjectAccess, ttlDays: z.number().int().min(1).max(90) }).optional(),
+    bind: SignBind.optional(),
   })
   .openapi('SignOptionsRequest')
 export const SignOptionsResponse = z

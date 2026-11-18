@@ -22,6 +22,16 @@ describe('K-1 yetki matrisi', () => {
     }
   })
 
+  it('T-21 eylemleri: okundu işaretleme, sayaç, denetim doğrulaması, imza listesi yalnız CEO ve salt okunur; beklenen ekleme ajan (write:issues)', () => {
+    for (const a of ['markNotificationsRead', 'readCounters', 'verifyAudit', 'readSignatures']) {
+      expect(AGENT_ACTIONS.has(a), a).toBe(false)
+      expect(ACTIONS[a]).toMatchObject({ mutating: false, audited: false })
+    }
+    expect(AGENT_ACTIONS.has('createExpectation')).toBe(true)
+    expect(authorize(agent(['read']), 'createExpectation')).toMatchObject({ ok: false, code: 'scope_missing' })
+    expect(authorize(agent(['write:issues']), 'createExpectation')).toMatchObject({ ok: true })
+  })
+
   it('bilinmeyen eylem herkes için 403 forbidden', () => {
     expect(authorize(CEO, 'yok')).toMatchObject({ ok: false, code: 'forbidden', status: 403 })
     expect(authorize(agent(WRITE), 'yok')).toMatchObject({ ok: false, code: 'forbidden' })

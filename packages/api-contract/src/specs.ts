@@ -1,4 +1,4 @@
-import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS } from './common.js'
+import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS, Visibility } from './common.js'
 import { baseShape } from './projects.js'
 import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
 import { Nonce, AssertionResponse } from './system.js'
@@ -59,7 +59,7 @@ export const ReviseSpecInput = z
   .strictObject({ body: z.string().min(1).max(LIMITS.specBody), note: Reason })
   .openapi('ReviseSpecInput')
 export const ReviseSpecResponse = z
-  .strictObject({ n: z.number().int().min(2), status: z.literal('review'), signatureRevoked: z.boolean(), reblocked: z.array(Ulid) })
+  .strictObject({ n: z.number().int().min(2), status: z.enum(['review', 'awaiting_signature']), signatureRevoked: z.boolean(), reblocked: z.array(Ulid) })
   .openapi('ReviseSpecResponse')
 
 const GateFinding = z.strictObject({ severity: Severity, text: z.string().trim().min(1).max(2000) })
@@ -73,6 +73,11 @@ export const GateResultInput = z
   })
   .openapi('GateResultInput')
 export const GateResultResponse = z.strictObject({ spec: Spec }).openapi('GateResultResponse')
+
+export const CloseFindingInput = z.strictObject({ note: Reason }).openapi('CloseFindingInput')
+export const SetLaneInput = z.strictObject({ lane: Lane }).openapi('SetLaneInput')
+export const AddGateInput = z.strictObject({ gate: GateName }).openapi('AddGateInput')
+export const SetVisibilityInput = z.strictObject({ visibility: Visibility }).openapi('SetVisibilityInput')
 
 export const SignSpecInput = z
   .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce, assertion: AssertionResponse })
