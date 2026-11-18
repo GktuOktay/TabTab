@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Card, ProjectBadge, TabPanel, Tabs } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
@@ -7,16 +7,19 @@ import { useOverlays } from './overlays'
 import { useProject } from '../data'
 import { lazyPage } from './lazyPage'
 
+// Git sekmesi api-contract (zod) ister: ana pakete girmez, ilk açılışta yüklenir (zodConfig önce çalışmış olur; CSP/Trusted Types).
+const GitTab = lazy(() => import('../features/git/GitTab').then((m) => ({ default: m.GitTab })))
 const OverviewPage = lazyPage(() => import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const GoalPage = lazyPage(() => import('../features/dashboard/GoalPage').then((m) => ({ default: m.GoalPage })))
 
 const TABS = [
   { id: 'ozet', label: 'Özet' },
   { id: 'amac', label: 'Amaç' },
+  { id: 'git', label: 'Git' },
   { id: 'ayarlar', label: 'Ayarlar' },
 ]
 
-/** /projeler/:projectId: tek proje sayfası. Sekmeler `?t=ozet|amac|ayarlar`; Özet ve Amaç ekranları features/dashboard'dan gelir. */
+/** /projeler/:projectId: tek proje sayfası. Sekmeler `?t=ozet|amac|git|ayarlar`; Özet ve Amaç ekranları features/dashboard'dan gelir. */
 export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
@@ -53,6 +56,11 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
       </TabPanel>
       <TabPanel idPrefix="proje" id="amac" value={tab}>
         <GoalPage />
+      </TabPanel>
+      <TabPanel idPrefix="proje" id="git" value={tab}>
+        <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+          <GitTab projectId={project.id} />
+        </Suspense>
       </TabPanel>
       <TabPanel idPrefix="proje" id="ayarlar" value={tab}>
         <Card>

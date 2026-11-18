@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs } from '../../ui'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from '../../app/preferences'
@@ -9,6 +10,9 @@ import { useGit } from '../../data'
 import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
 
+// Güncelleme sekmesi api-contract (zod) ister: ana pakete girmez (CSP/Trusted Types, bkz. zodConfig.ts).
+const UpdateTab = lazy(() => import('../git/UpdateTab').then((m) => ({ default: m.UpdateTab })))
+
 const POLICIES: Array<[string, string, string]> = [
   ['main dalına push / merge', 'Her seferinde CEO onayı', 'Onay'],
   ['Canlıya deploy', 'Her seferinde CEO onayı', 'Onay'],
@@ -19,7 +23,7 @@ const POLICIES: Array<[string, string, string]> = [
   ['Spec imzası', 'Passkey ile CEO imzası', 'İmza'],
 ]
 
-const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'denetim', label: 'Denetim' }]
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
 
 /** TabTab'ın kendi (ürün) deposu: yönetilen projelerin depolarından ayrı gösterilir. */
 function ProductRepos() {
@@ -70,6 +74,11 @@ export function SettingsPage() {
         </TabPanel>
         <TabPanel idPrefix="ayar" id="baglanma" value={tab}>
           <ConnectTab />
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="guncelleme" value={tab}>
+          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+            <UpdateTab />
+          </Suspense>
         </TabPanel>
         <TabPanel idPrefix="ayar" id="genel" value={tab}>
           <div className="dash-grid">
