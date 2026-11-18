@@ -61,6 +61,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       // WP-5: belge editörü
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
+      // WP-4: ajan masası ve iş kilitleri
+      ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],

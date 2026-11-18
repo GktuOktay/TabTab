@@ -1,5 +1,5 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, PageHeader, PlaceholderPage } from '../ui'
+import { EmptyState, PageHeader } from '../ui'
 import { useProject } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
@@ -26,6 +26,7 @@ const DocDetailPage = lazyPage(() => import('../features/specs/DocDetailPage').t
 const ReportsPage = lazyPage(() => import('../features/specs/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 const PlanPage = lazyPage(() => import('../features/work/PlanPage').then((m) => ({ default: m.PlanPage })))
 const AgentsPage = lazyPage(() => import('../features/work/AgentsPage').then((m) => ({ default: m.AgentsPage })))
+const AgentsHttpPage = lazyPage(() => import('../features/work/AgentsHttpPage').then((m) => ({ default: m.AgentsHttpPage })))
 const DeliveriesPage = lazyPage(() => import('../features/work/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })))
 const HttpChatPage = lazyPage(() => import('../features/chat/HttpChatPage').then((m) => ({ default: m.HttpChatPage })))
 const ChatPage = lazyPage(() => import('../features/chat/ChatPage').then((m) => ({ default: m.ChatPage })))
@@ -39,11 +40,6 @@ const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then
 const HelpPage = lazyPage(() => import('../features/help/HelpPage').then((m) => ({ default: m.HelpPage })))
 const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((m) => ({ default: m.SearchPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
-
-/** Sunucuda karşılığı olmayan tek ekran: Ajanlar (WP-4). mock modunda çalışır; http modunda bilgi sayfası gösterir. */
-function b2(title: string, el: React.ReactNode) {
-  return DATA_SOURCE === 'http' ? <PlaceholderPage title={title} note="Bu ekran yakında (B2): sunucuya henüz taşınmadı." /> : el
-}
 
 export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
   return (
@@ -93,7 +89,7 @@ export function AppRoutes() {
         <Route path="isler/moduller" element={<ModulesPage />} />
         <Route path="isler/:id" element={<IssueDetailPage />} />
         <Route path="plan" element={<PlanPage />} />
-        <Route path="ajanlar" element={b2('Ajanlar', <AgentsPage />)} />
+        <Route path="ajanlar" element={DATA_SOURCE === 'http' ? <AgentsHttpPage /> : <AgentsPage />} />
         <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />

@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     ids,
     logger,
     notifications,
-    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git }),
+    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git, agentWork: services.agentWork }),
   })
   if (config.jobsEnabled) runner.start()
   // Zamanlanmış ajan işleri (spec-0002 K-47): 30 sn'de bir; ağır iş yok (kayıt üretimi), süreç içinde çalışır.

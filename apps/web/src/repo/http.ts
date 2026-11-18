@@ -4,6 +4,7 @@ import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
 import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
+import { makeAgentWork } from './http-agentwork'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
 import { makeChat } from './http-chat'
 import { makePlanning } from './http-planning'
@@ -205,5 +206,6 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     docs: makeDocs(client),
     diagrams: makeDiagrams(client),
     search: makeSearch(client),
+    agentWork: makeAgentWork(client),
   }
 }

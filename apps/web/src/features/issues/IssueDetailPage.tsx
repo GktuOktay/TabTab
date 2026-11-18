@@ -12,6 +12,7 @@ import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
 import { moduleIdsOf, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
+import { ClaimBadge } from '../work/ClaimBadge'
 import './issues.css'
 import { dyn, pc } from '../../ui/dyn'
 
@@ -81,7 +82,7 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       header={{
         crumbs: [{ label: 'İşler', to: to('/isler') }, ...(parent ? [{ label: parent.key, to: `/isler/${parent.id}` }] : []), { label: issue.key }],
         title: <KeyLine issue={issue} ctx={ctx} />,
-        meta: issue.paused ? <span className="loz warn">Duraklatıldı</span> : undefined,
+        meta: <>{issue.paused && <span className="loz warn">Duraklatıldı</span>}<ClaimBadge issueId={issue.id} link /></>,
         actions: !customer && (
           <Button
             onClick={async () => {

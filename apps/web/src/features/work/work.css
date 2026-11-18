@@ -57,3 +57,7 @@
 .wk-notes{white-space:pre-wrap;font:400 13px/20px Inter;margin:0}
 
 .wk-cur{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.wk-claim{display:inline-flex;align-items:center;margin-inline-start:6px}
+.wk-claim .loz{display:inline-flex;gap:4px;align-items:center}
+.wk-claim a{color:inherit;text-decoration:none}
+.wk-cur{display:flex;flex-direction:column;gap:2px;align-items:flex-start;margin-bottom:6px}

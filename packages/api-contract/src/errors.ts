@@ -33,6 +33,10 @@ export const RULE_VIOLATION_SUBCODES = [
   'cycle_in_parent',
   'last_credential',
   'too_many_pending',
+  'claim_conflict',
+  'claim_limit',
+  'claim_unavailable',
+  'lease_expired',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]

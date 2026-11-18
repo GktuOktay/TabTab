@@ -108,6 +108,8 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
       const t = String(data.type ?? '')
       const id = String(data.id ?? '')
       if (t === 'channel') queue(chatKeys.channels)
+      // WP-4: iş kilidi/ajan değişince Ajanlar masası ve iş satırı rozetleri yenilenir.
+      if (t === 'issue_claim' || t === 'agent' || t === 'agent_work_setting' || t === 'issue') queue(['agentwork'])
       const pl = PLURAL[t]
       if (pl) {
         queue(keys.list(pl))

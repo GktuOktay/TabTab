@@ -21,6 +21,7 @@ import * as fil from './files.js'
 import * as sch from './search.js'
 import * as stp from './setup.js'
 import * as pln from './planning.js'
+import * as awk from './agentwork.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -253,6 +254,11 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/chat/channels/{id}:read', tag: 'chat', summary: 'Okundu işaretle', auth: 'C', body: cht.ChannelReadInput, ok: { 200: cht.ChannelReadResponse }, errors: [404] })
   add({ method: 'get', path: '/chat/unread', tag: 'chat', summary: 'Okunmamış sayıları', auth: 'C', ok: { 200: cht.ChatUnread } })
   add({ method: 'get', path: '/events', tag: 'events', summary: 'Olay akışı (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [403], description: 'text/event-stream. `Last-Event-ID` ile yeniden oynatma; ajan token\'ı 403. Olay türleri: counter, notification, message, record.changed, maintenance; ayrıca ready ve reset.' })
+  add({ method: 'get', path: '/agent-work/desk', tag: 'agent-work', summary: 'Ajan masası: durum, alınan iş, bekleyen, son etkinlik, token', auth: 'C', ok: { 200: awk.AgentDesk } })
+  add({ method: 'get', path: '/agent-work/claims', tag: 'agent-work', summary: 'Etkin iş kilitleri', auth: 'C', ok: { 200: awk.IssueClaimList } })
+  add({ method: 'post', path: '/agent-work/claims/{id}:release', tag: 'agent-work', summary: 'Kilidi zorla bırak (CEO)', auth: 'C', params: z.object({ id: Ulid }), body: awk.ForceReleaseRequest, ok: { 204: null }, errors: [404, 409] })
+  add({ method: 'get', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarları', auth: 'C', ok: { 200: awk.AgentWorkSettings } })
+  add({ method: 'patch', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarlarını güncelle', auth: 'C', body: awk.AgentWorkSettingsPatch, ok: { 200: awk.AgentWorkSettings } })
   add({ method: 'get', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış ajan işleri', auth: 'CA', ok: { 200: cht.ScheduleList } })
   add({ method: 'post', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış iş oluştur', auth: 'C', body: cht.CreateScheduleInput, idempotency: 'optional', ok: { 201: cht.Schedule }, errors: [404] })
   add({ method: 'patch', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş güncelle', auth: 'C', ifMatch: true, body: cht.SchedulePatch, ok: { 200: cht.Schedule }, errors: [404] })

@@ -486,6 +486,51 @@ export interface SearchRepo {
   run(p: SearchParams): Promise<Result<SearchPage>>
 }
 
+/** Ajan masası ve iş kilitleri (WP-4). Yalnız http modunda anlamlıdır; mock'ta boş döner. */
+export type AgentWorkStatusT = 'aktif' | 'bekliyor' | 'takildi' | 'duraklatildi'
+export type AgentTokenStateT = 'yok' | 'gecerli' | 'bitiyor' | 'duraklatildi' | 'iptal' | 'suresi-doldu'
+export interface IssueClaimInfo {
+  id: string
+  issueId: string
+  issueKey: string
+  projectId: string
+  agentId: string
+  claimedAt: string
+  heartbeatAt: string
+  expiresAt: string
+  ttlSeconds: number
+  untrusted: { title: string }
+}
+export interface WaitingItemInfo {
+  kind: 'question' | 'approval' | 'signature'
+  id: string
+  key: string
+  projectId: string
+  untrusted: { title: string }
+}
+export interface AgentDeskInfo {
+  agentId: string
+  displayName: string
+  status: AgentWorkStatusT
+  pausedAt: string | null
+  claims: IssueClaimInfo[]
+  waiting: WaitingItemInfo[]
+  lastActivityAt: string | null
+  token: { state: AgentTokenStateT; expiresAt: string | null; lastUsedAt: string | null }
+}
+export interface AgentWorkSettingsInfo {
+  maxActiveClaims: number
+  defaultTtlSeconds: number
+}
+export interface AgentWorkRepo {
+  desk(): Promise<Result<AgentDeskInfo[]>>
+  claims(): Promise<Result<IssueClaimInfo[]>>
+  forceRelease(claimId: string, reason: string): Promise<Result<null>>
+  settings(): Promise<Result<AgentWorkSettingsInfo>>
+  updateSettings(patch: Partial<AgentWorkSettingsInfo>): Promise<Result<AgentWorkSettingsInfo>>
+  setPaused(agentId: string, paused: boolean): Promise<Result<null>>
+}
+
 /** Veri kaynağı arayüzü (spec-0001 §12.1). Sohbet, belge, diyagram ve git B2'de eklenir; mock'ta store'da kalır. */
 export interface Repo {
   auth: AuthRepo
@@ -507,6 +552,8 @@ export interface Repo {
   docs: DocsRepo
   diagrams: DiagramsRepo
   search: SearchRepo
+  /** WP-4 */
+  agentWork: AgentWorkRepo
 }
 
 export type { IssueStatus }

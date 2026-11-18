@@ -54,6 +54,10 @@ export type RuleSub =
   | 'cycle_in_parent'
   | 'last_credential'
   | 'too_many_pending'
+  | 'claim_conflict'
+  | 'claim_limit'
+  | 'claim_unavailable'
+  | 'lease_expired'
 
 /** Alan hatası: değer yok, yalnız yol ve kod (denetim `payload_json` için güvenli). */
 export interface FieldIssue {

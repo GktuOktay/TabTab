@@ -7,6 +7,7 @@ import { PLANNING_TOOLS } from './planning.js'
 import { RECORD_TOOLS } from './records.js'
 import { SPEC_TOOLS } from './specs.js'
 import { WORK_TOOLS } from './work.js'
+import { AGENTWORK_TOOLS } from './agentwork.js'
 
 /** B1 araç kümesi (spec-0001 §9.2 + §20.14) + B3 belge/diyagram/arama araçları (spec-0003 S-9). CEO eylemleri (soru cevabı, karar kabulü, imza, onay kararı, silme) bilerek yok. */
-export const TOOLS: readonly ToolDef[] = [...WORK_TOOLS, ...RECORD_TOOLS, ...SPEC_TOOLS, ...CONTEXT_TOOLS, ...CHAT_TOOLS, ...GIT_TOOLS, ...DOC_TOOLS, ...PLANNING_TOOLS]
+export const TOOLS: readonly ToolDef[] = [...WORK_TOOLS, ...RECORD_TOOLS, ...SPEC_TOOLS, ...CONTEXT_TOOLS, ...CHAT_TOOLS, ...GIT_TOOLS, ...DOC_TOOLS, ...PLANNING_TOOLS, ...AGENTWORK_TOOLS]

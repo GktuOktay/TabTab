@@ -7,6 +7,7 @@ import type { Issue } from '@tabtab/domain'
 import { dropPatch, groupIssues, type Ctx, type DisplayLike, type Group, type GroupKey, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PlusIcon, PriorityChip, QuickAdd, StateChip } from './pickers'
 import { dyn } from '../../ui/dyn'
+import { ClaimBadge } from '../work/ClaimBadge'
 
 export interface ViewProps {
   issues: Issue[]
@@ -60,6 +61,7 @@ export function IssueRow({ issue, v }: { issue: Issue; v: ViewProps }) {
       <Checkbox label={<span className="sr-only">{issue.key} seç</span>} checked={on} onChange={(e) => v.onSelect(e.target.checked ? [...v.selected, issue.id] : v.selected.filter((x) => x !== issue.id))} />
       {ctx.multi && proj && <ProjectBadge short={proj.short} color={proj.color} size="sm" title={proj.title} />}
       {show(p, 'key') && <span className="is-key">{issue.key}</span>}
+      <ClaimBadge issueId={issue.id} />
       <button type="button" className="is-title" onClick={() => v.onOpen(issue.id)} aria-label={`${issue.key} ${issue.title}, önizle`}>
         {issue.title}
       </button>
@@ -173,6 +175,7 @@ function BoardCard({ issue, v, moves, groups, gkey, onDragId }: { issue: Issue; 
         <Checkbox label={<span className="sr-only">{issue.key} seç</span>} checked={on} onChange={(e) => v.onSelect(e.target.checked ? [...v.selected, issue.id] : v.selected.filter((x) => x !== issue.id))} />
         {ctx.multi && proj && <ProjectBadge short={proj.short} color={proj.color} size="sm" title={proj.title} />}
         {show(p, 'key') && <span className="is-key">{issue.key}</span>}
+        <ClaimBadge issueId={issue.id} />
         <span className="u-flex-1" />
         <Menu
           label={`${issue.key} taşı`}
