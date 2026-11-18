@@ -16,7 +16,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fastify/cookie": "11.1.5",
+    "@fastify/rate-limit": "11.2.2",
     "@fastify/static": "10.1.11",
+    "@simplewebauthn/server": "14.1.0",
     "@tabtab/api-contract": "0.0.0",
     "@tabtab/domain": "0.0.0",
     "better-sqlite3": "13.2.0",
