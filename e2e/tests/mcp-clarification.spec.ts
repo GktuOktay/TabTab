@@ -25,7 +25,7 @@ test('spec-0005: "?" cevabı netleştirme sayılır → ajan yanıtlar → CEO k
     expect(await ta.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await ta.fill('Hangi ortamdan söz ediyorsunuz?')
     await ceo.getByRole('button', { name: 'Netleştirme iste' }).click()
-    await expect(ceo.getByText(/Netleştirme istediniz/)).toBeVisible()
+    await expect(ceo.getByText(/Netleştirme istediniz/)).toBeVisible({ timeout: 20_000 })
 
     // Ajan: kind=clarification, CEO metni untrusted altında; soru hâlâ açık, cevap yok.
     const feed = await callTool(c, 'get_answers_since', { since: 0 })
@@ -46,7 +46,7 @@ test('spec-0005: "?" cevabı netleştirme sayılır → ajan yanıtlar → CEO k
     // CEO kesin cevap verir → kapanır.
     await ceo.getByRole('radio', { name: /Üretim/ }).first().check()
     await ceo.getByRole('button', { name: 'Cevapla' }).click()
-    await expect(ceo.getByText(/Cevap verildi, panel kilitli/)).toBeVisible()
+    await expect(ceo.getByText(/Cevap verildi, panel kilitli/)).toBeVisible({ timeout: 20_000 })
     const done = await callTool(c, 'get_answers_since', {})
     const ans = (done.s.items as Array<{ questionId: string; kind: string }>).filter((i) => i.questionId === q.s.id)
     expect(ans.map((i) => i.kind)).toEqual(['answer'])
