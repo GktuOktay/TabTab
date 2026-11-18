@@ -58,8 +58,6 @@ export const mapNotification = (n: NotificationRow, forAgent: boolean) => ({
   createdAt: n.createdAt,
 })
 
-const EMPTY: Page<never> = { items: [], nextCursor: null, total: 0 }
-
 export class MiscService {
   readonly repo: MiscRepo
 
@@ -229,11 +227,6 @@ export class MiscService {
       tx.audit({ action: 'setVisibility', recordType: VISIBILITY_TABLES[type][0], recordId: cur.id, ...auditDiff({ visibility: cur.visibility }, { visibility }), summary: `${cur.key} görünürlüğü: ${visibility}` })
       return { id: cur.id, visibility, rowVersion: cur.version + 1 }
     })
-  }
-
-  /** Amaç, istek, risk, teslim, rapor: B1'de salt okunur ve henüz veri yok (tablo B2); boş sayfa. */
-  emptyPage(): Page<never> {
-    return EMPTY
   }
 }
 

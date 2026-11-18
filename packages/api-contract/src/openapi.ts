@@ -16,6 +16,7 @@ import * as doc from './documents.js'
 import * as dgm from './diagrams.js'
 import * as fil from './files.js'
 import * as sch from './search.js'
+import * as pln from './planning.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -206,11 +207,25 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
   add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })
   add({ method: 'get', path: '/records/{type}/{id}/chain', tag: 'records', summary: 'Neden zinciri', auth: 'CA', params: z.object({ type: z.string().min(1).max(32), id: Ulid }), ok: { 200: apr.Chain }, errors: [404] })
-  add({ method: 'get', path: '/goals', tag: 'records', summary: 'Amaçlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.GoalPage } })
-  add({ method: 'get', path: '/requirements', tag: 'records', summary: 'İsterler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RequirementPage } })
-  add({ method: 'get', path: '/risks', tag: 'records', summary: 'Riskler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RiskPage } })
-  add({ method: 'get', path: '/deliveries', tag: 'records', summary: 'Teslimler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.DeliveryPage } })
-  add({ method: 'get', path: '/reports', tag: 'records', summary: 'Raporlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.ReportPage } })
+  /* ---------- WP-3: planlama kayıtları ---------- */
+  const planRoutes = [
+    ['phases', 'Faz', pln.ListPhasesQuery, pln.PhasePage, prj.Phase, pln.CreatePhaseInput, pln.PhasePatch],
+    ['work-packages', 'İş paketi', pln.ListWorkPackagesQuery, pln.WorkPackagePage, pln.WorkPackage, pln.CreateWorkPackageInput, pln.WorkPackagePatch],
+    ['goals', 'Amaç', apr.ListByProjectQuery, pln.GoalPage, apr.Goal, pln.CreateGoalInput, pln.GoalPatch],
+    ['requirements', 'İster', pln.ListRequirementsQuery, pln.RequirementPage, apr.Requirement, pln.CreateRequirementInput, pln.RequirementPatch],
+    ['risks', 'Risk', pln.ListRisksQuery, pln.RiskPage, apr.Risk, pln.CreateRiskInput, pln.RiskPatch],
+    ['deliveries', 'Teslim', pln.ListDeliveriesQuery, pln.DeliveryPage, pln.DeliveryView, pln.CreateDeliveryInput, pln.DeliveryPatch],
+  ] as const
+  for (const [res, label, listQ, page, one, create, patch] of planRoutes) {
+    add({ method: 'get', path: `/${res}`, tag: res, summary: `${label} listesi`, auth: 'CA', query: listQ, ok: { 200: page }, errors: [400], description: 'Proje filtresi (`project`), durum (`f.status`), tarih aralığı (`from`/`to`) ve `sort` desteklenir; müşteri görünümünde yalnız müşteriye açık kayıtlar.' })
+    add({ method: 'get', path: `/${res}/{id}`, tag: res, summary: label, auth: 'CA', params: z.object({ id: z.string().min(1).max(64) }), ok: { 200: one }, errors: [404], description: '`id` ULID ya da anahtar. ETag döner.' })
+    add({ method: 'post', path: `/${res}`, tag: res, summary: `${label} oluştur`, auth: 'CA', body: create, idempotency: 'required', ok: { 201: one }, errors: [403, 404, 409, 422], description: 'Faz, iş paketi ve amaç yalnız CEO; ister, risk ve teslim ajan da açabilir (görünürlük her zaman internal).' })
+    add({ method: 'patch', path: `/${res}/{id}`, tag: res, summary: `${label} güncelle`, auth: 'C', params: z.object({ id: z.string().min(1).max(64) }), ifMatch: true, body: patch, ok: { 200: one }, errors: [403, 404, 409, 412, 422] })
+  }
+  add({ method: 'get', path: '/reports', tag: 'reports', summary: 'Rapor listesi', auth: 'CA', query: pln.ListReportsQuery, ok: { 200: pln.ReportPage }, errors: [400] })
+  add({ method: 'get', path: '/reports/{id}', tag: 'reports', summary: 'Rapor', auth: 'CA', params: z.object({ id: z.string().min(1).max(64) }), ok: { 200: apr.Report }, errors: [404] })
+  add({ method: 'post', path: '/reports', tag: 'reports', summary: 'Rapor yaz', auth: 'CA', body: pln.CreateReportInput, idempotency: 'required', ok: { 201: apr.Report }, errors: [403, 404, 422], description: 'Ajan rapor yazar (internal, okunmadı); CEO okuyunca işaretler.' })
+  add({ method: 'post', path: '/reports/{id}:mark-read', tag: 'reports', summary: 'Okundu işaretle', auth: 'C', params: z.object({ id: z.string().min(1).max(64) }), ifMatch: true, ok: { 200: apr.Report }, errors: [404] })
 
   /* ---------- B4: git bağlantısı ve güncelleme durumu (spec-0004) ---------- */
   add({ method: 'get', path: '/projects/{id}/git', tag: 'git', summary: 'Git bağlantısı', auth: 'CA', ok: { 200: git.GitConnection }, errors: [404] })

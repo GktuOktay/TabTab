@@ -48,9 +48,22 @@ const EXPECTED = [
   'submit_spec',
   'update_issue',
   'withdraw_question',
-]
+  // WP-3 planlama araçları (okuma + ajanın açabildiği ister/risk/teslim/rapor)
+  'create_delivery',
+  'create_report',
+  'create_requirement',
+  'create_risk',
+  'get_goal',
+  'list_deliveries',
+  'list_phases',
+  'list_reports',
+  'list_requirements',
+  'list_risks',
+  'list_work_packages',
+  'read_report',
+].sort()
 
-const WRITE = ['ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
+const WRITE = ['create_delivery', 'create_report', 'create_requirement', 'create_risk', 'ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
 
 // CEO eylemleri ve bilerek olmayan araçlar (§9.2): hiçbir ad, ne tam ne de eylem kökü olarak, listede bulunmaz.
 const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'create_project', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']
@@ -74,7 +87,7 @@ describe('KA-12: tools/list', () => {
       expect(t.outputSchema?.type, t.name).toBe('object')
       expect(t.annotations?.readOnlyHint, t.name).toBe(!WRITE.includes(t.name))
     }
-    for (const n of ['get_issue', 'get_project', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_documents', 'list_diagrams', 'read_document', 'read_diagram', 'search_records', 'list_expectations', 'list_notifications', 'list_projects', 'list_issues', 'list_decisions', 'list_cycles_modules', 'read_messages', 'list_channels']) {
+    for (const n of ['get_issue', 'get_project', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_documents', 'list_diagrams', 'read_document', 'read_diagram', 'search_records', 'list_expectations', 'list_notifications', 'list_projects', 'list_issues', 'list_decisions', 'list_cycles_modules', 'read_messages', 'list_channels', 'list_phases', 'list_work_packages', 'get_goal', 'list_requirements', 'list_risks', 'list_deliveries', 'list_reports', 'read_report']) {
       expect(tools.find((t) => t.name === n)!.description, n).toMatch(/untrusted/)
     }
   })
@@ -83,7 +96,7 @@ describe('KA-12: tools/list', () => {
     m = await mcpEnv()
     const a = await m.agent('all', ALL_SCOPES)
     const { tools } = await (await m.client(a.token)).listTools()
-    for (const n of ['create_issue', 'ask_question', 'request_approval', 'request_git_action', 'post_message']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
+    for (const n of ['create_issue', 'create_requirement', 'create_risk', 'create_delivery', 'create_report', 'ask_question', 'request_approval', 'request_git_action', 'post_message']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
     const patch = (tools.find((t) => t.name === 'update_issue')!.inputSchema.properties as Record<string, { properties: Record<string, unknown> }>).patch!
     expect(Object.keys(patch.properties)).not.toContain('status')
     expect(Object.keys(patch.properties)).not.toContain('stateId')

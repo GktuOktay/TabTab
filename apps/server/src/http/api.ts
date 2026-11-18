@@ -9,6 +9,7 @@ import { registerIdempotency } from '../core/idempotency.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
 import { registerGitRoutes } from '../git/routes.js'
 import { registerMiscRoutes } from '../misc/routes.js'
+import { registerPlanningRoutes } from '../planning/routes.js'
 import { registerDocRoutes } from '../docs/routes.js'
 import { registerFileRoutes } from '../files/routes.js'
 import { registerSearchRoutes } from '../search/routes.js'
@@ -192,6 +193,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerApprovalRoutes(app, deps)
   registerGitRoutes(app, deps)
   registerMiscRoutes(app, deps)
+  registerPlanningRoutes(app, deps)
   // B2 (spec-0002)
   registerChatRoutes(app, deps)
   registerEventRoutes(app, deps)

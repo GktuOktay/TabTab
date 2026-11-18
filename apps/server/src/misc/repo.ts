@@ -45,7 +45,7 @@ export interface AuditRow {
 }
 
 /** Görünürlük ucunun hedef tabloları (§20.7): URL türü -> tablo ve anahtar sütunu. */
-export const VISIBILITY_TABLES = { issues: ['issue', 'key'], questions: ['question', 'key'], decisions: ['decision', 'key'], specs: ['spec', 'key'], expectations: ['expectation', 'key'], phases: ['phase', 'key'], projects: ['project', 'code'] } as const
+export const VISIBILITY_TABLES = { issues: ['issue', 'key'], questions: ['question', 'key'], decisions: ['decision', 'key'], specs: ['spec', 'key'], expectations: ['expectation', 'key'], phases: ['phase', 'key'], projects: ['project', 'code'], requirements: ['requirement', 'key'], risks: ['risk', 'key'], deliveries: ['delivery', 'key'], reports: ['report', 'key'], goals: ['goal', 'key'], 'work-packages': ['work_package', 'key'] } as const
 export type VisibilityType = keyof typeof VISIBILITY_TABLES
 
 /** Bağ zinciri düğüm türleri: tablo ve başlık/durum sütunları. */

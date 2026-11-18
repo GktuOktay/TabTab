@@ -90,5 +90,11 @@ export const keyFor = {
   phase: (code: string, n: number): string => `${code}-F${n}`,
   cycle: (code: string, n: number): string => `${code}-C${n}`,
   module: (code: string, n: number): string => `${code}-M${n}`,
+  workPackage: (code: string, n: number): string => `${code}-W${n}`,
+  goal: (code: string, n: number): string => `${code}-G${n}`,
+  requirement: (code: string, n: number): string => `${code}-R${n}`,
+  risk: (code: string, n: number): string => `${code}-RK${n}`,
+  delivery: (code: string, n: number): string => `${code}-TS${n}`,
+  report: (code: string, n: number): string => `${code}-RP${n}`,
   spec: (n: number): string => `spec-${String(n).padStart(4, '0')}`,
 } as const
