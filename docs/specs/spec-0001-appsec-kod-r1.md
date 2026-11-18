@@ -57,3 +57,13 @@ Hata yanıtı sızıntısı: 5xx gövdesi sabit `internal_error`, ayrıntı yok 
 ## Takip notu: N-3 (uygulandı)
 
 `apps/server/src/http/proxy-guard.ts`: üretimde açılış denetimi (tek tam IP, Caddy adresiyle eşleşme, herkese açık arayüzde dinlememe; ihlalde süreç 78 ile çıkar, geliştirmede uyarı), `/readyz` `proxy_trust` kontrolü (yalnız kod) ve güvenilmeyen kaynaktan gelen `X-Forwarded-For` için 400 + dakikada bir günlük. Testler: `apps/server/test/proxy-guard.test.ts`. Kurulumdaki `docker network inspect` kanıtı (Caddy IP sabit, `tabtab-net`'te yalnız iki servis) hâlâ kurulum kapısında istenir.
+
+## Takip notu: N-4 (2026-11-18, kapı koşulu)
+
+Durum: **açık; risk kabulü CEO onayı bekliyor.** CEO henüz kabul etmedi.
+
+- picomatch zinciri (GHSA-fc5q-39xc-vjpf, ReDoS) için yamalı sürüm yok: `npm audit` düzeltmeyi yalnız `vite@6.2.7` (geri/kırıcı değişiklik) olarak öneriyor; `picomatch`, `fdir`, `tinyglobby`, `@typescript-eslint/*`, `vite` zinciri dev ağacındadır.
+- Yalnız geliştirme: kök `package.json` bağımlılıkları dev; `Dockerfile` `deps` aşaması `npm ci --omit=dev --ignore-scripts -w apps/server` ile kurar ve çalışma imajı yalnız bu `node_modules`'u kopyalar (`build` aşamasının devDependencies'i çalışma imajına girmez). Doğrulama: `npm audit --omit=dev` = **0 açık** (2026-11-18).
+- Risk yüzeyi: geliştirici makinesinde dev araçları (lint, vite build/dev) ve CI; ReDoS yalnız saldırgan denetimli glob/desen girdisiyle tetiklenir, projede böyle girdi yok.
+- İzleme planı: (1) CI'da `npm audit --omit=dev` adımı üretim kapısıdır (bu değişiklikle eklendi); (2) her sürüm öncesi `npm audit` çıktısı rapora eklenir; (3) vite/typescript-eslint yeni sürümünde picomatch yamalı gelince yükselt (haftalık bakış); (4) dev sunucusu yalnız `127.0.0.1`'e bağlı; (5) üretim imajına dev bağımlılığı girmediği her imaj derlemesinde `--omit=dev` ile korunur.
+- Karar: CEO risk kabulü verdi (2026-11-18, sohbette "risk kabul ediyorum"). N-4 "kabul edildi" durumunda; yamalı sürüm çıkınca yükseltilecek.

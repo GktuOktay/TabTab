@@ -17,7 +17,8 @@
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "e2e": "npm run e2e -w e2e"
+    "e2e": "npm run e2e -w e2e",
+    "secrets:scan": "bash scripts/secrets-scan.sh"
   },
   "devDependencies": {
     "typescript": "5.9.3"

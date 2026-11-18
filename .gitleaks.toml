@@ -1,0 +1,22 @@
+# gitleaks yapılandırması (spec-0001 KA-23, Q-2/S-1). Varsayılan kurallar + TabTab ajan token biçimi.
+title = "TabTab gitleaks"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "tabtab-agent-token"
+description = "TabTab ajan token'ı (tt_agent_<ULID>_<base64url>)"
+regex = '''tt_agent_[0-9A-Z]{26}_[A-Za-z0-9_-]{20,}'''
+keywords = ["tt_agent_"]
+
+# Yalnız test fixture'ları: bu yollar sahte kimlik bilgisi içerebilir. Üretim kodu, belgeler ve betikler izin listesinde DEĞİL.
+[allowlist]
+description = "Yalnız test fixture'ları"
+paths = [
+  '''apps/server/test/.*''',
+  '''apps/web/src/.*\.test\.tsx?$''',
+  '''packages/[^/]+/(src|test)/.*\.test\.ts$''',
+  '''e2e/tests/.*''',
+  '''e2e/support/.*''',
+]

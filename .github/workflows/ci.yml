@@ -30,10 +30,31 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
       - run: npm audit signatures
+      - run: npm audit --omit=dev
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Gizli değer taraması (KA-23, S-1): gitleaks sabit sürüm + sağlama toplamı doğrulamalı ikili; tüm geçmiş taranır, yapılandırma .gitleaks.toml.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.28.0
+      GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb # gitleaks_8.28.0_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks kur (sağlama toplamı doğrulamalı)
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: gitleaks taraması
+        run: ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --verbose
 
   # E2E (spec-0001 T-31): yalnız Chromium + sanal WebAuthn authenticator; geçici DB'li gerçek sunucu + http modunda ön yüz.
   e2e:

@@ -46,7 +46,12 @@ export class CeoApi {
     const unsafe = method !== 'GET' && method !== 'HEAD'
     for (let attempt = 0; attempt < 2; attempt++) {
       if (unsafe && !this.csrf) this.csrf = ((await this.raw('GET', '/me')).json as { csrfToken?: string }).csrfToken ?? null
-      const r = await this.raw(method, path, o)
+      let r = await this.raw(method, path, o)
+      // CEO kovası sabit pencere (600/dk); pencere sınırında 429 gelebilir. Kural istek işlenmeden reddeder: beklemek ve yeniden denemek güvenlidir.
+      for (let wait = 0; r.status === 429 && wait < 6; wait++) {
+        await new Promise((ok) => setTimeout(ok, 10_000))
+        r = await this.raw(method, path, o)
+      }
       if (unsafe && r.status === 403 && (r.json as { code?: string })?.code === 'csrf' && attempt === 0) {
         this.csrf = null
         continue

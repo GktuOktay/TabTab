@@ -5,3 +5,4 @@ dist
 release.env
 *.tsbuildinfo
 graphify-out/
+.claude/worktrees/

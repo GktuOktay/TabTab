@@ -80,12 +80,20 @@ test('KA-28: beklenen kapat ("Yaptım" + not) arayüzden', async ({ ceo, api }) 
   const p = await api.project(code)
   const e = (await api.ok(api.call('POST', '/expectations', { body: { projectId: p.id, title: `Arayüz beklenen ${code}`, description: 'CEO yapacak' } }))).json
   await ceo.goto('/')
-  await ceo.getByRole('button', { name: `${e.key} yaptım` }).click()
+  // Kök neden (yük altında kayma): düğme ilk sorgu turunda çizilip sonraki turda yeniden çizilebilir ve 5 sn'lik yoklama kısa kalıyordu.
+  // Çözüm: veri yüklenip istekler durulana kadar bekle, eylemi yanıtıyla eşle (süre tahmini yok).
+  const btn = ceo.getByRole('button', { name: `${e.key} yaptım` })
+  await expect(btn).toBeVisible({ timeout: 30_000 })
+  await ceo.waitForLoadState('networkidle')
+  await btn.click()
   const dialog = ceo.getByRole('dialog')
   await dialog.getByLabel('Not (isteğe bağlı)').fill('E2E: tamamlandı')
+  const completed = ceo.waitForResponse((r) => r.url().includes(`/expectations/${e.id}`) && r.request().method() !== 'GET', { timeout: 30_000 })
   await dialog.getByRole('button', { name: 'Yaptım' }).click()
-  await expect(dialog).toBeHidden()
-  await expect.poll(async () => (await getExp(api, p.id, e.id)).status, { timeout: 5000 }).toBe('done')
+  expect((await completed).ok()).toBe(true)
+  await expect(dialog).toBeHidden({ timeout: 30_000 })
+  // Kök neden 2: sık yoklama CEO kovasını (600/dk) tüketip 429 üretiyordu. Yanıt zaten başarıyı kanıtlar; durum tek GET ile doğrulanır.
+  expect((await getExp(api, p.id, e.id)).status).toBe('done')
   expect((await getExp(api, p.id, e.id)).note).toBe('E2E: tamamlandı')
   expect((await api.ok(api.call('GET', `/audit?action=completeExpectation&record=${e.id}`))).json.items.length).toBeGreaterThan(0)
   expect((await notes(api, e.key)).every((n) => n.read)).toBe(true)

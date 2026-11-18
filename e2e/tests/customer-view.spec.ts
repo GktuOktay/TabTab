@@ -21,9 +21,20 @@ test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
   await ceo.goto('/')
   await ceo.waitForLoadState('networkidle') // ilk yükleme bitmeden tıklama, oturum sorgusuyla yarışabilir
   const toggle = ceo.getByRole('switch', { name: 'Müşteri görünümü' })
-  await toggle.click()
+  // Kök neden (yük altında kayma): tıklama ile oturum güncellemesi yarışıyor; ayrıca CEO kovası (600/dk, kayan pencere) doluysa sunucu
+  // 429 + Retry-After döner. Eylemi yanıtıyla eşle, 429'da bildirilen süre kadar bekleyip yeniden dene (süre tahmini yok).
+  for (let attempt = 0; ; attempt++) {
+    const switched = ceo.waitForResponse((r) => r.url().includes('/me/customer-view') && r.request().method() !== 'GET', { timeout: 30_000 })
+    await toggle.click()
+    const res = await switched
+    if (res.ok()) break
+    expect(res.status(), `müşteri görünümü anahtarı ${res.status()}`).toBe(429)
+    expect(attempt).toBeLessThan(4)
+    await ceo.waitForTimeout((Number(res.headers()['retry-after']) || 10) * 1_000 + 1_000)
+    await ceo.waitForLoadState('networkidle')
+  }
   try {
-    await expect.poll(async () => (await api.call('GET', '/me')).json.customerView).toBe(true)
+    await expect.poll(async () => (await api.call('GET', '/me')).json.customerView, { timeout: 30_000, intervals: [500, 1_000, 2_000] }).toBe(true)
 
     // API (aynı oturum, müşteri görünümü açık): hiçbir yanıtta iç kayıt yok.
     const notes = await api.call('GET', '/notifications')
@@ -55,9 +66,9 @@ test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
       expect(await ceo.locator('body').innerText(), path).not.toContain(SECRET)
     }
     await ceo.goto('/isler')
-    await expect(ceo.getByText(`Acik is ${code}`).first()).toBeVisible()
+    await expect(ceo.getByText(`Acik is ${code}`).first()).toBeVisible({ timeout: 30_000 })
     await ceo.goto('/sorular')
-    await expect(ceo.getByText(`Acik soru ${code}`).first()).toBeVisible()
+    await expect(ceo.getByText(`Acik soru ${code}`).first()).toBeVisible({ timeout: 30_000 })
 
     // Bildirim merkezi ve komut paleti.
     await ceo.locator('button.ibtn[aria-label^="Bildirimler"]').click()
