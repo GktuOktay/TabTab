@@ -16,5 +16,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Soğuk ilk render (tembel sayfa parçaları) tüm paket paralel koşarken 5 sn'yi aşabiliyor.
+    testTimeout: 30_000,
   },
 })

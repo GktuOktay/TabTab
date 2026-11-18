@@ -46,6 +46,9 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/projects/{id}/git'], ['put', '/projects/{id}/git'], ['delete', '/projects/{id}/git'], ['post', '/projects/{id}/git/sync'], ['get', '/projects/{id}/git/commits'], ['get', '/projects/{id}/git/branches'],
       ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
       ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
+      // spec-0002 (B2)
+      ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['get', '/events'],
+      ['get', '/schedules'], ['post', '/schedules'], ['patch', '/schedules/{id}'], ['delete', '/schedules/{id}'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)

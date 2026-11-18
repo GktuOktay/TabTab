@@ -38,6 +38,13 @@
       "breakpoints": true
     },
     {
+      "idx": 100,
+      "version": "6",
+      "when": 1763424100000,
+      "tag": "0100_chat_realtime",
+      "breakpoints": true
+    },
+    {
       "idx": 300,
       "version": "6",
       "when": 1763424300000,

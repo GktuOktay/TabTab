@@ -10,3 +10,9 @@ export const keys = {
   agents: ['agents'] as const,
   auditVerify: ['auditVerify'] as const,
 }
+
+/** Sohbet sorguları (spec-0002). */
+export const chatKeys = {
+  channels: ['chat', 'channels'] as const,
+  messages: (channelId: string) => ['chat', 'messages', channelId] as const,
+}

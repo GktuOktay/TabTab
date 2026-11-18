@@ -48,6 +48,8 @@ export interface CleanupResult {
   idempotencyKeys: number
   sessions: number
   challenges: number
+  /** SSE olay günlüğü, 7 gün (spec-0002 K-45). */
+  events: number
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -61,7 +63,8 @@ export function cleanupJob(dbPath: string, args: { nowIso: string }): CleanupRes
       const idem = db.prepare('DELETE FROM idempotency_key WHERE created_at < ?').run(cutoff).changes
       const sess = db.prepare('DELETE FROM session WHERE expires_at < ? OR revoked_at IS NOT NULL AND revoked_at < ?').run(args.nowIso, cutoff).changes
       const ch = db.prepare('DELETE FROM webauthn_challenge WHERE expires_at < ?').run(args.nowIso).changes
-      return { idempotencyKeys: idem, sessions: sess, challenges: ch }
+      const ev = db.prepare('DELETE FROM event_log WHERE created_at < ?').run(new Date(Date.parse(args.nowIso) - 7 * DAY_MS).toISOString()).changes
+      return { idempotencyKeys: idem, sessions: sess, challenges: ch, events: ev }
     }).immediate()
   } finally {
     db.close()

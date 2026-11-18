@@ -27,6 +27,7 @@ const ReportsPage = lazyPage(() => import('../features/specs/ReportsPage').then(
 const PlanPage = lazyPage(() => import('../features/work/PlanPage').then((m) => ({ default: m.PlanPage })))
 const AgentsPage = lazyPage(() => import('../features/work/AgentsPage').then((m) => ({ default: m.AgentsPage })))
 const DeliveriesPage = lazyPage(() => import('../features/work/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })))
+const HttpChatPage = lazyPage(() => import('../features/chat/HttpChatPage').then((m) => ({ default: m.HttpChatPage })))
 const ChatPage = lazyPage(() => import('../features/chat/ChatPage').then((m) => ({ default: m.ChatPage })))
 const ArchitecturePage = lazyPage(() => import('../features/chat/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
 const IssuesPage = lazyPage(() => import('../features/issues/IssuesPage').then((m) => ({ default: m.IssuesPage })))
@@ -92,7 +93,7 @@ export function AppRoutes() {
         <Route path="isler/:id" element={<IssueDetailPage />} />
         <Route path="plan" element={<PlanPage />} />
         <Route path="ajanlar" element={b2('Ajanlar', <AgentsPage />)} />
-        <Route path="sohbet" element={b2('Sohbet', <ChatPage />)} />
+        <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />
         <Route path="kararlar" element={<DecisionsListPage />} />

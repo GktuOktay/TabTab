@@ -16,6 +16,7 @@ import { ProjectFormHost } from './ProjectFormHost'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
 import { useBrowserNotify } from './browserNotify'
+import { useLiveEvents } from '../data/live'
 
 /** Üç sabit çerçeve (üst çubuk, sol menü, durum çubuğu) + içerik + genel katmanlar. */
 export function AppShell() {
@@ -23,6 +24,7 @@ export function AppShell() {
   const customerView = useCustomerView()
   useScopeSync()
   useHotkeys()
+  useLiveEvents()
   useBrowserNotify()
   useEscape(mobSideOpen, closeMobSide)
 

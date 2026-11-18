@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useApprovals, useQuestions, useRawProjects } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { keys } from '../data/keys'
+import { onLiveEvent, useLiveStatus } from '../data/live'
 import { usePreferences } from './preferences'
 
 /** Tarayıcı (Web Notifications) bildirimleri: CEO'yu bekleyen yeni soru ve imza/onay için. */
@@ -93,19 +94,58 @@ export function processItems(items: PendingItem[], memory: Set<string>, seeded: 
   }
 }
 
-/** http: sorgular kendiliğinden yenilenmiyor; yalnız açıkken 30 sn'de bir geçersiz kıl. mock'ta store canlı, yoklama gerekmez. */
+/**
+ * http: SSE canlıyken (spec-0002) sorgular olaylarla yenilenir, yoklama yoktur; bağlantı yokken yedek olarak yalnız açıkken
+ * 30 sn'de bir geçersiz kıl. mock'ta store canlı, yoklama gerekmez.
+ */
 function useHttpPoll(enabled: boolean) {
   const qc = useQueryClient() // yalnız http'de (QueryClientProvider orada var) çağrılır
+  const live = useLiveStatus((s) => s.status === 'live')
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || live) return
     const t = setInterval(() => {
       void qc.invalidateQueries({ queryKey: keys.list('questions') })
       void qc.invalidateQueries({ queryKey: keys.list('approvals') })
     }, POLL_MS)
     return () => clearInterval(t)
-  }, [qc, enabled])
+  }, [qc, enabled, live])
 }
 const usePoll: (enabled: boolean) => void = DATA_SOURCE === 'http' ? useHttpPoll : () => {}
+
+const MSG_SEEN_MAX = 200
+
+/** Ajan mesajı SSE ile geldiğinde (sekme arka plandaysa) tarayıcı bildirimi; gövdede mesaj metni yok, yalnız yazar. */
+function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => void }) {
+  const ref = useRef(opts)
+  useEffect(() => {
+    ref.current = opts
+  })
+  const seen = useRef(new Set<string>())
+  useEffect(
+    () =>
+      onLiveEvent((e) => {
+        if (e.type !== 'message' || typeof e.data.author !== 'string' || e.data.author === 'ceo') return
+        const { enabled, navigate } = ref.current
+        if (!enabled || permissionState() !== 'granted' || !pageIsBackground()) return
+        if (e.id) {
+          if (seen.current.has(e.id)) return
+          seen.current.add(e.id)
+          if (seen.current.size > MSG_SEEN_MAX) seen.current.delete(seen.current.values().next().value as string)
+        }
+        try {
+          const n = new Notification('Yeni mesaj', { body: plainShort(`${e.data.author} yazdı`), icon: '/favicon.svg', tag: e.id || `msg-${e.data.author as string}` })
+          n.onclick = () => {
+            window.focus()
+            navigate('/sohbet')
+            n.close()
+          }
+        } catch {
+          /* bazı tarayıcılar yapıcıyı reddeder: sessizce geç */
+        }
+      }),
+    [],
+  )
+}
 
 /** AppShell'de bağlanır. İzni kendisi istemez; yalnız Ayarlar'daki anahtar ister. */
 export function useBrowserNotify() {
@@ -118,6 +158,7 @@ export function useBrowserNotify() {
   const seeded = useRef(false)
 
   usePoll(browserNotify.enabled)
+  useMessageNotify({ enabled: browserNotify.enabled, navigate })
 
   useEffect(() => {
     if (questions.status !== 'ready' || approvals.status !== 'ready') return

@@ -12,6 +12,9 @@ import { registerMiscRoutes } from '../misc/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
 import { registerSpecRoutes } from '../specs/routes.js'
 import { registerWorkRoutes } from '../work/routes.js'
+import { registerChatRoutes } from '../chat/routes.js'
+import { registerEventRoutes } from '../events/routes.js'
+import { registerScheduleRoutes } from '../schedules/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
@@ -186,4 +189,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerApprovalRoutes(app, deps)
   registerGitRoutes(app, deps)
   registerMiscRoutes(app, deps)
+  // B2 (spec-0002)
+  registerChatRoutes(app, deps)
+  registerEventRoutes(app, deps)
+  registerScheduleRoutes(app, deps)
 }

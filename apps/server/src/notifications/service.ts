@@ -1,5 +1,6 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
+import type { EventService } from '../events/service.js'
 
 // Bildirim servisi (spec-0001 §6.2, §20.7, §20.10; T-8c). Görünürlük ebeveyn kaydın görünürlüğüdür ve yazım anında
 // kopyalanır; `urgent` sabit kuraldır (çağıran belirleyemez); okuma tarafında principal'a göre varsayılan-red süzgeç.
@@ -111,12 +112,18 @@ export type CounterProvider = (principal: Principal, projectIds?: readonly strin
 
 export class NotificationService {
   private readonly counterProviders = new Map<'questions' | 'approvals' | 'expectations', CounterProvider>()
+  private events: EventService | null = null
 
   constructor(
     private readonly db: Db,
     private readonly clock: DomainClock,
     private readonly ids: IdGen,
   ) {}
+
+  /** Gerçek zamanlı olay dağıtıcısı (spec-0002): her bildirim `notification` olayı üretir (yük metin taşımaz). */
+  setEvents(events: EventService): void {
+    this.events = events
+  }
 
   /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
   notify(input: NotifyInput): NotificationRow {
@@ -131,7 +138,9 @@ export class NotificationService {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at)
-    return this.get(id)!
+    const row = this.get(id)!
+    this.events?.record({ type: 'notification', projectId: row.projectId, visibility: row.visibility, payload: { id, kind: row.kind, urgent: row.urgent, projectId: row.projectId } })
+    return row
   }
 
   get(id: string): NotificationRow | null {

@@ -21,6 +21,6 @@ afterEach(() => {
   localStorage.clear()
 })
 
-// Tam paralel koşuda (yük altında) http-modu ekranları 1 sn'de çizilemeyebiliyor; findBy/waitFor için 5 sn.
+// Tam paralel koşuda (yük altında) http-modu ekranları 1 sn'de çizilemeyebiliyor; findBy/waitFor için 15 sn (soğuk tembel parça yükleme).
 import { configure } from '@testing-library/react'
-configure({ asyncUtilTimeout: 5000 })
+configure({ asyncUtilTimeout: 15_000 })

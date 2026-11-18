@@ -30,7 +30,7 @@ describe('temizlik işi (§13)', () => {
     ch.run('n2', '2026-11-18T12:01:00.000Z')
     db.prepare("INSERT INTO audit_event (id,at,actor_kind,actor_id,via,action,record_type,record_id,result,summary,prev_hash,hash) VALUES ('a','t','ceo','ceo','rest','x','t','r','ok','s','" + '0'.repeat(64) + "','h')").run()
 
-    expect(cleanupJob(path, { nowIso: NOW })).toEqual({ idempotencyKeys: 1, sessions: 2, challenges: 1 })
+    expect(cleanupJob(path, { nowIso: NOW })).toEqual({ idempotencyKeys: 1, sessions: 2, challenges: 1, events: 0 })
     expect((db.prepare('SELECT key FROM idempotency_key').all() as Array<{ key: string }>).map((r) => r.key)).toEqual(['fresh'])
     expect((db.prepare('SELECT id_hash FROM session').all() as Array<{ id_hash: string }>).map((r) => r.id_hash)).toEqual(['active'])
     expect((db.prepare('SELECT nonce FROM webauthn_challenge').all() as Array<{ nonce: string }>).map((r) => r.nonce)).toEqual(['n2'])

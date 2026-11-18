@@ -11,6 +11,7 @@ import * as spc from './specs.js'
 import * as apr from './approvals.js'
 import * as git from './git.js'
 import * as upd from './updates.js'
+import * as cht from './chat.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -216,6 +217,17 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/projects/{id}/git/actions', tag: 'git', summary: 'Git eylemi iste (onay açar)', auth: 'CA', body: git.RequestGitActionInput, idempotency: 'required', ok: { 201: git.GitActionCreated }, errors: [404, 409], description: 'Eylemi YÜRÜTMEZ: zarf onayı açar. CEO passkey ile onaylayınca yürür.' })
   add({ method: 'post', path: '/projects/{id}/git/webhook', tag: 'git', summary: 'Git webhook (yalnız yerel kaynak)', auth: 'none', body: git.GitWebhookPayload, ok: { 204: null }, errors: [401, 403], description: '`x-tabtab-signature: sha256=<hmac>` ve izinli kaynak adresi gerekir.' })
   add({ method: 'get', path: '/system/update', tag: 'system', summary: 'Güncelleme durumu', auth: 'C', ok: { 200: upd.UpdateStatus } })
+  /* ---------- sohbet, gerçek zamanlı, zamanlanmış işler (spec-0002) ---------- */
+  add({ method: 'get', path: '/chat/channels', tag: 'chat', summary: 'Sohbet kanalları', auth: 'CA', ok: { 200: cht.ChatChannelList }, description: 'Proje kanalları + CEO↔ajan DM. Müşteri görünümünde 404.' })
+  add({ method: 'get', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesajlar', auth: 'CA', query: cht.ListMessagesQuery, ok: { 200: cht.ChatMessagePage }, errors: [404] })
+  add({ method: 'post', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesaj gönder', auth: 'CA', body: cht.SendMessageInput, idempotency: 'required', ok: { 201: cht.ChatMessage }, errors: [403, 404], description: 'Metin sunucuda arındırılır (K-41).' })
+  add({ method: 'post', path: '/chat/channels/{id}:read', tag: 'chat', summary: 'Okundu işaretle', auth: 'C', body: cht.ChannelReadInput, ok: { 200: cht.ChannelReadResponse }, errors: [404] })
+  add({ method: 'get', path: '/chat/unread', tag: 'chat', summary: 'Okunmamış sayıları', auth: 'C', ok: { 200: cht.ChatUnread } })
+  add({ method: 'get', path: '/events', tag: 'events', summary: 'Olay akışı (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [403], description: 'text/event-stream. `Last-Event-ID` ile yeniden oynatma; ajan token\'ı 403. Olay türleri: counter, notification, message, record.changed, maintenance; ayrıca ready ve reset.' })
+  add({ method: 'get', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış ajan işleri', auth: 'CA', ok: { 200: cht.ScheduleList } })
+  add({ method: 'post', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış iş oluştur', auth: 'C', body: cht.CreateScheduleInput, idempotency: 'optional', ok: { 201: cht.Schedule }, errors: [404] })
+  add({ method: 'patch', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş güncelle', auth: 'C', ifMatch: true, body: cht.SchedulePatch, ok: { 200: cht.Schedule }, errors: [404] })
+  add({ method: 'delete', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş sil', auth: 'C', ifMatch: true, ok: { 204: null }, errors: [404] })
 
   return r
 }
