@@ -31,7 +31,7 @@ export function CommandHost() {
     const list: PaletteCommand[] = [
       { id: 'quick', label: 'Hızlı istek (Tab Tab)', group: 'Oluştur', icon: Sparkles, keywords: 'yeni istek oluştur', run: () => openQuick() },
       { id: 'new-project', label: 'Yeni proje', group: 'Oluştur', icon: FolderKanban, keywords: 'proje oluştur ekle logo', run: () => openProjectForm() },
-      { id: 'g-waiting', label: 'Sizi bekleyenler', group: 'Git', icon: Inbox, run: go('/') },
+      { id: 'g-waiting', label: 'Pano', group: 'Git', icon: Inbox, run: go('/') },
       { id: 'g-projects', label: 'Tüm projeler', group: 'Git', icon: LayoutGrid, run: go('/projeler') },
       { id: 'g-soru', label: 'Sorular (gelen kutusu)', group: 'Git', icon: CircleHelp, run: () => openNotifications('soru') },
       { id: 'g-onay', label: 'Onaylar', group: 'Git', icon: ShieldCheck, run: go('/onaylar') },
