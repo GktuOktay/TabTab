@@ -1,0 +1,76 @@
+/* Uygulama kabuğu: üst çubuk, sol menü, durum çubuğu (bilesenler.html'deki kabuk stilleri). */
+.topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-h);display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--border);z-index:40}
+.logo{display:flex;align-items:center;gap:8px;font:600 16px Inter,system-ui,sans-serif;color:var(--text);text-decoration:none;padding:4px 6px;border-radius:var(--r)}
+.logo:hover{background:var(--bg-hover)}
+.logo .tile{width:24px;height:24px;border-radius:var(--r);background:var(--brand);display:grid;place-items:center;color:#fff}
+.switch{display:flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:var(--r);cursor:pointer;font-weight:500;color:var(--text);border:0;background:none;font-size:14px}
+.switch:hover{background:var(--bg-hover)}
+.gsearch{flex:1;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:1px solid var(--border-input);border-radius:var(--r);color:var(--text-subtlest);background:var(--surface);cursor:text;font:14px Inter,system-ui,sans-serif;text-align:left}
+.gsearch:hover{background:var(--bg-sunken)}
+.gsearch .k{margin-left:auto;display:flex;gap:2px}
+.tb-right{display:flex;align-items:center;gap:2px}
+.ibtn{position:relative;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r);color:var(--text-subtle);background:none;border:0;cursor:pointer}
+.ibtn:hover{background:var(--bg-hover);color:var(--text)}
+.ibtn .cnt{position:absolute;top:0;right:-4px;box-shadow:0 0 0 2px var(--bg)}
+.ibtn .ring .i{animation:ring .5s ease}
+@keyframes ring{20%{rotate:12deg}40%{rotate:-10deg}60%{rotate:6deg}80%{rotate:-3deg}}
+.topbar .tip{display:inline-flex}
+
+.app{position:fixed;top:var(--topbar-h);bottom:var(--footer-h);left:0;right:0;display:grid;grid-template-columns:var(--side-w) 1fr;transition:grid-template-columns var(--d-wide) var(--ease-in)}
+.app.collapsed{grid-template-columns:56px 1fr}
+.side{background:var(--bg-sunken);border-right:1px solid var(--border);overflow-y:auto;overflow-x:hidden;padding:8px;display:flex;flex-direction:column;gap:0}
+.side-wait{display:flex;flex-direction:column;gap:0;padding:4px;margin:8px 0 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
+.grp-wrap{display:flex;flex-direction:column;margin-top:16px}
+.grp{display:flex;align-items:center;height:20px;padding:0 8px;margin-bottom:2px;font:600 11px Inter,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--text-subtlest);user-select:none}
+.grp-items{display:flex;flex-direction:column;gap:0}
+.nav{position:relative;display:flex;align-items:center;gap:10px;height:30px;padding:0 8px;border-radius:var(--r);color:var(--text-subtle);font:500 14px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none;white-space:nowrap;border:0;background:none;width:100%;text-align:left}
+.nav:hover{background:var(--bg-hover);color:var(--text)}
+.nav:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.nav.on{background:var(--bg-selected);color:var(--brand)}
+.nav-head{color:var(--text);font-weight:600}
+.nav .cnt{margin-left:auto}
+.side .grp-items .nav .cnt,.side-bottom .nav .cnt,.side-wait .nav-head .cnt{background:var(--bg-neutral);color:var(--text-subtle)}
+.side .nav.on .cnt{background:var(--brand);color:#fff}
+.side-bottom{margin-top:auto;padding-top:16px;display:flex;flex-direction:column}
+.side-foot{margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.app.collapsed .side .txt,.app.collapsed .side .cnt{display:none}
+.app.collapsed .side .grp{height:1px;padding:0;margin:8px 8px 0;background:var(--border);font-size:0;overflow:hidden}
+.app.collapsed .grp-wrap{margin-top:8px}
+.app.collapsed .side-wait{padding:0;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0;padding-bottom:4px}
+.app.collapsed .side-bottom{padding-top:8px}
+.app.collapsed .nav,.app.collapsed .cvt{justify-content:center;padding:0}
+.app.collapsed .cvt .toggle{margin-left:0}
+.app.collapsed .cvt .txt{display:none}
+.main{overflow-y:auto;scroll-behavior:smooth}
+.main:focus{outline:none}
+.cv-banner{display:flex;align-items:center;gap:8px;margin-bottom:16px;padding:8px 12px;border-radius:var(--r);background:var(--info-soft);color:var(--info);font-weight:500}
+.side-scrim{position:fixed;top:var(--topbar-h);bottom:var(--footer-h);left:0;right:0;z-index:44;background:var(--scrim)}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;top:var(--topbar-h);bottom:var(--footer-h);left:0;width:var(--side-w);z-index:45;transform:translateX(-100%);transition:transform var(--d-wide) var(--ease-in);box-shadow:var(--shadow-overlay)}
+  .app.mob-open .side{transform:none}
+  .app.collapsed{grid-template-columns:1fr}
+  .gsearch .txt,.gsearch .k{display:none}
+  .gsearch{flex:0 0 32px;padding:0;justify-content:center;margin:0}
+  .topbar .spacer{flex:1}
+}
+@media (min-width:861px){.side-scrim{display:none}}
+
+.statusbar{position:fixed;left:0;right:0;bottom:0;height:var(--footer-h);display:flex;align-items:center;gap:2px;padding:0 8px;background:var(--bg-sunken);border-top:1px solid var(--border);font-size:12px;color:var(--text-subtle);z-index:40}
+.sb{display:flex;align-items:center;gap:6px;height:20px;padding:0 6px;border-radius:var(--r-sm);cursor:pointer;border:0;background:none;color:inherit;font:inherit;white-space:nowrap}
+a.sb,span.sb{cursor:default}
+a.sb{cursor:pointer}
+.sb:hover{background:var(--bg-hover);color:var(--text)}
+.sb .pulse{width:8px;height:8px;border-radius:var(--r-full);background:var(--success-bold);box-shadow:0 0 0 0 var(--success-bold);animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 5px transparent}100%{box-shadow:0 0 0 0 transparent}}
+:root[data-motion="reduced"] .sb .pulse{animation:none}
+.sb.warn{color:var(--warning)}
+.sb-sp{flex:1}
+.statusbar .popw{display:inline-flex}
+@media (max-width:860px){.sb.opt{display:none}}
+
+/* v2: kapsam seçici sol menünün başında; dar ekranda topbar'da ikon */
+.side-scope{padding:0 0 4px}
+.app.collapsed .side-scope{display:none}
+.tb-scope{display:none}
+@media (max-width:860px){.tb-scope{display:inline-flex}}

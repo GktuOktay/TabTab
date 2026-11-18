@@ -1,0 +1,220 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { CheckCircle2, Lock } from 'lucide-react'
+import { Button, DetailLayout, Input, Lozenge, Modal, Radio, Textarea } from '../../ui'
+import { useStore } from '../../mocks/store'
+import type { Decision } from '../../mocks/types'
+import { fullDate } from '../../mocks/format'
+import { useScopedTo } from '../../mocks/scope'
+import { isVisible } from '../../mocks/selectors'
+import { useCarrySearch, usePhaseName, useProjectOf, useRecordNav } from './hooks'
+import { DECISION_KIND, DECISION_STATUS } from './labels'
+import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
+import { Prose } from './Prose'
+import './questions.css'
+
+function totals(d: Decision): Record<string, number> {
+  const t: Record<string, number> = {}
+  for (const o of d.options) t[o.id] = (d.scores[o.id] ?? []).reduce((a, b) => a + b, 0)
+  return t
+}
+
+function CriteriaTable({ d }: { d: Decision }) {
+  if (!d.criteria.length) return <p className="qa-muted">Bu karar için ölçüt tanımlanmadı.</p>
+  const sum = totals(d)
+  return (
+    <div className="qa-tablewrap">
+      <table>
+        <caption className="sr-only">Seçeneklerin ölçütlere göre puanı (1-5)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Neye göre</th>
+            {d.options.map((o) => (
+              <th key={o.id} scope="col" className={o.id === d.chosenOptionId ? 'qa-chosen' : undefined}>
+                {o.label}
+                {o.id === d.chosenOptionId && <span className="sr-only"> (seçilen)</span>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {d.criteria.map((c, i) => (
+            <tr key={c}>
+              <th scope="row">{c}</th>
+              {d.options.map((o) => (
+                <td key={o.id} className={o.id === d.chosenOptionId ? 'qa-chosen' : undefined}>
+                  <span className="qa-score" aria-label={`${d.scores[o.id]?.[i] ?? 0} / 5`}>
+                    {d.scores[o.id]?.[i] ?? '—'}
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr>
+            <th scope="row">Toplam</th>
+            {d.options.map((o) => (
+              <td key={o.id} className={o.id === d.chosenOptionId ? 'qa-chosen' : undefined}>
+                <strong>{sum[o.id]}</strong>
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function bestOption(d: Decision): string {
+  if (d.chosenOptionId) return d.chosenOptionId
+  const sum = totals(d)
+  return [...d.options].sort((a, b) => sum[b.id] - sum[a.id])[0]?.id ?? ''
+}
+
+function DecisionPanel({ d }: { d: Decision }) {
+  const scopedTo = useScopedTo()
+  const navigate = useNavigate()
+  const acceptDecision = useStore((s) => s.acceptDecision)
+  const supersedeDecision = useStore((s) => s.supersedeDecision)
+  const st = DECISION_STATUS[d.status]
+  const [choice, setChoice] = useState(bestOption(d))
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState('')
+  const chosen = d.options.find((o) => o.id === d.chosenOptionId)
+
+  const submitSupersede = () => {
+    if (!title.trim()) return setErr('Yeni kararın başlığını yazın.')
+    const id = supersedeDecision(d.id, { title, reason })
+    setOpen(false)
+    if (id) navigate(scopedTo(`/kararlar/${id}`))
+  }
+
+  return (
+    <div className="qa-panel">
+      <div className="qa-panel-head">
+        <h3>Karar durumu</h3>
+        <Lozenge tone={st.tone}>{st.label}</Lozenge>
+      </div>
+      {d.status === 'proposed' && (
+        <>
+          <fieldset className="qa-opts">
+            <legend className="qa-legend">Kabul edilecek seçenek</legend>
+            {d.options.map((o) => (
+              <div key={o.id} className={choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
+                <Radio name={`d-${d.id}`} value={o.id} checked={choice === o.id} onChange={() => setChoice(o.id)} label={o.label} />
+                <div className="qa-opt-notes">
+                  <span>{o.summary}</span>
+                </div>
+              </div>
+            ))}
+          </fieldset>
+          <Button variant="primary" disabled={!choice} onClick={() => acceptDecision(d.id, choice)}>
+            Kabul et
+          </Button>
+        </>
+      )}
+      {d.status === 'accepted' && (
+        <div className="qa-band" role="status">
+          <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          <div>
+            <strong>Kabul edildi</strong>
+            {chosen ? ` · ${chosen.label}` : ''} · {fullDate(d.updatedAt)}
+          </div>
+        </div>
+      )}
+      {d.status === 'superseded' && (
+        <div className="qa-locked">
+          <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> Yerini aldı. {d.supersededBy && <Link to={scopedTo(`/kararlar/${d.supersededBy}`)}>Yeni karara git</Link>}
+        </div>
+      )}
+      {d.status !== 'superseded' && <Button onClick={() => setOpen(true)}>Yerini al</Button>}
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`${d.key} yerine yeni karar`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="subtle" onClick={() => setOpen(false)}>
+              Vazgeç
+            </Button>
+            <Button variant="primary" onClick={submitSupersede}>
+              Yeni karar öner
+            </Button>
+          </>
+        }
+      >
+        <p className="qa-muted">Eski karar silinmez; "yerini aldı" olarak işaretlenir ve yeni karara bağlanır.</p>
+        <Input label="Yeni kararın başlığı" required value={title} onChange={(e) => setTitle(e.target.value)} error={err || undefined} />
+        <Textarea label="Neden değişiyor?" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Modal>
+    </div>
+  )
+}
+
+export function DecisionDetailPage() {
+  const { id } = useParams()
+  const search = useCarrySearch()
+  const d = useStore((s) => s.decisions.find((x) => x.id === id))
+  const project = useProjectOf(d?.projectId)
+  const nav = useRecordNav('decisions', id)
+  const specs = useStore((s) => s.specs)
+  const questions = useStore((s) => s.questions)
+  const customerView = useStore((s) => s.customerView)
+  const addComment = useStore((s) => s.addComment)
+  const phase = usePhaseName(d?.phaseId ?? null)
+  const back = `/kararlar${search}`
+  if (!d || !isVisible(d, { customerView })) return <NotFound what="Karar" back={back} />
+  const st = DECISION_STATUS[d.status]
+  const src = questions.find((q) => q.id === d.sourceQuestionId)
+  // Spec bağı: karar doğrudan bağlıysa ya da kaynak sorunun doğurduğu spec.
+  const specIds = specs.filter((s) => s.links.from.includes(d.id) || d.links.to.includes(s.id) || (src?.links.to.includes(s.id) ?? false)).map((s) => s.id)
+  const from = [...new Set([...d.links.from, ...(d.sourceQuestionId ? [d.sourceQuestionId] : [])])]
+  const to = [...new Set([...d.links.to, ...(d.supersededBy ? [d.supersededBy] : []), ...specIds])]
+  return (
+    <>
+      <ProjectLine project={project} />
+      <DetailLayout
+        header={{
+          crumbs: [{ label: 'Kararlar', to: back }, ...(project ? [{ label: project.title, to: `/projeler/${project.id}` }] : []), { label: d.key }],
+          actions: <RecordNavButtons {...nav} noun="karar" to={(i) => `/kararlar/${i}${search}`} />,
+          title: d.title,
+          meta: (
+            <>
+              <Lozenge tone={st.tone}>{st.label}</Lozenge>
+              {!customerView && <Lozenge>{DECISION_KIND[d.kind]}</Lozenge>}
+            </>
+          ),
+          description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}`,
+        }}
+        actions={customerView ? undefined : <DecisionPanel key={`${d.id}-${d.status}`} d={d} />}
+        links={<CauseChain from={from} to={to} />}
+        comments={<CommentList comments={d.comments} readOnly={customerView} onAdd={(t) => addComment('decision', d.id, t)} />}
+      >
+        <h3 className="qa-h">Bağlam</h3>
+        <Prose text={d.context} hideCode={customerView} />
+        <h3 className="qa-h">Seçenekler</h3>
+        <ul className="qa-optlist">
+          {d.options.map((o) => (
+            <li key={o.id} className={o.id === d.chosenOptionId ? 'chosen' : undefined}>
+              <strong>{o.label}</strong>
+              {o.id === d.chosenOptionId && <Lozenge tone="done">Seçilen</Lozenge>}
+              <div className="qa-muted">{o.summary}</div>
+            </li>
+          ))}
+        </ul>
+        {!customerView && (
+          <>
+            <h3 className="qa-h">Ölçütler: neye göre</h3>
+            <CriteriaTable d={d} />
+          </>
+        )}
+        <h3 className="qa-h">Gerekçe</h3>
+        <Prose text={d.rationale || 'Gerekçe henüz yazılmadı.'} />
+        <h3 className="qa-h">Sonuçlar</h3>
+        <Prose text={d.consequences || 'Sonuç henüz yazılmadı.'} />
+      </DetailLayout>
+    </>
+  )
+}

@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Button, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, applyFilter, filterFromParams, filterToParams, formatSort, sortRows, useUrlFilter, useUrlSort, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { pushFlag } from '../../ui/flags'
+import { useScope, useScopedRecords } from '../../mocks/scope'
+import { useStore } from '../../mocks/store'
+import type { Issue } from '../../mocks/types'
+import { CreateIssueModal } from './CreateIssueModal'
+import { BoardView, ListView, type ViewProps } from './cards'
+import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
+import { GROUP_NAME, issueSpec, PRIORITIES, sortAccessors, subCounts, peopleOf } from './model'
+import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
+import { IssueTabs, PeekDrawer } from './shell'
+import { CalendarView, TableView, TimelineView } from './views2'
+import './issues.css'
+
+const BUILTIN: SavedView[] = [
+  { id: 'b-mine', label: 'Bana atanan', pinned: true, state: { q: '', facets: { assignee: ['ceo'] }, days: null, from: '', to: '', quick: [], conditions: [] } },
+  { id: 'b-overdue', label: 'Geciken', pinned: true, state: { q: '', facets: {}, days: null, from: '', to: '', quick: ['overdue'], conditions: [] } },
+  { id: 'b-sign', label: 'Spec/imza bekleyen', pinned: true, state: { q: '', facets: { status: ['blocked'] }, days: null, from: '', to: '', quick: [], conditions: [] } },
+]
+
+export function IssuesPage() {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('t') === 'gorunumler' ? 'views' : 'issues'
+  const ctx = useIssueCtx()
+  const scope = useScope()
+  const all = useScopedRecords('issues') as Issue[]
+  const customer = useStore((s) => s.customerView)
+  const display = useDisplay()
+  const [filter, setFilter] = useUrlFilter()
+  const [sort, setSort] = useUrlSort()
+  const [selected, setSelected] = useState<string[]>([])
+  const [peek, setPeek] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [saving, setSaving] = useState<FilterState | null>(null)
+  const [viewName, setViewName] = useState('')
+  const [activeView, setActiveView] = useState<string | undefined>()
+  const saved = useSavedViews()
+  const createIssue = useStore((s) => s.createIssue)
+
+  useCreateShortcut(useCallback(() => setCreating(true), []), tab === 'issues')
+
+  // Plan sayfasından gelen ?module= ve ?cycle= anahtarlarını standart süzgece çevir.
+  const mod = params.get('module')
+  const cyc = params.get('cycle')
+  useEffect(() => {
+    if (!mod && !cyc) return
+    setParams(
+      (prev) => {
+        const cur = filterFromParams(prev)
+        const next = { ...cur, facets: { ...cur.facets, ...(mod ? { module: [mod] } : {}), ...(cyc ? { cycle: [cyc] } : {}) } }
+        const p = filterToParams(next, new URLSearchParams(prev))
+        p.delete('module')
+        p.delete('cycle')
+        return p
+      },
+      { replace: true },
+    )
+  }, [mod, cyc, setParams])
+
+  const spec = useMemo(() => issueSpec(ctx), [ctx])
+  const subs = useMemo(() => subCounts(all), [all])
+  const shown = useMemo(() => {
+    let rows = applyFilter(all, filter, spec)
+    if (!display.showSub) rows = rows.filter((i) => !i.parentId)
+    return sortRows(rows, sort, sortAccessors)
+  }, [all, filter, spec, display.showSub, sort])
+  const sel = useMemo(() => selected.filter((id) => shown.some((i) => i.id === id)), [selected, shown])
+
+  const facets = useMemo<FacetDef[]>(() => {
+    const uniq = (xs: Array<{ value: string; label: string }>) => xs.filter((x, i) => xs.findIndex((y) => y.value === x.value) === i)
+    const short = (pid: string) => ctx.projects.find((p) => p.id === pid)?.short
+    return [
+      { key: 'status', label: 'Durum', options: uniq(ctx.states.map((s) => ({ value: s.slug, label: s.name }))) },
+      { key: 'group', label: 'Durum grubu', options: Object.entries(GROUP_NAME).map(([value, label]) => ({ value, label })) },
+      { key: 'priority', label: 'Öncelik', options: PRIORITIES.map((p) => ({ value: p.value, label: p.label })) },
+      { key: 'assignee', label: 'Atanan', options: [...peopleOf(ctx).map((p) => ({ value: p.id, label: p.name })), { value: 'none', label: 'Atanmamış' }] },
+      { key: 'label', label: 'Etiket', options: [...uniq(ctx.labels.map((l) => ({ value: l.name, label: l.name }))), { value: 'none', label: 'Etiketsiz' }] },
+      { key: 'cycle', label: 'Cycle', options: ctx.cycles.map((c) => ({ value: c.id, label: ctx.multi ? `${c.name} · ${short(c.projectId)}` : c.name })) },
+      { key: 'module', label: 'Modül', options: ctx.modules.map((m) => ({ value: m.id, label: ctx.multi ? `${m.name} · ${short(m.projectId)}` : m.name })) },
+    ].filter((f) => !(customer && f.key === 'assignee'))
+  }, [ctx, customer])
+
+  const views: SavedView[] = [...BUILTIN, ...saved.views.map((v) => ({ id: v.id, label: v.label, state: v.state }))]
+  const applyView = (v: SavedIssueView | SavedView) => {
+    setActiveView(v.id)
+    const full = 'display' in v ? v : null
+    if (full) display.set(full.display)
+    setParams(
+      (prev) => {
+        const p = filterToParams(v.state, new URLSearchParams(prev))
+        p.delete('t')
+        if (full && full.sort) p.set('s', full.sort)
+        return p
+      },
+      { replace: true },
+    )
+  }
+  const saveView = () => {
+    if (!saving || !viewName.trim()) return
+    const v = saved.add({ label: viewName.trim(), state: saving, display: { layout: display.layout, group: display.group, subGroup: display.subGroup, showSub: display.showSub, props: display.props }, sort: formatSort(sort) })
+    setActiveView(v.id)
+    setSaving(null)
+    setViewName('')
+    pushFlag({ channel: 'basari', title: 'Görünüm kaydedildi', description: v.label })
+  }
+
+  const quickAdd = (title: string, patch: Record<string, unknown>, projectId: string) => {
+    const i = createIssue({ projectId, title, ...patch })
+    if (!i) return
+    pushFlag({ channel: 'basari', title: `${i.key} oluşturuldu`, description: i.title })
+  }
+
+  const v: ViewProps = { issues: shown, ctx, display, selected: sel, onSelect: setSelected, onOpen: setPeek, subs, customer, onQuickAdd: quickAdd }
+  const layout = display.layout
+
+  const header = (
+    <PageHeader
+      crumbs={[{ label: 'Çalışma' }, { label: 'İşler' }]}
+      title="İşler"
+      description={`${shown.length} iş${all.length !== shown.length ? ` (toplam ${all.length})` : ''}`}
+      actions={
+        !customer && (
+          <Button variant="primary" onClick={() => setCreating(true)} aria-keyshortcuts="C">
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            İş oluştur
+            <kbd className="is-kbd">C</kbd>
+          </Button>
+        )
+      }
+    />
+  )
+
+  if (tab === 'views')
+    return (
+      <>
+        {header}
+        <IssueTabs active="views" />
+        <SavedViewsPanel views={saved.views} onOpen={applyView} onRemove={saved.remove} builtin={BUILTIN} />
+        <CreateIssueModal open={creating} onClose={() => setCreating(false)} ctx={ctx} />
+      </>
+    )
+
+  return (
+    <>
+      {header}
+      <IssueTabs active="issues" />
+      <div className="is-toolbar">
+        <FilterBar
+          value={filter}
+          onChange={(f) => { setFilter(f); setActiveView(undefined) }}
+          projects={scope.projects}
+          facets={facets}
+          quick={[{ key: 'mine', label: 'Bana atanan' }, { key: 'overdue', label: 'Geciken' }]}
+          dateFilter
+          advancedFields={[{ key: 'title', label: 'Başlık' }, { key: 'key', label: 'Anahtar' }]}
+          views={views}
+          activeViewId={activeView}
+          onViewChange={(sv) => applyView(sv)}
+          onSaveView={(st) => setSaving(st)}
+          searchLabel="İşlerde ara"
+          sort={<SortMenu value={sort} onChange={(s) => setSort(s)} />}
+        />
+        <div className="is-toolbar-r">
+          <LayoutSwitch value={layout} onChange={(l) => display.set({ layout: l })} />
+          <ViewMenu display={display} set={display.set} />
+        </div>
+      </div>
+      <BulkBar ids={sel} ctx={ctx} onClear={() => setSelected([])} />
+      <div className="is-body">
+        {shown.length === 0 ? (
+          <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin ya da yeni bir iş oluşturun." action={!customer ? <Button variant="primary" onClick={() => setCreating(true)}>İş oluştur</Button> : undefined} />
+        ) : layout === 'list' ? (
+          <ListView {...v} />
+        ) : layout === 'board' ? (
+          <BoardView {...v} />
+        ) : layout === 'table' ? (
+          <TableView {...v} sort={sort} onSort={(s) => setSort(s)} />
+        ) : layout === 'calendar' ? (
+          <CalendarView {...v} />
+        ) : (
+          <TimelineView {...v} />
+        )}
+      </div>
+      {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
+      <CreateIssueModal open={creating} onClose={() => setCreating(false)} ctx={ctx} />
+      <Modal
+        open={saving !== null}
+        onClose={() => setSaving(null)}
+        title="Görünümü kaydet"
+        size="sm"
+        footer={
+          <>
+            <Button onClick={() => setSaving(null)}>İptal</Button>
+            <Button variant="primary" onClick={saveView}>Kaydet</Button>
+          </>
+        }
+      >
+        <Input label="Görünüm adı" value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Örn. Bu haftanın güvenlik işleri" />
+        <p className="subtle">Süzgeç, düzen, gruplama ve sıralama birlikte kaydedilir.</p>
+      </Modal>
+    </>
+  )
+}
+
+function SavedViewsPanel({ views, builtin, onOpen, onRemove }: { views: SavedIssueView[]; builtin: SavedView[]; onOpen: (v: SavedIssueView | SavedView) => void; onRemove: (id: string) => void }) {
+  return (
+    <div className="is-views">
+      <h2 className="is-h3">Hazır görünümler</h2>
+      <ul className="is-viewlist">
+        {builtin.map((b) => (
+          <li key={b.id}>
+            <span>{b.label}</span>
+            <Button size="sm" onClick={() => onOpen(b)}>Aç</Button>
+          </li>
+        ))}
+      </ul>
+      <h2 className="is-h3">Kayıtlı görünümlerim</h2>
+      {views.length === 0 ? (
+        <EmptyState title="Kayıtlı görünüm yok" description="İşler sayfasında süzgeç kurup Görünümler menüsünden “Bu görünümü kaydet” deyin." />
+      ) : (
+        <ul className="is-viewlist">
+          {views.map((b) => (
+            <li key={b.id}>
+              <span>{b.label} <span className="subtle">· {b.display.layout}</span></span>
+              <span>
+                <Button size="sm" onClick={() => onOpen(b)}>Aç</Button>{' '}
+                <Button size="sm" variant="subtle" onClick={() => onRemove(b.id)} aria-label={`${b.label} görünümünü sil`}>Sil</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+

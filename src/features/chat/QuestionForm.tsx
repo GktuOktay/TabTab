@@ -1,0 +1,68 @@
+import { useId, useState } from 'react'
+import { Button, Lozenge, Radio, Textarea } from '../../ui'
+import { useStore } from '../../mocks/store'
+import type { Question } from '../../mocks/types'
+
+/** Şık seç + yorum + Cevapla. Sohbet kartında ve diyagram popover'ında ortak. */
+export function QuestionForm({ question, onAnswered }: { question: Question; onAnswered?: () => void }) {
+  const answer = useStore((s) => s.answerQuestion)
+  const name = useId()
+  const [choice, setChoice] = useState<string>('')
+  const [comment, setComment] = useState('')
+
+  if (question.status !== 'open' || question.answer) {
+    const a = question.answer
+    const label = a ? (a.optionId ? question.options.find((o) => o.id === a.optionId)?.label : (a.custom ?? 'Hiçbiri')) : '—'
+    return (
+      <div className="qf-done">
+        <Lozenge tone="done">Cevaplandı</Lozenge> <span>{label}</span>
+        {a?.comment && <div className="subtle">{a.comment}</div>}
+      </div>
+    )
+  }
+
+  const submit = () => {
+    if (!choice) return
+    answer(question.id, { optionId: choice === '__none' ? null : choice, custom: choice === '__none' ? comment.trim() || undefined : undefined, comment: comment.trim() })
+    onAnswered?.()
+  }
+
+  return (
+    <form
+      className="qf"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <fieldset className="qf-opts">
+        <legend className="sr-only">{question.key} şıkları</legend>
+        {question.options.map((o) => (
+          <Radio
+            key={o.id}
+            name={name}
+            value={o.id}
+            checked={choice === o.id}
+            onChange={() => setChoice(o.id)}
+            label={
+              <span>
+                {o.label}
+                {question.recommendedOptionId === o.id && <span className="qf-rec"> Öneri</span>}
+                <span className="qf-sub">
+                  {o.pros} · {o.cons}
+                </span>
+              </span>
+            }
+          />
+        ))}
+        <Radio name={name} value="__none" checked={choice === '__none'} onChange={() => setChoice('__none')} label="Hiçbiri, şöyle olsun" />
+      </fieldset>
+      <Textarea aria-label={`${question.key} yorumu`} placeholder="Yorum (isteğe bağlı)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+      <div className="qf-actions">
+        <Button type="submit" variant="primary" size="sm" disabled={!choice}>
+          Cevapla
+        </Button>
+      </div>
+    </form>
+  )
+}

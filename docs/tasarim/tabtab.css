@@ -1,0 +1,204 @@
+/* TabTab tasarım token'ları ve temel bileşenler. Renkler Atlassian Design System'den uyarlanmıştır. */
+:root{
+  --bg:#FFFFFF; --bg-sunken:#F7F8F9; --bg-neutral:#091E420F; --bg-hover:#091E4214; --bg-pressed:#091E4224; --bg-selected:#E9F2FF;
+  --surface:#FFFFFF; --surface-overlay:#FFFFFF; --border:#091E4224; --border-input:#8590A2; --border-bold:#758195;
+  --text:#172B4D; --text-subtle:#44546F; --text-subtlest:#626F86; --text-disabled:#091E424F; --text-inverse:#FFFFFF;
+  --brand:#0C66E4; --brand-hover:#0055CC; --brand-soft:#E9F2FF; --link:#0C66E4; --focus:#388BFF;
+  --success:#1F845A; --success-bold:#22A06B; --success-soft:#DCFFF1;
+  --warning:#A54800; --warning-bold:#F5CD47; --warning-soft:#FFF7D6;
+  --danger:#AE2E24; --danger-bold:#C9372C; --danger-soft:#FFECEB;
+  --info:#0055CC; --info-bold:#1D7AFC; --info-soft:#E9F2FF;
+  --teal:#206A83; --teal-bold:#2898BD; --teal-soft:#E7F9FF;
+  --new-row:#FFF7D6; --scrim:#091E427D;
+  --shadow-raised:0 1px 1px #091E4240,0 0 1px #091E424F;
+  --shadow-overlay:0 8px 12px #091E4226,0 0 1px #091E424F;
+  --r-sm:4px; --r:6px; --r-lg:10px; --r-xl:14px; --r-full:999px;
+  /* hareket */
+  --d-fast:100ms; --d:150ms; --d-wide:200ms; --d-emph:2400ms;
+  --ease-in:cubic-bezier(.15,1,.3,1); --ease-out:cubic-bezier(.4,0,1,1);
+  --topbar-h:48px; --footer-h:24px; --side-w:240px;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#1D2125; --bg-sunken:#161A1D; --bg-neutral:#A1BDD914; --bg-hover:#A6C5E229; --bg-pressed:#BFDBF847; --bg-selected:#092957;
+  --surface:#22272B; --surface-overlay:#2C333A; --border:#A6C5E229; --border-input:#738496; --border-bold:#738496;
+  --text:#B6C2CF; --text-subtle:#9FADBC; --text-subtlest:#8C9BAB; --text-disabled:#BFDBF847; --text-inverse:#1D2125;
+  --brand:#579DFF; --brand-hover:#85B8FF; --brand-soft:#092957; --link:#579DFF; --focus:#85B8FF;
+  --success:#4BCE97; --success-bold:#2ABB7F; --success-soft:#164B35;
+  --warning:#F5CD47; --warning-bold:#F5CD47; --warning-soft:#533F04;
+  --danger:#F87168; --danger-bold:#F87168; --danger-soft:#5D1F1A;
+  --info:#85B8FF; --info-bold:#579DFF; --info-soft:#092957;
+  --teal:#9DD9EE; --teal-bold:#6CC3E0; --teal-soft:#164555;
+  --new-row:#533F04; --scrim:#10121499;
+  --shadow-raised:0 1px 1px #03040442,0 0 1px #03040480;
+  --shadow-overlay:0 0 0 1px #BCD6F00A,0 8px 12px #0304045C,0 0 1px #03040480;
+}}
+:root[data-theme="dark"]{
+  --bg:#1D2125; --bg-sunken:#161A1D; --bg-neutral:#A1BDD914; --bg-hover:#A6C5E229; --bg-pressed:#BFDBF847; --bg-selected:#092957;
+  --surface:#22272B; --surface-overlay:#2C333A; --border:#A6C5E229; --border-input:#738496; --border-bold:#738496;
+  --text:#B6C2CF; --text-subtle:#9FADBC; --text-subtlest:#8C9BAB; --text-disabled:#BFDBF847; --text-inverse:#1D2125;
+  --brand:#579DFF; --brand-hover:#85B8FF; --brand-soft:#092957; --link:#579DFF; --focus:#85B8FF;
+  --success:#4BCE97; --success-bold:#2ABB7F; --success-soft:#164B35;
+  --warning:#F5CD47; --warning-bold:#F5CD47; --warning-soft:#533F04;
+  --danger:#F87168; --danger-bold:#F87168; --danger-soft:#5D1F1A;
+  --info:#85B8FF; --info-bold:#579DFF; --info-soft:#092957;
+  --teal:#9DD9EE; --teal-bold:#6CC3E0; --teal-soft:#164555;
+  --new-row:#533F04; --scrim:#10121499;
+  --shadow-raised:0 1px 1px #03040442,0 0 1px #03040480;
+  --shadow-overlay:0 0 0 1px #BCD6F00A,0 8px 12px #0304045C,0 0 1px #03040480;
+}
+/* hareket seviyeleri: Tam / Azaltılmış / Kapalı (kullanıcı ayarı) */
+:root[data-motion="reduced"]{--d-fast:0ms;--d:80ms;--d-wide:80ms;--d-emph:1200ms}
+:root[data-motion="off"]{--d-fast:0ms;--d:0ms;--d-wide:0ms;--d-emph:0ms}
+:root[data-motion="off"] *,:root[data-motion="off"] *::before,:root[data-motion="off"] *::after{animation:none!important;transition:none!important}
+:root[data-motion="reduced"] .skel{animation:none}
+@media (prefers-reduced-motion:reduce){:root:not([data-motion="full"]){--d-fast:0ms;--d:80ms;--d-wide:80ms}}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:14px/20px Inter,-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em}
+h1{font-size:24px;line-height:28px} h2{font-size:20px;line-height:24px} h3{font-size:16px;line-height:20px} h4{font-size:14px;line-height:20px}
+code,.mono,kbd{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px}
+kbd{display:inline-block;padding:0 5px;min-width:18px;text-align:center;border:1px solid var(--border);border-bottom-width:2px;border-radius:var(--r-sm);color:var(--text-subtle);background:var(--surface);line-height:16px}
+.subtle{color:var(--text-subtle)} .subtlest{color:var(--text-subtlest)} .small{font-size:12px;line-height:16px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.i{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sep{height:1px;background:var(--border);margin:8px 0}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+
+/* düğme */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:var(--r);font:500 14px Inter;cursor:pointer;color:var(--text);background:var(--bg-neutral);transition:background var(--d-fast);white-space:nowrap}
+.btn:hover{background:var(--bg-hover)} .btn:active{background:var(--bg-pressed)}
+.btn.primary{background:var(--brand);color:var(--text-inverse)} .btn.primary:hover{background:var(--brand-hover)}
+.btn.warn{background:var(--warning-bold);color:#172B4D}
+.btn.danger{background:var(--danger-bold);color:#fff}
+:root[data-theme="dark"] .btn.danger{color:#1D2125}
+.btn.subtle{background:transparent} .btn.subtle:hover{background:var(--bg-hover)}
+.btn.sm{height:24px;padding:0 8px;font-size:13px}
+.btn.icon{width:32px;padding:0} .btn.icon.sm{width:24px}
+.btn[disabled]{background:var(--bg-neutral);color:var(--text-disabled);cursor:not-allowed}
+.btn.selected{background:var(--bg-selected);color:var(--brand)}
+
+/* lozenge, sayaç, avatar */
+.loz{display:inline-flex;align-items:center;height:16px;padding:0 4px;border-radius:var(--r-sm);font:700 11px/16px Inter;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;transition:background var(--d),color var(--d)}
+.loz.def{background:var(--bg-neutral);color:var(--text-subtle)} .loz.prog{background:var(--info-soft);color:var(--info)}
+.loz.done{background:var(--success-soft);color:var(--success)} .loz.warn{background:var(--warning-soft);color:var(--warning)}
+.loz.err{background:var(--danger-soft);color:var(--danger)} .loz.q{background:var(--teal-soft);color:var(--teal)}
+.cnt{display:inline-block;min-width:18px;height:16px;padding:0 5px;border-radius:var(--r-full);font:600 11px/16px Inter;text-align:center}
+.cnt.q{background:var(--teal-bold);color:#fff} .cnt.w{background:var(--warning-bold);color:#172B4D} .cnt.n{background:var(--bg-neutral);color:var(--text-subtle)} .cnt.e{background:var(--danger-bold);color:#fff}
+.cnt.tick{animation:tick var(--d-wide) var(--ease-in)}
+@keyframes tick{from{transform:translateY(-6px);opacity:0}}
+.av{width:24px;height:24px;border-radius:var(--r-full);display:inline-grid;place-items:center;font:600 10px Inter;color:#fff;flex:none}
+.av.sm{width:20px;height:20px;font-size:9px}
+.dot{width:8px;height:8px;border-radius:var(--r-full);flex:none}
+
+/* kart, yüzey */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px}
+.overlay{background:var(--surface-overlay);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-overlay)}
+
+/* menü (dropdown) */
+.menu{min-width:220px;padding:4px;animation:pop var(--d) var(--ease-in)}
+.menu .mi{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:var(--r);cursor:pointer;color:var(--text)}
+.menu .mi:hover,.menu .mi.act{background:var(--bg-hover)}
+.menu .mi .k{margin-left:auto}
+.menu .mh{padding:8px 8px 4px;font:600 11px Inter;text-transform:uppercase;letter-spacing:.04em;color:var(--text-subtlest)}
+@keyframes pop{from{opacity:0;transform:translateY(-4px)}}
+
+/* sekmeler */
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--border)}
+.tabs button{position:relative;border:0;background:none;padding:8px 8px 10px;font:500 14px Inter;color:var(--text-subtle);cursor:pointer}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:var(--brand)}
+.tabs button.on::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;background:var(--brand);border-radius:var(--r-full)}
+
+/* form */
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font:600 12px/16px Inter;color:var(--text-subtle)}
+.field label .req{color:var(--danger)}
+.help{font-size:12px;line-height:16px;color:var(--text-subtlest)}
+.err-msg{font-size:12px;line-height:16px;color:var(--danger);display:flex;gap:4px;align-items:center}
+.ok-msg{font-size:12px;line-height:16px;color:var(--success);display:flex;gap:4px;align-items:center}
+.input{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 8px;border:1px solid var(--border-input);border-radius:var(--r);background:var(--surface);transition:border-color var(--d-fast),box-shadow var(--d-fast)}
+.input:hover{background:var(--bg-sunken)}
+.input:focus-within{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus);background:var(--surface)}
+.input.invalid{border-color:var(--danger-bold);box-shadow:inset 0 0 0 1px var(--danger-bold)}
+.input.disabled{background:var(--bg-neutral);border-color:transparent;color:var(--text-disabled);cursor:not-allowed}
+.input input,.input select,.input textarea{flex:1;min-width:0;border:0;outline:0;background:none;color:inherit;font:14px/20px Inter;padding:7px 0}
+.input textarea{resize:vertical;min-height:72px}
+.input select{appearance:none;cursor:pointer}
+.input .i{color:var(--text-subtlest)}
+input::placeholder,textarea::placeholder{color:var(--text-subtlest)}
+.check{display:flex;align-items:flex-start;gap:8px;cursor:pointer;padding:2px 0}
+.check input{appearance:none;width:16px;height:16px;margin:2px 0 0;border:2px solid var(--border-input);border-radius:var(--r-sm);background:var(--surface);display:grid;place-items:center;flex:none;transition:background var(--d-fast),border-color var(--d-fast);cursor:pointer}
+.check input[type=radio]{border-radius:50%}
+.check input:checked{background:var(--brand);border-color:var(--brand)}
+.check input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:2px solid var(--text-inverse);border-top:0;border-right:0;rotate:-45deg;translate:0 -1px}
+.check input[type=radio]:checked::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--text-inverse)}
+.check input:indeterminate{background:var(--brand);border-color:var(--brand)}
+.check input:indeterminate::after{content:"";width:8px;height:2px;background:var(--text-inverse)}
+.toggle{position:relative;width:40px;height:20px;flex:none}
+.toggle input{appearance:none;position:absolute;inset:0;margin:0;border-radius:var(--r-full);background:var(--border-bold);cursor:pointer;transition:background var(--d)}
+.toggle input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform var(--d) var(--ease-in)}
+.toggle input:checked{background:var(--success-bold)}
+.toggle input:checked::after{transform:translateX(20px)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;color:var(--text-subtle);padding:4px 10px;font:500 13px Inter;cursor:pointer;transition:background var(--d-fast)}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--bg-selected);color:var(--brand)}
+.tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 4px 0 6px;border-radius:var(--r-full);background:var(--bg-neutral);color:var(--text);font-size:12px}
+.tag button{border:0;background:none;color:var(--text-subtlest);cursor:pointer;padding:0;display:grid;place-items:center;width:16px;height:16px;border-radius:var(--r-full)}
+.tag button:hover{background:var(--bg-hover);color:var(--text)}
+
+/* çip ve filtre */
+.chip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-full);background:var(--surface);color:var(--text-subtle);font:500 13px Inter;cursor:pointer;transition:background var(--d-fast)}
+.chip:hover{background:var(--bg-hover)}
+.chip.on{background:var(--bg-selected);border-color:var(--brand);color:var(--brand)}
+.chip .x{display:grid;place-items:center;width:16px;height:16px;border-radius:var(--r-full)}
+.chip .x:hover{background:var(--bg-hover)}
+
+/* tablo */
+table{border-collapse:collapse;width:100%}
+th{font:600 12px Inter;color:var(--text-subtle);text-align:left;padding:8px;border-bottom:2px solid var(--border);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle}
+tbody tr:hover td{background:var(--bg-hover)}
+tr.new td{animation:newrow var(--d-emph) ease-out}
+@keyframes newrow{0%,30%{background:var(--new-row)}100%{background:transparent}}
+
+/* modal, çekmece */
+.scrim{position:fixed;inset:0;background:var(--scrim);display:none;place-items:center;z-index:80;padding:16px}
+.scrim.on{display:grid;animation:fade var(--d) ease}
+.modal{width:min(var(--mw,480px),100%);max-height:calc(100vh - 64px);display:flex;flex-direction:column;background:var(--surface-overlay);border-radius:var(--r-xl);box-shadow:var(--shadow-overlay);animation:rise var(--d-wide) var(--ease-in)}
+.modal header{display:flex;align-items:center;gap:8px;padding:20px 24px 8px}
+.modal .mb{padding:8px 24px;overflow:auto}
+.modal footer{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px 20px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:var(--surface-overlay);box-shadow:var(--shadow-overlay);z-index:81;display:flex;flex-direction:column;transform:translateX(100%);transition:transform var(--d-wide) var(--ease-in)}
+.drawer.on{transform:none}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(8px) scale(.98)}}
+
+/* flag */
+#flags{position:fixed;left:16px;bottom:calc(var(--footer-h) + 16px);display:flex;flex-direction:column-reverse;gap:8px;z-index:90;width:min(400px,calc(100vw - 32px))}
+.flag{position:relative;display:flex;gap:12px;padding:14px 16px 14px 18px;border-radius:var(--r-lg);background:var(--surface-overlay);border:1px solid var(--border);box-shadow:var(--shadow-overlay);overflow:hidden;animation:fin var(--d-wide) var(--ease-in) both}
+.flag::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--acc)}
+.flag.urgent{background:var(--acc-soft);border-color:var(--acc)}
+.flag.out{animation:fout var(--d) var(--ease-out) forwards}
+.flag b{display:block;margin-bottom:2px}
+.flag .acts{display:flex;gap:12px;margin-top:8px}
+.flag .acts a{color:var(--link);font-weight:500;cursor:pointer}
+.flag .acts a:hover{text-decoration:underline}
+.flag .x{position:absolute;top:8px;right:8px}
+.flag .timer{position:absolute;left:4px;right:0;bottom:0;height:2px;background:var(--acc);opacity:.5;transform-origin:left;animation:timer var(--life,8s) linear forwards}
+.flag:hover .timer{animation-play-state:paused}
+@keyframes timer{to{transform:scaleX(0)}}
+@keyframes fin{from{opacity:0;transform:translateY(12px)}}
+@keyframes fout{to{opacity:0;transform:translateX(-16px)}}
+
+/* diğer */
+.skel{background:linear-gradient(90deg,var(--bg-neutral) 25%,var(--bg-hover) 50%,var(--bg-neutral) 75%);background-size:200% 100%;animation:shim 1.4s ease-in-out infinite;border-radius:var(--r)}
+@keyframes shim{from{background-position:200% 0}to{background-position:-200% 0}}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:var(--r-full);animation:spin .7s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+.tip{position:relative}
+.tip::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:50%;translate:-50% -4px;white-space:nowrap;background:var(--text);color:var(--bg);font:500 12px/16px Inter;padding:4px 8px;border-radius:var(--r-sm);opacity:0;pointer-events:none;transition:opacity var(--d-fast),translate var(--d-fast);z-index:5}
+.tip:hover::after,.tip:focus-visible::after{opacity:1;translate:-50% 0;transition-delay:300ms}

@@ -1,0 +1,91 @@
+import { Link, useSearchParams } from 'react-router-dom'
+import { Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs } from '../../ui'
+import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from '../../app/preferences'
+import { NotificationPrefs } from './settings'
+import { AuditTab } from './AuditTab'
+import { useStore } from '../../mocks/store'
+import { productRepos } from '../../mocks/selectors'
+import './dashboard.css'
+
+const POLICIES: Array<[string, string, string]> = [
+  ['main dalına push / merge', 'Her seferinde CEO onayı', 'Onay'],
+  ['Canlıya deploy', 'Her seferinde CEO onayı', 'Onay'],
+  ['Kalıcı silme', 'Yazarak onay; yedek doğrulanır', 'Onay'],
+  ['Herkese açık yayın', 'Her seferinde CEO onayı', 'Onay'],
+  ['Dış mesaj (e-posta, sohbet)', 'Her seferinde CEO onayı', 'Onay'],
+  ['Para ve ödeme', 'Her seferinde CEO onayı', 'Onay'],
+  ['Spec imzası', 'Passkey ile CEO imzası', 'İmza'],
+]
+
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'denetim', label: 'Denetim' }]
+
+/** TabTab'ın kendi (ürün) deposu: yönetilen projelerin depolarından ayrı gösterilir. */
+function ProductRepos() {
+  const repos = useStore((s) => s.repositories)
+  const prs = useStore((s) => s.pullRequests)
+  const list = productRepos(repos)
+  return (
+    <Card aria-labelledby="s-r">
+      <h2 id="s-r" className="dash-card-h" style={{ fontSize: 14 }}>Ürün deposu (TabTab)</h2>
+      <p className="subtle">TabTab uygulamasının kendi kaynak kodu. Yönetilen projelerin depoları ilgili projenin bilgi kartındadır.</p>
+      <ul className="dash-list">
+        {list.map((r) => (
+          <li key={r.id}>
+            <div className="t">
+              <a href={r.url} target="_blank" rel="noreferrer noopener">{r.url}</a>
+              <div className="m">{r.defaultBranch} · {prs.filter((p) => p.repoId === r.id && p.state === 'open').length} açık PR</div>
+            </div>
+            <Lozenge tone="def">Ürün</Lozenge>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
+/** /ayarlar: sekmeler `?t=genel|denetim`. */
+export function SettingsPage() {
+  const { theme, motion, setTheme, setMotion } = usePreferences()
+  const [params, setParams] = useSearchParams()
+  const raw = params.get('t')
+  const tab = TABS.some((t) => t.id === raw) ? (raw as string) : 'genel'
+  const setTab = (id: string) =>
+    setParams((prev) => {
+      const p = new URLSearchParams(prev)
+      if (id === 'genel') p.delete('t')
+      else p.set('t', id)
+      return p
+    })
+  return (
+    <>
+      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, onay politikaları ve denetim kaydı." />
+      <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
+      <div style={{ marginTop: 16 }}>
+        <TabPanel idPrefix="ayar" id="denetim" value={tab}>
+          <AuditTab />
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="genel" value={tab}>
+          <div className="dash-grid">
+            <Card aria-labelledby="s-b">
+              <h2 id="s-b" className="dash-card-h" style={{ fontSize: 14 }}>Bildirimler</h2>
+              <NotificationPrefs />
+            </Card>
+            <Card aria-labelledby="s-g">
+              <h2 id="s-g" className="dash-card-h" style={{ fontSize: 14 }}>Görünüm</h2>
+              <div className="dash-grid dash-2">
+                <div><b id="tema-l">Tema</b><div style={{ marginTop: 8 }}><Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((v) => ({ value: v, label: THEME_LABEL[v] }))} /></div></div>
+                <div><b id="hareket-l">Hareket</b><div style={{ marginTop: 8 }}><Segmented<Motion> aria-label="Hareket" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
+              </div>
+            </Card>
+            <ProductRepos />
+            <Card aria-labelledby="s-p">
+              <h2 id="s-p" className="dash-card-h" style={{ fontSize: 14 }}>Onay politikaları (özet)</h2>
+              <p className="subtle">Politikaları yalnız CEO değiştirir; ajan değiştiremez. <Link to="/onaylar">Bekleyen onaylar</Link></p>
+              <ul className="dash-list">{POLICIES.map(([n, r, t]) => <li key={n}><div className="t">{n}<div className="m">{r}</div></div><Lozenge tone="warn">{t}</Lozenge></li>)}</ul>
+            </Card>
+          </div>
+        </TabPanel>
+      </div>
+    </>
+  )
+}

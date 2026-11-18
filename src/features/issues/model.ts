@@ -1,0 +1,258 @@
+import type { Agent, Cycle, Issue, IssueState, Label, Module, Priority, Project } from '../../mocks/types'
+import { PRIORITY_RANK, type FilterSpec, type SortAccessors } from '../../ui'
+
+export type Layout = 'list' | 'board' | 'table' | 'calendar' | 'timeline'
+export type GroupKey = 'state' | 'priority' | 'assignee' | 'label' | 'project' | 'cycle' | 'module' | 'none'
+export type PropKey = 'key' | 'state' | 'priority' | 'assignee' | 'labels' | 'start' | 'due' | 'cycle' | 'module' | 'estimate'
+
+export const LAYOUTS: Array<{ value: Layout; label: string }> = [
+  { value: 'list', label: 'Liste' },
+  { value: 'board', label: 'Pano' },
+  { value: 'table', label: 'Tablo' },
+  { value: 'calendar', label: 'Takvim' },
+  { value: 'timeline', label: 'Zaman çizelgesi' },
+]
+
+export const GROUP_OPTIONS: Array<{ value: GroupKey; label: string }> = [
+  { value: 'state', label: 'Durum' },
+  { value: 'priority', label: 'Öncelik' },
+  { value: 'assignee', label: 'Atanan' },
+  { value: 'label', label: 'Etiket' },
+  { value: 'project', label: 'Proje' },
+  { value: 'cycle', label: 'Cycle' },
+  { value: 'module', label: 'Modül' },
+  { value: 'none', label: 'Yok' },
+]
+
+export const PROP_OPTIONS: Array<{ value: PropKey; label: string }> = [
+  { value: 'key', label: 'Anahtar' },
+  { value: 'state', label: 'Durum' },
+  { value: 'priority', label: 'Öncelik' },
+  { value: 'assignee', label: 'Atanan' },
+  { value: 'labels', label: 'Etiket' },
+  { value: 'start', label: 'Başlangıç' },
+  { value: 'due', label: 'Bitiş' },
+  { value: 'cycle', label: 'Cycle' },
+  { value: 'module', label: 'Modül' },
+  { value: 'estimate', label: 'Tahmin' },
+]
+export const DEFAULT_PROPS: PropKey[] = ['key', 'state', 'priority', 'assignee', 'labels', 'due']
+
+export const PRIORITIES: Array<{ value: Priority; label: string; color: string }> = [
+  { value: 'urgent', label: 'Acil', color: 'var(--danger-bold)' },
+  { value: 'high', label: 'Yüksek', color: 'var(--warning)' },
+  { value: 'medium', label: 'Orta', color: 'var(--warning-bold)' },
+  { value: 'low', label: 'Düşük', color: 'var(--info-bold)' },
+  { value: 'none', label: 'Yok', color: 'var(--text-subtlest)' },
+]
+export const PRIORITY_LABEL: Record<Priority, string> = Object.fromEntries(PRIORITIES.map((p) => [p.value, p.label])) as Record<Priority, string>
+export const PRIORITY_COLOR: Record<Priority, string> = Object.fromEntries(PRIORITIES.map((p) => [p.value, p.color])) as Record<Priority, string>
+
+export const GROUP_NAME: Record<string, string> = { backlog: 'Backlog', unstarted: 'Başlanmadı', started: 'Başladı', completed: 'Tamamlandı', canceled: 'İptal' }
+
+const ROLE_NAME: Record<string, string> = {
+  'business-analyst': 'İş analisti',
+  'software-architect': 'Yazılım mimarı',
+  'qa-engineer': 'QA mühendisi',
+  appsec: 'Güvenlik (appsec)',
+  'react-engineer': 'React mühendisi',
+  'devops-sre': 'DevOps / SRE',
+  'delivery-manager': 'Teslimat yöneticisi',
+  'spec-critic': 'Spec eleştirmeni',
+}
+
+export interface Person {
+  id: string
+  name: string
+  short: string
+  color: string
+}
+
+/** Veri bağlamı: etiket, cycle, modül, ajan, durum, proje listeleri (kapsama göre). */
+export interface Ctx {
+  states: IssueState[]
+  labels: Label[]
+  cycles: Cycle[]
+  modules: Module[]
+  agents: Agent[]
+  projects: Project[]
+  multi: boolean
+}
+
+export function personOf(ctx: Pick<Ctx, 'agents'>, id: string): Person {
+  if (id === 'ceo') return { id, name: 'CEO', short: 'CEO', color: 'var(--brand)' }
+  const a = ctx.agents.find((x) => x.id === id)
+  return a ? { id, name: ROLE_NAME[a.role] ?? a.role, short: a.short, color: a.color } : { id, name: id, short: id.slice(0, 2).toUpperCase(), color: 'var(--text-subtlest)' }
+}
+
+export const peopleOf = (ctx: Pick<Ctx, 'agents'>): Person[] => ['ceo', ...ctx.agents.map((a) => a.id)].map((id) => personOf(ctx, id))
+
+export const stateOf = (ctx: Ctx, i: Issue) => ctx.states.find((s) => s.id === i.stateId)
+
+/* ---------- süzgeç ve sıralama ---------- */
+
+export const sortAccessors: SortAccessors<Issue> = {
+  updated: (i) => i.updatedAt,
+  created: (i) => i.createdAt,
+  due: (i) => i.dueDate,
+  priority: (i) => PRIORITY_RANK[i.priority],
+  name: (i) => i.title,
+}
+
+export function issueSpec(ctx: Ctx, me = 'ceo'): FilterSpec<Issue> {
+  const labelName = (id: string) => ctx.labels.find((l) => l.id === id)?.name ?? id
+  return {
+    search: (i) => `${i.key} ${i.title}`,
+    facets: {
+      project: (i) => i.projectId,
+      status: (i) => i.status,
+      group: (i) => ctx.states.find((x) => x.id === i.stateId)?.group ?? '',
+      priority: (i) => i.priority,
+      assignee: (i) => (i.assignees.length ? i.assignees : ['none']),
+      label: (i) => (i.labelIds.length ? i.labelIds.map(labelName) : ['none']),
+      cycle: (i) => i.cycleId ?? 'none',
+      module: (i) => i.moduleId ?? 'none',
+    },
+    date: (i) => i.updatedAt,
+    quick: { mine: (i) => i.assignees.includes(me), overdue: (i) => !!i.dueDate && i.dueDate < todayStr() && i.status !== 'done' && i.status !== 'canceled' },
+    fields: { title: (i) => i.title, key: (i) => i.key },
+  }
+}
+
+/* ---------- gruplama ---------- */
+
+export interface Group {
+  id: string
+  label: string
+  color?: string
+  items: Issue[]
+}
+
+const uniqueBy = <T,>(xs: T[], key: (x: T) => string) => {
+  const seen = new Set<string>()
+  return xs.filter((x) => (seen.has(key(x)) ? false : (seen.add(key(x)), true)))
+}
+
+function defsFor(key: GroupKey, ctx: Ctx): Array<{ id: string; label: string; color?: string }> {
+  switch (key) {
+    case 'state':
+      return uniqueBy([...ctx.states].sort((a, b) => a.order - b.order), (s) => s.slug).map((s) => ({ id: s.slug, label: s.name, color: s.color }))
+    case 'priority':
+      return PRIORITIES.map((p) => ({ id: p.value, label: p.label, color: p.color }))
+    case 'assignee':
+      return [...peopleOf(ctx).map((p) => ({ id: p.id, label: p.name, color: p.color })), { id: 'none', label: 'Atanmamış' }]
+    case 'label':
+      return [...uniqueBy(ctx.labels, (l) => l.name).map((l) => ({ id: l.name, label: l.name, color: l.color })), { id: 'none', label: 'Etiketsiz' }]
+    case 'project':
+      return ctx.projects.map((p) => ({ id: p.id, label: p.title, color: p.color }))
+    case 'cycle':
+      return [...uniqueBy(ctx.cycles, (c) => c.name).map((c) => ({ id: c.name, label: c.name })), { id: 'none', label: 'Cycle yok' }]
+    case 'module':
+      return [...uniqueBy(ctx.modules, (m) => m.name).map((m) => ({ id: m.name, label: m.name })), { id: 'none', label: 'Modül yok' }]
+    default:
+      return [{ id: 'all', label: 'Tüm işler' }]
+  }
+}
+
+function memberOf(key: GroupKey, ctx: Ctx, i: Issue): string[] {
+  switch (key) {
+    case 'state':
+      return [i.status]
+    case 'priority':
+      return [i.priority]
+    case 'assignee':
+      return i.assignees.length ? i.assignees : ['none']
+    case 'label':
+      return i.labelIds.length ? i.labelIds.map((id) => ctx.labels.find((l) => l.id === id)?.name ?? id) : ['none']
+    case 'project':
+      return [i.projectId]
+    case 'cycle':
+      return [ctx.cycles.find((c) => c.id === i.cycleId)?.name ?? 'none']
+    case 'module':
+      return [ctx.modules.find((m) => m.id === i.moduleId)?.name ?? 'none']
+    default:
+      return ['all']
+  }
+}
+
+/** İşleri gruplara böler. `all` = boş grupları da döndür (pano sütunları). */
+export function groupIssues(items: Issue[], key: GroupKey, ctx: Ctx, all = false): Group[] {
+  const defs = defsFor(key, ctx)
+  const groups: Group[] = defs.map((d) => ({ ...d, items: [] }))
+  const byId = new Map(groups.map((g) => [g.id, g]))
+  for (const i of items) for (const id of memberOf(key, ctx, i)) byId.get(id)?.items.push(i)
+  return all || key === 'none' ? groups : groups.filter((g) => g.items.length > 0)
+}
+
+export type Drop = { ok: true; patch: Partial<Pick<Issue, 'status' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId'>> } | { ok: false; reason: string }
+
+/** Bir işi başka gruba taşırken uygulanacak yama. Proje değişimi desteklenmez. */
+export function dropPatch(key: GroupKey, groupId: string, issue: Issue, ctx: Ctx): Drop {
+  switch (key) {
+    case 'state':
+      return { ok: true, patch: { status: groupId as Issue['status'] } }
+    case 'priority':
+      return { ok: true, patch: { priority: groupId as Priority } }
+    case 'assignee':
+      return { ok: true, patch: { assignees: groupId === 'none' ? [] : [groupId] } }
+    case 'label': {
+      if (groupId === 'none') return { ok: true, patch: { labelIds: [] } }
+      const l = ctx.labels.find((x) => x.projectId === issue.projectId && x.name === groupId)
+      return l ? { ok: true, patch: { labelIds: [l.id] } } : { ok: false, reason: 'Bu etiket işin projesinde yok.' }
+    }
+    case 'project':
+      return groupId === issue.projectId ? { ok: true, patch: {} } : { ok: false, reason: 'İş başka projeye taşınamaz.' }
+    case 'cycle': {
+      if (groupId === 'none') return { ok: true, patch: { cycleId: null } }
+      const c = ctx.cycles.find((x) => x.projectId === issue.projectId && x.name === groupId)
+      return c ? { ok: true, patch: { cycleId: c.id } } : { ok: false, reason: 'Bu cycle işin projesinde yok.' }
+    }
+    case 'module': {
+      if (groupId === 'none') return { ok: true, patch: { moduleId: null } }
+      const m = ctx.modules.find((x) => x.projectId === issue.projectId && x.name === groupId)
+      return m ? { ok: true, patch: { moduleId: m.id } } : { ok: false, reason: 'Bu modül işin projesinde yok.' }
+    }
+    default:
+      return { ok: true, patch: {} }
+  }
+}
+
+/** Alt iş sayıları (üst iş id'si -> [tamamlanan, toplam]). */
+export function subCounts(all: Issue[]): Map<string, [number, number]> {
+  const m = new Map<string, [number, number]>()
+  for (const i of all) {
+    if (!i.parentId || i.archived) continue
+    const c = m.get(i.parentId) ?? [0, 0]
+    c[1]++
+    if (i.status === 'done') c[0]++
+    m.set(i.parentId, c)
+  }
+  return m
+}
+
+/* ---------- tarih yardımcıları ---------- */
+
+export const pad = (n: number) => String(n).padStart(2, '0')
+export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export const todayStr = () => ymd(new Date())
+export const parseYmd = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+export const addDays = (s: string, n: number) => {
+  const d = parseYmd(s)
+  d.setDate(d.getDate() + n)
+  return ymd(d)
+}
+export const diffDays = (a: string, b: string) => Math.round((parseYmd(b).getTime() - parseYmd(a).getTime()) / 86_400_000)
+export const isOpen = (i: Issue) => i.status !== 'done' && i.status !== 'canceled'
+
+export interface DisplayLike {
+  layout: Layout
+  group: GroupKey
+  subGroup: GroupKey
+  showSub: boolean
+  props: PropKey[]
+}
+
+export const PRIORITY_RANKS: Record<Priority, number> = PRIORITY_RANK as Record<Priority, number>

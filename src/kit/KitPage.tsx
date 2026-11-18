@@ -1,0 +1,257 @@
+import { useMemo, useState } from 'react'
+import { Bell, Plus, Settings, Trash2, User } from 'lucide-react'
+import {
+  Avatar, Button, Card, Checkbox, ConfirmDialog, CountBadge, DataTable, DatePicker, DetailLayout, Drawer, EmptyState, FilterBar, Input, Lozenge, Menu, Modal,
+  PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, Toggle, Tooltip, applyFilter, emptyFilter, useFlags,
+  type Column, type FilterSpec, type FilterState, type LozengeTone,
+} from '../ui'
+import { useOverlays } from '../app/overlays'
+import { usePreferences, MOTION_LABEL, THEME_LABEL, type Motion, type Theme } from '../app/preferences'
+
+interface Row {
+  id: string
+  key: string
+  title: string
+  project: string
+  status: 'Cevap bekliyor' | 'Karar' | 'Cevaplandı'
+  date: string
+}
+
+const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
+const ROWS: Row[] = [
+  { id: '1', key: 'S-16', title: 'Yedekleme hedefi yerel disk mi, NAS mı?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(0) },
+  { id: '2', key: 'S-15', title: 'Müşteri portalında giriş e-posta mı, telefon mu?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(0) },
+  { id: '3', key: 'S-14', title: 'Ajanların Docker erişimi nasıl sınırlansın?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(1) },
+  { id: '4', key: 'S-9', title: 'Hesap silme 30 gün beklesin mi?', project: 'InstaAnalytic', status: 'Karar', date: day(6) },
+  { id: '5', key: 'S-8', title: 'Grafikler haftalık mı aylık mı?', project: 'InstaAnalytic', status: 'Cevaplandı', date: day(9) },
+  { id: '6', key: 'S-5', title: 'API kotası aşılınca ne olsun?', project: 'TwitterAnalytic', status: 'Cevap bekliyor', date: day(12) },
+]
+const TONE: Record<Row['status'], LozengeTone> = { 'Cevap bekliyor': 'q', Karar: 'done', Cevaplandı: 'prog' }
+const SPEC: FilterSpec<Row> = {
+  search: (r) => `${r.key} ${r.title}`,
+  facets: { status: (r) => r.status, project: (r) => r.project },
+  date: (r) => r.date,
+  fields: { title: (r) => r.title, project: (r) => r.project, status: (r) => r.status },
+  quick: { open: (r) => r.status === 'Cevap bekliyor' },
+}
+const COLUMNS: Column<Row>[] = [
+  { key: 'key', header: 'No', width: 80, sortValue: (r) => r.key, render: (r) => <span className="mono subtle">{r.key}</span> },
+  { key: 'title', header: 'Soru', sortValue: (r) => r.title },
+  { key: 'project', header: 'Proje', sortValue: (r) => r.project, hideOnSmall: true },
+  { key: 'status', header: 'Durum', sortValue: (r) => r.status, render: (r) => <Lozenge tone={TONE[r.status]}>{r.status}</Lozenge> },
+  { key: 'date', header: 'Tarih', sortValue: (r) => r.date, render: (r) => new Date(r.date).toLocaleDateString('tr-TR') },
+]
+
+function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={`k-${id}`} style={{ marginTop: 40 }}>
+      <h2 id={`k-${id}`}>{title}</h2>
+      {lead && <p className="lead">{lead}</p>}
+      {children}
+    </section>
+  )
+}
+
+/** Geliştirici için tek sayfa: tüm ortak bileşenler. Rota: /_kit */
+export function KitPage() {
+  const { push, lifeSeconds, setLife } = useFlags()
+  const { openNotifications, setPalette, openQuick } = useOverlays()
+  const { theme, setTheme, motion, setMotion } = usePreferences()
+
+  const [tab, setTab] = useState('a')
+  const [modal, setModal] = useState<'sm' | 'md' | 'sign' | 'danger' | null>(null)
+  const [drawer, setDrawer] = useState(false)
+  const [filter, setFilter] = useState<FilterState>(emptyFilter())
+  const [tags, setTags] = useState(['güvenlik', 'docker'])
+  const [seg, setSeg] = useState('normal')
+  const [on, setOn] = useState(true)
+  const [state, setState] = useState<'ok' | 'loading' | 'empty' | 'error'>('ok')
+  const [text, setText] = useState('')
+  const [email, setEmail] = useState('ceo@')
+
+  const filtered = useMemo(() => applyFilter(ROWS, filter, SPEC), [filter])
+  const facets = useMemo(
+    () => [
+      { key: 'status', label: 'Durum', options: ['Cevap bekliyor', 'Karar', 'Cevaplandı'].map((v) => ({ value: v, count: ROWS.filter((r) => r.status === v).length })) },
+      { key: 'project', label: 'Proje', options: [...new Set(ROWS.map((r) => r.project))].map((v) => ({ value: v, count: ROWS.filter((r) => r.project === v).length })) },
+    ],
+    [],
+  )
+  const rows = state === 'ok' ? filtered : []
+
+  return (
+    <>
+      <PageHeader crumbs={[{ label: 'Geliştirici' }, { label: 'Bileşen kitabı' }]} title="Bileşen kitabı" meta={<Lozenge tone="prog">/_kit</Lozenge>} description="src/ui altındaki tüm ortak bileşenler. Props ve örnekler: src/ui/README.md." />
+
+      <Section id="btn" title="Düğme, rozet, avatar">
+        <Card>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Button>Varsayılan</Button>
+            <Button variant="primary">Birincil</Button>
+            <Button variant="warn">İmzala</Button>
+            <Button variant="danger">Sil</Button>
+            <Button variant="subtle">Zeminsiz</Button>
+            <Button size="sm">Küçük</Button>
+            <Button icon aria-label="Ayarlar"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
+            <Button loading>Yükleniyor</Button>
+            <Button disabled>Devre dışı</Button>
+          </div>
+          <div className="sep" />
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Lozenge>Yapılacak</Lozenge><Lozenge tone="prog">Devam ediyor</Lozenge><Lozenge tone="done">Tamam</Lozenge><Lozenge tone="warn">İmza bekliyor</Lozenge><Lozenge tone="err">Hata</Lozenge><Lozenge tone="q">Soru</Lozenge>
+            <CountBadge value={3} tone="q" /><CountBadge value={1} tone="w" /><CountBadge value={5} tone="e" /><CountBadge value={12} tone="n" />
+            <Avatar label="BA" color="#206A83" title="business-analyst" /><Avatar label="SEC" color="#A54800" size="sm" /><Avatar label="TT" color="#206A83" shape="square" size="sm" />
+            <Tooltip label="İpucu metni"><Button size="sm">Üzerine gelin</Button></Tooltip>
+          </div>
+        </Card>
+      </Section>
+
+      <Section id="tabs" title="Sekmeler, menü, popover">
+        <Card>
+          <Tabs aria-label="Örnek sekmeler" idPrefix="kit" value={tab} onChange={setTab} items={[{ id: 'a', label: 'Ayrıntı' }, { id: 'b', label: 'Etkinlik', count: 3, countTone: 'q' }, { id: 'c', label: 'Kanıt' }]} />
+          <div style={{ padding: '12px 0' }}>
+            <TabPanel idPrefix="kit" id="a" value={tab}>Ayrıntı içeriği</TabPanel>
+            <TabPanel idPrefix="kit" id="b" value={tab}>Etkinlik içeriği</TabPanel>
+            <TabPanel idPrefix="kit" id="c" value={tab}>Kanıt içeriği</TabPanel>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Menu
+              label="Örnek menü"
+              items={[
+                { type: 'header', id: 'h', label: 'Eylemler' },
+                { id: 'a', label: 'Kullanıcı', icon: User, onSelect: () => push({ channel: 'bildirim', title: 'Kullanıcı seçildi' }) },
+                { id: 'b', label: 'Ayarlar', icon: Settings, hint: <kbd>G S</kbd>, onSelect: () => undefined },
+                { type: 'separator', id: 's' },
+                { id: 'c', label: 'Sil', icon: Trash2, danger: true, onSelect: () => undefined },
+              ]}
+              trigger={(p) => <Button {...p}>Menü</Button>}
+            />
+            <Popover label="Örnek popover" trigger={(p) => <Button {...p}>Popover</Button>} style={{ width: 260, padding: 12 }}>
+              {({ close }) => (<div><p style={{ margin: '0 0 8px' }}>Serbest içerik. Esc ya da dışarı tıklama kapatır.</p><Button size="sm" onClick={close}>Kapat</Button></div>)}
+            </Popover>
+          </div>
+        </Card>
+      </Section>
+
+      <Section id="overlay" title="Modal, çekmece, flag, bildirim merkezi, palet">
+        <div className="grid g3">
+          <Card><h4>Modal</h4><div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="warn" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
+          <Card><h4>Çekmece</h4><div style={{ marginTop: 8 }}><Button size="sm" onClick={() => setDrawer(true)}>Aç</Button></div></Card>
+          <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button><Button size="sm" onClick={() => openQuick()}>Hızlı istek</Button></div></Card>
+        </div>
+        <Card style={{ marginTop: 12 }}>
+          <h4>Flag</h4>
+          <p className="subtle small">En fazla 3 yığın · normal {lifeSeconds} sn · acil kapanmaz · 10 sn içinde aynı iş "+n" olur.</p>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Button size="sm" onClick={() => push({ channel: 'soru', title: 'Yeni soru · S-16', description: 'business-analyst müşteri portalı girişini soruyor.', actions: [{ label: 'Cevapla' }, { label: 'Sonra' }] })}>Soru</Button>
+            <Button size="sm" onClick={() => push({ channel: 'onay', title: 'İmza bekliyor · spec-0004 v1.2', description: 'Tüm kapılar geçti.', actions: [{ label: 'İmzala' }, { label: 'Aç' }] })}>Onay (acil)</Button>
+            <Button size="sm" onClick={() => push({ channel: 'bildirim', title: 'QA geçti · SRI-42', description: '18/18 kabul ölçütü kanıtlandı.' })}>Bilgi</Button>
+            <Button size="sm" onClick={() => push({ channel: 'basari', title: 'Kaydedildi', actions: [{ label: 'Geri al' }] })}>Başarı</Button>
+            <Button size="sm" onClick={() => push({ channel: 'hata', title: 'CI düştü · SRI-51', description: '2 test başarısız.' })}>Hata (acil)</Button>
+            <Button size="sm" onClick={() => { for (let i = 0; i < 3; i++) push({ channel: 'bildirim', title: 'Aynı iş' }) }}>Gruplama</Button>
+            <Segmented aria-label="Flag süresi" value={String(lifeSeconds)} onChange={(v) => setLife(Number(v))} options={[{ value: '5', label: '5 sn' }, { value: '8', label: '8 sn' }, { value: '15', label: '15 sn' }]} />
+          </div>
+        </Card>
+      </Section>
+
+      <Section id="form" title="Girdiler" lead="Etiket üstte, yardım altta, hata kırmızı ikonla. Doğrulama alandan çıkınca yapılır.">
+        <div className="grid g2">
+          <Card style={{ display: 'grid', gap: 16 }}>
+            <Input label="Başlık" required help="Kısa ve eyleme dönük." defaultValue="Müşteri portalı girişi" />
+            <Input label="E-posta" icon={<User className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} value={email} onChange={(e) => setEmail(e.target.value)} error={email.includes('@') && email.split('@')[1] ? undefined : 'Geçerli bir e-posta girin.'} ok={email.split('@')[1] ? 'Geçerli.' : undefined} />
+            <Input label="Devre dışı" disabled value="Yalnız okunur" readOnly />
+            <Textarea label="Açıklama" placeholder="Ne istendiğini birkaç cümleyle yazın" maxLength={500} counter value={text} onChange={(e) => setText(e.target.value)} />
+          </Card>
+          <Card style={{ display: 'grid', gap: 16 }}>
+            <Select label="Faz" options={[{ value: 'f1', label: 'F1 Stabilizasyon' }, { value: 'f2', label: 'F2 Müşteri portalı' }]} />
+            <TagInput label="Etiketler" value={tags} onChange={setTags} />
+            <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <DatePicker label="Bitiş tarihi" defaultValue="2026-11-30" />
+              <Input label="Tahmin (saat)" type="number" min={0} defaultValue={4} />
+            </div>
+            <div className="field"><label id="kit-pri">Öncelik</label><Segmented aria-label="Öncelik" value={seg} onChange={setSeg} options={[{ value: 'low', label: 'Düşük' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'Yüksek' }, { value: 'urgent', label: 'Acil' }]} /></div>
+            <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '4px 12px' }}>
+              <Checkbox label="Müşteriye açık" defaultChecked />
+              <Checkbox label="Kısmen seçili" indeterminate />
+              <Radio name="kit-r" label="Spec'e bağla" defaultChecked />
+              <Radio name="kit-r" label="Bağımsız görev" />
+              <Toggle label="Otomatik iş alımı" checked={on} onChange={setOn} />
+            </div>
+          </Card>
+        </div>
+      </Section>
+
+      <Section id="list" title="Filtre ve tablo" lead="Her listede aynı çift: FilterBar + DataTable. Durum adrese yazılacaksa useUrlFilter kullanın.">
+        <Card>
+          <FilterBar
+            value={filter}
+            onChange={setFilter}
+            facets={facets}
+            quick={[{ key: 'open', label: 'Beni bekleyen', icon: User }]}
+            dateFilter
+            advancedFields={[{ key: 'title', label: 'Soru' }, { key: 'project', label: 'Proje' }, { key: 'status', label: 'Durum' }]}
+            views={[{ id: 'all', label: 'Tümü', state: emptyFilter() }, { id: 'open', label: 'Açık sorular', pinned: true, state: { ...emptyFilter(), facets: { status: ['Cevap bekliyor'] } } }]}
+            onSaveView={() => push({ channel: 'basari', title: 'Görünüm kaydedildi' })}
+          />
+          <div className="row" style={{ margin: '12px 0' }}>
+            <span className="subtle small">Durum:</span>
+            <Segmented aria-label="Tablo durumu" value={state} onChange={setState} options={[{ value: 'ok', label: 'Veri' }, { value: 'loading', label: 'Yükleniyor' }, { value: 'empty', label: 'Boş' }, { value: 'error', label: 'Hata' }]} />
+          </div>
+          <DataTable
+            caption="Örnek soru listesi"
+            columns={COLUMNS}
+            rows={state === 'empty' ? [] : rows}
+            getRowId={(r) => r.id}
+            loading={state === 'loading'}
+            error={state === 'error' ? 'Sunucuya ulaşılamadı. Biraz sonra yeniden deneyin.' : undefined}
+            onRetry={() => setState('ok')}
+            selectable
+            defaultSort={{ key: 'date', dir: 'desc' }}
+            totalCount={ROWS.length}
+            pageSizeKey="kit"
+            onRowClick={(r) => push({ channel: 'bildirim', title: `${r.key} açıldı` })}
+            empty={<EmptyState title="Bu filtreyle sonuç yok" description="Filtreleri gevşetin ya da hepsini temizleyin." action={<Button size="sm" onClick={() => setFilter(emptyFilter())}>Temizle</Button>} />}
+          />
+        </Card>
+      </Section>
+
+      <Section id="states" title="Boş durum, iskelet, detay düzeni">
+        <div className="grid g2">
+          <Card><EmptyState title="Henüz soru yok" description="Ajanlar soru açınca burada görünür." action={<Button size="sm"><Plus size={14} strokeWidth={1.75} aria-hidden="true" />Hızlı istek</Button>} /></Card>
+          <Card><Skeleton lines={3} height={16} /></Card>
+        </div>
+        <Card style={{ marginTop: 12 }}>
+          <DetailLayout
+            header={{ crumbs: [{ label: 'SR.IMS' }, { label: 'Sorular' }, { label: 'S-14' }], title: 'Ajanların Docker erişimi nasıl sınırlansın?', meta: <Lozenge tone="q">Cevap bekliyor</Lozenge> }}
+            actions={<Card><h4>Cevapla</h4><p className="subtle small">Eylem paneli: sağda sabit, mobilde altta.</p><Button variant="primary">Cevapla</Button></Card>}
+            links={<span className="subtle">spec-0004 → SRI-43</span>}
+            comments={<span className="subtle">Henüz yorum yok.</span>}
+          >
+            <p>Anlatım gövdesi: bağlam, seçeneklerin artı/eksisi, diyagram.</p>
+          </DetailLayout>
+        </Card>
+      </Section>
+
+      <Section id="pref" title="Tema ve hareket">
+        <Card>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 24 }}>
+            <Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((t) => ({ value: t, label: THEME_LABEL[t] }))} />
+            <Segmented<Motion> aria-label="Hareket seviyesi" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ value: m, label: MOTION_LABEL[m] }))} />
+          </div>
+        </Card>
+      </Section>
+
+      <Modal open={modal === 'sm'} onClose={() => setModal(null)} title="Görev duraklatılsın mı?" size="sm" footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Duraklat</Button></>}>
+        <p className="subtle" style={{ margin: 0 }}>SRI-51 üzerinde çalışan react-engineer durur.</p>
+      </Modal>
+      <Modal open={modal === 'md'} onClose={() => setModal(null)} title="Yeni görev" size="md" closeButton footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Oluştur</Button></>}>
+        <Input label="Başlık" required />
+      </Modal>
+      <ConfirmDialog open={modal === 'sign'} onClose={() => setModal(null)} tone="warn" title="spec-0004 v1.2'yi imzala" description="İmza bu sürüme bağlanır. Spec değişirse yeniden imza istenir." confirmLabel="Passkey ile imzala" onConfirm={() => { setModal(null); push({ channel: 'basari', title: 'İmzalandı · spec-0004 v1.2' }) }} />
+      <ConfirmDialog open={modal === 'danger'} onClose={() => setModal(null)} tone="danger" title="Proje kalıcı olarak silinsin mi?" description={<>InstaAnalytic ve içindeki 214 kayıt silinir. <b>Bu işlem geri alınamaz.</b></>} confirmLabel="Kalıcı sil" typeToConfirm="InstaAnalytic" onConfirm={() => setModal(null)} />
+      <Drawer open={drawer} onClose={() => setDrawer(false)} title="SRI-51 · Giriş ekranı hata durumları">
+        <p className="subtle">Liste arkada görünür kalır; çekmece kapanınca yer değişmez.</p>
+      </Drawer>
+    </>
+  )
+}

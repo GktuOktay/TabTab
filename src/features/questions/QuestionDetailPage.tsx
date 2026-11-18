@@ -1,0 +1,280 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Star } from 'lucide-react'
+import { Button, DetailLayout, Lozenge, Radio, Textarea } from '../../ui'
+import { useStore } from '../../mocks/store'
+import type { Question } from '../../mocks/types'
+import { fullDate, timeOfDay } from '../../mocks/format'
+import { useScopedTo } from '../../mocks/scope'
+import { isVisible } from '../../mocks/selectors'
+import { useCarrySearch, usePhaseName, useProjectOf, useRecordNav } from './hooks'
+import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
+import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
+import { Prose } from './Prose'
+import './questions.css'
+
+const NONE = 'none'
+const ANSWER_DELAY_MS = 400
+
+function OptionsTable({ q }: { q: Question }) {
+  return (
+    <div className="qa-tablewrap">
+      <table>
+        <caption className="sr-only">Seçeneklerin artıları ve eksileri</caption>
+        <thead>
+          <tr>
+            <th scope="col">Seçenek</th>
+            <th scope="col">Artı</th>
+            <th scope="col">Eksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {q.options.map((o) => (
+            <tr key={o.id}>
+              <th scope="row">
+                {o.label} {q.recommendedOptionId === o.id && <Lozenge tone="done">Önerilen</Lozenge>}
+              </th>
+              <td className="qa-pro">{o.pros}</td>
+              <td className="qa-con">{o.cons}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Soru -> seçenekler akışı; tablonun görsel özeti (ekran okuyucudan gizli). */
+function FlowDiagram({ q }: { q: Question }) {
+  return (
+    <div className="qa-flow" aria-hidden="true">
+      <div className="qa-flow-q">{q.key}</div>
+      <div className="qa-flow-arrow" />
+      <div className="qa-flow-opts">
+        {q.options.map((o) => (
+          <div key={o.id} className={q.recommendedOptionId === o.id ? 'qa-flow-opt rec' : 'qa-flow-opt'}>
+            {o.label}
+          </div>
+        ))}
+        <div className="qa-flow-opt none">Hiçbiri, şöyle olsun</div>
+      </div>
+    </div>
+  )
+}
+
+function AnswerBand({ q }: { q: Question }) {
+  const a = q.answer
+  if (!a) return null
+  const opt = q.options.find((o) => o.id === a.optionId)
+  return (
+    <div className="qa-band" role="status">
+      <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
+      <div>
+        <strong>Cevaplandı</strong> · {opt ? opt.label : 'Hiçbiri, şöyle olsun'} · {fullDate(a.at)} {timeOfDay(a.at)}
+        {a.custom && <div className="qa-band-sub">{a.custom}</div>}
+        {a.comment && <div className="qa-band-sub">Yorum: {a.comment}</div>}
+      </div>
+    </div>
+  )
+}
+
+function RoundProgress({ q }: { q: Question }) {
+  const search = useCarrySearch()
+  const all = useStore((s) => s.questions)
+  const customerView = useStore((s) => s.customerView)
+  const round = useMemo(
+    () =>
+      q.roundId ? all.filter((x) => x.roundId === q.roundId && x.projectId === q.projectId && (!customerView || x.visibility === 'customer')).sort((a, b) => keyNumber(a.key) - keyNumber(b.key)) : [],
+    [all, q.roundId, q.projectId, customerView],
+  )
+  if (round.length < 2) return null
+  const idx = round.findIndex((x) => x.id === q.id)
+  const prev = round[idx - 1]
+  const next = round[idx + 1]
+  const answered = round.filter((x) => x.status !== 'open').length
+  const to = (x: Question) => `/sorular/${x.id}${search}`
+  return (
+    <div className="qa-round" aria-label="Soru turu ilerlemesi">
+      <div className="qa-round-head">
+        <span>
+          Soru turu{' '}
+          <strong>
+            {idx + 1}/{round.length}
+          </strong>
+        </span>
+        <span className="qa-muted">{answered} cevaplandı</span>
+      </div>
+      <progress max={round.length} value={answered} aria-label={`${answered} / ${round.length} cevaplandı`} />
+      <div className="qa-round-nav">
+        {prev ? (
+          <Link className="btn subtle sm" to={to(prev)} rel="prev">
+            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" /> Önceki
+          </Link>
+        ) : (
+          <span />
+        )}
+        {next && (
+          <Link className="btn subtle sm" to={to(next)} rel="next">
+            Sonraki <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+          </Link>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AnswerPanel({ q }: { q: Question }) {
+  const scopedTo = useScopedTo()
+  const answerQuestion = useStore((s) => s.answerQuestion)
+  const navigate = useNavigate()
+  const locked = q.status !== 'open'
+  const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
+  const [custom, setCustom] = useState('')
+  const [comment, setComment] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const submit = () => {
+    if (!choice) return setError('Bir şık seçin ya da "Hiçbiri, şöyle olsun" deyin.')
+    if (choice === NONE && !custom.trim()) return setError('Nasıl olmasını istediğinizi yazın.')
+    setError('')
+    setBusy(true)
+    timer.current = window.setTimeout(() => {
+      answerQuestion(q.id, {
+        optionId: choice === NONE ? null : choice,
+        custom: choice === NONE ? custom.trim() : undefined,
+        comment: comment.trim(),
+      })
+      setBusy(false)
+    }, ANSWER_DELAY_MS)
+  }
+
+  const convert = () => {
+    const id = useStore.getState().convertQuestionToDecision(q.id)
+    if (id) navigate(scopedTo(`/kararlar/${id}`))
+  }
+
+  return (
+    <div className="qa-panel">
+      <div className="qa-panel-head">
+        <h3>Cevabınız</h3>
+        <Lozenge tone={QUESTION_STATUS[q.status].tone}>{QUESTION_STATUS[q.status].label}</Lozenge>
+      </div>
+      <RoundProgress q={q} />
+      {locked ? (
+        <>
+          <div className="qa-locked">
+            <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> Cevap verildi, panel kilitli.
+          </div>
+          <AnswerBand q={q} />
+          {q.status === 'answered' && (
+            <Button variant="primary" onClick={convert}>
+              Karara dönüştür
+            </Button>
+          )}
+          {q.status === 'decided' && q.decisionId && (
+            <Link className="btn" to={scopedTo(`/kararlar/${q.decisionId}`)}>
+              Kararı aç
+            </Link>
+          )}
+        </>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+          noValidate
+        >
+          <fieldset className="qa-opts" disabled={busy}>
+            <legend className="sr-only">Seçenekler</legend>
+            {q.options.map((o) => (
+              <div key={o.id} className={choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
+                <Radio
+                  name={`q-${q.id}`}
+                  value={o.id}
+                  checked={choice === o.id}
+                  onChange={() => setChoice(o.id)}
+                  label={
+                    <span>
+                      {o.label}
+                      {q.recommendedOptionId === o.id && (
+                        <span className="qa-rec">
+                          <Star size={12} strokeWidth={1.75} aria-hidden="true" /> Önerilen
+                        </span>
+                      )}
+                    </span>
+                  }
+                />
+                <div className="qa-opt-notes">
+                  <span className="qa-pro">+ {o.pros}</span>
+                  <span className="qa-con">− {o.cons}</span>
+                </div>
+              </div>
+            ))}
+            <div className={choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
+              <Radio name={`q-${q.id}`} value={NONE} checked={choice === NONE} onChange={() => setChoice(NONE)} label="Hiçbiri, şöyle olsun" />
+              {choice === NONE && <Textarea aria-label="Nasıl olsun?" placeholder="Nasıl olmasını istiyorsunuz?" rows={2} value={custom} onChange={(e) => setCustom(e.target.value)} />}
+            </div>
+          </fieldset>
+          <Textarea label="Yorum (isteğe bağlı)" help="Şıkla birlikte kaydedilir." rows={3} value={comment} onChange={(e) => setComment(e.target.value)} disabled={busy} />
+          {error && (
+            <p className="qa-error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button variant="primary" type="submit" loading={busy} className="qa-submit">
+            Cevapla
+          </Button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+export function QuestionDetailPage() {
+  const { id } = useParams()
+  const search = useCarrySearch()
+  const q = useStore((s) => s.questions.find((x) => x.id === id))
+  const project = useProjectOf(q?.projectId)
+  const nav = useRecordNav('questions', id)
+  const customerView = useStore((s) => s.customerView)
+  const addComment = useStore((s) => s.addComment)
+  const phase = usePhaseName(q?.phaseId ?? null)
+  const back = `/sorular${search}`
+  if (!q || !isVisible(q, { customerView })) return <NotFound what="Soru" back={back} />
+  const st = QUESTION_STATUS[q.status]
+  const links = {
+    from: q.links.from,
+    to: [...q.links.to, ...(q.decisionId && !q.links.to.includes(q.decisionId) ? [q.decisionId] : [])],
+  }
+  return (
+    <>
+      <ProjectLine project={project} />
+      <DetailLayout
+        header={{
+          crumbs: [{ label: 'Sorular', to: back }, ...(project ? [{ label: project.title, to: `/projeler/${project.id}` }] : []), { label: q.key }],
+          actions: <RecordNavButtons {...nav} noun="soru" to={(i) => `/sorular/${i}${search}`} />,
+          title: q.title,
+          meta: (
+            <>
+              <Lozenge tone={st.tone}>{st.label}</Lozenge>
+              {!customerView && <Lozenge>{q.visibility === 'customer' ? 'Müşteriye açık' : 'İç'}</Lozenge>}
+            </>
+          ),
+          description: `${q.key} · ${customerView ? TEAM_LABEL : q.askedBy}${phase ? ` · ${phase}` : ''} · ${fullDate(q.createdAt)}`,
+        }}
+        actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} />}
+        links={<CauseChain from={links.from} to={links.to} />}
+        comments={<CommentList comments={q.comments} onAdd={(t) => addComment('question', q.id, t)} />}
+      >
+        <Prose text={q.body} hideCode={customerView} />
+        <h3 className="qa-h">Seçenekler: artılar ve eksiler</h3>
+        <OptionsTable q={q} />
+        <FlowDiagram q={q} />
+      </DetailLayout>
+    </>
+  )
+}
