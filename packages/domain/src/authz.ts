@@ -103,6 +103,19 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   setNotifPrefs: C(),
   createAgentToken: C({ webauthn: true }),
   revokeAgentToken: C(),
+  // kimlik ve ajan yönetimi (T-9, T-10): yalnız CEO
+  createAgent: C(),
+  updateAgent: C(),
+  deleteAgent: C(),
+  resumeAgentToken: C(),
+  addCredential: C({ webauthn: true }),
+  deleteCredential: C({ webauthn: true }),
+  /** `/sign/options`: imza/onay/token/passkey challenge'ı almak yazma sayılır (müşteri görünümünde yok). */
+  signOptions: C({ audited: false }),
+  listAgents: C({ mutating: false, audited: false }),
+  listCredentials: C({ mutating: false, audited: false }),
+  /** Müşteri görünümü anahtarı salt okunur modda da çalışır (önizleme anahtarı, §20.7). */
+  setCustomerView: C({ mutating: false, audited: false }),
 }
 
 /** Ajanın yapabildiği eylemler: matristen türetilir (elle liste tutulmaz). */

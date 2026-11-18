@@ -1,4 +1,5 @@
-export { buildApp, type AppDeps, type Principal } from './app.js'
+export { buildApp, type AppDeps } from './app.js'
+export { createServices, type Services } from './services.js'
 export { systemClock, type Clock } from './clock.js'
 export { loadConfig, ConfigError, type Config } from './config.js'
 export { createLogger, REDACT_PATHS } from './logger.js'

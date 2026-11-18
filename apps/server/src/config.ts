@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { z } from 'zod'
 
 // Ortam değişkenleri tek yerde, zod ile doğrulanır (spec-0001 §5 config.ts). Geçersizse süreç başlamaz.
@@ -17,6 +18,17 @@ function isNarrowProxyEntry(entry: string): boolean {
   if (prefix < 24 || prefix > 32) return false
   if (octets[0] === 127 || octets[0] === 0) return false
   return true
+}
+
+/** `node:net` ile adres ya da CIDR doğrulaması. */
+function isIpOrCidr(entry: string): boolean {
+  const [addr, prefix, ...rest] = entry.split('/')
+  if (rest.length > 0 || addr === undefined) return false
+  const fam = isIP(addr)
+  if (fam === 0) return false
+  if (prefix === undefined) return true
+  const n = Number(prefix)
+  return /^\d{1,3}$/.test(prefix) && n >= 0 && n <= (fam === 4 ? 32 : 128)
 }
 
 const proxyList = z
@@ -40,7 +52,15 @@ const schema = z.object({
     .url()
     .refine((u) => new URL(u).origin === u, { message: 'TABTAB_ORIGIN yol içermeyen bir origin olmalı' })
     .default('https://tabtab.home.arpa'),
+  /** WebAuthn rp.id (§11.4, KC-2); boşsa TABTAB_ORIGIN'in ana makine adı. Değişirse tüm passkey'ler geçersiz olur. */
+  TABTAB_RP_ID: z.string().min(1).optional(),
   TABTAB_TRUSTED_PROXY: proxyList.default([DEFAULT_TRUSTED_PROXY]),
+  /** Bearer (ajan token'ı) yalnız bu kaynaklardan kabul edilir (B-8): IPv4/IPv6 adresi ya da CIDR listesi. */
+  TABTAB_BEARER_SOURCES: z
+    .string()
+    .transform((s) => s.split(',').map((p) => p.trim()).filter(Boolean))
+    .refine((l) => l.length > 0 && l.every(isIpOrCidr), { message: 'TABTAB_BEARER_SOURCES: adres ya da CIDR listesi olmalı' })
+    .default(['127.0.0.1', '::1']),
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
   /** SQLite dosyası; boşsa `<DATA_DIR>/tabtab.db`. */
   TABTAB_DB_FILE: z.string().min(1).optional(),
@@ -67,7 +87,10 @@ export type Config = Readonly<{
   port: number
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   origin: string
+  /** WebAuthn rp.id. */
+  rpId: string
   trustedProxy: string[]
+  bearerSources: string[]
   dataDir: string
   dbFile: string
   anchorSpoolDir?: string
@@ -108,7 +131,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port: v.PORT,
     logLevel: v.TABTAB_LOG_LEVEL,
     origin: v.TABTAB_ORIGIN,
+    rpId: v.TABTAB_RP_ID ?? new URL(v.TABTAB_ORIGIN).hostname,
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
+    bearerSources: v.TABTAB_BEARER_SOURCES,
     dataDir: v.TABTAB_DATA_DIR,
     dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
     ...optionalDir(v.TABTAB_ANCHOR_SPOOL_DIR, '/anchor-spool', 'anchorSpoolDir', v.NODE_ENV),

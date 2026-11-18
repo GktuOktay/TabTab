@@ -36,7 +36,7 @@ describe('cli.js', () => {
     const env = { NODE_ENV: 'test', TABTAB_DB_FILE: join(dir, 'x.db') }
     const a = run(['migrate'], env)
     expect(a.status).toBe(0)
-    expect(a.stderr).toMatch(/applied=2/)
+    expect(a.stderr).toMatch(/applied=3/)
     expect(run(['migrate'], env).stderr).toMatch(/applied=0/)
     const db = openDatabase(join(dir, 'x.db'), { readonly: true })
     expect(db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='trigger'").get()).toEqual({ c: 3 })
@@ -59,5 +59,41 @@ describe('cli.js', () => {
     expect(r.stderr).toMatch(/age kurulu değil/)
     const left = spawnSync('ls', ['-A', join(dir, 'b')], { encoding: 'utf8' }).stdout.trim()
     expect(left).toBe('')
+  })
+
+  it('enroll-code: kod yalnız stdout\'a, DB\'de yalnız özet, denetim via=cli; passkey varken reddeder; recover her zaman çalışır (KA-2)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-cli-'))
+    dirs.push(dir)
+    const env = { NODE_ENV: 'test', TABTAB_DB_FILE: join(dir, 'x.db') }
+    const r = run(['enroll-code'], env)
+    expect(r.status).toBe(0)
+    const code = r.stdout.trim()
+    expect(code.split('-')).toHaveLength(8)
+    expect(r.stderr).not.toContain(code)
+    const db = openDatabase(join(dir, 'x.db'))
+    try {
+      const row = db.prepare('SELECT code_hash, purpose FROM enroll_code').get() as { code_hash: string; purpose: string }
+      expect(row.purpose).toBe('enroll')
+      expect(row.code_hash).toMatch(/^[0-9a-f]{64}$/)
+      expect(JSON.stringify(db.prepare('SELECT * FROM enroll_code').all())).not.toContain(code)
+      expect(db.prepare("SELECT via, action, actor_kind FROM audit_event WHERE action = 'enrollCodeIssued'").get()).toEqual({ via: 'cli', action: 'enrollCodeIssued', actor_kind: 'ceo' })
+      expect(JSON.stringify(db.prepare('SELECT * FROM audit_event').all())).not.toContain(code)
+      // ikinci üretim ilk kodu geçersiz kılar (aynı anda tek geçerli kod)
+      expect(run(['enroll-code'], env).status).toBe(0)
+      expect(db.prepare('SELECT COUNT(*) c FROM enroll_code WHERE used_at IS NULL').get()).toEqual({ c: 1 })
+      db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo','CEO','2026-11-18T00:00:00Z')").run()
+      db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, created_at) VALUES ('c1', x'00', 0, '2026-11-18T00:00:00Z')").run()
+    } finally {
+      db.close()
+    }
+    const blocked = run(['enroll-code'], env)
+    expect(blocked.status).toBe(1)
+    expect(blocked.stderr).toMatch(/recover/)
+    const rec = run(['recover'], env)
+    expect(rec.status).toBe(0)
+    expect(rec.stdout.trim().split('-')).toHaveLength(8)
+    const db2 = openDatabase(join(dir, 'x.db'), { readonly: true })
+    expect(db2.prepare("SELECT COUNT(*) c FROM audit_event WHERE action = 'recoveryCodeIssued'").get()).toEqual({ c: 1 })
+    db2.close()
   })
 })

@@ -155,7 +155,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     expect(r.status).toBe('restored')
     const db = openDatabase(s.e.path)
     cleanups.push(() => db.close())
-    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 2 })
+    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 3 })
     expect(db.prepare("SELECT 1 x FROM sqlite_master WHERE name='notification'").get()).toEqual({ x: 1 })
   })
 })

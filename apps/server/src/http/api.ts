@@ -1,0 +1,171 @@
+import { BlockList, isIP } from 'node:net'
+import fastifyCookie from '@fastify/cookie'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
+import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
+import { registerAuthRoutes } from '../auth/routes.js'
+import type { Clock } from '../clock.js'
+import type { Config } from '../config.js'
+import type { Services } from '../services.js'
+import { AppError, denyToError, errorHandler } from './problem.js'
+import { rateLimiters } from './rate-limit.js'
+import { isUnsafe } from './route-kit.js'
+
+// `/api/v1` kimlik katmanı (spec-0001 §8.1, §8.3, §11, §20.5-20.6; T-9, T-10). Principal yalnız burada üretilir:
+// Bearer (ajan) ya da `__Host-` oturum çerezi (CEO), ikisi birlikte `400 ambiguous_auth`. Sıra: kimlik doğrulama (onRequest) →
+// Origin + CSRF → gövde ayrıştırma → hız sınırı + yetki (preHandler). Redler tek yerde denetlenir (error handler).
+
+export type AuthMode = 'public' | 'ceo' | 'any'
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Yalnız bu katman doldurur; istek gövdesinden gelmez. */
+    principal: Principal | null
+    session: SessionInfo | null
+  }
+  interface FastifyContextConfig {
+    /** `public`: kimliksiz; `any`: CEO ya da ajan, ek yetki yok; `ceo` (varsayılan): `action` ile `authorize`. */
+    auth?: AuthMode
+    /** Yetki matrisi eylemi (domain `ACTIONS`) ve denetim adı. */
+    action?: string
+    recordType?: string
+    idParam?: string
+    /** `false`: oturum olsa bile CSRF başlığı aranmaz (giriş uçları). */
+    csrf?: boolean
+    /** Müşteri görünümünde `404` (§20.7). */
+    hiddenInCustomerView?: boolean
+  }
+}
+
+export interface ApiDeps {
+  config: Config
+  clock: Clock
+  services: Services
+}
+
+function bearerSources(list: readonly string[]): (ip: string) => boolean {
+  const bl = new BlockList()
+  for (const e of list) {
+    const [addr, prefix] = e.split('/') as [string, string | undefined]
+    const fam = isIP(addr) === 6 ? 'ipv6' : 'ipv4'
+    if (prefix === undefined) bl.addAddress(addr, fam)
+    else bl.addSubnet(addr, Number(prefix), fam)
+  }
+  return (ip) => {
+    const v4mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
+    const addr = v4mapped ? v4mapped[1]! : ip
+    const fam = isIP(addr)
+    return fam !== 0 && bl.check(addr, fam === 6 ? 'ipv6' : 'ipv4')
+  }
+}
+
+const unauthenticated = (detail = 'Authentication required.'): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', detail)
+
+export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<void> {
+  const { config, services: s } = deps
+  await app.register(fastifyCookie)
+  app.decorateRequest('principal', null)
+  app.decorateRequest('session', null)
+
+  const limit = rateLimiters(app)
+  const ceoLimit = limit.make({ name: 'ceo', max: 600, windowMs: 60_000 })
+  const tokenLimit = limit.make({ name: 'token', max: 120, windowMs: 60_000 })
+  const tokenWriteLimit = limit.make({ name: 'token-write', max: 30, windowMs: 60_000 })
+  const bearerAllowed = bearerSources(config.bearerSources)
+
+  /* ---------- kimlik doğrulama ---------- */
+  app.addHook('onRequest', async (request, reply) => {
+    request.principal = null
+    request.session = null
+    const route = request.routeOptions.url ?? ''
+    const isAuthRoute = route.startsWith('/api/v1/auth/')
+    const hasBearer = request.headers.authorization !== undefined
+    const sid = request.cookies[COOKIE_NAME]
+    if (hasBearer && sid !== undefined) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+
+    if (hasBearer) {
+      // Ajan token'ları T-10'da gelir; o zamana dek Bearer hiçbir yerde kabul edilmez.
+      reply.header('www-authenticate', 'Bearer error="invalid_token"')
+      void isAuthRoute
+      void bearerAllowed
+      throw unauthenticated()
+    } else if (sid !== undefined) {
+      const sess = s.sessions.authenticate(sid)
+      if (sess) {
+        request.session = sess
+        request.principal = { kind: 'ceo', sessionId: sess.idHash, customerView: sess.customerView }
+      }
+    }
+
+    // Origin: yazma isteği oturumla ya da `/auth/*` altındaysa zorunlu ve tam eşit (V4.2.2, `/auth/*/verify` dahil).
+    if (isUnsafe(request.method) && (request.session || isAuthRoute)) {
+      if (request.headers.origin !== config.origin) {
+        request.log.warn({ origin: request.headers.origin ?? null, route }, 'origin rejected')
+        throw new AppError(403, 'origin', 'Origin rejected', 'The Origin header does not match.')
+      }
+    }
+    if (isUnsafe(request.method) && request.session && request.routeOptions.config.csrf !== false) {
+      const t = request.headers['x-csrf-token']
+      if (!s.sessions.verifyCsrf(request.session, typeof t === 'string' ? t : undefined)) {
+        request.log.warn({ route }, 'csrf rejected')
+        throw new AppError(403, 'csrf', 'CSRF rejected', 'The X-CSRF-Token header is missing or invalid.')
+      }
+    }
+  })
+
+  /* ---------- hız sınırı + yetki ---------- */
+  app.addHook('preHandler', async (request) => {
+    const cfg = request.routeOptions.config
+    const mode: AuthMode = cfg.auth ?? 'ceo'
+    if (mode === 'public') return
+    const p = request.principal
+    if (!p) throw unauthenticated()
+    if (p.kind === 'ceo' && p.customerView && cfg.hiddenInCustomerView) throw new AppError(404, 'not_found', 'Not found', 'The resource does not exist.')
+    // Sınır yetkiden önce: red seli de sayılır (token başına 120/dk, yazma 30/dk; CEO 600/dk).
+    if (p.kind === 'agent') {
+      await tokenLimit(request, `tok:${p.tokenId}`)
+      if (isUnsafe(request.method)) await tokenWriteLimit(request, `tokw:${p.tokenId}`)
+    } else if (p.kind === 'ceo' && p.sessionId) {
+      await ceoLimit(request, `sess:${p.sessionId}`)
+    }
+    if (mode === 'any') return
+    if (!cfg.action) throw new Error(`route ${request.routeOptions.url} has auth=ceo but no action`)
+    const body = request.body
+    const hasAssertion = body !== null && typeof body === 'object' && 'assertion' in body
+    const r = authorize(p, cfg.action, { assertion: hasAssertion })
+    if (!r.ok) throw denyToError(r)
+  })
+
+  /* ---------- red denetimi (§20.5) ---------- */
+  app.setErrorHandler((err: unknown, request: FastifyRequest, reply: FastifyReply) => {
+    auditDenial(err, request, reply)
+    return errorHandler(err, request, reply)
+  })
+
+  function auditDenial(err: unknown, request: FastifyRequest, reply: FastifyReply): void {
+    const cfg = request.routeOptions?.config
+    const p = request.principal
+    if (!(err instanceof AppError) || !p || !cfg?.action) return
+    const sub = typeof err.extra.subcode === 'string' ? err.extra.subcode : undefined
+    const d = { ok: false, status: err.status, code: err.code as ErrorCode, reason: err.detail, ...(sub ? { sub } : {}) } as Deny
+    const write = isUnsafe(request.method)
+    if (classifyDenial(d, { authenticated: true, write }) === 'row') {
+      try {
+        const sealed = s.audit.appendDenied({
+          principal: p,
+          action: cfg.action,
+          recordType: cfg.recordType ?? 'route',
+          recordId: String((request.params as Record<string, string> | undefined)?.[cfg.idParam ?? 'id'] ?? 'n/a'),
+          summary: `${cfg.action} reddedildi: ${err.code}`,
+          requestId: request.id,
+          deny: d,
+        })
+        if (sealed) reply.header('x-audit-id', sealed.id)
+      } catch (e) {
+        request.log.error({ err: e }, 'denied audit write failed')
+      }
+    } else request.log.warn({ code: err.code, action: cfg.action }, 'denial (counter only)')
+  }
+
+  registerAuthRoutes(app, deps, limit)
+}

@@ -7,6 +7,7 @@ export const ceoUser = sqliteTable('ceo_user', {
   id: text('id').primaryKey(),
   displayName: text('display_name').notNull(),
   createdAt: text('created_at').notNull(),
+  recoveryReviewAt: text('recovery_review_at'),
 })
 
 export const webauthnCredential = sqliteTable('webauthn_credential', {
@@ -40,6 +41,7 @@ export const session = sqliteTable(
     ip: text('ip'),
     csrfTokenHash: text('csrf_token_hash').notNull(),
     revokedAt: text('revoked_at'),
+    customerView: integer('customer_view').notNull().default(0),
   },
   (t) => [index('session_expires_at_idx').on(t.expiresAt)],
 )

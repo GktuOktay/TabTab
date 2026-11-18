@@ -7,24 +7,17 @@ import type { Config } from './config.js'
 import { createLogger } from './logger.js'
 import { errorHandler, notFoundBody, problemBody, sendProblem } from './http/problem.js'
 import { runReadyChecks, type ReadyCheck } from './http/ready.js'
-
-export interface Principal {
-  kind: 'ceo' | 'agent'
-  id: string
-}
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    /** Kimlik katmanı (T-9/T-10) doldurur; iskelette hep null. */
-    principal: Principal | null
-  }
-}
+import { apiPlugin } from './http/api.js'
+import { registerRateLimit } from './http/rate-limit.js'
+import type { Services } from './services.js'
 
 export interface AppDeps {
   config: Config
   clock?: Clock
   logger?: Logger
   readyChecks?: readonly ReadyCheck[]
+  /** Kimlik ve ajan servisleri (T-9, T-10); verilirse `/api/v1` kimlik katmanı ve uçları kurulur. */
+  services?: Services
 }
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/
@@ -57,7 +50,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   // V13: yalnız application/json gövde kabul edilir; Fastify'ın varsayılan text/plain ayrıştırıcısı kaldırılır.
   app.removeContentTypeParser('text/plain')
-  app.decorateRequest('principal', null)
   app.setErrorHandler(errorHandler)
 
   app.addHook('onRequest', async (request, reply) => {
@@ -67,7 +59,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions?.url ?? '(none)'
     const fields = {
-      principal: request.principal,
+      // Yalnız tür ve kimlik; oturum özeti ya da token değeri log'a girmez.
+      principal: request.principal ? { kind: request.principal.kind, id: request.principal.kind === 'agent' ? request.principal.agentId : request.principal.kind === 'system' ? request.principal.job : 'ceo' } : null,
       route,
       status: reply.statusCode,
       ms: Math.round(reply.elapsedTime * 10) / 10,
@@ -107,6 +100,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       time: clock.now().toISOString(),
     })
   })
+
+  // --- Kimlik katmanı ve /api/v1 (T-9, T-10) ---
+  if (deps.services) {
+    registerRateLimit(app, clock)
+    void app.register(apiPlugin, { prefix: '/api/v1', config, clock, services: deps.services })
+  }
 
   // --- Statik ön yüz (§11.4, A-6): imajın içinde, Fastify sunar ---
   const webDir = config.webDir

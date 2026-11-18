@@ -54,8 +54,8 @@ describe('T-7 pragma ve şema', () => {
 
   it('ceo_user tek satır (CHECK id=ceo)', () => {
     const { db } = mk()
-    db.prepare("INSERT INTO ceo_user VALUES ('ceo','CEO','2026-11-18T00:00:00Z')").run()
-    expect(() => db.prepare("INSERT INTO ceo_user VALUES ('x','CEO','2026-11-18T00:00:00Z')").run()).toThrow(/CHECK/)
+    db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo','CEO','2026-11-18T00:00:00Z')").run()
+    expect(() => db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('x','CEO','2026-11-18T00:00:00Z')").run()).toThrow(/CHECK/)
   })
 })
 
@@ -83,17 +83,17 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
     // normal (korumasız) tabloyu yeniden yaratan ikinci migration: notification
     writeFileSync(
-      join(dir, '0002_rebuild_notification.sql'),
+      join(dir, '0003_rebuild_notification.sql'),
       'CREATE TABLE notification_new (id text PRIMARY KEY, x text);\nDROP TABLE notification;\nALTER TABLE notification_new RENAME TO notification;\n',
     )
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 2, version: '6', when: 1763424002000, tag: '0002_rebuild_notification', breakpoints: true })
+    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_rebuild_notification', breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     const { db } = mk({ migrated: false })
     const first = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
-    expect(first.entries.length).toBe(2)
+    expect(first.entries.length).toBe(3)
     const r = migrate(db, { dir })
-    expect(r.applied).toHaveLength(3)
+    expect(r.applied).toHaveLength(4)
     expect(r.triggers).toHaveLength(3)
     expect(pragmaValue(db, 'foreign_keys')).toBe(1)
   })
@@ -103,9 +103,9 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
-    writeFileSync(join(dir, '0002_bad.sql'), 'CREATE TABLE ok_table (id text);\nINSERT INTO no_such_table VALUES (1);\n')
+    writeFileSync(join(dir, '0003_bad.sql'), 'CREATE TABLE ok_table (id text);\nINSERT INTO no_such_table VALUES (1);\n')
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 2, version: '6', when: 1763424002000, tag: '0002_bad', breakpoints: true })
+    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_bad', breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     expect(() => migrate(db, { dir })).toThrow(MigrationError)
     expect(db.inTransaction).toBe(false)
@@ -139,9 +139,9 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
-    writeFileSync(join(dir, '0002_evil.sql'), 'ALTER TABLE audit_event RENAME TO audit_event_old;\n')
+    writeFileSync(join(dir, '0003_evil.sql'), 'ALTER TABLE audit_event RENAME TO audit_event_old;\n')
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 2, version: '6', when: 1763424002000, tag: '0002_evil', breakpoints: true })
+    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_evil', breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     try {
       migrate(db, { dir })

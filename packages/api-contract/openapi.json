@@ -342,6 +342,10 @@
         "properties": {
           "credentialId": {
             "type": "string"
+          },
+          "csrfToken": {
+            "type": "string",
+            "minLength": 16
           }
         },
         "required": [
@@ -492,6 +496,9 @@
                 ]
               },
               "customerView": {
+                "type": "boolean"
+              },
+              "recoveryReview": {
                 "type": "boolean"
               }
             },
@@ -937,6 +944,57 @@
           "versionN": {
             "type": "integer",
             "minimum": 1
+          },
+          "bind": {
+            "type": "object",
+            "properties": {
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write:issues",
+                    "write:questions",
+                    "write:specs",
+                    "write:comments",
+                    "write:approvals",
+                    "gate:spec-critic",
+                    "gate:appsec",
+                    "gate:architecture-board"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 16
+              },
+              "projects": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "*"
+                    ]
+                  }
+                ]
+              },
+              "ttlDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 90
+              }
+            },
+            "required": [
+              "scopes",
+              "projects",
+              "ttlDays"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

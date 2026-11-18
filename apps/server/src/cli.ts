@@ -10,11 +10,49 @@ import { FileAnchorSpool } from './audit/anchor-spool.js'
 import { openDatabase } from './db/connection.js'
 import { migrate } from './db/migrate.js'
 import { runInline } from './jobs/worker.js'
+import { AuditService } from './audit/service.js'
+import { EnrollCodeService, type CodePurpose } from './auth/enroll-codes.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+
+/**
+ * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
+ * HTTP yolu yoktur. Kod yalnız stdout'a yazılır (DB'de sha256); denetime kod değil olay yazılır (`via=cli`).
+ */
+function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, logger: ReturnType<typeof createLogger>): number {
+  const db = openDatabase(config.dbFile)
+  try {
+    migrate(db)
+    if (purpose === 'enroll') {
+      const active = (db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
+      if (active > 0) {
+        console.error('Etkin passkey zaten var; kayıt kodu yalnız ilk kurulumda geçerlidir. Cihaz kaybı için `recover` kullanın.')
+        return 1
+      }
+    }
+    const dclock = domainClock(systemClock)
+    const ids = ulidIdGen(() => systemClock.now().getTime())
+    const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+    const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+    const codes = new EnrollCodeService(db, dclock)
+    const issued = db
+      .transaction(() => {
+        const r = codes.issue(purpose)
+        audit.append({ principal: { kind: 'ceo' }, via: 'cli', action: purpose === 'enroll' ? 'enrollCodeIssued' : 'recoveryCodeIssued', recordType: 'enroll_code', recordId: 'cli', summary: purpose === 'enroll' ? 'Kayıt kodu üretildi (host konsolu)' : 'Kurtarma kodu üretildi (host konsolu)', payload: { purpose, expiresAt: r.expiresAt } })
+        return r
+      })
+      .immediate()
+    audit.flushAnchors()
+    console.error(`Kod ${purpose === 'enroll' ? 'kayıt' : 'kurtarma'} içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın.`)
+    process.stdout.write(`${issued.code}\n`)
+    return 0
+  } finally {
+    db.close()
+  }
+}
 
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv
@@ -43,6 +81,9 @@ async function main(argv: string[]): Promise<number> {
       }
       return 0
     }
+    case 'enroll-code':
+    case 'recover':
+      return issueCode(config, cmd === 'enroll-code' ? 'enroll' : 'recovery', logger)
     case 'backup': {
       const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger }).run()
       console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}`)

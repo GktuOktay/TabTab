@@ -2,7 +2,26 @@
   "version": "7",
   "dialect": "sqlite",
   "entries": [
-    { "idx": 0, "version": "6", "when": 1763424000000, "tag": "0000_b0_identity_system", "breakpoints": true },
-    { "idx": 1, "version": "6", "when": 1763424001000, "tag": "0001_notification", "breakpoints": true }
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1763424000000,
+      "tag": "0000_b0_identity_system",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1763424001000,
+      "tag": "0001_notification",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1763424002000,
+      "tag": "0002_identity_session_extras",
+      "breakpoints": true
+    }
   ]
 }

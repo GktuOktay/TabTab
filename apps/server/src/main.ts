@@ -15,6 +15,7 @@ import { NotificationService } from './notifications/service.js'
 import { openDatabase } from './db/connection.js'
 import { migrate, MigrationError } from './db/migrate.js'
 import { dbReadyCheck } from './db/ready.js'
+import { createServices } from './services.js'
 
 // Süreç girişi: `node dist/main.js`. Kütüphane yüzeyi index.ts'de.
 async function main(): Promise<void> {
@@ -46,7 +47,8 @@ async function main(): Promise<void> {
   const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
   const notifications = new NotificationService(db, dclock, ids)
   const readyChecks = [dbReadyCheck(readDb, systemClock), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
-  const app = buildApp({ config, logger, readyChecks })
+  const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
+  const app = buildApp({ config, logger, readyChecks, services })
 
   // Ağır işler worker_threads içinde (A-10); zamanlayıcı yalnız tetikler.
   const backup = config.backupDir

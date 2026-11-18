@@ -45,8 +45,11 @@ export const RegisterOptionsRequest = z
   .openapi('RegisterOptionsRequest')
 export const RegisterOptionsResponse = z.strictObject({ nonce: Nonce, options: CreationOptions }).openapi('RegisterOptionsResponse')
 export const RegisterVerifyRequest = z.strictObject({ nonce: Nonce, attestation: AttestationResponse }).openapi('RegisterVerifyRequest')
-export const RegisterVerifyResponse = z.strictObject({ credentialId: z.string() }).openapi('RegisterVerifyResponse')
+/** `csrfToken` yalnız ilk kayıtta (oturum açılınca) döner; kurtarma kaydı oturum açmaz (§20.4). */
+export const RegisterVerifyResponse = z.strictObject({ credentialId: z.string(), csrfToken: z.string().min(16).optional() }).openapi('RegisterVerifyResponse')
 
+/** İstemci bildiği credentialId'yi gönderirse o credential'a özel hız kovası kullanılır (§8.3, C-11). */
+export const LoginOptionsRequest = z.strictObject({ credentialId: B64Url.max(1024).optional() }).openapi('LoginOptionsRequest')
 export const LoginOptionsResponse = z.strictObject({ nonce: Nonce, options: RequestOptions }).openapi('LoginOptionsResponse')
 export const LoginVerifyRequest = z.strictObject({ nonce: Nonce, assertion: AssertionResponse }).openapi('LoginVerifyRequest')
 export const LoginVerifyResponse = z.strictObject({ csrfToken: z.string().min(16) }).openapi('LoginVerifyResponse')
@@ -55,7 +58,7 @@ export const LoginVerifyResponse = z.strictObject({ csrfToken: z.string().min(16
 export const ProjectAccess = z.union([z.array(z.string()), z.literal('*')])
 export const Me = z
   .discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean() }),
+    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean(), recoveryReview: z.boolean().optional() }),
     z.strictObject({ kind: z.literal('agent'), agentId: z.string(), scopes: z.array(Scope), projects: ProjectAccess }),
   ])
   .openapi('Me')
@@ -102,6 +105,8 @@ export const SignOptionsRequest = z
     subjectType: z.enum(['spec', 'approval', 'credential', 'token']),
     subjectId: z.string().min(1).max(128),
     versionN: z.number().int().min(1).optional(),
+    /** Challenge'a bağlanan alanlar (token: kapsam, proje, süre; §20.11). Doğrulamada DB'deki kopyadan yeniden hesaplanır. */
+    bind: z.strictObject({ scopes: z.array(Scope).min(1).max(16), projects: ProjectAccess, ttlDays: z.number().int().min(1).max(90) }).optional(),
   })
   .openapi('SignOptionsRequest')
 export const SignOptionsResponse = z
