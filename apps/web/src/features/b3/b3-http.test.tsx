@@ -25,6 +25,8 @@ const PR1 = uid(73)
 const XSS = '# Başlık\n<script>window.__pwned = 1</script>\n<img src=x onerror="window.__pwned = 2">'
 let acceptHeaders: Headers | undefined
 let acceptCalls = 0
+let patched: { headers: Headers; body: Record<string, unknown> } | undefined
+let created: Record<string, unknown> | undefined
 
 const doc = (over: Record<string, unknown> = {}) => ({ id: D1, key: 'SR-DOK1', title: 'Mimari notu', projectId: P1, visibility: 'internal', createdAt: AT, updatedAt: AT, rowVersion: 2, status: 'draft', kind: 'belge', book: '', parentId: null, format: 'markdown', versionN: 2, sourcePath: null, syncState: 'none', pendingProposals: 1, ...over })
 const ver = (n: number, summary = '') => ({ n, format: 'markdown', bodyHash: HASH, summary, author: 'ceo', source: 'ui', createdAt: AT })
@@ -33,6 +35,8 @@ const prop = (recordType: string, recordId: string) => ({ id: PR1, recordType, r
 beforeEach(() => {
   acceptHeaders = undefined
   acceptCalls = 0
+  patched = undefined
+  created = undefined
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
   vi.resetModules()
@@ -47,6 +51,16 @@ beforeEach(() => {
     http.get(`${B}/projects/:id/:sub`, () => HttpResponse.json([])),
     http.get(`${B}/documents`, () => HttpResponse.json(page([doc()]))),
     http.get(`${B}/documents/${D1}`, () => HttpResponse.json({ ...doc(), body: XSS, bodyHash: HASH }, { headers: { ETag: `W/"${D1}:2"` } })),
+    http.patch(`${B}/documents/${D1}`, async ({ request }) => {
+      patched = { headers: request.headers, body: (await request.json()) as Record<string, unknown> }
+      return HttpResponse.json({ ...doc({ rowVersion: 3, versionN: 3 }), body: String(patched.body.body), bodyHash: HASH }, { headers: { ETag: `W/"${D1}:3"` } })
+    }),
+    http.post(`${B}/documents`, async ({ request }) => {
+      created = (await request.json()) as Record<string, unknown>
+      return HttpResponse.json({ ...doc({ id: G1, key: 'SR-DOK9', title: String(created.title), rowVersion: 1, versionN: 1, kind: created.kind }), body: String(created.body), bodyHash: HASH }, { status: 201, headers: { ETag: `W/"${G1}:1"` } })
+    }),
+    http.get(`${B}/document-templates`, () => HttpResponse.json([{ id: 'adr', name: 'ADR (mimari karar)', kind: 'adr', description: 'd', title: 'ADR: karar başlığı', body: '# ADR: karar başlığı\n\n## Bağlam\n' }])),
+    http.get(`${B}/documents/${D1}/backlinks`, () => HttpResponse.json([{ id: G1, key: 'SR-DOK7', title: 'Bağlanan belge', kind: 'plan', projectId: P1, label: 'SR-DOK1' }])),
     http.get(`${B}/documents/${D1}/versions`, () => HttpResponse.json([ver(1), ver(2, 'düzeltme')])),
     http.get(`${B}/documents/${D1}/diff`, () => HttpResponse.json({ from: 1, to: 2, lines: [{ op: 'eq', text: 'ortak' }, { op: 'del', text: 'eski satır' }, { op: 'add', text: 'yeni satır' }], added: 1, removed: 1 })),
     http.get(`${B}/documents/${D1}/proposals`, () => HttpResponse.json([prop('document', D1)])),
@@ -93,16 +107,53 @@ async function mount(path: string) {
 }
 
 describe('Belgeler (http)', () => {
-  it('liste sunucudan gelir; belge açılınca gövde DÜZ METİN çizilir (script/img elemanı oluşmaz)', async () => {
+  it('liste sunucudan gelir; belge açılınca gövde süzülmüş markdown olarak çizilir (script/img/olay yok)', async () => {
     const { container } = await mount('/belgeler')
     expect(await screen.findByText('Mimari notu')).toBeTruthy()
     expect(screen.getByText('SR-DOK1')).toBeTruthy()
     fireEvent.click(screen.getByRole('link', { name: /Mimari notu/ }))
     const body = await screen.findByTestId('doc-body')
-    expect(body.textContent).toBe(XSS)
-    expect(container.querySelector('.b3-body script, .b3-body img')).toBeNull()
+    expect(await within(body).findByRole('heading', { name: 'Başlık' })).toBeTruthy()
+    expect(body.querySelector('script, img, iframe')).toBeNull()
+    expect(body.innerHTML).not.toMatch(/onerror|<script/)
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined()
+    expect(container.querySelector('.b3-body')).toBeNull()
     expect(screen.getByRole('button', { name: 'Düzenle' })).toBeTruthy()
+  })
+
+  it('Geri bağlantılar sekmesi: sunucudaki bağlayan belgeler listelenir', async () => {
+    await mount(`/belgeler/${D1}`)
+    fireEvent.click(await screen.findByRole('tab', { name: /Geri bağlantılar/ }))
+    const list = await screen.findByRole('list', { name: 'Geri bağlantılar' })
+    expect(within(list).getByRole('link', { name: /Bağlanan belge/ }).getAttribute('href')).toBe(`/belgeler/${G1}`)
+  })
+
+  it('Düzenle: markdown modunda değişiklik "yeni sürüm olarak kaydet" ile If-Match + PATCH gider', async () => {
+    await mount(`/belgeler/${D1}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }))
+    const save = await screen.findByRole('button', { name: 'Yeni sürüm olarak kaydet' })
+    expect((save as HTMLButtonElement).disabled).toBe(true) // değişiklik yok
+    fireEvent.click(await screen.findByRole('radio', { name: 'Markdown' }))
+    const ta = await screen.findByLabelText('Markdown metni')
+    fireEvent.change(ta, { target: { value: '# Yeni\n\nbkz [[SR-DOK7]]\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Yeni sürüm olarak kaydet' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.change(screen.getByLabelText('Değişiklik notu'), { target: { value: 'bağ eklendi' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Yeni sürüm olarak kaydet' }))
+    await waitFor(() => expect(patched).toBeTruthy())
+    expect(patched!.headers.get('if-match')).toBe(`W/"${D1}:2"`)
+    expect(patched!.body).toEqual({ body: '# Yeni\n\nbkz [[SR-DOK7]]\n\n```mermaid\nflowchart LR\n  A --> B\n```\n', summary: 'bağ eklendi' })
+  })
+
+  it('Yeni belge: şablon seçilince başlık ve gövde şablondan gelir, tür şablondan', async () => {
+    await mount('/belgeler')
+    fireEvent.click(await screen.findByRole('button', { name: /Yeni belge/ }))
+    const sel = await screen.findByRole('combobox', { name: 'Şablon' })
+    await waitFor(() => expect(within(sel).getByRole('option', { name: 'ADR (mimari karar)' })).toBeTruthy())
+    fireEvent.change(sel, { target: { value: 'adr' } })
+    expect((screen.getByLabelText('Belge başlığı') as HTMLInputElement).value).toBe('ADR: karar başlığı')
+    fireEvent.click(within(screen.getByRole('form', { name: 'Yeni belge' })).getByRole('button', { name: 'Oluştur' }))
+    await waitFor(() => expect(created).toBeTruthy())
+    expect(created).toMatchObject({ title: 'ADR: karar başlığı', kind: 'adr', body: '# ADR: karar başlığı\n\n## Bağlam\n' })
   })
 
   it('Sürümler sekmesi: sürüm listesi ve iki sürüm arası satır farkı', async () => {

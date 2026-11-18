@@ -14,3 +14,12 @@
 .b3-prop { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
 .b3-flow { height: 420px; border: 1px solid var(--border); border-radius: 6px; }
 @media (max-width: 760px) { .b3-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* WP-5: süzülmüş markdown, diyagram, bağlar */
+.b3-md { overflow-wrap: anywhere; padding: 4px 2px; }
+.b3-md pre { overflow-x: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.b3-md table { border-collapse: collapse; }
+.b3-md th, .b3-md td { border: 1px solid var(--border); padding: 4px 8px; }
+.b3-md a.b3-wiki { text-decoration: underline dotted; }
+.b3-diagram { margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; background: #fff; }
+.b3-diagram img { max-width: 100%; height: auto; display: block; }

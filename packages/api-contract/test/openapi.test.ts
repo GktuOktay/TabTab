@@ -55,6 +55,8 @@ describe('OpenAPI 3.1 belgesi', () => {
         ['get', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals/{pid}:accept`], ['post', `/${r}/{id}/proposals/{pid}:reject`],
       ] as Array<[string, string]>),
       ['post', '/documents:sync'], ['get', '/documents/{id}/comments'], ['post', '/documents/{id}/comments'], ['get', '/diagrams/{id}/pins'], ['post', '/diagrams/{id}/pins'],
+      // WP-5: belge editörü
+      ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)

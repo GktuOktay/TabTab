@@ -1,15 +1,20 @@
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
-import { useAllProjects, useCustomerView } from '../../data'
+import { useAllProjects, useCustomerView, useIssues, useSpecs } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiffLine, DocFull, DocSummary, ProposalInfo, VersionInfo } from '../../repo'
 import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
-import { useDoc, useDocActions, useDocDiff, useDocList, useDocProposals, useDocVersions } from './hooks'
+import { DocEditor } from '../specs/DocEditor'
+import { MarkdownView } from './MarkdownView'
+import { filterTargets, KIND_NAME, type WikiTarget } from './wiki'
+import type { WikiItem } from './wikiSuggest'
+import { useDoc, useDocActions, useDocBacklinks, useDocDiff, useDocList, useDocProposals, useDocTemplates, useDocVersions } from './hooks'
 import './b3.css'
 
-// Belgeler (http modu, spec-0003 S-10): liste, metin, sürüm geçmişi + fark, ajan önerileri (CEO kabul/ret), CEO düzenlemesi (yeni sürüm).
-// Tüm metin düz metin olarak çizilir: ham HTML/markdown yorumlanmaz, sunucu zaten süzmüştür (savunma derinliği).
+// Belgeler (http modu, spec-0003 S-10 + WP-5): liste, süzülmüş markdown görünümü (mermaid/dot, [[bağ]]), blok/markdown editörü ile
+// yeni sürüm olarak kaydetme (If-Match), sürüm geçmişi + fark, geri bağlantılar, şablondan oluşturma, ajan önerileri (CEO kabul/ret).
+// Ham HTML hiçbir yerde yorumlanmaz; öneri metni ve sürüm farkı düz metindir.
 
 const KIND_LABEL: Record<DocSummary['kind'], string> = { belge: 'Belge', mimari: 'Mimari', adr: 'ADR', plan: 'Plan', rapor: 'Rapor', diger: 'Diğer' }
 
@@ -72,7 +77,7 @@ export function VersionPicker({ versions, from, to, setFrom, setTo }: { versions
   )
 }
 
-function DocDetail({ doc, readOnly }: { doc: DocFull; readOnly: boolean }) {
+function DocDetail({ doc, readOnly, targets }: { doc: DocFull; readOnly: boolean; targets: WikiTarget[] }) {
   const [tab, setTab] = useState('metin')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(doc.body)
@@ -80,6 +85,8 @@ function DocDetail({ doc, readOnly }: { doc: DocFull; readOnly: boolean }) {
   const [msg, setMsg] = useState('')
   const versions = useDocVersions(doc.id)
   const proposals = useDocProposals(doc.id)
+  const backlinks = useDocBacklinks(doc.id)
+  const [preview, setPreview] = useState(false)
   const actions = useDocActions()
   const vs = versions.data ?? []
   const [fromSel, setFrom] = useState<number | null>(null)
@@ -88,6 +95,8 @@ function DocDetail({ doc, readOnly }: { doc: DocFull; readOnly: boolean }) {
   const from = fromSel ?? (to !== null ? Math.max(1, to - 1) : null)
   const diff = useDocDiff(doc.id, from, to)
 
+  const markdown = doc.format === 'markdown'
+  const wikiSearch = (q: string): WikiItem[] => filterTargets(targets, q).map((t) => ({ id: `${t.kind}:${t.id}`, label: t.title, hint: KIND_NAME[t.kind], key: t.key }))
   const save = () => {
     setMsg('')
     actions.update.mutate({ id: doc.id, body: draft, summary: note }, { onSuccess: () => { setEditing(false); setNote('') }, onError: (e) => setMsg(e.message) })
@@ -109,22 +118,29 @@ function DocDetail({ doc, readOnly }: { doc: DocFull; readOnly: boolean }) {
           { id: 'metin', label: 'Metin' },
           { id: 'surumler', label: 'Sürümler', count: vs.length },
           { id: 'oneriler', label: 'Öneriler', count: proposals.data?.filter((p) => p.status === 'pending').length ?? 0 },
+          { id: 'baglar', label: 'Geri bağlantılar', count: backlinks.data?.length ?? 0 },
         ]}
       />
       {tab === 'metin' && (
         <div>
           {editing ? (
             <div>
-              <textarea className="b3-edit" aria-label="Belge metni" value={draft} onChange={(e) => setDraft(e.target.value)} />
+              {markdown ? (
+                <DocEditor key={doc.id} initialMd={doc.body} pinKey={doc.key} guardLossless wikiSearch={wikiSearch} statusText={draft === doc.body ? 'Değişiklik yok' : 'Kaydedilmemiş değişiklik'} onChange={setDraft} />
+              ) : (
+                <textarea className="b3-edit" aria-label="Belge metni" value={draft} onChange={(e) => setDraft(e.target.value)} />
+              )}
               <div className="b3-row">
                 <input aria-label="Değişiklik notu" placeholder="Değişiklik notu (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
-                <Button variant="primary" loading={actions.update.isPending} onClick={save}>Yeni sürüm olarak kaydet</Button>
-                <Button onClick={() => { setEditing(false); setDraft(doc.body) }}>Vazgeç</Button>
+                <Button variant="primary" loading={actions.update.isPending} disabled={draft === doc.body} onClick={save}>Yeni sürüm olarak kaydet</Button>
+                {markdown && <Button onClick={() => setPreview((v) => !v)} aria-pressed={preview}>{preview ? 'Önizlemeyi gizle' : 'Önizleme'}</Button>}
+                <Button onClick={() => { setEditing(false); setDraft(doc.body); setPreview(false) }}>Vazgeç</Button>
               </div>
+              {preview && markdown && <MarkdownView md={draft} targets={targets} testId="doc-preview" />}
             </div>
           ) : (
             <>
-              <pre className="b3-body" data-testid="doc-body">{doc.body || 'Boş belge.'}</pre>
+              {markdown ? <MarkdownView md={doc.body || 'Boş belge.'} targets={targets} testId="doc-body" /> : <pre className="b3-body" data-testid="doc-body">{doc.body || 'Boş belge.'}</pre>}
               {!readOnly && <div className="b3-row"><Button onClick={() => { setDraft(doc.body); setEditing(true) }}>Düzenle</Button></div>}
             </>
           )}
@@ -151,6 +167,24 @@ function DocDetail({ doc, readOnly }: { doc: DocFull; readOnly: boolean }) {
           )}
         </div>
       )}
+      {tab === 'baglar' && (
+        <div>
+          {backlinks.data && backlinks.data.length > 0 ? (
+            <ul className="b3-list" aria-label="Geri bağlantılar">
+              {backlinks.data.map((b) => (
+                <li key={b.id}>
+                  <Link to={`/belgeler/${b.id}`}>
+                    <b>{b.title}</b>
+                    <span className="meta"><span>{b.key}</span><span>{KIND_LABEL[b.kind]}</span></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="small">Bu belgeye <code>[[{doc.key}]]</code> ile bağlanan belge yok.</p>
+          )}
+        </div>
+      )}
       {tab === 'oneriler' && (
         <ProposalList
           items={proposals.data ?? []}
@@ -174,12 +208,29 @@ export function DocsHttpPage() {
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
   const [projectId, setProjectId] = useState('')
+  const [templateId, setTemplateId] = useState('')
   const [err, setErr] = useState('')
+  const navigate = useNavigate()
+  const templates = useDocTemplates()
+  const issues = useIssues().data
+  const specs = useSpecs().data
+  const targets = useMemo<WikiTarget[]>(
+    () => [
+      ...(list.data ?? []).map((d) => ({ kind: 'doc' as const, id: d.id, key: d.key, title: d.title })),
+      ...issues.map((d) => ({ kind: 'issue' as const, id: d.id, key: d.key, title: d.title })),
+      ...specs.map((d) => ({ kind: 'spec' as const, id: d.id, key: d.key, title: d.title })),
+    ],
+    [list.data, issues, specs],
+  )
 
   const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   const create = () => {
     setErr('')
-    actions.create.mutate({ projectId: projectId || projects[0]?.id || '', title, body: '' }, { onSuccess: () => { setCreating(false); setTitle('') }, onError: (e) => setErr(e.message) })
+    const tpl = templates.data?.find((t) => t.id === templateId)
+    actions.create.mutate(
+      { projectId: projectId || projects[0]?.id || '', title, body: tpl?.body ?? '', ...(tpl ? { kind: tpl.kind } : {}) },
+      { onSuccess: (d) => { setCreating(false); setTitle(''); setTemplateId(''); void navigate(`/belgeler/${d.id}`) }, onError: (e) => setErr(e.message) },
+    )
   }
 
   return (
@@ -189,6 +240,10 @@ export function DocsHttpPage() {
         <form className="b3-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label="Yeni belge">
           <select aria-label="Proje" value={projectId || projects[0]?.id || ''} onChange={(e) => setProjectId(e.target.value)}>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+ <select aria-label="Şablon" value={templateId} onChange={(e) => { setTemplateId(e.target.value); const t = templates.data?.find((x) => x.id === e.target.value); if (t && !title.trim()) setTitle(t.title) }}>
+            <option value="">Boş belge</option>
+            {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
           <input aria-label="Belge başlığı" placeholder="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
           <Button type="submit" variant="primary" loading={actions.create.isPending}>Oluştur</Button>
@@ -228,7 +283,7 @@ export function DocsHttpPage() {
           ) : one.isError || !one.data ? (
             <EmptyState title="Belge bulunamadı" description="Adres yanlış olabilir ya da belge görünür değil." />
           ) : (
-            <DocDetail key={`${one.data.id}:${one.data.versionN}`} doc={one.data} readOnly={customerView} />
+            <DocDetail key={`${one.data.id}:${one.data.versionN}`} doc={one.data} readOnly={customerView} targets={targets} />
           )}
         </div>
       </div>

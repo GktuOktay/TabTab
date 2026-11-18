@@ -27,10 +27,10 @@ function migrationsWith(extra: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
   cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
-  writeFileSync(join(dir, '0301_extra.sql'), extra)
+  writeFileSync(join(dir, '0699_extra.sql'), extra)
   const jp = join(dir, 'meta', '_journal.json')
   const j = JSON.parse(readFileSync(jp, 'utf8')) as { entries: Array<Record<string, unknown>> }
-  j.entries.push({ idx: 301, version: '6', when: 1763424301000, tag: '0301_extra', breakpoints: true })
+  j.entries.push({ idx: 699, version: '6', when: 1763424699000, tag: '0699_extra', breakpoints: true })
   writeFileSync(jp, JSON.stringify(j))
   return dir
 }

@@ -4,6 +4,7 @@ import type { Db } from '../db/connection.js'
 import { runPage, type Page } from '../core/paging.js'
 import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
+import { extractWikiLinks } from './links.js'
 
 // Belge, diyagram, sürüm, öneri, yorum SQL'i (spec-0003 §4). Okumalar `Scope` ile (§20.7). Sürümler değişmezdir (tetikleyici).
 
@@ -196,9 +197,23 @@ export class DocsRepo {
       this.db
         .prepare('INSERT INTO document_version (document_id, n, format, body, body_hash, search_text, summary, author, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(recordId, v.n, v.format ?? 'markdown', v.body, v.body_hash, v.search_text, v.summary, v.author, v.source, v.created_at)
+      this.replaceLinks(recordId, (v.format ?? 'markdown') === 'markdown' ? v.body : '')
     } else {
       this.db.prepare('INSERT INTO diagram_version (diagram_id, n, body, body_hash, search_text, summary, author, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(recordId, v.n, v.body, v.body_hash, v.search_text, v.summary, v.author, v.source, v.created_at)
     }
+  }
+
+  /** Güncel sürümün `[[bağ]]` satırlarını yeniler (WP-5). */
+  replaceLinks(documentId: string, markdown: string): void {
+    this.db.prepare('DELETE FROM document_link WHERE document_id = ?').run(documentId)
+    const ins = this.db.prepare('INSERT INTO document_link (document_id, target, label) VALUES (?, ?, ?)')
+    for (const l of extractWikiLinks(markdown)) ins.run(documentId, l.target, l.label)
+  }
+
+  /** Verilen normalleştirilmiş hedeflerden herhangi birine bağlanan belgelerin kimlikleri (kendisi hariç). */
+  linkSources(targets: string[], exceptId: string): Array<{ document_id: string; label: string }> {
+    if (!targets.length) return []
+    return this.db.prepare(`SELECT document_id, label FROM document_link WHERE target IN (${placeholders(targets.length)}) AND document_id <> ?`).all(...targets, exceptId) as Array<{ document_id: string; label: string }>
   }
 
   versionOf(kind: Kind, recordId: string, n: number): VersionRow | null {
