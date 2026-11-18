@@ -7,14 +7,16 @@ export const VersionInfo = z.strictObject({ version: z.string(), commit: z.strin
 
 /* ---------- WebAuthn (JSON biçimi; sunucu doğrular, sözleşme yalnız biçimi sabitler) ---------- */
 const B64Url = z.string().regex(/^[A-Za-z0-9_-]+$/)
+/** WebAuthn credential id: spec üst sınırı 1023 bayt -> base64url 1364 karakter. */
+const CredentialId = B64Url.max(1364)
 export const Nonce = z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/)
 export const CreationOptions = z.record(z.string(), z.unknown()).openapi('PublicKeyCredentialCreationOptions')
 export const RequestOptions = z.record(z.string(), z.unknown()).openapi('PublicKeyCredentialRequestOptions')
 
 export const AttestationResponse = z
   .strictObject({
-    id: B64Url,
-    rawId: B64Url,
+    id: CredentialId,
+    rawId: CredentialId,
     type: z.literal('public-key'),
     // Chrome ek olarak publicKey/publicKeyAlgorithm/authenticatorData gönderir; bilinen alanlar kabul, bilinmeyenler 422.
     response: z.strictObject({
@@ -32,10 +34,17 @@ export const AttestationResponse = z
 
 export const AssertionResponse = z
   .strictObject({
-    id: B64Url,
-    rawId: B64Url,
+    id: CredentialId,
+    rawId: CredentialId,
     type: z.literal('public-key'),
-    response: z.strictObject({ clientDataJSON: B64Url.max(8192), authenticatorData: B64Url.max(8192), signature: B64Url.max(8192), userHandle: B64Url.max(256).nullish() }),
+    // Üst sınırlar base64url KARAKTER sayısıdır (bayt*4/3); ölçülen gerçek yükler çok altında (ES256: imza 96, authData 50, clientDataJSON ~200).
+    // Sınırlar çifte kodlanmış/şişirilmiş alanları yakalayacak kadar sıkıdır. (2048 -> 8192 yükseltmesi uzunluk değil, userHandle:null / Chrome ek alanı 422'siydi.)
+    response: z.strictObject({
+      clientDataJSON: B64Url.max(2048), // ~150-300 bayt JSON (type, challenge, origin, crossOrigin, topOrigin); 1536 bayt payı
+      authenticatorData: B64Url.max(2048), // 37 bayt + eklentiler CBOR; 1536 bayt payı
+      signature: B64Url.max(1366), // DER ES256 <=72 bayt (96), ES512 <=139 (186), RSA-4096 512 bayt (683), RSA-8192 1024 bayt (1366)
+      userHandle: B64Url.max(256).nullish(), // spec: <=64 bayt (86 karakter)
+    }),
     clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
     authenticatorAttachment: z.string().max(32).nullish(),
   })

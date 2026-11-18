@@ -279,10 +279,12 @@
         "properties": {
           "id": {
             "type": "string",
+            "maxLength": 1364,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
           "rawId": {
             "type": "string",
+            "maxLength": 1364,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
           "type": {
@@ -296,17 +298,17 @@
             "properties": {
               "clientDataJSON": {
                 "type": "string",
-                "maxLength": 8192,
+                "maxLength": 2048,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "authenticatorData": {
                 "type": "string",
-                "maxLength": 8192,
+                "maxLength": 2048,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "signature": {
                 "type": "string",
-                "maxLength": 8192,
+                "maxLength": 1366,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "userHandle": {
@@ -385,10 +387,12 @@
         "properties": {
           "id": {
             "type": "string",
+            "maxLength": 1364,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
           "rawId": {
             "type": "string",
+            "maxLength": 1364,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
           "type": {
@@ -2858,6 +2862,12 @@
             },
             "maxItems": 20
           },
+          "moduleId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
           "parentId": {
             "type": "string",
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
@@ -2969,6 +2979,15 @@
               "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
             },
             "maxItems": 20
+          },
+          "moduleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
           },
           "estimate": {
             "type": "number",
