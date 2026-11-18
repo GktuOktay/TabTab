@@ -5,11 +5,12 @@ import { Nonce, AssertionResponse } from './system.js'
 import { Comment } from './questions.js'
 
 export const SpecStatus = z.enum(['draft', 'review', 'awaiting_signature', 'signed', 'changes_requested', 'rejected'])
+export const GateIndependence = z.enum(['independent', 'same_token', 'same_os_user'])
 export const Severity = z.enum(['low', 'medium', 'high'])
 export const BODY_HASH_PATTERN = /^[0-9a-f]{64}$/
 export const BodyHash = z.string().regex(BODY_HASH_PATTERN)
 
-export const SpecFinding = z.strictObject({ id: z.string(), gate: GateName, severity: Severity, text: z.string(), open: z.boolean() }).openapi('SpecFinding')
+export const SpecFinding = z.strictObject({ id: z.string(), gate: GateName, severity: Severity, text: z.string(), open: z.boolean(), versionN: z.number().int().min(1).optional() }).openapi('SpecFinding')
 
 /** İmza görünümü: domain SpecSignature'a `version` yerine `versionN` + doğrulama (§20.9 C-13, A-14). */
 export const SpecSignatureView = z
@@ -47,6 +48,13 @@ export const Spec = z
     author: Actor.optional(),
     authorTokenId: Ulid.nullable().optional(),
     gateTokens: z.partialRecord(GateName, Ulid).optional(),
+    decisionId: Ulid.nullable().optional(),
+    /** Kapıyı yazan ajan id'si (gate -> agent). */
+    gateAgents: z.partialRecord(GateName, z.string()).optional(),
+    /** KR-1 / KA-35: sunucuda hesaplanır (`independent|same_token|same_os_user`). */
+    gateIndependence: GateIndependence.optional(),
+    /** Token'ı spec sürümünü ya da başka kapıyı yazanla aynı olan kapılar. */
+    sharedTokenGates: z.array(GateName).optional(),
   })
   .openapi('Spec')
 

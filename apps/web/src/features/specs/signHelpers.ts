@@ -13,18 +13,21 @@ export interface GateWriter {
 }
 
 /**
- * KR-1: kapı bağımsızlığı OS düzeyinde garanti değildir. Kapıyı yazan token spec sürümünü yazan token'la ya da
- * başka bir kapının token'ıyla aynıysa rozet çıkar; ayrıca tüm token'lar aynı OS kullanıcısındadır (genel uyarı).
+ * KR-1 / KA-35: kapı bağımsızlığı OS düzeyinde garanti değildir. Rozet ve genel uyarı sunucunun hesapladığı
+ * `gateIndependence` ve `sharedTokenGates` alanlarından okunur (istemci türetmez); ajan adı da sunucudan (`gateAgents`),
+ * token öneki yalnız ajan listesinden (token iptal edilmiş olsa da ad görünür).
  */
-export function gateWriters(spec: Pick<SpecView, 'gateTokens' | 'authorTokenId'>, accounts: Array<{ id: string; tokens: Array<{ id: string; prefix: string }> }>): GateWriter[] {
+export function gateWriters(spec: Pick<SpecView, 'gateTokens' | 'gateAgents' | 'sharedTokenGates'>, accounts: Array<{ id: string; tokens: Array<{ id: string; prefix: string }> }>): GateWriter[] {
   const entries = Object.entries(spec.gateTokens ?? {}) as Array<[GateName, string]>
   return entries.map(([gate, tokenId]) => {
     const acc = accounts.find((a) => a.tokens.some((t) => t.id === tokenId))
     const tok = acc?.tokens.find((t) => t.id === tokenId)
-    const shared = spec.authorTokenId === tokenId || entries.some(([g, t]) => g !== gate && t === tokenId)
-    return { gate, tokenId, prefix: tok?.prefix ?? `…${tokenId.slice(-6)}`, agent: acc?.id ?? null, shared }
+    return { gate, tokenId, prefix: tok?.prefix ?? `…${tokenId.slice(-6)}`, agent: spec.gateAgents?.[gate] ?? acc?.id ?? null, shared: spec.sharedTokenGates?.includes(gate) ?? false }
   })
 }
+
+/** Genel KR-1 uyarısı: sunucu `independent` demedikçe gösterilir. */
+export const needsOsNotice = (spec: Pick<SpecView, 'gateIndependence'>): boolean => spec.gateIndependence !== undefined && spec.gateIndependence !== 'independent'
 
 /** Önceki imzalı sürüm (geçmişteki en yeni düşen imza). */
 export const previousSigned = (spec: Pick<SpecView, 'signatureHistory'>) => spec.signatureHistory.at(-1) ?? null

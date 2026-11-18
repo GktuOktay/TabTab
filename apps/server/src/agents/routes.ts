@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CreateAgentRequest, CreateTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
+import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
 import { z } from 'zod'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
@@ -92,6 +92,14 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const { id, tokenId } = request.params as { id: string; tokenId: string }
     const { reason } = parse(RevokeTokenRequest, request.body)
     agents.revokeToken(id, tokenId, reason, p, ctxOf(request))
+    return reply.code(204).send()
+  })
+
+  app.post(`/agents/:id/tokens/:tokenId(${ULID_RE})::pause`, { config: { action: 'pauseAgentToken', recordType: 'agent_token', idParam: 'tokenId', ...hidden } }, async (request, reply) => {
+    const p = ceoOf(request)
+    const { id, tokenId } = request.params as { id: string; tokenId: string }
+    const { reason } = parse(PauseTokenRequest, request.body)
+    agents.pauseToken(id, tokenId, reason, p, ctxOf(request))
     return reply.code(204).send()
   })
 

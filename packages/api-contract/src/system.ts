@@ -98,6 +98,7 @@ export const CreateTokenRequest = z
 /** Düz token yalnız bu yanıtta döner. */
 export const CreateTokenResponse = z.strictObject({ tokenId: Ulid, token: z.string().startsWith('tt_agent_') }).openapi('CreateTokenResponse')
 export const RevokeTokenRequest = z.strictObject({ reason: Reason }).openapi('RevokeTokenRequest')
+export const PauseTokenRequest = z.strictObject({ reason: Reason }).openapi('PauseTokenRequest')
 
 /* ---------- imza challenge ---------- */
 /** Challenge'a bağlanan alanlar (§20.11): token (kapsam, proje, süre), karar kabulü/yerini alma, zarf onayı kararı. */

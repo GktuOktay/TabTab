@@ -279,6 +279,20 @@ export class AgentService {
     this.denials.delete(tokenId)
   }
 
+  /** CEO elle duraklatır (C-22): gerekçe denetime düşer, token anında 401 alır. İptal edilmiş token duraklatılamaz. */
+  pauseToken(agentId: string, tokenId: string, reason: string, principal: Principal, ctx: RequestCtx): void {
+    this.d.db
+      .transaction(() => {
+        const t = this.tokenOf(agentId, tokenId)
+        if (t.revoked_at !== null) throw new AppError(409, 'rule_violation', 'Token revoked', 'A revoked token cannot be paused.')
+        if (t.paused_at !== null) return
+        this.d.db.prepare('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?').run(this.d.clock.nowIso(), reason, tokenId)
+        this.d.audit.append({ principal, action: 'agentTokenPaused', recordType: 'agent_token', recordId: tokenId, summary: `Token duraklatıldı: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } })
+      })
+      .immediate()
+    this.denials.delete(tokenId)
+  }
+
   resumeToken(agentId: string, tokenId: string, principal: Principal, ctx: RequestCtx): void {
     this.d.db
       .transaction(() => {

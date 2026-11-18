@@ -1,12 +1,13 @@
 import type { Scope } from '../core/scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
+import { gateIndependence } from '@tabtab/domain'
 import { loadAgg, type SpecAgg } from './model.js'
 import { SEVERITY_FROM_DB, type SignatureRow, type SpecRepo, type SpecRow } from './repo.js'
 import { webauthnSignatureValid } from './verify.js'
 
 // Spec yanıtı (§20.9 C-30): domain `Spec` - `links` + `rowVersion`; `version` -> `versionN` + `versionLabel`; imza `version` -> `versionN`
-// + `signatureValid` + `credentialRevoked`. EK alanlar (sözleşme şemasını bozmaz): bulguda `versionN`, `decisionId`, `gateIndependence` (KA-35).
+// + `signatureValid` + `credentialRevoked`. Sunucu alanları (`versionN` bulguda, `decisionId`, `gateAgents`, `gateIndependence`, `sharedTokenGates`) sözleşmede isteğe bağlı tanımlıdır (KA-35).
 
 export interface SignatureView {
   by: 'ceo'
@@ -26,17 +27,20 @@ export async function signatureView(repo: SpecRepo, agg: SpecAgg, s: SignatureRo
   return { by: 'ceo', at: s.at, versionN: s.version_n, method: 'passkey', bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (await webauthnSignatureValid(repo, s)), credentialRevoked: s.credential_revoked_at !== null }
 }
 
-/** KR-1 uyarısı (B-1): spec sürümünü ve kapı sonucunu farklı token'lar yazdıysa da hepsi aynı ajan OS kullanıcısındadır. */
-export function gateIndependence(agg: SpecAgg): 'same_os_user' | null {
-  if (!agg.ver.author_token_id) return null
-  for (const r of agg.results.values()) if (r.token_id && r.token_id !== agg.ver.author_token_id) return 'same_os_user'
-  return null
+/** KR-1 / KA-35 (B-1): kural domain'de (`gateIndependence`); burada yalnız satırlardan girdi kurulur. */
+export function independenceOf(agg: SpecAgg) {
+  const gateTokens: Record<string, string> = {}
+  const gateAgents: Record<string, string> = {}
+  for (const [g, r] of agg.results) {
+    if (r.token_id) gateTokens[g] = r.token_id
+    if (r.token_id) gateAgents[g] = r.by
+  }
+  return { gateTokens, gateAgents, ...gateIndependence({ authorTokenId: agg.ver.author_token_id, gateTokens }) }
 }
 
 export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row: SpecRow) {
   const agg = loadAgg(repo, row)
-  const gateTokens: Record<string, string> = {}
-  for (const [g, r] of agg.results) if (r.token_id) gateTokens[g] = r.token_id
+  const { gateTokens, gateAgents, level, sharedGates } = independenceOf(agg)
   const history = agg.sigs.filter((s) => s.revoked_at !== null)
   return {
     id: row.id,
@@ -63,8 +67,10 @@ export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row:
     author: row.author,
     authorTokenId: agg.ver.author_token_id,
     gateTokens,
+    gateAgents,
+    gateIndependence: level,
+    sharedTokenGates: sharedGates,
     decisionId: row.decision_id,
-    gateIndependence: gateIndependence(agg),
   }
 }
 

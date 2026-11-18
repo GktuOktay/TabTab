@@ -5,7 +5,7 @@ import type { SpecView } from '../../repo'
 import { pushFlag } from '../../ui/flags'
 import { Button, Lozenge, Modal } from '../../ui'
 import { GATE_STATUS, diffLines, useSpecsLocal } from './mocks'
-import { gateWriters, previousSigned } from './signHelpers'
+import { gateWriters, needsOsNotice, previousSigned } from './signHelpers'
 import './specs.css'
 
 /**
@@ -29,7 +29,7 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
   const diff = useMemo(() => (prev ? diffLines(prev.body, spec.body) : []), [prev, spec.body])
   const changes = diff.filter((d) => d.kind !== 'same').length
   const writers = useMemo(() => gateWriters(spec, accounts), [spec, accounts])
-  const osNotice = writers.length > 0 && spec.author !== 'ceo'
+  const osNotice = needsOsNotice(spec)
 
   const sign = async () => {
     setPhase('loading')

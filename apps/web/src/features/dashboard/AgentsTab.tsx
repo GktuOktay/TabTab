@@ -67,12 +67,26 @@ export function AgentsTab() {
 }
 
 function TokenList({ agent }: { agent: AgentAccount }) {
-  const { revokeToken, resumeToken } = useActions()
+  const { revokeToken, resumeToken, pauseToken } = useActions()
   const [revoking, setRevoking] = useState<AgentToken | null>(null)
+  const [pausing, setPausing] = useState<AgentToken | null>(null)
+  const [pauseReason, setPauseReason] = useState('')
+  const [pauseErr, setPauseErr] = useState('')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   if (agent.tokens.length === 0) return <p className="subtle u-margin-top-8">Token yok.</p>
+  const pause = async () => {
+    if (!pausing) return
+    if (!pauseReason.trim()) return setPauseErr('Duraklatma gerekçesi gerekli.')
+    setBusy(true)
+    const r = await pauseToken(agent.id, pausing.id, pauseReason.trim())
+    setBusy(false)
+    if (!r.ok) return setPauseErr(r.reason)
+    setPausing(null)
+    setPauseReason('')
+    setPauseErr('')
+  }
   const revoke = async () => {
     if (!revoking) return
     if (!reason.trim()) return setErr('İptal gerekçesi gerekli.')
@@ -103,6 +117,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
                   <td><Lozenge tone={st.tone}>{st.label}</Lozenge></td>
                   <td>
                     {!t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
+                    {!t.revokedAt && !t.pausedAt && new Date(t.expiresAt).getTime() > Date.now() && <Button size="sm" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
                     {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`${t.prefix} iptal et`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
                   </td>
                 </tr>
@@ -111,6 +126,20 @@ function TokenList({ agent }: { agent: AgentAccount }) {
           </tbody>
         </table>
       </div>
+      <Modal
+        open={!!pausing}
+        onClose={() => setPausing(null)}
+        title="Token duraklatılsın mı?"
+        footer={
+          <>
+            <Button variant="subtle" onClick={() => setPausing(null)}>Vazgeç</Button>
+            <Button loading={busy} onClick={() => void pause()}>Duraklat</Button>
+          </>
+        }
+      >
+        <p className="subtle">Ajanın bir sonraki araç çağrısı 401 alır. "Devam" ile geri açılır.</p>
+        <Textarea label="Gerekçe" required rows={3} value={pauseReason} onChange={(e) => setPauseReason(e.target.value)} error={pauseErr || undefined} />
+      </Modal>
       <Modal
         open={!!revoking}
         onClose={() => setRevoking(null)}

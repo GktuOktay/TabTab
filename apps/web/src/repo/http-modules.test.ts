@@ -268,7 +268,7 @@ describe('HttpRepo spec ve onay', () => {
   it('get: sözleşme -> domain (sürüm etiketi, imza görünümü, düşen imza geçmişi, signatureValid)', async () => {
     server.use(
       http.get(`${B}/specs/${ID.s1}`, () =>
-        HttpResponse.json(specRec(ID.s1, { status: 'signed', signature: { ...sig, versionN: 3, signatureValid: false }, signatureHistory: [{ ...sig, revokedAt: AT, reason: 'Revize' }], gateTokens: { appsec: uid(90) }, authorTokenId: uid(91), author: 'business-analyst' })),
+        HttpResponse.json(specRec(ID.s1, { status: 'signed', signature: { ...sig, versionN: 3, signatureValid: false }, signatureHistory: [{ ...sig, revokedAt: AT, reason: 'Revize' }], gateTokens: { appsec: uid(90) }, gateAgents: { appsec: 'appsec' }, gateIndependence: 'same_os_user', sharedTokenGates: [], authorTokenId: uid(91), author: 'business-analyst' })),
       ),
     )
     const r = await make().specs.get(ID.s1)
@@ -279,6 +279,7 @@ describe('HttpRepo spec ve onay', () => {
     expect(r.data.signatureHistory[0]).toMatchObject({ version: '1.1', body: 'eski', reason: 'Revize' })
     expect(r.data.versions.map((v) => v.n)).toEqual([3, 2])
     expect(r.data.gateTokens).toEqual({ appsec: uid(90) })
+    expect(r.data).toMatchObject({ gateAgents: { appsec: 'appsec' }, gateIndependence: 'same_os_user', sharedTokenGates: [] })
   })
 
   it('imza: taze okuma -> /sign/options (spec,versionN) -> passkey -> /sign {versionN, bodyHash, nonce, assertion} If-Match', async () => {
@@ -429,16 +430,20 @@ describe('HttpRepo ajanlar ve token', () => {
     expect(hdr?.has('idempotency-key')).toBe(false)
   })
 
-  it('iptal gerekçeyle; devam; ajan oluşturma', async () => {
+  it('iptal gerekçeyle; duraklat gerekçeyle; devam; ajan oluşturma', async () => {
     let reason: unknown
+    let paused: unknown
     server.use(
       http.delete(`${B}/agents/backend-engineer/tokens/${tok.id}`, async ({ request }) => ((reason = await request.json()), new HttpResponse(null, { status: 204 }))),
+      http.post(`${B}/agents/backend-engineer/tokens/${tok.id}\\:pause`, async ({ request }) => ((paused = await request.json()), new HttpResponse(null, { status: 204 }))),
       http.post(`${B}/agents/backend-engineer/tokens/${tok.id}\\:resume`, () => new HttpResponse(null, { status: 204 })),
       http.post(`${B}/agents`, () => HttpResponse.json({ id: 'qa-agent', displayName: 'QA', pausedAt: null, tokens: [] }, { status: 201 })),
     )
     const repo = make()
     expect((await repo.agents.revokeToken('backend-engineer', tok.id, 'sızdı')).ok).toBe(true)
     expect(reason).toEqual({ reason: 'sızdı' })
+    expect((await repo.agents.pauseToken('backend-engineer', tok.id, 'şüpheli')).ok).toBe(true)
+    expect(paused).toEqual({ reason: 'şüpheli' })
     expect((await repo.agents.resumeToken('backend-engineer', tok.id)).ok).toBe(true)
     expect((await repo.agents.create('qa-agent', 'QA')).ok).toBe(true)
   })

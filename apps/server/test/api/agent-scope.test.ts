@@ -142,7 +142,7 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
     w = await recEnv()
     const { spec } = await lane2()
     const critic = await w.agent('critic', ['read', 'gate:spec-critic'])
-    expect((await w.getSpec(spec.id)).spec.gateIndependence).toBeNull()
+    expect((await w.getSpec(spec.id)).spec.gateIndependence).toBe('independent')
     expect((await w.gate(critic, spec.id, 'spec-critic')).statusCode).toBe(200)
     expect((await w.getSpec(spec.id)).spec.gateIndependence).toBe('same_os_user')
     const warns = w.env.auditRows("action='gateTokenWarning'")
@@ -153,7 +153,7 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
     const { spec: s2 } = await w.spec(p2.id, 2)
     await w.submit(s2.id)
     expect((await w.gate(critic, s2.id, 'spec-critic')).statusCode).toBe(200)
-    expect((await w.getSpec(s2.id)).spec.gateIndependence).toBeNull()
+    expect((await w.getSpec(s2.id)).spec.gateIndependence).toBe('independent')
     expect(w.env.auditRows("action='gateTokenWarning'")).toHaveLength(1)
   })
 

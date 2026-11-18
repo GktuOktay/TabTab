@@ -458,6 +458,7 @@ export function makeAgents(c: HttpClient): AgentsRepo {
       return r.ok ? succeed({ tokenId: r.data.tokenId, token: r.data.token }) : r
     },
     revokeToken: (agentId, tokenId, reason) => c.request('DELETE', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}`, { body: { reason } }),
+    pauseToken: (agentId, tokenId, reason) => c.request('POST', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}:pause`, { body: { reason } }),
     resumeToken: (agentId, tokenId) => c.request('POST', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}:resume`),
   }
 }

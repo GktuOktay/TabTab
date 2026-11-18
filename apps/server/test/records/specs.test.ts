@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { Spec as SpecSchema } from '@tabtab/api-contract'
 import { problem } from '../work/env.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from './env.js'
 
@@ -33,7 +34,7 @@ describe('T-19 karardan spec (K-18, K-32)', () => {
     expect(w.env.auditRows("action='createSpecFromDecision' AND result='denied'")).toHaveLength(1)
 
     const { spec, etag } = await w.spec(p.id, 2)
-    expect(spec).toMatchObject({ key: 'spec-0001', status: 'draft', versionN: 1, versionLabel: '0.1', lane: 2, rowVersion: 1, author: 'ceo', projectId: p.id, signature: null, signatureHistory: [], findings: [], gateIndependence: null })
+    expect(spec).toMatchObject({ key: 'spec-0001', status: 'draft', versionN: 1, versionLabel: '0.1', lane: 2, rowVersion: 1, author: 'ceo', projectId: p.id, signature: null, signatureHistory: [], findings: [], gateIndependence: 'independent' })
     expect(spec.gates).toEqual([{ name: 'spec-critic', status: 'pending' }, { name: 'appsec', status: 'pending' }, { name: 'architecture-board', status: 'na' }])
     expect(spec.body).toContain('## Amaç')
     expect(spec.bodyHash).toMatch(/^[0-9a-f]{64}$/)
@@ -220,16 +221,20 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
   it('KA-35: spec ve kapı farklı token\'larla yazılınca gateIndependence=same_os_user ve gateTokenWarning denetim satırı', async () => {
     w = await recEnv()
     const { writer, critic, spec, etag } = await agentSpec(2)
-    expect(body(await w.ceo('GET', `/specs/${spec.id}`)).gateIndependence).toBeNull()
+    expect(body(await w.ceo('GET', `/specs/${spec.id}`)).gateIndependence).toBe('independent')
     await writer.req('POST', `/specs/${spec.id}:submit`, { headers: { 'if-match': etag } })
     await w.gate(critic, spec.id, 'spec-critic')
     const s = body(await w.ceo('GET', `/specs/${spec.id}`))
     expect(s.gateIndependence).toBe('same_os_user')
     expect(s.gateTokens).toEqual({ 'spec-critic': critic.tokenId })
+    expect(s.gateAgents).toEqual({ 'spec-critic': expect.any(String) })
+    expect(s.sharedTokenGates).toEqual([])
+    // yanıt sözleşme şemasına uyar (strict: fazladan alan yok)
+    expect(SpecSchema.safeParse(s).success, JSON.stringify(SpecSchema.safeParse(s).error?.issues)).toBe(true)
     expect(w.env.auditRows("action='gateTokenWarning'")).toHaveLength(1)
     // CEO yazdığı spec'te uyarı yok
     const ceoSpec = (await w.spec((await w.project('IA')).id, 2)).spec
-    expect(ceoSpec.gateIndependence).toBeNull()
+    expect(ceoSpec.gateIndependence).toBe('independent')
   })
 })
 

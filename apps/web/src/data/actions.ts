@@ -41,6 +41,7 @@ export interface Actions {
   createAgent(id: string, displayName: string): Promise<Result<AgentAccount>>
   createToken(agentId: string, req: TokenRequest): Promise<Result<{ tokenId: string; token: string }>>
   revokeToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
+  pauseToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
   resumeToken(agentId: string, tokenId: string): Promise<Result<null>>
 }
 
@@ -85,6 +86,7 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     createAgent: w((id: string, name: string) => repo.agents.create(id, name)),
     createToken: w((agent: string, req: TokenRequest) => repo.agents.createToken(agent, req)),
     revokeToken: w((agent: string, token: string, reason: string) => repo.agents.revokeToken(agent, token, reason)),
+    pauseToken: w((agent: string, token: string, reason: string) => repo.agents.pauseToken(agent, token, reason)),
     resumeToken: w((agent: string, token: string) => repo.agents.resumeToken(agent, token)),
   }
 }

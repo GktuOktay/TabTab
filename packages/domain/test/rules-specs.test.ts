@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSpecFromDecision, canSign, checkRequestApproval, defaultGates, hashBody, planAddGate, planCloseFinding, planGate, planReject, planRequestChange, planRevise, planSetLane, planSign, planSubmit, routeApproval, sequentialIds } from '../src/index.js'
+import { buildSpecFromDecision, canSign, checkRequestApproval, defaultGates, gateIndependence, hashBody, planAddGate, planCloseFinding, planGate, planReject, planRequestChange, planRevise, planSetLane, planSign, planSubmit, routeApproval, sequentialIds } from '../src/index.js'
 import { CEO, agent, mkApproval, mkIssue, mkSpec } from './fixtures.js'
 
 const AT = '2026-11-18T10:00:00.000Z'

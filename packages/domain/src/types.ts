@@ -270,6 +270,8 @@ export interface SpecFinding {
   severity: 'low' | 'medium' | 'high'
   text: string
   open: boolean
+  /** Bulgunun yazıldığı sürüm (yalnız sunucu; açık bulgu sürümde kalır, §20.1). */
+  versionN?: number
 }
 
 export interface SpecSignature {
@@ -308,7 +310,18 @@ export interface Spec extends BaseRecord {
   authorTokenId?: string | null
   /** Kapı sonucunu yazan token'lar: gate -> token id (güncel sürüm; K-8b ve KR-1 uyarısı için). */
   gateTokens?: Partial<Record<GateName, string>>
+  /** Bu spec'ten türetilen karar (sunucu). */
+  decisionId?: string | null
+  /** Kapıyı yazan ajan: gate -> agent id (`gateTokens` ile aynı anahtarlar). */
+  gateAgents?: Partial<Record<GateName, string>>
+  /** KR-1 / KA-35: kapı bağımsızlığı özeti; sunucu hesaplar (`gateIndependence()`). */
+  gateIndependence?: GateIndependence
+  /** Token'ı spec sürümünü ya da başka bir kapıyı yazanla aynı olan kapılar. */
+  sharedTokenGates?: GateName[]
 }
+
+/** `independent`: yazan ve kapıyı yazan farklı kimlik; `same_token`: aynı token; `same_os_user`: farklı token, aynı ajan OS kullanıcısı (§19.1 KR-1). */
+export type GateIndependence = 'independent' | 'same_token' | 'same_os_user'
 
 export type ApprovalType = 'imza' | 'push' | 'deploy' | 'silme'
 

@@ -208,6 +208,26 @@ describe('KA-19 Bearer doğrulama', () => {
     expect((await env.req('GET', '/me', { headers: bearer(t.token) })).statusCode).toBe(401)
   })
 
+  it('CEO :pause (gerekçe zorunlu) token\'ı anında 401 yapar; denetim gerekçeyi taşır; :resume açar; ajan çağıramaz; iptal edilmiş 409', async () => {
+    const c = await setup()
+    await mkAgent(c)
+    const { token, tokenId } = await tokenOf(c)
+    const url = `/agents/spec-critic/tokens/${tokenId}:pause`
+    expect((await env.req('POST', url, { session: c.session, body: {} })).statusCode).toBe(422)
+    expect((await env.req('POST', url, { headers: bearer(token), body: { reason: 'şüpheli' } })).statusCode).toBe(403)
+    expect((await env.req('POST', url, { session: c.session, body: { reason: 'şüpheli kullanım' } })).statusCode).toBe(204)
+    expect((await env.req('POST', url, { session: c.session, body: { reason: 'şüpheli kullanım' } })).statusCode).toBe(204) // idempotent
+    expect((await env.req('GET', '/me', { headers: bearer(token) })).statusCode).toBe(401)
+    const list = (await env.req('GET', '/agents', { session: c.session })).json() as Array<{ tokens: Array<{ pausedAt: string | null }> }>
+    expect(list[0]!.tokens[0]!.pausedAt).toEqual(expect.any(String))
+    expect(env.auditRows("action='agentTokenPaused' AND result='ok'")).toHaveLength(1)
+    expect(JSON.stringify(env.auditRows("action='agentTokenPaused' AND result='ok'"))).toContain('şüpheli kullanım')
+    expect((await env.req('POST', `/agents/spec-critic/tokens/${tokenId}:resume`, { session: c.session })).statusCode).toBe(204)
+    expect((await env.req('GET', '/me', { headers: bearer(token) })).statusCode).toBe(200)
+    await env.req('DELETE', `/agents/spec-critic/tokens/${tokenId}`, { session: c.session, body: { reason: 'bitti' } })
+    expect((await env.req('POST', url, { session: c.session, body: { reason: 'şüpheli kullanım' } })).statusCode).toBe(409)
+  })
+
   it('biçimi bozuk, bilinmeyen ve başka şema başlıkları 401', async () => {
     const c = await setup()
     await mkAgent(c)

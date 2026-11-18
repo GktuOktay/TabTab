@@ -5,7 +5,7 @@
 import { hashBody } from '../hash.js'
 import type { IdGen } from '../ports.js'
 import { deny, ok, violation, type Result } from '../result.js'
-import type { Approval, GateName, Issue, IssueStatus, Principal, Spec, SpecFinding, SpecSignature } from '../types.js'
+import type { Approval, GateIndependence, GateName, Issue, IssueStatus, Principal, Spec, SpecFinding, SpecSignature } from '../types.js'
 import { boundSpecs, unsignedBound } from './issues.js'
 import { validateSpecText } from './validation.js'
 
@@ -164,6 +164,19 @@ export function planRevise(sp: Spec, input: ReviseInput, p: Principal, w: { spec
     author: sp.author ?? actorOf(p),
     authorTokenId: tokenOf(p),
   })
+}
+
+/**
+ * KR-1 / KA-35: kapı bağımsızlığı. `same_token`: bir kapının token'ı spec sürümünü ya da başka bir kapıyı yazanla aynı;
+ * `same_os_user`: spec'i ajan yazmış ve kapıyı başka bir token yazmış (hepsi tek ajan OS kullanıcısında, B-2);
+ * `independent`: spec sürümünü ajan token'ı yazmamış (CEO) ve token paylaşımı yok, ya da henüz token'lı kapı yok.
+ */
+export function gateIndependence(sp: Pick<Spec, 'authorTokenId' | 'gateTokens'>): { level: GateIndependence; sharedGates: GateName[] } {
+  const entries = Object.entries(sp.gateTokens ?? {}) as Array<[GateName, string]>
+  const shared = entries.filter(([g, t]) => sp.authorTokenId === t || entries.some(([g2, t2]) => g2 !== g && t2 === t)).map(([g]) => g)
+  if (shared.length) return { level: 'same_token', sharedGates: shared }
+  if (entries.length && sp.authorTokenId) return { level: 'same_os_user', sharedGates: [] }
+  return { level: 'independent', sharedGates: [] }
 }
 
 /* ---------- SP-8: submit ---------- */

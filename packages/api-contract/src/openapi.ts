@@ -110,6 +110,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/agents', tag: 'agents', summary: 'Ajan oluştur', auth: 'C', body: sys.CreateAgentRequest, ok: { 201: sys.AgentView }, errors: [409] })
   add({ method: 'post', path: '/agents/{id}/tokens', tag: 'agents', summary: 'Token oluştur', auth: 'CW', params: z.object({ id: sys.AgentId }), body: sys.CreateTokenRequest, ok: { 201: sys.CreateTokenResponse }, errors: [403, 409], description: 'Düz token yalnız bu yanıtta döner; gövde idempotency için saklanmaz.' })
   add({ method: 'delete', path: '/agents/{id}/tokens/{tokenId}', tag: 'agents', summary: 'Token iptal', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), body: sys.RevokeTokenRequest, ok: { 204: null }, errors: [404] })
+  add({ method: 'post', path: '/agents/{id}/tokens/{tokenId}:pause', tag: 'agents', summary: 'Token\'ı duraklat', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), body: sys.PauseTokenRequest, ok: { 204: null }, errors: [404, 409], description: 'Gerekçe zorunlu; token anında 401 alır, `:resume` ile açılır.' })
   add({ method: 'post', path: '/agents/{id}/tokens/{tokenId}:resume', tag: 'agents', summary: 'Duraklatılmış token\'ı sürdür', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'post', path: '/sign/options', tag: 'auth', summary: 'İmza challenge\'ı', auth: 'C', body: sys.SignOptionsRequest, ok: { 200: sys.SignOptionsResponse }, errors: [404, 409] })
 

@@ -27,11 +27,13 @@ const NEW = '## Amaç\n\nYeni metin'
 let customerView = false
 let signCalls: unknown[] = []
 let tokenCalls: unknown[] = []
+let pauseCalls: unknown[] = []
 
 beforeEach(() => {
   customerView = false
   signCalls = []
   tokenCalls = []
+  pauseCalls = []
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
   vi.resetModules()
@@ -67,6 +69,9 @@ beforeEach(() => {
           author: 'business-analyst',
           authorTokenId: uid(91),
           gateTokens: { 'spec-critic': T1, appsec: T1 },
+          gateAgents: { 'spec-critic': 'spec-critic', appsec: 'appsec' },
+          gateIndependence: 'same_token',
+          sharedTokenGates: ['spec-critic', 'appsec'],
           gates: [{ name: 'spec-critic', status: 'passed' }, { name: 'appsec', status: 'passed' }],
         }),
         { headers: { ETag: `W/"${S1}:7"` } },
@@ -78,6 +83,10 @@ beforeEach(() => {
     http.post(`${B}/specs/${S1}/sign`, async ({ request }) => {
       signCalls.push(await request.json())
       return HttpResponse.json({ signature: { by: 'ceo', at: AT, versionN: 3, method: 'passkey', bodyHash: HASH, body: NEW, signatureValid: true, credentialRevoked: false }, unblocked: [] })
+    }),
+    http.post(`${B}/agents/backend-engineer/tokens/${T1}\\:pause`, async ({ request }) => {
+      pauseCalls.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
     }),
     http.post(`${B}/agents/backend-engineer/tokens`, async ({ request }) => {
       tokenCalls.push(await request.json())
@@ -149,6 +158,18 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kapat' }))
     await waitFor(() => expect(screen.queryByTestId('plain-token')).toBeNull())
     expect(document.body.textContent).not.toContain('BBBBBBBBBB')
+  })
+
+  it('Ayarlar > Ajanlar: token gerekçeyle duraklatılır (POST :pause {reason})', async () => {
+    await mount('/ayarlar?t=ajanlar')
+    fireEvent.click(await screen.findByRole('button', { name: /tt_agent_01J9Z3 duraklat/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Duraklat' }))
+    expect(await within(dialog).findByText('Duraklatma gerekçesi gerekli.')).toBeTruthy()
+    expect(pauseCalls).toHaveLength(0)
+    fireEvent.change(within(dialog).getByLabelText(/Gerekçe/), { target: { value: 'şüpheli kullanım' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Duraklat' }))
+    await waitFor(() => expect(pauseCalls).toEqual([{ reason: 'şüpheli kullanım' }]))
   })
 
   it('Ayarlar > Bağlanma: §9.3 adımları, düz token yok, kapı brief şablonu untrusted kuralını içerir', async () => {

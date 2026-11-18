@@ -180,6 +180,8 @@ export interface AgentsRepo {
   /** WebAuthn onaylı; düz token yalnız bu dönüşte bulunur. */
   createToken(agentId: string, req: TokenRequest): Promise<Result<{ tokenId: string; token: string }>>
   revokeToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
+  /** CEO duraklatır; gerekçe denetime düşer. */
+  pauseToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
   resumeToken(agentId: string, tokenId: string): Promise<Result<null>>
 }
 

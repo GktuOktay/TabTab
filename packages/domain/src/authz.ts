@@ -116,6 +116,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   createAgent: C(),
   updateAgent: C(),
   deleteAgent: C(),
+  pauseAgentToken: C(),
   resumeAgentToken: C(),
   addCredential: C({ webauthn: true }),
   deleteCredential: C({ webauthn: true }),

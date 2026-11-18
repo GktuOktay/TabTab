@@ -1,5 +1,5 @@
 import type { Spec } from '@tabtab/domain'
-import { hashBody } from '@tabtab/domain'
+import { gateIndependence, hashBody } from '@tabtab/domain'
 import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
@@ -12,7 +12,9 @@ const NOT_FOUND = (what: string) => fail('not_found', `${what} bulunamadı.`, 40
 /** Domain `Spec`'ten sunucu alanlarını türetir (sürüm numarası, gövde özeti). */
 export function toSpecView(s: Spec): SpecView {
   const total = s.versions.length
-  return { ...s, versionN: total, bodyHash: hashBody(s.body), signatureValid: null, versions: s.versions.map((v, i) => ({ ...v, n: total - i })) }
+  // Mock'ta sunucu yoktur: KR-1 alanları aynı domain kuralıyla hesaplanır (http'de sunucudan gelir).
+  const ind = gateIndependence(s)
+  return { ...s, gateIndependence: ind.level, sharedTokenGates: ind.sharedGates, gateAgents: s.gateAgents ?? {}, versionN: total, bodyHash: hashBody(s.body), signatureValid: null, versions: s.versions.map((v, i) => ({ ...v, n: total - i })) }
 }
 
 /** Bugünkü zustand store'unu sarar (davranış aynı). Bileşen testleri ve `/_kit` için. Oturum her zaman açık. */
@@ -207,6 +209,10 @@ export function createMockRepo(): Repo {
       },
       revokeToken: async (agentId, tokenId) => {
         tokens.set(agentId, (tokens.get(agentId) ?? []).map((t) => (t.id === tokenId ? { ...t, revokedAt: new Date().toISOString() } : t)))
+        return succeed(null)
+      },
+      pauseToken: async (agentId, tokenId) => {
+        tokens.set(agentId, (tokens.get(agentId) ?? []).map((t) => (t.id === tokenId && !t.revokedAt ? { ...t, pausedAt: new Date().toISOString() } : t)))
         return succeed(null)
       },
       resumeToken: async (agentId, tokenId) => {
