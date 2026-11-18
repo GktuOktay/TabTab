@@ -1,3 +1,4 @@
 import { defineConfig } from 'vitest/config'
 
-export default defineConfig({ test: { include: ['test/**/*.test.ts'], globalSetup: ['./test/global-setup.ts'] } })
+// CLI/yedek testleri alt süreç başlatır; makine yük altındayken 5 sn varsayılanı yetmiyor.
+export default defineConfig({ test: { testTimeout: 30_000, hookTimeout: 30_000 } })

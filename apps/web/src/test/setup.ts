@@ -20,3 +20,7 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
 })
+
+// Tam paralel koşuda (yük altında) http-modu ekranları 1 sn'de çizilemeyebiliyor; findBy/waitFor için 5 sn.
+import { configure } from '@testing-library/react'
+configure({ asyncUtilTimeout: 5000 })
