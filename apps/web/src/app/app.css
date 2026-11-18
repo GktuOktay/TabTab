@@ -74,3 +74,6 @@ a.sb{cursor:pointer}
 .app.collapsed .side-scope{display:none}
 .tb-scope{display:none}
 @media (max-width:860px){.tb-scope{display:inline-flex}}
+
+/* Dar ekran: topbar taşmasın. Beklenenler Pano'da, logo yerine menü düğmesi yeter. */
+@media (max-width:480px){.topbar{gap:4px;padding:0 8px}.topbar .hide-xs{display:none!important}}

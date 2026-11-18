@@ -7,10 +7,10 @@ import { THEME_LABEL, THEME_NEXT, usePreferences, type Theme } from './preferenc
 import { useOverlays } from './overlays'
 import { TabTabMark } from './TabTabMark'
 
-function CounterButton({ label, count, tone, icon: Icon, onClick, ring }: { label: string; count: number; tone: CountTone; icon: LucideIcon; onClick: () => void; ring?: number }) {
+function CounterButton({ label, count, tone, icon: Icon, onClick, ring, className }: { label: string; count: number; tone: CountTone; icon: LucideIcon; onClick: () => void; ring?: number; className?: string }) {
   return (
     <Tooltip label={label}>
-      <button type="button" className="ibtn" aria-label={count > 0 ? `${label}, ${count} açık` : label} onClick={onClick}>
+      <button type="button" className={cx('ibtn', className)} aria-label={count > 0 ? `${label}, ${count} açık` : label} onClick={onClick}>
         <span key={ring} className={cx('u-display-inline-flex', ring ? 'ring' : undefined)}>
           <Icon className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
@@ -30,7 +30,7 @@ function ThemeButton() {
   const label = `Tema: ${THEME_LABEL[theme]}. Değiştirmek için tıklayın`
   return (
     <Tooltip label={label}>
-      <button type="button" className="ibtn hide-m" aria-label={label} data-theme-value={theme} onClick={() => setTheme(THEME_NEXT[theme])}>
+      <button type="button" className="ibtn" aria-label={label} data-theme-value={theme} onClick={() => setTheme(THEME_NEXT[theme])}>
         <Icon className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </Tooltip>
@@ -77,7 +77,7 @@ export function Topbar() {
           <PanelLeft className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </Tooltip>
-      <Link className="logo" to="/" aria-label="TabTab ana sayfa">
+      <Link className="logo hide-xs" to="/" aria-label="TabTab ana sayfa">
         <span className="tile">
           <TabTabMark />
         </span>
@@ -108,7 +108,7 @@ export function Topbar() {
       <div className="tb-right">
         <CounterButton label="Sorular" count={counts.questions} tone="q" icon={CircleHelp} onClick={() => openNotifications('soru')} />
         <CounterButton label="Onaylar" count={counts.approvals} tone="w" icon={ShieldCheck} onClick={() => openNotifications('onay')} />
-        <CounterButton label="Beklenenler" count={counts.expectations} tone="e" icon={ClipboardList} onClick={go(scoped('/'))} />
+        <CounterButton label="Beklenenler" count={counts.expectations} tone="e" icon={ClipboardList} onClick={go(scoped('/'))} className="hide-xs" />
         <CounterButton label="Bildirimler" count={counts.notifications} tone="e" icon={Bell} onClick={() => openNotifications('bildirim')} ring={ring} />
         <ThemeButton />
         <Menu
