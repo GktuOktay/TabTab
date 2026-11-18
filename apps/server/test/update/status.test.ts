@@ -11,7 +11,9 @@ import { identityEnv } from '../auth/env.js'
 import { body, problem } from '../work/env.js'
 import { workEnv } from '../work/env.js'
 
+/** Beklenen son migration: journal'daki en büyük idx'in tag'i (numara bantları değişse de test değişmez). */
 const LATEST_MIGRATION = (JSON.parse(readFileSync(fileURLToPath(new URL('../../migrations/meta/_journal.json', import.meta.url)), 'utf8')) as { entries: Array<{ idx: number; tag: string }> }).entries.sort((a, b) => b.idx - a.idx)[0]!.tag
+
 const CLI = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
 const dirs: string[] = []
 afterEach(() => {

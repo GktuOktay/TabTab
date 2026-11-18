@@ -11,6 +11,10 @@
 #   ./stack enroll-code   ilk passkey için 8 kelimelik kayıt kodu (yalnız passkey yokken)
 #   ./stack recover       cihaz kaybı için 8 kelimelik kurtarma kodu
 #   ./stack backup        şifreli yedek al (/backups hacmine)
+#   ./stack import-put <dosya>
+#                         döküm dosyasını konteynerde /data/import/<ad> olarak yazar (yalnız sahibine açık)
+#   ./stack import-bookstack|import-plane|import-verify <bağımsız değişkenler>
+#                         sunucudaki aktarım komutları (docker compose exec ile); önce --dry-run. docs/kilavuz/gecis.md
 #   ./stack update --image <ghcr.io/…/tabtab@sha256:…> --version <x.y.z>
 #                         imzayı doğrula (sabit politika), yedek al, migration, sağlık denetimi; başarısızsa otomatik geri dönüş
 #   ./stack restore <daily-….db.age> --identity <age-anahtarı> [--accept-loss]
@@ -235,6 +239,20 @@ case "$cmd" in
     # Docker soketi yalnız CEO kullanıcısında olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6).
     load_release
     compose exec -T tabtab node apps/server/dist/cli.js "$cmd" ;;
+  import-put)
+    # Döküm host'tan stdin ile akar: dosya konteyner kullanıcısına ait olur, kopyalama aracı gerekmez.
+    load_release
+    src="${rest[0]:-}"
+    [[ -n "$src" && -f "$src" ]] || die "kullanım: ./stack import-put <döküm-dosyası>"
+    base="$(basename "$src")"
+    [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || die "dosya adı yalnız harf, rakam, nokta, tire ve alt çizgi içerebilir: ${base}"
+    compose exec -T tabtab sh -c 'umask 077 && mkdir -p /data/import && cat > "/data/import/$1"' sh "$base" < "$src"
+    printf 'stack: /data/import/%s yazıldı\n' "$base"
+    ;;
+  import-bookstack | import-plane | import-verify)
+    # Jeton ortam değişkenleri konteynere aktarılır (komut satırında görünmesin diye değer verilmez, yalnız ad).
+    load_release
+    compose exec -T -e BOOKSTACK_TOKEN_ID -e BOOKSTACK_TOKEN_SECRET tabtab node apps/server/dist/cli.js "$cmd" ${rest[@]+"${rest[@]}"} ;;
   update)
     # Doğrulama politikası apps/server/src/update/policy.ts içinde SABİTTİR (burada ya da komut satırında gevşetilemez).
     # Güncelleyici host'ta node ile çalışır: önce `npm run build -w apps/server` (dist/updater-cli.js).
@@ -269,5 +287,5 @@ case "$cmd" in
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
   logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
-  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup|doctor}" ;;
+  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
 esac

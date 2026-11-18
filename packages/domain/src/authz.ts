@@ -175,6 +175,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   resumeAgentToken: C(),
   addCredential: C({ webauthn: true }),
   deleteCredential: C({ webauthn: true }),
+  renameCredential: C(),
   // B4 (spec-0004): git bağlantısı CEO'ya aittir; ajan yalnız eylem İSTER (onay açar), yürütemez.
   connectGit: C(),
   syncGit: C(),

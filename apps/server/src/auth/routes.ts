@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import {
   DeleteCredentialRequest,
+  RenameCredentialRequest,
   LoginOptionsRequest,
   LoginVerifyRequest,
   CustomerViewRequest,
@@ -117,6 +118,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     ceoOf(request)
     reply.header('cache-control', 'no-store')
     return identity.list()
+  })
+
+  app.patch('/credentials/:id', { config: { action: 'renameCredential', hiddenInCustomerView: true, recordType: 'credential' } }, async (request, reply) => {
+    const p = ceoOf(request)
+    const { id } = request.params as { id: string }
+    const { label } = parse(RenameCredentialRequest, request.body)
+    reply.header('cache-control', 'no-store')
+    return identity.rename(id, label, p, ctxOf(request))
   })
 
   app.delete('/credentials/:id', { config: { action: 'deleteCredential', hiddenInCustomerView: true, recordType: 'credential' } }, async (request, reply) => {

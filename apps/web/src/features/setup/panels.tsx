@@ -184,10 +184,11 @@ export function PasskeyPanel({ ctx, enroll }: { ctx: Ctx; enroll?: (code: string
                 <b>İkinci bir passkey eklemenizi şiddetle öneririz.</b>
                 <p>Tek cihaz kaybolur ya da bozulursa kilitlenirsiniz. Telefonunuzu ve bilgisayarınızı birlikte kaydedin: şimdi bu cihazdan, sonra öteki cihazdan.</p>
                 <Button size="sm" loading={adding} disabled={!ctx.authed} onClick={() => void addSecond()}>İkinci passkey ekle</Button>
+                <p className="subtle small">Öteki cihazı sonradan eklemek için <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link> sayfasını o cihazda açın.</p>
               </div>
             </div>
           ) : (
-            <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> İkinci passkey de kayıtlı; cihaz kaybına karşı korumalısınız.</p>
+            <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> İkinci passkey de kayıtlı; cihaz kaybına karşı korumalısınız. <Link to="/ayarlar?t=guvenlik">Passkey'leri yönet</Link></p>
           )}
           {err && <p className="auth-error" role="alert">{err}</p>}
           <details className="sw-ca-box">
@@ -367,7 +368,7 @@ export function NotifyPanel({ ctx }: { ctx: Ctx }) {
 export function ImportPanel({ ctx }: { ctx: Ctx }) {
   const data = ctx.step.data
   return (
-    <StepFrame ctx={ctx} canContinue continueLabel="Aktarımları bitirdim" note={<>Komutlar host'ta, sizin kullanıcınızla çalışır. Önce her zaman <code>--dry-run</code>: hiçbir şey yazmaz, ne yapacağını gösterir. Rehber: <Link to={GUIDE_DATA_IMPORT}>Yardım</Link></>}>
+    <StepFrame ctx={ctx} canContinue continueLabel="Aktarımları bitirdim" note={<>Komutlar host'ta, sizin kullanıcınızla çalışır; <code>./stack tabtab import-put</code> ile dökümü konteynere koymayı geçiş kılavuzu anlatır. Önce her zaman <code>--dry-run</code>: hiçbir şey yazmaz, ne yapacağını gösterir. Rehber: <Link to={GUIDE_DATA_IMPORT}>Plane ve BookStack'ten geçiş</Link></>}>
       {IMPORT_SOURCES.map((src) => {
         const present = ctx.status.importers[src.id]
         return (

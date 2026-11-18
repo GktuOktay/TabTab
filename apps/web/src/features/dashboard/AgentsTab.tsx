@@ -6,7 +6,7 @@ import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '.
 import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag } from '../../ui'
 import { fullDate } from '../../mocks/format'
-import { SCOPES, TTL_DEFAULT, TTL_MAX, AGENT_ID, copyText, tokenState } from './agentsLib'
+import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenState } from './agentsLib'
 import './dashboard.css'
 
 /** Ayarlar > Ajanlar (§10.4, T-29): ajan listesi, token oluşturma (passkey), iptal, devam. Müşteri görünümünde gizli (sunucu 404). */
@@ -245,7 +245,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
           label="Süre"
           value={ttl}
           onChange={(e) => setTtl(e.target.value)}
-          options={[1, 7, 14, 30].map((d) => ({ value: String(d), label: `${d} gün${d === TTL_DEFAULT ? ' (varsayılan)' : ''}` }))}
+          options={TTL_OPTIONS.map((d) => ({ value: String(d), label: `${d} gün${d === TTL_DEFAULT ? ' (varsayılan)' : ''}` }))}
           help={`En çok ${TTL_MAX} gün; süre dolunca token geçersiz olur.`}
         />
         {error && <div className="sp-banner warn" role="alert"><span>{error}</span></div>}

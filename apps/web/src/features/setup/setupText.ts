@@ -18,7 +18,7 @@ export const SETUP_DONE_KEY = 'tabtab-kurulum-tamam'
 
 /** Sihirbaz ipuçları uygulama içi yardım sayfasına bağlanır (çapalar docs/kilavuz/*.md başlıklarıdır; setup.test.tsx doğrular). */
 export const GUIDE = '/yardim/kurulum'
-export const GUIDE_DATA_IMPORT = '/yardim/sss#plane'
+export const GUIDE_DATA_IMPORT = '/yardim/gecis#hazirlik'
 
 export const STEP_ORDER: StepKey[] = ['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti']
 
@@ -127,18 +127,18 @@ export const IMPORT_SOURCES: Array<{ id: 'bookstack' | 'plane'; title: string; c
     id: 'bookstack',
     title: 'BookStack',
     cmds: [
-      { key: 'bsDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-bookstack <dump.json> --dry-run' },
-      { key: 'bsRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-bookstack <dump.json>' },
-      { key: 'bsVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify bookstack' },
+      { key: 'bsDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run' },
+      { key: 'bsRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız"' },
+      { key: 'bsVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify --source bookstack /data/import/bs.json' },
     ],
   },
   {
     id: 'plane',
     title: 'Plane',
     cmds: [
-      { key: 'plDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-plane <dışa-aktarım> --dry-run' },
-      { key: 'plRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-plane <dışa-aktarım>' },
-      { key: 'plVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify plane' },
+      { key: 'plDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-plane /data/import/plane.json --map "SRI=KOD" --dry-run' },
+      { key: 'plRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-plane /data/import/plane.json --map "SRI=KOD"' },
+      { key: 'plVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify --source plane /data/import/plane.json' },
     ],
   },
 ]

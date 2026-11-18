@@ -19,11 +19,12 @@ export interface Authenticator {
   add(c: VirtualCredential): Promise<void>
 }
 
-export async function addAuthenticator(context: BrowserContext, page: Page): Promise<Authenticator> {
+/** Chrome ortam başına tek `internal` authenticator kabul eder; ikinci (ayrı) cihaz için `transport: 'usb'` verilir. */
+export async function addAuthenticator(context: BrowserContext, page: Page, transport: 'internal' | 'usb' = 'internal'): Promise<Authenticator> {
   const cdp = await context.newCDPSession(page)
   await cdp.send('WebAuthn.enable')
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    options: { protocol: 'ctap2', transport, hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   })
   return {
     cdp,

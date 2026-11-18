@@ -29,7 +29,8 @@ Numaralar asıl belgedeki bölümlerdir.
 7. **Yedek anahtarı** (7): `age-keygen`; açık anahtar `deploy/backup.pub` olur, gizli anahtarı parola yöneticinize koyun.
 8. **Yığını başlatma** (8): `./stack up`. Her seferinde `cosign verify` çalışır; atlayan bayrak yoktur.
 9. **Sınır zamanlayıcısı** (9) ve **ajan kullanıcısı** (10, sudo).
-10. **İlk passkey** (11), **ajan token'ı** (12) ve **sınır kanıtı** (13).
+10. **İlk passkey** (11), **ajan token'ı** (12) ve **sınır kanıtı** (13). Sihirbaz (`/baslangic`) ilk passkey'den sonra yedek, ilk proje, ajan bağlantısı, bildirimler, veri aktarımı, Penpot ve runner adımlarında da yol gösterir; veri aktarımı için [geçiş kılavuzu](/yardim/gecis).
+11. Her aşamada `./stack tabtab doctor` eksikleri ve sıradaki adımı listeler.
 
 ## Colima ve ayrı ajan kullanıcısı {#colima}
 
@@ -55,9 +56,11 @@ security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keych
 cd ~/tabtab-deploy && ./stack tabtab enroll-code
 ```
 
-Komut 8 kelimelik, 10 dakika geçerli, tek kullanımlık bir kod yazar. Tarayıcıda `https://tabtab.home.arpa/kurulum` adresini açın, kodu girin ve passkey'i oluşturun (Touch ID, telefon ya da güvenlik anahtarı). Adres çubuğunda geçerli sertifika görünmelidir. Kayıt kodu yalnız hiç passkey yokken çalışır.
+Komut 8 kelimelik, 10 dakika geçerli, tek kullanımlık bir kod yazar. Tarayıcıda `https://tabtab.home.arpa` adresini açın: taze kurulumda sizi **kurulum sihirbazı** (`/baslangic`) karşılar; Ortam kontrolü adımından sonra Passkey adımında kodu girip passkey'i oluşturun (Touch ID, telefon ya da güvenlik anahtarı). `/kurulum` doğrudan kod ekranıdır. Adres çubuğunda geçerli sertifika görünmelidir. Kayıt kodu yalnız hiç passkey yokken çalışır.
 
-Cihaz kaybına hazırlık olarak ikinci bir passkey'i hemen kaydetmeniz önerilir. Bu sürümün arayüzünde ek passkey düğmesi yoktur; ikinci passkey için `./stack tabtab recover` kodunu `/kurtarma` sayfasında kullanabilirsiniz (eski passkey iptal edilmez, tüm oturumlar düşer). Ayrıntı: [SSS](/yardim/sss#passkey-kayip).
+Kurulumun neresinde olduğunuzu ve sıradaki adımı görmek için istediğiniz an `./stack tabtab doctor` çalıştırın: salt okunur bir denetimdir (araçlar, Colima, konteynerler, portlar, CA, ajan kullanıcısı), `[ok]`, `[uyarı]` ya da `[KALDI]` basar ve sıradaki adımları listeler; hiçbir şeyi değiştirmez.
+
+Cihaz kaybına hazırlık olarak **ikinci bir passkey** kaydedin. Sihirbazın Passkey adımında "İkinci passkey ekle" düğmesi vardır; sonradan ya da başka bir cihazdan Ayarlar > **Güvenlik** sekmesinde **Passkey ekle** deyin (mevcut passkey'inizle onay ister, diğer oturumları kapatır). Telefonu eklemek için bu sayfayı telefonda açın. Passkey'leri aynı sekmeden adlandırır ve iptal edersiniz (son passkey iptal edilemez). Passkey'lerin hepsi kaybolursa `./stack tabtab recover` kodunu `/kurtarma` sayfasında kullanırsınız (eski passkey'ler iptal edilmez, tüm oturumlar düşer). Ayrıntı: [SSS](/yardim/sss#passkey-kayip), [kullanım kılavuzu](/yardim/kullanim#guvenlik).
 
 ## Yedek {#yedek}
 

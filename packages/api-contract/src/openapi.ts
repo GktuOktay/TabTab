@@ -125,6 +125,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/me', tag: 'auth', summary: 'Geçerli principal', auth: 'CA', ok: { 200: sys.Me } })
   add({ method: 'put', path: '/me/customer-view', tag: 'auth', summary: 'Müşteri görünümü aç/kapat', auth: 'C', body: sys.CustomerViewRequest, ok: { 200: sys.CustomerViewResponse } })
   add({ method: 'get', path: '/credentials', tag: 'auth', summary: 'Passkey listesi', auth: 'C', ok: { 200: z.array(sys.Credential) } })
+  add({ method: 'patch', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey adını değiştir', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.RenameCredentialRequest, ok: { 200: sys.Credential }, errors: [404] })
   add({ method: 'delete', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey sil', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.DeleteCredentialRequest, ok: { 204: null }, errors: [403, 409] })
   add({ method: 'get', path: '/agents', tag: 'agents', summary: 'Ajanlar ve token\'lar', auth: 'C', ok: { 200: z.array(sys.AgentView) } })
   add({ method: 'post', path: '/agents', tag: 'agents', summary: 'Ajan oluştur', auth: 'C', body: sys.CreateAgentRequest, ok: { 201: sys.AgentView }, errors: [409] })

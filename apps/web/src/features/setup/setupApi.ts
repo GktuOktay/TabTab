@@ -42,7 +42,7 @@ export function createSetupApi(client: HttpClient, baseUrl = '/api/v1'): SetupAp
     async addCredential() {
       try {
         // Mevcut passkey ile onay (sign/options → assertion) → kayıt seçenekleri → yeni passkey → doğrulama (spec §20.4).
-        const s = await signWithPasskey(client, { subjectType: 'credential' as never, subjectId: 'add' })
+        const s = await signWithPasskey(client, { subjectType: 'credential', subjectId: 'add' })
         if (!s.ok) return s
         const o = await client.request('POST', '/auth/register/options', { body: { assertion: s.data.assertion, nonce: s.data.nonce }, schema: { safeParse: (v: unknown) => ({ success: true as const, data: v as { nonce: string; options: Record<string, unknown> } }) }, secret: true, noRedirect: true })
         if (!o.ok) return o

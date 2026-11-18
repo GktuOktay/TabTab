@@ -64,7 +64,7 @@ export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema
 
 /* ---------- WebAuthn imza yardımcıları ---------- */
 
-type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
+type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy' | 'credential'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
 export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
 
 /**

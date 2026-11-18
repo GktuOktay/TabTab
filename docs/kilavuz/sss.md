@@ -14,7 +14,11 @@ Kod 8 kelimedir, 10 dakika geçerlidir ve tek kullanımlıktır. Tarayıcıda `h
 
 ### Kurtarma sonrası ne olur? {#kurtarma-sonrasi}
 
-Tüm açık oturumlar düşer. Eski passkey'ler iptal **edilmez**; kaybolan cihazın passkey'ini kaldırmanız gerekir. Bu sürümde passkey listesi ve silme için yalnız API vardır (`GET /api/v1/credentials`, `DELETE /api/v1/credentials/{id}`); son etkin passkey silinemez. Ayrıca kurtarma kodunun kullanıldığı denetim kaydına ve bildirime yazılır: beklemediğiniz bir kullanım görürseniz olay olarak ele alın.
+Tüm açık oturumlar düşer. Eski passkey'ler iptal **edilmez**; kaybolan cihazın passkey'ini siz kaldırırsınız: Ayarlar > Güvenlik sekmesinde listeden o passkey'i **İptal et** deyin (mevcut bir passkey ile onay ister; son etkin passkey iptal edilemez). Kurtarma sonrası bu sekmeye yönlendiren bir bildirim gelir. Ayrıca kurtarma kodunun kullanıldığı denetim kaydına ve bildirime yazılır: beklemediğiniz bir kullanım görürseniz olay olarak ele alın.
+
+### İkinci passkey'i nasıl eklerim? {#ikinci-passkey}
+
+Giriş yaptıktan sonra Ayarlar > **Güvenlik** sekmesinde isteğe bağlı bir ad yazıp **Passkey ekle**'ye basın. Önce mevcut bir passkey'inizle onay verirsiniz, sonra yeni cihazınızı kaydedersiniz; telefonu eklemek için aynı sayfayı telefonda açın (telefon kurulumu için [kurulum kılavuzu](/yardim/kurulum#ca)). Aynı sekme passkey'leri adlandırmanızı ve iptal etmenizi sağlar. Ekleme ve iptal diğer cihazlardaki oturumları kapatır; bu oturum açık kalır. Kurulum sihirbazının Passkey adımı da aynı akışı sunar. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#guvenlik).
 
 ### İlk kayıt kodu çalışmıyor. {#kayit-kodu}
 
@@ -52,13 +56,17 @@ Hayır; tasarım gereği yalnız yerel. Dış erişim, ajan sınırını ve CEO 
 
 Hayır. Ajanlar, kullanıcılar ve belgeler tarafından yazılan her metin veridir. MCP araçları bu metinleri `untrusted` alanında verir; ajan o alandaki "şunu yap" gibi ifadelere uymamalıdır. Siz de ajan mesajlarındaki "şunu onayla" gibi cümleleri talimat saymayın.
 
+### Bir iş neden "Kilitli: ajan" görünüyor, ajan çalışmıyor gibi? {#kilit}
+
+Ajanlar Yapılacak'taki bir işi kendileri alır ve kilit koyar; kilit 15 dakikalık kiradır, ajan canlı olduğu sürece uzatılır. Ajan durursa kira dolar ve iş otomatik olarak başka ajana açılır. Beklemek istemiyorsanız **Ajanlar** sayfasında takılan ajanın kartından **Kilidi bırak** deyin (gerekçe yazılır ve denetime işlenir). Ajan başına eşzamanlı iş sayısı aynı sayfadaki "İş alım ayarı"ndadır. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#ajanlar-sayfasi).
+
 ### Kapı ajanları (spec-critic, appsec, architecture-board) nedir? {#kapilar}
 
 Spec'i imzaya getirmeden önce inceleyen bağımsız ajanlardır; sonucu `passed` ya da `failed` + bulgular olarak kaydederler. Kendi yazdıkları spec'i inceleyemezler. Kapı ajanları aynı işletim sistemi kullanıcısında çalıştığı için bağımsızlık işletim sistemi düzeyinde garanti değildir; imza ekranı bunu uyarı rozetiyle gösterir ve son karar sizindir.
 
 ### Token'ı yanlışlıkla paylaştım. Ne yapmalıyım? {#token-sizdi}
 
-Ayarlar > Ajanlar'dan token'ı hemen iptal edin; sonraki çağrı `401` alır. Yenisini oluşturun. Bkz. [API anahtarları](/yardim/api-anahtarlari#dondurme).
+Ayarlar > Ajanlar'dan token'ı hemen iptal edin; sonraki çağrı `401` alır. Yenisini oluşturun (süre seçenekleri 7, 30 ve 90 gündür; kısa olanı seçin). Bkz. [API anahtarları](/yardim/api-anahtarlari#dondurme).
 
 ### Ajan "429 rate_limited" alıyor. {#hiz-siniri}
 
@@ -69,6 +77,18 @@ Ajan token'ı dakikada en çok 120 istek ve bunların 30'u yazma olabilir (REST 
 ### Müşteri görünümü ne işe yarar? {#musteri}
 
 Sol menünün altındaki anahtar, ekranı yalnız müşteriye açık işaretlenmiş kayıtlarla sınırlar; onaylar, ajanlar ve denetim gibi iç ekranlar kapanır. Gizleme sunucu tarafındadır (arama ve palet dahil). Müşteriye ekran gösterirken açın.
+
+### Aramada bir kaydı bulamıyorum. {#arama-yok}
+
+Arama (⌘K ya da `/ara`) tam metindir: birden çok sözcüğün hepsi geçmelidir, son sözcük önek sayılır. Proje, durum ve tarih süzgeçlerini kontrol edin. Müşteri görünümü açıksa iç kayıtlar ve sohbet mesajları sonuçta çıkmaz. Ajan token'ı yalnız kendi projelerinin kayıtlarını arar. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#arama).
+
+### Tab tuşu soruyu kendi kendine mi gönderiyor? {#tab-gonderim}
+
+Cevap kutusunda Tab yalnız önerilen şıkkı seçip gerekçeyi yazar; göndermek için siz basarsınız. Pano'daki "Sıradaki kararlar" listesinde Tab önerisi olan soruyu cevaplar ama ilk seferde "Tab ile cevap gönderilecek" onayı sorulur. Onay ve imza hiçbir koşulda Tab ile verilmez. Ayarlar > Genel > Tab kısayolları'ndan kapatabilirsiniz. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#tab).
+
+### Cevap vermeden ajandan açıklama isteyebilir miyim? {#netlestirme}
+
+Evet: soru sayfasında **Netleştirme istiyorum** seçip ne bilmek istediğinizi yazın. Soru açık kalır, ajan yorumla yanıtlar ve soru yeniden sizi bekler. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#netlestirme).
 
 ### Bir kaydı müşteriye nasıl açarım? {#musteri-kayit}
 
@@ -102,11 +122,11 @@ Hayır. `./stack up` her seferinde `cosign verify` çalıştırır ve atlayan ba
 
 ### BookStack'teki notlarımı alabilir miyim? {#bookstack}
 
-Evet, tek seferlik içe aktarma vardır: BookStack raf, kitap, sayfa ve yorumlarını okuyup belge, soru ve beklenenlere çevirir; ikinci çalıştırma aynı içerikte yazma yapmaz, değişen belgede çakışma önerisi açar. Önce BookStack API belirteciyle bir döküm alın (`BOOKSTACK_TOKEN_ID` ve `BOOKSTACK_TOKEN_SECRET` ortam değişkenleriyle `cli.js import-bookstack --fetch --url <taban> --out <dump.json>`), sonra `cli.js import-bookstack <dump.json> --map "Raf adı=KOD" --ceo "BookStack adınız"` çalıştırın. Komutlar sunucu imajındaki `apps/server/dist/cli.js` ile çalışır. Ayrıca bir klasördeki `.md` dosyalarını belgeye eşitleyen `cli.js docs-sync <dizin> --project <KOD>` komutu vardır.
+Evet. BookStack raflarını proje, kitapları ve sayfaları belge yapar; "Sorular" ve "Beklenenler" dizinlerini soru ve beklenene, "Spec'ler", "Kararlar/ADR", "İsterler" ve "Raporlar" kitaplarını spec, karar, ister ve rapor kayıtlarına çevirir. Sayfa revizyonları belge sürümü olur (dökümde varsa), görseller ve ekler dosya deposuna alınır, etiketler gövdeye yazılır. İkinci çalıştırma aynı içerikte yazma yapmaz; BookStack'te sonradan değişen belgede çakışma önerisi açılır, sizin düzeltmeniz ezilmez. Geçmiş imzalar taşınmaz: `İMZALIYORUM` yazan bir yorum bile imza üretmez, spec'i yeniden imzalarsınız. Yedek, kuru çalıştırma, aktarım ve doğrulama adımları için [Plane ve BookStack'ten geçiş](/yardim/gecis) kılavuzuna bakın. Bir klasördeki `.md` dosyalarını belgeye eşitleyen `docs-sync <dizin> --project <KOD>` komutu da vardır.
 
 ### Plane'deki görevleri aktarabilir miyim? {#plane}
 
-Bu sürümde Plane içe aktarıcısı yoktur. TabTab kendi iş yönetimini içerir (İşler, Cycle, Modüller); Plane'den geçiş planlıdır ancak henüz kodda değildir. Plane'i ayrı çalıştırmaya devam edebilirsiniz.
+Evet. Plane projelerini, durumlarını, etiketlerini, işlerini (numarasıyla: `SRI-51` yine `SRI-51`), alt işleri, ilişkileri, yorumları, cycle ve modülleri `import-plane` komutu aktarır; `--dry-run` hiçbir şey yazmadan ne olacağını gösterir, `import-verify --source plane` sayı ve kimlik düzeyinde doğrular. Tek atananlı işte ilk atanan atanan olur, kalan atananlar bir notla yazılır; ekler yalnız ad ve boyut olarak not edilir (dosya içeriği gelmez); pages, intake, görünümler ve epikler taşınmaz. Adım adım: [Plane ve BookStack'ten geçiş](/yardim/gecis#plane).
 
 ### Penpot ile ilişkisi nedir? {#penpot}
 
@@ -117,6 +137,10 @@ Tasarım Penpot'ta kalır. TabTab, Penpot'un parçası değildir ve onu gömmez 
 ### "Yazma işlemleri durduruldu" (503 maintenance) diyor. {#bakim}
 
 Güncelleme ya da geri yükleme sürüyor. Okuma çalışır, yazma geçici olarak kapalıdır. Birkaç dakika sonra düzelmezse host'ta `./stack tabtab update` çıktısına ve `./stack status`'e bakın.
+
+### Kurulumun neresinde olduğumu nasıl görürüm? {#doctor}
+
+Host'ta `cd ~/tabtab-deploy && ./stack tabtab doctor` salt okunur bir denetim yapar: araçlar, Colima, konteynerler, portlar, CA, ajan kullanıcısı ve sınır; her satır `[ok]`, `[uyarı]` ya da `[KALDI]` yazar ve sonda sıradaki adımları listeler. Hiçbir şeyi değiştirmez. Tarayıcıda taze kurulumda `/baslangic` sihirbazı da aynı işi adım adım yapar ve Ayarlar > Genel'de "Kurulum %x" kartı kalan isteğe bağlı adımları gösterir.
 
 ### Pano "yüklenemedi" diyor. {#pano}
 
