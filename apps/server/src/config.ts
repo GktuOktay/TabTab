@@ -44,6 +44,17 @@ const schema = z.object({
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
   /** SQLite dosyası; boşsa `<DATA_DIR>/tabtab.db`. */
   TABTAB_DB_FILE: z.string().min(1).optional(),
+  /** Olay çapası spool'u (§20.8-1); üretimde `/anchor-spool`, geliştirmede boşsa çapa yazılmaz. */
+  TABTAB_ANCHOR_SPOOL_DIR: z.string().min(1).optional(),
+  /** Root'un yazdığı çapa günlüğü, salt okunur (§20.8-4); üretimde `/anchors`. */
+  TABTAB_ANCHORS_DIR: z.string().min(1).optional(),
+  /** Şifreli yedek dizini (§14.2); üretimde `/backups`. */
+  TABTAB_BACKUP_DIR: z.string().min(1).optional(),
+  /** `age` alıcı dosyası (açık anahtar, `deploy/backup.pub`). */
+  TABTAB_BACKUP_RECIPIENTS: z.string().min(1).default('/etc/tabtab/backup.pub'),
+  TABTAB_AGE_BIN: z.string().min(1).default('age'),
+  /** Zamanlanmış işler (zincir doğrulama, yedek, temizlik); testlerde ve CLI'da kapatılır. */
+  TABTAB_JOBS: z.enum(['on', 'off']).default('on'),
   /** Derlenmiş ön yüz dizini; boşsa statik sunum kapalı (geliştirme: Vite kendi sunucusu). */
   TABTAB_WEB_DIR: z.string().min(1).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
@@ -59,6 +70,12 @@ export type Config = Readonly<{
   trustedProxy: string[]
   dataDir: string
   dbFile: string
+  anchorSpoolDir?: string
+  anchorsDir?: string
+  backupDir?: string
+  backupRecipients: string
+  ageBin: string
+  jobsEnabled: boolean
   webDir?: string
   version: string
   commit: string
@@ -69,6 +86,12 @@ export class ConfigError extends Error {
     super(`Geçersiz yapılandırma:\n${issues.map((i) => `  - ${i}`).join('\n')}`)
     this.name = 'ConfigError'
   }
+}
+
+/** Açıkça verilmişse o, yoksa yalnız üretimde varsayılan dizin (geliştirme ve testte özellik kapalı). */
+function optionalDir<K extends string>(value: string | undefined, prodDefault: string, key: K, env: string): { [P in K]?: string } {
+  const v = value ?? (env === 'production' ? prodDefault : undefined)
+  return (v === undefined ? {} : { [key]: v }) as { [P in K]?: string }
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -88,6 +111,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
     dataDir: v.TABTAB_DATA_DIR,
     dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
+    ...optionalDir(v.TABTAB_ANCHOR_SPOOL_DIR, '/anchor-spool', 'anchorSpoolDir', v.NODE_ENV),
+    ...optionalDir(v.TABTAB_ANCHORS_DIR, '/anchors', 'anchorsDir', v.NODE_ENV),
+    ...optionalDir(v.TABTAB_BACKUP_DIR, '/backups', 'backupDir', v.NODE_ENV),
+    backupRecipients: v.TABTAB_BACKUP_RECIPIENTS,
+    ageBin: v.TABTAB_AGE_BIN,
+    jobsEnabled: v.TABTAB_JOBS === 'on' && v.NODE_ENV !== 'test',
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,

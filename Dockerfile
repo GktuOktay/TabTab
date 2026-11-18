@@ -12,9 +12,12 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/domain/package.json packages/domain/
 COPY packages/api-contract/package.json packages/api-contract/
-# Yaşam döngüsü betikleri kapalı (§20.12). better-sqlite3 geldiğinde (T-7) yalnız o paket için
-# `npm rebuild better-sqlite3` buraya eklenir; bookworm-slim glibc ikilisi gerektirir (A-5 kurul notu).
-RUN npm ci --omit=dev --ignore-scripts -w apps/server
+# Yaşam döngüsü betikleri kapalı (§20.12); yalnız better-sqlite3 için `npm rebuild` (ön derlenmiş glibc ikilisi;
+# bulunamazsa kaynaktan derleme için araçlar bu geçici aşamada kurulur, çalışma imajına girmez).
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm ci --omit=dev --ignore-scripts -w apps/server \
+ && npm rebuild better-sqlite3 -w apps/server
 
 # ---- Derleme: tüm çalışma alanları + ön yüz ----
 FROM ${NODE_IMAGE} AS build
@@ -39,7 +42,13 @@ COPY --from=build /app/packages/api-contract/package.json ./packages/api-contrac
 COPY --from=build /app/packages/api-contract/dist ./packages/api-contract/dist
 COPY --from=build /app/apps/server/package.json ./apps/server/package.json
 COPY --from=build /app/apps/server/dist ./apps/server/dist
+# Migration SQL ve triggers.sql (§14.1): dist/db'den ../../migrations olarak çözülür.
+COPY --from=build /app/apps/server/migrations ./apps/server/migrations
 COPY --from=build /app/apps/web/dist ./apps/web/dist
+
+# Şifreli yedek için `age` (§14.2, T-8b).
+RUN apt-get update && apt-get install -y --no-install-recommends age \
+ && rm -rf /var/lib/apt/lists/*
 
 # Adlandırılmış hacim ilk bağlamada bu sahipliği miras alır; root olmayan kullanıcı yazabilir.
 # Uygulama dosyaları root'a ait ve salt okunur kalır (compose: read_only).

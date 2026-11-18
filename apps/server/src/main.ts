@@ -1,7 +1,17 @@
 import { buildApp } from './app.js'
 import { ConfigError, loadConfig } from './config.js'
 import { createLogger } from './logger.js'
-import { systemClock } from './clock.js'
+import { domainClock, systemClock } from './clock.js'
+import { ulidIdGen } from './ids.js'
+import { AuditService } from './audit/service.js'
+import { FileAnchorSpool } from './audit/anchor-spool.js'
+import { anchorReadyCheck, auditChainReadyCheck } from './audit/ready.js'
+import { AgeCli } from './backup/age.js'
+import { BackupService } from './backup/service.js'
+import { JobRunner } from './jobs/runner.js'
+import { standardJobs } from './jobs/standard.js'
+import { workerExecutor } from './jobs/worker.js'
+import { NotificationService } from './notifications/service.js'
 import { openDatabase } from './db/connection.js'
 import { migrate, MigrationError } from './db/migrate.js'
 import { dbReadyCheck } from './db/ready.js'
@@ -31,8 +41,30 @@ async function main(): Promise<void> {
     process.exit(1)
   }
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
-  const app = buildApp({ config, logger, readyChecks: [dbReadyCheck(readDb, systemClock)] })
+  const ids = ulidIdGen(() => systemClock.now().getTime())
+  const dclock = domainClock(systemClock)
+  const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
+  const notifications = new NotificationService(db, dclock, ids)
+  const readyChecks = [dbReadyCheck(readDb, systemClock), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
+  const app = buildApp({ config, logger, readyChecks })
+
+  // Ağır işler worker_threads içinde (A-10); zamanlayıcı yalnız tetikler.
+  const backup = config.backupDir
+    ? new BackupService({ dbPath: config.dbFile, backupDir: config.backupDir, clock: systemClock, encryptor: new AgeCli({ bin: config.ageBin, recipientsFile: config.backupRecipients }), exec: workerExecutor, logger })
+    : null
+  const runner = new JobRunner({
+    db,
+    clock: systemClock,
+    domainClock: dclock,
+    ids,
+    logger,
+    notifications,
+    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir }),
+  })
+  if (config.jobsEnabled) runner.start()
   app.addHook('onClose', async () => {
+    runner.stop()
+    await runner.idle()
     readDb.close()
     db.close()
   })
