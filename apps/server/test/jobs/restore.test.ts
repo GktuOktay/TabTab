@@ -143,6 +143,8 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, join(dir, 'm'), { recursive: true })
     rmSync(join(dir, 'm', '0001_notification.sql'))
+    // Eski sürümün tetikleyici dosyası yalnız TR-1..TR-3'ü içerir (sonraki tablolar yok).
+    writeFileSync(join(dir, 'm/triggers.sql'), readFileSync(join(dir, 'm/triggers.sql'), 'utf8').split('-- TR-4')[0]!)
     const j = JSON.parse(readFileSync(join(dir, 'm/meta/_journal.json'), 'utf8'))
     j.entries = j.entries.slice(0, 1)
     writeFileSync(join(dir, 'm/meta/_journal.json'), JSON.stringify(j))
@@ -155,7 +157,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     expect(r.status).toBe('restored')
     const db = openDatabase(s.e.path)
     cleanups.push(() => db.close())
-    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 3 })
+    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: loadMigrationBundle().entries.length })
     expect(db.prepare("SELECT 1 x FROM sqlite_master WHERE name='notification'").get()).toEqual({ x: 1 })
   })
 })
