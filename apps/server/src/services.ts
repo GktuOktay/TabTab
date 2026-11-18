@@ -31,6 +31,7 @@ import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
+import { SetupService } from './setup/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -76,6 +77,8 @@ export interface Services {
   search: SearchService
   importer: ImportService
   planeImporter: PlaneImportService
+  /** İlk kurulum sihirbazı */
+  setup: SetupService
 }
 
 export interface ServicesDeps {
@@ -146,5 +149,6 @@ export function createServices(d: ServicesDeps): Services {
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
+    setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
   }
 }

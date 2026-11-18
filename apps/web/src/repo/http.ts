@@ -130,8 +130,8 @@ function makeProjects(c: HttpClient): ProjectsRepo {
         code: makeCode(input),
         title: input.title,
         description: input.description,
-        startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
-        targetDate: input.targetDate ?? input.startDate ?? new Date().toISOString().slice(0, 10),
+        startDate: input.startDate || new Date().toISOString().slice(0, 10),
+        targetDate: input.targetDate || input.startDate || new Date().toISOString().slice(0, 10),
         customerName: input.client,
       }
       const parsed = CreateProjectInput.safeParse(body)

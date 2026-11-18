@@ -1,0 +1,78 @@
+import { z, IsoDateTime } from './common.js'
+
+// İlk kurulum sihirbazı (setup). `GET /setup` yalnız ilk passkey kaydedilene kadar kimliksiz; sonrasında yalnız CEO.
+
+export const SETUP_STEP_IDS = ['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const
+export const SetupStepId = z.enum(SETUP_STEP_IDS)
+export const SetupStepStatus = z.enum(['pending', 'done', 'skipped'])
+
+export const SetupStep = z
+  .strictObject({
+    id: SetupStepId,
+    /** Gerekli adımlar bitmeden uygulama `/baslangic`a yönlendirir. */
+    required: z.boolean(),
+    /** `true`: atlanabilir (gerekli olsa bile, ör. "proje": içe aktarılacaksa). */
+    skippable: z.boolean(),
+    status: SetupStepStatus,
+    /** Otomatik doğrulama sonucu; doğrulanamayan adımda `null`. */
+    verified: z.boolean().nullable(),
+    data: z.record(z.string(), z.unknown()),
+    completedAt: IsoDateTime.nullable(),
+  })
+  .openapi('SetupStep')
+
+export const SetupStatus = z
+  .strictObject({
+    /** `pre-passkey`: henüz passkey yok (kimliksiz erişim bu aşamada). */
+    phase: z.enum(['pre-passkey', 'ready']),
+    /** Tüm gerekli adımlar bitti/atlandı. */
+    complete: z.boolean(),
+    /** Tamamlanan (atlanmayan) adımların oranı, 0-100. */
+    percent: z.number().int().min(0).max(100),
+    nextStep: SetupStepId.nullable(),
+    steps: z.array(SetupStep),
+    /** Aktarım yardımcıları sunucuda var mı (yoksa arayüz komut listesi gösterir). */
+    importers: z.strictObject({ bookstack: z.boolean(), plane: z.boolean() }),
+    runnerPresent: z.boolean(),
+    credentialCount: z.number().int().min(0),
+  })
+  .openapi('SetupStatus')
+
+export const SetupCheckStatus = z.enum(['ok', 'warn', 'fail'])
+export const SetupCheck = z
+  .strictObject({
+    id: z.enum(['proxy', 'tls', 'rpid', 'data', 'backups', 'anchors']),
+    status: SetupCheckStatus,
+    /** Kısa makine kodu; değer/yol sızdırmaz. */
+    code: z.string().max(60),
+  })
+  .openapi('SetupCheck')
+
+export const SetupEnvironment = z.strictObject({ ok: z.boolean(), production: z.boolean(), origin: z.string(), rpId: z.string(), checks: z.array(SetupCheck) }).openapi('SetupEnvironment')
+
+export const SetupBackup = z
+  .strictObject({
+    dirConfigured: z.boolean(),
+    dirWritable: z.boolean(),
+    recipientPresent: z.boolean(),
+    ageAvailable: z.boolean(),
+    jobsEnabled: z.boolean(),
+    backupCount: z.number().int().min(0),
+    lastBackup: z.string().nullable(),
+    ok: z.boolean(),
+  })
+  .openapi('SetupBackup')
+
+export const SetupBackupTestResult = z
+  .strictObject({ ok: z.boolean(), bytes: z.number().int().min(0), ms: z.number().int().min(0), code: z.enum(['ok', 'age_not_found', 'age_failed', 'recipient_missing', 'failed']) })
+  .openapi('SetupBackupTestResult')
+
+export const SetupStepData = z
+  .strictObject({
+    data: z
+      .record(z.string().max(40), z.union([z.string().max(300), z.boolean(), z.number()]))
+      .refine((d) => Object.keys(d).length <= 20, { message: 'too_many_keys' }),
+  })
+  .openapi('SetupStepData')
+
+export const SetupSkipInput = z.strictObject({ reason: z.string().trim().max(300).optional() }).openapi('SetupSkipInput')

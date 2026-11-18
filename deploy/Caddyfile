@@ -68,6 +68,15 @@
 	request_body @upload {
 		max_size 11MB
 	}
+
+	# Kök CA'nın AÇIK sertifikası (gizli değil): telefon kurulum sihirbazı QR ile buradan indirir. Yalnız root.crt sunulur
+	# (yol yeniden yazılır; /pki içindeki anahtarlara yol yoktur). Telefonda parmak izi sihirbazdaki değerle karşılaştırılır (B-10).
+	handle /tabtab-ca.crt {
+		rewrite * /root.crt
+		root * /pki
+		header Content-Type "application/x-x509-ca-cert"
+		file_server
+	}
 }
 
 # Loopback dinleyicisi (konuk 443): yalnız host 127.0.0.1'e yayınlanır.

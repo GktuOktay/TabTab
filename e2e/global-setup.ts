@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import { CeoApi } from './support/ceo-api.js'
 import { startStack } from './support/stack.js'
 import { addAuthenticator } from './support/webauthn.js'
 
@@ -22,7 +23,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await page.goto('/kurulum')
     await page.getByLabel('Kayıt kodu').fill(code)
     await page.getByRole('button', { name: 'Passkey kaydet' }).click()
-    // Gerçek arayüz akışı: başarı = kabuk (Hesap düğmesi) açılır. API'ye düşme yolu yok; kayıt başarısızsa kurulum hata verir.
+    // Gerçek arayüz akışı: kayıttan sonra uygulama kurulum sihirbazına (/baslangic) yönlendirir (gerekli adımlar bitmedi).
+    // Sihirbazın kendisi 00-setup-wizard.spec.ts'te ayrı bir taze kurulumla sınanır; burada öteki testler için gerekli adımlar API ile kapatılır.
+    await expect(page.getByRole('heading', { name: 'Ortam kontrolü' })).toBeVisible({ timeout: 20_000 })
+    const setup = new CeoApi(page)
+    for (const id of ['ortam', 'passkey', 'yedek']) expect((await setup.call('POST', `/setup/steps/${id}:complete`, { body: {} })).status, id).toBe(200)
+    expect((await setup.call('POST', '/setup/steps/proje:skip', { body: {} })).status).toBe(200)
+    await page.goto('/')
+    // Başarı = kabuk (Hesap düğmesi) açılır.
     await expect(page.getByRole('button', { name: 'Hesap' })).toBeVisible({ timeout: 20_000 })
     const credentials = await auth.credentials()
     expect(credentials.length).toBe(1)

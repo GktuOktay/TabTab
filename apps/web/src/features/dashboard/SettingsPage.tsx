@@ -7,6 +7,7 @@ import { AuditTab } from './AuditTab'
 import { AgentsTab } from './AgentsTab'
 import { ConnectTab } from './ConnectTab'
 import { useGit } from '../../data'
+import { SetupResumeCard } from '../setup/SetupResumeCard'
 import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
 
@@ -82,6 +83,7 @@ export function SettingsPage() {
         </TabPanel>
         <TabPanel idPrefix="ayar" id="genel" value={tab}>
           <div className="dash-grid">
+            <SetupResumeCard />
             <Card aria-labelledby="s-b">
               <h2 id="s-b" className="dash-card-h u-font-size-14">Bildirimler</h2>
               <NotificationPrefs />

@@ -1,0 +1,339 @@
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { z } from 'zod'
+import { SETUP_STEP_IDS, type SetupBackup, type SetupBackupTestResult, type SetupCheck, type SetupEnvironment, type SetupStatus, type SetupStep } from '@tabtab/api-contract'
+import type { Clock as DomainClock, Principal } from '@tabtab/domain'
+import type { AuditService } from '../audit/service.js'
+import { AgeCli, BackupToolError } from '../backup/age.js'
+import { BackupService } from '../backup/service.js'
+import type { Config } from '../config.js'
+import type { Db } from '../db/connection.js'
+import { AppError } from '../http/problem.js'
+import { evaluateProxyTrust } from '../http/proxy-guard.js'
+import { workerExecutor, type JobExecutor } from '../jobs/worker.js'
+
+// İlk kurulum sihirbazı (setup): adım durumu + sunucu tarafı yeniden doğrulama. Adım metinleri ve açıklamalar ön yüzdedir;
+// sunucu yalnız durum, otomatik doğrulama ve denetim satırı tutar. Tek kullanıcılı sistemdir (CEO); çok kiracı yok.
+
+type StepId = (typeof SETUP_STEP_IDS)[number]
+type Env = z.infer<typeof SetupEnvironment>
+type Check = z.infer<typeof SetupCheck>
+
+interface StepDef {
+  id: StepId
+  required: boolean
+  skippable: boolean
+}
+
+/** Sıra = sihirbaz sırası. `proje` gerekli ama atlanabilir (içe aktarılacaksa). */
+export const STEP_DEFS: readonly StepDef[] = [
+  { id: 'ortam', required: true, skippable: false },
+  { id: 'passkey', required: true, skippable: false },
+  { id: 'yedek', required: true, skippable: false },
+  { id: 'proje', required: true, skippable: true },
+  { id: 'ajan', required: false, skippable: true },
+  { id: 'bildirim', required: false, skippable: true },
+  { id: 'aktarim', required: false, skippable: true },
+  { id: 'penpot', required: false, skippable: true },
+  { id: 'runner', required: false, skippable: true },
+  { id: 'bitti', required: false, skippable: false },
+]
+
+const DATA_MAX = 4096
+const AGE_CACHE_MS = 30_000
+
+interface Row {
+  step_id: StepId
+  status: 'pending' | 'done' | 'skipped'
+  data_json: string
+  completed_at: string | null
+}
+
+export interface SetupDeps {
+  db: Db
+  config: Config
+  clock: DomainClock
+  audit: AuditService
+  /** Test: ağır işi (VACUUM INTO) yürüten; varsayılan worker_threads. */
+  exec?: JobExecutor
+}
+
+const conflict = (code: string, detail: string): AppError => new AppError(409, code, 'Conflict', detail)
+
+/** Kaynakta ya da derlenmiş çıktıda modül var mı (paralel geliştirilen aktarıcı/runner için koruma). */
+function moduleExists(rel: string): boolean {
+  return ['.js', '.ts', '/index.js', '/index.ts'].some((ext) => existsSync(new URL(`../${rel}${ext}`, import.meta.url)))
+}
+
+function writable(dir: string): boolean {
+  try {
+    mkdirSync(dir, { recursive: true })
+    accessSync(dir, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export class SetupService {
+  private age: { at: number; ok: boolean } | null = null
+
+  constructor(private readonly d: SetupDeps) {}
+
+  private get production(): boolean {
+    return this.d.config.env === 'production'
+  }
+
+  private get backupDir(): string | undefined {
+    return this.d.config.backupDir
+  }
+
+  credentialCount(): number {
+    return (this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
+  }
+
+  /** İlk passkey kaydedilmeden önce kimliksiz erişim (yalnız ortam kontrolü ve durum). */
+  preCredential(): boolean {
+    return this.credentialCount() === 0
+  }
+
+  /* ---------- ortam kontrolü ---------- */
+
+  environment(): Env {
+    const c = this.d.config
+    const prod = this.production
+    const sev = (ok: boolean, strict: boolean): Check['status'] => (ok ? 'ok' : strict ? 'fail' : 'warn')
+    const checks: Check[] = []
+    const proxy = evaluateProxyTrust(c)
+    checks.push({ id: 'proxy', status: sev(proxy === 'ok', prod), code: proxy })
+    const https = c.origin.startsWith('https://')
+    checks.push({ id: 'tls', status: sev(https, prod), code: https ? 'ok' : 'origin_not_https' })
+    const host = new URL(c.origin).hostname
+    const rpOk = host === c.rpId || host.endsWith(`.${c.rpId}`)
+    checks.push({ id: 'rpid', status: rpOk ? 'ok' : 'fail', code: rpOk ? 'ok' : 'rpid_mismatch' })
+    const probe = join(c.dataDir, `.setup-check-${process.pid}-${Date.now()}`)
+    let dataOk = false
+    try {
+      writeFileSync(probe, 'x')
+      unlinkSync(probe)
+      dataOk = true
+    } catch {
+      /* yazılamıyor */
+    }
+    checks.push({ id: 'data', status: dataOk ? 'ok' : 'fail', code: dataOk ? 'ok' : 'data_not_writable' })
+    const bd = this.backupDir
+    checks.push(bd === undefined ? { id: 'backups', status: sev(false, prod), code: 'backup_dir_missing' } : { id: 'backups', status: writable(bd) ? 'ok' : 'fail', code: writable(bd) ? 'ok' : 'backup_dir_not_writable' })
+    const sp = c.anchorSpoolDir
+    checks.push(sp === undefined ? { id: 'anchors', status: sev(false, prod), code: 'anchor_spool_missing' } : { id: 'anchors', status: writable(sp) ? 'ok' : 'fail', code: writable(sp) ? 'ok' : 'anchor_spool_not_writable' })
+    return { ok: checks.every((k) => k.status !== 'fail'), production: prod, origin: c.origin, rpId: c.rpId, checks }
+  }
+
+  /* ---------- yedekleme ---------- */
+
+  private async ageAvailable(): Promise<boolean> {
+    const now = Date.now()
+    if (this.age && now - this.age.at < AGE_CACHE_MS) return this.age.ok
+    const ok = await new AgeCli({ bin: this.d.config.ageBin, recipientsFile: this.d.config.backupRecipients }).available()
+    this.age = { at: now, ok }
+    return ok
+  }
+
+  private recipientPresent(): boolean {
+    try {
+      return readFileSync(this.d.config.backupRecipients, 'utf8').split('\n').some((l) => l.trim().startsWith('age1'))
+    } catch {
+      return false
+    }
+  }
+
+  async backup(): Promise<z.infer<typeof SetupBackup>> {
+    const dir = this.backupDir
+    const dirWritable = dir !== undefined && writable(dir)
+    const files = dir !== undefined && existsSync(dir) ? readdirSync(dir).filter((f) => /^(daily|weekly)-.*\.db\.age$/.test(f)).sort() : []
+    const recipientPresent = this.recipientPresent()
+    const ageAvailable = await this.ageAvailable()
+    const jobsEnabled = this.d.config.jobsEnabled
+    return {
+      dirConfigured: dir !== undefined,
+      dirWritable,
+      recipientPresent,
+      ageAvailable,
+      jobsEnabled,
+      backupCount: files.length,
+      lastBackup: files.at(-1) ?? null,
+      ok: dirWritable && recipientPresent && ageAvailable && (jobsEnabled || !this.production),
+    }
+  }
+
+  /** Geçici dizine şifreli yedek alır, sonucu bildirir, dosyayı siler (gerçek yedek dizinine dokunmaz). */
+  async testBackup(principal: Principal, requestId?: string): Promise<z.infer<typeof SetupBackupTestResult>> {
+    const started = Date.now()
+    let result: z.infer<typeof SetupBackupTestResult>
+    if (!this.recipientPresent()) result = { ok: false, bytes: 0, ms: 0, code: 'recipient_missing' }
+    else {
+      const dir = mkdtempSync(join(tmpdir(), 'tabtab-setup-backup-'))
+      try {
+        const svc = new BackupService({ dbPath: this.d.config.dbFile, backupDir: dir, clock: { now: () => new Date(this.d.clock.nowIso()) }, encryptor: new AgeCli({ bin: this.d.config.ageBin, recipientsFile: this.d.config.backupRecipients }), exec: this.d.exec ?? workerExecutor })
+        const r = await svc.run()
+        result = { ok: true, bytes: r.bytes, ms: Date.now() - started, code: 'ok' }
+      } catch (e) {
+        result = { ok: false, bytes: 0, ms: Date.now() - started, code: e instanceof BackupToolError ? e.code : 'failed' }
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+    this.audit(principal, 'testBackup', 'backup', `Test yedeği: ${result.ok ? 'başarılı' : result.code}`, { ok: result.ok, code: result.code }, requestId)
+    return result
+  }
+
+  /* ---------- durum ---------- */
+
+  private rows(): Map<StepId, Row> {
+    const all = this.d.db.prepare('SELECT step_id, status, data_json, completed_at FROM setup_state').all() as Row[]
+    return new Map(all.map((r) => [r.step_id, r]))
+  }
+
+  private count(sql: string): number {
+    return (this.d.db.prepare(sql).get() as { c: number }).c
+  }
+
+  private async verify(id: StepId, rows: Map<StepId, Row>): Promise<boolean | null> {
+    switch (id) {
+      case 'ortam':
+        return this.environment().ok
+      case 'passkey':
+        return this.credentialCount() >= 1
+      case 'yedek':
+        return (await this.backup()).ok
+      case 'proje':
+        return this.count('SELECT COUNT(*) AS c FROM project') > 0
+      case 'ajan':
+        return this.count('SELECT COUNT(*) AS c FROM agent_token WHERE last_used_at IS NOT NULL') > 0
+      case 'penpot': {
+        const r = rows.get('penpot')
+        return r ? typeof (JSON.parse(r.data_json) as Record<string, unknown>).penpotUrl === 'string' : false
+      }
+      default:
+        return null
+    }
+  }
+
+  async status(): Promise<z.infer<typeof SetupStatus>> {
+    const rows = this.rows()
+    const steps: Array<z.infer<typeof SetupStep>> = []
+    for (const def of STEP_DEFS) {
+      const r = rows.get(def.id)
+      steps.push({
+        id: def.id,
+        required: def.required,
+        skippable: def.skippable,
+        status: r?.status ?? 'pending',
+        verified: await this.verify(def.id, rows),
+        data: r ? (JSON.parse(r.data_json) as Record<string, unknown>) : {},
+        completedAt: r?.completed_at ?? null,
+      })
+    }
+    const doneCount = steps.filter((s) => s.status === 'done').length
+    const credentialCount = this.credentialCount()
+    return {
+      phase: credentialCount === 0 ? 'pre-passkey' : 'ready',
+      complete: steps.filter((s) => s.required).every((s) => s.status !== 'pending'),
+      percent: Math.floor((doneCount * 100) / steps.length),
+      nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
+      steps,
+      importers: { bookstack: moduleExists('import/bookstack'), plane: moduleExists('import/plane') },
+      runnerPresent: moduleExists('runner'),
+      credentialCount,
+    }
+  }
+
+  /* ---------- yazma ---------- */
+
+  private audit(principal: Principal, action: string, recordType: string, summary: string, payload: Record<string, unknown>, requestId?: string, recordId = 'setup'): void {
+    this.d.db
+      .transaction(() => {
+        this.d.audit.append({ principal, action, recordType, recordId, summary, payload, ...(requestId ? { requestId } : {}) })
+      })
+      .immediate()
+  }
+
+  private upsert(id: StepId, status: Row['status'], data: Record<string, unknown> | null): void {
+    const now = this.d.clock.nowIso()
+    const cur = this.rows().get(id)
+    const merged = data ?? (cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {})
+    const json = JSON.stringify(merged)
+    if (json.length > DATA_MAX) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data', message: 'too_large' }] })
+    this.d.db
+      .prepare(
+        `INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (step_id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json, updated_at = excluded.updated_at, completed_at = excluded.completed_at`,
+      )
+      .run(id, status, json, now, status === 'pending' ? null : now)
+  }
+
+  private def(id: string): StepDef {
+    const def = STEP_DEFS.find((s) => s.id === id)
+    if (!def) throw new AppError(404, 'not_found', 'Not found', 'The resource does not exist.')
+    return def
+  }
+
+  /** Adımı sunucuda yeniden doğrular ve tamamlar (istemcinin "doğrulandı" demesi yetmez). */
+  async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
+    const def = this.def(id)
+    const rows = this.rows()
+    if (def.id === 'runner' && !moduleExists('runner')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
+    if (def.id === 'bitti') {
+      const st = await this.status()
+      if (!st.complete) throw conflict('step_not_verified', 'Gerekli adımlar bitmeden kurulum bitirilemez.')
+    } else if ((await this.verify(def.id, rows)) === false) {
+      throw conflict('step_not_verified', 'Adım doğrulanamadı; önce eksikleri giderin.')
+    }
+    this.d.db
+      .transaction(() => {
+        this.upsert(def.id, 'done', null)
+        this.d.audit.append({ principal, action: 'completeSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı tamamlandı: ${def.id}`, payload: { step: def.id }, ...(requestId ? { requestId } : {}) })
+      })
+      .immediate()
+    return this.status()
+  }
+
+  async skip(principal: Principal, id: string, reason: string | undefined, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
+    const def = this.def(id)
+    if (!def.skippable) throw conflict('step_not_skippable', 'Bu adım atlanamaz.')
+    this.d.db
+      .transaction(() => {
+        this.upsert(def.id, 'skipped', null)
+        this.d.audit.append({ principal, action: 'skipSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı atlandı: ${def.id}`, payload: { step: def.id, ...(reason ? { reason } : {}) }, ...(requestId ? { requestId } : {}) })
+      })
+      .immediate()
+    return this.status()
+  }
+
+  /** Adım verisini birleştirir (aktarım komut işaretleri, Penpot adresi, ajan token id). */
+  async saveData(id: string, data: Record<string, string | number | boolean>): Promise<z.infer<typeof SetupStatus>> {
+    const def = this.def(id)
+    if (def.id === 'bitti') throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'id', message: 'no_data' }] })
+    if (def.id === 'penpot' && data.penpotUrl !== undefined) {
+      const v = data.penpotUrl
+      let ok = false
+      try {
+        const u = new URL(String(v))
+        ok = (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === ''
+      } catch {
+        /* geçersiz */
+      }
+      if (!ok) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data.penpotUrl', message: 'invalid_url' }] })
+    }
+    const cur = this.rows().get(def.id)
+    const prev = cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {}
+    this.d.db.transaction(() => this.upsert(def.id, cur?.status ?? 'pending', { ...prev, ...data })).immediate()
+    return this.status()
+  }
+
+  /** SSE testi için: token var mı, ilk kullanım zamanı. */
+  tokenFirstUse(tokenId: string): { exists: boolean; lastUsedAt: string | null } {
+    const r = this.d.db.prepare('SELECT last_used_at FROM agent_token WHERE id = ?').get(tokenId) as { last_used_at: string | null } | undefined
+    return { exists: r !== undefined, lastUsedAt: r?.last_used_at ?? null }
+  }
+}

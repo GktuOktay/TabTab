@@ -7,6 +7,7 @@
 #   ./stack down      yığını durdur (hacimler kalır)
 #   ./stack status    konteyner durumu
 #   ./stack logs [servis]
+#   ./stack doctor        salt okunur ortam denetimi (Colima, portlar, CA, ajan kullanıcısı, sınır kuru çalıştırma) + sıradaki adımlar
 #   ./stack enroll-code   ilk passkey için 8 kelimelik kayıt kodu (yalnız passkey yokken)
 #   ./stack recover       cihaz kaybı için 8 kelimelik kurtarma kodu
 #   ./stack backup        şifreli yedek al (/backups hacmine)
@@ -67,6 +68,157 @@ compose() {
   docker compose --project-name tabtab --env-file "$RELEASE_ENV" -f "$COMPOSE_FILE" "$@"
 }
 
+# ./stack tabtab doctor: YALNIZ OKUR. Hiçbir şeyi değiştirmez, sudo çağırmaz, servis başlatmaz/durdurmaz, dosya yazmaz.
+# Her kontrol [ok] / [uyarı] / [KALDI] basar; sonda "sıradaki adımlar" listelenir. Çıkış: 0 = KALDI yok, 1 = en az bir KALDI.
+doctor() {
+  local fails=0 warns=0
+  local -a next=()
+  ok()   { printf '  [ok]     %s\n' "$*"; }
+  warn() { printf '  [uyarı]  %s\n' "$*"; warns=$((warns+1)); }
+  bad()  { printf '  [KALDI]  %s\n' "$*"; fails=$((fails+1)); }
+  sect() { printf '\n%s\n' "$*"; }
+  have() { command -v "$1" >/dev/null 2>&1; }
+  local agent_user="${TABTAB_AGENT_USER:-tabtab-agent}"
+  local pki="${HERE}/pki"
+  local vm_up=0 stack_up=0 ports_ok=0
+
+  printf 'TabTab doctor (salt okunur; sistemde değişiklik yapmaz)\n'
+
+  sect '1. Araçlar'
+  local t
+  for t in colima docker cosign openssl; do
+    if have "$t"; then ok "$t var"; else warn "$t bulunamadı"; fi
+  done
+  if have age; then ok "age var"; else warn "age bulunamadı (yedek alıcı anahtarı için: brew install age)"; fi
+
+  sect '2. Colima VM'
+  if have colima && colima status >/dev/null 2>&1; then
+    ok "Colima çalışıyor"; vm_up=1
+  else
+    bad "Colima VM çalışmıyor (ya da colima yok)"
+    next+=("Colima'yı başlatın: colima start (ayar: deploy/host/apply-colima-config.sh, host/KURULUM.md)")
+  fi
+
+  sect '3. Yığın (konteynerler)'
+  if [[ "$vm_up" == 1 ]] && have docker; then
+    local names l
+    names="$(docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep -i tabtab || true)"
+    if [[ -n "$names" ]]; then
+      stack_up=1
+      while IFS= read -r l; do ok "$l"; done <<<"$names"
+    else
+      bad "TabTab konteynerleri çalışmıyor"
+      next+=("Yığını başlatın: ./stack up (imza doğrulanır; release.env ve backup.pub gerekir)")
+    fi
+  else
+    warn "VM kapalı ya da docker yok: konteynerler denetlenemedi"
+  fi
+
+  sect '4. Portlar yalnız 127.0.0.1'
+  if have lsof; then
+    local listeners exposed=0 a
+    listeners="$(lsof -nP -iTCP:8443 -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+    if [[ -z "$listeners" ]]; then
+      warn "host 8443'te dinleyen yok (yığın kapalı ya da LAN dinleyicisi tek başına)"
+    else
+      while IFS= read -r a; do
+        case "$a" in
+          127.0.0.1:8443|\[::1\]:8443) ok "dinleyici $a (yalnız loopback)" ;;
+          *) bad "8443 loopback dışında açık: $a (host/lima-override.yaml guestIP kuralını kontrol edin)"; exposed=1 ;;
+        esac
+      done <<<"$listeners"
+      if [[ "$exposed" == 0 ]]; then ports_ok=1; fi
+    fi
+  else
+    warn "lsof yok: portlar denetlenemedi"
+  fi
+
+  sect '5. Yerel CA (Caddy)'
+  if [[ -f "${pki}/root.crt" && -f "${pki}/intermediate.crt" ]]; then
+    ok "pki/root.crt ve pki/intermediate.crt var"
+    if have openssl; then
+      local fp end
+      fp="$(openssl x509 -noout -fingerprint -sha256 -in "${pki}/root.crt" 2>/dev/null || true)"
+      if [[ -n "$fp" ]]; then ok "kök ${fp} (telefonda birebir karşılaştırın)"; fi
+      end="$(openssl x509 -noout -enddate -in "${pki}/root.crt" 2>/dev/null || true)"
+      if [[ -n "$end" ]]; then ok "kök ${end}"; fi
+      if ! openssl x509 -noout -checkend 0 -in "${pki}/root.crt" >/dev/null 2>&1; then
+        bad "kök sertifikanın süresi DOLMUŞ"
+        next+=("CA'yı yenileyin: host/ca/make-intermediate-ca.sh --force (host/KURULUM.md 'Döndürme')")
+      elif ! openssl x509 -noout -checkend $((30*86400)) -in "${pki}/root.crt" >/dev/null 2>&1; then
+        warn "kök sertifika 30 gün içinde bitiyor"
+      fi
+      if openssl x509 -noout -text -in "${pki}/root.crt" 2>/dev/null | grep -q 'DNS:tabtab.home.arpa'; then
+        ok "kök ad kısıtlı (permitted DNS: tabtab.home.arpa)"
+      else
+        warn "kökte tabtab.home.arpa ad kısıtı görülmedi"
+      fi
+    fi
+  else
+    bad "pki/root.crt ya da pki/intermediate.crt yok"
+    next+=("CA üretin: deploy/host/ca/make-intermediate-ca.sh (host/KURULUM.md adım 4)")
+  fi
+  local k perm
+  for k in root.key intermediate.key; do
+    if [[ -f "${pki}/${k}" ]]; then
+      perm="$(stat -f '%Lp' "${pki}/${k}" 2>/dev/null || stat -c '%a' "${pki}/${k}" 2>/dev/null || echo '?')"
+      if [[ "$perm" == 600 ]]; then ok "pki/${k} izni 600"; else bad "pki/${k} izni ${perm} (600 olmalı)"; fi
+    fi
+  done
+
+  sect '6. Dosyalar'
+  if [[ -f "$RELEASE_ENV" ]]; then ok "release.env var"; else
+    bad "release.env yok"; next+=("release.env oluşturun: cp deploy/release.env.example deploy/release.env (digest'i release çıktısından yazın)")
+  fi
+  if [[ -f "${HERE}/backup.pub" ]]; then ok "backup.pub var"; else
+    bad "backup.pub yok"; next+=("Yedek anahtarı: age-keygen; açık anahtarı deploy/backup.pub dosyasına, gizli anahtarı güvenli yere yazın")
+  fi
+
+  sect "7. Ajan kullanıcısı (${agent_user})"
+  if id "$agent_user" >/dev/null 2>&1; then
+    ok "${agent_user} var"
+    if [[ "$(id -un)" != "$agent_user" ]]; then ok "bu oturum CEO kullanıcısı ($(id -un))"; else warn "doctor ajan kullanıcısıyla çalıştırılmamalı"; fi
+  else
+    warn "${agent_user} yok"
+    next+=("Ajan kullanıcısını oluşturun: sudo deploy/host/create-agent-user.sh --ceo-user \"\$(id -un)\" --ca ~/tabtab-ca-root.crt (önce --dry-run)")
+  fi
+
+  sect '8. Sınır doğrulaması (kuru çalıştırma, salt okunur)'
+  if [[ -x "${HERE}/host/verify-boundary.sh" ]]; then
+    local out
+    if out="$("${HERE}/host/verify-boundary.sh" --ceo --dry-run 2>&1)"; then
+      while IFS= read -r l; do printf '           %s\n' "$l"; done <<<"$out"
+      ok "verify-boundary --ceo --dry-run çalıştı"
+      next+=("Gerçek sınır doğrulaması: deploy/host/verify-boundary.sh --ceo (ve ajan kullanıcısıyla --agent)")
+    else
+      warn "verify-boundary --ceo --dry-run başarısız: ${out%%$'\n'*}"
+    fi
+  else
+    warn "host/verify-boundary.sh bulunamadı ya da çalıştırılabilir değil"
+  fi
+
+  sect '9. Uygulama sağlığı'
+  if [[ "$stack_up" == 1 && "$ports_ok" == 1 ]] && have curl && [[ -f "${pki}/root.crt" ]]; then
+    local code
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve tabtab.home.arpa:8443:127.0.0.1 --cacert "${pki}/root.crt" https://tabtab.home.arpa:8443/readyz 2>/dev/null || echo 000)"
+    if [[ "$code" == 200 ]]; then ok "/readyz 200 (sunucu kendi kendini denetledi)"; else warn "/readyz ${code}: tarayıcıda kurulum sihirbazının 'Ortam kontrolü' adımına bakın"; fi
+  else
+    warn "yığın ya da loopback portu hazır değil: /readyz atlandı"
+  fi
+
+  sect 'Sıradaki adımlar'
+  if ((${#next[@]} == 0)); then
+    printf '  Hazır görünüyor. Tarayıcıda https://tabtab.home.arpa adresini açın; kurulum sihirbazı (/baslangic) sizi yönlendirir.\n'
+    printf '  Henüz passkey yoksa: ./stack tabtab enroll-code (8 kelimelik kodu sihirbaza yazın).\n'
+  else
+    local i=1 n
+    for n in "${next[@]}"; do printf '  %d. %s\n' "$i" "$n"; i=$((i+1)); done
+    printf '  Sonra: ./stack tabtab enroll-code ve tarayıcıda https://tabtab.home.arpa (kurulum sihirbazı).\n'
+  fi
+  printf '\nÖzet: %d KALDI, %d uyarı.\n' "$fails" "$warns"
+  ((fails == 0))
+}
+
 case "$cmd" in
   up)
     # Dosya yoksa Docker bind mount için dizin yaratır ve yedekler sessizce bozulur; bu yüzden önce kontrol (deploy/README.md).
@@ -111,8 +263,11 @@ case "$cmd" in
       || { printf 'stack: geri yükleme başarısız; uygulama DURDURULDU (veritabanı değişmedi: geri yükleme önce doğrular)\n' >&2; exit 1; }
     compose up -d --wait tabtab
     ;;
+  doctor)
+    # Salt okunur ortam denetimi (doctor() yukarıda): sistemde hiçbir değişiklik yapmaz.
+    doctor ;;
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
   logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
-  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup}" ;;
+  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup|doctor}" ;;
 esac
