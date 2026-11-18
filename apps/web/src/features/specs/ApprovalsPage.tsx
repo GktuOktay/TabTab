@@ -70,7 +70,7 @@ export function ApprovalsPage() {
   return (
     <>
       <PageHeader title="Onaylar" description="Kapsamdaki projelerde sizi bekleyen imza, push, dağıtım ve silme istekleri. Her onay yalnız kendi eylemi içindir." />
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="u-display-flex_gap-12_flex-wrap-wrap_align-items-center">
         <Segmented<Mode>
           aria-label="Durum"
           value={mode}
@@ -84,10 +84,10 @@ export function ApprovalsPage() {
           options={[{ value: 'all', label: 'Tümü' }, ...(Object.keys(TYPE_LABEL) as ApprovalType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }))]}
         />
       </div>
-      <div style={{ marginTop: 12 }}>
+      <div className="u-margin-top-12">
         <FilterBar value={filter} onChange={setFilter} searchLabel="Onay ara" dateFilter projects={projects} sort={<SortMenu value={sort} onChange={setSort} options={APPROVAL_SORT} />} />
       </div>
-      <ul className="ap-list" style={{ listStyle: 'none', padding: 0 }} aria-label="Onay istekleri">
+      <ul className="ap-list u-list-style-none_padding-0" aria-label="Onay istekleri">
         {rows.length === 0 && (
           <li>
             <EmptyState icon={CheckCheck} title={mode === 'pending' ? 'Bekleyen onay yok' : 'Karara bağlanan onay yok'} description={mode === 'pending' ? 'Ajanlar izin istediğinde burada görünür.' : undefined} />

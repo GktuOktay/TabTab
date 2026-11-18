@@ -74,8 +74,8 @@ export function NotificationCenter({ open, onClose, items, tab, onTabChange, onR
         </>
       }
     >
-      <div style={{ margin: '-16px -16px 0', display: 'flex', flexDirection: 'column', height: 'calc(100% + 16px)' }}>
-        <div style={{ padding: '0 12px' }}>
+      <div className="u-margin-16-16-0_display-flex_flex-direction-column_height-calc-100pc-16">
+        <div className="u-padding-0-12">
           <Tabs
             aria-label="Bildirim türleri"
             idPrefix="nc"
@@ -89,7 +89,7 @@ export function NotificationCenter({ open, onClose, items, tab, onTabChange, onR
             ]}
           />
         </div>
-        <div className="row" style={{ padding: '8px 12px', flexWrap: 'wrap' }}>
+        <div className="row u-padding-8-12_flex-wrap-wrap">
           <button type="button" className={cx('chip', unreadOnly && 'on')} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
             Okunmamış
           </button>
@@ -111,26 +111,26 @@ export function NotificationCenter({ open, onClose, items, tab, onTabChange, onR
               const { tone: kindTone, icon: Icon } = KIND[n.kind]
               const tone = n.tone ?? kindTone
               return (
-                <li key={n.id} style={{ display: 'contents' }}>
+                <li key={n.id} className="u-display-contents">
                   {day && <div className="nc-day" role="presentation">{day}</div>}
                   <div className={cx('nc-item', n.unread && 'unread')}>
-                    <span className="nc-ic" style={{ background: `var(--${tone}-soft)`, color: `var(--${tone})` }}>
+                    <span className={`nc-ic tone-${tone}`}>
                       <Icon className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
                     </span>
                     <button type="button" className="nc-open" onClick={() => { onRead(n.id); onAction(n, 'ac') }}>
-                      <div style={{ fontWeight: n.unread ? 600 : 400 }}>
+                      <div className={n.unread ? 'u-font-weight-600' : 'u-font-weight-400'}>
                         {n.unread && <span className="sr-only">Okunmamış: </span>}
                         {n.title}
                       </div>
                       <div className="subtlest small">{n.meta} · {n.time}</div>
                     </button>
                     {n.kind === 'soru' && n.unread && (
-                      <Button size="sm" variant="primary" onClick={() => onAction(n, 'cevapla')} style={{ alignSelf: 'center' }}>
+                      <Button size="sm" variant="primary" onClick={() => onAction(n, 'cevapla')} className="u-align-self-center">
                         Cevapla
                       </Button>
                     )}
                     {n.kind === 'onay' && n.unread && (
-                      <Button size="sm" variant="warn" onClick={() => onAction(n, 'imzala')} style={{ alignSelf: 'center' }}>
+                      <Button size="sm" variant="warn" onClick={() => onAction(n, 'imzala')} className="u-align-self-center">
                         <PenLine size={14} strokeWidth={1.75} aria-hidden="true" />
                         İmzala
                       </Button>

@@ -31,7 +31,7 @@ export function StatusBar() {
       <Popover
         placement="up"
         label="Şu an çalışan ajanlar"
-        style={{ width: 320 }}
+        className="u-width-320"
         panelClassName="menu"
         trigger={(p) => (
           <button type="button" className={cx('sb', stuck > 0 && 'warn')} {...p}>
@@ -43,10 +43,10 @@ export function StatusBar() {
         {({ close }) => (
           <>
             <div className="mh">Şu an çalışanlar</div>
-            {busy.length === 0 && <div className="subtle small" style={{ padding: '4px 12px 8px' }}>Şu an çalışan ajan yok.</div>}
+            {busy.length === 0 && <div className="subtle small u-padding-4-12-8">Şu an çalışan ajan yok.</div>}
             {busy.map((a) => (
-              <div key={a.id} className="mi" style={{ cursor: 'default' }}>
-                {a.status === 'working' ? <span className="spin" style={{ color: 'var(--brand)' }} aria-hidden="true" /> : <span className="dot" style={{ background: 'var(--warning-bold)' }} aria-hidden="true" />}
+              <div key={a.id} className="mi u-cursor-default">
+                {a.status === 'working' ? <span className="spin u-color-var-brand" aria-hidden="true" /> : <span className="dot u-background-var-warning-bold" aria-hidden="true" />}
                 <span className="grow">
                   {a.role} · {a.currentLabel}
                   {a.status === 'stuck' && <span className="sr-only"> (takıldı)</span>}
@@ -55,7 +55,7 @@ export function StatusBar() {
               </div>
             ))}
             <div className="sep" />
-            <Link className="mi" to="/ajanlar" onClick={close} style={{ textDecoration: 'none' }}>
+            <Link className="mi u-text-decoration-none" to="/ajanlar" onClick={close}>
               <Bot className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
               Ajanlar sayfasını aç
             </Link>
@@ -63,7 +63,7 @@ export function StatusBar() {
         )}
       </Popover>
       {phase && project && (
-        <Link className="sb opt" to={`/plan?p=${project.id}`} style={{ textDecoration: 'none' }} title="Aktif faz">
+        <Link className="sb opt u-text-decoration-none" to={`/plan?p=${project.id}`} title="Aktif faz">
           <Map className="i" size={14} strokeWidth={1.75} aria-hidden="true" />
           {phase.key} {phase.title} · %{phase.progress}
         </Link>

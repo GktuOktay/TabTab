@@ -74,7 +74,7 @@ function FacetChip({ def, selected, onChange }: { def: FacetDef; selected: strin
       )}
       panelClassName="fpop"
     >
-      <Input aria-label={`${def.label} ara`} placeholder={`${def.label} ara`} value={q} onChange={(e) => setQ(e.target.value)} icon={<Search className="i" size={14} strokeWidth={1.75} aria-hidden="true" />} boxStyle={{ minHeight: 32 }} />
+      <Input aria-label={`${def.label} ara`} placeholder={`${def.label} ara`} value={q} onChange={(e) => setQ(e.target.value)} icon={<Search className="i" size={14} strokeWidth={1.75} aria-hidden="true" />} boxClassName="u-min-height-32" />
       <div className="list" role="group" aria-label={def.label}>
         {shown.map((o) => (
           <label key={o.value} className="check">
@@ -87,10 +87,10 @@ function FacetChip({ def, selected, onChange }: { def: FacetDef; selected: strin
             {o.count !== undefined && <span className="subtlest small">{o.count}</span>}
           </label>
         ))}
-        {shown.length === 0 && <div className="subtle small" style={{ padding: 6 }}>Eşleşme yok</div>}
+        {shown.length === 0 && <div className="subtle small u-padding-6">Eşleşme yok</div>}
       </div>
       <div className="sep" />
-      <div className="row" style={{ justifyContent: 'space-between' }}>
+      <div className="row u-justify-content-space-between">
         <Button size="sm" variant="subtle" onClick={() => onChange([])} disabled={selected.length === 0}>
           Temizle
         </Button>
@@ -106,16 +106,16 @@ function AdvancedPanel({ fields, initial, onApply }: { fields: Array<{ key: stri
   const patch = (i: number, p: Partial<Condition>) => setRows((r) => r.map((c, j) => (j === i ? { ...c, ...p } : c)))
   return (
     <div className="adv-panel" role="group" aria-label="Gelişmiş filtre">
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+      <div className="row u-justify-content-space-between_margin-bottom-8">
         <b>Gelişmiş filtre</b>
         <span className="subtlest small">Tüm koşullar sağlanmalı (VE)</span>
       </div>
       {rows.map((c, i) => (
         <div className="cond" key={i}>
           <span className="subtle small">{i ? 'VE' : 'Eğer'}</span>
-          <Select aria-label="Alan" value={c.field} options={fields.map((f) => ({ value: f.key, label: f.label }))} onChange={(e) => patch(i, { field: e.target.value })} boxStyle={{ minHeight: 32 }} />
-          <Select aria-label="Koşul" value={c.op} options={CONDITION_OPS} onChange={(e) => patch(i, { op: e.target.value as ConditionOp })} boxStyle={{ minHeight: 32 }} />
-          <Input aria-label="Değer" placeholder="değer" value={c.value} onChange={(e) => patch(i, { value: e.target.value })} boxStyle={{ minHeight: 32 }} />
+          <Select aria-label="Alan" value={c.field} options={fields.map((f) => ({ value: f.key, label: f.label }))} onChange={(e) => patch(i, { field: e.target.value })} boxClassName="u-min-height-32" />
+          <Select aria-label="Koşul" value={c.op} options={CONDITION_OPS} onChange={(e) => patch(i, { op: e.target.value as ConditionOp })} boxClassName="u-min-height-32" />
+          <Input aria-label="Değer" placeholder="değer" value={c.value} onChange={(e) => patch(i, { value: e.target.value })} boxClassName="u-min-height-32" />
           <Button size="sm" variant="subtle" icon aria-label="Koşulu kaldır" onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>
             <X size={14} strokeWidth={1.75} aria-hidden="true" />
           </Button>
@@ -172,7 +172,7 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
   return (
     <div className={className} role="search" aria-label="Liste süzgeçleri">
       <div className="fbar">
-        <Input aria-label={searchLabel} placeholder={searchLabel} type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} icon={<Search className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} boxStyle={{ width: 220 }} />
+        <Input aria-label={searchLabel} placeholder={searchLabel} type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} icon={<Search className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} boxClassName="u-width-220" />
         {facets.map((f) => (
           <FacetChip key={f.key} def={f} selected={value.facets[f.key] ?? []} onChange={(v) => set({ facets: { ...value.facets, [f.key]: v } })} />
         ))}
@@ -189,8 +189,8 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
           >
             {({ close }) => (
               <>
-                <div className="mh" style={{ padding: '4px 6px' }}>Hazır aralık</div>
-                <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <div className="mh u-padding-4-6">Hazır aralık</div>
+                <div className="grid u-grid-template-columns-1fr-1fr_gap-6">
                   {DATE_PRESETS.map((d) => (
                     <Button key={d.days} size="sm" selected={value.days === d.days} onClick={() => { set({ days: d.days, from: '', to: '' }); close() }}>
                       {d.label}
@@ -253,7 +253,7 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
       </div>
       {advOpen && advancedFields && <AdvancedPanel fields={advancedFields} initial={value.conditions} onApply={(conditions) => set({ conditions })} />}
       {applied.length > 0 && (
-        <div className="fbar" style={{ marginTop: 10 }} aria-label="Uygulanan süzgeçler" role="group">
+        <div className="fbar u-margin-top-10" aria-label="Uygulanan süzgeçler" role="group">
           {applied.map((a) => (
             <span key={a.id} className="chip on">
               {a.label}
@@ -268,7 +268,7 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
         </div>
       )}
       {!applied.length && isFilterActive(value) && (
-        <div className="fbar" style={{ marginTop: 10 }}>
+        <div className="fbar u-margin-top-10">
           <Button size="sm" variant="subtle" onClick={() => onChange(emptyFilter())}>
             Tümünü temizle
           </Button>

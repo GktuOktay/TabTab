@@ -6,6 +6,6 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   flush?: boolean
 }
 
-export function Card({ flush, className, style, ...rest }: CardProps) {
-  return <div className={cx('card', className)} style={flush ? { padding: 0, ...style } : style} {...rest} />
+export function Card({ flush, className, ...rest }: CardProps) {
+  return <div className={cx('card', flush && 'u-padding-0', className)} {...rest} />
 }

@@ -4,6 +4,7 @@ import { Avatar, DatePicker, Popover, RelativeTime } from '../../ui'
 import { useStore } from '../../mocks/store'
 import type { Issue, Priority } from '@tabtab/domain'
 import { PRIORITIES, PRIORITY_COLOR, PRIORITY_LABEL, personOf, peopleOf, stateOf, type Ctx } from './model'
+import { dyn } from '../../ui/dyn'
 
 export interface Opt {
   value: string
@@ -12,7 +13,7 @@ export interface Opt {
   avatar?: { short: string; color: string }
 }
 
-const Dot = ({ color }: { color?: string }) => <span className="is-dot" style={{ background: color ?? 'var(--text-subtlest)' }} aria-hidden="true" />
+const Dot = ({ color }: { color?: string }) => <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': color ?? 'var(--text-subtlest)' })} aria-hidden="true" />
 
 function OptLabel({ o }: { o: Opt }) {
   return (

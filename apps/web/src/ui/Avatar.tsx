@@ -1,4 +1,5 @@
 import { cx } from './cx'
+import { dyn } from './dyn'
 
 export interface AvatarProps {
   /** Görünen kısa yazı (ör. "BA", "CEO"). */
@@ -16,8 +17,8 @@ export interface AvatarProps {
 export function Avatar({ label, color = 'var(--brand)', size = 'md', shape = 'round', title, className }: AvatarProps) {
   return (
     <span
-      className={cx('av', size === 'sm' && 'sm', className)}
-      style={{ background: color, borderRadius: shape === 'square' ? 'var(--r-sm)' : undefined }}
+      className={cx('av dv-bg', size === 'sm' && 'sm', shape === 'square' && 'sq', className)}
+      ref={dyn({ '--dv-bg': color })}
       role={title ? 'img' : undefined}
       aria-label={title}
       aria-hidden={title ? undefined : true}

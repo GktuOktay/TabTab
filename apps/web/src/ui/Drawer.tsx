@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useEscape, useFocusTrap } from './hooks'
 import { Button } from './Button'
+import { cx } from './cx'
+import { useDyn } from './dyn'
 
 export interface DrawerProps {
   open: boolean
@@ -23,13 +25,14 @@ export function Drawer({ open, onClose, title, actions, width, children }: Drawe
   const titleId = useId()
   useFocusTrap(ref, open)
   useEscape(open, onClose)
+  useDyn(ref, { '--dv-w': width ? `min(${width}px,100vw)` : undefined })
   if (!open) return null
   return createPortal(
     <>
-      <div className="scrim on drawer-scrim" style={{ zIndex: 80 }} onMouseDown={onClose} aria-hidden="true" />
-      <aside ref={ref} className="drawer on enter" role="dialog" aria-modal="true" aria-labelledby={titleId} style={width ? { width: `min(${width}px,100vw)` } : undefined}>
+      <div className="scrim on drawer-scrim u-z-index-80" onMouseDown={onClose} aria-hidden="true" />
+      <aside ref={ref} className={cx('drawer on enter', width ? 'dv-w' : undefined)} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="drawer-head">
-          <h2 id={titleId} style={{ flex: 1 }}>
+          <h2 id={titleId} className="u-flex-1">
             {title}
           </h2>
           {actions}

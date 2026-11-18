@@ -107,7 +107,7 @@ export function DocsListPage() {
       render: (r) => {
         if (r.project) {
           return (
-            <button type="button" className="sp-folder" style={{ all: 'unset', cursor: 'pointer', fontWeight: 500, display: 'inline-flex', gap: 8, alignItems: 'center' }} onClick={(e) => { e.stopPropagation(); open(r.id) }}>
+            <button type="button" className="sp-folder u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-8_align-items-center" onClick={(e) => { e.stopPropagation(); open(r.id) }}>
               <ProjectBadge short={r.project.short} color={r.project.color} />
               {r.project.title}
             </button>
@@ -115,12 +115,12 @@ export function DocsListPage() {
         }
         const d = r.doc!
         return d.isFolder ? (
-          <button type="button" className="sp-folder" style={{ all: 'unset', cursor: 'pointer', fontWeight: 500, display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={(e) => { e.stopPropagation(); open(d.id) }}>
+          <button type="button" className="sp-folder u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-6_align-items-center" onClick={(e) => { e.stopPropagation(); open(d.id) }}>
             <Folder size={16} strokeWidth={1.75} aria-hidden="true" />
             {d.title}
           </button>
         ) : (
-          <Link className="sp-folder" to={to(`/belgeler/${d.id}`)} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 500 }}>
+          <Link className="sp-folder u-font-weight-500" to={to(`/belgeler/${d.id}`)} onClick={(e) => e.stopPropagation()}>
             <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
             {d.title}
           </Link>
@@ -152,7 +152,7 @@ export function DocsListPage() {
         actions={!customerView && <Button variant="primary" onClick={onNew}><Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Yeni belge</Button>}
       />
       {(folder || (multi && projectId)) && !flat && (
-        <p style={{ marginTop: 0 }}>
+        <p className="u-margin-top-0">
           <button type="button" className="btn subtle sm" onClick={up}>{folder ? '← Üst klasör' : '← Projeler'}</button>
         </p>
       )}
@@ -168,7 +168,7 @@ export function DocsListPage() {
         ]}
       />
       {flat && <p className="sp-note" role="status">Süzgeç açıkken tüm klasörlerdeki belgeler aranır.</p>}
-      <div style={{ marginTop: 16 }}>
+      <div className="u-margin-top-16">
         <DataTable
           caption="Belgeler"
           columns={columns}

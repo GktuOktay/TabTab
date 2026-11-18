@@ -84,7 +84,7 @@ function MenuList({ items, close }: { items: MenuItem[]; close: () => void }) {
 /** Açılır menü (dropdown). ↑↓ Home End gezinir, Enter seçer, Esc kapatır ve odağı geri verir. */
 export function Menu({ trigger, items, align, placement, label, width }: MenuProps) {
   return (
-    <Popover trigger={trigger} align={align} placement={placement} role="menu" label={label} panelClassName="menu" style={width ? { width } : undefined}>
+    <Popover trigger={trigger} align={align} placement={placement} role="menu" label={label} panelClassName="menu" width={width}>
       {({ close }) => <MenuList items={items} close={close} />}
     </Popover>
   )

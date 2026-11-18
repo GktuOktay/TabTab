@@ -83,9 +83,9 @@ export function SpecDetailPage() {
             <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
           </div>
         ))}
-        <h3 style={{ marginTop: 12 }}>Açık bulgular ({openFindings.length})</h3>
+        <h3 className="u-margin-top-12">Açık bulgular ({openFindings.length})</h3>
         {openFindings.length === 0 ? (
-          <p className="sp-note" style={{ marginTop: 0 }}>Açık bulgu yok.</p>
+          <p className="sp-note u-margin-top-0">Açık bulgu yok.</p>
         ) : (
           <ul className="sp-findings">
             {openFindings.map((f) => (
@@ -100,10 +100,10 @@ export function SpecDetailPage() {
       <Card>
         <h3>Bağlı işler ({linkedIssues.length})</h3>
         {linkedIssues.length === 0 ? (
-          <p className="sp-note" style={{ marginTop: 0 }}>Bağlı iş yok.</p>
+          <p className="sp-note u-margin-top-0">Bağlı iş yok.</p>
         ) : (
           <>
-            <p className="sp-note" style={{ marginTop: 0 }}>{summary.map(([l, n]) => `${n} ${l}`).join(' · ')}</p>
+            <p className="sp-note u-margin-top-0">{summary.map(([l, n]) => `${n} ${l}`).join(' · ')}</p>
             <ul className="sp-findings" aria-label="Bağlı işler">
               {linkedIssues.map((t) => (
                 <li key={t.id}>
@@ -149,12 +149,12 @@ export function SpecDetailPage() {
         actions={side}
         links={
           links && (links.from.length || links.to.length) ? (
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div className="u-display-grid_gap-8">
               {([['Nereden geldi', links.from], ['Neyi doğurdu', links.to]] as const).map(([label, list]) =>
                 list.length ? (
                   <div key={label}>
-                    <div className="sp-note" style={{ marginTop: 0 }}>{label}</div>
-                    <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                    <div className="sp-note u-margin-top-0">{label}</div>
+                    <ul className="u-margin-4-0-0_padding-left-18">
                       {list.map((l) => l && (
                         <li key={l.key}>
                           <Link to={l.to}>{l.key}</Link> · {l.title}
@@ -170,7 +170,7 @@ export function SpecDetailPage() {
         }
         comments={
           !customerView && spec.comments.length > 0 ? (
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div className="u-display-grid_gap-8">
               {spec.comments.map((c) => (
                 <div key={c.id} className="small"><b>{c.author === 'ceo' ? 'Siz' : c.author}</b> · <span className="subtlest"><RelativeTime value={c.at} /></span><div>{c.text}</div></div>
               ))}
@@ -179,7 +179,7 @@ export function SpecDetailPage() {
         }
       >
         <Tabs aria-label="Spec bölümleri" idPrefix="spec" value={tab} onChange={setTab} items={[{ id: 'metin', label: 'Metin' }, { id: 'fark', label: 'Sürüm farkı', count: versions.length }]} />
-        <div style={{ marginTop: 16 }}>
+        <div className="u-margin-top-16">
           <TabPanel idPrefix="spec" id="metin" value={tab}>
             <SpecStepper status={spec.status} />
             {signed && (
@@ -201,7 +201,7 @@ export function SpecDetailPage() {
               <Select label="Eski sürüm" value={fromV} onChange={(e) => setFrom(e.target.value)} options={optList} />
               <Select label="Yeni sürüm" value={toV} onChange={(e) => setTo(e.target.value)} options={optList} />
             </div>
-            <p className="sp-note" style={{ marginTop: 0 }} role="status">{changes === 0 ? 'Fark yok.' : `${changes} satır farklı.`}</p>
+            <p className="sp-note u-margin-top-0" role="status">{changes === 0 ? 'Fark yok.' : `${changes} satır farklı.`}</p>
             <div className="sp-diff" role="region" aria-label="Sürüm farkı" tabIndex={0}>
               {diff.map((d, i) => (
                 <div key={i} className={d.kind}>{d.text}</div>

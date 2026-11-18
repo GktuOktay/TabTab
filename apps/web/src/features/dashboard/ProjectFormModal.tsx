@@ -4,6 +4,7 @@ import { Avatar, Button, DatePicker, Input, LogoUpload, Modal, Select, TagInput,
 import { useStore, type ProjectInput } from '../../mocks/store'
 import { PROJECT_COLORS, PROJECT_STATUS, shortOf } from '../../mocks/projects'
 import type { Project, ProjectLink } from '@tabtab/domain'
+import { dyn } from '../../ui/dyn'
 
 const isHttp = (u: string) => /^https?:\/\/\S+$/i.test(u.trim())
 
@@ -114,7 +115,7 @@ function ProjectForm({ project, onClose, onCreated }: { project?: Project; onClo
             <span className="pform-l" id="pf-color">Renk</span>
             <div className="pform-sw" role="radiogroup" aria-labelledby="pf-color">
               {PROJECT_COLORS.map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={c} className={cx('sw', d.color === c && 'on')} style={{ background: c }} onClick={() => set('color', c)} />
+                <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={c} className={cx('sw dv-bg', d.color === c && 'on')} ref={dyn({ '--dv-bg': c })} onClick={() => set('color', c)} />
               ))}
             </div>
           </div>

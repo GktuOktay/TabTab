@@ -1,0 +1,28 @@
+/* Dinamik değer sınıfları (T-33). Değişkenler ui/dyn.ts ile CSSOM üzerinden yazılır. */
+.dv-bg{background:var(--dv-bg) !important}
+.dv-c{color:var(--dv-c) !important}
+.dv-w{width:var(--dv-w) !important}
+.dv-h{height:var(--dv-h) !important}
+.dv-mb{margin-bottom:var(--dv-mb) !important}
+.dv-l{left:var(--dv-l) !important}
+.dv-t{top:var(--dv-t) !important}
+.dv-fx{flex:var(--dv-fx) !important}
+.dv-bcl{border-left-color:var(--dv-bcl) !important}
+/* Sınırlı palet (tone / kanal): renk adı değişkenle değil sınıfla seçilir. */
+.nc-ic.tone-success{background:var(--success-soft);color:var(--success)}
+.nc-ic.tone-danger{background:var(--danger-soft);color:var(--danger)}
+.nc-ic.tone-info{background:var(--info-soft);color:var(--info)}
+.nc-ic.tone-warning{background:var(--warning-soft);color:var(--warning)}
+.nc-ic.tone-teal{background:var(--teal-soft);color:var(--teal)}
+.flag.ch-teal{--acc:var(--teal-bold);--acc-soft:var(--teal-soft)}
+.flag.ch-warning{--acc:var(--warning-bold);--acc-soft:var(--warning-soft)}
+.flag.ch-info{--acc:var(--info-bold);--acc-soft:var(--info-soft)}
+.flag.ch-success{--acc:var(--success-bold);--acc-soft:var(--success-soft)}
+.flag.ch-danger{--acc:var(--danger-bold);--acc-soft:var(--danger-soft)}
+.flag .flag-ic{color:var(--acc);display:flex}
+.av.sq{border-radius:var(--r-sm)}
+.modal.mw-sm{--mw:400px}
+.modal.mw-md{--mw:600px}
+.ta-left{text-align:left}.ta-center{text-align:center}.ta-right{text-align:right}
+.u-min-height-32{min-height:32px !important}
+.u-width-220{width:220px !important}

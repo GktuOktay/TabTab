@@ -76,7 +76,7 @@ function PaletteDialog({ onClose, commands, onQuickRequest }: Omit<CommandPalett
   const activeId = results[sel] ? `pal-${results[sel].id}` : undefined
   return createPortal(
     <>
-      <div className="scrim on drawer-scrim" style={{ zIndex: 84 }} onMouseDown={onClose} aria-hidden="true" />
+      <div className="scrim on drawer-scrim u-z-index-84" onMouseDown={onClose} aria-hidden="true" />
       <div ref={ref} className="palette overlay" role="dialog" aria-modal="true" aria-label="Komut paleti" onKeyDown={onKey}>
         <div className="pin">
           <Search className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -109,7 +109,7 @@ function PaletteDialog({ onClose, commands, onQuickRequest }: Omit<CommandPalett
             )
           })}
           {results.length === 0 && (
-            <div className="subtle" style={{ padding: 24, textAlign: 'center' }} role="status">
+            <div className="subtle u-padding-24_text-align-center" role="status">
               Sonuç yok. {onQuickRequest && <><kbd>Tab</kbd><kbd>Tab</kbd> ile "{query}" için hızlı istek açın.</>}
             </div>
           )}

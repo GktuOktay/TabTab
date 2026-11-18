@@ -111,7 +111,7 @@ export function OverviewPage() {
       <Card>
         <nav className="dash-chain" aria-label="Neden zinciri özeti">
           {chain.map((c, i) => (
-            <span key={c.to} style={{ display: 'contents' }}>
+            <span key={c.to} className="u-display-contents">
               <Link className="step" to={c.to}><b>{c.n}</b><span>{c.label}</span></Link>
               {i < chain.length - 1 && <span className="arr" aria-hidden="true">→</span>}
             </span>
@@ -119,7 +119,7 @@ export function OverviewPage() {
         </nav>
       </Card>
 
-      <div className="dash-grid dash-2" style={{ marginTop: 24 }}>
+      <div className="dash-grid dash-2 u-margin-top-24">
         <Section id="o-b" title="Bekleyenler" count={openQ.length + pend.length + wait.length} tone="w">
           {openQ.length + pend.length + wait.length === 0 ? <p className="subtle">Bu projede bekleyen yok.</p> : (
             <ul className="dash-list">

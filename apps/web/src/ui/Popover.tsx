@@ -1,6 +1,7 @@
-import { useCallback, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
 import { useEscape, useOutsideClick } from './hooks'
 import { cx } from './cx'
+import { dyn, px } from './dyn'
 
 export interface PopoverTriggerProps {
   onClick: () => void
@@ -25,7 +26,8 @@ export interface PopoverProps {
   /** Yalnız `role="dialog"` için erişilebilir ad. */
   label?: string
   className?: string
-  style?: CSSProperties
+  /** Panel genişliği (px). */
+  width?: number
   /** Kapta .overlay yerine kendi sınıfını ekle (ör. "menu", "fpop"). */
   panelClassName?: string
 }
@@ -41,7 +43,7 @@ export function Popover({
   role = 'dialog',
   label,
   className,
-  style,
+  width,
   panelClassName,
 }: PopoverProps) {
   const [inner, setInner] = useState(false)
@@ -82,7 +84,7 @@ export function Popover({
         { open },
       )}
       {open && (
-        <div id={id} role={role} aria-label={label} className={cx('pop overlay', align === 'right' && 'r', placement === 'up' && 'up', panelClassName)} style={style}>
+        <div id={id} role={role} aria-label={label} className={cx('pop overlay', align === 'right' && 'r', placement === 'up' && 'up', width !== undefined && 'dv-w', panelClassName)} ref={dyn({ '--dv-w': px(width) })}>
           {typeof children === 'function' ? children({ close }) : children}
         </div>
       )}

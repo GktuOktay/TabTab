@@ -6,6 +6,7 @@ import { useStore } from '../../mocks/store'
 import type { IssueStatus, Priority } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, personOf, type Ctx } from './model'
 import { DateValue, MultiPicker, SinglePicker, cycleOptions, labelOptions, moduleOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
+import { dyn } from '../../ui/dyn'
 
 interface Form {
   projectId: string
@@ -96,7 +97,7 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
       footer={
         <>
           <Toggle label="Bir tane daha oluştur" checked={another} onChange={setAnother} />
-          <span style={{ flex: 1 }} />
+          <span className="u-flex-1" />
           <Button onClick={onClose}>İptal</Button>
           <Button variant="primary" onClick={submit}>İş oluştur</Button>
         </>
@@ -116,7 +117,7 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
             {ctx.states.find((s) => s.projectId === f.projectId && s.slug === f.status)?.name ?? 'Durum'}
           </SinglePicker>
           <SinglePicker label="Öncelik" options={priorityOptions} value={f.priority} onChange={(v) => set({ priority: v as Priority })}>
-            <span className="is-dot" style={{ background: PRIORITY_COLOR[f.priority] }} aria-hidden="true" />
+            <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': PRIORITY_COLOR[f.priority] })} aria-hidden="true" />
             {f.priority === 'none' ? 'Öncelik' : PRIORITY_LABEL[f.priority]}
           </SinglePicker>
           <MultiPicker label="Atanan" options={peopleOptions(ctx)} value={f.assignees} onChange={(v) => set({ assignees: v })}>

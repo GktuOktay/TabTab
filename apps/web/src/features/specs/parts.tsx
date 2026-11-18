@@ -76,11 +76,11 @@ function SignModalBody({ spec, open, onClose, onSigned }: { spec: Spec; open: bo
     >
       {phase === 'done' ? (
         <div role="status">
-          <p style={{ margin: 0 }}>İmza v{spec.version} sürümüne bağlandı ve spec kilitlendi.</p>
+          <p className="u-margin-0">İmza v{spec.version} sürümüne bağlandı ve spec kilitlendi.</p>
           <p className="sp-note">{started > 0 ? `${started} bağlı görev Yapılacak durumuna geçti.` : 'Bağlı görev yok.'}</p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div className="u-display-grid_gap-12">
           <div className="sp-kv"><span>Sürüm</span><b>v{spec.version}</b></div>
           <div>
             {spec.gates.map((g) => (

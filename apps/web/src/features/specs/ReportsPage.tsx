@@ -79,7 +79,7 @@ export function ReportsPage() {
         sort={<SortMenu value={sort} onChange={setSort} options={REPORT_SORT} />}
         facets={[{ key: 'yazar', label: 'Yazan', options: authors.map((a) => ({ value: a, label: a })) }]}
       />
-      <div style={{ margin: '12px 0' }}>
+      <div className="u-margin-12-0">
         <Button size="sm" selected={unreadOnly} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>Yalnız okunmamışlar</Button>
       </div>
       <DataTable
@@ -119,14 +119,14 @@ export function ReportsPage() {
               <span><RelativeTime value={open.createdAt} /></span>
               <Lozenge tone={isRead(open) ? 'def' : 'q'}>{isRead(open) ? 'Okundu' : 'Okunmadı'}</Lozenge>
             </div>
-            <div className="sp-prose" style={{ paddingRight: 0 }} dangerouslySetInnerHTML={{ __html: mdToHtml(open.body) }} />
+            <div className="sp-prose u-padding-right-0" dangerouslySetInnerHTML={{ __html: mdToHtml(open.body) }} />
             {open.attachments.length > 0 && (
               <>
                 <h2>Ekler</h2>
                 <ul>{open.attachments.map((a) => <li key={a}>{a}</li>)}</ul>
               </>
             )}
-            <div style={{ marginTop: 16 }}>
+            <div className="u-margin-top-16">
               <Button variant="primary" disabled={isRead(open)} onClick={() => { markRead(open.id); pushFlag({ channel: 'basari', title: 'Okundu olarak işaretlendi', description: open.title }) }}>
                 <CheckCheck size={16} strokeWidth={1.75} aria-hidden="true" /> {isRead(open) ? 'Okundu' : 'Okudum'}
               </Button>

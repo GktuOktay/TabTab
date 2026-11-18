@@ -36,7 +36,7 @@ export function NotificationsPage() {
   const cols: Column<AppNotification>[] = [
     ...(multi ? [{ key: 'project', header: 'Proje', sortValue: (n: AppNotification) => n.projectId, render: (n: AppNotification) => <ProjectDot projectId={n.projectId} /> }] : []),
     { key: 'k', header: 'Tür', sortValue: (n) => n.kind, render: (n) => <Lozenge tone={TONE[n.kind]}>{KIND[n.kind]}</Lozenge> },
-    { key: 'name', header: 'Bildirim', sortValue: (n) => n.title, render: (n) => <span style={{ fontWeight: n.read ? 400 : 600 }}>{n.urgent && <Lozenge tone="err">Acil</Lozenge>} <Link to={n.to} onClick={() => markRead(n.id)}>{n.title}</Link><div className="m subtle">{n.meta}</div></span> },
+    { key: 'name', header: 'Bildirim', sortValue: (n) => n.title, render: (n) => <span className={n.read ? 'u-font-weight-400' : 'u-font-weight-600'}>{n.urgent && <Lozenge tone="err">Acil</Lozenge>} <Link to={n.to} onClick={() => markRead(n.id)}>{n.title}</Link><div className="m subtle">{n.meta}</div></span> },
     { key: 'updated', header: 'Zaman', hideOnSmall: true, sortValue: (n) => n.createdAt, render: (n) => <RelativeTime value={n.createdAt} /> },
     { key: 'r', header: '', render: (n) => (n.read ? <span className="subtle m">Okundu</span> : <Button size="sm" variant="subtle" aria-label={`${n.title} okundu işaretle`} onClick={() => markRead(n.id)}>Okundu</Button>) },
   ]
@@ -45,14 +45,14 @@ export function NotificationsPage() {
       <PageHeader title="Bildirimler" description="Sorular, onaylar ve bilgi mesajları ayrı durur." actions={tab === 'liste' ? <Button onClick={markAll}>Tümünü okundu say</Button> : undefined} />
       <Tabs aria-label="Bildirim bölümleri" idPrefix="bld" value={tab} onChange={setTab} items={[{ id: 'liste', label: 'Liste', count: d.notifications.filter((n) => !n.read).length, countTone: 'e' }, { id: 'ayar', label: 'Ayarlar' }]} />
       <TabPanel idPrefix="bld" id="liste" value={tab}>
-        <div style={{ marginTop: 12 }}>
+        <div className="u-margin-top-12">
           <FilterBar value={filter} onChange={setFilter} facets={facets} projects={projects} quick={[{ key: 'urgent', label: 'Acil' }]} dateFilter searchLabel="Bildirimlerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
-          <div style={{ marginTop: 8 }}>
+          <div className="u-margin-top-8">
             <DataTable caption="Bildirimler" columns={cols} rows={rows} getRowId={(n) => n.id} totalCount={d.notifications.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="bildirimler" onRowClick={(n) => { markRead(n.id); nav(n.to) }} empty={<EmptyState title="Bildirim yok" description="Süzgeci değiştirin; yeni bildirimler burada görünür." />} />
           </div>
         </div>
       </TabPanel>
-      <TabPanel idPrefix="bld" id="ayar" value={tab}><div style={{ marginTop: 12 }}><NotificationPrefs /></div></TabPanel>
+      <TabPanel idPrefix="bld" id="ayar" value={tab}><div className="u-margin-top-12"><NotificationPrefs /></div></TabPanel>
     </>
   )
 }

@@ -26,7 +26,7 @@ function ProductRepos() {
   const list = productRepos(repos)
   return (
     <Card aria-labelledby="s-r">
-      <h2 id="s-r" className="dash-card-h" style={{ fontSize: 14 }}>Ürün deposu (TabTab)</h2>
+      <h2 id="s-r" className="dash-card-h u-font-size-14">Ürün deposu (TabTab)</h2>
       <p className="subtle">TabTab uygulamasının kendi kaynak kodu. Yönetilen projelerin depoları ilgili projenin bilgi kartındadır.</p>
       <ul className="dash-list">
         {list.map((r) => (
@@ -60,26 +60,26 @@ export function SettingsPage() {
     <>
       <PageHeader title="Ayarlar" description="Bildirimler, görünüm, onay politikaları ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
-      <div style={{ marginTop: 16 }}>
+      <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>
           <AuditTab />
         </TabPanel>
         <TabPanel idPrefix="ayar" id="genel" value={tab}>
           <div className="dash-grid">
             <Card aria-labelledby="s-b">
-              <h2 id="s-b" className="dash-card-h" style={{ fontSize: 14 }}>Bildirimler</h2>
+              <h2 id="s-b" className="dash-card-h u-font-size-14">Bildirimler</h2>
               <NotificationPrefs />
             </Card>
             <Card aria-labelledby="s-g">
-              <h2 id="s-g" className="dash-card-h" style={{ fontSize: 14 }}>Görünüm</h2>
+              <h2 id="s-g" className="dash-card-h u-font-size-14">Görünüm</h2>
               <div className="dash-grid dash-2">
-                <div><b id="tema-l">Tema</b><div style={{ marginTop: 8 }}><Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((v) => ({ value: v, label: THEME_LABEL[v] }))} /></div></div>
-                <div><b id="hareket-l">Hareket</b><div style={{ marginTop: 8 }}><Segmented<Motion> aria-label="Hareket" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
+                <div><b id="tema-l">Tema</b><div className="u-margin-top-8"><Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((v) => ({ value: v, label: THEME_LABEL[v] }))} /></div></div>
+                <div><b id="hareket-l">Hareket</b><div className="u-margin-top-8"><Segmented<Motion> aria-label="Hareket" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
               </div>
             </Card>
             <ProductRepos />
             <Card aria-labelledby="s-p">
-              <h2 id="s-p" className="dash-card-h" style={{ fontSize: 14 }}>Onay politikaları (özet)</h2>
+              <h2 id="s-p" className="dash-card-h u-font-size-14">Onay politikaları (özet)</h2>
               <p className="subtle">Politikaları yalnız CEO değiştirir; ajan değiştiremez. <Link to="/onaylar">Bekleyen onaylar</Link></p>
               <ul className="dash-list">{POLICIES.map(([n, r, t]) => <li key={n}><div className="t">{n}<div className="m">{r}</div></div><Lozenge tone="warn">{t}</Lozenge></li>)}</ul>
             </Card>

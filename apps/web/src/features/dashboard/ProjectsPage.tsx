@@ -50,7 +50,7 @@ export function ProjectsPage() {
       <EmptyState title="Proje bulunamadı" description="Süzgeci değiştirin ya da temizleyin." />
     )
   const cols: Column<Row>[] = [
-    { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
+    { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span className="u-display-inline-flex_gap-8_align-items-center"><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
     { key: 's', header: 'Durum', sortValue: (r) => r.status, render: (r) => <Lozenge tone={PROJECT_TONE[r.status]}>{PROJECT_STATUS[r.status]}</Lozenge> },
     { key: 'due', header: 'Faz', hideOnSmall: true, sortValue: (r) => r.sum.phase?.end ?? '', render: (r) => `${r.sum.phase?.title ?? '-'} · %${r.sum.progress}` },
     { key: 'q', header: 'Açık soru', align: 'right', sortValue: (r) => r.sum.questions, render: (r) => r.sum.questions },
@@ -62,13 +62,13 @@ export function ProjectsPage() {
     <>
       <PageHeader title="Projeler" description="Tüm projeler, faz ilerlemesi ve bekleyenlerle." actions={<><Button variant="primary" onClick={() => openProjectForm()}><Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Yeni proje</Button><Segmented<View> aria-label="Görünüm" value={view} onChange={setView} options={[{ value: 'cards', label: 'Kartlar' }, { value: 'list', label: 'Liste' }]} /></>} />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} searchLabel="Projelerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
-      <div style={{ marginTop: 12 }}>
+      <div className="u-margin-top-12">
         {view === 'list' ? (
           <DataTable caption="Projeler" columns={cols} rows={shown} getRowId={(r) => r.id} totalCount={rows.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="projeler" onRowClick={(r) => nav(`/projeler/${r.id}`)} empty={empty} />
         ) : shown.length === 0 ? (
           empty
         ) : (
-          <div className="dash-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,320px),1fr))' }}>
+          <div className="dash-grid u-grid-template-columns-repeat-auto-fill-minmax-min-100pc-320-1fr">
             {shown.map((r) => (
               <ProjectCard key={r.id} p={r} stats={r.sum} href={<Link to={`/projeler/${r.id}`}>{r.title}</Link>} />
             ))}

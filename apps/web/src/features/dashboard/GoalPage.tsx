@@ -34,7 +34,7 @@ export function GoalPage() {
       )}
       <div className="dash-grid dash-2">
         <Card aria-labelledby="g-h">
-          <h2 id="g-h" className="dash-card-h" style={{ fontSize: 14 }}>Hedefler ve bağlı isterler</h2>
+          <h2 id="g-h" className="dash-card-h u-font-size-14">Hedefler ve bağlı isterler</h2>
           {goal.objectives.map((o, i) => {
             const rs = byObjective.m.get(i) ?? []
             return (
@@ -48,8 +48,8 @@ export function GoalPage() {
           })}
         </Card>
         <div className="dash-grid">
-          <Card aria-labelledby="g-p"><h2 id="g-p" className="dash-card-h" style={{ fontSize: 14 }}>İlkeler</h2><ul>{goal.principles.map((x) => <li key={x}>{x}</li>)}</ul></Card>
-          <Card aria-labelledby="g-s"><h2 id="g-s" className="dash-card-h" style={{ fontSize: 14 }}>Başarı ölçütleri</h2><ul>{goal.successCriteria.map((x) => <li key={x}>{x}</li>)}</ul></Card>
+          <Card aria-labelledby="g-p"><h2 id="g-p" className="dash-card-h u-font-size-14">İlkeler</h2><ul>{goal.principles.map((x) => <li key={x}>{x}</li>)}</ul></Card>
+          <Card aria-labelledby="g-s"><h2 id="g-s" className="dash-card-h u-font-size-14">Başarı ölçütleri</h2><ul>{goal.successCriteria.map((x) => <li key={x}>{x}</li>)}</ul></Card>
         </div>
       </div>
     </>

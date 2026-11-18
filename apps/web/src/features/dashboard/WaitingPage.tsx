@@ -36,8 +36,8 @@ export function WaitingPage() {
   const rows = useMemo<Row[]>(() => d.projects.map((p) => ({ ...p, sum: projectSummary(p, d, phases) })), [d, phases])
   const shown = useMemo(() => sortRows(applyFilter(rows, filter, SPEC), sort, ACC), [rows, filter, sort])
   const cols: Column<Row>[] = [
-    { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
-    { key: 'due', header: 'Faz', hideOnSmall: true, sortValue: (r) => r.sum.phase?.end ?? '', render: (r) => (<div style={{ minWidth: 120 }}><div className="m subtle">{r.sum.phase?.title ?? '-'} · %{r.sum.progress}</div><Bar value={r.sum.progress} label={`${r.title} faz ilerlemesi`} /></div>) },
+    { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span className="u-display-inline-flex_gap-8_align-items-center"><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
+    { key: 'due', header: 'Faz', hideOnSmall: true, sortValue: (r) => r.sum.phase?.end ?? '', render: (r) => (<div className="u-min-width-120"><div className="m subtle">{r.sum.phase?.title ?? '-'} · %{r.sum.progress}</div><Bar value={r.sum.progress} label={`${r.title} faz ilerlemesi`} /></div>) },
     { key: 'q', header: 'Açık soru', align: 'right', sortValue: (r) => r.sum.questions, render: (r) => r.sum.questions },
     { key: 'a', header: 'İmza/onay', align: 'right', sortValue: (r) => r.sum.approvals, render: (r) => r.sum.approvals },
     { key: 'priority', header: 'Risk', sortValue: (r) => r.sum.maxRisk, render: (r) => <Lozenge tone={r.sum.maxRisk >= 15 ? 'err' : r.sum.maxRisk >= 8 ? 'warn' : 'def'}>{r.sum.riskLabel}</Lozenge> },
@@ -111,7 +111,7 @@ export function WaitingPage() {
         </Section>
       </div>
 
-      <div className="dash-grid dash-2" style={{ marginTop: 12 }}>
+      <div className="dash-grid dash-2 u-margin-top-12">
         <Section id="w-n" title="Bildirimler" count={d.notifications.filter((n) => !n.read).length} tone="n" actions={<Link to={to('/bildirimler')}>Tümü</Link>}>
           <ActivityFeed items={d.notifications.filter((n) => !n.read).slice(0, 4)} empty="Okunmamış bildirim yok." badges={multi} />
         </Section>
@@ -126,11 +126,11 @@ export function WaitingPage() {
 
       <h2 className="dash-sec">Projelerin durumu</h2>
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} searchLabel="Projelerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
-      <div style={{ marginTop: 8 }}>
-        <DataTable caption="Projelerin durumu" columns={cols} rows={shown} getRowId={(r) => r.id} totalCount={rows.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="pano-projeler" onRowClick={(r) => nav(`/projeler/${r.id}`)} empty={<p className="subtle" style={{ padding: 16 }}>Süzgece uyan proje yok.</p>} />
+      <div className="u-margin-top-8">
+        <DataTable caption="Projelerin durumu" columns={cols} rows={shown} getRowId={(r) => r.id} totalCount={rows.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="pano-projeler" onRowClick={(r) => nav(`/projeler/${r.id}`)} empty={<p className="subtle u-padding-16">Süzgece uyan proje yok.</p>} />
       </div>
 
-      <div className="dash-grid dash-2" style={{ marginTop: 24 }}>
+      <div className="dash-grid dash-2 u-margin-top-24">
         <Section id="w-act" title="Ajan etkinliği"><ActivityFeed items={activity} empty="Etkinlik yok." badges={multi} /></Section>
         <Section id="w-dl" title="Son teslimler">
           {delivered.length === 0 ? <p className="subtle">Henüz teslim yok.</p> : (

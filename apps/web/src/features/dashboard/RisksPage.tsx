@@ -36,13 +36,13 @@ export function RisksPage() {
     <>
       <PageHeader title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} dateFilter searchLabel="Risklerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
-      <div className="dash-grid dash-2" style={{ marginTop: 12, gridTemplateColumns: 'minmax(0,3fr) minmax(0,2fr)' }}>
+      <div className="dash-grid dash-2 u-margin-top-12_grid-template-columns-minmax-0-3fr-minmax-0-2fr">
         <DataTable caption="Riskler" columns={cols} rows={rows} getRowId={(r) => r.id} totalCount={all.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="riskler" onRowClick={(r) => setOpen(r.id)} empty={<EmptyState title="Risk yok" description="Süzgeci temizleyin ya da kapsamdaki projelerde risk kaydı bulunmuyor (müşteri görünümünde riskler gizlidir)." />} />
         <div>
-          <h2 className="dash-sec" style={{ marginTop: 0 }}>Olasılık × etki matrisi</h2>
+          <h2 className="dash-sec u-margin-top-0">Olasılık × etki matrisi</h2>
           <div className="dash-matrix" role="group" aria-label="Olasılık ve etki matrisi">
             {[5, 4, 3, 2, 1].map((p) => (
-              <div key={p} style={{ display: 'contents' }}>
+              <div key={p} className="u-display-contents">
                 <span className="lab">O{p}</span>
                 {[1, 2, 3, 4, 5].map((i) => {
                   const here = rows.filter((r) => r.probability === p && r.impact === i)

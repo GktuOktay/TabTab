@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { Avatar, Button, CountBadge, Menu, ScopePicker, Segmented, Tooltip, useFlagStore, type CountTone, type MenuItem } from '../ui'
+import { Avatar, Button, CountBadge, Menu, ScopePicker, Segmented, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
 import { useStore } from '../mocks/store'
 import { useCounts } from '../mocks/selectors'
 import { useScope, useScopedTo } from '../mocks/scope'
@@ -12,7 +12,7 @@ function CounterButton({ label, count, tone, icon: Icon, onClick, ring }: { labe
   return (
     <Tooltip label={label}>
       <button type="button" className="ibtn" aria-label={count > 0 ? `${label}, ${count} açık` : label} onClick={onClick}>
-        <span key={ring} className={ring ? 'ring' : undefined} style={{ display: 'inline-flex' }}>
+        <span key={ring} className={cx('u-display-inline-flex', ring ? 'ring' : undefined)}>
           <Icon className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
         <CountBadge value={count} tone={tone} />
@@ -47,7 +47,7 @@ export function Topbar() {
   ]
   const accountItems: MenuItem[] = [
     { type: 'custom', id: 'who', render: () => (
-      <div style={{ padding: '8px 12px' }}>
+      <div className="u-padding-8-12">
         <b>CEO</b>
         <div className="subtlest small">Yerel kurulum · tek kullanıcı</div>
       </div>
@@ -56,13 +56,13 @@ export function Topbar() {
     { id: 'notif', label: 'Bildirim ayarları', icon: Bell, onSelect: go('/ayarlar') },
     { type: 'header', id: 'th', label: 'Tema' },
     { type: 'custom', id: 'theme', render: () => (
-      <div style={{ padding: '0 12px 8px' }}>
+      <div className="u-padding-0-12-8">
         <Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((t) => ({ value: t, label: THEME_LABEL[t] }))} />
       </div>
     ) },
     { type: 'header', id: 'mh', label: 'Hareket' },
     { type: 'custom', id: 'motion', render: () => (
-      <div style={{ padding: '0 12px 8px' }}>
+      <div className="u-padding-0-12-8">
         <Segmented<Motion> aria-label="Hareket seviyesi" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ value: m, label: MOTION_LABEL[m] }))} />
       </div>
     ) },

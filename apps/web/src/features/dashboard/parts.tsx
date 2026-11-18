@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom'
 import { Button, Card, CountBadge, EmptyState, Modal, ProjectBadge, RelativeTime, Textarea, type CountTone } from '../../ui'
 import { useStore } from '../../mocks/store'
 import type { AppNotification, Expectation } from '@tabtab/domain'
+import { dyn, pc } from '../../ui/dyn'
 
 export function Bar({ value, label }: { value: number; label: string }) {
   return (
     <div className={`dash-bar${value >= 100 ? ' ok' : ''}`} role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-      <i style={{ width: `${value}%` }} />
+      <i className="dv-w" ref={dyn({ '--dv-w': pc(value) })} />
     </div>
   )
 }

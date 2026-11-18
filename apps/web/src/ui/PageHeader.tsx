@@ -21,7 +21,7 @@ export interface PageHeaderProps {
 export function PageHeader({ crumbs, title, meta, description, actions }: PageHeaderProps) {
   return (
     <div className="ph">
-      <div style={{ minWidth: 0 }}>
+      <div className="u-min-width-0">
         {crumbs && crumbs.length > 0 && (
           <nav className="crumbs" aria-label="İz çubuğu">
             <ol>
@@ -37,7 +37,7 @@ export function PageHeader({ crumbs, title, meta, description, actions }: PageHe
           <h1>{title}</h1>
           {meta}
         </div>
-        {description && <p className="lead" style={{ marginBottom: 0 }}>{description}</p>}
+        {description && <p className="lead u-margin-bottom-0">{description}</p>}
       </div>
       {actions && <div className="acts">{actions}</div>}
     </div>

@@ -4,6 +4,7 @@ import { Background, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowPr
 import '@xyflow/react/dist/style.css'
 import { Check, ChevronLeft, ChevronRight, Flag, GitBranch, PanelRightClose, PanelRightOpen, Play, Sparkles, X } from 'lucide-react'
 import { Button, CountBadge, EmptyState, Input, Lozenge, PageHeader, ProjectBadge, SortMenu, Tabs, TabPanel, Textarea, Toggle, cx, SORT_OPTIONS, pushFlag, sortRows, useEscape, useOutsideClick, useUrlSort } from '../../ui'
+import { useDyn, px } from '../../ui/dyn'
 import { useStore } from '../../mocks/store'
 import { QuestionForm } from './QuestionForm'
 import { toMermaid, directionOf } from '../../mocks/mermaid'
@@ -212,6 +213,7 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
   const closePin = () => setPinOpen(null)
   useEscape(!!pinOpen, closePin)
   useOutsideClick(pop, !!pinOpen, closePin)
+  useDyn(pop, { '--dv-l': px(pinOpen?.x), '--dv-t': px(pinOpen?.y) })
   const pinQuestion = pinOpen ? questions.find((q) => q.id === pinOpen.qid) : undefined
 
   const sel = selected ? nodeById(selected) : undefined
@@ -335,10 +337,10 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
             >
               <Background gap={16} />
               <Controls showInteractive={false} position="bottom-left" />
-              <MiniMap className="arch-mini" pannable zoomable position="bottom-right" style={{ width: 160, height: 100 }} />
+              <MiniMap className="arch-mini u-width-160_height-100" pannable zoomable position="bottom-right" />
             </ReactFlow>
             {pinOpen && pinQuestion && (
-              <div ref={pop} className="arch-pop" role="dialog" aria-label={`Soru ${pinQuestion.key}`} style={{ left: pinOpen.x, top: pinOpen.y }}>
+              <div ref={pop} className="arch-pop dv-l dv-t" role="dialog" aria-label={`Soru ${pinQuestion.key}`}>
                 <div className="arch-pop-h">
                   <b>{pinQuestion.key}</b>
                   <span>{pinQuestion.title}</span>

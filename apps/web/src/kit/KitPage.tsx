@@ -44,7 +44,7 @@ const COLUMNS: Column<Row>[] = [
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={`k-${id}`} style={{ marginTop: 40 }}>
+    <section aria-labelledby={`k-${id}`} className="u-margin-top-40">
       <h2 id={`k-${id}`}>{title}</h2>
       {lead && <p className="lead">{lead}</p>}
       {children}
@@ -85,7 +85,7 @@ export function KitPage() {
 
       <Section id="btn" title="Düğme, rozet, avatar">
         <Card>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="row u-flex-wrap-wrap">
             <Button>Varsayılan</Button>
             <Button variant="primary">Birincil</Button>
             <Button variant="warn">İmzala</Button>
@@ -97,7 +97,7 @@ export function KitPage() {
             <Button disabled>Devre dışı</Button>
           </div>
           <div className="sep" />
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="row u-flex-wrap-wrap">
             <Lozenge>Yapılacak</Lozenge><Lozenge tone="prog">Devam ediyor</Lozenge><Lozenge tone="done">Tamam</Lozenge><Lozenge tone="warn">İmza bekliyor</Lozenge><Lozenge tone="err">Hata</Lozenge><Lozenge tone="q">Soru</Lozenge>
             <CountBadge value={3} tone="q" /><CountBadge value={1} tone="w" /><CountBadge value={5} tone="e" /><CountBadge value={12} tone="n" />
             <Avatar label="BA" color="#206A83" title="business-analyst" /><Avatar label="SEC" color="#A54800" size="sm" /><Avatar label="TT" color="#206A83" shape="square" size="sm" />
@@ -109,12 +109,12 @@ export function KitPage() {
       <Section id="tabs" title="Sekmeler, menü, popover">
         <Card>
           <Tabs aria-label="Örnek sekmeler" idPrefix="kit" value={tab} onChange={setTab} items={[{ id: 'a', label: 'Ayrıntı' }, { id: 'b', label: 'Etkinlik', count: 3, countTone: 'q' }, { id: 'c', label: 'Kanıt' }]} />
-          <div style={{ padding: '12px 0' }}>
+          <div className="u-padding-12-0">
             <TabPanel idPrefix="kit" id="a" value={tab}>Ayrıntı içeriği</TabPanel>
             <TabPanel idPrefix="kit" id="b" value={tab}>Etkinlik içeriği</TabPanel>
             <TabPanel idPrefix="kit" id="c" value={tab}>Kanıt içeriği</TabPanel>
           </div>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="row u-flex-wrap-wrap">
             <Menu
               label="Örnek menü"
               items={[
@@ -126,8 +126,8 @@ export function KitPage() {
               ]}
               trigger={(p) => <Button {...p}>Menü</Button>}
             />
-            <Popover label="Örnek popover" trigger={(p) => <Button {...p}>Popover</Button>} style={{ width: 260, padding: 12 }}>
-              {({ close }) => (<div><p style={{ margin: '0 0 8px' }}>Serbest içerik. Esc ya da dışarı tıklama kapatır.</p><Button size="sm" onClick={close}>Kapat</Button></div>)}
+            <Popover label="Örnek popover" trigger={(p) => <Button {...p}>Popover</Button>} className="u-width-260_padding-12">
+              {({ close }) => (<div><p className="u-margin-0-0-8">Serbest içerik. Esc ya da dışarı tıklama kapatır.</p><Button size="sm" onClick={close}>Kapat</Button></div>)}
             </Popover>
           </div>
         </Card>
@@ -135,14 +135,14 @@ export function KitPage() {
 
       <Section id="overlay" title="Modal, çekmece, flag, bildirim merkezi, palet">
         <div className="grid g3">
-          <Card><h4>Modal</h4><div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="warn" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
-          <Card><h4>Çekmece</h4><div style={{ marginTop: 8 }}><Button size="sm" onClick={() => setDrawer(true)}>Aç</Button></div></Card>
-          <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button><Button size="sm" onClick={() => openQuick()}>Hızlı istek</Button></div></Card>
+          <Card><h4>Modal</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="warn" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
+          <Card><h4>Çekmece</h4><div className="u-margin-top-8"><Button size="sm" onClick={() => setDrawer(true)}>Aç</Button></div></Card>
+          <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button><Button size="sm" onClick={() => openQuick()}>Hızlı istek</Button></div></Card>
         </div>
-        <Card style={{ marginTop: 12 }}>
+        <Card className="u-margin-top-12">
           <h4>Flag</h4>
           <p className="subtle small">En fazla 3 yığın · normal {lifeSeconds} sn · acil kapanmaz · 10 sn içinde aynı iş "+n" olur.</p>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="row u-flex-wrap-wrap">
             <Button size="sm" onClick={() => push({ channel: 'soru', title: 'Yeni soru · S-16', description: 'business-analyst müşteri portalı girişini soruyor.', actions: [{ label: 'Cevapla' }, { label: 'Sonra' }] })}>Soru</Button>
             <Button size="sm" onClick={() => push({ channel: 'onay', title: 'İmza bekliyor · spec-0004 v1.2', description: 'Tüm kapılar geçti.', actions: [{ label: 'İmzala' }, { label: 'Aç' }] })}>Onay (acil)</Button>
             <Button size="sm" onClick={() => push({ channel: 'bildirim', title: 'QA geçti · SRI-42', description: '18/18 kabul ölçütü kanıtlandı.' })}>Bilgi</Button>
@@ -156,21 +156,21 @@ export function KitPage() {
 
       <Section id="form" title="Girdiler" lead="Etiket üstte, yardım altta, hata kırmızı ikonla. Doğrulama alandan çıkınca yapılır.">
         <div className="grid g2">
-          <Card style={{ display: 'grid', gap: 16 }}>
+          <Card className="u-display-grid_gap-16">
             <Input label="Başlık" required help="Kısa ve eyleme dönük." defaultValue="Müşteri portalı girişi" />
             <Input label="E-posta" icon={<User className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} value={email} onChange={(e) => setEmail(e.target.value)} error={email.includes('@') && email.split('@')[1] ? undefined : 'Geçerli bir e-posta girin.'} ok={email.split('@')[1] ? 'Geçerli.' : undefined} />
             <Input label="Devre dışı" disabled value="Yalnız okunur" readOnly />
             <Textarea label="Açıklama" placeholder="Ne istendiğini birkaç cümleyle yazın" maxLength={500} counter value={text} onChange={(e) => setText(e.target.value)} />
           </Card>
-          <Card style={{ display: 'grid', gap: 16 }}>
+          <Card className="u-display-grid_gap-16">
             <Select label="Faz" options={[{ value: 'f1', label: 'F1 Stabilizasyon' }, { value: 'f2', label: 'F2 Müşteri portalı' }]} />
             <TagInput label="Etiketler" value={tags} onChange={setTags} />
-            <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="grid u-grid-template-columns-1fr-1fr_gap-12">
               <DatePicker label="Bitiş tarihi" defaultValue="2026-11-30" />
               <Input label="Tahmin (saat)" type="number" min={0} defaultValue={4} />
             </div>
             <div className="field"><label id="kit-pri">Öncelik</label><Segmented aria-label="Öncelik" value={seg} onChange={setSeg} options={[{ value: 'low', label: 'Düşük' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'Yüksek' }, { value: 'urgent', label: 'Acil' }]} /></div>
-            <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '4px 12px' }}>
+            <div className="grid u-grid-template-columns-1fr-1fr_gap-4-12">
               <Checkbox label="Müşteriye açık" defaultChecked />
               <Checkbox label="Kısmen seçili" indeterminate />
               <Radio name="kit-r" label="Spec'e bağla" defaultChecked />
@@ -193,7 +193,7 @@ export function KitPage() {
             views={[{ id: 'all', label: 'Tümü', state: emptyFilter() }, { id: 'open', label: 'Açık sorular', pinned: true, state: { ...emptyFilter(), facets: { status: ['Cevap bekliyor'] } } }]}
             onSaveView={() => push({ channel: 'basari', title: 'Görünüm kaydedildi' })}
           />
-          <div className="row" style={{ margin: '12px 0' }}>
+          <div className="row u-margin-12-0">
             <span className="subtle small">Durum:</span>
             <Segmented aria-label="Tablo durumu" value={state} onChange={setState} options={[{ value: 'ok', label: 'Veri' }, { value: 'loading', label: 'Yükleniyor' }, { value: 'empty', label: 'Boş' }, { value: 'error', label: 'Hata' }]} />
           </div>
@@ -220,7 +220,7 @@ export function KitPage() {
           <Card><EmptyState title="Henüz soru yok" description="Ajanlar soru açınca burada görünür." action={<Button size="sm"><Plus size={14} strokeWidth={1.75} aria-hidden="true" />Hızlı istek</Button>} /></Card>
           <Card><Skeleton lines={3} height={16} /></Card>
         </div>
-        <Card style={{ marginTop: 12 }}>
+        <Card className="u-margin-top-12">
           <DetailLayout
             header={{ crumbs: [{ label: 'SR.IMS' }, { label: 'Sorular' }, { label: 'S-14' }], title: 'Ajanların Docker erişimi nasıl sınırlansın?', meta: <Lozenge tone="q">Cevap bekliyor</Lozenge> }}
             actions={<Card><h4>Cevapla</h4><p className="subtle small">Eylem paneli: sağda sabit, mobilde altta.</p><Button variant="primary">Cevapla</Button></Card>}
@@ -234,7 +234,7 @@ export function KitPage() {
 
       <Section id="pref" title="Tema ve hareket">
         <Card>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 24 }}>
+          <div className="row u-flex-wrap-wrap_gap-24">
             <Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((t) => ({ value: t, label: THEME_LABEL[t] }))} />
             <Segmented<Motion> aria-label="Hareket seviyesi" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ value: m, label: MOTION_LABEL[m] }))} />
           </div>
@@ -242,7 +242,7 @@ export function KitPage() {
       </Section>
 
       <Modal open={modal === 'sm'} onClose={() => setModal(null)} title="Görev duraklatılsın mı?" size="sm" footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Duraklat</Button></>}>
-        <p className="subtle" style={{ margin: 0 }}>SRI-51 üzerinde çalışan react-engineer durur.</p>
+        <p className="subtle u-margin-0">SRI-51 üzerinde çalışan react-engineer durur.</p>
       </Modal>
       <Modal open={modal === 'md'} onClose={() => setModal(null)} title="Yeni görev" size="md" closeButton footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Oluştur</Button></>}>
         <Input label="Başlık" required />

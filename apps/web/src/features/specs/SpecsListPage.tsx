@@ -36,7 +36,7 @@ export function SpecsListPage() {
       header: 'Spec',
       sortValue: (s) => s.title,
       render: (s) => (
-        <Link to={href(s)} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 500 }}>
+        <Link to={href(s)} onClick={(e) => e.stopPropagation()} className="u-font-weight-500">
           <span className="subtlest">{s.key}</span> · {s.title}
         </Link>
       ),
@@ -70,7 +70,7 @@ export function SpecsListPage() {
           { key: 'lane', label: 'Hat', options: ['1', '2', '3'].map((v) => ({ value: v, label: `Lane ${v}`, count: all.filter((s) => String(s.lane) === v).length })) },
         ]}
       />
-      <div style={{ marginTop: 16 }}>
+      <div className="u-margin-top-16">
         <DataTable
           caption="Spec'ler"
           columns={columns}

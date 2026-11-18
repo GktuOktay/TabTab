@@ -6,6 +6,7 @@ import { useStore } from '../../mocks/store'
 import type { Issue } from '@tabtab/domain'
 import { dropPatch, groupIssues, type Ctx, type DisplayLike, type Group, type GroupKey, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PlusIcon, PriorityChip, QuickAdd, StateChip } from './pickers'
+import { dyn } from '../../ui/dyn'
 
 export interface ViewProps {
   issues: Issue[]
@@ -99,7 +100,7 @@ function ListGroup({ g, depth, v, gkey }: { g: Group; depth: number; v: ViewProp
       <header className={`is-ghead d${depth}`}>
         <button type="button" className="is-gtoggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />}
-          {g.color && <span className="is-dot" style={{ background: g.color }} aria-hidden="true" />}
+          {g.color && <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': g.color })} aria-hidden="true" />}
           <strong>{g.label}</strong>
           <span className="is-count">{g.items.length}</span>
         </button>
@@ -171,7 +172,7 @@ function BoardCard({ issue, v, moves, groups, gkey, onDragId }: { issue: Issue; 
         <Checkbox label={<span className="sr-only">{issue.key} seç</span>} checked={on} onChange={(e) => v.onSelect(e.target.checked ? [...v.selected, issue.id] : v.selected.filter((x) => x !== issue.id))} />
         {ctx.multi && proj && <ProjectBadge short={proj.short} color={proj.color} size="sm" title={proj.title} />}
         {show(p, 'key') && <span className="is-key">{issue.key}</span>}
-        <span style={{ flex: 1 }} />
+        <span className="u-flex-1" />
         <Menu
           label={`${issue.key} taşı`}
           align="right"
@@ -240,10 +241,10 @@ function BoardColumns({ items, v, lane }: { items: Issue[]; v: ViewProps; lane: 
             onDrop={(e) => drop(e, c)}
           >
             <header className="is-colhead">
-              {c.color && <span className="is-dot" style={{ background: c.color }} aria-hidden="true" />}
+              {c.color && <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': c.color })} aria-hidden="true" />}
               <strong>{c.label}</strong>
               <span className="is-count">{c.items.length}</span>
-              <span style={{ flex: 1 }} />
+              <span className="u-flex-1" />
               <Button size="sm" variant="subtle" icon aria-label={`${c.label} sütununa iş ekle`} onClick={() => setAdding(c.id)}>
                 <PlusIcon />
               </Button>

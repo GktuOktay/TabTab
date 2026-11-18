@@ -29,7 +29,7 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
       </div>
       <p className="pcard-desc">{p.description || 'Açıklama eklenmemiş.'}</p>
       <div>
-        <div className="small subtle" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+        <div className="small subtle u-display-flex_justify-content-space-between_margin-bottom-4">
           <span>{stats.phase ? `${stats.phase.title}` : 'Aktif faz yok'}</span>
           <span>%{stats.progress}</span>
         </div>
@@ -95,9 +95,9 @@ export function ProjectInfoCard({ p, stats, onEdit }: { p: Project; stats: Proje
         <div><dt>Depolar</dt><dd><RepoList p={p} /></dd></div>
         <div><dt>Sayaçlar</dt><dd>{stats.openIssues} açık iş · {stats.questions} açık soru · {stats.signatures} imza bekleyen · {stats.riskCount} risk</dd></div>
         <div><dt>Son güncelleme</dt><dd><RelativeTime value={p.updatedAt} /></dd></div>
-        <div><dt>Sorumlu ajanlar</dt><dd>{team.length ? <span className="pinfo-chips">{team.map((a) => <span key={a.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Avatar label={a.short} color={a.color} size="sm" />{a.role}</span>)}</span> : '-'}</dd></div>
+        <div><dt>Sorumlu ajanlar</dt><dd>{team.length ? <span className="pinfo-chips">{team.map((a) => <span key={a.id} className="u-display-inline-flex_gap-6_align-items-center"><Avatar label={a.short} color={a.color} size="sm" />{a.role}</span>)}</span> : '-'}</dd></div>
         <div><dt>Etiketler</dt><dd>{p.tags.length ? <span className="pinfo-chips">{p.tags.map((t) => <span key={t} className="tag">{t}</span>)}</span> : '-'}</dd></div>
-        <div><dt>Bağlantılar</dt><dd>{p.externalLinks.length ? <span className="pinfo-chips">{p.externalLinks.filter((l) => isHttp(l.url)).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>{l.label}<ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" /></a>)}</span> : '-'}</dd></div>
+        <div><dt>Bağlantılar</dt><dd>{p.externalLinks.length ? <span className="pinfo-chips">{p.externalLinks.filter((l) => isHttp(l.url)).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener" className="u-display-inline-flex_gap-4_align-items-center">{l.label}<ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" /></a>)}</span> : '-'}</dd></div>
       </dl>
     </Card>
   )

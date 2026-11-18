@@ -7,6 +7,7 @@ import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
 import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFits, moduleHref, monthSegments, pxPerDay, roadmapRange, toMs, type RoadZoom } from './model'
 import './work.css'
+import { dyn, px, pc } from '../../ui/dyn'
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const STATUS_LABEL = { planned: 'Planlandı', active: 'Devam ediyor', done: 'Tamamlandı', upcoming: 'Yaklaşan', completed: 'Tamamlandı' } as const
@@ -38,7 +39,7 @@ export function PlanPage() {
       ) : (
         <>
           <Tabs aria-label="Plan görünümleri" idPrefix="plan" value={tab} onChange={setTab} items={[{ id: 'yol', label: 'Yol haritası' }, { id: 'liste', label: 'Liste' }]} />
-          <div style={{ marginTop: 16 }}>
+          <div className="u-margin-top-16">
             <TabPanel idPrefix="plan" id="yol" value={tab}>
               <Roadmap />
             </TabPanel>
@@ -145,26 +146,26 @@ function Roadmap() {
         <Segmented aria-label="Yakınlaştırma" value={zoom} onChange={setZoom} options={ZOOM_OPTS} />
       </div>
       <div className="wk-gantt" ref={box} role="group" aria-label="Yol haritası, kaydırılabilir">
-        <div className="wk-gantt-in" style={{ width: LABEL_COL + trackW }}>
-          <div className="wk-overlay" aria-hidden="true" style={{ width: trackW }}>
-            <div className="wk-today" style={{ left: todayX }} />
+        <div className="wk-gantt-in dv-w" ref={dyn({ '--dv-w': px(LABEL_COL + trackW) })}>
+          <div className="wk-overlay dv-w" aria-hidden="true" ref={dyn({ '--dv-w': px(trackW) })}>
+            <div className="wk-today dv-l" ref={dyn({ '--dv-l': px(todayX) })} />
           </div>
           <div className="wk-grow wk-ghead wk-axis">
             <div className="wk-glabel wk-sticky">Faz / cycle</div>
-            <div className="wk-track wk-axis-track" style={{ width: trackW }}>
+            <div className="wk-track wk-axis-track dv-w" ref={dyn({ '--dv-w': px(trackW) })}>
               <div className="wk-axis-today">
-                <span style={{ left: todayX }}>Bugün</span>
+                <span className="dv-l" ref={dyn({ '--dv-l': px(todayX) })}>Bugün</span>
               </div>
               <div className="wk-axis-months">
                 {months.map((m) => (
-                  <span key={m.ms} className="wk-month" style={{ left: m.x, width: m.width }}>
+                  <span key={m.ms} className="wk-month dv-l dv-w" ref={dyn({ '--dv-l': px(m.x), '--dv-w': px(m.width) })}>
                     {m.width >= 90 ? monthFmt.format(m.ms) : ''}
                   </span>
                 ))}
               </div>
               <div className="wk-axis-ticks">
                 {ticks.map((t) => (
-                  <span key={t.ms} className="wk-tick" style={{ left: t.x }}>
+                  <span key={t.ms} className="wk-tick dv-l" ref={dyn({ '--dv-l': px(t.x) })}>
                     {dayFmt.format(t.ms)}
                   </span>
                 ))}
@@ -190,7 +191,7 @@ function ProjectLane({ project, showHead, rows, range, ppd, trackW }: { project:
           <div className="wk-glabel wk-sticky">
             <ProjectBadge short={project.short} color={project.color} name={project.title} />
           </div>
-          <div className="wk-track" style={{ width: trackW }} />
+          <div className="wk-track dv-w" ref={dyn({ '--dv-w': px(trackW) })} />
         </div>
       )}
       {ordered.map((r) => {
@@ -204,13 +205,13 @@ function ProjectLane({ project, showHead, rows, range, ppd, trackW }: { project:
               {!showHead && <ProjectBadge short={project.short} color={project.color} size="sm" />} {r.kind === 'cycle' ? 'Cycle · ' : ''}
               {r.name} {r.late && <Lozenge tone="err">Gecikti</Lozenge>}
             </div>
-            <div className="wk-track" style={{ width: trackW }}>
-              <Link to={r.href} className={`wk-gbar ${r.kind === 'faz' ? 'phase' : 'cycle'}${r.late ? ' late' : ''}`} style={{ left: box.left, width: box.width }} aria-label={label}>
-                <i className="wk-fill" style={{ width: `${r.progress}%` }} aria-hidden="true" />
+            <div className="wk-track dv-w" ref={dyn({ '--dv-w': px(trackW) })}>
+              <Link to={r.href} className={`wk-gbar ${r.kind === 'faz' ? 'phase' : 'cycle'}${r.late ? ' late' : ''} dv-l dv-w`} ref={dyn({ '--dv-l': px(box.left), '--dv-w': px(box.width) })} aria-label={label}>
+                <i className="wk-fill dv-w" ref={dyn({ '--dv-w': pc(r.progress) })} aria-hidden="true" />
                 {fits ? <span className="wk-gtxt">{inner}</span> : null}
               </Link>
               {!fits && (
-                <span className="wk-gout" style={{ left: box.left + box.width + 6 }} aria-hidden="true">
+                <span className="wk-gout dv-l" ref={dyn({ '--dv-l': px(box.left + box.width + 6) })} aria-hidden="true">
                   {inner}
                 </span>
               )}
@@ -321,11 +322,11 @@ function CustomerPlan() {
               <Lozenge tone={p.status === 'done' ? 'done' : p.status === 'active' ? 'prog' : 'def'}>{p.status === 'done' ? 'Tamamlandı' : p.status === 'active' ? 'Yapılıyor' : 'Planlandı'}</Lozenge>
               {late && <Lozenge tone="err">Gecikti</Lozenge>}
             </h3>
-            <p className="wk-note" style={{ margin: 0 }}>
+            <p className="wk-note u-margin-0">
               {p.customerSummary} · {fullDate(p.start)} – {fullDate(p.end)}
             </p>
             <div className={`wk-prog${late ? ' late' : ''}`} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${p.title} ilerleme`}>
-              <i style={{ width: `${progress}%` }} />
+              <i className="dv-w" ref={dyn({ '--dv-w': pc(progress) })} />
             </div>
             {mine.length > 0 && (
               <ul className="wk-ul" aria-label={`${p.title} işleri`}>

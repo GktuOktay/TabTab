@@ -1,5 +1,5 @@
-import type { CSSProperties } from 'react'
 import { cx } from './cx'
+import { dyn, px } from './dyn'
 
 export interface SkeletonProps {
   width?: number | string
@@ -10,11 +10,10 @@ export interface SkeletonProps {
 }
 
 export function Skeleton({ width = '100%', height = 14, lines = 1, className }: SkeletonProps) {
-  const style = (i: number): CSSProperties => ({ width: lines > 1 && i === lines - 1 ? '60%' : width, height, marginBottom: lines > 1 ? 8 : 0 })
   return (
-    <span role="status" aria-busy="true" aria-label="Yükleniyor" style={{ display: 'block' }}>
+    <span role="status" aria-busy="true" aria-label="Yükleniyor" className="u-display-block">
       {Array.from({ length: lines }, (_, i) => (
-        <span key={i} className={cx('skel', className)} style={{ display: 'block', ...style(i) }} />
+        <span key={i} className={cx('skel dv-w dv-h dv-mb u-display-block', className)} ref={dyn({ '--dv-w': px(lines > 1 && i === lines - 1 ? '60%' : width), '--dv-h': px(height), '--dv-mb': lines > 1 ? '8px' : 0 })} />
       ))}
     </span>
   )

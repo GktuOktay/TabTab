@@ -50,7 +50,7 @@ export function AuditTab() {
     <>
       <p className="subtle">Her CEO ve ajan eylemi burada kayıtlıdır; kayıtlar yalnız eklenir, değiştirilemez ve silinemez.</p>
       <FilterBar value={filter} onChange={setFilter} facets={facets} dateFilter searchLabel="Denetim kaydında ara" sort={<SortMenu value={sort} onChange={setSort} options={AUDIT_SORT} />} />
-      <div style={{ marginTop: 8 }}>
+      <div className="u-margin-top-8">
         <DataTable
           caption="Denetim kaydı"
           columns={cols}
@@ -60,7 +60,7 @@ export function AuditTab() {
           sort={sort}
           onSortChange={(s) => setSort(s)}
           pageSizeKey="denetim"
-          empty={<p className="subtle" style={{ padding: 16 }}>Kayıt yok.</p>}
+          empty={<p className="subtle u-padding-16">Kayıt yok.</p>}
         />
       </div>
     </>

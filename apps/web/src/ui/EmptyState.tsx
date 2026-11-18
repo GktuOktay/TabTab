@@ -16,7 +16,7 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action }: E
       <Icon className="i ei" size={32} strokeWidth={1.75} aria-hidden="true" />
       <b>{title}</b>
       {description && <div className="small">{description}</div>}
-      {action && <div style={{ marginTop: 8 }}>{action}</div>}
+      {action && <div className="u-margin-top-8">{action}</div>}
     </div>
   )
 }

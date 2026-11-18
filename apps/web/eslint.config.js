@@ -16,6 +16,19 @@ export default [
           'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
         },
       },
+      // T-33 / spec-0001 §11: sıkı CSP (style-src 'self'). Satır içi style yok; dinamik değerler ui/dyn.ts (CSSOM + CSS değişkeni) ile.
+      // eslint-plugin-react yok (yeni bağımlılık yasak): react/forbid-dom-props yerine no-restricted-syntax (DOM ve bileşen prop'u).
+      {
+        files: ['src/**/*.{ts,tsx}'],
+        ignores: ['**/*.test.{ts,tsx}'],
+        rules: {
+          'no-restricted-syntax': [
+            'error',
+            { selector: "JSXAttribute[name.name='style']", message: "Satır içi style yasak (CSP style-src 'self'): sınıf ya da dyn() (ui/dyn.ts) kullan." },
+            { selector: "JSXSpreadAttribute > ObjectExpression Property[key.name='style']", message: 'style prop yasak (CSP).' },
+          ],
+        },
+      },
       // test/yapılandırma dosyaları Node import edebilir
       {
         files: ['**/*.test.{ts,tsx}', 'src/test/**', 'vite.config.ts'],

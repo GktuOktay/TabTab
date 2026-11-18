@@ -1,5 +1,6 @@
 import type { Cycle, Issue } from '@tabtab/domain'
 import { GROUP_NAME, diffDays, parseYmd, todayStr, type Ctx } from './model'
+import { dyn, pc } from '../../ui/dyn'
 
 const MONTH = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
 export const rangeLabel = (a: string, b: string) => {
@@ -13,7 +14,7 @@ export function Progress({ done, total, label = 'İlerleme' }: { done: number; t
   return (
     <div className="is-progress">
       <div className="is-bar" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <i style={{ width: `${pct}%` }} />
+        <i className="dv-w" ref={dyn({ '--dv-w': pc(pct) })} />
       </div>
       <span className="subtle">{done}/{total} iş · %{pct}</span>
     </div>
@@ -33,10 +34,10 @@ export function Distribution({ issues, ctx }: { issues: Issue[]; ctx: Ctx }) {
   return (
     <div className="is-dist">
       <div className="is-distbar" role="img" aria-label={order.filter((g) => counts[g]).map((g) => `${GROUP_NAME[g]} ${counts[g]}`).join(', ') || 'İş yok'}>
-        {order.map((g) => counts[g] ? <i key={g} style={{ flex: counts[g], background: GROUP_COLOR[g] }} /> : null)}
+        {order.map((g) => counts[g] ? <i key={g} className="dv-fx dv-bg" ref={dyn({ '--dv-fx': counts[g], '--dv-bg': GROUP_COLOR[g] })} /> : null)}
       </div>
       <ul className="is-legend">
-        {order.filter((g) => counts[g]).map((g) => <li key={g}><span className="is-dot" style={{ background: GROUP_COLOR[g] }} aria-hidden="true" />{GROUP_NAME[g]} {counts[g]}</li>)}
+        {order.filter((g) => counts[g]).map((g) => <li key={g}><span className="is-dot dv-bg" ref={dyn({ '--dv-bg': GROUP_COLOR[g] })} aria-hidden="true" />{GROUP_NAME[g]} {counts[g]}</li>)}
       </ul>
     </div>
   )

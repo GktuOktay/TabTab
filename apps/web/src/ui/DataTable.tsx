@@ -5,6 +5,7 @@ import { Checkbox, Segmented } from './Form'
 import { EmptyState } from './EmptyState'
 import { Skeleton } from './Skeleton'
 import { cx } from './cx'
+import { dyn, px } from './dyn'
 
 export interface Column<T> {
   key: string
@@ -125,14 +126,14 @@ export function DataTable<T>(props: DataTableProps<T>) {
           <thead>
             <tr>
               {selectable && (
-                <th style={{ width: 36 }}>
+                <th className="u-width-36">
                   <Checkbox label={<span className="sr-only">Bu sayfadaki tümünü seç</span>} checked={allOn} indeterminate={!allOn && someOn} onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...visibleIds])] : selected.filter((id) => !visibleIds.includes(id)))} />
                 </th>
               )}
               {columns.map((c) => {
                 const active = sort?.key === c.key
                 return (
-                  <th key={c.key} scope="col" style={{ width: c.width, textAlign: c.align }} className={cx(c.sortValue && 'sortable', c.hideOnSmall && 'hide-sm')} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : c.sortValue ? 'none' : undefined}>
+                  <th key={c.key} scope="col" ref={dyn({ '--dv-w': px(c.width) })} className={cx('dv-w', c.align && `ta-${c.align}`, c.sortValue && 'sortable', c.hideOnSmall && 'hide-sm')} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : c.sortValue ? 'none' : undefined}>
                     {c.sortValue ? (
                       <button type="button" onClick={() => toggleSort(c.key)}>
                         {c.header}
@@ -166,7 +167,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     <b>Liste yüklenemedi</b>
                     <div className="small">{error}</div>
                     {onRetry && (
-                      <Button onClick={onRetry} style={{ marginTop: 8 }}>
+                      <Button onClick={onRetry} className="u-margin-top-8">
                         Yeniden dene
                       </Button>
                     )}
@@ -199,7 +200,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       </td>
                     )}
                     {columns.map((c) => (
-                      <td key={c.key} style={{ textAlign: c.align }} className={cx(c.hideOnSmall && 'hide-sm')}>
+                      <td key={c.key} className={cx(c.align && `ta-${c.align}`, c.hideOnSmall && 'hide-sm')}>
                         {c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? '')}
                       </td>
                     ))}

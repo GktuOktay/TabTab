@@ -74,14 +74,13 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   /** Girdi kutusuna ek sınıf. */
   boxClassName?: string
   /** Kutu için satır içi genişlik vb. */
-  boxStyle?: React.CSSProperties
 }
 
-export function Input({ label, required, help, error, ok, icon, className, boxClassName, boxStyle, id: idProp, disabled, ...rest }: InputProps) {
+export function Input({ label, required, help, error, ok, icon, className, boxClassName, id: idProp, disabled, ...rest }: InputProps) {
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
-        <div className={cx('input', invalid && 'invalid', disabled && 'disabled', boxClassName)} style={boxStyle}>
+        <div className={cx('input', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
           {icon}
           <input id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
         </div>
@@ -131,17 +130,17 @@ export interface SelectOption {
 }
 
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'>, FieldProps {
+  boxClassName?: string
   options: SelectOption[]
   /** Boş seçenek metni (ör. "Seçin"). */
   placeholder?: string
-  boxStyle?: React.CSSProperties
 }
 
-export function Select({ label, required, help, error, ok, options, placeholder, className, boxStyle, id: idProp, disabled, ...rest }: SelectProps) {
+export function Select({ label, required, help, error, ok, options, placeholder, className, boxClassName, id: idProp, disabled, ...rest }: SelectProps) {
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
-        <div className={cx('input', invalid && 'invalid', disabled && 'disabled')} style={boxStyle}>
+        <div className={cx('input', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
           <select id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest}>
             {placeholder !== undefined && <option value="">{placeholder}</option>}
             {options.map((o) => (
@@ -201,7 +200,7 @@ export interface ToggleProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 
 export function Toggle({ label, checked, onChange, size = 'md', className, ...rest }: ToggleProps) {
   return (
-    <label className={cx('row', className)} style={{ gap: 8, cursor: 'pointer' }}>
+    <label className={cx('row', 'u-gap-8_cursor-pointer', className)}>
       <span className={cx('toggle', size === 'sm' && 'sm')}>
         <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} {...rest} />
       </span>

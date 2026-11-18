@@ -200,3 +200,16 @@ Eski `/p/:projectId/<bölüm>[/:id]` adresleri `/<bölüm>[/:id]?p=<projectId>` 
 - Seçili öğe tek vurgu: zemin (`--bg-selected`); sol şerit yok. Sayaçlar sağda ve nötr; yalnız seçiliyken marka renginde. Renkli sayaçlar (soru/onay) yalnız "Sizi bekleyenler" kartında.
 - Daraltılmış modda grup başlıkları 1 px ince ayırıcı çizgiye döner; kart zemini kalkar.
 - "Yeni proje": üst çubuk Oluştur menüsü, ⌘K ve Projeler sayfası `useOverlays().openProjectForm()` çağırır; form `features/dashboard/ProjectFormModal` (aynı form düzenleme için `openProjectForm(id)`), `app/ProjectFormHost` AppShell'de bir kez çizer.
+
+## Satır içi stil yok (T-33, sıkı CSP)
+
+CSP `style-src 'self'`: JSX'te `style=` / `style={{...}}` yasaktır (ESLint `no-restricted-syntax`, `JSXAttribute[name.name='style']`; `eslint-plugin-react` eklenmedi, yeni bağımlılık yok). Üç yol:
+
+1. **Sabit değerler:** `src/styles/utilities.css` içindeki `u-*` yardımcı sınıfları (ör. `u-margin-top-8`). Adlar bildirimden türer, `!important` satır içi stilin önceliğini korur. Yeni sabit değer = yeni sınıf ekle.
+2. **Sınırlı kümeler:** renk adı/ton için sınıf: `nc-ic tone-*`, `flag ch-*`, `modal mw-sm|mw-md`, `av sq`, `ta-left|center|right`.
+3. **Çalışma zamanı değerleri** (renk, yüzde, px konum): `ui/dyn.ts`. `ref={dyn({ '--dv-w': pc(40) })}` + `className="dv-w"` (`src/styles/dyn.css`: `dv-bg dv-c dv-w dv-h dv-mb dv-l dv-t dv-fx dv-bcl`). Değer CSSOM ile (`element.style.setProperty`) bir CSS değişkenine yazılır; CSSOM yazımı `style-src`'yi ihlal etmez, HTML'e `style="..."` enjekte edilmez. Kendi `ref`i olan öğede `useDyn(ref, vars)`. Bileşenler `style` prop'u almaz: `Popover`/`Menu` `width`, `Card` `flush`, `Input/Select` `boxClassName`.
+
+Üçüncü taraf:
+- **@xyflow/react 13:** `<style>` enjekte etmez; düğüm/kenar/viewport konumu React `style` prop'u ile verilir ve React bunu CSSOM ile uygular (HTML dizgesi değil). Kendi CSS'i `style.css` dosyası olarak paketlenir. Sorun yok.
+- **TipTap/ProseMirror:** `@tiptap/core` varsayılan olarak `<style>` etiketi enjekte eder (nonce olmadan CSP'ye takılır). Üç editörde `injectCSS: false`; aynı kurallar `src/styles/prosemirror.css`'te. ProseMirror öğe stillerini CSSOM ile yazar (sorun yok).
+- Açık konu (kapsam dışı): `index.html` Google Fonts `<link>` kullanır; `style-src/font-src 'self'` ile uyumsuz, fontlar self-host edilmeli.

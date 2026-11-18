@@ -70,7 +70,7 @@ export function DocDetailPage() {
       actions={side}
     >
       {!customerView && (
-        <div style={{ marginBottom: 16 }}>
+        <div className="u-margin-bottom-16">
           <Input key={doc.id} label="Başlık" defaultValue={doc.title} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== doc.title) editDoc(doc.id, { title: v }) }} />
         </div>
       )}

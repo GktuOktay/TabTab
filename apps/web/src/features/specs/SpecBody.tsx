@@ -35,6 +35,7 @@ export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) 
       extensions: baseExtensions([ParaMarks.configure({ getMeta: () => holder.meta })]),
       content: mdToHtml(spec.body),
       editable: false,
+      injectCSS: false,
     },
     [spec.body],
   )
@@ -73,8 +74,8 @@ export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) 
         }
       >
         {open !== null && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            <blockquote className="small" style={{ margin: 0, paddingLeft: 12, borderLeft: '3px solid var(--border-bold)', whiteSpace: 'pre-wrap' }}>
+          <div className="u-display-grid_gap-12">
+            <blockquote className="small u-margin-0_padding-left-12_border-left-3-solid-var-border-bold_white-space-pre-wrap">
               {blocks[open]?.raw}
             </blockquote>
             {changed.has(open) && <div className="sp-banner warn">Bu paragraf imzadan sonra değişti.</div>}

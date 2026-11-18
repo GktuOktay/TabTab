@@ -40,7 +40,7 @@ function QuickRequestDialog() {
       closeButton
       footer={
         <>
-          <span className="subtle small" style={{ marginRight: 'auto' }}>
+          <span className="subtle small u-margin-right-auto">
             <kbd>⌘</kbd>
             <kbd>↵</kbd> gönder
           </span>
@@ -55,16 +55,16 @@ function QuickRequestDialog() {
       }
     >
       <div
-        style={{ display: 'grid', gap: 16 }}
+        className="u-display-grid_gap-16"
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit()
         }}
       >
-        <p className="subtle" style={{ margin: 0 }}>
+        <p className="subtle u-margin-0">
           Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.
         </p>
         <Textarea label="Ne istiyorsunuz?" required placeholder="ör. Müşteri portalına e-posta ile giriş" value={text} onChange={(e) => { setText(e.target.value); setError('') }} error={error} />
-        <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="grid u-grid-template-columns-1fr-1fr">
           <Select label="Proje" value={projectId} onChange={(e) => setProjectId(e.target.value)} options={projects.map((p) => ({ value: p.id, label: p.title }))} />
           <Select
             label="Lane"

@@ -3,6 +3,7 @@ import { Check, CircleHelp, Bell, ShieldCheck, TriangleAlert, X, type LucideIcon
 import { useFlagStore, type FlagChannel, type FlagItem } from './flags'
 import { Button } from './Button'
 import { cx } from './cx'
+import { dyn } from './dyn'
 
 const CHANNEL: Record<FlagChannel, { color: string; icon: LucideIcon }> = {
   soru: { color: 'teal', icon: CircleHelp },
@@ -34,16 +35,16 @@ function FlagView({ flag }: { flag: FlagItem }) {
 
   return (
     <div
-      className={cx('flag', flag.urgent && 'urgent', leaving && 'out')}
+      className={cx('flag', `ch-${color}`, flag.urgent && 'urgent', leaving && 'out')}
       role={flag.urgent ? 'alert' : 'status'}
-      style={{ ['--acc' as string]: `var(--${color}-bold)`, ['--acc-soft' as string]: `var(--${color}-soft)`, ['--life' as string]: `${life}s` }}
+      ref={dyn({ '--life': `${life}s` })}
       onMouseEnter={() => clearTimeout(timer.current)}
       onMouseLeave={arm}
     >
-      <span style={{ color: `var(--${color}-bold)`, display: 'flex' }}>
+      <span className="flag-ic">
         <Icon className="i" size={24} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <div style={{ flex: 1, paddingRight: 24 }}>
+      <div className="u-flex-1_padding-right-24">
         <b>
           {flag.title}
           {flag.count > 1 && <span className="grpn"> +{flag.count - 1}</span>}

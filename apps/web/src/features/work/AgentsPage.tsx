@@ -32,7 +32,7 @@ export function AgentsPage() {
               { id: 'alim', label: 'İş alım kuralları' },
             ]}
           />
-          <div style={{ marginTop: 16 }}>
+          <div className="u-margin-top-16">
             <TabPanel idPrefix="ajan" id="masa" value={tab}>
               <Desk />
             </TabPanel>
@@ -71,7 +71,7 @@ function Desk() {
           <Card key={a.id} className="wk-agent" aria-label={ROLE_LABEL[a.role]}>
             <div className="wk-agent-head">
               <Avatar label={a.short} color={a.color} title={ROLE_LABEL[a.role]} />
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="u-flex-1_min-width-0">
                 <strong>{ROLE_LABEL[a.role]}</strong>
                 <div className="wk-note">{a.role}</div>
               </div>
@@ -153,7 +153,7 @@ function StageBoard() {
                 {here.map(({ w, info }) => {
                   const isPaused = w.paused
                   return (
-                    <div key={w.id} className={`wk-card${isPaused ? ' paused' : ''}`} style={{ cursor: 'default' }}>
+                    <div key={w.id} className={`wk-card u-cursor-default${isPaused ? ' paused' : ''}`}>
                       <span className="wk-key">
                         {multi && projectOf(w.projectId) && <ProjectBadge short={projectOf(w.projectId)!.short} color={projectOf(w.projectId)!.color} size="sm" />} {w.key}
                       </span>
@@ -232,7 +232,7 @@ function Intake() {
       key: 'lock',
       header: 'Kilit',
       render: (t) => (
-        <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+        <span className="u-display-inline-flex_gap-4_align-items-center">
           <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> {ROLE_LABEL[agents.find((a) => a.id === t.assignees[0])!.role]}
         </span>
       ),

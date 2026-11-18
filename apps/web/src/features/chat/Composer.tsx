@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react'
 import { Paperclip, Send, X } from 'lucide-react'
 import { Button, Tooltip } from '../../ui'
 import { useStore } from '../../mocks/store'
+import { dyn } from '../../ui/dyn'
 
 /** Mesaj kutusu: çok satır, @ bahis, ek, Enter gönder / Shift+Enter satır. */
 export function Composer({ onSend, disabled }: { onSend: (text: string) => void; disabled?: boolean }) {
@@ -74,7 +75,7 @@ export function Composer({ onSend, disabled }: { onSend: (text: string) => void;
                 e.preventDefault()
                 pick(a.role)
               }}>
-              <span className="cmp-dot" style={{ background: a.color }} aria-hidden="true" />@{a.role}
+              <span className="cmp-dot dv-bg" ref={dyn({ '--dv-bg': a.color })} aria-hidden="true" />@{a.role}
             </li>
           ))}
         </ul>

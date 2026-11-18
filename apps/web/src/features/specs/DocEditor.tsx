@@ -7,6 +7,7 @@ import { pushFlag } from '../../ui/flags'
 import { agentMention, baseExtensions, SlashCommand, type MenuBridge, type MentionItem, type SlashItem } from './extensions'
 import { docToMd, mdToHtml, wordCount, type PMNode } from './md'
 import './specs.css'
+import { dyn, px } from '../../ui/dyn'
 
 interface MenuState {
   kind: 'slash' | 'mention'
@@ -145,6 +146,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
     extensions,
     content: mdToHtml(initialMd),
     editable: !readOnly,
+    injectCSS: false,
     editorProps: { attributes: { 'aria-label': 'Belge metni', 'aria-multiline': 'true', role: 'textbox' } },
     onUpdate: ({ editor: e }) => {
       setWords(wordCount(e.getText()))
@@ -215,7 +217,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
         <div className="ed-bar" role="toolbar" aria-label="Biçim çubuğu">
           <Segmented<'blok' | 'md'> aria-label="Editör modu" value={mode} onChange={switchMode} options={[{ value: 'blok', label: 'Blok' }, { value: 'md', label: 'Markdown' }]} />
           <span className="vsep" />
-          {tb('Başlık', <b style={{ fontSize: 12 }}>H</b>, (e) => e.chain().focus().toggleHeading({ level: 2 }).run(), editor?.isActive('heading'))}
+          {tb('Başlık', <b className="u-font-size-12">H</b>, (e) => e.chain().focus().toggleHeading({ level: 2 }).run(), editor?.isActive('heading'))}
           {tb('Kalın', <Bold {...ic} />, (e) => e.chain().focus().toggleBold().run(), editor?.isActive('bold'))}
           {tb('İtalik', <Italic {...ic} />, (e) => e.chain().focus().toggleItalic().run(), editor?.isActive('italic'))}
           {tb('Liste', <List {...ic} />, (e) => e.chain().focus().toggleBulletList().run(), editor?.isActive('bulletList'))}
@@ -247,7 +249,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
           />
         )}
         {sel && mode === 'blok' && !readOnly && (
-          <div className="ed-sel" style={{ left: sel.left, top: sel.top }} role="toolbar" aria-label="Seçili metin" onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault() }}>
+          <div className="ed-sel dv-l dv-t" ref={dyn({ '--dv-l': px(sel.left), '--dv-t': px(sel.top) })} role="toolbar" aria-label="Seçili metin" onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault() }}>
             {linkOpen ? (
               <Input aria-label="Bağlantı adresi" placeholder="https://" value={href} onChange={(e) => setHref(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyLink() } else if (e.key === 'Escape') setLinkOpen(false) }} autoFocus />
             ) : (
@@ -274,7 +276,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
         {!readOnly && <span className="hide-m"><kbd>/</kbd> blok · <kbd>@</kbd> ajan bahset</span>}
       </div>
       {menu && menu.items.length > 0 && (
-        <div className="ed-slash" role="listbox" aria-label={menu.kind === 'slash' ? 'Blok menüsü' : 'Ajan bahsi'} style={{ left: Math.min(menu.rect?.left ?? 24, window.innerWidth - 296), top: (menu.rect?.bottom ?? 120) + 4 }} onMouseDown={(e) => e.preventDefault()}>
+        <div className="ed-slash dv-l dv-t" role="listbox" aria-label={menu.kind === 'slash' ? 'Blok menüsü' : 'Ajan bahsi'} ref={dyn({ '--dv-l': px(Math.min(menu.rect?.left ?? 24, window.innerWidth - 296)), '--dv-t': px((menu.rect?.bottom ?? 120) + 4) })} onMouseDown={(e) => e.preventDefault()}>
           {menu.items.map((it, i) => (
             <div key={it.id} role="option" aria-selected={i === idx} onClick={() => menu.pick(i)} onMouseEnter={() => setIdx(i)}>
               <span className="bi" aria-hidden="true">{it.glyph}</span>

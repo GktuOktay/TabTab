@@ -132,7 +132,7 @@ function DeliveryDrawer({ id, onClose }: { id: string | null; onClose: () => voi
       )}
       <div className="wk-sec">Sürüm notu</div>
       {!customerView && <Segmented aria-label="Sürüm notu türü" value={kind} onChange={setKind} options={[{ value: 'musteri', label: 'Müşteri' }, { value: 'teknik', label: 'Teknik' }]} />}
-      <div style={{ marginTop: 8 }}>
+      <div className="u-margin-top-8">
         {view === 'teknik' ? (
           <pre className="wk-notes">{d.releaseNotes}</pre>
         ) : customerNotes.length > 0 ? (

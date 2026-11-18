@@ -13,6 +13,7 @@ import { KeyLine, PropertyPanel } from './panels'
 import { personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import './issues.css'
+import { dyn, pc } from '../../ui/dyn'
 
 const REL_LABEL: Record<RelationType, string> = { blocks: 'Engelliyor', blocked_by: 'Engellenen', relates: 'İlgili', duplicate: 'Kopya' }
 const REF_ROUTE: Record<IssueRef['kind'], string> = { spec: '/specler', question: '/sorular', decision: '/kararlar', delivery: '/teslimler', doc: '/belgeler' }
@@ -132,7 +133,7 @@ function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue
       <h2 className="is-h3">
         Alt işler {c1 > 0 && <span className="subtle">{c0}/{c1} tamamlandı</span>}
       </h2>
-      {c1 > 0 && <div className="is-bar" role="progressbar" aria-label="Alt iş ilerlemesi" aria-valuenow={Math.round((c0 / c1) * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${(c0 / c1) * 100}%` }} /></div>}
+      {c1 > 0 && <div className="is-bar" role="progressbar" aria-label="Alt iş ilerlemesi" aria-valuenow={Math.round((c0 / c1) * 100)} aria-valuemin={0} aria-valuemax={100}><i className="dv-w" ref={dyn({ '--dv-w': pc((c0 / c1) * 100) })} /></div>}
       <ul className="is-rows">
         {subs.map((s) => (
           <li key={s.id} className="is-row">

@@ -6,6 +6,7 @@ import type { Issue } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
 import { useProject, type ViewProps } from './cards'
+import { dyn, pc } from '../../ui/dyn'
 
 /* ---------- tablo ---------- */
 
@@ -76,14 +77,14 @@ export function CalendarView(v: ViewProps) {
       <button
         key={i.id}
         type="button"
-        className="is-cal-chip"
+        className="is-cal-chip dv-bcl"
         draggable
-        style={{ borderLeftColor: stateOf(v.ctx, i)?.color }}
+        ref={dyn({ '--dv-bcl': stateOf(v.ctx, i)?.color })}
         onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}
         onClick={() => v.onOpen(i.id)}
         aria-label={`${i.key} ${i.title}, önizle`}
       >
-        {v.ctx.multi && proj && <span className="is-pj" style={{ background: proj.color }} aria-hidden="true" />}
+        {v.ctx.multi && proj && <span className="is-pj dv-bg" ref={dyn({ '--dv-bg': proj.color })} aria-hidden="true" />}
         {i.key} {i.title}
       </button>
     )
@@ -153,18 +154,18 @@ export function TimelineView(v: ViewProps) {
         <div className="is-tl-row head">
           <div className="is-tl-label">İş</div>
           <div className="is-tl-track">
-            {ticks.map((t) => <span key={t} className="is-tl-tick" style={{ left: `${pct(t)}%` }}>{pad(parseYmd(t).getDate())} {MONTHS[parseYmd(t).getMonth()].slice(0, 3)}</span>)}
+            {ticks.map((t) => <span key={t} className="is-tl-tick dv-l" ref={dyn({ '--dv-l': pc(pct(t)) })}>{pad(parseYmd(t).getDate())} {MONTHS[parseYmd(t).getMonth()].slice(0, 3)}</span>)}
           </div>
         </div>
         {rows.map(({ i, s, e }) => (
           <div key={i.id} className="is-tl-row">
             <div className="is-tl-label"><span className="is-key">{i.key}</span> {i.title}</div>
             <div className="is-tl-track">
-              {ticks.map((t) => <span key={t} className="is-tl-grid" style={{ left: `${pct(t)}%` }} aria-hidden="true" />)}
+              {ticks.map((t) => <span key={t} className="is-tl-grid dv-l" ref={dyn({ '--dv-l': pc(pct(t)) })} aria-hidden="true" />)}
               <button
                 type="button"
-                className="is-tl-bar"
-                style={{ left: `${pct(s)}%`, width: `${Math.max(1.5, pct(addDays(e, 1)) - pct(s))}%`, background: stateOf(v.ctx, i)?.color ?? 'var(--brand)' }}
+                className="is-tl-bar dv-l dv-w dv-bg"
+                ref={dyn({ '--dv-l': pc(pct(s)), '--dv-w': pc(Math.max(1.5, pct(addDays(e, 1)) - pct(s))), '--dv-bg': stateOf(v.ctx, i)?.color ?? 'var(--brand)' })}
                 onClick={() => v.onOpen(i.id)}
                 aria-label={`${i.key} ${i.title}: ${s} - ${e}, önizle`}
                 title={`${PRIORITY_LABEL[i.priority]} · ${personNames(v.ctx, i)}`}
@@ -172,7 +173,7 @@ export function TimelineView(v: ViewProps) {
             </div>
           </div>
         ))}
-        <span className="is-tl-today" style={{ left: `calc(var(--tl-label) + (100% - var(--tl-label)) * ${pct(today) / 100})` }} aria-hidden="true"><i>Bugün</i></span>
+        <span className="is-tl-today dv-l" ref={dyn({ '--dv-l': `calc(var(--tl-label) + (100% - var(--tl-label)) * ${pct(today) / 100})` })} aria-hidden="true"><i>Bugün</i></span>
       </div>
       {unscheduled > 0 && <p className="subtle is-tl-note">Tarihi olmayan {unscheduled} iş gösterilmiyor.</p>}
     </div>

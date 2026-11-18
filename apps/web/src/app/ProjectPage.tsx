@@ -37,7 +37,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
 
   return (
     <>
-      <div className="row" style={{ marginBottom: 12, gap: 12 }}>
+      <div className="row u-margin-bottom-12_gap-12">
         <ProjectBadge short={project.short} color={project.color} logo={project.logo} />
         <b>{project.title}</b>
         <Link to="/projeler" className="subtle small">
@@ -46,7 +46,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
       </div>
       <Tabs aria-label="Proje bölümleri" idPrefix="proje" items={TABS} value={tab} onChange={setTab} />
       <TabPanel idPrefix="proje" id="ozet" value={tab}>
-        <div style={{ marginBottom: 16 }}>
+        <div className="u-margin-bottom-16">
           <ProjectInfoCard p={project} stats={stats[project.id]} onEdit={() => openProjectForm(project.id)} />
         </div>
         <OverviewPage />
@@ -56,7 +56,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
       </TabPanel>
       <TabPanel idPrefix="proje" id="ayarlar" value={tab}>
         <Card>
-          <h1 style={{ fontSize: 20, margin: '0 0 8px' }}>Ayarlar</h1>
+          <h1 className="u-font-size-20_margin-0-0-8">Ayarlar</h1>
           <p className="subtle">{project.description}</p>
           <p>
             <b>Kısa kod:</b> {project.key}

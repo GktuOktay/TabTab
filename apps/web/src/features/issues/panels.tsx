@@ -177,7 +177,7 @@ export function BulkBar({ ids, ctx, onClear, onDone }: { ids: string[]; ctx: Ctx
         <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
         Arşivle
       </Button>
-      <span style={{ flex: 1 }} />
+      <span className="u-flex-1" />
       <Button size="sm" variant="subtle" onClick={onClear}>Seçimi temizle</Button>
     </div>
   )

@@ -63,6 +63,7 @@ export function IssueEditor({ value, onSave, readOnly = false }: { value: string
     extensions: [StarterKit, Placeholder.configure({ placeholder: 'Açıklama ekleyin…' })],
     content: mdToHtml(value),
     editable: !readOnly,
+    injectCSS: false,
     editorProps: { attributes: { 'aria-label': 'Açıklama', 'aria-multiline': 'true', role: 'textbox' } },
     onBlur: ({ editor: e }) => {
       const md = docToMd(e.getJSON() as PM)

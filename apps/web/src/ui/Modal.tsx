@@ -5,6 +5,8 @@ import type { LucideIcon } from 'lucide-react'
 import { useEscape, useFocusTrap } from './hooks'
 import { Button, type ButtonProps } from './Button'
 import { Input } from './Form'
+import { cx } from './cx'
+import { dyn } from './dyn'
 
 export interface ModalProps {
   /** Kapalıyken hiçbir şey çizilmez. */
@@ -38,10 +40,10 @@ export function Modal({ open, onClose, title, size = 'sm', icon: Icon, iconColor
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div ref={ref} className="modal" style={{ ['--mw' as string]: size === 'sm' ? '400px' : '600px' }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={ref} className={`modal ${size === 'sm' ? 'mw-sm' : 'mw-md'}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header>
-          {Icon && <Icon className="i" size={20} strokeWidth={1.75} style={{ color: iconColor }} aria-hidden="true" />}
-          <h2 id={titleId} style={{ flex: 1 }}>
+          {Icon && <Icon className={cx('i', iconColor && 'dv-c')} size={20} strokeWidth={1.75} ref={dyn({ '--dv-c': iconColor })} aria-hidden="true" />}
+          <h2 id={titleId} className="u-flex-1">
             {title}
           </h2>
           {closeButton && (
@@ -114,7 +116,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
         </>
       }
     >
-      <div style={{ display: 'grid', gap: 12 }}>
+      <div className="u-display-grid_gap-12">
         <div className="subtle">{description}</div>
         {typeToConfirm !== undefined && (
           <Input
