@@ -1,3 +1,4 @@
+import type { ChangeReport, DraftValue, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from '@tabtab/domain'
 import type { Scope } from '../core/scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
@@ -18,29 +19,56 @@ const base = (r: { id: string; key: string; title: string; phase_id: string | nu
   rowVersion: r.version,
 })
 
-export const mapOption = (o: OptionRow) => ({ id: o.id, label: o.label, pros: o.pros ?? '', cons: o.cons ?? '' })
+const parse = <T>(json: string | null): T | null => {
+  if (!json) return null
+  try {
+    return JSON.parse(json) as T
+  } catch {
+    return null
+  }
+}
 
-export function mapAnswer(a: AnswerRow) {
-  return { optionId: a.option_id, ...(a.custom !== null ? { custom: a.custom } : {}), comment: a.comment ?? '', by: 'ceo' as const, at: a.at }
+export const mapOption = (o: OptionRow) => ({
+  id: o.id,
+  label: o.label,
+  pros: o.pros ?? '',
+  cons: o.cons ?? '',
+  ...(o.diagram_id ? { diagram: { diagramId: o.diagram_id, nodeIds: parse<string[]>(o.diagram_nodes) ?? [] } } : {}),
+})
+
+export function mapAnswer(a: AnswerRow, valueJson?: string | null) {
+  const value = parse<TypedValue>(valueJson ?? null)
+  return { optionId: a.option_id, ...(a.custom !== null ? { custom: a.custom } : {}), comment: a.comment ?? '', by: 'ceo' as const, at: a.at, ...(value ? { value } : {}) }
 }
 
 export function mapQuestion(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: QuestionRow) {
   const answer = repo.answerOf(r.id)
+  const recommended = parse<RecommendedValue>(r.recommended_json ?? null)
+  const spec = parse<QuestionTypeSpec>(r.spec_json ?? null)
+  // CEO'nun yarım cevabı yalnız CEO'ya görünür (ajan akışına sızmaz).
+  const draft = scope.principal.kind === 'ceo' ? repo.draftOf(r.id) : null
+  const reports: ChangeReport[] = repo.changesOf(r.id).map((c) => ({ id: c.id, by: c.by, at: c.at, summary: c.summary, changes: parse<ChangeReport['changes']>(c.changes_json) ?? [] }))
   return {
     ...base(r),
     status: effectiveStatus(r),
     askedBy: r.asked_by,
     body: r.body,
     options: repo.optionsOf(r.id).map(mapOption),
-    recommendedOptionId: null as string | null,
-    answer: answer ? mapAnswer(answer) : null,
+    recommendedOptionId: recommended?.kind === 'single' ? recommended.optionId : (null as string | null),
+    answer: answer ? mapAnswer(answer, repo.answerValueOf(r.id)) : null,
     comments: work.commentsOf(scope, 'question', r.id).map((c) => ({ ...mapComment(c), visibility: c.visibility })),
-    roundId: null as string | null,
+    roundId: r.round_id ?? null,
     decisionId: repo.decisionIdOf(r.id),
     recommendation: r.recommendation,
     source: r.source,
     withdrawnReason: r.withdrawn_reason,
     ...(answer ? { answerSeq: answer.seq } : {}),
+    kind: (r.kind ?? 'single') as QuestionKind,
+    ...(spec ? { typeSpec: spec } : {}),
+    recommendedValue: recommended,
+    roundTitle: r.round_id ? repo.roundTitle(r.project_id, r.round_id) : null,
+    draft: draft ? { value: parse<DraftValue>(draft.value_json), comment: draft.comment, at: draft.at } : null,
+    ...(reports.length ? { changeReports: reports } : {}),
   }
 }
 

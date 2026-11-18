@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AcceptDecisionInput, AckAnswersInput, AnswerQuestionInput, AnswersQuery, CreateCommentInput, CreateQuestionInput, CreateSpecFromDecisionInput, ListDecisionsQuery, ListQuestionsQuery, ReplyToQuestionInput, RequestClarificationInput, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
+import { AcceptDecisionInput, AckAnswersInput, AnswerQuestionInput, AnswersQuery, CreateCommentInput, CreateQuestionInput, CreateSpecFromDecisionInput, ListDecisionsQuery, ListQuestionsQuery, ReplyToQuestionInput, ReportChangeInput, RequestClarificationInput, SaveDraftInput, SupersedeDecisionInput, TypedAnswerInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -35,6 +35,26 @@ export function registerQuestionRoutes(app: FastifyInstance, deps: ApiDeps): voi
     const { row, body } = audited(reply, questions.answer(writeCtx(request), param(request), parse(AnswerQuestionInput, request.body), match))
     setEtag(reply, row.id, row.version)
     return body
+  })
+
+  // WP-12: tipli cevap, yarım tur taslağı, "cevabınla değiştirdim".
+  app.post(`/questions/:id(${KEY})::answer-typed`, { config: { action: 'answerQuestion', recordType: 'question', idem: 'optional' } }, async (request, reply) => {
+    const match = ifMatchOf(request)
+    const { row, body } = audited(reply, questions.answerTyped(writeCtx(request), param(request), parse(TypedAnswerInput, request.body), match))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
+  app.put(`/questions/:id(${KEY})/draft`, { config: { action: 'saveQuestionDraft', recordType: 'question' } }, async (request, reply) => {
+    const { row, body } = audited(reply, questions.saveDraft(writeCtx(request), param(request), parse(SaveDraftInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
+  app.post(`/questions/:id(${KEY})/changes`, { config: { action: 'reportChangeFromAnswer', recordType: 'question', idem: 'optional' } }, async (request, reply) => {
+    const { row, body, reportId } = audited(reply, questions.reportChange(writeCtx(request), param(request), parse(ReportChangeInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return reply.code(201).send(body.changeReports?.find((c) => c.id === reportId))
   })
 
   app.post(`/questions/:id(${KEY})::clarify`, { config: { action: 'requestClarification', recordType: 'question', idem: 'optional' } }, async (request, reply) => {

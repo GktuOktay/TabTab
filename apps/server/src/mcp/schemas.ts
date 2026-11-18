@@ -1,4 +1,4 @@
-import { CreateIssueInput, GateName, IssuePatch, IssueStatus, Reason, Title } from '@tabtab/api-contract'
+import { ChangeEntry, CreateIssueInput, CreateQuestionExtra, GateName, IssuePatch, IssueStatus, OptionExtra, QuestionKind, QuestionTypeSpec, Reason, Title } from '@tabtab/api-contract'
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../idempotency.js'
 
@@ -151,23 +151,36 @@ export const AskQuestionInput = z
     title: Title,
     body: z.string().max(20_000).optional(),
     options: z
-      .array(z.object({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional() }).strict())
+      .array(z.object({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional(), ...OptionExtra }).strict())
       .max(6)
-      .optional(),
+      .optional()
+      .describe('Up to 6 options. Required (min 2) for kind multi and ranking; not allowed for yesno, number, date, text. An option may carry diagram:{diagramId,nodeIds} ("show in diagram": the CEO opens the canvas focused on those nodes).'),
     recommendation: z.string().max(2000).optional(),
     source: z.string().max(200).optional(),
+    ...CreateQuestionExtra,
     channelId: Id.optional().describe('Optional chat channel id (list_channels). Also posts the question as an inline card in that channel; the CEO can answer it there.'),
     ...ReqIdem,
   })
   .strict()
 export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int(), messageId: S.optional(), channelId: S.optional() }).strict()
 
+/** Tipli cevabın makine okur biçimi. Serbest metin (`text` türü) burada YOK: `untrusted.text` altındadır. */
+const SafeValue = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('multi'), optionIds: z.array(S) }).strict(),
+  z.object({ kind: z.literal('yesno'), value: z.boolean() }).strict(),
+  z.object({ kind: z.literal('ranking'), optionIds: z.array(S) }).strict(),
+  z.object({ kind: z.literal('number'), value: z.number() }).strict(),
+  z.object({ kind: z.literal('date'), value: S }).strict(),
+  z.object({ kind: z.literal('text') }).strict(),
+])
+
 export const GetQuestionInput = z.object({ idOrKey: Id, project: Id.optional() }).strict()
 export const GetQuestionOutput = z
   .object({
-    question: z.object({ id: S, key: S, projectId: S, status: S, askedBy: S, decisionId: S.nullable(), createdAt: S }).strict(),
+    question: z.object({ id: S, key: S, projectId: S, status: S, askedBy: S, decisionId: S.nullable(), createdAt: S, kind: QuestionKind, roundId: S.nullable(), spec: QuestionTypeSpec.optional() }).strict(),
     options: z.array(z.object({ id: S }).strict()),
-    answer: z.object({ optionId: S.nullable(), at: S }).strict().nullable(),
+    answer: z.object({ optionId: S.nullable(), at: S, value: SafeValue.optional() }).strict().nullable(),
+    changeReports: z.array(z.object({ id: S, at: S, entries: z.number().int() }).strict()).optional(),
     version: z.number().int(),
     untrusted: z
       .object({
@@ -176,7 +189,7 @@ export const GetQuestionOutput = z
         recommendation: S.nullable(),
         source: S.nullable(),
         optionNotes: z.array(z.object({ id: S, label: S, pros: S, cons: S }).strict()),
-        answer: z.object({ custom: S.optional(), comment: S }).strict().nullable(),
+        answer: z.object({ custom: S.optional(), comment: S, text: S.optional() }).strict().nullable(),
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
       })
       .strict(),
@@ -190,10 +203,10 @@ const AnswerItem = z
     key: S,
     /** `clarification`: CEO cevap vermedi, netleştirme istedi; metni `untrusted.comment` içinde. Yanıt: `reply_to_question`. */
     kind: z.enum(['answer', 'clarification']),
-    answer: z.object({ optionId: S.nullable() }).strict(),
+    answer: z.object({ optionId: S.nullable(), value: SafeValue.optional() }).strict(),
     at: S,
     seq: z.number().int(),
-    untrusted: z.object({ custom: S.optional(), comment: S }).strict(),
+    untrusted: z.object({ custom: S.optional(), comment: S, text: S.optional() }).strict(),
   })
   .strict()
 export const GetAnswersSinceOutput = z.object({ items: z.array(AnswerItem), cursor: z.number().int() }).strict()
@@ -213,6 +226,16 @@ export const ReplyToQuestionToolInput = z
   })
   .strict()
 export const ReplyToQuestionToolOutput = z.object({ status: z.literal('open'), commentId: S, version: z.number().int() }).strict()
+
+export const ReportChangeToolInput = z
+  .object({
+    id: Id,
+    summary: z.string().trim().min(1).max(2000).describe('What you changed because of the CEO answer.'),
+    changes: z.array(ChangeEntry).max(20).optional().describe('Linked records you changed: type, ref (key such as SR-I12), one-line summary, optional before/after.'),
+    ...ReqIdem,
+  })
+  .strict()
+export const ReportChangeToolOutput = z.object({ changeId: S, version: z.number().int() }).strict()
 
 export const AckAnswersInput = z.object({ upTo: z.number().int().min(0) }).strict()
 export const AckAnswersOutput = z.object({ cursor: z.number().int() }).strict()

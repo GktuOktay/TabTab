@@ -1,4 +1,4 @@
-import type { AppNotification, Approval, Expectation, Question } from '@tabtab/domain'
+import { KIND_LABEL, type AppNotification, type Approval, type Expectation, type Question } from '@tabtab/domain'
 
 export type QueueKind = 'soru' | 'onay' | 'beklenen'
 
@@ -25,7 +25,7 @@ export function buildQueue(input: { questions: Question[]; approvals: Approval[]
   const urgentRec = new Set(input.notifications.filter((n) => n.urgent && n.recordId).map((n) => n.recordId as string))
   const out: QueueItem[] = []
   for (const q of input.questions) {
-    out.push({ id: q.id, kind: 'soru', key: q.key, title: q.title, projectId: q.projectId, createdAt: q.createdAt, urgency: urgentRec.has(q.id) ? 2 : 1, to: `/sorular/${q.id}?p=${q.projectId}`, meta: q.askedBy, question: q })
+    out.push({ id: q.id, kind: 'soru', key: q.key, title: q.title, projectId: q.projectId, createdAt: q.createdAt, urgency: urgentRec.has(q.id) ? 2 : 1, to: `/sorular/${q.id}?p=${q.projectId}`, meta: q.kind && q.kind !== 'single' ? `${q.askedBy} · ${KIND_LABEL[q.kind]}` : q.askedBy, question: q })
   }
   for (const a of input.approvals) {
     const sign = a.type === 'imza' && !!a.specId

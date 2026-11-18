@@ -1,4 +1,5 @@
 /** TabTab mock veri modeli. Ortak taban her kayıtta aynıdır (PROTOTIP.md). */
+import type { ChangeReport, DraftValue, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from './question-types.js'
 
 export type Visibility = 'customer' | 'internal'
 
@@ -217,6 +218,8 @@ export interface QuestionOption {
   label: string
   pros: string
   cons: string
+  /** WP-12: "diyagramda göster" bağı (diyagram + düğümler). */
+  diagram?: { diagramId: string; nodeIds: string[] } | undefined
 }
 
 export interface QuestionAnswer {
@@ -226,6 +229,8 @@ export interface QuestionAnswer {
   comment: string
   by: 'ceo'
   at: string
+  /** WP-12: tipli cevap (çoklu seçim, sıralama, evet/hayır, sayı, tarih, metin). */
+  value?: TypedValue | undefined
 }
 
 export interface Question extends BaseRecord {
@@ -251,6 +256,13 @@ export interface Question extends BaseRecord {
   source?: string | null
   withdrawnReason?: string | null
   answerSeq?: number
+  /** WP-12: soru türü (eksikse `single`), türe özgü sınırlar, önerilen değer, tur başlığı, CEO taslağı, "cevabınla değiştirdim" kayıtları. */
+  kind?: QuestionKind | undefined
+  typeSpec?: QuestionTypeSpec | undefined
+  recommendedValue?: RecommendedValue | null | undefined
+  roundTitle?: string | null | undefined
+  draft?: { value: DraftValue | null; comment: string; at: string } | null | undefined
+  changeReports?: ChangeReport[] | undefined
 }
 
 export interface DecisionOption {

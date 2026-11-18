@@ -21,6 +21,8 @@ interface Props {
   proposals: ProposalInfo[]
   pins: PinThreadInfo[]
   marks: MarkInfo[]
+  /** WP-12: "diyagramda göster": tuval bu düğümler seçili (odaklı) açılır. */
+  focusNodes?: string[]
 }
 
 export function DiagramCanvas(props: Props) {
@@ -31,10 +33,10 @@ export function DiagramCanvas(props: Props) {
   )
 }
 
-function Canvas({ d, readOnly, proposals, pins, marks }: Props) {
+function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
   const initial = useMemo<Draft>(() => ({ nodes: d.nodes, edges: d.edges, steps: d.steps }), [d])
   const [draft, setDraft] = useState<Draft>(initial)
-  const [selN, setSelN] = useState<string[]>([])
+  const [selN, setSelN] = useState<string[]>(() => (focusNodes ?? []).filter((id) => d.nodes.some((n) => n.id === id)))
   const [selE, setSelE] = useState<string[]>([])
   const [overlayId, setOverlayId] = useState('')
   const [narr, setNarr] = useState<number | null>(null)

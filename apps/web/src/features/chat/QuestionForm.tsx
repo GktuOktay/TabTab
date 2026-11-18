@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, Lozenge, Radio, Textarea } from '../../ui'
 import { useStore } from '../../mocks/store'
-import type { Question } from '@tabtab/domain'
+import { KIND_LABEL, summarizeTyped, type Question } from '@tabtab/domain'
 import type { AnswerInput } from '../../repo'
 
 /**
@@ -15,9 +16,21 @@ export function QuestionForm({ question, onAnswered, answerFn }: { question: Que
   const [choice, setChoice] = useState<string>('')
   const [comment, setComment] = useState('')
 
+  // WP-12: şıklı tek seçim dışındaki türler (çoklu seçim, sıralama, sayı, tarih...) soru sayfasında cevaplanır.
+  if (question.kind && question.kind !== 'single' && question.status === 'open' && !question.answer) {
+    return (
+      <div className="qf-done">
+        <Lozenge tone="q">{KIND_LABEL[question.kind]}</Lozenge>{' '}
+        <Link className="btn sm" to={`/sorular/${question.id}`}>
+          Soruyu aç ve cevapla
+        </Link>
+      </div>
+    )
+  }
+
   if (question.status !== 'open' || question.answer) {
     const a = question.answer
-    const label = a ? (a.optionId ? question.options.find((o) => o.id === a.optionId)?.label : (a.custom ?? 'Hiçbiri')) : '—'
+    const label = a ? (a.value ? summarizeTyped(a.value, question.options, question.typeSpec) : a.optionId ? question.options.find((o) => o.id === a.optionId)?.label : (a.custom ?? 'Hiçbiri')) : '—'
     if (question.status === 'withdrawn') {
       return (
         <div className="qf-done">

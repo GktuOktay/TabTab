@@ -1,31 +1,4 @@
-import type {
-  AppNotification,
-  Approval,
-  AuditEvent,
-  Counts,
-  Cycle,
-  Decision,
-  Delivery,
-  DiagramEdge,
-  DiagramNode,
-  Expectation,
-  Goal,
-  Issue,
-  IssueState,
-  IssueStatus,
-  Label,
-  Module,
-  Phase,
-  Project,
-  Question,
-  RelationType,
-  Report,
-  Requirement,
-  Risk,
-  Scope,
-  Spec,
-  WorkPackage,
-} from '@tabtab/domain'
+import type { AppNotification, Approval, AuditEvent, Counts, Cycle, Decision, Delivery, DiagramEdge, DiagramNode, Expectation, Goal, Issue, IssueState, IssueStatus, Label, Module, Phase, Project, Question, RelationType, Report, Requirement, Risk, Scope, Spec, WorkPackage, DraftValue, TypedValue } from '@tabtab/domain'
 import type { AnswerInput, CreateIssueInput, IssuePatch, ProjectInput } from '../mocks/store'
 
 export type { AnswerInput, CreateIssueInput, IssuePatch }
@@ -89,6 +62,10 @@ export interface QuestionsRepo {
   answer(id: string, input: AnswerInput): Promise<Result<Question>>
   /** spec-0005: cevap yerine netleştirme iste (soru açık kalır). */
   clarify(id: string, text: string): Promise<Result<Question>>
+  /** WP-12: tipli cevap (çoklu seçim, evet/hayır, sıralama, sayı, tarih, metin). */
+  answerTyped(id: string, input: { value: TypedValue; comment?: string }): Promise<Result<Question>>
+  /** WP-12: yarım tur taslağı (CEO). Soruyu değiştirmez. */
+  saveDraft(id: string, input: { value: DraftValue | null; comment?: string }): Promise<Result<Question>>
   comment(id: string, text: string): Promise<Result<null>>
   /** Cevaplanan soru -> 'önerildi' karar. */
   toDecision(id: string): Promise<Result<Decision>>

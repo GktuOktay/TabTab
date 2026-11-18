@@ -15,6 +15,7 @@ const NotificationsPage = lazyPage(() => import('../features/dashboard/Notificat
 const SettingsPage = lazyPage(() => import('../features/dashboard/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const QuestionsListPage = lazyPage(() => import('../features/questions/QuestionsListPage').then((m) => ({ default: m.QuestionsListPage })))
 const QuestionDetailPage = lazyPage(() => import('../features/questions/QuestionDetailPage').then((m) => ({ default: m.QuestionDetailPage })))
+const QuestionRoundPage = lazyPage(() => import('../features/questions/QuestionRoundPage').then((m) => ({ default: m.QuestionRoundPage })))
 const DecisionsListPage = lazyPage(() => import('../features/questions/DecisionsListPage').then((m) => ({ default: m.DecisionsListPage })))
 const DecisionDetailPage = lazyPage(() => import('../features/questions/DecisionDetailPage').then((m) => ({ default: m.DecisionDetailPage })))
 const RequirementsPage = lazyPage(() => import('../features/questions/RequirementsPage').then((m) => ({ default: m.RequirementsPage })))
@@ -92,6 +93,7 @@ export function AppRoutes() {
         <Route path="ajanlar" element={DATA_SOURCE === 'http' ? <AgentsHttpPage /> : <AgentsPage />} />
         <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
+        <Route path="sorular/tur/:roundId" element={<QuestionRoundPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />
         <Route path="kararlar" element={<DecisionsListPage />} />
         <Route path="kararlar/:id" element={<DecisionDetailPage />} />
