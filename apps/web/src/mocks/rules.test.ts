@@ -1,3 +1,4 @@
+import { mockAgent } from './principal'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore, AGENT_ACTIONS } from './store'
 import { useFlagStore } from '../ui/flags'
@@ -5,12 +6,12 @@ import { hashBody } from './hash'
 import { computeCounts, isVisible, visibleRecords } from './selectors'
 import { selectCountsFor } from './test-helpers'
 import { changedBlocks } from '../features/specs/mocks'
-import type { Principal, Spec } from './types'
+import type { Principal, Spec } from '@tabtab/domain'
 
 const st = () => useStore.getState()
 const spec = (id: string) => st().specs.find((x) => x.id === id)!
 const issue = (id: string) => st().issues.find((x) => x.id === id)!
-const AGENT: Principal = { kind: 'agent', agentId: 'business-analyst' }
+const AGENT: Principal = mockAgent('business-analyst')
 const lastAudit = () => st().audit.at(-1)!
 const patchSpec = (id: string, patch: Partial<Spec>) => useStore.setState((s) => ({ specs: s.specs.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
 const errorFlags = () => useFlagStore.getState().flags.filter((f) => f.channel === 'hata')

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Input, Modal, Select, Textarea, Toggle, Avatar } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useStore } from '../../mocks/store'
-import type { IssueStatus, Priority } from '../../mocks/types'
+import type { IssueStatus, Priority } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, personOf, type Ctx } from './model'
 import { DateValue, MultiPicker, SinglePicker, cycleOptions, labelOptions, moduleOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
 

@@ -4,7 +4,7 @@ import { Button, DataTable, FilterBar, Lozenge, PageHeader, RelativeTime, SortMe
 import { useStore } from '../../mocks/store'
 import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
-import type { Project } from '../../mocks/types'
+import type { Project } from '@tabtab/domain'
 import { KIND_LABEL, PROJECT_STATUS, isMine, isOverdue, projectSummary, useDashData } from './mocks'
 import { ActivityFeed, Bar, DoneButton, ProjectDot, Section } from './parts'
 import './dashboard.css'

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileSignature } from 'lucide-react'
-import type { Spec } from '../../mocks/types'
+import type { Spec } from '@tabtab/domain'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
 import { applyFilter, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
 import { SPEC_STATUS } from './mocks'

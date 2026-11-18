@@ -1,0 +1,15 @@
+{
+  "sha256": [
+    { "text": "", "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    { "text": "abc", "hex": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+    { "text": "çğş€", "hex": "322db2eeb2a825f3d6e9a138c3edeb3d59f3c938386a8378be9d16e2bf714a47" }
+  ],
+  "jcs": [
+    {
+      "name": "RFC 8785 §3.2.4",
+      "input": "{\"numbers\":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001],\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"/\",\"literals\":[null,true,false]}",
+      "canonical": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    { "name": "anahtar sırası", "input": "{\"b\":1,\"a\":{\"d\":2,\"c\":[3,2,1]}}", "canonical": "{\"a\":{\"c\":[3,2,1],\"d\":2},\"b\":1}" }
+  ]
+}

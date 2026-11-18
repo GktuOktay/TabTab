@@ -1,4 +1,4 @@
-import type { Cycle, Issue, IssueActivity, IssueComment, IssueState, IssueStatus, Label, Module, Priority, RelationType, StateGroup } from '../types'
+import type { Cycle, Issue, IssueActivity, IssueComment, IssueState, IssueStatus, Label, Module, Priority, RelationType, StateGroup } from '@tabtab/domain'
 import { legacyTasks, phases, projects, type LegacyTask } from './core'
 import { ago, base, day } from './util'
 

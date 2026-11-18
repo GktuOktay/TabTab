@@ -5,7 +5,7 @@ import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectB
 import { useStore } from '../../mocks/store'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
-import type { Delivery } from '../../mocks/types'
+import type { Delivery } from '@tabtab/domain'
 import './work.css'
 
 const DELIVERY_SORT: SortState = { key: 'due', dir: 'desc' }

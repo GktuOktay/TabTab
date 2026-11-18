@@ -5,7 +5,7 @@ import { Button, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, appl
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { useStore } from '../../mocks/store'
-import type { Issue } from '../../mocks/types'
+import type { Issue } from '@tabtab/domain'
 import { CreateIssueModal } from './CreateIssueModal'
 import { BoardView, ListView, type ViewProps } from './cards'
 import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'

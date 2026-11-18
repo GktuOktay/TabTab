@@ -1,4 +1,4 @@
-import type { Agent, AgentRole } from '../../mocks/types'
+import type { Agent, AgentRole } from '@tabtab/domain'
 
 /** İş ekranlarının etiketleri ve mock hesapları. Duraklatma, iş alımı ve zamanlanmış işler store'dadır (useStore). */
 

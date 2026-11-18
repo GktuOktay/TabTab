@@ -86,10 +86,11 @@ import type {
   TaskStatus,
   WorkPackage,
   WorkSettings,
-} from './types'
+} from '@tabtab/domain'
 import { agents } from './seed/core'
 import { goals, phases, projects, workPackages } from './seed/core'
 import { hashBody } from './hash'
+import { CEO, actorOf, mockAgent } from './principal'
 import { PROJECT_COLORS, clearSavedProjects, isLogoDataUrl, loadSavedProjects, saveProjects, shortOf, slugify } from './projects'
 import { cycles, issueStates, issues, labels, modules } from './seed/issues'
 import { decisions, questions } from './seed/questions'
@@ -508,8 +509,7 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
 
 /* ---------- kimlik, yetki ve denetim ---------- */
 
-export const CEO: Principal = { kind: 'ceo' }
-export const actorOf = (p: Principal): string => (p.kind === 'ceo' ? 'ceo' : p.agentId)
+export { CEO, actorOf }
 
 /** Ajanın yapabildiği eylemler. Listede olmayan her eylem (imza, onay/ret, cevap, karar, silme, ayar…) ajan için reddedilir. */
 export const AGENT_ACTIONS: ReadonlySet<string> = new Set([
@@ -564,8 +564,8 @@ function deny(p: Principal, action: string, recordType: string, recordId: string
 /** Ajan yetkisini denetler: izin yoksa reddeder ve null döner. */
 function guard(as: Principal | undefined, action: string, recordType: string, recordId: string): Principal | null {
   const p = as ?? CEO
-  if (p.kind === 'agent' && !AGENT_ACTIONS.has(action)) {
-    deny(p, action, recordType, recordId, `Ajan (${p.agentId}) ${action} eylemini yapamaz.`)
+  if (p.kind !== 'ceo' && !AGENT_ACTIONS.has(action)) {
+    deny(p, action, recordType, recordId, `Ajan (${actorOf(p)}) ${action} eylemini yapamaz.`)
     return null
   }
   return p
@@ -1185,7 +1185,7 @@ export const useStore = create<MockStore>()((set, get) => ({
     set({ typing: { channel: channelId, agent } })
     replyTimers.push(
       setTimeout(() => {
-        get().sendMessage(channelId, replyText(agent, text.length), { kind: 'agent', agentId: agent })
+        get().sendMessage(channelId, replyText(agent, text.length), mockAgent(agent))
         set({ typing: null })
       }, 1000 + (text.length % 10) * 100),
     )

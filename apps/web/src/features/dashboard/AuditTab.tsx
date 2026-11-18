@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useStore } from '../../mocks/store'
-import type { AuditEvent } from '../../mocks/types'
+import type { AuditEvent } from '@tabtab/domain'
 import { applyFilter, DataTable, FilterBar, Lozenge, SortMenu, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
 import type { SortOption } from '../../ui'
 import { fullDate } from '../../mocks/format'

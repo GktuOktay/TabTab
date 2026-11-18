@@ -1,4 +1,4 @@
-import type { Delivery, Doc, Expectation, Report, Requirement, Risk } from '../types'
+import type { Delivery, Doc, Expectation, Report, Requirement, Risk } from '@tabtab/domain'
 import { base } from './util'
 
 /** İster → amaçtaki hedefin sırası (Goal.objectives dizini). */

@@ -4,7 +4,7 @@ import { applyFilter, sortRows, useUrlFilter, useUrlSort, type FilterSpec, type 
 import { keyNumber } from '../../mocks/format'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { useStore } from '../../mocks/store'
-import type { Decision, Project, Question, Visibility } from '../../mocks/types'
+import type { Decision, Project, Question, Visibility } from '@tabtab/domain'
 import { QUESTION_STATUS } from './labels'
 
 export interface ResolvedLink {

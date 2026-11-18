@@ -1,4 +1,4 @@
-import type { Cycle, Issue } from '../../mocks/types'
+import type { Cycle, Issue } from '@tabtab/domain'
 import { GROUP_NAME, diffDays, parseYmd, todayStr, type Ctx } from './model'
 
 const MONTH = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']

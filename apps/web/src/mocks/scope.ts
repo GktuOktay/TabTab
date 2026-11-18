@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useStore } from './store'
 import { isVisible } from './selectors'
-import type { Project, Visibility } from './types'
+import type { Project, Visibility } from '@tabtab/domain'
 
 /** `?p=` parametresi: virgülle ayrılmış proje id'leri (`?p=sr,ia`). Yok ya da boş = tüm projeler. */
 export const SCOPE_PARAM = 'p'

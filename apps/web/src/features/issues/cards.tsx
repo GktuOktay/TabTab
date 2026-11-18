@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, GitBranch, MoveRight, Plus } from 'lucide-re
 import { Button, Checkbox, Menu, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useStore } from '../../mocks/store'
-import type { Issue } from '../../mocks/types'
+import type { Issue } from '@tabtab/domain'
 import { dropPatch, groupIssues, type Ctx, type DisplayLike, type Group, type GroupKey, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PlusIcon, PriorityChip, QuickAdd, StateChip } from './pickers'
 

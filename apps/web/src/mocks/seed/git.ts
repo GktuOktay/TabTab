@@ -1,5 +1,5 @@
 /** Git tohumu: ürün deposu (TabTab'ın kendisi) ile yönetilen projelerin depoları ayrı tutulur. */
-import type { CiStatus, CommitRef, PullRequestRef, Repository } from '../types'
+import type { CiStatus, CommitRef, PullRequestRef, Repository } from '@tabtab/domain'
 import { ago } from './util'
 
 /** Mesajdaki `[SRI-42]` biçimli iş anahtarlarını çıkarır (commit mesajı ve PR başlığı için). */

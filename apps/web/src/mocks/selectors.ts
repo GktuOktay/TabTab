@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useStore, type MockStore } from './store'
-import type { ChatChannel, ChatMessage, CommitRef, Counts, PullRequestRef, Repository, Visibility } from './types'
+import type { ChatChannel, ChatMessage, CommitRef, Counts, PullRequestRef, Repository, Visibility } from '@tabtab/domain'
 
 export interface VisibilityOpts {
   /** Müşteri görünümü açık mı. */

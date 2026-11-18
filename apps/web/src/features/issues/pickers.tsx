@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { Avatar, DatePicker, Popover, RelativeTime } from '../../ui'
 import { useStore } from '../../mocks/store'
-import type { Issue, Priority } from '../../mocks/types'
+import type { Issue, Priority } from '@tabtab/domain'
 import { PRIORITIES, PRIORITY_COLOR, PRIORITY_LABEL, personOf, peopleOf, stateOf, type Ctx } from './model'
 
 export interface Opt {

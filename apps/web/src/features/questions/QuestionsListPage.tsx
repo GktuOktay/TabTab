@@ -19,7 +19,7 @@ import {
 } from '../../ui'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { useStore } from '../../mocks/store'
-import type { Question } from '../../mocks/types'
+import type { Question } from '@tabtab/domain'
 import { QUESTION_SORT, QUESTION_SPEC, SORT_KEYS, useCarrySearch } from './hooks'
 import { QUESTION_STATUS, keyNumber } from './labels'
 import './questions.css'

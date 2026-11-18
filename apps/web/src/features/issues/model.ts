@@ -1,4 +1,4 @@
-import type { Agent, Cycle, Issue, IssueState, Label, Module, Priority, Project } from '../../mocks/types'
+import type { Agent, Cycle, Issue, IssueState, Label, Module, Priority, Project } from '@tabtab/domain'
 import { PRIORITY_RANK, type FilterSpec, type SortAccessors } from '../../ui'
 
 export type Layout = 'list' | 'board' | 'table' | 'calendar' | 'timeline'

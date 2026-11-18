@@ -4,7 +4,7 @@
  * `A --> B`, `A -- metin --> B`, `A -->|metin| B`, zincir (`A --> B --> C`), `;` ile ayrılmış deyimler, `%%` yorumları.
  * Gerisi (subgraph, stil, kesikli/kalın ok, başka diyagram türü…) anlaşılır bir hatayla reddedilir; sessizce yutulmaz.
  */
-import type { DiagramEdge, DiagramNode, DiagramNodeKind } from './types'
+import type { DiagramEdge, DiagramNode, DiagramNodeKind } from '@tabtab/domain'
 
 export type Direction = 'LR' | 'RL' | 'TD' | 'BT'
 export type MermaidResult = { ok: true; nodes: DiagramNode[]; edges: DiagramEdge[]; direction: Direction } | { ok: false; error: string; line: number }

@@ -1,5 +1,5 @@
 import type { LozengeTone } from '../../ui'
-import type { Decision, Question, Requirement } from '../../mocks/types'
+import type { Decision, Question, Requirement } from '@tabtab/domain'
 
 export const QUESTION_STATUS: Record<Question['status'], { label: string; tone: LozengeTone }> = {
   open: { label: 'Cevap bekliyor', tone: 'q' },

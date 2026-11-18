@@ -1,4 +1,4 @@
-import type { Approval, Spec, SpecFinding } from '../types'
+import type { Approval, Spec, SpecFinding } from '@tabtab/domain'
 import { hashBody } from '../hash'
 import { ago, base } from './util'
 

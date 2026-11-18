@@ -1,5 +1,5 @@
 /** Mimari ekranının yardımcıları. Diyagram verisi ana store'dadır (`useStore().diagrams`); burada yalnız türetilmiş görünüm vardır. */
-import type { DiagramEdge, DiagramNode, DiagramProposal, Diagram } from '../../mocks/types'
+import type { DiagramEdge, DiagramNode, DiagramProposal, Diagram } from '@tabtab/domain'
 
 export type Mark = 'added' | 'removed' | undefined
 export type GNode = DiagramNode & { mark?: Mark }

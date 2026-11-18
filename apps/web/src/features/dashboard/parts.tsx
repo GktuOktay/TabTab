@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, CountBadge, EmptyState, Modal, ProjectBadge, RelativeTime, Textarea, type CountTone } from '../../ui'
 import { useStore } from '../../mocks/store'
-import type { AppNotification, Expectation } from '../../mocks/types'
+import type { AppNotification, Expectation } from '@tabtab/domain'
 
 export function Bar({ value, label }: { value: number; label: string }) {
   return (

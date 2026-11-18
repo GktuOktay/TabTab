@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import type { Risk } from '../../mocks/types'
+import type { Risk } from '@tabtab/domain'
 import { riskLevel } from './mocks'
 import './dashboard.css'
 import { useScope, useScopedRecords } from '../../mocks/scope'

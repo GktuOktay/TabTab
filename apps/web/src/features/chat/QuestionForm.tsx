@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Button, Lozenge, Radio, Textarea } from '../../ui'
 import { useStore } from '../../mocks/store'
-import type { Question } from '../../mocks/types'
+import type { Question } from '@tabtab/domain'
 
 /** Şık seç + yorum + Cevapla. Sohbet kartında ve diyagram popover'ında ortak. */
 export function QuestionForm({ question, onAnswered }: { question: Question; onAnswered?: () => void }) {

@@ -4,7 +4,7 @@ import { Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBad
 import { useStore } from '../../mocks/store'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
-import type { Cycle, Module, Phase, Project, Task } from '../../mocks/types'
+import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
 import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFits, moduleHref, monthSegments, pxPerDay, roadmapRange, toMs, type RoadZoom } from './model'
 import './work.css'
 

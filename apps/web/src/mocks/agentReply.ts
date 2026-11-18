@@ -1,5 +1,5 @@
 /** Simüle ajan cevapları (mock): hangi ajan, hangi metin. Gönderme store eylemidir (`scheduleAgentReply`). */
-import type { ChatMessage } from './types'
+import type { ChatMessage } from '@tabtab/domain'
 
 const REPLIES: Record<string, string[]> = {
   'business-analyst': ['Anladım, kısa bir spec taslağı çıkarıyorum; lane önerisiyle birlikte Sorular sayfasına düşecek.', 'Notunuzu aldım. Etkilenen kabul ölçütlerini gözden geçirip size dönüyorum.'],

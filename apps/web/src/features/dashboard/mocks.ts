@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useStore } from '../../mocks/store'
 import { visibleRecords } from '../../mocks/selectors'
 import { useScope } from '../../mocks/scope'
-import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '../../mocks/types'
+import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '@tabtab/domain'
 
 export const KIND_LABEL: Record<Expectation['kind'], string> = { takildi: 'Ajan takıldı', engel: 'Görev engelli', ci: 'CI düştü', rapor: 'Rapor oku', is: 'İş' }
 

@@ -1,5 +1,5 @@
 /** Diyagram tohumu: düğüm/kenar JSON'u, iğneli sorular ve ajan önerileri (ana store'a yüklenir). */
-import type { Diagram, DiagramEdge, DiagramNode, DiagramNodeKind, DiagramNodeStatus, DiagramPin, DiagramProposal, DiagramStep } from '../types'
+import type { Diagram, DiagramEdge, DiagramNode, DiagramNodeKind, DiagramNodeStatus, DiagramPin, DiagramProposal, DiagramStep } from '@tabtab/domain'
 import { ago } from './util'
 
 interface Raw {

@@ -3,10 +3,10 @@ import { Archive, Link2, Pause, Play, SlidersHorizontal } from 'lucide-react'
 import { Button, Popover, Segmented, Select, Toggle, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useStore } from '../../mocks/store'
-import type { Issue } from '../../mocks/types'
+import type { Issue } from '@tabtab/domain'
 import { GROUP_OPTIONS, LAYOUTS, PROP_OPTIONS, type Ctx, type DisplayLike, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, MultiPicker, PriorityChip, SinglePicker, StateChip, labelOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
-import type { Issue as I } from '../../mocks/types'
+import type { Issue as I } from '@tabtab/domain'
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="is-prop">

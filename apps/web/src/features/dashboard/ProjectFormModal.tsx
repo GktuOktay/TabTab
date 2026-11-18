@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { Avatar, Button, DatePicker, Input, LogoUpload, Modal, Select, TagInput, Textarea, cx } from '../../ui'
 import { useStore, type ProjectInput } from '../../mocks/store'
 import { PROJECT_COLORS, PROJECT_STATUS, shortOf } from '../../mocks/projects'
-import type { Project, ProjectLink } from '../../mocks/types'
+import type { Project, ProjectLink } from '@tabtab/domain'
 
 const isHttp = (u: string) => /^https?:\/\/\S+$/i.test(u.trim())
 

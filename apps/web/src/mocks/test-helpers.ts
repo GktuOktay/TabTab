@@ -1,4 +1,4 @@
-import type { Counts } from './types'
+import type { Counts } from '@tabtab/domain'
 import { computeCounts, type VisibilityOpts } from './selectors'
 import type { MockStore } from './store'
 

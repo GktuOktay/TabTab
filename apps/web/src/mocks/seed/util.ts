@@ -1,4 +1,4 @@
-import type { BaseRecord, Visibility } from '../types'
+import type { BaseRecord, Visibility } from '@tabtab/domain'
 
 const BOOT = Date.now()
 const MIN = 60_000

@@ -1,4 +1,4 @@
-import type { Doc, Project } from '../../mocks/types'
+import type { Doc, Project } from '@tabtab/domain'
 
 export const docAccessors = {
   updated: (d: Doc) => d.updatedAt,

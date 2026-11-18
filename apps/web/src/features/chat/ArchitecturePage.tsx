@@ -7,7 +7,7 @@ import { Button, CountBadge, EmptyState, Input, Lozenge, PageHeader, ProjectBadg
 import { useStore } from '../../mocks/store'
 import { QuestionForm } from './QuestionForm'
 import { toMermaid, directionOf } from '../../mocks/mermaid'
-import type { Diagram, DiagramNode, DiagramNodeStatus as NodeStatus } from '../../mocks/types'
+import type { Diagram, DiagramNode, DiagramNodeStatus as NodeStatus } from '@tabtab/domain'
 import { effectiveGraph, proposalToShow, type Mark } from './diagrams'
 import './arch.css'
 import { useScope } from '../../mocks/scope'

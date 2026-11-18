@@ -2,7 +2,7 @@ import { ExternalLink, Pencil } from 'lucide-react'
 import { Avatar, Button, Card, Lozenge, ProjectBadge, RelativeTime } from '../../ui'
 import { useStore } from '../../mocks/store'
 import { reposOfProject } from '../../mocks/selectors'
-import type { Project } from '../../mocks/types'
+import type { Project } from '@tabtab/domain'
 import { PROJECT_STATUS, PROJECT_TONE, type ProjectStats } from './mocks'
 import { Bar } from './parts'
 

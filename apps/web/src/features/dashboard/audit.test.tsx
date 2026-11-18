@@ -1,3 +1,4 @@
+import { mockAgent } from '../../mocks/principal'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -18,7 +19,7 @@ describe('ayarlar > denetim', () => {
   it('/ayarlar?t=denetim eylemleri listeler; aktör ve sonuç süzgeci çalışır', () => {
     act(() => {
       useStore.getState().addComment('question', 's-13', 'ceo notu')
-      useStore.getState().addComment('question', 's-13', 'ajan notu', { kind: 'agent', agentId: 'qa-engineer' })
+      useStore.getState().addComment('question', 's-13', 'ajan notu', mockAgent('qa-engineer'))
       useStore.getState().signSpec('spec-0005')
     })
     wrap(<SettingsPage />, '/ayarlar?t=denetim')

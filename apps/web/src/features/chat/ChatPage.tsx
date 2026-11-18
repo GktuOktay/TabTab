@@ -5,7 +5,7 @@ import { Avatar, Button, CountBadge, EmptyState, Input, Lozenge, Menu, PageHeade
 import { GENERAL, cancelAgentReplies, useStore, type ConvertKind } from '../../mocks/store'
 import { useUnread } from '../../mocks/selectors'
 import { dayLabel, timeOfDay } from '../../mocks/format'
-import type { Agent, Approval, ChatMessage, Question } from '../../mocks/types'
+import type { Agent, Approval, ChatMessage, Question } from '@tabtab/domain'
 import { ApprovalCard, DiagramPreview, LinkPreview, QuestionCard, type Preview } from './ChatCards'
 import { Composer } from './Composer'
 import './chat.css'

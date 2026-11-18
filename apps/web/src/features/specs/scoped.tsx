@@ -1,4 +1,4 @@
-import type { Approval, Project, Report, Spec } from '../../mocks/types'
+import type { Approval, Project, Report, Spec } from '@tabtab/domain'
 import { ProjectBadge, type Column, type SortAccessors, type SortOption } from '../../ui'
 
 /** Proje sütunu (yalnız kapsam çoklu iken eklenir). */

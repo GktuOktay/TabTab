@@ -1,4 +1,4 @@
-import type { Project } from './types'
+import type { Project } from '@tabtab/domain'
 
 /** Logo üst sınırı: 512 KB (dosya boyutu). */
 export const LOGO_MAX_BYTES = 512 * 1024

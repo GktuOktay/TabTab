@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { useMemo } from 'react'
 import { useStore } from '../../mocks/store'
 import { visibleRecords } from '../../mocks/selectors'
-import type { Comment, Doc, Issue, Spec } from '../../mocks/types'
+import type { Comment, Doc, Issue, Spec } from '@tabtab/domain'
 import { parseBlocks } from './md'
 
 /* ---------- yerel (özellik içi) durum: yalnız bu ekrana özgü iz (paragraf yorumu, başlayan görevler). İmza anı metni store'da (`spec.signature.body`). ---------- */

@@ -1,4 +1,4 @@
-import type { NotifLevel, NotifPrefs, NotifRow } from './types'
+import type { NotifLevel, NotifPrefs, NotifRow } from '@tabtab/domain'
 
 /** Bildirim ayar matrisi: olay, kanal, uygulama içi / masaüstü / ses, önem (bilesenler.html §02). */
 export const NOTIF_EVENTS = [

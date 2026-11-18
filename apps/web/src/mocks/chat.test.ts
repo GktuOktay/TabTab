@@ -1,10 +1,11 @@
+import { mockAgent } from './principal'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GENERAL, cancelAgentReplies, useStore } from './store'
 import { unreadCount } from './selectors'
-import type { Principal } from './types'
+import type { Principal } from '@tabtab/domain'
 
 const st = () => useStore.getState()
-const AGENT: Principal = { kind: 'agent', agentId: 'qa-engineer' }
+const AGENT: Principal = mockAgent('qa-engineer')
 
 beforeEach(() => {
   cancelAgentReplies()

@@ -3,7 +3,7 @@ import { FileText, GitBranch, HelpCircle, ListChecks, Scale, ShieldCheck, Workfl
 import { useState, type ReactNode } from 'react'
 import { Button, Lozenge, type LozengeTone } from '../../ui'
 import { useStore } from '../../mocks/store'
-import type { Approval, Question } from '../../mocks/types'
+import type { Approval, Question } from '@tabtab/domain'
 import { ReasonModal } from '../specs/parts'
 import { QuestionForm } from './QuestionForm'
 

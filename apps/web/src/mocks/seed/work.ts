@@ -1,4 +1,4 @@
-import type { WorkSettings } from '../types'
+import type { WorkSettings } from '@tabtab/domain'
 
 /** Ajan iş alımı kuralları ve zamanlanmış işler (ilk durum). */
 export const workSettings: WorkSettings = {

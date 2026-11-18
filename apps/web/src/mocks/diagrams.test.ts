@@ -1,10 +1,11 @@
+import { mockAgent } from './principal'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AGENT_ACTIONS, useStore } from './store'
 import { useFlagStore } from '../ui/flags'
-import type { DiagramNode, Principal } from './types'
+import type { DiagramNode, Principal } from '@tabtab/domain'
 
 const st = () => useStore.getState()
-const AGENT: Principal = { kind: 'agent', agentId: 'software-architect' }
+const AGENT: Principal = mockAgent('software-architect')
 const dg = (id: string) => st().diagrams.find((d) => d.id === id)!
 const last = () => st().audit.at(-1)!
 const node = (id: string, label: string): DiagramNode => ({ id, label, kind: 'süreç', status: null, x: 0, y: 0 })

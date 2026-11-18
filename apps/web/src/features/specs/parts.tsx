@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Fingerprint, ShieldCheck, TriangleAlert } from 'lucide-react'
-import type { Spec } from '../../mocks/types'
+import type { Spec } from '@tabtab/domain'
 import { Button, Lozenge, Modal, Textarea } from '../../ui'
 import { signSpecFlow } from './actions'
 import { GATE_STATUS, SPEC_STEPS, specStep } from './mocks'

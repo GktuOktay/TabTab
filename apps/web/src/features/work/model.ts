@@ -1,4 +1,4 @@
-import type { Agent, Delivery, Spec, Task, WorkPackage } from '../../mocks/types'
+import type { Agent, Delivery, Spec, Task, WorkPackage } from '@tabtab/domain'
 
 export const PRIORITY_LABEL: Record<Task['priority'], string> = { none: 'Yok', low: 'Düşük', medium: 'Orta', high: 'Yüksek', urgent: 'Acil' }
 

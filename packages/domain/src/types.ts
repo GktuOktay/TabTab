@@ -196,6 +196,10 @@ export interface Issue extends BaseRecord {
   /** Geçiş alanları: iş paketi ve spec maddesi (Plan/Ajanlar ekranları). */
   workPackageId: string | null
   specRef: string | null
+  /** §20.2: iş imzasız spec yüzünden engellendiyse o spec (elle `blocked` = null/undefined). */
+  blockedBySpecId?: string | null
+  /** §20.2: engellenmeden önceki durum; imzada bu duruma dönülür. */
+  blockedPrevStatus?: IssueStatus | null
 }
 
 /** Geçiş takma adı: eski kodda `Task` yazılan her yer `Issue`dur. */
@@ -298,6 +302,12 @@ export interface Spec extends BaseRecord {
   body: string
   versions: Array<{ version: string; at: string; summary: string }>
   comments: Comment[]
+  /** Spec'i açan: 'ceo' ya da ajan id'si (K-8a). Eski kayıtta yok = bilinmiyor. */
+  author?: string
+  /** Güncel sürümü yazan token (K-8b). CEO ya da bilinmeyen için undefined/null. */
+  authorTokenId?: string | null
+  /** Kapı sonucunu yazan token'lar: gate -> token id (güncel sürüm; K-8b ve KR-1 uyarısı için). */
+  gateTokens?: Partial<Record<GateName, string>>
 }
 
 export type ApprovalType = 'imza' | 'push' | 'deploy' | 'silme'
@@ -582,8 +592,20 @@ export interface PullRequestRef {
 
 /* ---------- kimlik ve denetim ---------- */
 
-/** Eylemi yapan taraf. Varsayılan CEO (arayüz); MCP/API çağrıları ajan kimliğiyle gelir. */
-export type Principal = { kind: 'ceo' } | { kind: 'agent'; agentId: string }
+/** Ajan token kapsamı (spec-0001 §7.1, §9.2). `gate:<kapı>` kapı sonucu yazma yetkisidir. */
+export type Scope = 'read' | 'write:issues' | 'write:questions' | 'write:specs' | 'write:comments' | 'write:approvals' | `gate:${GateName}`
+
+/** Ajanın proje listesi: açık liste ya da tümü (`'*'`). */
+export type ProjectAccess = string[] | '*'
+
+/**
+ * Eylemi yapan taraf (spec-0001 §7.1 + §20). Yalnız kimlik doğrulama katmanında üretilir; istek gövdesinden gelmez.
+ * `ceo`: oturum; `agent`: token (kapsam + proje listesi); `system`: iş/CLI.
+ */
+export type Principal =
+  | { kind: 'ceo'; sessionId?: string; customerView?: boolean }
+  | { kind: 'agent'; agentId: string; tokenId: string; scopes: Scope[]; projects: ProjectAccess; via?: 'rest' | 'mcp' }
+  | { kind: 'system'; job: string }
 
 export type AuditResult = 'başarılı' | 'reddedildi'
 

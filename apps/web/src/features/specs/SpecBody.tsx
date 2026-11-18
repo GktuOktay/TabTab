@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import type { Spec } from '../../mocks/types'
+import type { Spec } from '@tabtab/domain'
 import { relativeTime } from '../../mocks/format'
 import { pushFlag } from '../../ui/flags'
 import { Button, Modal, Textarea } from '../../ui'

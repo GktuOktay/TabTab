@@ -1,4 +1,4 @@
-import type { AppNotification, ChatMessage } from '../types'
+import type { AppNotification, ChatMessage } from '@tabtab/domain'
 import { ago } from './util'
 
 type Line = [author: string, text: string]

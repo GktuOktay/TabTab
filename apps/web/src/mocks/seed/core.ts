@@ -1,4 +1,4 @@
-import type { Agent, BaseRecord, Goal, Phase, Project, WorkPackage } from '../types'
+import type { Agent, BaseRecord, Goal, Phase, Project, WorkPackage } from '@tabtab/domain'
 import { base, day } from './util'
 
 export const agents: Agent[] = [

@@ -1,7 +1,7 @@
 import { Checkbox, Segmented, Select, Toggle, useFlags } from '../../ui'
 import { useStore } from '../../mocks/store'
 import { NOTIF_EVENTS } from '../../mocks/prefs'
-import type { NotifLevel, NotifPrefs, NotifRow } from '../../mocks/types'
+import type { NotifLevel, NotifPrefs, NotifRow } from '@tabtab/domain'
 import './dashboard.css'
 
 /** Bildirim ayar matrisi (bilesenler.html §02). Değerler store'da (prefs) durur ve tarayıcıda saklanır (mock). */

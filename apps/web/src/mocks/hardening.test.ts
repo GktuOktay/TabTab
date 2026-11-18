@@ -1,13 +1,14 @@
+import { mockAgent } from './principal'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { canStart, useStore } from './store'
 import { useFlagStore } from '../ui/flags'
 import { isVisible } from './selectors'
-import type { Principal, Spec } from './types'
+import type { Principal, Spec } from '@tabtab/domain'
 
 const st = () => useStore.getState()
 const spec = (id: string) => st().specs.find((x) => x.id === id)!
 const issue = (id: string) => st().issues.find((x) => x.id === id)!
-const AGENT: Principal = { kind: 'agent', agentId: 'business-analyst' }
+const AGENT: Principal = mockAgent('business-analyst')
 const patchSpec = (id: string, patch: Partial<Spec>) => useStore.setState((s) => ({ specs: s.specs.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
 const denied = () => st().audit.filter((a) => a.result === 'reddedildi')
 
@@ -72,9 +73,9 @@ describe('F-2: kapılar revizyonda sıfırlanır, passGate', () => {
     expect(spec('spec-0004').status).toBe('review')
     expect(spec('spec-0004').gates.map((g) => g.status)).toEqual(['pending', 'pending', 'na'])
     expect(st().signSpec('spec-0004').ok).toBe(false)
-    expect(st().passGate('spec-0004', 'spec-critic', 'passed', [], { kind: 'agent', agentId: 'spec-critic' })).toBe(true)
+    expect(st().passGate('spec-0004', 'spec-critic', 'passed', [], mockAgent('spec-critic'))).toBe(true)
     expect(spec('spec-0004').status).toBe('review')
-    expect(st().passGate('spec-0004', 'appsec', 'passed', [], { kind: 'agent', agentId: 'appsec' })).toBe(true)
+    expect(st().passGate('spec-0004', 'appsec', 'passed', [], mockAgent('appsec'))).toBe(true)
     expect(spec('spec-0004').status).toBe('awaiting_signature')
     expect(st().signSpec('spec-0004').ok).toBe(true)
   })
@@ -85,7 +86,7 @@ describe('F-2: kapılar revizyonda sıfırlanır, passGate', () => {
     expect(st().passGate('spec-0005', 'architecture-board', 'passed')).toBe(false)
     expect(st().passGate('spec-0005', 'appsec', 'passed', [{ severity: 'low', text: 'x' }])).toBe(false)
     expect(st().passGate('spec-0005', 'appsec', 'failed')).toBe(false)
-    expect(st().passGate('spec-0005', 'appsec', 'failed', [{ severity: 'high', text: 'Gizli değer açıkta' }], { kind: 'agent', agentId: 'appsec' })).toBe(true)
+    expect(st().passGate('spec-0005', 'appsec', 'failed', [{ severity: 'high', text: 'Gizli değer açıkta' }], mockAgent('appsec'))).toBe(true)
     expect(spec('spec-0005').findings.some((f) => f.open && f.gate === 'appsec')).toBe(true)
     expect(st().passGate('spec-0005', 'spec-critic', 'passed')).toBe(true)
     expect(spec('spec-0005').status).toBe('review') // appsec failed, açık bulgu
@@ -161,7 +162,7 @@ describe('F-5: create* guard ve doğrulama', () => {
     expect(st().createModule({ projectId: 'sr', name: 'm', start: 'yarın', end: '2030-01-01' })).toBeNull()
     expect(st().createLabel({ projectId: 'sr', name: 'l', color: ' ' })).toBeNull()
     expect(st().createLabel({ projectId: 'sr', name: 'l', color: '#fff' })).not.toBeNull()
-    expect(st().createIssue({ projectId: 'sr', title: 'a' }, { kind: 'agent', agentId: 'x' })).not.toBeNull() // createIssue ajan listesinde
+    expect(st().createIssue({ projectId: 'sr', title: 'a' }, mockAgent('x'))).not.toBeNull() // createIssue ajan listesinde
   })
 })
 

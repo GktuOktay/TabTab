@@ -1,4 +1,4 @@
-import type { Comment, Decision, Question, QuestionOption } from '../types'
+import type { Comment, Decision, Question, QuestionOption } from '@tabtab/domain'
 import { ago, base } from './util'
 
 const o = (id: string, label: string, pros: string, cons: string): QuestionOption => ({ id, label, pros, cons })

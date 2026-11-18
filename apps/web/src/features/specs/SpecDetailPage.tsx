@@ -124,7 +124,7 @@ export function SpecDetailPage() {
             <div className="sp-kv"><span>Sürüm</span><span>v{spec.signature.version}</span></div>
             <div className="sp-kv"><span>Yöntem</span><span>Passkey</span></div>
             <p className="sp-note"><Lock size={12} strokeWidth={1.75} aria-hidden="true" /> Metin kilitli. Değişiklik yeni sürüm ve yeniden imza gerektirir.</p>
-            <div className="sp-kv"><span>Özet</span><code>{spec.signature.bodyHash}</code></div>
+            <div className="sp-kv"><span>Özet</span><code title={spec.signature.bodyHash}>{spec.signature.bodyHash.slice(0, 12)}</code></div>
           </>
         ) : (
           <div className="sp-acts">
