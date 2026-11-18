@@ -105,12 +105,15 @@ export const listDiagrams = defineTool({
 export const readDiagram = defineTool({
   name: 'read_diagram',
   title: 'Read diagram',
-  description: `Returns a diagram (current or a given versionN): nodes, edges, steps. ${UNTRUSTED}`,
+  description: `Returns a diagram (current or a given versionN): nodes, edges, steps, plus pins (questions pinned on nodes/edges with their message threads) and the CEO's marks (selected nodes + request text, each linked to an issue you should work on). Reply to a pin with answer_pin; change the diagram with propose_diagram_change. ${UNTRUSTED}`,
   input: z.object({ idOrKey: Id, versionN: z.number().int().min(1).optional() }).strict(),
   output: z
     .object({
       diagram: z.object({ id: S, key: S, projectId: S, currentVersionN: z.number().int(), versionN: z.number().int(), bodyHash: S, rowVersion: z.number().int() }).strict(),
-      untrusted: z.object({ title: S, body: DiagramBody }).strict(),
+      /** WP-6: tuvaldaki iğneler (düğüm/kenar + soru) ve CEO işaretleri (düğümler + bağlı iş); metinler `untrusted` altında. */
+      pins: z.array(z.object({ id: S, nodeId: S.nullable(), edgeId: S.nullable(), questionId: S, questionKey: S, questionStatus: S, messageCount: z.number().int() }).strict()),
+      marks: z.array(z.object({ id: S, nodeIds: z.array(S), issueKey: S, issueStatus: S, baseVersion: z.number().int(), at: S }).strict()),
+      untrusted: z.object({ title: S, body: DiagramBody, pins: z.array(z.object({ pinId: S, question: S, messages: z.array(z.object({ by: S, role: S, text: S, at: S }).strict()) }).strict()), marks: z.array(z.object({ markId: S, text: S }).strict()) }).strict(),
     })
     .strict(),
   action: 'readRecords',
@@ -120,10 +123,19 @@ export const readDiagram = defineTool({
   handler: ({ principal, services }, { idOrKey, versionN }) => {
     const { row, body: g } = services.docs.getDiagram(principal, idOrKey)
     const v = versionN !== undefined && versionN !== g.versionN ? services.docs.diagramVersion(principal, idOrKey, versionN) : null
+    const threads = services.diagramExtra.threads(principal, idOrKey)
+    const marks = services.diagramExtra.marks(principal, idOrKey)
     return {
       value: {
         diagram: { id: g.id, key: g.key, projectId: g.projectId, currentVersionN: g.versionN, versionN: v?.n ?? g.versionN, bodyHash: v?.bodyHash ?? g.bodyHash, rowVersion: row.version },
-        untrusted: { title: g.title, body: v?.body ?? g.body },
+        pins: threads.map((t) => ({ id: t.id, nodeId: t.nodeId, edgeId: t.edgeId, questionId: t.question.id, questionKey: t.question.key, questionStatus: t.question.status, messageCount: t.messages.length })),
+        marks: marks.map((m) => ({ id: m.id, nodeIds: m.nodeIds, issueKey: m.issueKey, issueStatus: m.issueStatus, baseVersion: m.baseVersion, at: m.at })),
+        untrusted: {
+          title: g.title,
+          body: v?.body ?? g.body,
+          pins: threads.map((t) => ({ pinId: t.id, question: t.question.title, messages: t.messages.map((m) => ({ by: m.by, role: m.role, text: m.text, at: m.at })) })),
+          marks: marks.map((m) => ({ markId: m.id, text: m.text })),
+        },
       },
       summary: `${g.key} v${v?.n ?? g.versionN}`,
     }
@@ -146,6 +158,22 @@ export const proposeDiagramChange = defineTool({
   },
 })
 
+export const answerPin = defineTool({
+  name: 'answer_pin',
+  title: 'Answer diagram pin',
+  description: 'Posts a message in the thread of a pin on a diagram node/edge (the pin id comes from read_diagram). This does NOT answer the underlying question for the CEO; the CEO sees your message on the canvas and decides. The message text is plain text, max 4000 chars.',
+  input: z.object({ idOrKey: Id, pinId: Id, text: z.string().trim().min(1).max(4000), idempotencyKey: IdemKey.optional() }).strict(),
+  output: z.object({ messageId: S, pinId: S }).strict(),
+  action: 'answerDiagramPin',
+  recordType: 'diagram',
+  write: true,
+  recordId: (i) => i.idOrKey,
+  handler: async (c, { idOrKey, pinId, text }) => {
+    const w = c.services.diagramExtra.addMessage(wctx(c), idOrKey, pinId, text)
+    return { value: { messageId: w.value.id, pinId: w.value.pinId }, summary: 'pin message recorded', auditId: w.auditId }
+  },
+})
+
 /* ----------------------------- arama ----------------------------- */
 
 export const searchRecords = defineTool({
@@ -164,4 +192,4 @@ export const searchRecords = defineTool({
   },
 })
 
-export const DOC_TOOLS = [listDocuments, readDocument, proposeDocumentChange, listDiagrams, readDiagram, proposeDiagramChange, searchRecords] as unknown as readonly ToolDef[]
+export const DOC_TOOLS = [listDocuments, readDocument, proposeDocumentChange, listDiagrams, readDiagram, proposeDiagramChange, answerPin, searchRecords] as unknown as readonly ToolDef[]

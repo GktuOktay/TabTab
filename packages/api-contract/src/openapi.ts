@@ -14,6 +14,7 @@ import * as upd from './updates.js'
 import * as cht from './chat.js'
 import * as doc from './documents.js'
 import * as dgm from './diagrams.js'
+import * as dgx from './diagram-extra.js'
 import * as fil from './files.js'
 import * as sch from './search.js'
 
@@ -260,6 +261,10 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belgeye yorum', auth: 'CA', body: doc.CreateDocumentCommentInput, ok: { 201: doc.DocumentComment }, errors: [404] })
   add({ method: 'get', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Diyagram iğneleri', auth: 'CA', ok: { 200: dgm.DiagramPinList }, errors: [404] })
   add({ method: 'post', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Düğüme/kenara soru iğnele', auth: 'CA', body: dgm.CreateDiagramPinInput, ok: { 201: dgm.DiagramPin }, errors: [403, 404] })
+  add({ method: 'get', path: '/diagrams/{id}/pin-threads', tag: 'diagrams', summary: 'İğne konuşmaları (soru + mesajlar)', auth: 'CA', ok: { 200: dgx.DiagramPinThreadList }, errors: [404], description: 'CEO görünümü: iğneli soru ve CEO/ajan mesaj dizisi. Müşteri görünümünde boş.' })
+  add({ method: 'post', path: '/diagrams/{id}/pins/{pid}/messages', tag: 'diagrams', summary: 'İğneye mesaj (CEO ve ajan)', auth: 'CA', params: pParams, body: dgx.CreatePinMessageInput, ok: { 201: dgx.PinMessage }, errors: [403, 404, 422] })
+  add({ method: 'get', path: '/diagrams/{id}/marks', tag: 'diagrams', summary: 'CEO işaretleri', auth: 'CA', ok: { 200: dgx.DiagramMarkList }, errors: [404] })
+  add({ method: 'post', path: '/diagrams/{id}/marks', tag: 'diagrams', summary: 'Düğümleri işaretle: ajan için iş aç (CEO)', auth: 'C', body: dgx.CreateDiagramMarkInput, ok: { 201: dgx.DiagramMark }, errors: [403, 404, 422] })
   add({ method: 'post', path: '/files', tag: 'files', summary: 'Dosya yükle', auth: 'CA', multipart: fil.UploadFileForm, ok: { 201: fil.FileMeta }, errors: [403, 404], description: 'Tür içerikten doğrulanır; izinsiz tür ve boyut aşımı 422 validation_failed.' })
   add({ method: 'get', path: '/files/{sha}', tag: 'files', summary: 'Dosya içeriği', auth: 'CA', params: z.object({ sha: z.string().regex(/^[0-9a-f]{64}$/) }), ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'İçerik türü sunucunun doğruladığı tür; nosniff ve sandbox CSP başlıklarıyla.' })
   add({ method: 'post', path: '/projects/{id}/logo', tag: 'projects', summary: 'Proje logosu yükle', auth: 'C', multipart: fil.LogoForm, ok: { 200: fil.LogoResponse }, errors: [403, 404] })

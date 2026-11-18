@@ -22,6 +22,12 @@ export const DiagramNode = z.strictObject({
   x: z.number().min(-1e6).max(1e6),
   y: z.number().min(-1e6).max(1e6),
   issueKey: z.string().max(40).optional(),
+  /** WP-6: yapışkan not (`not`) ya da gruplama çerçevesi (`grup`); düz düğümde yok. */
+  shape: z.enum(['not', 'grup']).optional(),
+  /** WP-6: bir `grup` düğümünün çocuğu. */
+  parentId: Id.optional(),
+  w: z.number().min(10).max(5000).optional(),
+  h: z.number().min(10).max(5000).optional(),
 })
 export const DiagramEdge = z.strictObject({ id: Id, source: Id, target: Id, label: Label.optional() })
 export const DiagramStep = z.strictObject({ nodes: z.array(Id).max(DIAGRAM_LIMITS.nodes), edges: z.array(Id).max(DIAGRAM_LIMITS.edges), text: z.string().max(1000) })
@@ -39,6 +45,8 @@ export const DiagramBody = z
       if (ids.has(n.id)) ctx.addIssue({ code: 'custom', message: 'duplicate_node', path: ['nodes'] })
       ids.add(n.id)
     }
+    const shapes = new Map(b.nodes.map((n) => [n.id, n.shape]))
+    for (const n of b.nodes) if (n.parentId !== undefined && (n.parentId === n.id || shapes.get(n.parentId) !== 'grup')) ctx.addIssue({ code: 'custom', message: 'bad_parent', path: ['nodes'] })
     const eids = new Set<string>()
     for (const e of b.edges) {
       if (eids.has(e.id)) ctx.addIssue({ code: 'custom', message: 'duplicate_edge', path: ['edges'] })

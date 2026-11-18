@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../data/records'
-import { repo, type DocSummary } from '../../repo'
+import { repo, type DiagramFull, type DocSummary } from '../../repo'
 
 // B3 (spec-0003) http modu okuma/yazma kancaları: belgeler, diyagramlar. Tüm anahtarlar `['b3', …]` altındadır; her yazma hepsini geçersiz kılar.
 
@@ -16,6 +16,8 @@ export const b3 = {
   diagramVersions: (id: string) => ['b3', 'diagram', id, 'versions'] as const,
   diagramDiff: (id: string, from: number, to: number) => ['b3', 'diagram', id, 'diff', from, to] as const,
   diagramProposals: (id: string) => ['b3', 'diagram', id, 'proposals'] as const,
+  diagramPins: (id: string) => ['b3', 'diagram', id, 'pins'] as const,
+  diagramMarks: (id: string) => ['b3', 'diagram', id, 'marks'] as const,
 }
 
 export const useDocList = () => useQuery({ queryKey: b3.docs, queryFn: () => unwrap(repo.docs.list()) })
@@ -31,6 +33,21 @@ export const useDiagramVersions = (id: string | undefined) => useQuery({ queryKe
 export const useDiagramDiff = (id: string | undefined, from: number | null, to: number | null) =>
   useQuery({ queryKey: b3.diagramDiff(id ?? '', from ?? 0, to ?? 0), enabled: !!id && from !== null && to !== null, queryFn: () => unwrap(repo.diagrams.diff(id!, from!, to!)) })
 export const useDiagramProposals = (id: string | undefined) => useQuery({ queryKey: b3.diagramProposals(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.proposals(id!)) })
+
+export const useDiagramPins = (id: string | undefined) => useQuery({ queryKey: b3.diagramPins(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.pinThreads(id!)) })
+export const useDiagramMarks = (id: string | undefined) => useQuery({ queryKey: b3.diagramMarks(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.marks(id!)) })
+
+/** WP-6 tuval eylemleri: kaydet (yeni sürüm, If-Match), iğne, iğne yanıtı, CEO işareti. */
+export function useCanvasActions() {
+  const qc = useQueryClient()
+  const done = () => qc.invalidateQueries({ queryKey: b3.all })
+  return {
+    save: useMutation({ mutationFn: (i: { id: string; body: Pick<DiagramFull, 'nodes' | 'edges' | 'steps' | 'mermaid'>; summary?: string }) => unwrap(repo.diagrams.save(i.id, i.body, i.summary)), onSuccess: done }),
+    pin: useMutation({ mutationFn: (i: { id: string; projectId: string; target: { nodeId?: string; edgeId?: string }; title: string }) => unwrap(repo.diagrams.pin(i.id, i.projectId, i.target, i.title)), onSuccess: done }),
+    reply: useMutation({ mutationFn: (i: { id: string; pinId: string; text: string }) => unwrap(repo.diagrams.reply(i.id, i.pinId, i.text)), onSuccess: done }),
+    mark: useMutation({ mutationFn: (i: { id: string; nodeIds: string[]; text: string }) => unwrap(repo.diagrams.mark(i.id, i.nodeIds, i.text)), onSuccess: done }),
+  }
+}
 
 /** Yazma eylemleri: başarıda tüm B3 sorguları yeniden yüklenir; hata `Error.message` (Türkçe) olarak döner. */
 export function useDocActions() {

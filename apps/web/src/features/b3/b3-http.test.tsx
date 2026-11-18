@@ -133,7 +133,7 @@ describe('Mimari (http)', () => {
   it('diyagram listesi; seçilince tuval ve sürüm farkı (yapısal)', async () => {
     await mount('/mimari')
     fireEvent.click(await screen.findByRole('link', { name: /Akış/ }))
-    expect(await screen.findByRole('img', { name: /Akış: 2 düğüm, 1 kenar/ })).toBeTruthy()
+    expect(await screen.findByRole('group', { name: /Akış: 2 düğüm, 1 kenar/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: /Sürümler/ }))
     const diff = await screen.findByTestId('diagram-diff')
     expect(diff.textContent).toContain('Eklenen düğüm: c')

@@ -10,6 +10,7 @@ import { registerApprovalRoutes } from '../approvals/routes.js'
 import { registerGitRoutes } from '../git/routes.js'
 import { registerMiscRoutes } from '../misc/routes.js'
 import { registerDocRoutes } from '../docs/routes.js'
+import { registerDiagramExtraRoutes } from '../docs/diagram-extra-routes.js'
 import { registerFileRoutes } from '../files/routes.js'
 import { registerSearchRoutes } from '../search/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
@@ -197,6 +198,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerEventRoutes(app, deps)
   registerScheduleRoutes(app, deps)
   registerDocRoutes(app, deps)
+  registerDiagramExtraRoutes(app, deps)
   await registerFileRoutes(app, deps)
   registerSearchRoutes(app, deps)
 }

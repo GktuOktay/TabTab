@@ -26,6 +26,7 @@ import { UpdateService } from './update/service.js'
 import { MiscService } from './misc/service.js'
 import { DocsRepo } from './docs/repo.js'
 import { DocsService } from './docs/service.js'
+import { DiagramExtraService } from './docs/diagram-extra.js'
 import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
 import { SearchService } from './search/service.js'
@@ -69,6 +70,7 @@ export interface Services {
   updates: UpdateService
   /** B3 (spec-0003) */
   docs: DocsService
+  diagramExtra: DiagramExtraService
   files: FileService
   search: SearchService
   importer: ImportService
@@ -107,7 +109,8 @@ export function createServices(d: ServicesDeps): Services {
   const misc = new MiscService(core)
   const issues = new IssueService(work)
   const projects = new ProjectService(work)
-  const docs = new DocsService(core, new DocsRepo(d.db))
+  const docsRepo = new DocsRepo(d.db)
+  const docs = new DocsService(core, docsRepo)
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -134,6 +137,7 @@ export function createServices(d: ServicesDeps): Services {
     chat: new ChatService(core),
     schedules: new ScheduleService(core, { misc, issues }),
     docs,
+    diagramExtra: new DiagramExtraService(core, docsRepo, issues),
     files: new FileService(core),
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs),

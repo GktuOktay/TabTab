@@ -1,4 +1,4 @@
-import { Diagram, DiagramDiff, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z } from '@tabtab/api-contract'
+import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
 import { fetchAll } from './http-modules'
 import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchRepo } from './types'
@@ -39,8 +39,10 @@ const toDiagram = (d: DiagramRaw): DiagramFull => ({
   nodeCount: d.nodeCount,
   pendingProposals: d.pendingProposals,
   updatedAt: d.updatedAt,
-  nodes: d.body.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, status: n.status, x: n.x, y: n.y, ...(n.issueKey ? { issueKey: n.issueKey } : {}) })),
+  nodes: d.body.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, status: n.status, x: n.x, y: n.y, ...(n.issueKey ? { issueKey: n.issueKey } : {}), ...(n.shape ? { shape: n.shape } : {}), ...(n.parentId ? { parentId: n.parentId } : {}), ...(n.w !== undefined ? { w: n.w } : {}), ...(n.h !== undefined ? { h: n.h } : {}) })),
   edges: d.body.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.label ? { label: e.label } : {}) })),
+  steps: d.body.steps.map((s) => ({ nodes: s.nodes, edges: s.edges, text: s.text })),
+  ...(d.body.mermaid ? { mermaid: d.body.mermaid } : {}),
 })
 
 const proposals = async (c: HttpClient, base: string, id: string) => {
@@ -109,6 +111,32 @@ export function makeDiagrams(c: HttpClient): DiagramsRepo {
     },
     proposals: (id) => proposals(c, '/diagrams', id),
     decide: (id, pid, d) => decide(c, '/diagrams', id, pid, d),
+    async save(id, body, summary) {
+      const r = await c.request('PATCH', `/diagrams/${enc(id)}`, { body: { body, ...(summary ? { summary } : {}) }, schema: Diagram, ifMatch: true })
+      return r.ok ? succeed(toDiagram(r.data)) : r
+    },
+    async pinThreads(id) {
+      const r = await c.request('GET', `/diagrams/${enc(id)}/pin-threads`, { schema: DiagramPinThreadList })
+      return r.ok ? succeed(r.data) : r
+    },
+    async pin(id, projectId, target, title) {
+      const q = await c.request('POST', '/questions', { body: { projectId, title, source: 'diyagram' }, schema: CreateQuestionResponse })
+      if (!q.ok) return q
+      const r = await c.request('POST', `/diagrams/${enc(id)}/pins`, { body: { ...target, questionId: q.data.id }, schema: DiagramPin })
+      return r.ok ? succeed(null) : r
+    },
+    async reply(id, pinId, text) {
+      const r = await c.request('POST', `/diagrams/${enc(id)}/pins/${enc(pinId)}/messages`, { body: { text }, schema: PinMessage })
+      return r.ok ? succeed(null) : r
+    },
+    async marks(id) {
+      const r = await c.request('GET', `/diagrams/${enc(id)}/marks`, { schema: DiagramMarkList })
+      return r.ok ? succeed(r.data) : r
+    },
+    async mark(id, nodeIds, text) {
+      const r = await c.request('POST', `/diagrams/${enc(id)}/marks`, { body: { nodeIds, text }, schema: DiagramMark })
+      return r.ok ? succeed(r.data) : r
+    },
   }
 }
 

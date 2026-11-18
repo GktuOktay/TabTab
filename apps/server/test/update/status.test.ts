@@ -35,7 +35,7 @@ describe('B4 güncelleme durumu (Ayarlar > Güncelleme için GET /system/update)
     const w = await workEnv()
     try {
       const s0 = body(await w.ceo('GET', '/system/update'))
-      expect(s0).toMatchObject({ current: { version: '1.2.3', commit: 'abc1234', migration: '0300_git_updates' }, maintenance: false, lastRun: null, runs: [] })
+      expect(s0).toMatchObject({ current: { version: '1.2.3', commit: 'abc1234', migration: '0700_diagram_canvas' }, maintenance: false, lastRun: null, runs: [] })
       expect(s0.policy).toMatchObject({ issuer: 'https://token.actions.githubusercontent.com', workflow: '.github/workflows/release.yml' })
 
       const { UpdateRecordInput } = await import('@tabtab/api-contract')

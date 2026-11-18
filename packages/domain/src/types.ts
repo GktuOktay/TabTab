@@ -518,6 +518,11 @@ export interface DiagramNode {
   y: number
   /** Bağlı iş anahtarı (SRI-51): durum rozeti bu işe gider. */
   issueKey?: string
+  /** WP-6: yapışkan not ya da gruplama çerçevesi. */
+  shape?: 'not' | 'grup'
+  parentId?: string
+  w?: number
+  h?: number
 }
 export interface DiagramEdge {
   id: string

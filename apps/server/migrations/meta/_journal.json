@@ -64,6 +64,13 @@
       "when": 1763424300000,
       "tag": "0300_git_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 700,
+      "version": "6",
+      "when": 1763424700000,
+      "tag": "0700_diagram_canvas",
+      "breakpoints": true
     }
   ]
 }
