@@ -36,7 +36,7 @@ describe('T-7 pragma ve şema', () => {
   it('§6.1 tabloları var', () => {
     const { db } = mk()
     const names = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((r) => r.name)
-    for (const t of ['ceo_user', 'webauthn_credential', 'enroll_code', 'session', 'webauthn_challenge', 'agent', 'agent_token', 'idempotency_key', 'audit_event', 'audit_anchor', 'project_counter', 'job_run', 'notification']) {
+    for (const t of ['project', 'project_key_alias', 'project_link', 'phase', 'issue_state', 'label', 'cycle', 'module', 'issue', 'issue_label', 'issue_module', 'issue_relation', 'issue_activity', 'comment', 'question', 'question_option', 'question_answer', 'decision', 'decision_option', 'spec', 'spec_version', 'spec_gate', 'gate_result', 'spec_finding', 'signature', 'approval', 'expectation', 'agent_cursor', 'record_link', 'ceo_user', 'webauthn_credential', 'enroll_code', 'session', 'webauthn_challenge', 'agent', 'agent_token', 'idempotency_key', 'audit_event', 'audit_anchor', 'project_counter', 'job_run', 'notification']) {
       expect(names).toContain(t)
     }
   })
@@ -64,7 +64,8 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const { db } = mk()
     const r = migrate(db)
     expect(r.applied).toEqual([])
-    expect(r.triggers.sort()).toEqual(['audit_chain_link', 'audit_no_delete', 'audit_no_update'])
+    expect(r.triggers.sort()).toEqual([...loadMigrationBundle().expectedTriggers].sort())
+    expect(r.triggers).toEqual(expect.arrayContaining(['audit_chain_link', 'audit_no_delete', 'audit_no_update']))
     expect(migrationState(db)).toMatchObject({ upToDate: true, triggersOk: true })
     expect(pragmaValue(db, 'foreign_keys')).toBe(1)
   })
@@ -81,20 +82,21 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
+    const N = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR).entries.length
     // normal (korumasız) tabloyu yeniden yaratan ikinci migration: notification
     writeFileSync(
-      join(dir, '0003_rebuild_notification.sql'),
+      join(dir, `${String(N).padStart(4, '0')}_rebuild_notification.sql`),
       'CREATE TABLE notification_new (id text PRIMARY KEY, x text);\nDROP TABLE notification;\nALTER TABLE notification_new RENAME TO notification;\n',
     )
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_rebuild_notification', breakpoints: true })
+    j.entries.push({ idx: N, version: '6', when: 1763424003000 + N, tag: `${String(N).padStart(4, '0')}_rebuild_notification`, breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     const { db } = mk({ migrated: false })
     const first = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
-    expect(first.entries.length).toBe(3)
+    expect(first.entries.length).toBe(N)
     const r = migrate(db, { dir })
-    expect(r.applied).toHaveLength(4)
-    expect(r.triggers).toHaveLength(3)
+    expect(r.applied).toHaveLength(N + 1)
+    expect(r.triggers).toHaveLength(first.expectedTriggers.length)
     expect(pragmaValue(db, 'foreign_keys')).toBe(1)
   })
 
@@ -103,9 +105,10 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
-    writeFileSync(join(dir, '0003_bad.sql'), 'CREATE TABLE ok_table (id text);\nINSERT INTO no_such_table VALUES (1);\n')
+    const N = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR).entries.length
+    writeFileSync(join(dir, `${String(N).padStart(4, '0')}_bad.sql`), 'CREATE TABLE ok_table (id text);\nINSERT INTO no_such_table VALUES (1);\n')
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_bad', breakpoints: true })
+    j.entries.push({ idx: N, version: '6', when: 1763424003000 + N, tag: `${String(N).padStart(4, '0')}_bad`, breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     expect(() => migrate(db, { dir })).toThrow(MigrationError)
     expect(db.inTransaction).toBe(false)
@@ -122,7 +125,8 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const t = readFileSync(join(dir, 'triggers.sql'), 'utf8').replace(/-- TR-2[\s\S]*?END;\n/, '-- CREATE TRIGGER audit_no_delete (kaldırıldı)\n')
     writeFileSync(join(dir, 'triggers.sql'), t)
     const r = migrate(db, { dir })
-    expect(r.triggers.sort()).toEqual(['audit_chain_link', 'audit_no_update'])
+    expect(r.triggers).toEqual(expect.arrayContaining(['audit_chain_link', 'audit_no_update']))
+    expect(r.triggers).not.toContain('audit_no_delete')
   })
 
   it('uygulanmış migration dosyası değişirse reddedilir (tampered)', () => {
@@ -139,9 +143,10 @@ describe('T-7 migration sarmalayıcısı (§14.1)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
-    writeFileSync(join(dir, '0003_evil.sql'), 'ALTER TABLE audit_event RENAME TO audit_event_old;\n')
+    const N = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR).entries.length
+    writeFileSync(join(dir, `${String(N).padStart(4, '0')}_evil.sql`), 'ALTER TABLE audit_event RENAME TO audit_event_old;\n')
     const j = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8'))
-    j.entries.push({ idx: 3, version: '6', when: 1763424003000, tag: '0003_evil', breakpoints: true })
+    j.entries.push({ idx: N, version: '6', when: 1763424003000 + N, tag: `${String(N).padStart(4, '0')}_evil`, breakpoints: true })
     writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(j))
     try {
       migrate(db, { dir })

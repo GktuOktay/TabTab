@@ -15,6 +15,10 @@ function make() {
   const t = tempDb()
   cleanups.push(t.cleanup)
   const clock = fakeClock()
+  // T-14: `notification.project_id` artık `project` FK'si; testte kullanılan projeler yaratılır.
+  for (const id of ['p1', 'p2']) {
+    t.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES (?, ?, 't', '2026-01-01', '2026-12-31', '2026-11-18T00:00:00Z', '2026-11-18T00:00:00Z')").run(id, id === 'p1' ? 'PA' : 'PB')
+  }
   const svc = new NotificationService(t.db, domainClock(clock), ulidIdGen(() => clock.now().getTime()))
   return { ...t, clock, svc }
 }
