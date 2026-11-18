@@ -28,6 +28,7 @@ import { DocsRepo } from './docs/repo.js'
 import { DocsService } from './docs/service.js'
 import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
+import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
@@ -72,6 +73,7 @@ export interface Services {
   files: FileService
   search: SearchService
   importer: ImportService
+  planeImporter: PlaneImportService
 }
 
 export interface ServicesDeps {
@@ -108,6 +110,7 @@ export function createServices(d: ServicesDeps): Services {
   const issues = new IssueService(work)
   const projects = new ProjectService(work)
   const docs = new DocsService(core, new DocsRepo(d.db))
+  const files = new FileService(core)
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -134,8 +137,9 @@ export function createServices(d: ServicesDeps): Services {
     chat: new ChatService(core),
     schedules: new ScheduleService(core, { misc, issues }),
     docs,
-    files: new FileService(core),
+    files,
     search: new SearchService(d.db, repo),
-    importer: new ImportService(core, projects, docs),
+    importer: new ImportService(core, projects, docs, files),
+    planeImporter: new PlaneImportService(core, projects),
   }
 }

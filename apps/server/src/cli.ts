@@ -18,12 +18,12 @@ import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
 import { backupSnapshotJob } from './jobs/handlers.js'
 import { NotificationService } from './notifications/service.js'
 import { UpdateService } from './update/service.js'
-import { runDocsSync, runImportBookStack } from './cli/b3.js'
+import { runDocsSync, runImportBookStack, runImportPlane, runImportVerify } from './cli/b3.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
@@ -140,6 +140,10 @@ async function main(argv: string[]): Promise<number> {
       return runDocsSync(config, logger, rest)
     case 'import-bookstack':
       return runImportBookStack(config, logger, rest)
+    case 'import-plane':
+      return runImportPlane(config, logger, rest)
+    case 'import-verify':
+      return runImportVerify(config, logger, rest)
     case 'demo-seed': {
       // §14.3: yalnız üretim dışında ve boş veritabanında; örnek imzalar geçersizdir.
       if (config.env === 'production') {
