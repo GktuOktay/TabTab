@@ -15,5 +15,6 @@ button{font-family:inherit}
 .lead{color:var(--text-subtle);max-width:760px;margin:4px 0 16px}
 .content{max-width:1080px;margin:0 auto;padding:24px 32px 96px}
 .content.wide{max-width:none}
+.card,.grid>*{min-width:0}
 .hide-m{}
 @media (max-width:860px){.content{padding:16px 16px 96px}.hide-m{display:none!important}}
