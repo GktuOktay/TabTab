@@ -89,7 +89,7 @@ export const AddGateInput = z.strictObject({ gate: GateName }).openapi('AddGateI
 export const SetVisibilityInput = z.strictObject({ visibility: Visibility }).openapi('SetVisibilityInput')
 /** `PATCH /{type}/{id}/visibility` (K-33, yalnız CEO): yeni görünürlük ve satır sürümü. */
 export const SetVisibilityResponse = z.strictObject({ id: z.string(), visibility: Visibility, rowVersion: RowVersion }).openapi('SetVisibilityResponse')
-export const VISIBILITY_TYPES = ['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects'] as const
+export const VISIBILITY_TYPES = ['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects', 'requirements', 'risks', 'deliveries', 'reports', 'goals', 'work-packages'] as const
 
 export const SignSpecInput = z
   .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce, assertion: AssertionResponse })

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, ListAuditQuery, ListByProjectQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -79,15 +79,6 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
       const w = audited(reply, misc.setVisibility(writeCtx(request), type, param(request), parse(SetVisibilityInput, request.body).visibility, match))
       setEtag(reply, w.id, w.rowVersion)
       return w
-    })
-  }
-
-  /* ----- salt okunur kayıtlar (B1): tablolar B2'de; boş sayfa ----- */
-  for (const path of ['goals', 'requirements', 'risks', 'deliveries', 'reports']) {
-    app.get(`/${path}`, { config: READ(path) }, async (request) => {
-      assertCursorShape(query(request).cursor)
-      parse(ListByProjectQuery, request.query)
-      return misc.emptyPage()
     })
   }
 }

@@ -5,19 +5,26 @@ import type {
   Counts,
   Cycle,
   Decision,
+  Delivery,
   DiagramEdge,
   DiagramNode,
   Expectation,
+  Goal,
   Issue,
   IssueState,
   IssueStatus,
   Label,
   Module,
+  Phase,
   Project,
   Question,
   RelationType,
+  Report,
+  Requirement,
+  Risk,
   Scope,
   Spec,
+  WorkPackage,
 } from '@tabtab/domain'
 import type { AnswerInput, CreateIssueInput, IssuePatch, ProjectInput } from '../mocks/store'
 
@@ -258,6 +265,28 @@ export interface ChatRepo {
   markRead(channelId: string, upTo?: number): Promise<Result<{ cursor: number; unread: number }>>
 }
 
+/* ---------- WP-3: planlama kayıtları (faz, iş paketi, amaç, ister, risk, teslim, rapor) ---------- */
+
+export interface PlanRecords {
+  phases: Phase
+  workPackages: WorkPackage
+  goals: Goal
+  requirements: Requirement
+  risks: Risk
+  deliveries: Delivery
+  reports: Report
+}
+export type PlanRecordKey = keyof PlanRecords
+
+export interface PlanningRepo {
+  /** Tüm sayfalar toplanır; sunucu görünürlük ve kapsamla süzer. */
+  list<K extends PlanRecordKey>(key: K): Promise<Result<Array<PlanRecords[K]>>>
+  markReportRead(id: string): Promise<Result<Report>>
+  /** Teslime bağlı işleri DEĞİŞTİRİR (aynı proje). */
+  linkDelivery(id: string, issueIds: string[]): Promise<Result<Delivery>>
+  setWorkPackagePaused(id: string, paused: boolean): Promise<Result<WorkPackage>>
+}
+
 /* ---------- B3: belge, diyagram, arama (spec-0003) ---------- */
 
 export interface DocSummary {
@@ -449,6 +478,8 @@ export interface Repo {
   counters: CountersRepo
   agents: AgentsRepo
   chat: ChatRepo
+  /** WP-3 */
+  planning: PlanningRepo
   /** B3 */
   docs: DocsRepo
   diagrams: DiagramsRepo

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { Approval, Decision, Expectation, Issue, Project, Question, RelationType, Spec } from '@tabtab/domain'
+import type { Approval, Decision, Delivery, Expectation, Issue, Project, Question, RelationType, Report, Spec, WorkPackage } from '@tabtab/domain'
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type CreateIssueInput, type IssuePatch, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
@@ -39,6 +39,9 @@ export interface Actions {
   markNotificationRead(id: string): Promise<Result<null>>
   markAllNotificationsRead(): Promise<Result<null>>
   setCustomerView(on: boolean): Promise<Result<boolean>>
+  markReportRead(id: string): Promise<Result<Report>>
+  linkDelivery(id: string, issueIds: string[]): Promise<Result<Delivery>>
+  setWorkPackagePaused(id: string, paused: boolean): Promise<Result<WorkPackage>>
   createAgent(id: string, displayName: string): Promise<Result<AgentAccount>>
   createToken(agentId: string, req: TokenRequest): Promise<Result<{ tokenId: string; token: string }>>
   revokeToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
@@ -85,6 +88,9 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     markNotificationRead: w((id: string) => repo.notifications.markRead(id)),
     markAllNotificationsRead: w(() => repo.notifications.markAllRead()),
     setCustomerView: w((on: boolean) => repo.auth.setCustomerView(on), { all: true }),
+    markReportRead: w((id: string) => repo.planning.markReportRead(id)),
+    linkDelivery: w((id: string, ids: string[]) => repo.planning.linkDelivery(id, ids)),
+    setWorkPackagePaused: w((id: string, paused: boolean) => repo.planning.setWorkPackagePaused(id, paused)),
     createAgent: w((id: string, name: string) => repo.agents.create(id, name)),
     createToken: w((agent: string, req: TokenRequest) => repo.agents.createToken(agent, req)),
     revokeToken: w((agent: string, token: string, reason: string) => repo.agents.revokeToken(agent, token, reason)),

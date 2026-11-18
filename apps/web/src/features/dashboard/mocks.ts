@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useAllProjects, useApprovals, useB2Records, useCustomerView, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
+import { useAllProjects, useApprovals, usePlanRecords, useCustomerView, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
 import { visibleRecords } from '../../mocks/selectors'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '@tabtab/domain'
@@ -32,9 +32,9 @@ export function useDashData(): DashData {
     approvals: useApprovals().data,
     expectations: useExpectations().data,
     issues: useIssues().data,
-    deliveries: useB2Records('deliveries'),
-    reports: useB2Records('reports'),
-    risks: useB2Records('risks'),
+    deliveries: usePlanRecords('deliveries'),
+    reports: usePlanRecords('reports'),
+    risks: usePlanRecords('risks'),
     notifications: useNotifications().data,
   }
   return useMemo(() => {
@@ -118,12 +118,12 @@ export interface ProjectStats {
 /** Proje kartı sayaçları (müşteri görünümüne uyar): aktif faz ilerlemesi, açık iş/soru, imza bekleyen spec, risk. */
 export function useProjectStats(projects: Project[]): Record<string, ProjectStats> {
   const cv = useCustomerView()
-  const phases = useB2Records('phases')
+  const phases = usePlanRecords('phases')
   const issues = useIssues().data
   const questions = useQuestions().data
   const approvals = useApprovals().data
   const specs = useSpecs().data
-  const risks = useB2Records('risks')
+  const risks = usePlanRecords('risks')
   return useMemo(() => {
     const out: Record<string, ProjectStats> = {}
     for (const p of projects) {

@@ -18,7 +18,7 @@ import {
   type FilterState,
 } from '../../ui'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useB2Records, useCustomerView } from '../../data'
+import { usePlanRecords, useCustomerView } from '../../data'
 import type { Question } from '@tabtab/domain'
 import { QUESTION_SORT, QUESTION_SPEC, SORT_KEYS, useCarrySearch } from './hooks'
 import { QUESTION_STATUS, keyNumber } from './labels'
@@ -50,7 +50,7 @@ export function QuestionsListPage() {
   const search = useCarrySearch()
   const { projects, ids, multi } = useScope()
   const all = useScopedRecords('questions') as Question[]
-  const allPhases = useB2Records('phases')
+  const allPhases = usePlanRecords('phases')
   const phases = useMemo(() => allPhases.filter((p) => ids.includes(p.projectId)), [allPhases, ids])
   const customerView = useCustomerView()
   const [filter, setFilter] = useUrlFilter()

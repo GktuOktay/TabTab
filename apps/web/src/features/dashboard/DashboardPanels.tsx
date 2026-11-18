@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, Checkbox, ConfirmDialog, Lozenge, ProjectBadge, RelativeTime, Segmented, cx } from '../../ui'
 import { usePreferences } from '../../app/preferences'
-import { useActions, useB2Records, useIssueMeta } from '../../data'
+import { useActions, usePlanRecords, useIssueMeta } from '../../data'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { recommendedOptionOf } from '../questions/recommend'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
@@ -164,7 +164,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
 export function ProjectList({ d }: { d: DashData }) {
   const to = useScopedTo()
   const cycles = useIssueMeta().data.cycles
-  const phases = useB2Records('phases')
+  const phases = usePlanRecords('phases')
   const rows = useMemo(() => buildProjectRows(d, cycles, phases), [d, cycles, phases])
   return (
     <Section id="h-list" title="Projeler" actions={<Link to={to('/projeler')}>Tümü</Link>}>

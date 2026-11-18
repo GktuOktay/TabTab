@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCheck, FileBarChart, HelpCircle, ListPlus } from 'lucide-react'
-import { useStore } from '../../mocks/store'
+import { useActions, useQuickRequest } from '../../data'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Report } from '@tabtab/domain'
 import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Menu, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
@@ -22,8 +22,8 @@ export function ReportsPage() {
   const { projects, multi } = useScope()
   const all = useScopedRecords('reports')
   const [sort, setSort] = useUrlSort(undefined, sortKeys(REPORT_SORT, ['author', 'status', 'project']))
-  const markRead = useStore((s) => s.markReportRead)
-  const createQuick = useStore((s) => s.createQuickRequest)
+  const actions = useActions()
+  const createQuick = useQuickRequest()
   const [filter, setFilter] = useUrlFilter()
   const [unreadOnly, setUnreadOnly] = useState(false)
 
@@ -40,7 +40,7 @@ export function ReportsPage() {
     })
 
   const spawn = (r: Report, what: 'soru' | 'iş') => {
-    createQuick({ text: `[${what === 'soru' ? 'Soru' : 'İş'}] ${r.key} raporundan: ${r.title}`, projectId: r.projectId, lane: 'auto' })
+    createQuick?.({ text: `[${what === 'soru' ? 'Soru' : 'İş'}] ${r.key} raporundan: ${r.title}`, projectId: r.projectId, lane: 'auto' })
     pushFlag({ channel: 'basari', title: what === 'soru' ? 'Soru açma isteği gönderildi' : 'İş açma isteği gönderildi', description: `${r.key} bağlam olarak eklendi.` })
   }
 
@@ -99,7 +99,7 @@ export function ReportsPage() {
         title={open?.title ?? 'Rapor'}
         width={560}
         actions={
-          open && (
+          open && createQuick && (
             <Menu
               label="Bundan aç"
               trigger={(p) => <Button {...p} size="sm"><ListPlus size={16} strokeWidth={1.75} aria-hidden="true" /> Bundan aç</Button>}
@@ -127,7 +127,7 @@ export function ReportsPage() {
               </>
             )}
             <div className="u-margin-top-16">
-              <Button variant="primary" disabled={isRead(open)} onClick={() => { markRead(open.id); pushFlag({ channel: 'basari', title: 'Okundu olarak işaretlendi', description: open.title }) }}>
+              <Button variant="primary" disabled={isRead(open)} onClick={() => { void actions.markReportRead(open.id).then((r) => { if (r.ok) pushFlag({ channel: 'basari', title: 'Okundu olarak işaretlendi', description: open.title }) }) }}>
                 <CheckCheck size={16} strokeWidth={1.75} aria-hidden="true" /> {isRead(open) ? 'Okundu' : 'Okudum'}
               </Button>
             </div>

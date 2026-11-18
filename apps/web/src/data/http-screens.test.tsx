@@ -52,6 +52,7 @@ beforeEach(() => {
     http.get(`${B}/approvals`, () => HttpResponse.json(page([approvalRec(uid(41))]))),
     http.get(`${B}/expectations`, () => HttpResponse.json(page([expectationRec(uid(51))]))),
     http.get(`${B}/notifications`, () => HttpResponse.json(page([notificationRec(uid(61))]))),
+    ...['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries', 'reports'].map((t) => http.get(`${B}/${t}`, () => HttpResponse.json(page([])))),
     http.get(`${B}/counters`, () => HttpResponse.json({ questions: 1, approvals: 1, expectations: 1, notifications: 1 })),
     http.get(`${B}/audit`, () => (customerView ? problemResponse(404, 'not_found') : HttpResponse.json(page([])))),
     http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: true, checked: 0, lastAnchor: null })),
@@ -123,9 +124,13 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
   })
 
-  it('B2 ekranları (riskler) "yakında (B2)" bilgisini gösterir', async () => {
+  it('Riskler sunucudan gelir (WP-3): kayıt satırı ve seviye görünür, "yakında" yok', async () => {
+    const risk = { id: uid(71), key: 'SR-RK1', title: 'Sunucu riski', phaseId: null, projectId: P1, visibility: 'internal', createdAt: AT, updatedAt: AT, rowVersion: 1, status: 'open', probability: 5, impact: 4, mitigation: 'Önlem', ownerId: null }
+    server.use(http.get(`${B}/risks`, () => HttpResponse.json(page([risk]))))
     await mount('/riskler')
-    expect(await screen.findByText(/yakında \(B2\)/)).toBeTruthy()
+    expect((await screen.findAllByText('Sunucu riski')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Yüksek').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/yakında/)).toBeNull()
   })
 
   it('spec imzası: düz metin + önceki imzalı sürümle fark + KR-1 rozeti; passkey ile imza gövdesi bodyHash taşır', async () => {

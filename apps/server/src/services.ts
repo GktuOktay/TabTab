@@ -24,6 +24,7 @@ import type { GitExecutor, GitReader } from './git/ports.js'
 import { GitService } from './git/service.js'
 import { UpdateService } from './update/service.js'
 import { MiscService } from './misc/service.js'
+import { PlanningService } from './planning/service.js'
 import { DocsRepo } from './docs/repo.js'
 import { DocsService } from './docs/service.js'
 import { DiagramExtraService } from './docs/diagram-extra.js'
@@ -63,6 +64,8 @@ export interface Services {
   specs: SpecService
   approvals: ApprovalService
   misc: MiscService
+  /** WP-3: faz, iş paketi, amaç, ister, risk, teslim, rapor */
+  planning: PlanningService
   /** B2 (spec-0002) */
   events: EventService
   chat: ChatService
@@ -138,6 +141,7 @@ export function createServices(d: ServicesDeps): Services {
     specs,
     approvals,
     misc,
+    planning: new PlanningService(core),
     git: new GitService(core, approvals, { reader: d.gitReader ?? new GitCliReader(), executor }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,

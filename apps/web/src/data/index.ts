@@ -30,6 +30,6 @@ export {
   type MigratedKey,
 } from './records'
 export { useGit } from './git'
-export { useB2Records, useQuickRequest, useNotifPrefs, type B2Key } from './b2'
+export { usePlanRecords, useQuickRequest, useNotifPrefs, type PlanKey } from './planning'
 export { keys } from './keys'
 export type { Read } from './types'

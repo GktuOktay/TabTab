@@ -3,7 +3,7 @@ import type { Db } from '../db/connection.js'
 // Ortak satır işlemleri (yalnız repo dosyaları kullanır): beyaz listeli tablo, satır sürümü artar (`version + 1`).
 
 type Val = string | number | null
-const TABLES = new Set(['question', 'decision', 'spec', 'approval', 'expectation', 'issue', 'phase', 'project'])
+const TABLES = new Set(['question', 'decision', 'spec', 'approval', 'expectation', 'issue', 'phase', 'project', 'work_package', 'goal', 'requirement', 'risk', 'delivery', 'report'])
 
 export function bumpRow(db: Db, table: string, id: string, fields: Record<string, Val>, nowIso: string): void {
   if (!TABLES.has(table)) throw new Error('bad table name')

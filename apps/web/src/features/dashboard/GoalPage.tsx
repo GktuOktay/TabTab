@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { TriangleAlert } from 'lucide-react'
 import { Card, EmptyState, Lozenge, PageHeader } from '../../ui'
-import { useB2Records, useCustomerView, useProjectRecords } from '../../data'
+import { usePlanRecords, useCustomerView, useProjectRecords } from '../../data'
 import { visibleRecords } from '../../mocks/selectors'
 import './dashboard.css'
 
@@ -57,7 +57,7 @@ export function GoalPage() {
 }
 
 function useGoal(projectId: string) {
-  const all = useB2Records('goals')
+  const all = usePlanRecords('goals')
   const cv = useCustomerView()
   return useMemo(() => visibleRecords(all.filter((g) => g.projectId === projectId), cv), [all, projectId, cv])
 }
