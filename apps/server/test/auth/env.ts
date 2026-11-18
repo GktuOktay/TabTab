@@ -5,7 +5,7 @@ import { ulidIdGen } from '../../src/ids.js'
 import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { NotificationService } from '../../src/notifications/service.js'
-import { createServices } from '../../src/services.js'
+import { createServices, type ServicesDeps } from '../../src/services.js'
 import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { fakeClock, memoryLogger, testConfig } from '../helpers.js'
 import { tempDb } from '../db/testdb.js'
@@ -20,7 +20,7 @@ export interface Session {
 }
 
 /** Fastify `inject` + gerçek SQLite + sahte saat + yazılım authenticator'ı. */
-export function identityEnv(configOver: Record<string, string> = {}) {
+export function identityEnv(configOver: Record<string, string> = {}, extra: Pick<ServicesDeps, 'gitReader' | 'gitExecutor'> = {}) {
   const t = tempDb()
   const clock = fakeClock()
   const dclock = domainClock(clock)
@@ -30,7 +30,7 @@ export function identityEnv(configOver: Record<string, string> = {}) {
   const audit = new AuditService({ db: t.db, clock: dclock, ids, spool })
   const notifications = new NotificationService(t.db, dclock, ids)
   const config = testConfig(configOver)
-  const services = createServices({ db: t.db, config, clock: dclock, ids, logger: mem.logger, audit, notifications })
+  const services = createServices({ db: t.db, config, clock: dclock, ids, logger: mem.logger, audit, notifications, ...extra })
   const app: FastifyInstance = buildApp({ config, logger: mem.logger, clock, services })
 
   const req = (method: InjectOptions['method'], path: string, o: { session?: Session | undefined; origin?: string | null; body?: unknown; headers?: Record<string, string>; remoteAddress?: string; csrf?: boolean } = {}): Promise<LightMyRequestResponse> => {

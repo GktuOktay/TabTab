@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -71,7 +71,11 @@ export async function startStack(): Promise<Stack> {
     TABTAB_JOBS: 'off',
     TABTAB_LOG_LEVEL: 'warn',
     TABTAB_WEB_DIR: webDir,
+    // B4: geçici git kökü + SAHTE yürütücü (hiçbir git komutu yürütülmez; çağrılar `git-fake-executor.log` dosyasına yazılır).
+    TABTAB_GIT_ROOT: join(dir, 'repos'),
+    TABTAB_GIT_EXECUTOR: 'fake',
   }
+  mkdirSync(join(dir, 'repos'))
   const cli = (cmd: string): string => execFileSync('node', ['dist/cli.js', cmd], { cwd: join(ROOT, 'apps/server'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   cli('migrate')
 

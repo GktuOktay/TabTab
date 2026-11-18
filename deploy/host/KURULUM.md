@@ -273,6 +273,18 @@ Dosyanın SHA-256'sı (`shasum -a 256 kurulum-kaydi-*.txt`) denetime `setupRecor
 
 ---
 
+## 15. [CEO] Güncelleme ve geri yükleme (B4, spec-0004)
+
+Güncelleme **yalnız host'ta, CEO kullanıcısıyla** yürür; arayüzden başlatılamaz (Ayarlar > Güncelleme yalnız durumu gösterir). Önkoşul: `cosign`, `node` 24 ve derlenmiş güncelleyici (`npm run build -w apps/server`). Yeni sürümün imaj adresini GitHub release özetinden alın (`release.yml` "release.env satırları").
+
+```
+./stack tabtab update --image ghcr.io/<sahip>/<repo>/tabtab@sha256:<digest> --version <x.y.z>
+```
+
+Sıra: cosign doğrulama (kimlik ve sağlayıcı kodda sabit; gevşetme bayrağı yok) → bakım (yazma 503) → şifreli yedek + geri dönüş anlık görüntüsü → `docker pull` → migration → başlat → sağlık. Çıkış kodu 0 kuruldu, 1 imza/politika reddi (hiçbir şey değişmedi), 2 otomatik geri dönüldü (eski imaj, veritabanı anlık görüntüden), 3 geri dönüş de başarısız: bakım açık kalır; `/backups/pre-update-*.db` dosyası silinmez, elle müdahale edin.
+
+Geri yükleme (şifreli yedekten): `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key` (çapa yedekten ilerideyse önce uyarır; bilinçli kayıp için `--accept-loss`).
+
 ## Döndürme (CA ömrü 1 yıl, §11.4)
 
 Bitişe 30 gün kala `verify-boundary.sh --ceo` UYARI verir. Döndürme: `./stack down`; `ca/make-intermediate-ca.sh --force` (yeni kök+ara); `ca/test-name-constraints.sh`; adım 5'i yenile (Mac + telefon, eski kökü sil); `~/tabtab-ca-root.crt` dosyasını ajan kullanıcısına yeniden kopyala (`create-agent-user.sh --ca ...`); `./stack up`. Yeni parmak izini kayda yazın. Passkey'ler etkilenmez (rp.id alan adına bağlıdır, CA'ya değil).

@@ -1,4 +1,6 @@
+import { chmodSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { UpdateRecordInput } from '@tabtab/api-contract'
 import { createLogger } from './logger.js'
 import { ConfigError, loadConfig } from './config.js'
 import { systemClock, domainClock } from './clock.js'
@@ -13,11 +15,14 @@ import { runInline } from './jobs/worker.js'
 import { AuditService } from './audit/service.js'
 import { EnrollCodeService, type CodePurpose } from './auth/enroll-codes.js'
 import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
+import { backupSnapshotJob } from './jobs/handlers.js'
+import { NotificationService } from './notifications/service.js'
+import { UpdateService } from './update/service.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | demo-seed | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | enroll-code | recover | demo-seed | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
@@ -81,6 +86,51 @@ async function main(argv: string[]): Promise<number> {
         db.close()
       }
       return 0
+    }
+    case 'snapshot': {
+      // Güncelleyicinin geri dönüş anlık görüntüsü (spec-0004 §5.2): düz, 0600, `integrity_check`'li; başarıdan sonra güncelleyici siler.
+      const stamp = systemClock.now().toISOString().replace(/[-:]/g, '').slice(0, 15)
+      const out = `${backupDir}/pre-update-${stamp}.db`
+      const r = backupSnapshotJob(config.dbFile, { outPath: out })
+      chmodSync(out, 0o600)
+      if (r.integrity !== 'ok') {
+        console.error(`snapshot integrity_check başarısız: ${r.integrity}`)
+        return 1
+      }
+      process.stdout.write(`${out}\n`)
+      return 0
+    }
+    case 'maintenance':
+    case 'update-record': {
+      const mode = rest[0]
+      if (cmd === 'maintenance' && mode !== 'on' && mode !== 'off') {
+        console.error(USAGE)
+        return 2
+      }
+      const db = openDatabase(config.dbFile)
+      try {
+        migrate(db)
+        const dclock = domainClock(systemClock)
+        const ids = ulidIdGen(() => systemClock.now().getTime())
+        const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+        const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+        const svc = new UpdateService({ db, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) })
+        if (cmd === 'maintenance') {
+          svc.setMaintenance(mode === 'on')
+          audit.flushAnchors()
+          console.warn(`maintenance ${mode}`)
+        } else {
+          const parsed = UpdateRecordInput.safeParse(JSON.parse(readFileSync(0, 'utf8')))
+          if (!parsed.success) {
+            console.error(`update-record girdisi geçersiz: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`)
+            return 2
+          }
+          console.warn(`update-record ok: ${svc.record(parsed.data)}`)
+        }
+        return 0
+      } finally {
+        db.close()
+      }
     }
     case 'enroll-code':
     case 'recover':

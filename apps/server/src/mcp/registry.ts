@@ -111,6 +111,8 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
   try {
     const a = def.authzAnyGate ? authorizeAny(r.principal, def.action, def.authzAnyGate) : authorize(r.principal, def.action, def.authzCtx?.(input) ?? {})
     if (!a.ok) throw denyToError(a)
+    // Güncelleme sırasında (bakım kipi) yazma araçları 503 `maintenance` döner (spec-0004 §5.2).
+    if (def.write) r.services.updates.assertWritable()
     // Idempotency (§8.1, §9.1): yazma araçlarında `idempotencyKey` varsa ilk sonuç saklanır; aynı anahtar + aynı girdi ilk sonucu döner.
     const key = (input as { idempotencyKey?: unknown }).idempotencyKey
     if (def.write && typeof key === 'string') {

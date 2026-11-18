@@ -1,0 +1,177 @@
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { verifyChain } from '../../src/audit/verify.js'
+import { restoreBackup } from '../../src/backup/restore.js'
+import { domainClock } from '../../src/clock.js'
+import { openDatabase } from '../../src/db/connection.js'
+import { DEFAULT_MIGRATIONS_DIR, migrate, MigrationError } from '../../src/db/migrate.js'
+import { backupSnapshotJob } from '../../src/jobs/handlers.js'
+import { runInline } from '../../src/jobs/worker.js'
+import { runUpdate, type Current, type UpdaterPorts, type UpdateRunRecord } from '../../src/update/updater.js'
+import { auditEnv } from '../audit/helpers.js'
+import { FakeAge } from '../jobs/fake-age.js'
+import { NEW, OLD, REPO } from './fakes.js'
+
+// Gerçek SQLite ile geri dönüş: kasıtlı başarısız migration ve sağlıksız yeni imajda veri kaybı YOK, denetim zinciri sağlam.
+// Çalışma zamanı (docker) sahte; veritabanı işlemleri üretimdeki kodun kendisi (migrate, VACUUM INTO, restoreBackup).
+
+const cleanups: Array<() => void> = []
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!()
+})
+
+/** Yeni imajın migration klasörü: gerçek klasörün kopyası + ek migration (SQL yazılır, günlüğe eklenir). */
+function migrationsWith(extra: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true })
+  writeFileSync(join(dir, '0301_extra.sql'), extra)
+  const jp = join(dir, 'meta', '_journal.json')
+  const j = JSON.parse(readFileSync(jp, 'utf8')) as { entries: Array<Record<string, unknown>> }
+  j.entries.push({ idx: 301, version: '6', when: 1763424301000, tag: '0301_extra', breakpoints: true })
+  writeFileSync(jp, JSON.stringify(j))
+  return dir
+}
+
+class LocalPorts implements UpdaterPorts {
+  recorded: UpdateRunRecord | null = null
+  running: Current = { image: OLD, version: '1.0.0' }
+  healthy = true
+  readonly age = new FakeAge()
+  constructor(
+    private readonly e: ReturnType<typeof auditEnv>,
+    private readonly newMigrations: string,
+  ) {}
+  private get backupDir(): string {
+    return join(this.e.dir, 'backups')
+  }
+  now = (): string => '2026-11-18T10:00:00.000Z'
+  sleep = (): Promise<void> => Promise.resolve()
+  verify = (): Promise<void> => Promise.resolve()
+  current = (): Promise<Current> => Promise.resolve(this.running)
+  private withDb<T>(f: (db: ReturnType<typeof openDatabase>) => T): T {
+    const db = openDatabase(this.e.path)
+    try {
+      return f(db)
+    } finally {
+      db.close()
+    }
+  }
+  setMaintenance(on: boolean): Promise<void> {
+    this.withDb((db) => (on ? db.prepare("INSERT OR REPLACE INTO system_flag (key, value, updated_at) VALUES ('maintenance', 'x', 'now')").run() : db.prepare("DELETE FROM system_flag WHERE key = 'maintenance'").run()))
+    return Promise.resolve()
+  }
+  async backup(): Promise<{ encrypted: string; snapshot: string }> {
+    const snapshot = join(this.backupDir, 'pre-update-20261118T100000.db')
+    const encrypted = join(this.backupDir, 'daily-20261118.db.age')
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(this.backupDir, { recursive: true })
+    const snap = backupSnapshotJob(this.e.path, { outPath: snapshot })
+    if (snap.integrity !== 'ok') throw new Error('integrity')
+    await this.age.encrypt(snapshot, encrypted)
+    return { encrypted, snapshot }
+  }
+  pull = (): Promise<void> => Promise.resolve()
+  migrate(): Promise<void> {
+    try {
+      this.withDb((db) => migrate(db, { dir: this.newMigrations }))
+      return Promise.resolve()
+    } catch (e) {
+      return Promise.reject(e instanceof MigrationError ? e : new Error(String(e)))
+    }
+  }
+  start(image: string, version: string): Promise<void> {
+    this.running = { image, version }
+    return Promise.resolve()
+  }
+  health = (): Promise<{ ok: boolean }> => Promise.resolve({ ok: this.running.image === NEW ? this.healthy : true })
+  async restore(_old: string, snapshot: string): Promise<void> {
+    await restoreBackup({ file: snapshot, dbPath: this.e.path, backupDir: this.backupDir, encryptor: this.age, exec: runInline, clock: { ...domainClock(this.e.clock), nowDate: () => this.e.clock.now() }, ids: this.e.ids, acceptLoss: true })
+  }
+  dropSnapshot(s: string): Promise<void> {
+    rmSync(s, { force: true })
+    return Promise.resolve()
+  }
+  record(run: UpdateRunRecord): Promise<void> {
+    this.recorded = run
+    return Promise.resolve()
+  }
+}
+
+function setup(extraSql: string) {
+  const e = auditEnv({ spool: false })
+  cleanups.push(e.cleanup)
+  e.write(5)
+  e.db.prepare("INSERT INTO system_flag (key, value, updated_at) VALUES ('canary', 'veri', 'now')").run()
+  e.db.pragma('wal_checkpoint(TRUNCATE)')
+  const before = { rows: e.audit.range(0, 100).map((r) => r.hash), applied: (e.db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c }
+  e.db.close()
+  const ports = new LocalPorts(e, migrationsWith(extraSql))
+  const inspect = <T>(f: (db: ReturnType<typeof openDatabase>) => T): T => {
+    const db = openDatabase(e.path)
+    try {
+      return f(db)
+    } finally {
+      db.close()
+    }
+  }
+  const go = () => runUpdate(ports, { repo: REPO, image: NEW, version: '2.0.0', healthAttempts: 2, healthIntervalMs: 0 })
+  return { e, ports, before, inspect, go }
+}
+
+const tableExists = (db: ReturnType<typeof openDatabase>, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name) !== undefined
+
+describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4 çıkış ölçütü)', () => {
+  it('kasıtlı başarısız migration: rolled_back, tablo/veri/denetim zinciri aynı, geri dönüş anlık görüntüsü silindi, bakım kapalı', async () => {
+    const s = setup('CREATE TABLE half_done (x INTEGER);\nINSERT INTO half_done VALUES (1);\nINSERT INTO table_that_does_not_exist VALUES (1);')
+    const r = await s.go()
+    expect(r).toMatchObject({ status: 'rolled_back', reason: 'migration başarısız' })
+    expect(r.run.steps.find((x) => x.name === 'migrate')).toMatchObject({ ok: false })
+    expect(r.run.steps.find((x) => x.name === 'migrate')!.detail).toMatch(/Migration başarısız/)
+    s.inspect((db) => {
+      expect(tableExists(db, 'half_done')).toBe(false)
+      expect((db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c).toBe(s.before.applied)
+      expect(db.prepare("SELECT value FROM system_flag WHERE key='canary'").get()).toEqual({ value: 'veri' })
+      expect(db.prepare("SELECT COUNT(*) c FROM system_flag WHERE key='maintenance'").get()).toEqual({ c: 0 })
+      const chain = verifyChain(db)
+      expect(chain.ok).toBe(true)
+      // özgün 5 denetim satırı değişmedi (hash'ler aynı); yalnız `restore` olayı eklendi
+      const rows = db.prepare('SELECT hash, action FROM audit_event ORDER BY seq').all() as Array<{ hash: string; action: string }>
+      expect(rows.slice(0, 5).map((x) => x.hash)).toEqual(s.before.rows.slice(0, 5))
+      expect(rows.at(-1)!.action).toBe('restore')
+    })
+    expect(s.ports.running.image).toBe(OLD)
+    expect(existsSync(join(s.e.dir, 'backups', 'pre-update-20261118T100000.db'))).toBe(false)
+    expect(existsSync(join(s.e.dir, 'backups', 'daily-20261118.db.age'))).toBe(true) // şifreli yedek kalır
+  })
+
+  it('migration başarılı ama yeni imaj sağlıksız: DB eski şemaya döner (yeni tablo gider), veri ve zincir sağlam', async () => {
+    const s = setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
+    s.ports.healthy = false
+    const r = await s.go()
+    expect(r).toMatchObject({ status: 'rolled_back', reason: 'sağlık denetimi geçmedi' })
+    s.inspect((db) => {
+      expect(tableExists(db, 'extra_t')).toBe(false)
+      expect((db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c).toBe(s.before.applied)
+      expect(db.prepare("SELECT value FROM system_flag WHERE key='canary'").get()).toEqual({ value: 'veri' })
+      expect(verifyChain(db).ok).toBe(true)
+    })
+    expect(s.ports.running).toEqual({ image: OLD, version: '1.0.0' })
+  })
+
+  it('başarılı güncelleme: yeni şema kalır, veri aynı, bakım kapalı, zincir sağlam', async () => {
+    const s = setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
+    const r = await s.go()
+    expect(r.status).toBe('succeeded')
+    s.inspect((db) => {
+      expect(db.prepare('SELECT x FROM extra_t').get()).toEqual({ x: 42 })
+      expect((db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c).toBe(s.before.applied + 1)
+      expect(db.prepare("SELECT value FROM system_flag WHERE key='canary'").get()).toEqual({ value: 'veri' })
+      expect(db.prepare("SELECT COUNT(*) c FROM system_flag WHERE key='maintenance'").get()).toEqual({ c: 0 })
+      expect(verifyChain(db).ok).toBe(true)
+    })
+    expect(s.ports.running).toEqual({ image: NEW, version: '2.0.0' })
+  })
+})

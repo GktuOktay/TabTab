@@ -34,6 +34,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # B4 (spec-0004): geri yükleme, otomatik geri dönüş ve SAHTE imzalı imajın reddi her çalışmada açıkça koşar (sahte cosign/docker; gerçek kayıt defteri yok).
+      - name: Yedek geri yükleme, güncelleyici geri dönüşü ve sahte imza reddi
+        run: npx vitest run test/jobs/restore.test.ts test/update
+        working-directory: apps/server
       - run: npm run build
 
   # Gizli değer taraması (KA-23, S-1): gitleaks sabit sürüm + sağlama toplamı doğrulamalı ikili; tüm geçmiş taranır, yapılandırma .gitleaks.toml.

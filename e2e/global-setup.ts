@@ -11,6 +11,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.E2E_ORIGIN = stack.origin
   process.env.E2E_STATE = join(stack.dir, 'state.json')
   process.env.E2E_DB = stack.dbFile
+  process.env.E2E_DIR = stack.dir
 
   const code = stack.cli('enroll-code').trim()
   const browser = await chromium.launch()

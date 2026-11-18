@@ -367,3 +367,27 @@ export const GetContextOutput = z
     truncated: z.array(S),
   })
   .strict()
+
+/* ----------------------------- git (B4, spec-0004 §6) ----------------------------- */
+
+export const ListCommitsInput = z.object({ project: Id, branch: S.max(100).optional(), issue: S.max(40).optional().describe('Issue key such as SR-12: only commits linked to it.'), limit: Limit }).strict()
+export const ListCommitsOutput = z
+  .object({
+    items: z.array(z.object({ sha: S, authoredAt: S, issues: z.array(S), untrusted: z.object({ subject: S, author: S, branch: S.nullable() }).strict() }).strict()),
+  })
+  .strict()
+
+export const RequestGitActionToolInput = z
+  .object({
+    projectId: Id,
+    kind: z.enum(['push', 'merge', 'tag', 'deploy']),
+    branch: S.max(100).optional().describe('push: branch to push.'),
+    from: S.max(100).optional().describe('merge: source branch.'),
+    into: S.max(100).optional().describe('merge: target branch.'),
+    tag: S.max(100).optional().describe('tag: tag name.'),
+    ref: S.max(100).optional().describe('tag: ref to tag (default HEAD); deploy: ref to deploy.'),
+    target: z.enum(['staging', 'production']).optional().describe('deploy: environment.'),
+    ...ReqIdem,
+  })
+  .strict()
+export const RequestGitActionToolOutput = z.object({ actionId: S, approvalId: S, approvalKey: S, state: z.literal('requested') }).strict()

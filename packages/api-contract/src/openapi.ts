@@ -9,6 +9,8 @@ import * as iss from './issues.js'
 import * as qst from './questions.js'
 import * as spc from './specs.js'
 import * as apr from './approvals.js'
+import * as git from './git.js'
+import * as upd from './updates.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -201,6 +203,19 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/risks', tag: 'records', summary: 'Riskler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RiskPage } })
   add({ method: 'get', path: '/deliveries', tag: 'records', summary: 'Teslimler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.DeliveryPage } })
   add({ method: 'get', path: '/reports', tag: 'records', summary: 'Raporlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.ReportPage } })
+
+  /* ---------- B4: git bağlantısı ve güncelleme durumu (spec-0004) ---------- */
+  add({ method: 'get', path: '/projects/{id}/git', tag: 'git', summary: 'Git bağlantısı', auth: 'CA', ok: { 200: git.GitConnection }, errors: [404] })
+  add({ method: 'put', path: '/projects/{id}/git', tag: 'git', summary: 'Git bağlantısı kur/güncelle', auth: 'C', body: git.ConnectGitInput, ok: { 200: git.GitConnection }, errors: [403, 422], description: 'Yalnız CEO. `webhook` kipinde gizli anahtar yalnız bu yanıtta döner.' })
+  add({ method: 'delete', path: '/projects/{id}/git', tag: 'git', summary: 'Git bağlantısını kaldır', auth: 'C', ok: { 204: null }, errors: [403, 404] })
+  add({ method: 'post', path: '/projects/{id}/git/sync', tag: 'git', summary: 'Klonu şimdi eşitle', auth: 'C', ok: { 200: git.GitSyncResult }, errors: [404, 409] })
+  add({ method: 'get', path: '/projects/{id}/git/commits', tag: 'git', summary: "Commit'ler", auth: 'CA', query: git.ListGitCommitsQuery, ok: { 200: z.strictObject({ items: z.array(git.GitCommit) }) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/git/branches', tag: 'git', summary: 'Dallar', auth: 'CA', ok: { 200: z.strictObject({ items: z.array(git.GitBranch) }) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/git/pulls', tag: 'git', summary: "Pull request'ler", auth: 'CA', ok: { 200: z.strictObject({ items: z.array(git.GitPull) }) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/git/actions', tag: 'git', summary: 'Git eylemleri ve onay durumları', auth: 'CA', ok: { 200: z.strictObject({ items: z.array(git.GitAction) }) }, errors: [404] })
+  add({ method: 'post', path: '/projects/{id}/git/actions', tag: 'git', summary: 'Git eylemi iste (onay açar)', auth: 'CA', body: git.RequestGitActionInput, idempotency: 'required', ok: { 201: git.GitActionCreated }, errors: [404, 409], description: 'Eylemi YÜRÜTMEZ: zarf onayı açar. CEO passkey ile onaylayınca yürür.' })
+  add({ method: 'post', path: '/projects/{id}/git/webhook', tag: 'git', summary: 'Git webhook (yalnız yerel kaynak)', auth: 'none', body: git.GitWebhookPayload, ok: { 204: null }, errors: [401, 403], description: '`x-tabtab-signature: sha256=<hmac>` ve izinli kaynak adresi gerekir.' })
+  add({ method: 'get', path: '/system/update', tag: 'system', summary: 'Güncelleme durumu', auth: 'C', ok: { 200: upd.UpdateStatus } })
 
   return r
 }

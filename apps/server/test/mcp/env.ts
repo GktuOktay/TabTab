@@ -13,8 +13,8 @@ export interface McpEnv extends RecEnv {
   raw(headers: Record<string, string>, body?: unknown): Promise<Response>
 }
 
-export async function mcpEnv(): Promise<McpEnv> {
-  const w = await recEnv()
+export async function mcpEnv(configOver: Record<string, string> = {}, extra: Parameters<typeof recEnv>[1] = {}): Promise<McpEnv> {
+  const w = await recEnv(configOver, extra)
   await w.env.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (w.env.app.server.address() as AddressInfo).port
   const url = `http://127.0.0.1:${port}/mcp`

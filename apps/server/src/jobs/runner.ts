@@ -7,7 +7,7 @@ import type { NotificationEvent, NotificationService } from '../notifications/se
 // İş çalıştırıcı (spec-0001 §13, A-10, T-8b). Zamanlama UTC'dir. Her çalıştırma `job_run` satırı yazar; başarısızlıkta
 // error log + CEO'ya `urgent` bildirim (KA-16). Çalıştırıcı kendi `tick()`'ini çağırır; testler sahte saatle tick sürer.
 
-export type Schedule = { kind: 'hourly' } | { kind: 'daily'; hour: number; minute: number } | { kind: 'weekly'; day: number; hour: number; minute: number }
+export type Schedule = { kind: 'hourly' } | { kind: 'every'; minutes: number } | { kind: 'daily'; hour: number; minute: number } | { kind: 'weekly'; day: number; hour: number; minute: number }
 
 export interface JobOutcome {
   ok: boolean
@@ -39,7 +39,7 @@ export interface JobRunRecord {
 
 /** `now` itibarıyla programın en son geçmiş çalışma anı (UTC). Saatlikte null: son çalışmadan 1 saat sonra. */
 export function latestScheduledAt(s: Schedule, now: Date): Date | null {
-  if (s.kind === 'hourly') return null
+  if (s.kind === 'hourly' || s.kind === 'every') return null
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), s.hour, s.minute))
   if (s.kind === 'daily') {
     if (d.getTime() > now.getTime()) d.setUTCDate(d.getUTCDate() - 1)
@@ -53,7 +53,7 @@ export function latestScheduledAt(s: Schedule, now: Date): Date | null {
 
 export function isDue(s: Schedule, lastStartedAt: string | null, now: Date): boolean {
   const last = lastStartedAt === null ? null : Date.parse(lastStartedAt)
-  if (s.kind === 'hourly') return last === null || now.getTime() - last >= 60 * 60 * 1000
+  if (s.kind === 'hourly' || s.kind === 'every') return last === null || now.getTime() - last >= (s.kind === 'every' ? s.minutes : 60) * 60 * 1000
   const at = latestScheduledAt(s, now)!
   return last === null || last < at.getTime()
 }

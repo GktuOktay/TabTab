@@ -33,8 +33,8 @@ export interface RecEnv extends WorkEnv {
   count(table: string, where?: string, ...args: unknown[]): number
 }
 
-export async function recEnv(): Promise<RecEnv> {
-  const w = (await workEnv()) as RecEnv
+export async function recEnv(configOver: Record<string, string> = {}, extra: Parameters<typeof workEnv>[1] = {}): Promise<RecEnv> {
+  const w = (await workEnv(configOver, extra)) as RecEnv
   const ceo = w.ceo
   w.count = (table, where = '1=1', ...args) => (w.env.db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE ${where}`).get(...args) as { c: number }).c
 

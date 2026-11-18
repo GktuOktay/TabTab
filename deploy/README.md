@@ -25,6 +25,8 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 # tarayıcıda https://tabtab.home.arpa/kurulum
 ./stack recover                         # cihaz kaybı: kurtarma kodu (tüm oturumlar düşer)
 ./stack backup                          # şifreli yedek -> /backups hacmi
+./stack update --image <ref@sha256:…> --version <x.y.z>   # doğrula -> yedek -> migration -> sağlık; hatada otomatik geri dönüş
+./stack restore <daily-….db.age> --identity <anahtar>     # şifreli yedekten geri yükle
 ```
 
 ## Ortam değişkenleri (tabtab servisi)

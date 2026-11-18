@@ -16,6 +16,10 @@ import { IdempotencyStore } from './core/idempotency.js'
 import { Uow } from './core/tx.js'
 import type { CoreDeps } from './core/deps.js'
 import { ApprovalService } from './approvals/service.js'
+import { GitCliExecutor, GitCliReader, FakeGitExecutor, fakeLogPath } from './git/cli.js'
+import type { GitExecutor, GitReader } from './git/ports.js'
+import { GitService } from './git/service.js'
+import { UpdateService } from './update/service.js'
 import { MiscService } from './misc/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
@@ -48,6 +52,9 @@ export interface Services {
   specs: SpecService
   approvals: ApprovalService
   misc: MiscService
+  /** B4 */
+  git: GitService
+  updates: UpdateService
 }
 
 export interface ServicesDeps {
@@ -58,6 +65,9 @@ export interface ServicesDeps {
   logger: Logger
   audit: AuditService
   notifications: NotificationService
+  /** Test/geliştirme: git okuyucu ve yürütücü (varsayılan: gerçek `git` CLI; `TABTAB_GIT_EXECUTOR=fake` ile sahte). */
+  gitReader?: GitReader
+  gitExecutor?: GitExecutor
 }
 
 export function createServices(d: ServicesDeps): Services {
@@ -73,6 +83,8 @@ export function createServices(d: ServicesDeps): Services {
   const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
   const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign }
   const specs = new SpecService(core)
+  const approvals = new ApprovalService(core, specs)
+  const executor = d.gitExecutor ?? (d.config.gitExecutor === 'fake' ? new FakeGitExecutor(fakeLogPath(d.config.dataDir)) : new GitCliExecutor())
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -91,7 +103,9 @@ export function createServices(d: ServicesDeps): Services {
     decisions: new DecisionService(core),
     comments: new CommentService(core),
     specs,
-    approvals: new ApprovalService(core, specs),
+    approvals,
     misc: new MiscService(core),
+    git: new GitService(core, approvals, { reader: d.gitReader ?? new GitCliReader(), executor }),
+    updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
   }
 }

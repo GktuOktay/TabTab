@@ -22,6 +22,7 @@ const EXPECTED = [
   'get_project',
   'get_question',
   'get_spec',
+  'list_commits',
   'list_cycles_modules',
   'list_decisions',
   'list_expectations',
@@ -31,13 +32,14 @@ const EXPECTED = [
   'move_issue',
   'record_gate_result',
   'request_approval',
+  'request_git_action',
   'revise_spec',
   'submit_spec',
   'update_issue',
   'withdraw_question',
 ]
 
-const WRITE = ['ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'record_gate_result', 'request_approval', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
+const WRITE = ['ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'record_gate_result', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
 
 // CEO eylemleri ve bilerek olmayan araçlar (§9.2): hiçbir ad, ne tam ne de eylem kökü olarak, listede bulunmaz.
 const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'create_project', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']
@@ -70,7 +72,7 @@ describe('KA-12: tools/list', () => {
     m = await mcpEnv()
     const a = await m.agent('all', ALL_SCOPES)
     const { tools } = await (await m.client(a.token)).listTools()
-    for (const n of ['create_issue', 'ask_question', 'request_approval']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
+    for (const n of ['create_issue', 'ask_question', 'request_approval', 'request_git_action']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
     const patch = (tools.find((t) => t.name === 'update_issue')!.inputSchema.properties as Record<string, { properties: Record<string, unknown> }>).patch!
     expect(Object.keys(patch.properties)).not.toContain('status')
     expect(Object.keys(patch.properties)).not.toContain('stateId')
