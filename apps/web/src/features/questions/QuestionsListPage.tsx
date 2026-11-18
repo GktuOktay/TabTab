@@ -33,6 +33,7 @@ const PINNED: SavedView[] = [
     state: { ...emptyFilter(), facets: { status: ['open'] } },
   },
   { id: 'hepsi', label: 'Tümü', pinned: true, state: emptyFilter() },
+  { id: 'geri', label: 'Geri çekilenler', pinned: true, state: { ...emptyFilter(), facets: { status: ['withdrawn'] } } },
 ]
 
 function loadViews(): SavedView[] {

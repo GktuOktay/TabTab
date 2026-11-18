@@ -91,7 +91,7 @@ export function ChatPage() {
   const items = useMemo<Item[]>(() => {
     const list: Item[] = messages.map((m) => ({ kind: 'msg', id: m.id, at: m.createdAt, m }))
     if (project) {
-      for (const q of questions.filter((x) => x.projectId === channel && x.status !== 'decided')) list.push({ kind: 'card', id: `cq-${q.id}`, at: q.createdAt, author: q.askedBy, question: q })
+      for (const q of questions.filter((x) => x.projectId === channel && x.status !== 'decided' && x.status !== 'withdrawn')) list.push({ kind: 'card', id: `cq-${q.id}`, at: q.createdAt, author: q.askedBy, question: q })
       for (const a of approvals.filter((x) => x.projectId === channel)) list.push({ kind: 'card', id: `ca-${a.id}`, at: a.createdAt, author: a.requestedBy, approval: a })
     }
     return list.sort((a, b) => a.at.localeCompare(b.at))
@@ -100,7 +100,7 @@ export function ChatPage() {
   const previews = useMemo(() => {
     const map = new Map<string, Preview>()
     const tone = (s: string): LozengeTone => (['open', 'awaiting_signature', 'review', 'blocked'].includes(s) ? 'warn' : ['signed', 'done', 'answered', 'decided', 'accepted', 'published'].includes(s) ? 'done' : ['doing'].includes(s) ? 'prog' : 'def')
-    for (const q of questions) map.set(q.key.toLowerCase(), { key: q.key, title: q.title, kind: 'soru', status: q.status === 'open' ? 'Cevap bekliyor' : 'Cevaplandı', tone: q.status === 'open' ? 'q' : 'done', to: `/sorular/${q.id}` })
+    for (const q of questions) map.set(q.key.toLowerCase(), { key: q.key, title: q.title, kind: 'soru', status: q.status === 'open' ? 'Cevap bekliyor' : q.status === 'withdrawn' ? 'Geri çekildi' : 'Cevaplandı', tone: q.status === 'open' ? 'q' : q.status === 'withdrawn' ? 'def' : 'done', to: `/sorular/${q.id}` })
     for (const s of specs) map.set(s.key.toLowerCase(), { key: s.key, title: s.title, kind: 'spec', status: s.status === 'signed' ? 'İmzalı' : s.status === 'awaiting_signature' ? 'İmza bekliyor' : 'Taslak', tone: tone(s.status), to: `/specler/${s.id}` })
     for (const d of decisions) map.set(d.key.toLowerCase(), { key: d.key, title: d.title, kind: 'karar', status: d.status === 'accepted' ? 'Kabul' : 'Önerildi', tone: tone(d.status), to: `/kararlar/${d.id}` })
     for (const t of tasks) map.set(t.key.toLowerCase(), { key: t.key, title: t.title, kind: 'iş', status: issueStates.find((x) => x.id === t.stateId)?.name ?? t.status, tone: tone(t.status), to: `/isler/${t.id}` })

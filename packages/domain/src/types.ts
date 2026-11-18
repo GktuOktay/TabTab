@@ -227,7 +227,11 @@ export interface QuestionAnswer {
 }
 
 export interface Question extends BaseRecord {
-  status: 'open' | 'answered' | 'decided'
+  /**
+   * `decided` = sunucudaki `converted` (cevaplanıp karara dönüşmüş; eşleme `QUESTION_STATUS_FROM_API`, §20.9 C-20);
+   * `withdrawn` = geri çekildi.
+   */
+  status: 'open' | 'answered' | 'decided' | 'withdrawn'
   /** Soruyu açan ajan id'si. */
   askedBy: string
   /** Bağlam ve anlatım gövdesi (markdown). */

@@ -111,6 +111,18 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(screen.queryByText(/Sahra Lojistik/)).toBeNull()
   })
 
+  it('Sorular: geri çekilen soru listede "Geri çekildi" etiketiyle durur ve "Geri çekilenler" görünümüyle süzülür', async () => {
+    server.use(http.get(`${B}/questions`, () => HttpResponse.json(page([question(uid(11), { title: 'Açık soru', key: 'S-1' }), question(uid(12), { title: 'Vazgeçilen soru', key: 'S-2', status: 'withdrawn' })]))))
+    await mount('/sorular')
+    expect(await screen.findByText('Açık soru')).toBeTruthy()
+    expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
+    expect(screen.getAllByText('Geri çekildi').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: /Görünüm/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Geri çekilenler/ }))
+    await waitFor(() => expect(screen.queryByText('Açık soru')).toBeNull())
+    expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
+  })
+
   it('B2 ekranları (sohbet, belgeler, mimari) "yakında (B2)" bilgisini gösterir', async () => {
     await mount('/sohbet')
     expect(await screen.findByText(/yakında \(B2\)/)).toBeTruthy()

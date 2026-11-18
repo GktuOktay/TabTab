@@ -274,16 +274,12 @@ export function makeQuestions(c: HttpClient): QuestionsRepo {
     list: () => fetchAll(c, '/questions', QuestionPage, toQuestion),
     async get(id) {
       const r = await c.request('GET', `/questions/${enc(id)}`, { schema: QuestionSchema })
-      if (!r.ok) return r
-      const q = toQuestion(r.data)
-      return q ? succeed(q) : fail('not_found', 'Soru geri çekilmiş.', 404)
+      return r.ok ? succeed(toQuestion(r.data)) : r
     },
     async answer(id, a) {
       const body = a.custom !== undefined ? { custom: a.custom, comment: a.comment } : a.optionId === null ? { custom: a.custom ?? 'Hiçbiri, şöyle olsun', comment: a.comment } : { optionId: a.optionId, comment: a.comment }
       const r = await c.request('POST', `/questions/${enc(id)}/answer`, { body: JSON.parse(JSON.stringify(body)), schema: QuestionSchema, ifMatch: true, resource: `/questions/${enc(id)}` })
-      if (!r.ok) return r
-      const q = toQuestion(r.data)
-      return q ? succeed(q) : fail('bad_response', 'Sunucu yanıtı beklenen biçimde değil.', 200)
+      return r.ok ? succeed(toQuestion(r.data)) : r
     },
     async comment(id, text) {
       const r = await c.request('POST', `/questions/${enc(id)}/comments`, { body: { text }, schema: CommentSchema })

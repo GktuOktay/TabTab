@@ -165,9 +165,9 @@ function AnswerPanel({ q }: { q: Question }) {
       {locked ? (
         <>
           <div className="qa-locked">
-            <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> Cevap verildi, panel kilitli.
+            <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> {q.status === 'withdrawn' ? 'Soru geri çekildi, panel kilitli.' : 'Cevap verildi, panel kilitli.'}
           </div>
-          <AnswerBand q={q} />
+          {q.status !== 'withdrawn' && <AnswerBand q={q} />}
           {q.status === 'answered' && (
             <Button variant="primary" onClick={() => void convert()}>
               Karara dönüştür

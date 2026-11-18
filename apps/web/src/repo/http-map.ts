@@ -50,12 +50,22 @@ export function toModule(m: C<typeof ModuleSchema>): Module {
   return rest as Module
 }
 
-/** Sözleşme durumu `withdrawn|converted`; ön yüz `open|answered|decided`. Geri çekilen soru listeden düşer (null). */
-export function toQuestion(q: C<typeof QuestionSchema>): Question | null {
-  if (q.status === 'withdrawn') return null
+/**
+ * Soru durumu eşlemesi (§20.9 C-20). Sözleşme (sunucu) `open|answered|withdrawn|converted`; ön yüz (domain) `open|answered|decided|withdrawn`.
+ * Tek fark: `converted` (karara dönüştürüldü) ön yüzde `decided` adıyla gösterilir ("Karar").
+ */
+export const QUESTION_STATUS_FROM_API: Record<C<typeof QuestionSchema>['status'], Question['status']> = {
+  open: 'open',
+  answered: 'answered',
+  withdrawn: 'withdrawn',
+  converted: 'decided',
+}
+
+/** Geri çekilen soru da döner (`status: 'withdrawn'`); listede "Geri çekildi" süzgeciyle ayrılır. */
+export function toQuestion(q: C<typeof QuestionSchema>): Question {
   const { rowVersion: _rv, status, ...rest } = q
   void _rv
-  return { ...rest, status: status === 'converted' ? 'decided' : status, links: NO_LINKS() }
+  return { ...rest, status: QUESTION_STATUS_FROM_API[status], links: NO_LINKS() }
 }
 
 export function toDecision(d: C<typeof DecisionSchema>): Decision {

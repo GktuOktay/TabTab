@@ -5,6 +5,7 @@ export const QUESTION_STATUS: Record<Question['status'], { label: string; tone: 
   open: { label: 'Cevap bekliyor', tone: 'q' },
   answered: { label: 'Cevaplandı', tone: 'prog' },
   decided: { label: 'Karar', tone: 'done' },
+  withdrawn: { label: 'Geri çekildi', tone: 'def' },
 }
 
 export const DECISION_STATUS: Record<Decision['status'], { label: string; tone: LozengeTone }> = {

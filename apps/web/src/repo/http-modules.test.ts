@@ -4,6 +4,7 @@ import { setupServer } from 'msw/node'
 import { encodeCursor } from '@tabtab/api-contract'
 import { createHttpRepo } from './http'
 import { toIssuePatch } from './http-modules'
+import { QUESTION_STATUS_FROM_API } from './http-map'
 import { createCsrfStore } from './http-client'
 import { AT, HASH, P1, P2, approvalRec, assertionJson, decision, expectationRec, issueFull, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
 
@@ -211,10 +212,11 @@ describe('HttpRepo issues', () => {
 })
 
 describe('HttpRepo sorular ve kararlar', () => {
-  it('liste: converted -> decided, withdrawn düşer', async () => {
+  it('liste: converted -> decided (QUESTION_STATUS_FROM_API), withdrawn listede kalır', async () => {
     server.use(http.get(`${B}/questions`, () => HttpResponse.json(page([question(ID.q1, { status: 'converted' }), question(uid(12), { status: 'withdrawn' }), question(uid(13))]))))
     const r = await make().questions.list()
-    expect(r.ok && r.data.map((q) => q.status)).toEqual(['decided', 'open'])
+    expect(r.ok && r.data.map((q) => q.status)).toEqual(['decided', 'withdrawn', 'open'])
+    expect(QUESTION_STATUS_FROM_API).toEqual({ open: 'open', answered: 'answered', withdrawn: 'withdrawn', converted: 'decided' })
   })
 
   it('answer: şık cevabı If-Match ile; "hiçbiri" custom metne eşlenir', async () => {

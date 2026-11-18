@@ -13,6 +13,13 @@ export function QuestionForm({ question, onAnswered }: { question: Question; onA
   if (question.status !== 'open' || question.answer) {
     const a = question.answer
     const label = a ? (a.optionId ? question.options.find((o) => o.id === a.optionId)?.label : (a.custom ?? 'Hiçbiri')) : '—'
+    if (question.status === 'withdrawn') {
+      return (
+        <div className="qf-done">
+          <Lozenge tone="def">Geri çekildi</Lozenge>
+        </div>
+      )
+    }
     return (
       <div className="qf-done">
         <Lozenge tone="done">Cevaplandı</Lozenge> <span>{label}</span>
