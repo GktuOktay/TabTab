@@ -357,17 +357,19 @@ describe('ek passkey, silme, oturum düşürme (KA-3, §20.4, V3.3.3)', () => {
 })
 
 describe('müşteri görünümü (§20.7)', () => {
-  it('anahtar oturumda saklanır; /credentials 404; yazma uçları 403 customer_view_readonly', async () => {
+  it('anahtar oturumda saklanır; /agents ve /credentials 404; yazma uçları 403 customer_view_readonly', async () => {
     env = identityEnv()
     const { session } = await env.enroll()
     expect((await env.req('PUT', '/me/customer-view', { session, body: { on: true } })).json()).toEqual({ on: true })
     expect((await env.req('GET', '/me', { session })).json()).toEqual({ kind: 'ceo', customerView: true })
+    expect((await env.req('GET', '/agents', { session })).statusCode).toBe(404)
     expect((await env.req('GET', '/credentials', { session })).statusCode).toBe(404)
+    expect((await env.req('POST', '/agents', { session, body: { id: 'x-agent', displayName: 'X' } })).statusCode).toBe(404)
     const w = await env.req('POST', '/sign/options', { session, body: { subjectType: 'credential', subjectId: 'add' } })
     expect(w.statusCode).toBe(403)
     expect(problem(w).code).toBe('customer_view_readonly')
     expect((await env.req('PUT', '/me/customer-view', { session, body: { on: false } })).json()).toEqual({ on: false })
-    expect((await env.req('GET', '/credentials', { session })).statusCode).toBe(200)
+    expect((await env.req('GET', '/agents', { session })).statusCode).toBe(200)
   })
 })
 

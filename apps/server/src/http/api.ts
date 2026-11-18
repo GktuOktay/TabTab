@@ -2,6 +2,8 @@ import { BlockList, isIP } from 'node:net'
 import fastifyCookie from '@fastify/cookie'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
+import { parseBearer } from '../agents/token.js'
+import { registerAgentRoutes } from '../agents/routes.js'
 import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import type { Clock } from '../clock.js'
@@ -79,16 +81,26 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     request.session = null
     const route = request.routeOptions.url ?? ''
     const isAuthRoute = route.startsWith('/api/v1/auth/')
-    const hasBearer = request.headers.authorization !== undefined
+    const bearer = parseBearer(request.headers.authorization)
     const sid = request.cookies[COOKIE_NAME]
-    if (hasBearer && sid !== undefined) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+    if (bearer !== undefined && sid !== undefined) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
 
-    if (hasBearer) {
-      // Ajan token'ları T-10'da gelir; o zamana dek Bearer hiçbir yerde kabul edilmez.
+    if (bearer !== undefined) {
       reply.header('www-authenticate', 'Bearer error="invalid_token"')
-      void isAuthRoute
-      void bearerAllowed
-      throw unauthenticated()
+      // `/auth/*` Bearer kabul etmez (§8.1); kaynak kısıtı B-8: yalnız izinli adresler.
+      if (isAuthRoute) throw unauthenticated()
+      if (bearer === null) throw unauthenticated()
+      if (!bearerAllowed(request.ip)) {
+        request.log.warn({ ip: request.ip }, 'bearer rejected: source not allowed')
+        throw unauthenticated()
+      }
+      const r = s.agents.authenticateBearer(bearer, 'rest')
+      if (!r.ok) {
+        request.log.warn({ reason: r.reason }, 'bearer rejected')
+        throw unauthenticated()
+      }
+      reply.removeHeader('www-authenticate')
+      request.principal = r.principal
     } else if (sid !== undefined) {
       const sess = s.sessions.authenticate(sid)
       if (sess) {
@@ -165,7 +177,10 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
         request.log.error({ err: e }, 'denied audit write failed')
       }
     } else request.log.warn({ code: err.code, action: cfg.action }, 'denial (counter only)')
+    // C-22: ajanın CEO-eylem reddi sayılır; 5. red token'ı duraklatır.
+    if (p.kind === 'agent' && err.code === 'agent_not_allowed') s.agents.noteCeoActionDenied(p)
   }
 
   registerAuthRoutes(app, deps, limit)
+  registerAgentRoutes(app, deps)
 }

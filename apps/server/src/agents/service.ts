@@ -1,0 +1,357 @@
+import { Scope as ScopeSchema, AGENT_ID_PATTERN } from '@tabtab/api-contract'
+import { tokenChallenge, type Clock as DomainClock, type IdGen, type Principal, type ProjectAccess, type Scope } from '@tabtab/domain'
+import type { Logger } from 'pino'
+import type { AuditService } from '../audit/service.js'
+import type { IdentityService, RequestCtx } from '../auth/identity.js'
+import { sha256Hex } from '../auth/crypto.js'
+import type { AssertionInput } from '../auth/webauthn.js'
+import type { SignRegistry } from '../auth/sign.js'
+import type { Db } from '../db/connection.js'
+import { AppError } from '../http/problem.js'
+import type { NotificationService } from '../notifications/service.js'
+import { displayPrefix, generateToken, TOKEN_RE } from './token.js'
+
+// Ajan ve token servisi (spec-0001 §6.1, §8.2, §10.4, §20.9; T-10). Düz token yalnız oluşturma yanıtında döner; DB'de
+// sha256 ve gösterim öneki tutulur. Bearer doğrulaması her istekte DB'ye bakar (iptal, süre, duraklatma anında etkili).
+
+const RESERVED_IDS = new Set(['ceo', 'system', 'agent', 'admin'])
+/** Aynı token'ın CEO-eylem reddi: 10 dk kayan pencerede 5. red token'ı duraklatır (§8.3, C-22). */
+export const PAUSE_AFTER_DENIALS = 5
+export const PAUSE_WINDOW_MS = 10 * 60_000
+const LAST_USED_EVERY_MS = 60_000
+export const TOKEN_MAX_TTL_DAYS = 90
+
+export const ALL_SCOPES: readonly Scope[] = ScopeSchema.options
+
+export interface TokenGrant {
+  scopes: Scope[]
+  projects: ProjectAccess
+  ttlDays: number
+}
+
+export interface TokenView {
+  id: string
+  prefix: string
+  scopes: Scope[]
+  projects: ProjectAccess
+  expiresAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+  pausedAt: string | null
+}
+
+export interface AgentView {
+  id: string
+  displayName: string
+  pausedAt: string | null
+  tokens: TokenView[]
+}
+
+interface TokenRow {
+  id: string
+  agent_id: string
+  prefix: string
+  scopes: string
+  projects: string
+  expires_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+  paused_at: string | null
+}
+
+const validationFailed = (path: string, message: string): AppError => new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path, message }] })
+const notFound = (): AppError => new AppError(404, 'not_found', 'Not found', 'The resource does not exist.')
+
+/** Kapsam ve proje listesini kanonik biçime getirir (sıralı, tekil); challenge ve DB aynı biçimi kullanır. */
+export function normalizeGrant(input: { scopes: readonly string[]; projects: readonly string[] | '*'; ttlDays: number }): TokenGrant {
+  const scopes = [...new Set(input.scopes)].sort() as Scope[]
+  if (scopes.length === 0 || scopes.some((s) => !(ALL_SCOPES as readonly string[]).includes(s))) throw validationFailed('scopes', 'invalid scope')
+  let projects: ProjectAccess
+  if (input.projects === '*' || (input.projects.length === 1 && input.projects[0] === '*')) projects = '*'
+  else {
+    const list = [...new Set(input.projects)].sort()
+    if (list.length === 0 || list.some((p) => p === '*' || !/^[A-Za-z0-9_-]{1,64}$/.test(p))) throw validationFailed('projects', 'invalid project list')
+    projects = list
+  }
+  if (!Number.isInteger(input.ttlDays) || input.ttlDays < 1 || input.ttlDays > TOKEN_MAX_TTL_DAYS) throw validationFailed('ttlDays', `ttlDays must be 1..${TOKEN_MAX_TTL_DAYS}`)
+  return { scopes, projects, ttlDays: input.ttlDays }
+}
+
+const encodeProjects = (p: ProjectAccess): string => JSON.stringify(p === '*' ? ['*'] : p)
+function decodeProjects(json: string): ProjectAccess | null {
+  try {
+    const v: unknown = JSON.parse(json)
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return null
+    return v.length === 1 && v[0] === '*' ? '*' : (v as string[])
+  } catch {
+    return null
+  }
+}
+function decodeScopes(json: string): Scope[] | null {
+  try {
+    const v: unknown = JSON.parse(json)
+    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && (ALL_SCOPES as readonly string[]).includes(x))) return null
+    return v as Scope[]
+  } catch {
+    return null
+  }
+}
+
+export interface AgentDeps {
+  db: Db
+  clock: DomainClock
+  ids: IdGen
+  logger: Logger
+  audit: AuditService
+  notifications: NotificationService
+  identity: IdentityService
+  sign: SignRegistry
+}
+
+export type BearerResult = { ok: true; principal: Extract<Principal, { kind: 'agent' }> } | { ok: false; reason: string }
+
+export class AgentService {
+  private readonly denials = new Map<string, number[]>()
+
+  constructor(private readonly d: AgentDeps) {
+    d.sign.register('token', (req) => {
+      if (!this.exists(req.subjectId)) throw notFound()
+      if (!req.bind) throw validationFailed('bind', 'scopes, projects and ttlDays are required for token challenges')
+      const grant = normalizeGrant(req.bind as { scopes: string[]; projects: string[] | '*'; ttlDays: number })
+      return {
+        subjectId: req.subjectId,
+        bind: { ...grant },
+        challenge: (nonce, bind) => tokenChallenge({ agentId: req.subjectId, ...(bind as unknown as TokenGrant), nonce }),
+      }
+    })
+  }
+
+  /* ---------- ajan ---------- */
+
+  exists(id: string): boolean {
+    return this.d.db.prepare('SELECT 1 FROM agent WHERE id = ?').get(id) !== undefined
+  }
+
+  private tokenView(r: TokenRow): TokenView {
+    return {
+      id: r.id,
+      prefix: r.prefix,
+      scopes: decodeScopes(r.scopes) ?? [],
+      projects: decodeProjects(r.projects) ?? [],
+      expiresAt: r.expires_at,
+      lastUsedAt: r.last_used_at,
+      revokedAt: r.revoked_at,
+      pausedAt: r.paused_at,
+    }
+  }
+
+  private tokensOf(agentId: string): TokenView[] {
+    const rows = this.d.db
+      .prepare('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE agent_id = ? ORDER BY created_at DESC, id DESC')
+      .all(agentId) as TokenRow[]
+    return rows.map((r) => this.tokenView(r))
+  }
+
+  list(): AgentView[] {
+    const rows = this.d.db.prepare('SELECT id, display_name, paused_at FROM agent ORDER BY created_at, id').all() as Array<{ id: string; display_name: string; paused_at: string | null }>
+    return rows.map((r) => ({ id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: this.tokensOf(r.id) }))
+  }
+
+  get(id: string): AgentView {
+    const r = this.d.db.prepare('SELECT id, display_name, paused_at FROM agent WHERE id = ?').get(id) as { id: string; display_name: string; paused_at: string | null } | undefined
+    if (!r) throw notFound()
+    return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: this.tokensOf(id) }
+  }
+
+  create(input: { id: string; displayName: string }, principal: Principal, ctx: RequestCtx): AgentView {
+    if (!AGENT_ID_PATTERN.test(input.id) || RESERVED_IDS.has(input.id)) throw validationFailed('id', 'reserved or malformed agent id')
+    this.d.db
+      .transaction(() => {
+        if (this.exists(input.id)) throw new AppError(409, 'rule_violation', 'Agent exists', 'An agent with this id already exists.')
+        this.d.db.prepare('INSERT INTO agent (id, display_name, created_at) VALUES (?, ?, ?)').run(input.id, input.displayName, this.d.clock.nowIso())
+        this.d.audit.append({ principal, action: 'agentCreated', recordType: 'agent', recordId: input.id, summary: `Ajan oluşturuldu: ${input.id}`, requestId: ctx.requestId })
+      })
+      .immediate()
+    return this.get(input.id)
+  }
+
+  rename(id: string, displayName: string, principal: Principal, ctx: RequestCtx): AgentView {
+    this.d.db
+      .transaction(() => {
+        const r = this.d.db.prepare('UPDATE agent SET display_name = ? WHERE id = ?').run(displayName, id)
+        if (r.changes === 0) throw notFound()
+        this.d.audit.append({ principal, action: 'agentRenamed', recordType: 'agent', recordId: id, summary: `Ajan yeniden adlandırıldı: ${id}`, requestId: ctx.requestId })
+      })
+      .immediate()
+    return this.get(id)
+  }
+
+  /** Yalnız hiç token üretilmemiş ajan silinir; geçmişi olanlar denetim bütünlüğü için kalır (duraklat/iptal kullanılır). */
+  remove(id: string, principal: Principal, ctx: RequestCtx): void {
+    this.d.db
+      .transaction(() => {
+        if (!this.exists(id)) throw notFound()
+        const n = (this.d.db.prepare('SELECT COUNT(*) AS c FROM agent_token WHERE agent_id = ?').get(id) as { c: number }).c
+        if (n > 0) throw new AppError(409, 'rule_violation', 'Agent has tokens', 'An agent with token history cannot be deleted; pause it instead.')
+        this.d.db.prepare('DELETE FROM agent WHERE id = ?').run(id)
+        this.d.audit.append({ principal, action: 'agentDeleted', recordType: 'agent', recordId: id, summary: `Ajan silindi: ${id}`, requestId: ctx.requestId })
+      })
+      .immediate()
+  }
+
+  setPaused(id: string, paused: boolean, principal: Principal, ctx: RequestCtx): AgentView {
+    this.d.db
+      .transaction(() => {
+        if (!this.exists(id)) throw notFound()
+        this.d.db.prepare('UPDATE agent SET paused_at = ? WHERE id = ?').run(paused ? this.d.clock.nowIso() : null, id)
+        this.d.audit.append({ principal, action: paused ? 'agentPaused' : 'agentResumed', recordType: 'agent', recordId: id, summary: paused ? `Ajan duraklatıldı: ${id}` : `Ajan devam ettirildi: ${id}`, requestId: ctx.requestId })
+      })
+      .immediate()
+    return this.get(id)
+  }
+
+  /* ---------- token ---------- */
+
+  /**
+   * Token oluşturma (C+W, §10.4): assertion, `tabtab-token-v1` challenge'ına (agentId, kapsam+proje+süre özeti, nonce) bağlıdır;
+   * istek değerleri challenge'ı değiştirirse doğrulama düşer. Düz token yalnız dönüş değeridir; hiçbir yere yazılmaz.
+   */
+  async createToken(
+    agentId: string,
+    input: { scopes: string[]; projects: string[] | '*'; ttlDays: number; nonce: string; assertion: AssertionInput },
+    principal: Principal & { kind: 'ceo' },
+    ctx: RequestCtx,
+  ): Promise<{ tokenId: string; token: string }> {
+    if (!principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
+    if (!this.exists(agentId)) throw notFound()
+    const grant = normalizeGrant(input)
+    await this.d.identity.verifyBound({
+      sessionId: principal.sessionId,
+      nonce: input.nonce,
+      subjectType: 'token',
+      subjectId: agentId,
+      recompute: (nonce) => tokenChallenge({ agentId, ...grant, nonce }),
+      assertion: input.assertion,
+    })
+    const tokenId = this.d.ids.next('tk')
+    const token = generateToken(tokenId)
+    const now = this.d.clock.nowIso()
+    const expiresAt = new Date(Date.parse(now) + grant.ttlDays * 86_400_000).toISOString()
+    this.d.db
+      .transaction(() => {
+        if (!this.exists(agentId)) throw notFound()
+        this.d.db
+          .prepare('INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(tokenId, agentId, sha256Hex(token), displayPrefix(token), JSON.stringify(grant.scopes), encodeProjects(grant.projects), now, expiresAt)
+        // Denetime token DEĞERİ girmez: yalnız kimlik, önek, kapsam, proje, süre (redact listesi + bu yapı).
+        this.d.audit.append(
+          {
+            principal,
+            action: 'agentTokenCreated',
+            recordType: 'agent_token',
+            recordId: tokenId,
+            summary: `Token oluşturuldu: ${agentId}`,
+            requestId: ctx.requestId,
+            payload: { agentId, scopes: grant.scopes, projects: grant.projects, ttlDays: grant.ttlDays },
+          },
+          { anchor: true },
+        )
+      })
+      .immediate()
+    return { tokenId, token }
+  }
+
+  private tokenOf(agentId: string, tokenId: string): TokenRow {
+    const r = this.d.db.prepare('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE id = ? AND agent_id = ?').get(tokenId, agentId) as TokenRow | undefined
+    if (!r) throw notFound()
+    return r
+  }
+
+  revokeToken(agentId: string, tokenId: string, reason: string, principal: Principal, ctx: RequestCtx): void {
+    this.d.db
+      .transaction(() => {
+        const t = this.tokenOf(agentId, tokenId)
+        if (t.revoked_at !== null) return
+        this.d.db.prepare('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?').run(this.d.clock.nowIso(), reason, tokenId)
+        this.d.audit.append({ principal, action: 'agentTokenRevoked', recordType: 'agent_token', recordId: tokenId, summary: `Token iptal edildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } }, { anchor: true })
+      })
+      .immediate()
+    this.denials.delete(tokenId)
+  }
+
+  resumeToken(agentId: string, tokenId: string, principal: Principal, ctx: RequestCtx): void {
+    this.d.db
+      .transaction(() => {
+        const t = this.tokenOf(agentId, tokenId)
+        if (t.revoked_at !== null) throw new AppError(409, 'rule_violation', 'Token revoked', 'A revoked token cannot be resumed.')
+        this.d.db.prepare('UPDATE agent_token SET paused_at = NULL, paused_reason = NULL WHERE id = ?').run(tokenId)
+        this.d.audit.append({ principal, action: 'agentTokenResumed', recordType: 'agent_token', recordId: tokenId, summary: `Token devam ettirildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId } })
+      })
+      .immediate()
+    this.denials.delete(tokenId)
+  }
+
+  /* ---------- Bearer doğrulama ---------- */
+
+  /** Her istekte çağrılır (durumsuz). Reddin nedeni yalnız loga gider; istemciye hep aynı `401`. */
+  authenticateBearer(raw: string, via: 'rest' | 'mcp'): BearerResult {
+    const m = TOKEN_RE.exec(raw)
+    if (!m) return { ok: false, reason: 'malformed' }
+    const r = this.d.db
+      .prepare(
+        `SELECT t.id, t.agent_id, t.scopes, t.projects, t.expires_at, t.last_used_at, t.revoked_at, t.paused_at, a.paused_at AS agent_paused
+         FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.token_hash = ?`,
+      )
+      .get(sha256Hex(raw)) as (TokenRow & { agent_paused: string | null }) | undefined
+    if (!r) return { ok: false, reason: 'unknown' }
+    const now = this.d.clock.nowIso()
+    if (r.revoked_at !== null) return { ok: false, reason: 'revoked' }
+    if (r.expires_at <= now) return { ok: false, reason: 'expired' }
+    if (r.paused_at !== null) return { ok: false, reason: 'token_paused' }
+    if (r.agent_paused !== null) return { ok: false, reason: 'agent_paused' }
+    const scopes = decodeScopes(r.scopes)
+    const projects = decodeProjects(r.projects)
+    if (!scopes || !projects) return { ok: false, reason: 'corrupt_grant' }
+    if (r.last_used_at === null || Date.parse(now) - Date.parse(r.last_used_at) >= LAST_USED_EVERY_MS) {
+      this.d.db.prepare('UPDATE agent_token SET last_used_at = ? WHERE id = ?').run(now, r.id)
+    }
+    return { ok: true, principal: { kind: 'agent', agentId: r.agent_id, tokenId: r.id, scopes, projects, via } }
+  }
+
+  /* ---------- CEO-eylem reddi sayacı (C-22) ---------- */
+
+  /**
+   * Ajan token'ının CEO-eylem reddini (`403 agent_not_allowed`) sayar; 10 dk kayan pencerede 5. red token'ı duraklatır:
+   * `paused_at` dolar, CEO'ya `urgent` bildirim, denetim `agentTokenPaused`. Devam: `:resume` (C). Sayaç bellektedir
+   * (süreç yeniden başlarsa sıfırlanır; sınır saldırıyı yavaşlatır, tek doğruluk kaynağı değildir).
+   */
+  noteCeoActionDenied(p: Extract<Principal, { kind: 'agent' }>): boolean {
+    const now = Date.parse(this.d.clock.nowIso())
+    const hits = (this.denials.get(p.tokenId) ?? []).filter((t) => now - t < PAUSE_WINDOW_MS)
+    hits.push(now)
+    this.denials.set(p.tokenId, hits)
+    if (hits.length < PAUSE_AFTER_DENIALS) return false
+    this.denials.delete(p.tokenId)
+    let paused = false
+    this.d.db
+      .transaction(() => {
+        const r = this.d.db
+          .prepare("UPDATE agent_token SET paused_at = ?, paused_reason = 'agent_not_allowed_limit' WHERE id = ? AND paused_at IS NULL AND revoked_at IS NULL")
+          .run(this.d.clock.nowIso(), p.tokenId)
+        if (r.changes === 0) return
+        paused = true
+        this.d.audit.append({
+          principal: { kind: 'system', job: 'token-guard' },
+          action: 'agentTokenPaused',
+          recordType: 'agent_token',
+          recordId: p.tokenId,
+          summary: `Token duraklatıldı: ${p.agentId} (10 dk içinde ${PAUSE_AFTER_DENIALS} CEO-eylem reddi)`,
+          payload: { agentId: p.agentId, denials: PAUSE_AFTER_DENIALS },
+        })
+        this.d.notifications.notify({ event: 'token_paused', title: `Token duraklatıldı: ${p.agentId}`, meta: 'Tekrarlanan yetkisiz CEO eylemi denemesi', toPath: '/ayarlar/ajanlar' })
+      })
+      .immediate()
+    if (paused) this.d.logger.warn({ agentId: p.agentId, tokenId: p.tokenId }, 'agent token paused after repeated CEO-action denials')
+    return paused
+  }
+}
