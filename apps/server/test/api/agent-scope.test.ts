@@ -76,6 +76,23 @@ describe('T-22 K-1: kapsam matrisi (her yazma eylemi kendi kapsamını ister)', 
   })
 })
 
+describe('T-22 K-1/K-29: token proje listesi kod ya da id içerebilir (bildirimler)', () => {
+  it('kodla ("PC") tanımlı token kendi projesinin bildirimlerini görür, diğerini görmez; ULID ile aynı sonuç', async () => {
+    w = await recEnv()
+    const a = await w.project('PC')
+    const b = await w.project('PD')
+    await w.ceo('POST', '/questions', { body: { projectId: a.id, title: 'bir' } })
+    await w.ceo('POST', '/questions', { body: { projectId: b.id, title: 'iki' } })
+    const byCode = await w.agent('by-code', ['read'], ['PC'])
+    const byId = await w.agent('by-id', ['read'], [a.id])
+    for (const ag of [byCode, byId]) {
+      const r = body<{ total: number; items: Json[] }>(await ag.req('GET', '/notifications'))
+      expect(r.total).toBe(1)
+      expect(r.items[0]).toMatchObject({ projectId: a.id })
+    }
+  })
+})
+
 describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
   async function lane2() {
     const p = await w.project('KG')

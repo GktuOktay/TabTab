@@ -83,13 +83,12 @@ describe('KA-12: servis katmanı ikinci katman (ajan Principal, doğrudan çağr
     // Domain: matriste dört eylem de CEO'ya ayrılmış.
     for (const action of ['signSpec', 'decideApproval', 'acceptDecision', 'answerQuestion']) expect(authorize(principal, action)).toMatchObject({ ok: false, code: 'agent_not_allowed' })
 
-    // Servis: imza ve kabul oturum ister (401), onay kararı ve cevap domain'de `403 agent_not_allowed`.
+    // Servis: dört eylem de ajan için `403 agent_not_allowed` (oturum kontrolünden önce).
     const e1 = await deny(() => s.specs.sign(ctx, spec.id, match, { versionN: 1, bodyHash: 'a'.repeat(64), nonce: 'n'.repeat(22), assertion: dummyAssertion as never }))
     const e2 = await deny(() => s.approvals.decide(ctx, approvalId, { decision: 'rejected', note: 'x' }, { id: approvalId, rowVersion: 1 }))
     const e3 = await deny(() => s.decisions.accept(ctx, dec.id, { optionId: 'x', nonce: 'n'.repeat(22), assertion: dummyAssertion as never }, match))
     const e4 = await deny(() => s.questions.answer(ctx, qid, { custom: 'x' }, { id: qid, rowVersion: 1 }))
-    expect([e1.status, e3.status].every((x) => x === 401 || x === 403)).toBe(true)
-    for (const e of [e2, e4]) expect([e.status, e.code]).toEqual([403, 'agent_not_allowed'])
+    for (const e of [e1, e2, e3, e4]) expect([e.status, e.code]).toEqual([403, 'agent_not_allowed'])
 
     expect([m.count('signature'), m.count('question_answer'), m.count('approval', "status <> 'pending'")]).toEqual(before)
   })

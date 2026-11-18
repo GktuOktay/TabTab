@@ -94,7 +94,9 @@ function visibleClause(p: Principal): { sql: string; params: string[] } | null {
   // Ajan (§20.7): yalnız token'ın AÇIKÇA listelenen projeleri; `*` bildirimlerde geçersiz, projesiz sistem alarmları görünmez.
   const ids = p.projects === '*' ? [] : p.projects.filter((x) => x !== '*')
   if (ids.length === 0) return null
-  return { sql: `project_id IN (${ids.map(() => '?').join(',')})`, params: ids }
+  // Token proje listesi ULID ya da proje kodu içerebilir (§8.1 `project=` ile aynı); ikisi de eşlenir.
+  const ph = ids.map(() => '?').join(',')
+  return { sql: `(project_id IN (${ph}) OR project_id IN (SELECT id FROM project WHERE code IN (${ph})))`, params: [...ids, ...ids] }
 }
 
 export interface ListOptions {

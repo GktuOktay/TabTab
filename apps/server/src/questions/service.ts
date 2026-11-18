@@ -43,7 +43,9 @@ export function resolveRef(d: CoreDeps, scope: Scope, ref: string, kind: 'S' | '
 }
 
 const ceoSession = (p: Principal): string => {
-  if (p.kind !== 'ceo' || !p.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
+  // K-1: CEO eylemleri ajan/sistem için oturum sorulmadan 403 (KA-12); yalnız oturumsuz CEO 401.
+  if (p.kind !== 'ceo') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only the CEO can perform this action.')
+  if (!p.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
   return p.sessionId
 }
 
