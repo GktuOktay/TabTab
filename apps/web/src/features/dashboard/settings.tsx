@@ -2,6 +2,7 @@ import { Checkbox, Segmented, Select, Toggle, useFlags } from '../../ui'
 import { useNotifPrefs } from '../../data'
 import { NOTIF_EVENTS } from '../../mocks/prefs'
 import type { NotifLevel, NotifPrefs, NotifRow } from '@tabtab/domain'
+import { BrowserNotifyPrefs } from './BrowserNotifyPrefs'
 import './dashboard.css'
 
 /** Bildirim ayar matrisi (bilesenler.html §02). Değerler store'da (prefs) durur ve tarayıcıda saklanır (mock). */
@@ -46,6 +47,7 @@ export function NotificationPrefs() {
           </div>
           <span className="subtle m">Acil flag'ler siz kapatana kadar kalır.</span>
         </div>
+        <BrowserNotifyPrefs />
         <div>
           <b>Gruplama</b>
           <div className="u-display-grid_gap-4_margin-8-0">

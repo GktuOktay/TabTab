@@ -1,0 +1,142 @@
+import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { useApprovals, useQuestions, useRawProjects } from '../data'
+import { DATA_SOURCE } from '../repo'
+import { keys } from '../data/keys'
+import { usePreferences } from './preferences'
+
+/** Tarayıcı (Web Notifications) bildirimleri: CEO'yu bekleyen yeni soru ve imza/onay için. */
+
+export type BrowserNotifyKind = 'question' | 'imza' | 'approval'
+export interface PendingItem {
+  id: string
+  kind: BrowserNotifyKind
+  code: string
+  title: string
+  href: string
+}
+
+export const SEEN_KEY = 'tabtab-bildirim-gorulen'
+const SEEN_MAX = 500
+const POLL_MS = 30_000
+
+export const KIND_TITLE: Record<BrowserNotifyKind, string> = { question: 'Yeni soru', imza: 'İmza bekliyor', approval: 'Onay bekliyor' }
+
+export type PermissionState = 'granted' | 'denied' | 'default' | 'unsupported'
+export function permissionState(): PermissionState {
+  return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+}
+
+/** Ajan metni güvenilmez: düz metin, tek satır, kısaltılmış. (Notification gövdesi HTML yorumlamaz; yine de kontrol karakterlerini atarız.) */
+export function plainShort(s: string, max = 120): string {
+  // eslint-disable-next-line no-control-regex
+  const t = s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+}
+
+export function readSeen(): string[] | null {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY)
+    if (raw === null) return null
+    const v: unknown = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+function writeSeen(ids: string[]) {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(ids.slice(-SEEN_MAX)))
+  } catch {
+    /* depolama kapalı: bu oturumdaki bellek kümesi yeter */
+  }
+}
+
+export function pageIsBackground(): boolean {
+  return document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
+}
+
+export interface NotifyOptions {
+  enabled: boolean
+  questions: boolean
+  approvals: boolean
+  navigate: (to: string) => void
+}
+
+/**
+ * Yeni öğeleri bulur, görülmüşe ekler, uygunsa bildirim gösterir.
+ * `seen` null ise ilk yükleme: eldeki birikim yalnız tohumlanır, bildirim çıkmaz.
+ * Sekmeler arası tekrar: bildirimden hemen önce localStorage'daki küme yeniden okunur (en iyi çaba).
+ */
+export function processItems(items: PendingItem[], memory: Set<string>, seeded: boolean, opts: NotifyOptions): void {
+  const stored = readSeen()
+  const known = new Set([...memory, ...(stored ?? [])])
+  const fresh = items.filter((i) => !known.has(i.id))
+  if (fresh.length === 0 && stored !== null) return
+  fresh.forEach((i) => memory.add(i.id))
+  writeSeen([...known, ...fresh.map((i) => i.id)])
+  if (!seeded || stored === null) return
+  if (!opts.enabled || permissionState() !== 'granted' || !pageIsBackground()) return
+  for (const i of fresh) {
+    if (i.kind === 'question' ? !opts.questions : !opts.approvals) continue
+    try {
+      const n = new Notification(KIND_TITLE[i.kind], { body: plainShort(`${i.code} · ${i.title}`), icon: '/favicon.svg', tag: i.id })
+      n.onclick = () => {
+        window.focus()
+        opts.navigate(i.href)
+        n.close()
+      }
+    } catch {
+      /* bazı tarayıcılar yapıcıyı reddeder (ör. mobil): sessizce geç */
+    }
+  }
+}
+
+/** http: sorgular kendiliğinden yenilenmiyor; yalnız açıkken 30 sn'de bir geçersiz kıl. mock'ta store canlı, yoklama gerekmez. */
+function useHttpPoll(enabled: boolean) {
+  const qc = useQueryClient() // yalnız http'de (QueryClientProvider orada var) çağrılır
+  useEffect(() => {
+    if (!enabled) return
+    const t = setInterval(() => {
+      void qc.invalidateQueries({ queryKey: keys.list('questions') })
+      void qc.invalidateQueries({ queryKey: keys.list('approvals') })
+    }, POLL_MS)
+    return () => clearInterval(t)
+  }, [qc, enabled])
+}
+const usePoll: (enabled: boolean) => void = DATA_SOURCE === 'http' ? useHttpPoll : () => {}
+
+/** AppShell'de bağlanır. İzni kendisi istemez; yalnız Ayarlar'daki anahtar ister. */
+export function useBrowserNotify() {
+  const navigate = useNavigate()
+  const { browserNotify } = usePreferences()
+  const questions = useQuestions()
+  const approvals = useApprovals()
+  const projects = useRawProjects().data
+  const memory = useRef(new Set<string>())
+  const seeded = useRef(false)
+
+  usePoll(browserNotify.enabled)
+
+  useEffect(() => {
+    if (questions.status !== 'ready' || approvals.status !== 'ready') return
+    const code = (projectId: string) => projects.find((p) => p.id === projectId)?.key ?? ''
+    const items: PendingItem[] = [
+      ...questions.data
+        .filter((q) => q.status === 'open')
+        .map((q): PendingItem => ({ id: q.id, kind: 'question', code: code(q.projectId), title: q.title, href: `/sorular/${q.id}` })),
+      ...approvals.data
+        .filter((a) => a.status === 'pending')
+        .map((a): PendingItem => ({
+          id: a.id,
+          kind: a.type === 'imza' ? 'imza' : 'approval',
+          code: code(a.projectId),
+          title: a.title || a.action,
+          href: a.type === 'imza' && a.specId ? `/specler/${a.specId}` : '/onaylar',
+        })),
+    ]
+    processItems(items, memory.current, seeded.current, { ...browserNotify, navigate })
+    seeded.current = true
+  }, [questions.data, questions.status, approvals.data, approvals.status, projects, browserNotify, navigate])
+}

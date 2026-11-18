@@ -5,6 +5,13 @@ export type Motion = 'full' | 'reduced' | 'off'
 
 export const THEME_KEY = 'tabtab-tema'
 export const MOTION_KEY = 'tabtab-hareket'
+export const BROWSER_NOTIFY_KEY = 'tabtab-tarayici-bildirim'
+
+export interface BrowserNotifyPrefs {
+  enabled: boolean
+  questions: boolean
+  approvals: boolean
+}
 
 export const THEME_LABEL: Record<Theme, string> = { light: 'Açık', system: 'Sistem', dark: 'Koyu' }
 /** Üst çubuk düğmesinin döngüsü: açık → koyu → sistem → açık. */
@@ -24,6 +31,17 @@ function write(key: string, value: string) {
   } catch {
     /* depolama kapalı: ayar yalnız bu oturumda geçerli */
   }
+}
+
+function initialBrowserNotify(): BrowserNotifyPrefs {
+  const d: BrowserNotifyPrefs = { enabled: false, questions: true, approvals: true }
+  try {
+    const v = JSON.parse(read(BROWSER_NOTIFY_KEY) ?? 'null') as Partial<BrowserNotifyPrefs> | null
+    if (v && typeof v === 'object') return { enabled: v.enabled === true, questions: v.questions !== false, approvals: v.approvals !== false }
+  } catch {
+    /* bozuk değer: varsayılan */
+  }
+  return d
 }
 
 function systemMotion(): Motion {
@@ -53,11 +71,19 @@ interface PreferenceState {
   motion: Motion
   setTheme: (t: Theme) => void
   setMotion: (m: Motion) => void
+  browserNotify: BrowserNotifyPrefs
+  setBrowserNotify: (patch: Partial<BrowserNotifyPrefs>) => void
 }
 
 export const usePreferences = create<PreferenceState>((set, get) => ({
   theme: initialTheme(),
   motion: initialMotion(),
+  browserNotify: initialBrowserNotify(),
+  setBrowserNotify: (patch) => {
+    const next = { ...get().browserNotify, ...patch }
+    write(BROWSER_NOTIFY_KEY, JSON.stringify(next))
+    set({ browserNotify: next })
+  },
   setTheme: (theme) => {
     write(THEME_KEY, theme)
     set({ theme })

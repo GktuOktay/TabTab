@@ -14,6 +14,7 @@ import { QuickRequestModal } from './QuickRequestModal'
 import { ProjectFormHost } from './ProjectFormHost'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
+import { useBrowserNotify } from './browserNotify'
 
 /** Üç sabit çerçeve (üst çubuk, sol menü, durum çubuğu) + içerik + genel katmanlar. */
 export function AppShell() {
@@ -21,6 +22,7 @@ export function AppShell() {
   const customerView = useCustomerView()
   useScopeSync()
   useHotkeys()
+  useBrowserNotify()
   useEscape(mobSideOpen, closeMobSide)
 
   return (
