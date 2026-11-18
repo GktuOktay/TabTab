@@ -37,10 +37,16 @@ const PLURAL: Record<string, string> = { issue: 'issues', question: 'questions',
 const META_TYPES = new Set(['label', 'cycle', 'module', 'project', 'issue_state'])
 const EVENT_NAMES = ['counter', 'notification', 'message', 'record.changed', 'maintenance', 'ready', 'reset'] as const
 
+/**
+ * Her şeyi yenile, AMA oturum sorgusunu (`me`) değil: `GET /me` CSRF belirtecini döndürür (rotateCsrf); olay kaynaklı toplu
+ * yenileme bunu tetiklerse aynı oturumu paylaşan diğer istemcilerin belirteci düşer.
+ */
+export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] })
+
 export interface ConnectOptions {
   url?: string
   EventSourceImpl?: typeof EventSource
-  /** Geçersiz kılma birleştirme gecikmesi (ms). */
+  /** Geçersiz kılma birleştirme gecikmesi (ms); olay fırtınasında istek sayısını sınırlar. */
   flushMs?: number
   /** Kalıcı kapanmada (HTTP hatası) yeniden bağlanma gecikmesi (ms). */
   reconnectMs?: number
@@ -53,7 +59,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     return () => undefined
   }
   const base = o.url ?? `${(import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'}/events`
-  const flushMs = o.flushMs ?? 50
+  const flushMs = o.flushMs ?? 250
   let disposed = false
   let es: EventSource | null = null
   let lastId = ''
@@ -88,7 +94,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     }
     for (const l of [...listeners]) l({ id: ev.lastEventId, type, data })
     if (type === 'reset') {
-      void qc.invalidateQueries()
+      void invalidateData(qc)
       return
     }
     if (type === 'counter') queue(keys.counters)
@@ -119,15 +125,15 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     es = new ES(lastId ? `${base}?lastEventId=${encodeURIComponent(lastId)}` : base, { withCredentials: true })
     es.addEventListener('open', () => {
       if (!wasLive) return
-      // Kopuktan dönüş: sunucu kaçırılanları oynatır; ayrıca güvenlik ağı olarak her şey yenilenir.
-      void qc.invalidateQueries()
+      // Kopuktan dönüş: sunucu kaçırılanları oynatır; ayrıca güvenlik ağı olarak veri sorguları yenilenir.
+      void invalidateData(qc)
     })
     for (const name of EVENT_NAMES) es.addEventListener(name, (ev) => handle(name, ev as MessageEvent<string>))
     es.addEventListener('error', () => {
       const was = useLiveStatus.getState().status === 'live'
       setStatus('down')
       // Canlıdan düşüşte tek seferlik yenileme: sorgular yedek yoklama aralığını bu yenilemeden sonra kurar.
-      if (was) void qc.invalidateQueries()
+      if (was) void invalidateData(qc)
       if (es && es.readyState === 2 /* CLOSED: tarayıcı yeniden denemez (401/403/ağ) */) {
         es.close()
         es = null

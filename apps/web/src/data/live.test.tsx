@@ -45,7 +45,7 @@ afterEach(() => {
 })
 
 const keysInvalidated = () => spy.mock.calls.map((c) => (c[0] as { queryKey?: readonly unknown[] } | undefined)?.queryKey)
-const tick = () => vi.advanceTimersByTimeAsync(80)
+const tick = () => vi.advanceTimersByTimeAsync(300)
 
 describe('connectLive', () => {
   it('çerezli bağlanır, ready ile canlı olur, dispose kapatır', () => {
@@ -104,10 +104,14 @@ describe('connectLive', () => {
     off()
   })
 
-  it('reset: tüm sorgular yenilenir', () => {
+  it('reset: me hariç tüm sorgular yenilenir', () => {
     connectLive(qc, { EventSourceImpl: ES })
     FakeES.all[0]!.emit('reset')
-    expect(spy).toHaveBeenCalledWith()
+    expect(spy).toHaveBeenCalledTimes(1)
+    // `me` (CSRF döndüren oturum sorgusu) hariç hepsi
+    const arg = spy.mock.calls[0]![0] as { predicate: (q: { queryKey: readonly unknown[] }) => boolean }
+    expect(arg.predicate({ queryKey: keys.me })).toBe(false)
+    expect(arg.predicate({ queryKey: keys.list('issues') })).toBe(true)
   })
 
   it('canlıdan düşüş: durum down ve tek seferlik yenileme; kalıcı kapanma yeniden bağlanır ve son olay kimliğini taşır', async () => {

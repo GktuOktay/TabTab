@@ -9,6 +9,8 @@ const TRUSTED_TYPES = " ; require-trusted-types-for 'script'"
 
 // KA-25b + KA-28 (ekran yarısı): ana ekranlar http modunda, Caddy'nin TAM CSP'si (Trusted Types dahil) altında açılır; CSP ihlali ve konsol hatası yok.
 test('KA-25b: Caddy CSP tam (Trusted Types dahil) altında ekranlar açılır', async ({ ceo, api }) => {
+  // ~20 ekran + SSE bağlantısı (B2): paket yükü altında 60 sn'yi aşabiliyor.
+  test.setTimeout(150_000)
   const CSP = CSP_BASE + TRUSTED_TYPES
   const code = projectCode('SC')
   const p = await api.project(code)

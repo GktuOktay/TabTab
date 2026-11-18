@@ -7,9 +7,9 @@ import { projectCode } from '../support/seed.js'
 // "SPA geçişi" (kabuk önbellekte; yalnız sayfanın kendi sorguları). Tablo e2e/reports/api-calls.md'ye yazılır.
 // Bütçe: her sorgu bir kez gider (`issueMeta` proje listesini `projects` sorgusundan alır). İş sayfalarında proje başına 4 istek
 // (states/labels/cycles/modules) eklenir; tam takımda 3 proje görünür. Ölçüm: tam takımda SPA en çok 13, ilk yükleme en çok 23
-// (tek başına 5 / 15). Bütçe: SPA geçişi ≤ 16, ilk yükleme ≤ 26. Aşan sayfa test hatası verir; sorgu listesi rapora girer.
+// (tek başına 5 / 15). B2: her tam yükleme +1 `GET /events` (SSE bağlantısı; yoklama yok). Bütçe: SPA geçişi ≤ 16, ilk yükleme ≤ 28. Aşan sayfa test hatası verir; sorgu listesi rapora girer.
 const BUDGET_SPA = 16
-const BUDGET_FIRST = 26
+const BUDGET_FIRST = 28
 
 const norm = (url: string) => new URL(url).pathname.replace('/api/v1', '').replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, ':id') + (new URL(url).search ? '?…' : '')
 
