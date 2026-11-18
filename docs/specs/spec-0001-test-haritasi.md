@@ -67,6 +67,8 @@ Kısaltmalar: `S` = `apps/server/test`, `D` = `packages/domain/test`. Sunucu tes
 | KA-32 (T-30) | `S/api/demo-seed.test.ts` |
 | KA-33 | `D/hidden-chars.test.ts`, `S/records/specs.test.ts` |
 | KA-35 | `S/api/agent-scope.test.ts`, `S/records/specs.test.ts`; E2E T-31 |
+| KA-28 (E2E yarısı) | `e2e/tests/actions.spec.ts` (karar kabulü, iş yorumu/taşıma, bildirim okundu, denetim), `e2e/tests/approvals-expectations.spec.ts` (onay kararı: onayla + gerekçeli ret, durum/denetim/bildirim; beklenen kapat "Yaptım"), `e2e/tests/sign.spec.ts` (spec revize → kapı → imza, KA-6 ile ortak), `e2e/tests/mcp-question.spec.ts` (soru cevabı) |
+| API istek bütçesi | `e2e/tests/api-budget.spec.ts` → `e2e/reports/api-calls.md` (sayfa başına `/api` isteği; SPA geçişi ve ilk yükleme bütçesi) |
 
 Bu dosyada olmayan KA'lar (24, 25, 26, 23, 28 E2E yarısı, 31, 34 host yarısı) host betiği, E2E ya da elle kontrol listesidir; T-22 kapsamı dışıdır.
 
