@@ -21,12 +21,23 @@ services:
       TABTAB_ORIGIN: https://tabtab.home.arpa
       # Yalnız Caddy konteyneri güvenilir proxy (§8.1, §20); aşağıdaki ağ adresiyle aynı olmalı.
       TABTAB_TRUSTED_PROXY: 172.30.0.2/32
+      # WebAuthn rp.id (§11.4): dondurulmuş ad; değişirse tüm passkey'ler geçersiz olur.
+      TABTAB_RP_ID: tabtab.home.arpa
+      # Bearer (ajan token'ı) yalnız bu kaynaklardan kabul edilir (B-8); Caddy ayrıca `remote_ip 127.0.0.1` ister.
+      TABTAB_BEARER_SOURCES: 127.0.0.1,::1
       TABTAB_DATA_DIR: /data
+      # Şifreli yedekler (§14.2): hacim /backups, alıcı açık anahtar /etc/tabtab/backup.pub (aşağıda salt okur).
+      TABTAB_BACKUP_DIR: /backups
+      TABTAB_BACKUP_RECIPIENTS: /etc/tabtab/backup.pub
       TABTAB_VERSION: ${TABTAB_VERSION:-unknown}
       TABTAB_COMMIT: ${TABTAB_COMMIT:-unknown}
     volumes:
       # SQLite ve WAL adlandırılmış hacimde (VM diski); virtiofs bağlamasına KONMAZ (A-5).
       - tabtab-data:/data
+      # Şifreli yedekler VM içinde adlandırılmış hacimde; yalnız `age` ile şifreli dosyalar yazılır (§14.2).
+      - tabtab-backups:/backups
+      # `age` alıcı açık anahtarı: deploy/backup.pub (yoksa ./stack up başlamaz; oluşturma: deploy/README.md).
+      - ./backup.pub:/etc/tabtab/backup.pub:ro
       # Olay çapası spool'u: konteyner yalnız dosya ekler (§20.8). Ana makinede root:staff 0733.
       - /Library/TabTab/anchor-spool:/anchor-spool
       # Root'un yazdığı çapa günlüğü, doğrulama için salt okunur (§20.8-4).
@@ -89,5 +100,6 @@ networks:
 
 volumes:
   tabtab-data:
+  tabtab-backups:
   caddy-data:
   caddy-config:

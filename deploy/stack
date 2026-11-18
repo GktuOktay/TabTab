@@ -7,6 +7,9 @@
 #   ./stack down      yığını durdur (hacimler kalır)
 #   ./stack status    konteyner durumu
 #   ./stack logs [servis]
+#   ./stack enroll-code   ilk passkey için 8 kelimelik kayıt kodu (yalnız passkey yokken)
+#   ./stack recover       cihaz kaybı için 8 kelimelik kurtarma kodu
+#   ./stack backup        şifreli yedek al (/backups hacmine)
 #
 # `./stack up tabtab` ve `./stack tabtab up` biçimleri de kabul edilir (§11.5 örnekleri).
 # Doğrulamayı atlayan bir bayrak ya da ortam değişkeni YOKTUR; yok olması bilinçlidir.
@@ -62,14 +65,20 @@ compose() {
 
 case "$cmd" in
   up)
+    # Dosya yoksa Docker bind mount için dizin yaratır ve yedekler sessizce bozulur; bu yüzden önce kontrol (deploy/README.md).
+    [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok; yedek alıcı anahtarı gerekli (deploy/README.md: age-keygen)"
     verify
     # Doğrulanan digest'in aynısı çekilir; etiket çözümlemesi yok.
     compose pull tabtab
     compose up -d --wait --remove-orphans
     ;;
   verify) verify ;;
+  enroll-code | recover | backup)
+    # Docker soketi yalnız CEO kullanıcısında olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6).
+    load_release
+    compose exec -T tabtab node apps/server/dist/cli.js "$cmd" ;;
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
   logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
-  *) die "kullanım: ./stack {up|verify|down|status|logs [servis]}" ;;
+  *) die "kullanım: ./stack {up|verify|down|status|logs [servis]|enroll-code|recover|backup}" ;;
 esac

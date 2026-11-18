@@ -52,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends age \
 
 # Adlandırılmış hacim ilk bağlamada bu sahipliği miras alır; root olmayan kullanıcı yazabilir.
 # Uygulama dosyaları root'a ait ve salt okunur kalır (compose: read_only).
-RUN mkdir -p /data /anchor-spool && chown 10001:10001 /data
+RUN mkdir -p /data /anchor-spool /backups && chown 10001:10001 /data /backups
 USER 10001:10001
 VOLUME ["/data"]
 EXPOSE 3000

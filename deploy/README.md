@@ -1,0 +1,52 @@
+# TabTab dağıtımı (Compose + Caddy)
+
+Bu dizin Colima VM'inde çalışan yığını tanımlar (`compose.yaml`, `Caddyfile`, `stack`). `./stack` CEO kullanıcısına aittir; ajan kullanıcısı çalıştıramaz.
+
+## Yedek alıcı anahtarı (bir kez)
+
+Yedekler `age` ile şifrelenir (oturum/token özetleri ve passkey açık anahtarları içerir). Yalnız **açık** anahtar sunucuya gider; gizli anahtar CEO'da kalır.
+
+```sh
+age-keygen -o ~/tabtab-backup.key          # gizli anahtar: yedekle, sunucuya KOYMA
+age-keygen -y ~/tabtab-backup.key > deploy/backup.pub   # açık anahtar -> konteynere /etc/tabtab/backup.pub (salt okur)
+chmod 600 ~/tabtab-backup.key
+```
+
+`deploy/backup.pub` yoksa `./stack up` başlamaz (Docker dosya yerine boş dizin yaratırdı). Geri yükleme: `cli.js restore <dosya.age> --identity ~/tabtab-backup.key` (§14.2).
+
+## İlk kurulum
+
+```sh
+cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TABTAB_VERSION, TABTAB_COMMIT
+./stack up                              # cosign verify -> compose up
+./stack enroll-code                     # 8 kelimelik kod, 10 dk, tek kullanım; yalnız passkey yokken
+# tarayıcıda https://tabtab.home.arpa/kurulum
+./stack recover                         # cihaz kaybı: kurtarma kodu (tüm oturumlar düşer)
+./stack backup                          # şifreli yedek -> /backups hacmi
+```
+
+## Ortam değişkenleri (tabtab servisi)
+
+`compose.yaml` değerleri aşağıdadır; sunucu hepsini `apps/server/src/config.ts` içinde zod ile doğrular, geçersizse süreç başlamaz (çıkış 78).
+
+| Değişken | Compose değeri / varsayılan | Açıklama |
+|---|---|---|
+| `NODE_ENV` | `production` | `development`/`test` çapa, yedek dizinlerini kapatır |
+| `HOST`, `PORT` | `0.0.0.0`, `3000` | Dinleme adresi (yalnız Compose ağında yayınlanır) |
+| `TABTAB_ORIGIN` | `https://tabtab.home.arpa` | WebAuthn ve CSRF `Origin` karşılaştırması; yol içermez |
+| `TABTAB_RP_ID` | `tabtab.home.arpa` | WebAuthn rp.id; boşsa `TABTAB_ORIGIN` ana makine adı. Dondurulmuş: değişirse tüm passkey'ler geçersiz olur |
+| `TABTAB_TRUSTED_PROXY` | `172.30.0.2/32` | Yalnız Caddy'nin Compose ağı adresi; `true`/loopback/geniş blok reddedilir |
+| `TABTAB_BEARER_SOURCES` | `127.0.0.1,::1` | Ajan token'ının (Bearer) kabul edildiği kaynak adres/CIDR listesi (B-8); CEO oturumu her adresten |
+| `TABTAB_DATA_DIR` | `/data` | SQLite hacmi (VM diski) |
+| `TABTAB_DB_FILE` | `<DATA_DIR>/tabtab.db` | DB dosya yolu |
+| `TABTAB_ANCHOR_SPOOL_DIR` | `/anchor-spool` | Olay çapası spool'u (konteyner yalnız dosya ekler) |
+| `TABTAB_ANCHORS_DIR` | `/anchors` (`:ro`) | Root'un yazdığı çapa günlüğü |
+| `TABTAB_BACKUP_DIR` | `/backups` | Şifreli yedek hacmi (`tabtab-backups`) |
+| `TABTAB_BACKUP_RECIPIENTS` | `/etc/tabtab/backup.pub` | `age` alıcı açık anahtarı (salt okur bağlama, `deploy/backup.pub`) |
+| `TABTAB_AGE_BIN` | `age` | `age` ikilisi (imajda kurulu) |
+| `TABTAB_JOBS` | `on` | Zincir doğrulama, yedek, temizlik zamanlayıcısı |
+| `TABTAB_WEB_DIR` | `/app/apps/web/dist` | Derlenmiş ön yüz (imajda) |
+| `TABTAB_LOG_LEVEL` | `info` | pino düzeyi |
+| `TABTAB_VERSION`, `TABTAB_COMMIT` | `release.env` | `/version` yanıtı |
+
+`release.env` (git'e girmez): `TABTAB_REPO` (`sahip/repo`), `TABTAB_IMAGE` (`...@sha256:<digest>`; etiket kabul edilmez), `TABTAB_VERSION`, `TABTAB_COMMIT`.
