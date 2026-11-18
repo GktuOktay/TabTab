@@ -11,7 +11,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w apps/web",
+    "dev": "npm run dev -w apps/web --",
     "build": "tsc -b && npm run build --workspaces --if-present",
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
