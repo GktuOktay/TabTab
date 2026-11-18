@@ -93,7 +93,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     const p = request.principal!
     reply.header('cache-control', 'no-store')
     if (p.kind === 'agent') return { kind: 'agent', agentId: p.agentId, scopes: p.scopes, projects: p.projects }
-    return { kind: 'ceo', customerView: p.kind === 'ceo' && p.customerView === true, ...(identity.recoveryReviewPending() ? { recoveryReview: true } : {}) }
+    // Sayfa yenilemede ön yüz CSRF'yi kaybetmesin: her `GET /me` oturumun CSRF belirtecini yeniler ve yenisini döner.
+    const csrfToken = p.kind === 'ceo' && p.sessionId ? sessions.rotateCsrf(p.sessionId) : undefined
+    return { kind: 'ceo', customerView: p.kind === 'ceo' && p.customerView === true, ...(identity.recoveryReviewPending() ? { recoveryReview: true } : {}), ...(csrfToken ? { csrfToken } : {}) }
   })
 
   app.put('/me/customer-view', { config: { action: 'setCustomerView' } }, async (request) => {
@@ -133,7 +135,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     const subject = sign.resolve({ subjectType: body.subjectType, subjectId: body.subjectId, versionN: body.versionN, bind: body.bind })
     const ch = deps.services.challenges.create({
       purpose: subject.purpose ?? 'sign',
-      subjectType: body.subjectType,
+      subjectType: subject.subjectType ?? body.subjectType,
       subjectId: subject.subjectId,
       sessionId: p.sessionId,
       ...(subject.versionN !== undefined ? { versionN: subject.versionN } : {}),

@@ -1,0 +1,231 @@
+import type { z } from 'zod'
+import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, MarkReadInput } from '@tabtab/api-contract'
+import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
+import { keyFor, type Principal, type Visibility } from '@tabtab/domain'
+import { verifyAnchors, verifyChain } from '../audit/verify.js'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound, ruleViolation, validation } from '../core/errors.js'
+import { assertMatch, type IfMatch } from '../core/etag.js'
+import { assertCursorShape, type Page } from '../core/paging.js'
+import { Scope } from '../core/scope.js'
+import type { Written, WriteCtx } from '../core/tx.js'
+import type { NotificationRow } from '../notifications/service.js'
+import { actorLabel, auditDiff, mustProject } from '../work/common.js'
+import { MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type VisibilityType } from './repo.js'
+
+// Beklenenler (K-28), bildirim listesi, sayaç, denetim, zincir, görünürlük ucu (K-33), salt okunur kayıtlar (T-21).
+
+type ExpectationView = ReturnType<typeof mapExpectation>
+
+/** Beklenen yanıtı: domain `Expectation` - `links` + `rowVersion`. Sunucuda `kind/hint/to` türetilir; EK alanlar: `description`, `how`, `issueId`. */
+export function mapExpectation(r: ExpectationRow) {
+  return {
+    id: r.id,
+    key: r.key,
+    title: r.title,
+    phaseId: r.phase_id,
+    projectId: r.project_id,
+    visibility: r.visibility,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    rowVersion: r.version,
+    status: r.status,
+    kind: (r.issue_id ? 'engel' : 'is') as 'engel' | 'is',
+    hint: r.how ?? '',
+    to: '/beklenenler',
+    note: r.note ?? '',
+    doneAt: r.done_at,
+    description: r.description,
+    how: r.how,
+    issueId: r.issue_id,
+  }
+}
+
+export const mapNotification = (n: NotificationRow, forAgent: boolean) => ({
+  id: n.id,
+  // Sözleşmede `beklenen` türü yok (sayaç ayrı); liste `bildirim` olarak gösterir.
+  kind: (n.kind === 'beklenen' ? 'bildirim' : n.kind) as 'soru' | 'onay' | 'bildirim',
+  title: n.title,
+  meta: n.meta,
+  projectId: n.projectId ?? '',
+  visibility: n.visibility,
+  // Ajan görünümünde okundu durumu yoktur (§8.2).
+  read: !forAgent && n.readAt !== null,
+  urgent: n.urgent,
+  ...(n.tone ? { tone: n.tone } : {}),
+  to: n.toPath,
+  recordId: n.recordId,
+  createdAt: n.createdAt,
+})
+
+const EMPTY: Page<never> = { items: [], nextCursor: null, total: 0 }
+
+export class MiscService {
+  readonly repo: MiscRepo
+
+  constructor(private readonly d: CoreDeps) {
+    this.repo = new MiscRepo(d.db)
+    d.notifications.registerCounter('expectations', (p) => this.repo.openExpectationCount(Scope.of(p)))
+  }
+
+  /* ===================== beklenen ===================== */
+
+  listExpectations(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationView> {
+    assertCursorShape(q.cursor, 1)
+    const scope = Scope.of(p)
+    const page = this.repo.listExpectations(scope, { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q.status, cursor: q.cursor, limit: q.limit })
+    return { ...page, items: page.items.map(mapExpectation) }
+  }
+
+  createExpectation(ctx: WriteCtx, input: z.infer<typeof CreateExpectationInput>): Written<{ row: ExpectationRow; body: { id: string; key: string } }> {
+    const { repo, clock, ids, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const project = mustProject(repo, scope, input.projectId)
+      let issueId: string | null = null
+      if (input.issueId !== undefined) {
+        const issue = this.repo.issueInProject(scope, input.issueId, project.id)
+        if (!issue) throw validation({ path: 'issueId', code: 'not_found' })
+        issueId = issue.id
+      }
+      const now = clock.nowIso()
+      const by = actorLabel(ctx.principal)
+      const id = ids.next('ex')
+      const n = repo.nextCounter(project.id, 'expectation')
+      const row: ExpectationRow = { id, key: keyFor.expectation(project.code, n), project_id: project.id, phase_id: null, title: input.title, status: 'open', visibility: 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: by, description: input.description, how: input.how ?? null, source: by, issue_id: issueId, note: null, done_at: null }
+      this.repo.insertExpectation(row)
+      notifications.notify({ event: 'expectation_added', title: `Yeni iş sende: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'expectation', id, visibility: 'internal' }, toPath: '/beklenenler', internalTitle: true })
+      tx.audit({ action: 'createExpectation', recordType: 'expectation', recordId: id, ...auditDiff(null, { key: row.key, title: row.title, issueId }), summary: `Beklenen eklendi: ${row.key}` })
+      return { row, body: { id, key: row.key } }
+    })
+  }
+
+  /** K-28: yalnız CEO; `open` olmalı; not isteğe bağlı. */
+  completeExpectation(ctx: WriteCtx, ref: string, input: z.infer<typeof CompleteExpectationInput>, match: IfMatch): Written<{ row: ExpectationRow; body: ExpectationView }> {
+    const { clock, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.repo.expectationByRef(Scope.of(ctx.principal), ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      if (cur.status !== 'open') throw ruleViolation('wrong_stage', `${cur.key} zaten kapalı.`)
+      const now = clock.nowIso()
+      this.repo.updateExpectation(cur.id, { status: 'done', note: input.note ?? null, done_at: now }, now)
+      notifications.markRecordRead('expectation', cur.id)
+      const row = this.repo.rawExpectation(cur.id)!
+      tx.audit({ action: 'completeExpectation', recordType: 'expectation', recordId: cur.id, ...auditDiff({ status: 'open' }, { status: 'done', hasNote: input.note !== undefined }), summary: `${cur.key} tamamlandı` })
+      return { row, body: mapExpectation(row) }
+    })
+  }
+
+  /* ===================== bildirim ===================== */
+
+  listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>): Page<ReturnType<typeof mapNotification>> {
+    assertCursorShape(q.cursor, 1)
+    const limit = q.limit
+    let before: { createdAt: string; id: string } | undefined
+    if (q.cursor !== undefined) {
+      const c = decodeCursor(q.cursor)
+      if (c.ok && typeof c.values[0] === 'string') before = { createdAt: c.values[0], id: c.id }
+    }
+    const kinds = q.kind?.flatMap((k) => (k === 'bildirim' ? (['bildirim', 'beklenen'] as const) : [k]))
+    const agent = p.kind === 'agent'
+    const rows = this.d.notifications.list(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}), limit: limit + 1, ...(before ? { before } : {}) })
+    const more = rows.length > limit
+    const slice = more ? rows.slice(0, limit) : rows
+    const last = slice.at(-1)
+    return {
+      items: slice.map((n) => mapNotification(n, agent)),
+      nextCursor: more && last ? encodeCursor([last.createdAt], last.id) : null,
+      total: this.d.notifications.count(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}) }),
+    }
+  }
+
+  markRead(p: Principal, input: z.infer<typeof MarkReadInput>): { count: number } {
+    let projectId: string | undefined
+    if (input.project !== undefined) {
+      const proj = this.d.repo.projectByRef(Scope.of(p), input.project)
+      if (!proj) throw notFound()
+      projectId = proj.id
+    }
+    return { count: this.d.notifications.markRead(p, 'ids' in input ? input.ids : undefined, projectId) }
+  }
+
+  counters(p: Principal) {
+    return this.d.notifications.counters(p)
+  }
+
+  /* ===================== denetim ===================== */
+
+  /** Ajan yalnız kendi satırlarını görür (`actor_id = agentId`, §8.2). */
+  listAudit(p: Principal, q: z.infer<typeof ListAuditQuery>): Page<ReturnType<typeof mapAudit>> {
+    assertCursorShape(q.cursor, 1)
+    const page = this.repo.listAudit({ ...q, ...(p.kind === 'agent' ? { actor: p.agentId } : {}) })
+    return { ...page, items: page.items.map(mapAudit) }
+  }
+
+  /** Zincir + çapa doğrulaması (§13, §20.8-4). */
+  verify(): { ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null } {
+    const chain = verifyChain(this.d.db)
+    const anchors = this.d.config.anchorsDir ? verifyAnchors(this.d.db, this.d.config.anchorsDir) : null
+    const lastAnchor = anchors?.lastAnchorSeq != null && anchors.lastAnchorAt ? { seq: anchors.lastAnchorSeq, at: anchors.lastAnchorAt } : this.repo.lastAnchor()
+    const broken = !chain.ok ? Math.max(chain.brokenAtSeq, 1) : anchors && !anchors.ok ? Math.max(anchors.mismatches[0]?.seq ?? 1, 1) : undefined
+    return { ok: chain.ok && (anchors?.ok ?? true), checked: chain.count, ...(broken !== undefined ? { brokenAtSeq: broken } : {}), lastAnchor }
+  }
+
+  /* ===================== bağ zinciri ===================== */
+
+  /** Derinlik ≤ 8, görünürlük süzgeçli (görünmeyen düğüm ve ona giden kenar yok); başlangıç görünmezse 404. */
+  chain(p: Principal, type: NodeType, ref: string) {
+    const scope = Scope.of(p)
+    const start = this.repo.node(scope, type, ref)
+    if (!start) throw notFound()
+    const nodes = new Map([[start.id, start]])
+    const edges = new Map<string, { from: string; to: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }>()
+    let frontier: Array<{ type: NodeType; id: string }> = [{ type, id: start.id }]
+    const seen = new Set([start.id])
+    for (let depth = 0; depth < 8 && frontier.length; depth++) {
+      const next: typeof frontier = []
+      for (const n of frontier) {
+        for (const l of this.repo.linksOf(n.type, n.id)) {
+          const other = l.from_id === n.id && l.from_type === n.type ? { type: l.to_type, id: l.to_id } : { type: l.from_type, id: l.from_id }
+          let node = nodes.get(other.id)
+          if (!node && !seen.has(other.id)) {
+            seen.add(other.id)
+            const found = this.repo.node(scope, other.type, other.id)
+            if (found) {
+              nodes.set(found.id, found)
+              next.push(other)
+              node = found
+            }
+          }
+          if (node) edges.set(`${l.from_id}>${l.to_id}>${l.kind}`, { from: l.from_id, to: l.to_id, kind: l.kind })
+        }
+      }
+      frontier = next
+    }
+    return { nodes: [...nodes.values()], edges: [...edges.values()] }
+  }
+
+  /* ===================== görünürlük (K-33) ===================== */
+
+  setVisibility(ctx: WriteCtx, type: VisibilityType, ref: string, visibility: Visibility, match: IfMatch): Written<{ id: string; visibility: Visibility; rowVersion: number }> {
+    const { clock, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.repo.visibilityTarget(Scope.of(ctx.principal), type, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      if (cur.visibility === visibility) return { id: cur.id, visibility, rowVersion: cur.version }
+      this.repo.setVisibility(type, cur.id, visibility, clock.nowIso())
+      notifications.syncVisibility(VISIBILITY_TABLES[type][0], cur.id, visibility)
+      tx.audit({ action: 'setVisibility', recordType: VISIBILITY_TABLES[type][0], recordId: cur.id, ...auditDiff({ visibility: cur.visibility }, { visibility }), summary: `${cur.key} görünürlüğü: ${visibility}` })
+      return { id: cur.id, visibility, rowVersion: cur.version + 1 }
+    })
+  }
+
+  /** Amaç, istek, risk, teslim, rapor: B1'de salt okunur ve henüz veri yok (tablo B2); boş sayfa. */
+  emptyPage(): Page<never> {
+    return EMPTY
+  }
+}
+
+export const mapAudit = (a: AuditRow) => ({ seq: a.seq, at: a.at, actor: a.actor_id, action: a.action, recordType: a.record_type, recordId: a.record_id, summary: a.summary, result: a.result, reason: a.reason })

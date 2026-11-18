@@ -75,6 +75,13 @@ export class SessionService {
       .run(this.clock.nowIso(), except ?? '').changes
   }
 
+  /** Oturumun CSRF belirtecini yeniler (yeni değer yalnız yanıtta; DB'de özet). `GET /me` ön yüze verir. */
+  rotateCsrf(idHash: string): string {
+    const csrfToken = b64url(randomBytes(32))
+    this.db.prepare('UPDATE session SET csrf_token_hash = ? WHERE id_hash = ? AND revoked_at IS NULL').run(sha256Hex(csrfToken), idHash)
+    return csrfToken
+  }
+
   setCustomerView(idHash: string, on: boolean): void {
     this.db.prepare('UPDATE session SET customer_view = ? WHERE id_hash = ?').run(on ? 1 : 0, idHash)
   }

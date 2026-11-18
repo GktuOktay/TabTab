@@ -39,7 +39,7 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
     expect(c.domain).toBeUndefined()
 
     const session = { cookie: c.value, csrf: (v.json() as { csrfToken: string }).csrfToken }
-    expect((await env.req('GET', '/me', { session })).json()).toEqual({ kind: 'ceo', customerView: false })
+    expect((await env.req('GET', '/me', { session })).json()).toEqual({ kind: 'ceo', customerView: false, csrfToken: expect.any(String) })
     const rows = env.auditRows("action='credentialRegistered'")
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ actor_kind: 'ceo', via: 'rest', result: 'ok' })
@@ -89,11 +89,14 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
     expect((await env.req('GET', '/me', { session })).statusCode).toBe(401) // eski oturum düştü
 
     const s2 = await env.login(fresh)
-    expect((await env.req('GET', '/me', { session: s2 })).json()).toEqual({ kind: 'ceo', customerView: false, recoveryReview: true })
+    const me2 = (await env.req('GET', '/me', { session: s2 })).json() as { csrfToken: string }
+    expect(me2).toEqual({ kind: 'ceo', customerView: false, recoveryReview: true, csrfToken: expect.any(String) })
+    expect((await env.req('DELETE', '/me/recovery-review', { session: s2 })).statusCode).toBe(403) // `GET /me` CSRF belirtecini yeniledi: eski belirteç geçmez
+    s2.csrf = me2.csrfToken
     const list = (await env.req('GET', '/credentials', { session: s2 })).json() as Array<{ id: string }>
     expect(list.map((c) => c.id).sort()).toEqual([old.id, fresh.id].sort())
     expect((await env.req('DELETE', '/me/recovery-review', { session: s2 })).statusCode).toBe(204)
-    expect((await env.req('GET', '/me', { session: s2 })).json()).toEqual({ kind: 'ceo', customerView: false })
+    expect((await env.req('GET', '/me', { session: s2 })).json()).toEqual({ kind: 'ceo', customerView: false, csrfToken: expect.any(String) })
     expect(env.auditRows("action='recoveryUsed'")).toHaveLength(1)
     expect(env.notifications.list({ kind: 'ceo' }).find((n) => n.title.includes('Kurtarma'))).toMatchObject({ urgent: true })
     // kurtarma kodu tek kullanım
@@ -361,7 +364,9 @@ describe('müşteri görünümü (§20.7)', () => {
     env = identityEnv()
     const { session } = await env.enroll()
     expect((await env.req('PUT', '/me/customer-view', { session, body: { on: true } })).json()).toEqual({ on: true })
-    expect((await env.req('GET', '/me', { session })).json()).toEqual({ kind: 'ceo', customerView: true })
+    const me = (await env.req('GET', '/me', { session })).json() as { csrfToken: string }
+    expect(me).toEqual({ kind: 'ceo', customerView: true, csrfToken: expect.any(String) })
+    session.csrf = me.csrfToken // `GET /me` belirteci yeniler
     expect((await env.req('GET', '/agents', { session })).statusCode).toBe(404)
     expect((await env.req('GET', '/credentials', { session })).statusCode).toBe(404)
     expect((await env.req('POST', '/agents', { session, body: { id: 'x-agent', displayName: 'X' } })).statusCode).toBe(404)

@@ -1,0 +1,87 @@
+import type { FastifyInstance } from 'fastify'
+import { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListByProjectQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { ifMatchOf, setEtag } from '../core/etag.js'
+import { assertCursorShape } from '../core/paging.js'
+import type { ApiDeps } from '../http/api.js'
+import { AppError } from '../http/problem.js'
+import { parse } from '../http/route-kit.js'
+import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
+import { VISIBILITY_TABLES, type NodeType, type VisibilityType } from './repo.js'
+
+// Beklenenler, bildirim, sayaç, denetim, zincir, görünürlük, salt okunur kayıtlar (spec-0001 §8.2; T-21).
+
+const NODE_TYPES: Record<string, NodeType> = { question: 'question', questions: 'question', decision: 'decision', decisions: 'decision', spec: 'spec', specs: 'spec', issue: 'issue', issues: 'issue' }
+
+export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
+  const { misc } = deps.services
+
+  /* ----- beklenenler ----- */
+  app.get('/expectations', { config: READ('expectation') }, async (request) => {
+    assertCursorShape(query(request).cursor)
+    const v = parse(ListExpectationsQuery, request.query)
+    return misc.listExpectations(principalOf(request), { project: v.project, status: v['f.status'], cursor: v.cursor, limit: v.limit })
+  })
+
+  app.post('/expectations', { config: { action: 'createExpectation', recordType: 'expectation', idem: 'create' } }, async (request, reply) => {
+    const { row, body } = audited(reply, misc.createExpectation(writeCtx(request), parse(CreateExpectationInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return reply.code(201).send(body)
+  })
+
+  app.post(`/expectations/:id(${KEY})::complete`, { config: { action: 'completeExpectation', recordType: 'expectation', idem: 'optional' } }, async (request, reply) => {
+    const match = ifMatchOf(request)
+    const { row, body } = audited(reply, misc.completeExpectation(writeCtx(request), param(request), parse(CompleteExpectationInput, request.body), match))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
+  /* ----- bildirim, sayaç ----- */
+  app.get('/notifications', { config: READ('notification') }, async (request) => {
+    assertCursorShape(query(request).cursor)
+    return misc.listNotifications(principalOf(request), parse(ListNotificationsQuery, request.query))
+  })
+
+  app.post('/notifications::mark-read', { config: { action: 'markNotificationsRead', recordType: 'notification' } }, async (request) => misc.markRead(principalOf(request), parse(MarkReadInput, request.body)))
+
+  app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.counters(principalOf(request))
+  })
+
+  /* ----- denetim (müşteri görünümünde 404, §20.7) ----- */
+  app.get('/audit', { config: { ...READ('audit'), hiddenInCustomerView: true } }, async (request) => {
+    assertCursorShape(query(request).cursor)
+    return misc.listAudit(principalOf(request), parse(ListAuditQuery, request.query))
+  })
+
+  app.get('/audit/verify', { config: { action: 'verifyAudit', recordType: 'audit', hiddenInCustomerView: true } }, async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.verify()
+  })
+
+  /* ----- bağ zinciri ----- */
+  app.get(`/records/:type(question|questions|decision|decisions|spec|specs|issue|issues)/:id(${KEY})/chain`, { config: READ('record') }, async (request) => {
+    const type = NODE_TYPES[param(request, 'type')]
+    if (!type) throw new AppError(404, 'not_found', 'Not found', 'The resource does not exist.')
+    return misc.chain(principalOf(request), type, param(request))
+  })
+
+  /* ----- görünürlük (K-33): yalnız CEO ----- */
+  for (const type of Object.keys(VISIBILITY_TABLES) as VisibilityType[]) {
+    app.patch(`/${type}/:id(${KEY})/visibility`, { config: { action: 'setVisibility', recordType: VISIBILITY_TABLES[type][0], idem: 'optional' } }, async (request, reply) => {
+      const match = ifMatchOf(request)
+      const w = audited(reply, misc.setVisibility(writeCtx(request), type, param(request), parse(SetVisibilityInput, request.body).visibility, match))
+      setEtag(reply, w.id, w.rowVersion)
+      return w
+    })
+  }
+
+  /* ----- salt okunur kayıtlar (B1): tablolar B2'de; boş sayfa ----- */
+  for (const path of ['goals', 'requirements', 'risks', 'deliveries', 'reports']) {
+    app.get(`/${path}`, { config: READ(path) }, async (request) => {
+      assertCursorShape(query(request).cursor)
+      parse(ListByProjectQuery, request.query)
+      return misc.emptyPage()
+    })
+  }
+}
