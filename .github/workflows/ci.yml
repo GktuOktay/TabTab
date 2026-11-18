@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Not: spec-0001 §20.12 gereği üçüncü taraf action'lar commit SHA ile sabitlenmeli.
+      # TODO(T-1 kapanış): aşağıdaki sürüm etiketlerini SHA'ya çevir (ağ erişimi gerekir).
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # Yaşam döngüsü betikleri kapalı; yalnız izinli better-sqlite3 derlenir.
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3
+      - run: npm audit signatures
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
