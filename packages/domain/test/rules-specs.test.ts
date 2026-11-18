@@ -198,3 +198,18 @@ describe('K-18 karardan spec', () => {
     expect(r.spec.body).toContain('ADR-1 (A)')
   })
 })
+
+describe('gateIndependence (KR-1, KA-35)', () => {
+  it('independent: token yok ya da yazar CEO ve token paylaşımı yok', () => {
+    expect(gateIndependence({ authorTokenId: null, gateTokens: {} })).toEqual({ level: 'independent', sharedGates: [] })
+    expect(gateIndependence({ authorTokenId: null, gateTokens: { appsec: 't1', 'spec-critic': 't2' } })).toEqual({ level: 'independent', sharedGates: [] })
+    expect(gateIndependence({ authorTokenId: 'a', gateTokens: {} })).toEqual({ level: 'independent', sharedGates: [] })
+  })
+  it('same_os_user: farklı token, ajan yazarlı spec', () => {
+    expect(gateIndependence({ authorTokenId: 'a', gateTokens: { appsec: 't1' } })).toEqual({ level: 'same_os_user', sharedGates: [] })
+  })
+  it("same_token: kapı token'ı yazarla ya da başka kapıyla aynı; paylaşan kapılar listelenir", () => {
+    expect(gateIndependence({ authorTokenId: 'a', gateTokens: { appsec: 'a', 'spec-critic': 'b' } })).toEqual({ level: 'same_token', sharedGates: ['appsec'] })
+    expect(gateIndependence({ authorTokenId: null, gateTokens: { appsec: 'x', 'spec-critic': 'x', 'architecture-board': 'y' } })).toEqual({ level: 'same_token', sharedGates: ['appsec', 'spec-critic'] })
+  })
+})

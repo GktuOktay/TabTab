@@ -117,7 +117,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
                   <td><Lozenge tone={st.tone}>{st.label}</Lozenge></td>
                   <td>
                     {!t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
-                    {!t.revokedAt && !t.pausedAt && new Date(t.expiresAt).getTime() > Date.now() && <Button size="sm" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
+                    {st.label === 'Etkin' && <Button size="sm" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
                     {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`${t.prefix} iptal et`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
                   </td>
                 </tr>
