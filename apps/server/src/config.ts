@@ -62,6 +62,8 @@ const schema = z.object({
     .refine((l) => l.length > 0 && l.every(isIpOrCidr), { message: 'TABTAB_BEARER_SOURCES: adres ya da CIDR listesi olmalı' })
     .default(['127.0.0.1', '::1']),
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
+  /** Dosya deposu (B3, içerik adresli); boşsa `<DATA_DIR>/files`. */
+  TABTAB_FILES_DIR: z.string().min(1).optional(),
   /** SQLite dosyası; boşsa `<DATA_DIR>/tabtab.db`. */
   TABTAB_DB_FILE: z.string().min(1).optional(),
   /** Olay çapası spool'u (§20.8-1); üretimde `/anchor-spool`, geliştirmede boşsa çapa yazılmaz. */
@@ -97,6 +99,7 @@ export type Config = Readonly<{
   bearerSources: string[]
   dataDir: string
   dbFile: string
+  filesDir: string
   anchorSpoolDir?: string
   anchorsDir?: string
   backupDir?: string
@@ -143,6 +146,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     bearerSources: v.TABTAB_BEARER_SOURCES,
     dataDir: v.TABTAB_DATA_DIR,
     dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
+    filesDir: v.TABTAB_FILES_DIR ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/files`,
     ...optionalDir(v.TABTAB_ANCHOR_SPOOL_DIR, '/anchor-spool', 'anchorSpoolDir', v.NODE_ENV),
     ...optionalDir(v.TABTAB_ANCHORS_DIR, '/anchors', 'anchorsDir', v.NODE_ENV),
     ...optionalDir(v.TABTAB_BACKUP_DIR, '/backups', 'backupDir', v.NODE_ENV),

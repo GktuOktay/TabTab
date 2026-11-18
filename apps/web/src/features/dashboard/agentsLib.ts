@@ -8,6 +8,7 @@ export const SCOPES: Array<{ value: Scope; label: string }> = [
   { value: 'write:questions', label: 'Soru yazma' },
   { value: 'write:specs', label: 'Spec yazma' },
   { value: 'write:comments', label: 'Yorum yazma' },
+  { value: 'write:docs', label: 'Belge/diyagram yazma' },
   { value: 'write:approvals', label: 'Onay isteme' },
   { value: 'gate:spec-critic', label: 'Kapı: spec-critic' },
   { value: 'gate:appsec', label: 'Kapı: appsec' },

@@ -29,6 +29,8 @@ const AgentsPage = lazyPage(() => import('../features/work/AgentsPage').then((m)
 const DeliveriesPage = lazyPage(() => import('../features/work/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })))
 const HttpChatPage = lazyPage(() => import('../features/chat/HttpChatPage').then((m) => ({ default: m.HttpChatPage })))
 const ChatPage = lazyPage(() => import('../features/chat/ChatPage').then((m) => ({ default: m.ChatPage })))
+const DocsHttpPage = lazyPage(() => import('../features/b3/DocsHttpPage').then((m) => ({ default: m.DocsHttpPage })))
+const ArchitectureHttpPage = lazyPage(() => import('../features/b3/ArchitectureHttpPage').then((m) => ({ default: m.ArchitectureHttpPage })))
 const ArchitecturePage = lazyPage(() => import('../features/chat/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
 const IssuesPage = lazyPage(() => import('../features/issues/IssuesPage').then((m) => ({ default: m.IssuesPage })))
 const IssueDetailPage = lazyPage(() => import('../features/issues/IssueDetailPage').then((m) => ({ default: m.IssueDetailPage })))
@@ -37,7 +39,7 @@ const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 /**
- * B2'ye kadar sunucuda karşılığı olmayan ekranlar (sohbet, belge, diyagram, git/teslim, ajan işleri, ister, risk, rapor):
+ * B2'ye kadar sunucuda karşılığı olmayan ekranlar (sohbet, git/teslim, ajan işleri, ister, risk, rapor):
  * mock modunda olduğu gibi çalışır; http modunda bilgi sayfası gösterir (§2.2, §12.2).
  */
 function b2(title: string, el: React.ReactNode) {
@@ -100,9 +102,9 @@ export function AppRoutes() {
         <Route path="kararlar/:id" element={<DecisionDetailPage />} />
         <Route path="specler" element={<SpecsListPage />} />
         <Route path="specler/:id" element={<SpecDetailPage />} />
-        <Route path="belgeler" element={b2('Belgeler', <DocsListPage />)} />
-        <Route path="belgeler/:id" element={b2('Belge', <DocDetailPage />)} />
-        <Route path="mimari" element={b2('Mimari', <ArchitecturePage />)} />
+        <Route path="belgeler" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocsListPage />} />
+        <Route path="belgeler/:id" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocDetailPage />} />
+        <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
         <Route path="raporlar" element={b2('Raporlar', <ReportsPage />)} />
         <Route path="isterler" element={b2('İsterler', <RequirementsPage />)} />
         <Route path="teslimler" element={b2('Teslimler', <DeliveriesPage />)} />

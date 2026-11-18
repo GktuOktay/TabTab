@@ -56,9 +56,17 @@
 	import security_headers
 	encode zstd gzip
 
-	# İstek gövdesi sınırı (en büyük alan: spec gövdesi 200 000 karakter).
-	request_body {
+	# İstek gövdesi sınırı (en büyük JSON alanı: spec gövdesi 200 000 karakter). Dosya yükleme uçları (spec-0003 §5: ek 10 MiB,
+	# logo 1 MiB, multipart payı dahil) ayrı ve daha yüksek sınırla; sunucu tür ve boyutu ayrıca doğrular.
+	@upload path_regexp upl ^/api/v1/(files|projects/[^/]+/logo)$
+	@json {
+		not path_regexp notupl ^/api/v1/(files|projects/[^/]+/logo)$
+	}
+	request_body @json {
 		max_size 1MB
+	}
+	request_body @upload {
+		max_size 11MB
 	}
 }
 

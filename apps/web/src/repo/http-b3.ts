@@ -1,0 +1,122 @@
+import { Diagram, DiagramDiff, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z } from '@tabtab/api-contract'
+import type { HttpClient } from './http-client'
+import { fetchAll } from './http-modules'
+import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchRepo } from './types'
+
+// B3 HttpRepo modülleri (spec-0003): belgeler, diyagramlar, arama. Yanıtlar api-contract şemasıyla doğrulanır.
+
+const enc = encodeURIComponent
+type DocRaw = z.infer<typeof Document>
+type DiagramRaw = z.infer<typeof Diagram>
+
+const toSummary = (d: Omit<DocRaw, 'body' | 'bodyHash' | 'sanitized'>): DocSummary => ({
+  id: d.id,
+  key: d.key,
+  title: d.title,
+  projectId: d.projectId,
+  visibility: d.visibility,
+  status: d.status,
+  kind: d.kind,
+  book: d.book,
+  format: d.format,
+  versionN: d.versionN,
+  rowVersion: d.rowVersion,
+  sourcePath: d.sourcePath,
+  syncState: d.syncState,
+  pendingProposals: d.pendingProposals,
+  createdAt: d.createdAt,
+  updatedAt: d.updatedAt,
+})
+const toDoc = (d: DocRaw): DocFull => ({ ...toSummary(d), body: d.body, bodyHash: d.bodyHash })
+const toDiagram = (d: DiagramRaw): DiagramFull => ({
+  id: d.id,
+  key: d.key,
+  title: d.title,
+  projectId: d.projectId,
+  visibility: d.visibility,
+  versionN: d.versionN,
+  rowVersion: d.rowVersion,
+  nodeCount: d.nodeCount,
+  pendingProposals: d.pendingProposals,
+  updatedAt: d.updatedAt,
+  nodes: d.body.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, status: n.status, x: n.x, y: n.y, ...(n.issueKey ? { issueKey: n.issueKey } : {}) })),
+  edges: d.body.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.label ? { label: e.label } : {}) })),
+})
+
+const proposals = async (c: HttpClient, base: string, id: string) => {
+  const r = await c.request('GET', `${base}/${enc(id)}/proposals`, { schema: ProposalList })
+  return r.ok ? succeed(r.data.map((p) => ({ id: p.id, baseVersion: p.baseVersion, summary: p.summary, status: p.status, source: p.source, by: p.by, at: p.at, stale: p.stale, body: p.body ?? '' }))) : r
+}
+const decide = async (c: HttpClient, base: string, id: string, pid: string, d: 'accept' | 'reject'): Promise<Result<null>> => {
+  const path = `${base}/${enc(id)}/proposals/${enc(pid)}:${d}`
+  // Kabul satır sürümüyle korunur (If-Match, kaynağın ETag'i); ret yalnız öneriyi kapatır.
+  if (d === 'accept') {
+    const o = { body: {}, ifMatch: true, resource: `${base}/${enc(id)}` }
+    const r = base === '/documents' ? await c.request('POST', path, { ...o, schema: Document }) : await c.request('POST', path, { ...o, schema: Diagram })
+    return r.ok ? succeed(null) : r
+  }
+  const r = await c.request('POST', path, { body: {}, schema: Proposal })
+  return r.ok ? succeed(null) : r
+}
+const diffQuery = (from?: number, to?: number): string => {
+  const q = [from !== undefined ? `from=${from}` : '', to !== undefined ? `to=${to}` : ''].filter(Boolean).join('&')
+  return q ? `?${q}` : ''
+}
+
+export function makeDocs(c: HttpClient): DocsRepo {
+  return {
+    list: () => fetchAll(c, '/documents', DocumentPage, toSummary),
+    async get(id) {
+      const r = await c.request('GET', `/documents/${enc(id)}`, { schema: Document })
+      return r.ok ? succeed(toDoc(r.data)) : r
+    },
+    async versions(id) {
+      const r = await c.request('GET', `/documents/${enc(id)}/versions`, { schema: DocumentVersionList })
+      return r.ok ? succeed(r.data.map((v) => ({ n: v.n, summary: v.summary, author: v.author, source: v.source, createdAt: v.createdAt, bodyHash: v.bodyHash })).reverse()) : r
+    },
+    async diff(id, from, to) {
+      const r = await c.request('GET', `/documents/${enc(id)}/diff${diffQuery(from, to)}`, { schema: DocumentDiff })
+      return r.ok ? succeed(r.data) : r
+    },
+    async create(input) {
+      const r = await c.request('POST', '/documents', { body: input, schema: Document })
+      return r.ok ? succeed(toDoc(r.data)) : r
+    },
+    async update(id, patch) {
+      const r = await c.request('PATCH', `/documents/${enc(id)}`, { body: patch, schema: Document, ifMatch: true })
+      return r.ok ? succeed(toDoc(r.data)) : r
+    },
+    proposals: (id) => proposals(c, '/documents', id),
+    decide: (id, pid, d) => decide(c, '/documents', id, pid, d),
+  }
+}
+
+export function makeDiagrams(c: HttpClient): DiagramsRepo {
+  return {
+    list: () =>
+      fetchAll(c, '/diagrams', DiagramPage, (d) => ({ id: d.id, key: d.key, title: d.title, projectId: d.projectId, visibility: d.visibility, versionN: d.versionN, rowVersion: d.rowVersion, nodeCount: d.nodeCount, pendingProposals: d.pendingProposals, updatedAt: d.updatedAt })),
+    async get(id) {
+      const r = await c.request('GET', `/diagrams/${enc(id)}`, { schema: Diagram })
+      return r.ok ? succeed(toDiagram(r.data)) : r
+    },
+    async versions(id) {
+      const r = await c.request('GET', `/diagrams/${enc(id)}/versions`, { schema: DiagramVersionList })
+      return r.ok ? succeed(r.data.map((v) => ({ n: v.n, summary: v.summary, author: v.author, source: v.source, createdAt: v.createdAt, bodyHash: v.bodyHash })).reverse()) : r
+    },
+    async diff(id, from, to) {
+      const r = await c.request('GET', `/diagrams/${enc(id)}/diff${diffQuery(from, to)}`, { schema: DiagramDiff })
+      return r.ok ? succeed(r.data) : r
+    },
+    proposals: (id) => proposals(c, '/diagrams', id),
+    decide: (id, pid, d) => decide(c, '/diagrams', id, pid, d),
+  }
+}
+
+export function makeSearch(c: HttpClient): SearchRepo {
+  return {
+    async query(q) {
+      const r = await c.request('GET', `/search?q=${enc(q)}&limit=12`, { schema: SearchResponse })
+      return r.ok ? succeed(r.data.items.map((h) => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId, title: h.title, snippet: h.snippet }))) : r
+    },
+  }
+}

@@ -1,0 +1,636 @@
+import type { z } from 'zod'
+import type { CreateDiagramInput, CreateDocumentInput, DiagramBody, DiagramPatch, DocumentPatch, SyncDocumentsInput } from '@tabtab/api-contract'
+import { canonicalJson, findHidden, hashBody, type Principal, type Visibility } from '@tabtab/domain'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound, ruleViolation, validation } from '../core/errors.js'
+import { assertMatch, type IfMatch } from '../core/etag.js'
+import { assertCursorShape, type Page } from '../core/paging.js'
+import { Scope } from '../core/scope.js'
+import type { Tx, Written, WriteCtx } from '../core/tx.js'
+import { AppError } from '../http/problem.js'
+import { ContentError, markdownPlainText, sanitizeMarkdown, sanitizeTiptap } from '../content/sanitize.js'
+import { diffLines } from '../specs/diff.js'
+import { actorLabel, auditDiff, mustProject } from '../work/common.js'
+import type { ProjectRow } from '../work/rows.js'
+import { DocsRepo, type CommentRow, type DiagramRow, type DocumentRow, type Kind, type PinRow, type ProposalRow, type VersionRow } from './repo.js'
+
+// Belge ve diyagram servisi (spec-0003 S-1..S-4). Gövde sürümde durur ve değişmezdir; satır `version` (ETag) üst veriyle
+// birlikte artar. Ajan var olan kaydı doğrudan yazamaz: öneri açar; kabul/ret yalnız CEO (route yetkisi `acceptProposal`).
+// Süzme yazarken uygulanır (`content/sanitize.ts`). Hiçbir denetim satırı gövde taşımaz (yalnız özet, boyut, hash).
+
+const MAX_PENDING_PER_AGENT = 10
+
+type BodyFormat = 'markdown' | 'tiptap'
+export type DocBodyIn = { body: string; searchText: string; changed: boolean }
+type DiagramBodyT = z.infer<typeof DiagramBody>
+
+export interface DocumentView {
+  id: string
+  key: string
+  title: string
+  projectId: string
+  visibility: Visibility
+  createdAt: string
+  updatedAt: string
+  rowVersion: number
+  status: 'draft' | 'published'
+  kind: DocumentRow['kind']
+  book: string
+  parentId: string | null
+  format: BodyFormat
+  versionN: number
+  sourcePath: string | null
+  syncState: 'none' | 'clean' | 'conflict'
+  pendingProposals: number
+}
+
+export interface ProposalView {
+  id: string
+  recordType: Kind
+  recordId: string
+  baseVersion: number
+  summary: string
+  status: 'pending' | 'accepted' | 'rejected'
+  source: 'agent' | 'repo'
+  by: string
+  at: string
+  decidedAt: string | null
+  decidedVersion: number | null
+  body?: string
+  stale: boolean
+}
+
+export interface SyncItemIn {
+  sourcePath: string
+  sourceSha: string
+  title: string
+  body: string
+  kind?: DocumentRow['kind'] | undefined
+  book?: string | undefined
+  format?: BodyFormat | undefined
+}
+
+export type SyncOutcome = 'created' | 'updated' | 'unchanged' | 'conflict'
+export interface SyncResult {
+  sourcePath: string
+  outcome: SyncOutcome
+  documentId: string
+  proposalId: string | null
+}
+
+const noHidden = (path: string, text: string): void => {
+  const hit = findHidden(text).find((h) => h.kind !== 'html')
+  if (hit) throw new AppError(422, 'hidden_characters', 'Hidden characters', 'Hidden or bidirectional control characters are not allowed.', { errors: [{ path, message: hit.kind }] })
+}
+
+/** Biçime göre süzer; FTS metnini üretir. */
+export function prepareBody(format: BodyFormat, raw: string): DocBodyIn {
+  try {
+    if (format === 'tiptap') {
+      const t = sanitizeTiptap(raw)
+      return { body: t.text, searchText: t.plain, changed: t.changed }
+    }
+    const m = sanitizeMarkdown(raw)
+    // eslint-disable-next-line no-control-regex
+    const body = m.text.replace(/[\u202a-\u202e\u2066-\u2069\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    return { body, searchText: markdownPlainText(body), changed: m.changed || body !== m.text }
+  } catch (e) {
+    if (e instanceof ContentError) throw validation({ path: 'body', code: e.code })
+    throw e
+  }
+}
+
+const agentOnly = (p: Principal): boolean => p.kind === 'agent'
+
+function diagramSearchText(b: DiagramBodyT): string {
+  return [...b.nodes.map((n) => n.label), ...b.edges.map((e) => e.label ?? ''), ...b.steps.map((s) => s.text), b.mermaid ?? ''].filter(Boolean).join(' ')
+}
+
+function validateDiagramBody(b: DiagramBodyT): { json: string; searchText: string } {
+  for (const n of b.nodes) noHidden('body.nodes', n.label)
+  for (const e of b.edges) noHidden('body.edges', e.label ?? '')
+  for (const s of b.steps) noHidden('body.steps', s.text)
+  noHidden('body.mermaid', b.mermaid ?? '')
+  return { json: canonicalJson(b), searchText: diagramSearchText(b) }
+}
+
+function setDiff(a: Array<{ id: string }>, b: Array<{ id: string }>, same: (x: unknown, y: unknown) => boolean): { added: string[]; removed: string[]; changed: string[] } {
+  const am = new Map(a.map((x) => [x.id, x]))
+  const bm = new Map(b.map((x) => [x.id, x]))
+  return {
+    added: [...bm.keys()].filter((k) => !am.has(k)),
+    removed: [...am.keys()].filter((k) => !bm.has(k)),
+    changed: [...bm.keys()].filter((k) => am.has(k) && !same(am.get(k), bm.get(k))),
+  }
+}
+
+export class DocsService {
+  constructor(
+    private readonly d: CoreDeps,
+    readonly docs: DocsRepo,
+  ) {}
+
+  /* ===================== ortak yardımcılar ===================== */
+
+  private scope = (p: Principal): Scope => Scope.of(p)
+
+  private docView(s: Scope, r: DocumentRow): DocumentView {
+    return {
+      id: r.id,
+      key: r.key,
+      title: r.title,
+      projectId: r.project_id,
+      visibility: r.visibility,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      rowVersion: r.version,
+      status: r.status,
+      kind: r.kind,
+      book: r.book,
+      parentId: r.parent_id,
+      format: r.format,
+      versionN: r.current_version,
+      // Repo yolu ve eşitleme durumu iç bilgidir: müşteri görünümünde yok.
+      sourcePath: s.customer ? null : r.source_path,
+      syncState: s.customer ? 'none' : r.sync_state,
+      pendingProposals: s.customer ? 0 : this.docs.pendingProposals('document', r.id),
+    }
+  }
+
+  private proposalView(r: ProposalRow, current: number, withBody: boolean): ProposalView {
+    return {
+      id: r.id,
+      recordType: r.record_type,
+      recordId: r.record_id,
+      baseVersion: r.base_version,
+      summary: r.summary,
+      status: r.status,
+      source: r.source,
+      by: r.by,
+      at: r.at,
+      decidedAt: r.decided_at,
+      decidedVersion: r.decided_version,
+      stale: r.status === 'pending' && r.base_version !== current,
+      ...(withBody ? { body: r.body } : {}),
+    }
+  }
+
+  private mustDoc(p: Principal, ref: string): DocumentRow {
+    const row = this.docs.documentByRef(this.scope(p), ref)
+    if (!row) throw notFound()
+    return row
+  }
+
+  private mustDiagram(p: Principal, ref: string): DiagramRow {
+    const row = this.docs.diagramByRef(this.scope(p), ref)
+    if (!row) throw notFound()
+    return row
+  }
+
+  private nowIso = (): string => this.d.clock.nowIso()
+
+  private versionRow(n: number, body: string, searchText: string, summary: string, author: string, source: VersionRow['source'], format?: BodyFormat): VersionRow {
+    return { n, ...(format ? { format } : {}), body, body_hash: hashBody(body), search_text: searchText, summary, author, source, created_at: this.nowIso() }
+  }
+
+  /* ===================== belge: okuma ===================== */
+
+  listDocuments(p: Principal, q: { project?: string[] | undefined; kind?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DocumentView> {
+    assertCursorShape(q.cursor, 1)
+    const scope = this.scope(p)
+    const page = this.docs.listDocuments(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
+    return { ...page, items: page.items.map((r) => this.docView(scope, r)) }
+  }
+
+  getDocument(p: Principal, ref: string): { row: DocumentRow; body: DocumentView & { body: string; bodyHash: string } } {
+    const row = this.mustDoc(p, ref)
+    const v = this.docs.versionOf('document', row.id, row.current_version)!
+    return { row, body: { ...this.docView(this.scope(p), row), body: v.body, bodyHash: v.body_hash } }
+  }
+
+  documentVersions(p: Principal, ref: string) {
+    const row = this.mustDoc(p, ref)
+    return this.docs.versionsOf('document', row.id).map((v) => ({ n: v.n, format: v.format!, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at }))
+  }
+
+  documentVersion(p: Principal, ref: string, n: number) {
+    const row = this.mustDoc(p, ref)
+    const v = this.docs.versionOf('document', row.id, n)
+    if (!v) throw notFound()
+    return { n: v.n, format: v.format!, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at, body: v.body }
+  }
+
+  documentDiff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
+    const row = this.mustDoc(p, ref)
+    const to = this.docs.versionOf('document', row.id, q.to ?? row.current_version)
+    if (!to) throw notFound()
+    const fromN = q.from ?? to.n - 1
+    const from = fromN >= 1 ? this.docs.versionOf('document', row.id, fromN) : null
+    if (q.from !== undefined && !from) throw notFound()
+    const lines = diffLines(from?.body ?? '', to.body)
+    return { from: from?.n ?? null, to: to.n, lines, added: lines.filter((l) => l.op === 'add').length, removed: lines.filter((l) => l.op === 'del').length }
+  }
+
+  /* ===================== belge: yazma ===================== */
+
+  createDocument(ctx: WriteCtx, input: z.infer<typeof CreateDocumentInput>): Written<{ row: DocumentRow; body: DocumentView & { body: string; bodyHash: string; sanitized: boolean } }> {
+    const p = ctx.principal
+    const scope = this.scope(p)
+    noHidden('title', input.title)
+    if (agentOnly(p)) {
+      if (input.visibility !== undefined || (input.status !== undefined && input.status !== 'draft') || input.format === 'tiptap') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Agents create internal markdown drafts only.')
+    }
+    const prep = prepareBody(input.format, input.body)
+    return this.d.uow.write(ctx, (tx) => {
+      const project = mustProject(this.d.repo, scope, input.projectId)
+      if (input.parentId) {
+        const parent = this.docs.documentByRef(scope, input.parentId)
+        if (!parent || parent.project_id !== project.id) throw validation({ path: 'parentId', code: 'not_found' })
+      }
+      const row = this.newDocRow(project, { title: input.title, kind: input.kind, book: input.book, parentId: input.parentId ?? null, format: input.format, status: input.status ?? 'draft', visibility: input.visibility ?? 'internal' }, actorLabel(p))
+      this.docs.insertDocument(row)
+      this.docs.insertVersion('document', row.id, this.versionRow(1, prep.body, prep.searchText, input.summary ?? '', actorLabel(p), agentOnly(p) ? 'agent' : 'ui', input.format))
+      tx.audit({ action: 'createDoc', recordType: 'document', recordId: row.id, ...auditDiff(null, { key: row.key, title: row.title, kind: row.kind, bytes: prep.body.length, sanitized: prep.changed }), summary: `Belge açıldı: ${row.key}` })
+      const v = this.docs.versionOf('document', row.id, 1)!
+      return { row, body: { ...this.docView(scope, row), body: v.body, bodyHash: v.body_hash, sanitized: prep.changed } }
+    })
+  }
+
+  private newDocRow(project: ProjectRow, o: { title: string; kind: DocumentRow['kind']; book: string; parentId: string | null; format: BodyFormat; status: 'draft' | 'published'; visibility: Visibility }, by: string): DocumentRow {
+    const n = this.d.repo.nextCounter(project.id, 'document')
+    const now = this.nowIso()
+    return {
+      id: this.d.ids.next('dc'),
+      key: `${project.code}-DOK${n}`,
+      project_id: project.id,
+      title: o.title,
+      status: o.status,
+      visibility: o.visibility,
+      created_at: now,
+      updated_at: now,
+      version: 1,
+      archived_at: null,
+      created_by: by,
+      kind: o.kind,
+      book: o.book,
+      parent_id: o.parentId,
+      format: o.format,
+      current_version: 1,
+      source_path: null,
+      source_sha: null,
+      synced_version: null,
+      sync_state: 'none',
+      pending_source_sha: null,
+    }
+  }
+
+  patchDocument(ctx: WriteCtx, ref: string, patch: z.infer<typeof DocumentPatch>, match: IfMatch): Written<{ row: DocumentRow; body: DocumentView & { body: string; bodyHash: string; sanitized: boolean } }> {
+    const scope = this.scope(ctx.principal)
+    if (patch.title !== undefined) noHidden('title', patch.title)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.documentByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      const fields: Record<string, string | number | null> = {}
+      for (const k of ['title', 'kind', 'status', 'book', 'visibility'] as const) if (patch[k] !== undefined && patch[k] !== cur[k]) fields[k] = patch[k]!
+      if (patch.parentId !== undefined && patch.parentId !== cur.parent_id) {
+        if (patch.parentId !== null) {
+          const parent = this.docs.documentByRef(scope, patch.parentId)
+          if (!parent || parent.project_id !== cur.project_id || parent.id === cur.id) throw validation({ path: 'parentId', code: 'not_found' })
+        }
+        fields.parent_id = patch.parentId
+      }
+      let sanitized = false
+      let newVersion: number | null = null
+      if (patch.body !== undefined) {
+        const prep = prepareBody(cur.format, patch.body)
+        sanitized = prep.changed
+        const curV = this.docs.versionOf('document', cur.id, cur.current_version)!
+        if (hashBody(prep.body) !== curV.body_hash) {
+          newVersion = cur.current_version + 1
+          this.docs.insertVersion('document', cur.id, this.versionRow(newVersion, prep.body, prep.searchText, patch.summary ?? '', actorLabel(ctx.principal), 'ui', cur.format))
+          fields.current_version = newVersion
+        }
+      }
+      if (Object.keys(fields).length === 0) {
+        const v = this.docs.versionOf('document', cur.id, cur.current_version)!
+        return { row: cur, body: { ...this.docView(scope, cur), body: v.body, bodyHash: v.body_hash, sanitized } }
+      }
+      this.docs.updateRow('document', cur.id, fields, this.nowIso())
+      const row = this.docs.rawDocument(cur.id)!
+      tx.audit({
+        action: 'updateDoc',
+        recordType: 'document',
+        recordId: cur.id,
+        ...auditDiff({ title: cur.title, status: cur.status, kind: cur.kind, visibility: cur.visibility, versionN: cur.current_version }, { title: row.title, status: row.status, kind: row.kind, visibility: row.visibility, versionN: row.current_version, sanitized }),
+        summary: `${cur.key} güncellendi${newVersion ? ` (v${newVersion})` : ''}`,
+      })
+      const v = this.docs.versionOf('document', cur.id, row.current_version)!
+      return { row, body: { ...this.docView(scope, row), body: v.body, bodyHash: v.body_hash, sanitized } }
+    })
+  }
+
+  /* ===================== belge: öneri ===================== */
+
+  proposals(p: Principal, kind: Kind, ref: string): ProposalView[] {
+    const rec = kind === 'document' ? this.mustDoc(p, ref) : this.mustDiagram(p, ref)
+    const cur = rec.current_version
+    const id = rec.id
+    // Müşteri görünümünde öneri yok (iç iş akışı).
+    if (this.scope(p).customer) return []
+    return this.docs.proposalsOf(kind, id).map((r) => this.proposalView(r, cur, true))
+  }
+
+  proposeDocument(ctx: WriteCtx, ref: string, input: { body: string; summary: string }): Written<ProposalView> {
+    const scope = this.scope(ctx.principal)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.documentByRef(scope, ref)
+      if (!cur) throw notFound()
+      const prep = prepareBody(cur.format, input.body)
+      const curV = this.docs.versionOf('document', cur.id, cur.current_version)!
+      if (hashBody(prep.body) === curV.body_hash) throw ruleViolation('same_body', 'The proposal does not change the document.')
+      const row = this.insertProposal(tx, 'document', cur.id, cur.current_version, prep.body, input.summary, 'agent', null, cur.project_id, cur.key, cur.visibility)
+      return this.proposalView(row, cur.current_version, true)
+    })
+  }
+
+  private insertProposal(tx: Tx, kind: Kind, recordId: string, base: number, body: string, summary: string, source: 'agent' | 'repo', sourceSha: string | null, projectId: string, key: string, visibility: Visibility): ProposalRow {
+    const by = actorLabel(tx.ctx.principal)
+    if (source === 'agent' && this.docs.pendingByAgent(kind, recordId, by) >= MAX_PENDING_PER_AGENT) throw ruleViolation('too_many_pending', 'Too many pending proposals for this record.')
+    const row: ProposalRow = { id: this.d.ids.next('pr'), record_type: kind, record_id: recordId, base_version: base, body, summary, status: 'pending', source, source_sha: sourceSha, by, at: this.nowIso(), decided_at: null, decided_version: null }
+    this.docs.insertProposal(row)
+    tx.audit({ action: kind === 'document' ? 'proposeDocChange' : 'proposeDiagramChange', recordType: kind, recordId, ...auditDiff(null, { proposalId: row.id, baseVersion: base, bytes: body.length, source }), summary: `${key} için öneri (${source})` })
+    this.d.notifications.notify({ event: 'info', title: `Değişiklik önerisi: ${key}`, meta: `${by} · ${source === 'repo' ? 'repo çakışması' : 'öneri'}`, projectId, record: { type: kind, id: recordId, visibility }, toPath: kind === 'document' ? `/belgeler/${recordId}` : '/mimari', internalTitle: true })
+    return row
+  }
+
+  /** CEO kararı: kabul yeni sürümü üretir (taban sürüm güncel olmalı), ret yalnız durumu kapatır. */
+  decideProposal(ctx: WriteCtx, kind: Kind, ref: string, pid: string, decision: 'accept' | 'reject', match?: IfMatch): Written<{ row: DocumentRow | DiagramRow; proposal: ProposalView }> {
+    const scope = this.scope(ctx.principal)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = kind === 'document' ? this.docs.documentByRef(scope, ref) : this.docs.diagramByRef(scope, ref)
+      if (!cur) throw notFound()
+      if (match) assertMatch(match, cur)
+      const pr = this.docs.proposal(kind, cur.id, pid)
+      if (!pr) throw notFound()
+      if (pr.status !== 'pending') throw ruleViolation('wrong_stage', 'The proposal is already decided.')
+      const now = this.nowIso()
+      const doc = kind === 'document' ? (cur as DocumentRow) : null
+      if (decision === 'reject') {
+        this.docs.decideProposal(pr.id, 'rejected', now, null)
+        // Reddedilen repo sürümü bir daha çakışma üretmez (spec-0003 §7).
+        if (doc && pr.source === 'repo') this.docs.updateRow('document', doc.id, { source_sha: pr.source_sha, pending_source_sha: null, sync_state: 'none' }, now)
+        tx.audit({ action: 'rejectProposal', recordType: kind, recordId: cur.id, ...auditDiff({ proposalId: pr.id, status: 'pending' }, { status: 'rejected' }), summary: `${cur.key} önerisi reddedildi` })
+        const row = (kind === 'document' ? this.docs.rawDocument(cur.id) : this.docs.rawDiagram(cur.id))!
+        return { row, proposal: this.proposalView({ ...pr, status: 'rejected', decided_at: now }, row.current_version, true) }
+      }
+      if (pr.base_version !== cur.current_version) throw new AppError(409, 'version_conflict', 'Version conflict', 'The proposal is based on an older version.')
+      const n = cur.current_version + 1
+      const fields: Record<string, string | number | null> = { current_version: n }
+      if (doc) {
+        const search = prepareBody(doc.format, pr.body).searchText
+        this.docs.insertVersion('document', doc.id, this.versionRow(n, pr.body, search, pr.summary, pr.by, 'proposal', doc.format))
+        if (pr.source === 'repo') Object.assign(fields, { source_sha: pr.source_sha, synced_version: n, pending_source_sha: null, sync_state: 'clean' })
+      } else {
+        const b = JSON.parse(pr.body) as DiagramBodyT
+        this.docs.insertVersion('diagram', cur.id, this.versionRow(n, pr.body, diagramSearchText(b), pr.summary, pr.by, 'proposal'))
+      }
+      this.docs.updateRow(kind, cur.id, fields, now)
+      this.docs.decideProposal(pr.id, 'accepted', now, n)
+      tx.audit({ action: 'acceptProposal', recordType: kind, recordId: cur.id, ...auditDiff({ proposalId: pr.id, versionN: cur.current_version }, { status: 'accepted', versionN: n }), summary: `${cur.key} önerisi kabul edildi (v${n})` })
+      const row = (kind === 'document' ? this.docs.rawDocument(cur.id) : this.docs.rawDiagram(cur.id))!
+      return { row, proposal: this.proposalView({ ...pr, status: 'accepted', decided_at: now, decided_version: n }, n, true) }
+    })
+  }
+
+  /* ===================== repo senkronu ve içe aktarma ortak çekirdeği ===================== */
+
+  /**
+   * Tek öğe (spec-0003 §7). İşlem içinde çağrılır. `source`: sürüm kaynağı (`repo` | `import`). CEO düzeltmesi
+   * (`current_version > synced_version`) ezilmez: öneri + `conflict`.
+   */
+  syncInTx(tx: Tx, project: ProjectRow, item: SyncItemIn, source: 'repo' | 'import'): SyncResult & { row: DocumentRow } {
+    const principal = tx.ctx.principal
+    const format = item.format ?? 'markdown'
+    noHidden('title', item.title)
+    const prep = prepareBody(format, item.body)
+    const bodyHash = hashBody(prep.body)
+    const ex = this.docs.documentBySource(project.id, item.sourcePath)
+    const now = this.nowIso()
+    if (!ex) {
+      const row = this.newDocRow(project, { title: item.title, kind: item.kind ?? 'belge', book: item.book ?? '', parentId: null, format, status: 'published', visibility: 'internal' }, actorLabel(principal))
+      row.source_path = item.sourcePath
+      row.source_sha = item.sourceSha
+      row.synced_version = 1
+      row.sync_state = 'clean'
+      this.docs.insertDocument(row)
+      this.docs.insertVersion('document', row.id, this.versionRow(1, prep.body, prep.searchText, '', actorLabel(principal), source, format))
+      return { sourcePath: item.sourcePath, outcome: 'created', documentId: row.id, proposalId: null, row }
+    }
+    const curV = this.docs.versionOf('document', ex.id, ex.current_version)!
+    const done = (outcome: SyncOutcome, proposalId: string | null): SyncResult & { row: DocumentRow } => ({ sourcePath: item.sourcePath, outcome, documentId: ex.id, proposalId, row: this.docs.rawDocument(ex.id)! })
+    if (ex.source_sha === item.sourceSha) return done('unchanged', null)
+    // Aynı repo sürümü için çakışma zaten açık: yeni öneri yok.
+    if (ex.sync_state === 'conflict' && ex.pending_source_sha === item.sourceSha) return done('conflict', this.docs.pendingRepoProposal(ex.id, item.sourceSha)?.id ?? null)
+    if (bodyHash === curV.body_hash) {
+      // İçerik zaten aynı (ör. CEO aynısını yazmış): yalnız eşitleme izi güncellenir.
+      this.docs.updateRow('document', ex.id, { source_sha: item.sourceSha, synced_version: ex.current_version, sync_state: 'clean', pending_source_sha: null }, now)
+      return done('unchanged', null)
+    }
+    if (ex.synced_version !== null && ex.current_version === ex.synced_version) {
+      const n = ex.current_version + 1
+      this.docs.insertVersion('document', ex.id, this.versionRow(n, prep.body, prep.searchText, '', actorLabel(principal), source, ex.format))
+      this.docs.updateRow('document', ex.id, { title: item.title, current_version: n, source_sha: item.sourceSha, synced_version: n, sync_state: 'clean', pending_source_sha: null }, now)
+      return done('updated', null)
+    }
+    const pr = this.insertProposal(tx, 'document', ex.id, ex.current_version, prep.body, source === 'import' ? 'BookStack içe aktarma' : 'Repo senkronu', 'repo', item.sourceSha, ex.project_id, ex.key, ex.visibility)
+    this.docs.updateRow('document', ex.id, { sync_state: 'conflict', pending_source_sha: item.sourceSha }, now)
+    return done('conflict', pr.id)
+  }
+
+  syncDocuments(ctx: WriteCtx, projectRef: string, items: z.infer<typeof SyncDocumentsInput>['items']): Written<{ results: SyncResult[]; counts: Record<SyncOutcome, number> }> {
+    const scope = this.scope(ctx.principal)
+    return this.d.uow.write(ctx, (tx) => {
+      const project = mustProject(this.d.repo, scope, projectRef)
+      const results: SyncResult[] = []
+      const counts: Record<SyncOutcome, number> = { created: 0, updated: 0, unchanged: 0, conflict: 0 }
+      for (const it of items) {
+        const { row: _row, ...r } = this.syncInTx(tx, project, it, 'repo')
+        void _row
+        results.push(r)
+        counts[r.outcome]++
+      }
+      if (counts.created + counts.updated + counts.conflict > 0) {
+        tx.audit({ ...(ctx.principal.kind === 'system' ? { via: 'cli' as const } : {}), action: 'syncDocs', recordType: 'project', recordId: project.id, ...auditDiff(null, { items: items.length, ...counts }), summary: `${project.code}: repo senkronu (${counts.created} yeni, ${counts.updated} güncel, ${counts.conflict} çakışma)` })
+      }
+      return { results, counts }
+    })
+  }
+
+  /* ===================== yorum ===================== */
+
+  comments(p: Principal, ref: string) {
+    const row = this.mustDoc(p, ref)
+    return this.docs.commentsOf(this.scope(p), row.id).map((c) => ({ id: c.id, documentId: c.document_id, author: c.author, text: c.text, at: c.at, visibility: c.visibility }))
+  }
+
+  addComment(ctx: WriteCtx, ref: string, text: string): Written<ReturnType<DocsService['commentView']>> {
+    const scope = this.scope(ctx.principal)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.documentByRef(scope, ref)
+      if (!cur) throw notFound()
+      const row: CommentRow = { id: this.d.ids.next('dm'), document_id: cur.id, author: actorLabel(ctx.principal), text, at: this.nowIso(), visibility: 'internal', import_ref: null }
+      this.docs.insertComment(row)
+      tx.audit({ action: 'addDocComment', recordType: 'document', recordId: cur.id, ...auditDiff(null, { chars: text.length }), summary: `${cur.key} yorum eklendi` })
+      return this.commentView(row)
+    })
+  }
+
+  private commentView(c: CommentRow) {
+    return { id: c.id, documentId: c.document_id, author: c.author, text: c.text, at: c.at, visibility: c.visibility }
+  }
+
+  /* ===================== diyagram ===================== */
+
+  private diagramView(s: Scope, r: DiagramRow, v: VersionRow) {
+    const b = JSON.parse(v.body) as DiagramBodyT
+    return {
+      id: r.id,
+      key: r.key,
+      title: r.title,
+      projectId: r.project_id,
+      visibility: r.visibility,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      rowVersion: r.version,
+      versionN: r.current_version,
+      nodeCount: b.nodes.length,
+      pendingProposals: s.customer ? 0 : this.docs.pendingProposals('diagram', r.id),
+      body: b,
+      bodyHash: v.body_hash,
+    }
+  }
+
+  listDiagrams(p: Principal, q: { project?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }) {
+    assertCursorShape(q.cursor, 1)
+    const scope = this.scope(p)
+    const page = this.docs.listDiagrams(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
+    return {
+      ...page,
+      items: page.items.map((r) => {
+        const { body: _b, bodyHash: _h, ...rest } = this.diagramView(scope, r, this.docs.versionOf('diagram', r.id, r.current_version)!)
+        void [_b, _h]
+        return rest
+      }),
+    }
+  }
+
+  getDiagram(p: Principal, ref: string) {
+    const row = this.mustDiagram(p, ref)
+    return { row, body: this.diagramView(this.scope(p), row, this.docs.versionOf('diagram', row.id, row.current_version)!) }
+  }
+
+  diagramVersions(p: Principal, ref: string) {
+    const row = this.mustDiagram(p, ref)
+    return this.docs.versionsOf('diagram', row.id).map((v) => ({ n: v.n, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at }))
+  }
+
+  diagramVersion(p: Principal, ref: string, n: number) {
+    const row = this.mustDiagram(p, ref)
+    const v = this.docs.versionOf('diagram', row.id, n)
+    if (!v) throw notFound()
+    return { n: v.n, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at, body: JSON.parse(v.body) as DiagramBodyT }
+  }
+
+  diagramDiff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
+    const row = this.mustDiagram(p, ref)
+    const to = this.docs.versionOf('diagram', row.id, q.to ?? row.current_version)
+    if (!to) throw notFound()
+    const fromN = q.from ?? to.n - 1
+    const from = fromN >= 1 ? this.docs.versionOf('diagram', row.id, fromN) : null
+    if (q.from !== undefined && !from) throw notFound()
+    const a = from ? (JSON.parse(from.body) as DiagramBodyT) : { nodes: [], edges: [] }
+    const b = JSON.parse(to.body) as DiagramBodyT
+    const eq = (x: unknown, y: unknown): boolean => canonicalJson(x) === canonicalJson(y)
+    return { from: from?.n ?? null, to: to.n, nodes: setDiff(a.nodes, b.nodes, eq), edges: setDiff(a.edges, b.edges, eq) }
+  }
+
+  createDiagram(ctx: WriteCtx, input: z.infer<typeof CreateDiagramInput>) {
+    const p = ctx.principal
+    const scope = this.scope(p)
+    noHidden('title', input.title)
+    if (agentOnly(p) && input.visibility !== undefined) throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Agents create internal diagrams only.')
+    const prep = validateDiagramBody(input.body)
+    return this.d.uow.write(ctx, (tx) => {
+      const project = mustProject(this.d.repo, scope, input.projectId)
+      const n = this.d.repo.nextCounter(project.id, 'diagram')
+      const now = this.nowIso()
+      const row: DiagramRow = { id: this.d.ids.next('dg'), key: `${project.code}-DGM${n}`, project_id: project.id, title: input.title, visibility: input.visibility ?? 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: actorLabel(p), current_version: 1 }
+      this.docs.insertDiagram(row)
+      this.docs.insertVersion('diagram', row.id, this.versionRow(1, prep.json, prep.searchText, input.summary ?? '', actorLabel(p), agentOnly(p) ? 'agent' : 'ui'))
+      tx.audit({ action: 'createDiagram', recordType: 'diagram', recordId: row.id, ...auditDiff(null, { key: row.key, title: row.title, nodes: input.body.nodes.length, edges: input.body.edges.length }), summary: `Diyagram açıldı: ${row.key}` })
+      return { row, body: this.diagramView(scope, row, this.docs.versionOf('diagram', row.id, 1)!) }
+    })
+  }
+
+  patchDiagram(ctx: WriteCtx, ref: string, patch: z.infer<typeof DiagramPatch>, match: IfMatch) {
+    const scope = this.scope(ctx.principal)
+    if (patch.title !== undefined) noHidden('title', patch.title)
+    const prep = patch.body ? validateDiagramBody(patch.body) : null
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.diagramByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      const fields: Record<string, string | number | null> = {}
+      if (patch.title !== undefined && patch.title !== cur.title) fields.title = patch.title
+      if (patch.visibility !== undefined && patch.visibility !== cur.visibility) fields.visibility = patch.visibility
+      if (prep) {
+        const curV = this.docs.versionOf('diagram', cur.id, cur.current_version)!
+        if (hashBody(prep.json) !== curV.body_hash) {
+          const n = cur.current_version + 1
+          this.docs.insertVersion('diagram', cur.id, this.versionRow(n, prep.json, prep.searchText, patch.summary ?? '', actorLabel(ctx.principal), 'ui'))
+          fields.current_version = n
+        }
+      }
+      if (Object.keys(fields).length === 0) return { row: cur, body: this.diagramView(scope, cur, this.docs.versionOf('diagram', cur.id, cur.current_version)!) }
+      this.docs.updateRow('diagram', cur.id, fields, this.nowIso())
+      const row = this.docs.rawDiagram(cur.id)!
+      tx.audit({ action: 'updateDiagram', recordType: 'diagram', recordId: cur.id, ...auditDiff({ title: cur.title, visibility: cur.visibility, versionN: cur.current_version }, { title: row.title, visibility: row.visibility, versionN: row.current_version }), summary: `${cur.key} güncellendi` })
+      return { row, body: this.diagramView(scope, row, this.docs.versionOf('diagram', row.id, row.current_version)!) }
+    })
+  }
+
+  proposeDiagram(ctx: WriteCtx, ref: string, input: { body: DiagramBodyT; summary: string }): Written<ProposalView> {
+    const scope = this.scope(ctx.principal)
+    const prep = validateDiagramBody(input.body)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.diagramByRef(scope, ref)
+      if (!cur) throw notFound()
+      const curV = this.docs.versionOf('diagram', cur.id, cur.current_version)!
+      if (hashBody(prep.json) === curV.body_hash) throw ruleViolation('same_body', 'The proposal does not change the diagram.')
+      const row = this.insertProposal(tx, 'diagram', cur.id, cur.current_version, prep.json, input.summary, 'agent', null, cur.project_id, cur.key, cur.visibility)
+      return this.proposalView(row, cur.current_version, true)
+    })
+  }
+
+  pins(p: Principal, ref: string): PinRow[] {
+    return this.docs.pinsOf(this.mustDiagram(p, ref).id)
+  }
+
+  addPin(ctx: WriteCtx, ref: string, input: { nodeId?: string | undefined; edgeId?: string | undefined; questionId: string }): Written<PinRow> {
+    const scope = this.scope(ctx.principal)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.docs.diagramByRef(scope, ref)
+      if (!cur) throw notFound()
+      const q = this.d.questions.questionByRef(scope, input.questionId)
+      if (!q || q.project_id !== cur.project_id) throw validation({ path: 'questionId', code: 'not_found' })
+      const body = JSON.parse(this.docs.versionOf('diagram', cur.id, cur.current_version)!.body) as DiagramBodyT
+      const ok = input.nodeId !== undefined ? body.nodes.some((n) => n.id === input.nodeId) : body.edges.some((e) => e.id === input.edgeId)
+      if (!ok) throw validation({ path: input.nodeId !== undefined ? 'nodeId' : 'edgeId', code: 'not_found' })
+      const row: PinRow = { id: this.d.ids.next('pn'), diagram_id: cur.id, node_id: input.nodeId ?? null, edge_id: input.edgeId ?? null, question_id: q.id, by: actorLabel(ctx.principal), at: this.nowIso() }
+      this.docs.insertPin(row)
+      tx.audit({ action: 'createDiagramPin', recordType: 'diagram', recordId: cur.id, ...auditDiff(null, { pinId: row.id, questionId: q.id, nodeId: row.node_id, edgeId: row.edge_id }), summary: `${cur.key} üzerine soru iğnelendi` })
+      return row
+    })
+  }
+}

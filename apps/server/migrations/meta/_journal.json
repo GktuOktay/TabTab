@@ -45,6 +45,20 @@
       "breakpoints": true
     },
     {
+      "idx": 200,
+      "version": "6",
+      "when": 1763424200000,
+      "tag": "0200_documents_diagrams",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "6",
+      "when": 1763424201000,
+      "tag": "0201_files_search",
+      "breakpoints": true
+    },
+    {
       "idx": 300,
       "version": "6",
       "when": 1763424300000,

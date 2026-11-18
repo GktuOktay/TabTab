@@ -38,8 +38,19 @@ const BY_SUBCODE: Record<string, string> = {
   too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
 }
 
-export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> | null): string {
+/** `422 validation_failed` altında dosya yükleme alan kodları (spec-0003 §5). */
+const BY_FIELD: Record<string, string> = {
+  forbidden_file_type: 'Bu dosya türüne izin verilmiyor (PNG, JPEG, WebP, GIF, PDF ya da SVG).',
+  type_mismatch: 'Dosya uzantısı içeriğiyle uyuşmuyor.',
+  file_too_large: 'Dosya çok büyük (logo en çok 1 MB, ek en çok 10 MB).',
+  empty_file: 'Dosya boş.',
+  required: 'Dosya seçilmedi.',
+}
+
+export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> & { errors?: Array<{ message: string }> } | null): string {
   if (p) {
+    const field = p.errors?.map((e) => BY_FIELD[e.message]).find(Boolean)
+    if (field) return field
     if (p.code === 'rule_violation') return (p.subcode && BY_SUBCODE[p.subcode]) || 'İşlem kurallara aykırı; reddedildi.'
     if (p.code === 'version_conflict') return BY_CODE.precondition_failed!
     if (status === 403 && !BY_CODE[p.code]) return 'İşlem reddedildi.'

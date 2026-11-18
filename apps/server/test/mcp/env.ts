@@ -56,7 +56,7 @@ export async function call(c: Client, name: string, args: Record<string, unknown
   return { isError: r.isError === true, s: r.structuredContent ?? {}, text: r.content?.[0]?.text ?? '', meta: r._meta ?? {} }
 }
 
-export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
 
 let n = 0
 /** Benzersiz Idempotency anahtarı (8-128 yazdırılabilir ASCII). */

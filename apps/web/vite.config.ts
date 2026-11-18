@@ -16,7 +16,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
-    // Soğuk ilk render (tembel sayfa parçaları) tüm paket paralel koşarken 5 sn'yi aşabiliyor.
+    // Tam paralel koşuda (yük altında) http-modu ekranları 5 sn varsayılanını aşabiliyor; asyncUtilTimeout ile uyumlu.
     testTimeout: 30_000,
   },
 })

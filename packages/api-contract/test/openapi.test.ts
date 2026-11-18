@@ -49,6 +49,13 @@ describe('OpenAPI 3.1 belgesi', () => {
       // spec-0002 (B2)
       ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['get', '/events'],
       ['get', '/schedules'], ['post', '/schedules'], ['patch', '/schedules/{id}'], ['delete', '/schedules/{id}'],
+      // B3 (spec-0003 §5): belge, diyagram, dosya, arama
+      ...['documents', 'diagrams'].flatMap((r) => [
+        ['get', `/${r}`], ['post', `/${r}`], ['get', `/${r}/{id}`], ['patch', `/${r}/{id}`], ['get', `/${r}/{id}/versions`], ['get', `/${r}/{id}/versions/{n}`], ['get', `/${r}/{id}/diff`],
+        ['get', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals/{pid}:accept`], ['post', `/${r}/{id}/proposals/{pid}:reject`],
+      ] as Array<[string, string]>),
+      ['post', '/documents:sync'], ['get', '/documents/{id}/comments'], ['post', '/documents/{id}/comments'], ['get', '/diagrams/{id}/pins'], ['post', '/diagrams/{id}/pins'],
+      ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)

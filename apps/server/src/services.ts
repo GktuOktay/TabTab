@@ -24,6 +24,11 @@ import type { GitExecutor, GitReader } from './git/ports.js'
 import { GitService } from './git/service.js'
 import { UpdateService } from './update/service.js'
 import { MiscService } from './misc/service.js'
+import { DocsRepo } from './docs/repo.js'
+import { DocsService } from './docs/service.js'
+import { FileService } from './files/service.js'
+import { ImportService } from './import/bookstack.js'
+import { SearchService } from './search/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -62,6 +67,11 @@ export interface Services {
   /** B4 */
   git: GitService
   updates: UpdateService
+  /** B3 (spec-0003) */
+  docs: DocsService
+  files: FileService
+  search: SearchService
+  importer: ImportService
 }
 
 export interface ServicesDeps {
@@ -96,6 +106,8 @@ export function createServices(d: ServicesDeps): Services {
   const executor = d.gitExecutor ?? (d.config.gitExecutor === 'fake' ? new FakeGitExecutor(fakeLogPath(d.config.dataDir)) : new GitCliExecutor())
   const misc = new MiscService(core)
   const issues = new IssueService(work)
+  const projects = new ProjectService(work)
+  const docs = new DocsService(core, new DocsRepo(d.db))
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -108,7 +120,7 @@ export function createServices(d: ServicesDeps): Services {
     idempotency: new SecretIdempotency(d.db, d.clock),
     idem: new IdempotencyStore(d.db, d.clock),
     uow,
-    projects: new ProjectService(work),
+    projects,
     issues,
     questions: new QuestionService(core),
     decisions: new DecisionService(core),
@@ -121,5 +133,9 @@ export function createServices(d: ServicesDeps): Services {
     events,
     chat: new ChatService(core),
     schedules: new ScheduleService(core, { misc, issues }),
+    docs,
+    files: new FileService(core),
+    search: new SearchService(d.db, repo),
+    importer: new ImportService(core, projects, docs),
   }
 }

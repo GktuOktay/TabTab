@@ -47,6 +47,9 @@ function lazyHttpRepo(): Repo {
     counters: lazyModule('counters'),
     agents: lazyModule('agents'),
     chat: lazyModule('chat'),
+    docs: lazyModule('docs'),
+    diagrams: lazyModule('diagrams'),
+    search: lazyModule('search'),
   }
 }
 

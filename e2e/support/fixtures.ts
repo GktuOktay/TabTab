@@ -11,10 +11,15 @@ export const readState = (): State => JSON.parse(readFileSync(process.env.E2E_ST
 
 // CEO kovası 600 istek/dk (sabit pencere; başlangıcı bilinmez, bu yüzden kayan pencereyle tahmin edilir ve pay geniş tutulur): bütçe düşükse sonraki test pencere açılana kadar bekler.
 const stamps: number[] = []
-async function waitForBudget(need = 500): Promise<void> {
-  const now = Date.now()
-  const recent = stamps.filter((t) => now - t < 60_000)
-  if (recent.length + need > 600) await new Promise((r) => setTimeout(r, 60_000 - (now - recent[0]!) + 1_000))
+export async function waitForBudget(need = 450): Promise<void> {
+  // Kayan pencere sabit pencerenin üst sınırıdır (sabit pencere ≤ son 60 sn): önce bir kez beklemek yetmez (bekleme bitince eski pencere
+  // dolmuş olsa da yeni pencere hâlâ yüksek olabilir), bu yüzden bütçe her saniye yeniden hesaplanır.
+  for (;;) {
+    const now = Date.now()
+    const recent = stamps.filter((t) => now - t < 60_000)
+    if (recent.length + need <= 600) return
+    await new Promise((r) => setTimeout(r, 1_000))
+  }
 }
 
 export interface Fixtures {

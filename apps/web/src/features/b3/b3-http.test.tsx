@@ -1,0 +1,156 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { AT, HASH, P1, page, project, uid } from '../../test/fixtures'
+
+// Soğuk başlangıçta (lazy sayfa + MSW) 5 sn yetmeyebilir.
+vi.setConfig({ testTimeout: 30_000 })
+
+// B3 http modu ekranları (spec-0003 S-10): Belgeler (liste, düz metin, sürüm farkı, öneri kabulü), Mimari, genel arama.
+const B = 'http://tabtab.test/api/v1'
+const server = setupServer()
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterAll(() => server.close())
+afterEach(() => {
+  server.resetHandlers()
+  vi.unstubAllEnvs()
+  sessionStorage.clear()
+})
+
+const D1 = uid(71)
+const G1 = uid(72)
+const PR1 = uid(73)
+const XSS = '# Başlık\n<script>window.__pwned = 1</script>\n<img src=x onerror="window.__pwned = 2">'
+let acceptHeaders: Headers | undefined
+let acceptCalls = 0
+
+const doc = (over: Record<string, unknown> = {}) => ({ id: D1, key: 'SR-DOK1', title: 'Mimari notu', projectId: P1, visibility: 'internal', createdAt: AT, updatedAt: AT, rowVersion: 2, status: 'draft', kind: 'belge', book: '', parentId: null, format: 'markdown', versionN: 2, sourcePath: null, syncState: 'none', pendingProposals: 1, ...over })
+const ver = (n: number, summary = '') => ({ n, format: 'markdown', bodyHash: HASH, summary, author: 'ceo', source: 'ui', createdAt: AT })
+const prop = (recordType: string, recordId: string) => ({ id: PR1, recordType, recordId, baseVersion: 2, summary: 'şunu düzelt', status: 'pending', source: 'agent', by: 'writer-agent', at: AT, decidedAt: null, decidedVersion: null, stale: false, body: '<b>ajan metni</b>' })
+
+beforeEach(() => {
+  acceptHeaders = undefined
+  acceptCalls = 0
+  vi.stubEnv('VITE_DATA_SOURCE', 'http')
+  vi.stubEnv('VITE_API_BASE', B)
+  vi.resetModules()
+  server.use(
+    http.get(`${B}/me`, () => HttpResponse.json({ kind: 'ceo', customerView: false, csrfToken: 'csrf-token-0123456789' })),
+    http.get(`${B}/projects`, () => HttpResponse.json(page([project(P1, { title: 'Sunucu Projesi' })]))),
+    http.get(`${B}/counters`, () => HttpResponse.json({ questions: 0, approvals: 0, expectations: 0, notifications: 0 })),
+    http.get(`${B}/notifications`, () => HttpResponse.json(page([]))),
+    // Kabuk diğer listeleri de ister (boş): bu testlerin konusu değil.
+    ...['approvals', 'decisions', 'expectations', 'issues', 'questions', 'specs', 'audit'].map((r) => http.get(`${B}/${r}`, () => HttpResponse.json(page([])))),
+    http.get(`${B}/agents`, () => HttpResponse.json([])),
+    http.get(`${B}/projects/:id/:sub`, () => HttpResponse.json([])),
+    http.get(`${B}/documents`, () => HttpResponse.json(page([doc()]))),
+    http.get(`${B}/documents/${D1}`, () => HttpResponse.json({ ...doc(), body: XSS, bodyHash: HASH }, { headers: { ETag: `W/"${D1}:2"` } })),
+    http.get(`${B}/documents/${D1}/versions`, () => HttpResponse.json([ver(1), ver(2, 'düzeltme')])),
+    http.get(`${B}/documents/${D1}/diff`, () => HttpResponse.json({ from: 1, to: 2, lines: [{ op: 'eq', text: 'ortak' }, { op: 'del', text: 'eski satır' }, { op: 'add', text: 'yeni satır' }], added: 1, removed: 1 })),
+    http.get(`${B}/documents/${D1}/proposals`, () => HttpResponse.json([prop('document', D1)])),
+    http.post(`${B}/documents/${D1}/proposals/${PR1}\\:accept`, ({ request }) => {
+      acceptHeaders = request.headers
+      acceptCalls++
+      return HttpResponse.json({ ...doc({ rowVersion: 3, versionN: 3, pendingProposals: 0 }), body: 'kabul', bodyHash: HASH }, { headers: { ETag: `W/"${D1}:3"` } })
+    }),
+    http.get(`${B}/diagrams`, () => HttpResponse.json(page([{ id: G1, key: 'SR-DGM1', title: 'Akış', projectId: P1, visibility: 'internal', createdAt: AT, updatedAt: AT, rowVersion: 1, versionN: 2, nodeCount: 2, pendingProposals: 1 }]))),
+    http.get(`${B}/diagrams/${G1}`, () =>
+      HttpResponse.json({
+        id: G1,
+        key: 'SR-DGM1',
+        title: 'Akış',
+        projectId: P1,
+        visibility: 'internal',
+        createdAt: AT,
+        updatedAt: AT,
+        rowVersion: 1,
+        versionN: 2,
+        nodeCount: 2,
+        pendingProposals: 1,
+        bodyHash: HASH,
+        body: { nodes: [{ id: 'a', label: 'Başla', kind: 'süreç', status: 'done', x: 0, y: 0 }, { id: 'b', label: 'Bitir', kind: 'karar', status: null, x: 5, y: 5 }], edges: [{ id: 'e1', source: 'a', target: 'b' }], steps: [] },
+      }),
+    ),
+    http.get(`${B}/diagrams/${G1}/versions`, () => HttpResponse.json([ver(1), ver(2, 'düğüm eklendi')].map((v) => ({ n: v.n, bodyHash: v.bodyHash, summary: v.summary, author: v.author, source: v.source, createdAt: v.createdAt })))),
+    http.get(`${B}/diagrams/${G1}/diff`, () => HttpResponse.json({ from: 1, to: 2, nodes: { added: ['c'], removed: [], changed: ['b'] }, edges: { added: [], removed: [], changed: [] } })),
+    http.get(`${B}/diagrams/${G1}/proposals`, () => HttpResponse.json([prop('diagram', G1)])),
+    http.get(`${B}/search`, ({ request }) => {
+      const q = new URL(request.url).searchParams.get('q')
+      return HttpResponse.json({ items: q === 'zebra' ? [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Zebra belgesi', snippet: '[[zebra]]', rank: -1 }] : [], total: 1 })
+    }),
+  )
+})
+
+async function mount(path: string) {
+  const { AppTree } = await import('../../app/App')
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AppTree />
+    </MemoryRouter>,
+  )
+}
+
+describe('Belgeler (http)', () => {
+  it('liste sunucudan gelir; belge açılınca gövde DÜZ METİN çizilir (script/img elemanı oluşmaz)', async () => {
+    const { container } = await mount('/belgeler')
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    expect(screen.getByText('SR-DOK1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: /Mimari notu/ }))
+    const body = await screen.findByTestId('doc-body')
+    expect(body.textContent).toBe(XSS)
+    expect(container.querySelector('.b3-body script, .b3-body img')).toBeNull()
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Düzenle' })).toBeTruthy()
+  })
+
+  it('Sürümler sekmesi: sürüm listesi ve iki sürüm arası satır farkı', async () => {
+    await mount(`/belgeler/${D1}`)
+    fireEvent.click(await screen.findByRole('tab', { name: /Sürümler/ }))
+    expect(await screen.findByText('düzeltme')).toBeTruthy()
+    const diff = await screen.findByRole('group', { name: 'Sürüm farkı' })
+    await waitFor(() => expect(within(diff).getByText(/eski satır/)).toBeTruthy())
+    expect(within(diff).getByText(/yeni satır/).className).toBe('add')
+    expect(within(diff).getByText(/eski satır/).className).toBe('del')
+    expect(screen.getByText(/\+1 \/ −1 satır/)).toBeTruthy()
+  })
+
+  it('Öneriler sekmesi: ajan metni düz metin; kabul If-Match ile gider', async () => {
+    const { container } = await mount(`/belgeler/${D1}`)
+    fireEvent.click(await screen.findByRole('tab', { name: /Öneriler/ }))
+    const text = await screen.findByLabelText('Önerilen metin')
+    expect(text.textContent).toBe('<b>ajan metni</b>')
+    expect(container.querySelector('.b3-prop b')?.textContent).toBe('writer-agent')
+    expect(container.querySelector('.b3-prop pre b')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Kabul et/ }))
+    await waitFor(() => expect(acceptCalls).toBe(1))
+    expect(acceptHeaders?.get('if-match')).toBe(`W/"${D1}:2"`)
+  })
+})
+
+describe('Mimari (http)', () => {
+  it('diyagram listesi; seçilince tuval ve sürüm farkı (yapısal)', async () => {
+    await mount('/mimari')
+    fireEvent.click(await screen.findByRole('link', { name: /Akış/ }))
+    expect(await screen.findByRole('img', { name: /Akış: 2 düğüm, 1 kenar/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: /Sürümler/ }))
+    const diff = await screen.findByTestId('diagram-diff')
+    expect(diff.textContent).toContain('Eklenen düğüm: c')
+    expect(diff.textContent).toContain('Değişen düğüm: b')
+  })
+})
+
+describe('Genel arama (komut paleti, http)', () => {
+  it('yazılan metin sunucu aramasına gider; sonuç palette görünür ve belgeye götürür', async () => {
+    await mount('/')
+    await screen.findByRole('button', { name: 'Hesap' }) // kabuk (kısayol dinleyicisi) açılmadan tuş gönderilmez
+    fireEvent.keyDown(document, { key: 'k', metaKey: true })
+    const input = await screen.findByRole('combobox', { name: 'Komut ara' })
+    fireEvent.change(input, { target: { value: 'zebra' } })
+    expect(await screen.findByRole('option', { name: /SR-DOK1 · Zebra belgesi/ })).toBeTruthy()
+    // sonuç yok: sunucu sonucu eklenmez
+    fireEvent.change(input, { target: { value: 'yokboyle' } })
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Zebra belgesi/ })).toBeNull())
+  })
+})

@@ -1,8 +1,9 @@
-import { CreateProjectInput, LoginOptionsResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
+import { CreateProjectInput, LoginOptionsResponse, LogoResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
 import type { Project } from '@tabtab/domain'
 import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
+import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
 import { makeChat } from './http-chat'
 import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
@@ -82,6 +83,26 @@ async function register(c: HttpClient, req: { enrollCode: string } | { recoveryC
   })
 }
 
+const LOGO_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }
+
+/** `data:` URL -> Blob (logo seçimi tarayıcıda dataURL olarak tutulur; sunucuya multipart gider, spec-0003 S-5). */
+export function dataUrlToBlob(dataUrl: string): Blob | null {
+  const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(dataUrl)
+  if (!m) return null
+  const bytes = m[2] ? Uint8Array.from(atob(m[3]!), (ch) => ch.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(m[3]!))
+  return new Blob([bytes as BlobPart], { type: m[1]! })
+}
+
+/** Proje logosunu yükler; tür/boyut kararı sunucudadır (422 `forbidden_file_type`...). */
+async function uploadLogo(c: HttpClient, projectId: string, dataUrl: string): Promise<Result<null>> {
+  const blob = dataUrlToBlob(dataUrl)
+  if (!blob) return fail('validation_failed', 'Logo okunamadı.', 422)
+  const form = new FormData()
+  form.append('file', blob, `logo.${LOGO_EXT[blob.type] ?? 'bin'}`)
+  const r = await c.request('POST', `/projects/${encodeURIComponent(projectId)}/logo`, { form, schema: LogoResponse })
+  return r.ok ? succeed(null) : r
+}
+
 function makeProjects(c: HttpClient): ProjectsRepo {
   return {
     async list() {
@@ -119,6 +140,16 @@ function makeProjects(c: HttpClient): ProjectsRepo {
       if (!r.ok) return r
       const { states: _s, labels: _l, phases: _p, ...p } = r.data
       void [_s, _l, _p]
+      if (input.logo?.startsWith('data:')) {
+        const u = await uploadLogo(c, p.id, input.logo)
+        if (!u.ok) return u
+        const g = await c.request('GET', `/projects/${encodeURIComponent(p.id)}`, { schema: ProjectDetail })
+        if (g.ok) {
+          const { links: _gl, ...gp } = g.data
+          void _gl
+          return succeed(toDomainProject(gp))
+        }
+      }
       return succeed(toDomainProject(p))
     },
     async update(id, patch) {
@@ -135,7 +166,19 @@ function makeProjects(c: HttpClient): ProjectsRepo {
         externalLinks: patch.externalLinks,
       }
       const r = await c.request('PATCH', `/projects/${encodeURIComponent(id)}`, { body: JSON.parse(JSON.stringify(body)), schema: ProjectSchema, ifMatch: true })
-      return r.ok ? succeed(toDomainProject(r.data)) : r
+      if (!r.ok) return r
+      // Yeni logo (dataURL) ayrı uçla yüklenir; mevcut `/api/v1/files/…` adresi değişmemiş demektir.
+      if (patch.logo?.startsWith('data:')) {
+        const u = await uploadLogo(c, id, patch.logo)
+        if (!u.ok) return u
+        const g = await c.request('GET', `/projects/${encodeURIComponent(id)}`, { schema: ProjectDetail })
+        if (g.ok) {
+          const { links: _gl, ...gp } = g.data
+          void _gl
+          return succeed(toDomainProject(gp))
+        }
+      }
+      return succeed(toDomainProject(r.data))
     },
   }
 }
@@ -157,5 +200,8 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     counters: makeCounters(client),
     agents: makeAgents(client),
     chat: makeChat(client),
+    docs: makeDocs(client),
+    diagrams: makeDiagrams(client),
+    search: makeSearch(client),
   }
 }
