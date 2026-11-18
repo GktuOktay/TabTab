@@ -8855,6 +8855,812 @@
         },
         "additionalProperties": false
       },
+      "RunnerInbox": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "cursor": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/RunnerSettings"
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "todayTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              }
+            },
+            "required": [
+              "todayTokens"
+            ],
+            "additionalProperties": false
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunnerInboxEvent"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunnerSessionInfo"
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "cursor",
+          "settings",
+          "usage",
+          "events",
+          "sessions"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "maxItems": 200
+          },
+          "debounceMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
+          },
+          "cacheTtlMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "resumeMaxTranscriptTokens": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 2000000
+          },
+          "maxConcurrent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "dailyTokenCap": {
+            "type": "integer",
+            "minimum": 10000,
+            "maximum": 1000000000
+          },
+          "quietStart": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "HH:MM (runner makinesinin yerel saati)"
+          },
+          "quietEnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "HH:MM (runner makinesinin yerel saati)"
+          },
+          "triageEnabled": {
+            "type": "boolean"
+          },
+          "triageModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "workerModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "enabled",
+          "projects",
+          "debounceMinutes",
+          "cacheTtlMinutes",
+          "resumeMaxTranscriptTokens",
+          "maxConcurrent",
+          "dailyTokenCap",
+          "quietStart",
+          "quietEnd",
+          "triageEnabled",
+          "triageModel",
+          "workerModel"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerInboxEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "clarification_requested",
+              "question_answered",
+              "issue_assigned",
+              "issue_available",
+              "diagram_mark",
+              "approval_decided",
+              "chat_mention",
+              "comment"
+            ]
+          },
+          "itemKind": {
+            "$ref": "#/components/schemas/RunnerItemKind"
+          },
+          "itemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "itemKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "itemKind",
+          "itemId",
+          "itemKey",
+          "projectId",
+          "at",
+          "labels",
+          "untrusted"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerItemKind": {
+        "type": "string",
+        "enum": [
+          "issue",
+          "question",
+          "spec",
+          "diagram",
+          "approval",
+          "chat"
+        ]
+      },
+      "RunnerSessionInfo": {
+        "type": "object",
+        "properties": {
+          "itemKind": {
+            "$ref": "#/components/schemas/RunnerItemKind"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "transcriptTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "itemKind",
+          "itemId",
+          "sessionId",
+          "lastUsedAt",
+          "transcriptTokens",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerRun": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RunnerRunInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              }
+            },
+            "required": [
+              "id",
+              "projectId",
+              "createdAt"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "RunnerRunInput": {
+        "type": "object",
+        "properties": {
+          "itemKind": {
+            "$ref": "#/components/schemas/RunnerItemKind"
+          },
+          "itemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "itemKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "resumed",
+              "fresh",
+              "triage"
+            ]
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "done",
+              "no_action",
+              "error",
+              "capped",
+              "timeout"
+            ]
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "transcriptTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "itemKind",
+          "itemId",
+          "itemKey",
+          "model",
+          "mode",
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "durationMs",
+          "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "maxItems": 200
+          },
+          "debounceMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
+          },
+          "cacheTtlMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "resumeMaxTranscriptTokens": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 2000000
+          },
+          "maxConcurrent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "dailyTokenCap": {
+            "type": "integer",
+            "minimum": 10000,
+            "maximum": 1000000000
+          },
+          "quietStart": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "HH:MM (runner makinesinin yerel saati)"
+          },
+          "quietEnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "HH:MM (runner makinesinin yerel saati)"
+          },
+          "triageEnabled": {
+            "type": "boolean"
+          },
+          "triageModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "workerModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "additionalProperties": false
+      },
+      "RunnerMetrics": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer"
+              },
+              "handledItems": {
+                "type": "integer"
+              },
+              "tokens": {
+                "type": "integer"
+              },
+              "inputTokens": {
+                "type": "integer"
+              },
+              "outputTokens": {
+                "type": "integer"
+              },
+              "cacheReadTokens": {
+                "type": "integer"
+              },
+              "cacheWriteTokens": {
+                "type": "integer"
+              },
+              "tokensPerItem": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cacheHitRatio": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "runs",
+              "handledItems",
+              "tokens",
+              "inputTokens",
+              "outputTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "tokensPerItem",
+              "cacheHitRatio"
+            ],
+            "additionalProperties": false
+          },
+          "byMode": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "resumed",
+                    "fresh",
+                    "triage"
+                  ]
+                },
+                "runs": {
+                  "type": "integer"
+                },
+                "tokens": {
+                  "type": "integer"
+                },
+                "avgTokens": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "mode",
+                "runs",
+                "tokens",
+                "avgTokens"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "YYYY-MM-DD"
+                },
+                "tokens": {
+                  "type": "integer"
+                },
+                "runs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "day",
+                "tokens",
+                "runs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "today": {
+            "type": "object",
+            "properties": {
+              "tokens": {
+                "type": "integer"
+              },
+              "cap": {
+                "type": "integer"
+              },
+              "capReached": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tokens",
+              "cap",
+              "capReached"
+            ],
+            "additionalProperties": false
+          },
+          "baseline": {
+            "type": "object",
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BaselineEntry"
+                }
+              },
+              "items": {
+                "type": "integer"
+              },
+              "tokens": {
+                "type": "integer"
+              },
+              "tokensPerItem": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "entries",
+              "items",
+              "tokens",
+              "tokensPerItem"
+            ],
+            "additionalProperties": false
+          },
+          "comparison": {
+            "type": "object",
+            "properties": {
+              "runnerTokensPerItem": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "manualTokensPerItem": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "savingsRatio": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "runnerTokensPerItem",
+              "manualTokensPerItem",
+              "savingsRatio"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "days",
+          "totals",
+          "byMode",
+          "daily",
+          "today",
+          "baseline",
+          "comparison"
+        ],
+        "additionalProperties": false
+      },
+      "BaselineEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "YYYY-MM-DD"
+          },
+          "label": {
+            "type": "string"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "import"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "label",
+          "items",
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "source",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BaselineInput": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "YYYY-MM-DD"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 1
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "usageJson": {
+            "type": "string",
+            "maxLength": 200000
+          }
+        },
+        "required": [
+          "day",
+          "label"
+        ],
+        "additionalProperties": false
+      },
       "ScheduleList": {
         "type": "object",
         "properties": {
@@ -26685,6 +27491,417 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentWorkSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/inbox": {
+      "get": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Ajan gelen kutusu (long-poll): yalnız bu ajanın yapılabilir olayları",
+        "description": "`wait` en çok 60 sn bekler; kill switch kapalıysa ya da proje listede değilse olay dönmez. Okuma ve \"Yaptım\" gibi eyleme dönüşmeyen olaylar süzülür.",
+        "security": [
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 60
+            },
+            "required": false,
+            "name": "wait",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "ISO 8601 UTC"
+            },
+            "required": false,
+            "description": "ISO 8601 UTC",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerInbox"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/runner-runs": {
+      "post": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Runner çalışma ölçümü (token kullanımı)",
+        "security": [
+          {
+            "agentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerRunInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/settings": {
+      "get": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Runner ayarları",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Runner ayarlarını güncelle (denetlenir)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerSettingsPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/metrics": {
+      "get": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Runner token metrikleri ve elle temel ölçümle karşılaştırma",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            },
+            "required": false,
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerMetrics"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/baseline": {
+      "post": {
+        "tags": [
+          "runner"
+        ],
+        "summary": "Elle oturum token kullanımı kaydet",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BaselineInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaselineEntry"
                 }
               }
             }

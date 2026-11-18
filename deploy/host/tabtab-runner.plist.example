@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  TabTab Runner (spec-0007) için ÖRNEK launchd tanımı. Kurulmaz: elle uyarlayıp /Library/LaunchDaemons altına kopyalayın.
+    sudo cp deploy/host/tabtab-runner.plist.example /Library/LaunchDaemons/com.tabtab.runner.plist
+    sudo chown root:wheel /Library/LaunchDaemons/com.tabtab.runner.plist && sudo chmod 644 /Library/LaunchDaemons/com.tabtab.runner.plist
+    sudo launchctl bootstrap system /Library/LaunchDaemons/com.tabtab.runner.plist
+  Süreç `tabtab-agent` kullanıcısı olarak çalışır (deploy/host/create-agent-user.sh). Token DOSYADAN okunur: o kullanıcıya ait, izin 0600
+  (`install -m 600 -o tabtab-agent token /Users/tabtab-agent/.tabtab-runner/agent.token`). Token bu dosyada DEĞİL, ortamda da DEĞİLDİR.
+  Runner varsayılan KAPALIDIR: sunucuda Ajanlar > Runner anahtarı açılana ve proje işaretlenene dek hiçbir ajan uyandırılmaz.
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.tabtab.runner</string>
+    <key>UserName</key>
+    <string>tabtab-agent</string>
+    <key>WorkingDirectory</key>
+    <string>/Users/tabtab-agent/work</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/opt/homebrew/bin/node</string>
+      <string>/opt/tabtab/apps/runner/dist/main.js</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>PATH</key>
+      <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+      <key>HOME</key>
+      <string>/Users/tabtab-agent</string>
+      <key>TABTAB_URL</key>
+      <string>https://tabtab.local</string>
+      <key>TABTAB_TOKEN_FILE</key>
+      <string>/Users/tabtab-agent/.tabtab-runner/agent.token</string>
+      <key>TABTAB_AGENT_ID</key>
+      <string>dev-a</string>
+      <key>TABTAB_CLAUDE_BIN</key>
+      <string>/opt/homebrew/bin/claude</string>
+      <key>TABTAB_WORKDIR</key>
+      <string>/Users/tabtab-agent/work</string>
+      <key>TABTAB_RUNNER_STATE_DIR</key>
+      <string>/Users/tabtab-agent/.tabtab-runner</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/tabtab-agent/.tabtab-runner/runner.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/tabtab-agent/.tabtab-runner/runner.err.log</string>
+  </dict>
+</plist>

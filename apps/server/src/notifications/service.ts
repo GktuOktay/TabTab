@@ -20,6 +20,7 @@ export const NOTIFICATION_EVENTS = {
   token_paused: { kind: 'bildirim', tone: 'warning', urgent: true, internalOnly: true },
   recovery_used: { kind: 'bildirim', tone: 'danger', urgent: true, internalOnly: true },
   job_failed: { kind: 'bildirim', tone: 'danger', urgent: true, internalOnly: true },
+  runner_cap: { kind: 'bildirim', tone: 'warning', urgent: false, internalOnly: true },
   question_asked: { kind: 'soru', tone: 'info', urgent: false, internalOnly: false },
   expectation_added: { kind: 'beklenen', tone: 'info', urgent: false, internalOnly: false },
   info: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false },

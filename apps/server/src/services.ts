@@ -2,6 +2,7 @@ import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
+import { RunnerService } from './runner/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -88,6 +89,8 @@ export interface Services {
   agentWork: AgentWorkService
   /** WP-9 */
   penpot: PenpotService
+  /** spec-0007: TabTab Runner */
+  runner: RunnerService
 }
 
 export interface ServicesDeps {
@@ -164,5 +167,6 @@ export function createServices(d: ServicesDeps): Services {
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
+    runner: new RunnerService(core),
   }
 }

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { AT, P1, page, project, uid } from '../../test/fixtures'
+import { RUNNER_METRICS, RUNNER_SETTINGS } from './runner-fixtures'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -51,6 +52,8 @@ beforeEach(() => {
     http.get(`${B}/agents`, () => HttpResponse.json([])),
     http.get(`${B}/projects/:id/:sub`, () => HttpResponse.json([])),
     http.get(`${B}/agent-work/desk`, () => HttpResponse.json(desk)),
+    http.get(`${B}/runner/settings`, () => HttpResponse.json(RUNNER_SETTINGS)),
+    http.get(`${B}/runner/metrics`, () => HttpResponse.json(RUNNER_METRICS)),
     http.get(`${B}/agent-work/claims`, () => HttpResponse.json([claim])),
     http.get(`${B}/agent-work/settings`, () => HttpResponse.json({ maxActiveClaims: 1, defaultTtlSeconds: 900 })),
     http.patch(`${B}/agent-work/settings`, async ({ request }) => {

@@ -278,5 +278,6 @@ export function createMockRepo(): Repo {
       updateSettings: UNSUPPORTED,
       setPaused: UNSUPPORTED,
     },
+    runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
   }
 }
