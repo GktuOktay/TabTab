@@ -42,6 +42,8 @@ const schema = z.object({
     .default('https://tabtab.home.arpa'),
   TABTAB_TRUSTED_PROXY: proxyList.default([DEFAULT_TRUSTED_PROXY]),
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
+  /** SQLite dosyası; boşsa `<DATA_DIR>/tabtab.db`. */
+  TABTAB_DB_FILE: z.string().min(1).optional(),
   /** Derlenmiş ön yüz dizini; boşsa statik sunum kapalı (geliştirme: Vite kendi sunucusu). */
   TABTAB_WEB_DIR: z.string().min(1).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
@@ -56,6 +58,7 @@ export type Config = Readonly<{
   origin: string
   trustedProxy: string[]
   dataDir: string
+  dbFile: string
   webDir?: string
   version: string
   commit: string
@@ -84,6 +87,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     origin: v.TABTAB_ORIGIN,
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
     dataDir: v.TABTAB_DATA_DIR,
+    dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
