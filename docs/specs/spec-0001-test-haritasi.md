@@ -48,7 +48,7 @@ Kısaltmalar: `S` = `apps/server/test`, `D` = `packages/domain/test`. Sunucu tes
 |---|---|
 | KA-1, 2, 3 | `S/auth/identity.test.ts`, `S/auth/rate-limit.test.ts` |
 | KA-4 (F-1) | `S/api/lifecycle.test.ts` (move, PATCH stateId, bulk, TR-6 SQL), `S/work/issues.test.ts` (create/set-parent), `S/records/signing.test.ts` (TR-6), `D/rules-issues.test.ts` |
-| KA-5 (F-2) | `S/records/specs.test.ts` (revize), `S/api/lifecycle.test.ts` (uçtan uca, TR-4 UPDATE), `D/rules-specs.test.ts` |
+| KA-5 (F-2) | `S/records/specs.test.ts` (revize; imza denemesi `409 wrong_stage`, R2.1), `S/api/lifecycle.test.ts` (uçtan uca, `409 wrong_stage`, TR-4 UPDATE), `D/rules-specs.test.ts` |
 | KA-6 | `S/records/signing.test.ts` (challenge, nonce, 121. sn, type/crossOrigin, signCount=0), `D/hash.test.ts`; E2E `apps/e2e` T-31 |
 | KA-7 (F-3) | `S/records/misc.test.ts` (müşteri görünümü), `S/work/core.test.ts`, `S/work/issues.test.ts` (`spec_pending`); E2E T-31 |
 | KA-8 (F-4) | `S/records/specs.test.ts`, `S/api/lifecycle.test.ts` |

@@ -283,7 +283,7 @@ describe('T-19 revize (K-6, F-2, KA-5)', () => {
     expect(state(dg.id)).toEqual({ status: 'doing', b: null, p: null })
   })
 
-  it('kapılı spec: revizede kapılar pending, imza onayı kapanır (superseded_by_version), n+1 kapıları tamamlanmadan imza yok (gates_pending), kapı tamamlanınca yeni onay açılır', async () => {
+  it('kapılı spec: revizede kapılar pending, imza onayı kapanır (superseded_by_version), n+1 kapıları tamamlanmadan imza yok (409 wrong_stage: revizeden sonra aşama review, KA-5 R2.1), kapı tamamlanınca yeni onay açılır', async () => {
     w = await recEnv()
     const { writer, critic, appsec, spec, etag } = await agentSpec(2)
     await writer.req('POST', `/specs/${spec.id}:submit`, { headers: { 'if-match': etag } })
@@ -299,6 +299,10 @@ describe('T-19 revize (K-6, F-2, KA-5)', () => {
     expect(w.count('approval', "spec_id = ? AND status='pending'", spec.id)).toBe(0)
     const early = await w.signedFor({ subjectType: 'spec', subjectId: spec.id, versionN: 2 }).catch((e: Error) => e)
     expect(String(early)).toContain('409') // sign/options ön kontrolü: kapılar tamam değil
+    // KA-5 (R2.1): doğrudan /sign denemesi `gates_pending` değil `wrong_stage` döner (aşama `review`; canSign aşamayı önce denetler)
+    const fake = { id: 'AAAA', rawId: 'AAAA', type: 'public-key', response: { clientDataJSON: 'AAAA', authenticatorData: 'AAAA', signature: 'AAAA' } }
+    const direct = await w.ceoMatch('POST', `/specs/${spec.id}/sign`, (await w.getSpec(spec.id)).etag, { versionN: 2, bodyHash: (await w.getSpec(spec.id)).spec.bodyHash, nonce: 'n'.repeat(24), assertion: fake })
+    expect([direct.statusCode, problem(direct).code, problem(direct).subcode]).toEqual([409, 'rule_violation', 'wrong_stage'])
     await w.gate(critic, spec.id, 'spec-critic', 2)
     await w.gate(appsec, spec.id, 'appsec', 2)
     expect(w.count('approval', "spec_id = ? AND status='pending' AND version_n = 2", spec.id)).toBe(1)

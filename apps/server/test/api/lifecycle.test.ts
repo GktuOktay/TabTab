@@ -89,7 +89,7 @@ describe('T-22 yaşam döngüsü: soru → karar → spec → imza → işler �
     for (const id of [bl.id, td.id, dg.id]) expect(issueRow(id)).toMatchObject({ status: 'blocked', b: spec.id })
     expect(row('signature', 'version_n = 1').revoked_reason).toBe('kapsam genişledi')
     const early = await w.ceoMatch('POST', `/specs/${spec.id}/sign`, s2 && (await w.getSpec(spec.id)).etag, { versionN: 2, bodyHash: s2.bodyHash, nonce: 'n'.repeat(22), assertion: w.auth.assertion('AAAA') })
-    expect([early.statusCode, problem(early).code, problem(early).subcode]).toEqual([409, 'rule_violation', 'wrong_stage']) // spec KA-5 `gates_pending` der; review aşamasında canSign önce wrong_stage döner (rapor: specs.ts:51-53)
+    expect([early.statusCode, problem(early).code, problem(early).subcode]).toEqual([409, 'rule_violation', 'wrong_stage']) // KA-5 (R2.1): revize sonrası aşama `review`; canSign önce wrong_stage döner
     expect(() => w.env.db.prepare("UPDATE spec_version SET body = 'x' WHERE spec_id = ? AND n = 1").run(spec.id)).toThrow() // TR-4
 
     // 6) Yeniden: n+1 kapıları, yeni imza → işler yine döner (önceki durum saklıydı).
