@@ -10,6 +10,10 @@
 #   ./stack enroll-code   ilk passkey için 8 kelimelik kayıt kodu (yalnız passkey yokken)
 #   ./stack recover       cihaz kaybı için 8 kelimelik kurtarma kodu
 #   ./stack backup        şifreli yedek al (/backups hacmine)
+#   ./stack update --image <ghcr.io/…/tabtab@sha256:…> --version <x.y.z>
+#                         imzayı doğrula (sabit politika), yedek al, migration, sağlık denetimi; başarısızsa otomatik geri dönüş
+#   ./stack restore <daily-….db.age> --identity <age-anahtarı> [--accept-loss]
+#                         şifreli yedekten geri yükle (uygulama durdurulur, bitince yeniden başlar)
 #
 # `./stack up tabtab` ve `./stack tabtab up` biçimleri de kabul edilir (§11.5 örnekleri).
 # Doğrulamayı atlayan bir bayrak ya da ortam değişkeni YOKTUR; yok olması bilinçlidir.
@@ -79,8 +83,36 @@ case "$cmd" in
     # Docker soketi yalnız CEO kullanıcısında olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6).
     load_release
     compose exec -T tabtab node apps/server/dist/cli.js "$cmd" ;;
+  update)
+    # Doğrulama politikası apps/server/src/update/policy.ts içinde SABİTTİR (burada ya da komut satırında gevşetilemez).
+    # Güncelleyici host'ta node ile çalışır: önce `npm run build -w apps/server` (dist/updater-cli.js).
+    need node node
+    updater="${HERE}/../apps/server/dist/updater-cli.js"
+    [[ -f "$updater" ]] || die "dist/updater-cli.js yok (npm run build -w apps/server)"
+    [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok (deploy/README.md: age-keygen)"
+    exec node "$updater" --release-env "$RELEASE_ENV" --compose-file "$COMPOSE_FILE" ${rest[@]+"${rest[@]}"}
+    ;;
+  restore)
+    # Yalnız /backups hacmindeki dosya adı kabul edilir (yol yok); anahtar dosyası host'ta kalır, tek seferlik konteynere salt okur bağlanır.
+    load_release
+    file="${rest[0]:-}"
+    [[ "$file" =~ ^[A-Za-z0-9._-]+\.db\.age$ ]] || die "kullanım: ./stack restore <yedek-adı.db.age> --identity <age-anahtarı> [--accept-loss]"
+    identity=""; extra=()
+    for ((i=1; i<${#rest[@]}; i++)); do
+      case "${rest[$i]}" in
+        --identity) i=$((i+1)); identity="${rest[$i]:-}" ;;
+        --accept-loss) extra+=(--accept-loss) ;;
+        *) die "bilinmeyen bayrak: ${rest[$i]}" ;;
+      esac
+    done
+    [[ -f "$identity" ]] || die "--identity <age-anahtar-dosyası> gerekli ve var olmalı"
+    compose stop tabtab
+    compose run --rm --no-deps -T -v "${identity}:/tmp/age-identity:ro" tabtab node apps/server/dist/cli.js restore "/backups/${file}" --identity /tmp/age-identity ${extra[@]+"${extra[@]}"} \
+      || { printf 'stack: geri yükleme başarısız; uygulama DURDURULDU (veritabanı değişmedi: geri yükleme önce doğrular)\n' >&2; exit 1; }
+    compose up -d --wait tabtab
+    ;;
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
   logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
-  *) die "kullanım: ./stack {up|verify|down|status|logs [servis]|enroll-code|recover|backup}" ;;
+  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup}" ;;
 esac
