@@ -3,7 +3,7 @@ import { Check, Plus } from 'lucide-react'
 import { Avatar, DatePicker, Popover, RelativeTime } from '../../ui'
 import { useActions } from '../../data'
 import type { Issue, Priority } from '@tabtab/domain'
-import { PRIORITIES, PRIORITY_COLOR, PRIORITY_LABEL, personOf, peopleOf, stateOf, type Ctx } from './model'
+import { PRIORITIES, PRIORITY_COLOR, PRIORITY_LABEL, personOf, peopleOf, stateOf, moduleIdsOf, type Ctx } from './model'
 import { dyn } from '../../ui/dyn'
 
 export interface Opt {
@@ -106,7 +106,7 @@ export const priorityOptions: Opt[] = PRIORITIES.map((p) => ({ value: p.value, l
 export const peopleOptions = (ctx: Ctx): Opt[] => peopleOf(ctx).map((p) => ({ value: p.id, label: p.name, avatar: { short: p.short, color: p.color } }))
 export const labelOptions = (ctx: Ctx, projectId: string): Opt[] => ctx.labels.filter((l) => l.projectId === projectId).map((l) => ({ value: l.id, label: l.name, color: l.color }))
 export const cycleOptions = (ctx: Ctx, projectId: string): Opt[] => [{ value: '', label: 'Cycle yok' }, ...ctx.cycles.filter((c) => c.projectId === projectId).map((c) => ({ value: c.id, label: c.name }))]
-export const moduleOptions = (ctx: Ctx, projectId: string): Opt[] => [{ value: '', label: 'Modül yok' }, ...ctx.modules.filter((m) => m.projectId === projectId).map((m) => ({ value: m.id, label: m.name }))]
+export const moduleOptions = (ctx: Ctx, projectId: string): Opt[] => ctx.modules.filter((m) => m.projectId === projectId).map((m) => ({ value: m.id, label: m.name }))
 
 /* ---------- çip biçimleri ---------- */
 
@@ -162,13 +162,15 @@ export function CycleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
   )
 }
 
+/** Çoklu modül (Plane gibi): küme sıralı, ilk öğe birincil; seçim `moduleIds` tam kümesini gönderir, diğer modüller silinmez. */
 export function ModuleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
   const { updateIssue: update } = useActions()
-  const m = ctx.modules.find((x) => x.id === issue.moduleId)
+  const ids = moduleIdsOf(issue)
+  const ms = ids.map((id) => ctx.modules.find((x) => x.id === id)).filter((m): m is NonNullable<typeof m> => !!m)
   return (
-    <SinglePicker label="Modül" options={moduleOptions(ctx, issue.projectId)} value={issue.moduleId ?? ''} onChange={(v) => update(issue.id, { moduleId: v || null })}>
-      {m?.name ?? <span className="subtle">Modül yok</span>}
-    </SinglePicker>
+    <MultiPicker label="Modül" options={moduleOptions(ctx, issue.projectId)} value={ids} onChange={(v) => update(issue.id, { moduleIds: v })}>
+      {ms.length === 0 ? <span className="subtle">Modül yok</span> : ms.map((m) => <span key={m.id} className="is-lbl">{m.name}</span>)}
+    </MultiPicker>
   )
 }
 

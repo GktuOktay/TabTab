@@ -157,9 +157,9 @@ describe('HttpRepo issues', () => {
     expect(seen[0]!.body).toEqual({ specRef: null })
   })
 
-  it('toIssuePatch: atanan tek değer (assignees[0]), moduleId tek öğeli küme, moduleIds önceliklidir', () => {
-    expect(toIssuePatch({ assignees: ['qa-engineer', 'ceo'], moduleId: 'm1' }).body).toEqual({ assignee: 'qa-engineer', moduleIds: ['m1'] })
-    expect(toIssuePatch({ assignees: [], moduleId: null }).body).toEqual({ assignee: null, moduleIds: [] })
+  it('toIssuePatch: atanan tek değer (assignees[0]), yalnız moduleId kümeyi silmez (ayrı alan), moduleIds önceliklidir', () => {
+    expect(toIssuePatch({ assignees: ['qa-engineer', 'ceo'], moduleId: 'm1' }).body).toEqual({ assignee: 'qa-engineer', moduleId: 'm1' })
+    expect(toIssuePatch({ assignees: [], moduleId: null }).body).toEqual({ assignee: null, moduleId: null })
     expect(toIssuePatch({ moduleId: 'm1', moduleIds: ['a', 'b'] }).body).toEqual({ moduleIds: ['a', 'b'] })
     expect(toIssuePatch({ visibility: 'internal' })).toEqual({ body: {}, status: undefined, visibility: 'internal' })
   })

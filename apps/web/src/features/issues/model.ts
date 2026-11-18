@@ -99,6 +99,9 @@ export const sortAccessors: SortAccessors<Issue> = {
   name: (i) => i.title,
 }
 
+/** İşin sıralı modül kümesi (ilk öğe birincil `moduleId`); küme yoksa yalnız `moduleId`. */
+export const moduleIdsOf = (i: Pick<Issue, 'moduleId' | 'moduleIds'>): string[] => i.moduleIds ?? (i.moduleId ? [i.moduleId] : [])
+
 export function issueSpec(ctx: Ctx, me = 'ceo'): FilterSpec<Issue> {
   const labelName = (id: string) => ctx.labels.find((l) => l.id === id)?.name ?? id
   return {
@@ -111,7 +114,7 @@ export function issueSpec(ctx: Ctx, me = 'ceo'): FilterSpec<Issue> {
       assignee: (i) => (i.assignees.length ? i.assignees : ['none']),
       label: (i) => (i.labelIds.length ? i.labelIds.map(labelName) : ['none']),
       cycle: (i) => i.cycleId ?? 'none',
-      module: (i) => i.moduleId ?? 'none',
+      module: (i) => { const m = moduleIdsOf(i); return m.length ? m : ['none'] },
     },
     date: (i) => i.updatedAt,
     quick: { mine: (i) => i.assignees.includes(me), overdue: (i) => !!i.dueDate && i.dueDate < todayStr() && i.status !== 'done' && i.status !== 'canceled' },
@@ -169,7 +172,7 @@ function memberOf(key: GroupKey, ctx: Ctx, i: Issue): string[] {
     case 'cycle':
       return [ctx.cycles.find((c) => c.id === i.cycleId)?.name ?? 'none']
     case 'module':
-      return [ctx.modules.find((m) => m.id === i.moduleId)?.name ?? 'none']
+      return moduleIdsOf(i).length ? moduleIdsOf(i).map((id) => ctx.modules.find((m) => m.id === id)?.name ?? 'none') : ['none']
     default:
       return ['all']
   }
@@ -184,7 +187,7 @@ export function groupIssues(items: Issue[], key: GroupKey, ctx: Ctx, all = false
   return all || key === 'none' ? groups : groups.filter((g) => g.items.length > 0)
 }
 
-export type Drop = { ok: true; patch: Partial<Pick<Issue, 'status' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId'>> } | { ok: false; reason: string }
+export type Drop = { ok: true; patch: Partial<Pick<Issue, 'status' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId' | 'moduleIds'>> } | { ok: false; reason: string }
 
 /** Bir işi başka gruba taşırken uygulanacak yama. Proje değişimi desteklenmez. */
 export function dropPatch(key: GroupKey, groupId: string, issue: Issue, ctx: Ctx): Drop {
@@ -208,7 +211,7 @@ export function dropPatch(key: GroupKey, groupId: string, issue: Issue, ctx: Ctx
       return c ? { ok: true, patch: { cycleId: c.id } } : { ok: false, reason: 'Bu cycle işin projesinde yok.' }
     }
     case 'module': {
-      if (groupId === 'none') return { ok: true, patch: { moduleId: null } }
+      if (groupId === 'none') return { ok: true, patch: { moduleIds: [] } }
       const m = ctx.modules.find((x) => x.projectId === issue.projectId && x.name === groupId)
       return m ? { ok: true, patch: { moduleId: m.id } } : { ok: false, reason: 'Bu modül işin projesinde yok.' }
     }

@@ -320,7 +320,7 @@ export class WorkRepo {
   moduleIdsOf(issueIds: readonly string[]): Map<string, string[]> {
     const out = new Map<string, string[]>()
     if (!issueIds.length) return out
-    for (const r of this.db.prepare(`SELECT issue_id, module_id FROM issue_module WHERE issue_id IN (${placeholders(issueIds.length)}) ORDER BY module_id`).all(...issueIds) as Array<{ issue_id: string; module_id: string }>) {
+    for (const r of this.db.prepare(`SELECT issue_id, module_id FROM issue_module WHERE issue_id IN (${placeholders(issueIds.length)}) ORDER BY rowid`).all(...issueIds) as Array<{ issue_id: string; module_id: string }>) {
       const a = out.get(r.issue_id) ?? []
       a.push(r.module_id)
       out.set(r.issue_id, a)

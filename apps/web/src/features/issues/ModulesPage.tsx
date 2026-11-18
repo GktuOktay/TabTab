@@ -6,7 +6,7 @@ import { useCustomerView } from '../../data'
 import type { Issue, Module } from '@tabtab/domain'
 import { ListView } from './cards'
 import { useIssueCtx } from './hooks'
-import { personOf, subCounts } from './model'
+import { moduleIdsOf, personOf, subCounts } from './model'
 import { IssueTabs, PeekDrawer } from './shell'
 import { Distribution, Progress, rangeLabel } from './charts'
 import './issues.css'
@@ -25,7 +25,7 @@ export function ModulesPage() {
   const lead = (m: Module) => (m.lead ? personOf(ctx, m.lead) : null)
 
   if (open) {
-    const mine = issues.filter((i) => i.moduleId === open.id)
+    const mine = issues.filter((i) => moduleIdsOf(i).includes(open.id))
     const l = lead(open)
     return (
       <>
@@ -54,7 +54,7 @@ export function ModulesPage() {
       {ctx.modules.length === 0 && <EmptyState title="Modül yok" />}
       <div className="is-cards-grid">
         {ctx.modules.map((m) => {
-          const mine = issues.filter((i) => i.moduleId === m.id)
+          const mine = issues.filter((i) => moduleIdsOf(i).includes(m.id))
           const p = proj(m.projectId)
           const l = lead(m)
           return (

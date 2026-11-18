@@ -128,8 +128,16 @@ describe('Liste', () => {
     const m = useStore.getState().modules[0]
     useDisplay.setState({ group: 'none' })
     at(`/isler?module=${m.id}`, <IssuesPage />)
-    const expected = useStore.getState().issues.filter((i) => i.moduleId === m.id && !i.archived).length
+    const expected = useStore.getState().issues.filter((i) => (i.moduleIds ?? (i.moduleId ? [i.moduleId] : [])).includes(m.id) && !i.archived).length
     expect(screen.getAllByRole('button', { name: /önizle$/ })).toHaveLength(expected)
+  })
+
+  it('modül süzgeci herhangi birini eşler: ikinci modüldeki iş de listelenir', () => {
+    const [m1, m2] = useStore.getState().modules.filter((m) => m.projectId === 'sr')
+    useStore.getState().updateIssue('sri-44', { moduleIds: [m1.id, m2.id] })
+    useDisplay.setState({ group: 'none' })
+    at(`/isler?module=${m2.id}`, <IssuesPage />)
+    expect(screen.getByRole('button', { name: /SRI-44 .*önizle/ })).toBeTruthy()
   })
 
   it('başlığa tıklayınca peek açılır', () => {
@@ -167,6 +175,23 @@ describe('Detay', () => {
     expect(issue('SRI-48').comments.some((c) => c.text === 'deneme yorumu')).toBe(true)
     fireEvent.click(screen.getByRole('radio', { name: 'Etkinlik' }))
     expect(screen.queryByText('deneme yorumu')).toBeNull()
+  })
+
+  it('modül seçici çoklu: seçim moduleIds kümesine eklenir, diğer modül silinmez, çipler hepsini gösterir', () => {
+    const [m1, m2] = useStore.getState().modules.filter((m) => m.projectId === 'sr')
+    useStore.getState().updateIssue('sri-48', { moduleIds: [m1.id] })
+    at('/isler/sri-48', <IssueDetailPage />, '/isler/:id')
+    fireEvent.click(screen.getByRole('button', { name: 'Modül' }))
+    const box1 = screen.getByRole('checkbox', { name: m1.name }) as HTMLInputElement
+    const box2 = screen.getByRole('checkbox', { name: m2.name }) as HTMLInputElement
+    expect(box1.checked).toBe(true)
+    expect(box2.checked).toBe(false)
+    fireEvent.click(box2)
+    expect(issue('SRI-48').moduleIds).toEqual([m1.id, m2.id])
+    expect(issue('SRI-48').moduleId).toBe(m1.id)
+    fireEvent.click(screen.getByRole('checkbox', { name: m1.name }))
+    expect(issue('SRI-48')).toMatchObject({ moduleId: m2.id, moduleIds: [m2.id] })
+    expect(within(screen.getByRole('button', { name: 'Modül' })).getByText(m2.name)).toBeTruthy()
   })
 
   it('olmayan iş bulunamadı gösterir', () => {

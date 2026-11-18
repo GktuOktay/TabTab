@@ -104,6 +104,7 @@ import {
   firstDeny,
   planCreateIssue,
   planGate,
+  planModuleSet,
   planReject,
   planRelation,
   planRequestChange,
@@ -488,6 +489,7 @@ const FIELD_NAME: Record<string, string> = {
   labelIds: 'Etiket',
   cycleId: 'Cycle',
   moduleId: 'Modül',
+  moduleIds: 'Modül',
   estimate: 'Tahmin',
   startDate: 'Başlangıç',
   dueDate: 'Bitiş',
@@ -510,12 +512,18 @@ function showValue(s: MockData, t: Issue, field: string, v: unknown): string {
   if (field === 'labelIds') return (v as string[]).map((id) => s.labels.find((l) => l.id === id)?.name ?? id).join(', ')
   if (field === 'cycleId') return s.cycles.find((c) => c.id === v)?.name ?? String(v)
   if (field === 'moduleId') return s.modules.find((m) => m.id === v)?.name ?? String(v)
+  if (field === 'moduleIds') return (v as string[]).map((id) => s.modules.find((m) => m.id === id)?.name ?? id).join(', ')
   if (field === 'paused') return v ? 'Duraklatıldı' : 'Devam'
   if (field === 'refs') return `${(v as IssueRef[]).length} bağlantı`
   if (field === 'description') return 'güncellendi'
   if (Array.isArray(v)) return v.join(', ')
   return String(v)
 }
+
+/** İşin sıralı modül kümesi (ilk öğe birincil); seed işleri yalnız `moduleId` taşıyabilir. */
+const modulesOf = (t: Pick<Issue, 'moduleId' | 'moduleIds'>): string[] => t.moduleIds ?? (t.moduleId ? [t.moduleId] : [])
+
+const withModules = (t: Issue, ids: string[]): Issue => ({ ...t, moduleId: ids[0] ?? null, moduleIds: ids })
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -524,13 +532,23 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
   const p: IssuePatch = { ...patch }
   if (p.stateId && !p.status) p.status = s.issueStates.find((x) => x.id === p.stateId)?.slug
   if (p.status) p.stateId = `${t.projectId}-${p.status}`
+  // Modül: küme sıralı, ilk öğe birincil (domain `planModuleSet`); yalnız `moduleId` kümeyi silmez.
+  const curModules = modulesOf(t)
+  if (p.moduleId !== undefined || p.moduleIds !== undefined) {
+    const set = planModuleSet(curModules, p.moduleIds, p.moduleId)
+    delete p.moduleId
+    delete p.moduleIds
+    if (set) p.moduleIds = set
+  }
   const activity: IssueActivity[] = []
   const next: Issue = { ...t }
   for (const [field, value] of Object.entries(p) as Array<[keyof IssuePatch, unknown]>) {
     if (value === undefined || field === 'stateId') continue
-    if (sameValue(t[field], value)) continue
+    const before = field === 'moduleIds' ? curModules : t[field]
+    if (sameValue(before, value)) continue
     ;(next as unknown as Record<string, unknown>)[field] = value
-    activity.push({ id: nid('a'), actor, kind: 'updated', field: FIELD_NAME[field] ?? field, from: showValue(s, t, field, t[field]), to: showValue(s, t, field, value), at })
+    if (field === 'moduleIds') next.moduleId = (value as string[])[0] ?? null
+    activity.push({ id: nid('a'), actor, kind: 'updated', field: FIELD_NAME[field] ?? field, from: showValue(s, t, field, before), to: showValue(s, t, field, value), at })
   }
   if (!activity.length) return null
   if (p.status) next.stateId = p.stateId as string
@@ -1288,6 +1306,7 @@ export const useStore = create<MockStore>()((set, get) => ({
     const status = input.status ?? 'backlog'
     const phaseId = input.phaseId === undefined ? (proj!.activePhaseId ?? null) : input.phaseId
     const refs = [...(input.refs ?? [])]
+    const modules0 = planModuleSet([], input.moduleIds ?? (input.moduleId === undefined && phaseId ? [`m-${phaseId}`] : undefined), input.moduleId) ?? []
     if (sp && !refs.some((r) => r.kind === 'spec' && r.id === sp.id)) refs.push({ kind: 'spec', id: sp.id, label: sp.key })
     const t0: Issue = {
       id: key.toLowerCase(),
@@ -1300,7 +1319,8 @@ export const useStore = create<MockStore>()((set, get) => ({
       assignees: input.assignees ?? [],
       labelIds: input.labelIds ?? [],
       cycleId: input.cycleId ?? null,
-      moduleId: input.moduleId === undefined ? (phaseId ? `m-${phaseId}` : null) : input.moduleId,
+      moduleId: modules0[0] ?? null,
+      moduleIds: modules0,
       estimate: input.estimate ?? 0,
       startDate: input.startDate ?? null,
       dueDate: input.dueDate ?? null,
@@ -1506,7 +1526,7 @@ export const useStore = create<MockStore>()((set, get) => ({
   deleteModule: (id, as) => {
     const p = guard(as, 'deleteModule', 'module', id)
     if (!p) return
-    set((s) => ({ modules: s.modules.filter((m) => m.id !== id), issues: s.issues.map((t) => (t.moduleId === id ? { ...t, moduleId: null } : t)) }))
+    set((s) => ({ modules: s.modules.filter((m) => m.id !== id), issues: s.issues.map((t) => (modulesOf(t).includes(id) ? withModules(t, modulesOf(t).filter((m) => m !== id)) : t)) }))
     ok(p, 'deleteModule', 'module', id, `Modül silindi`)
   },
 

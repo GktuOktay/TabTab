@@ -85,6 +85,7 @@ export const CreateIssueInput = z
     labels: issueFields.labels.optional(),
     cycleId: Ulid.optional(),
     moduleIds: issueFields.moduleIds.optional(),
+    moduleId: Ulid.optional(),
     parentId: Ulid.optional(),
     specRef: z.string().min(1).max(64).optional(),
     due: IsoDate.optional(),
@@ -94,7 +95,10 @@ export const CreateIssueInput = z
   })
   .openapi('CreateIssueInput')
 
-/** Durum hariç alanlar; `stateId` K-2 kuralından geçer. `labels`/`moduleIds` tam küme, değiştirir. */
+/**
+ * Durum hariç alanlar; `stateId` K-2 kuralından geçer. `labels`/`moduleIds` tam küme, değiştirir (`moduleIds` sıralıdır,
+ * ilk öğe birincil). `moduleId` tek başına kümeyi silmez: birincili değiştirir ve kümede tutar; `null` yalnız birincili çıkarır.
+ */
 export const IssuePatch = z
   .strictObject({
     title: issueFields.title,
@@ -104,6 +108,7 @@ export const IssuePatch = z
     labels: issueFields.labels,
     cycleId: issueFields.cycleId,
     moduleIds: issueFields.moduleIds,
+    moduleId: Ulid.nullable(),
     estimate: issueFields.estimate,
     startDate: issueFields.startDate,
     due: issueFields.due,

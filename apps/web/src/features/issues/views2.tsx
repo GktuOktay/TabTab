@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, DataTable, EmptyState, ProjectBadge, RelativeTime, type Column, type SortState } from '../../ui'
 import { useActions } from '../../data'
 import type { Issue } from '@tabtab/domain'
-import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
+import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, moduleIdsOf, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
 import { useProject, type ViewProps } from './cards'
 import { dyn, pc } from '../../ui/dyn'
@@ -25,7 +25,7 @@ export function TableView(v: ViewProps & { sort: SortState; onSort: (s: SortStat
   if (p.includes('assignee') && !customer) cols.push({ key: 'assignee', header: 'Atanan', sortValue: (i) => i.assignees[0] ?? '', render: (i) => <AssigneeChip ctx={ctx} issue={i} /> })
   if (p.includes('labels')) cols.push({ key: 'labels', header: 'Etiket', hideOnSmall: true, render: (i) => <LabelsChip ctx={ctx} issue={i} /> })
   if (p.includes('cycle')) cols.push({ key: 'cycle', header: 'Cycle', hideOnSmall: true, sortValue: (i) => i.cycleId ?? '', render: (i) => <CycleChip ctx={ctx} issue={i} /> })
-  if (p.includes('module')) cols.push({ key: 'module', header: 'Modül', hideOnSmall: true, sortValue: (i) => i.moduleId ?? '', render: (i) => <ModuleChip ctx={ctx} issue={i} /> })
+  if (p.includes('module')) cols.push({ key: 'module', header: 'Modül', hideOnSmall: true, sortValue: (i) => moduleIdsOf(i)[0] ?? '', render: (i) => <ModuleChip ctx={ctx} issue={i} /> })
   if (p.includes('estimate') && !customer) cols.push({ key: 'estimate', header: 'Tahmin', align: 'right', sortValue: (i) => i.estimate, render: (i) => (i.estimate ? `${i.estimate} sa` : '—') })
   if (p.includes('start')) cols.push({ key: 'start', header: 'Başlangıç', hideOnSmall: true, sortValue: (i) => i.startDate ?? '9999', render: (i) => <DateChip issue={i} field="startDate" /> })
   if (p.includes('due')) cols.push({ key: 'due', header: 'Bitiş', sortValue: (i) => i.dueDate ?? '9999', render: (i) => <DateChip issue={i} field="dueDate" /> })

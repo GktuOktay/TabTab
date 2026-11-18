@@ -5,6 +5,7 @@ import { useCustomerView } from '../../data'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
+import { moduleIdsOf } from '../issues/model'
 import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFits, moduleHref, monthSegments, pxPerDay, roadmapRange, toMs, type RoadZoom } from './model'
 import './work.css'
 import { dyn, px, pc } from '../../ui/dyn'
@@ -77,7 +78,7 @@ function useRoadRows(): { rows: RoadRow[]; issues: Task[] } {
   const today = todayIso()
   const rows = useMemo(() => {
     const mods: RoadRow[] = modules.map((m) => {
-      const progress = completion(issues.filter((t) => t.moduleId === m.id), phases.find((p) => p.id === m.phaseId)?.progress ?? 0)
+      const progress = completion(issues.filter((t) => moduleIdsOf(t).includes(m.id)), phases.find((p) => p.id === m.phaseId)?.progress ?? 0)
       return { id: m.id, kind: 'faz', projectId: m.projectId, name: m.name, start: m.start, end: m.end, status: m.status, progress, href: moduleHref(m.projectId, m.id), late: isOverdue(m.end, m.status, today) }
     })
     const cys: RoadRow[] = cycles.map((c) => ({
@@ -242,7 +243,7 @@ function ListView() {
     () => sortRows(applyFilter(all, filter, spec), sort, { name: (r) => r.name, due: (r) => r.end, created: (r) => r.start, updated: (r) => r.end }),
     [all, filter, sort], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const count = (r: RoadRow) => issues.filter((t) => (r.kind === 'faz' ? t.moduleId === r.id : t.cycleId === r.id)).length
+  const count = (r: RoadRow) => issues.filter((t) => (r.kind === 'faz' ? moduleIdsOf(t).includes(r.id) : t.cycleId === r.id)).length
   const columns: Column<RoadRow>[] = [
     ...(multi
       ? [{ key: 'project', header: 'Proje', width: 90, sortValue: (r: RoadRow) => projectOf(r.projectId)?.short ?? '', render: (r: RoadRow) => { const p = projectOf(r.projectId); return p ? <ProjectBadge short={p.short} color={p.color} /> : null } } satisfies Column<RoadRow>]

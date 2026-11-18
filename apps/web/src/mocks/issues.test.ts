@@ -159,10 +159,32 @@ describe('iş eylemleri', () => {
     expect(st().cycles.some((x) => x.id === c.id)).toBe(false)
     expect(issue('sri-44').cycleId).toBeNull()
     const m = st().createModule({ projectId: 'sr', name: 'Yeni modül', start: '2030-01-01', end: '2030-02-01' })!
-    st().updateIssue('sri-44', { moduleId: m.id })
+    st().updateIssue('sri-44', { moduleIds: [m.id] })
     st().deleteModule(m.id)
     expect(issue('sri-44').moduleId).toBeNull()
+    expect(issue('sri-44').moduleIds).toEqual([])
     expect(st().createLabel({ projectId: 'sr', name: 'X', color: '#000' })!.projectId).toBe('sr')
+  })
+
+  it('modül kümesi: moduleId tek başına diğer modülleri silmez, moduleIds kümeyi değiştirir, modül silinince kümeden çıkar', () => {
+    const mk = (name: string) => st().createModule({ projectId: 'sr', name, start: '2030-01-01', end: '2030-02-01' })!
+    const [a, b, c] = [mk('A'), mk('B'), mk('C')]
+    st().updateIssue('sri-44', { moduleIds: [a.id, b.id] })
+    expect(issue('sri-44')).toMatchObject({ moduleId: a.id, moduleIds: [a.id, b.id] })
+    st().updateIssue('sri-44', { moduleId: b.id })
+    expect(issue('sri-44')).toMatchObject({ moduleId: b.id, moduleIds: [b.id, a.id] })
+    st().updateIssue('sri-44', { moduleId: c.id })
+    expect(issue('sri-44')).toMatchObject({ moduleId: c.id, moduleIds: [c.id, b.id, a.id] })
+    expect(issue('sri-44').activity.at(-1)).toMatchObject({ field: 'Modül', to: 'C, B, A' })
+    const n = issue('sri-44').activity.length
+    st().updateIssue('sri-44', { moduleId: c.id }) // değişiklik yok
+    expect(issue('sri-44').activity).toHaveLength(n)
+    st().deleteModule(c.id)
+    expect(issue('sri-44')).toMatchObject({ moduleId: b.id, moduleIds: [b.id, a.id] })
+    st().updateIssue('sri-44', { moduleIds: [] })
+    expect(issue('sri-44')).toMatchObject({ moduleId: null, moduleIds: [] })
+    const t = st().createIssue({ projectId: 'sr', title: 'Çok modüllü', moduleIds: [a.id, b.id] })!
+    expect(issue(t.id)).toMatchObject({ moduleId: a.id, moduleIds: [a.id, b.id] })
   })
 
   it('imzalamak bağlı Engelli işleri Yapılacak\'a geçirir ve etkinlik yazar', () => {

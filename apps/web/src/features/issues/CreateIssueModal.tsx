@@ -19,11 +19,11 @@ interface Form {
   startDate: string | null
   dueDate: string | null
   cycleId: string
-  moduleId: string
+  moduleIds: string[]
   parentId: string
 }
 
-const blank = (projectId: string, status: IssueStatus = 'backlog'): Form => ({ projectId, title: '', description: '', status, priority: 'none', assignees: [], labelIds: [], startDate: null, dueDate: null, cycleId: '', moduleId: '', parentId: '' })
+const blank = (projectId: string, status: IssueStatus = 'backlog'): Form => ({ projectId, title: '', description: '', status, priority: 'none', assignees: [], labelIds: [], startDate: null, dueDate: null, cycleId: '', moduleIds: [], parentId: '' })
 
 export interface CreateIssueProps {
   open: boolean
@@ -72,7 +72,7 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
       startDate: f.startDate,
       dueDate: f.dueDate,
       cycleId: f.cycleId || null,
-      moduleId: f.moduleId || null,
+      moduleIds: f.moduleIds,
       parentId: null,
     })
     if (!r.ok) return
@@ -131,9 +131,9 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
           <SinglePicker label="Cycle" options={cycleOptions(ctx, f.projectId)} value={f.cycleId} onChange={(v) => set({ cycleId: v })}>
             {ctx.cycles.find((c) => c.id === f.cycleId)?.name ?? 'Cycle'}
           </SinglePicker>
-          <SinglePicker label="Modül" options={moduleOptions(ctx, f.projectId)} value={f.moduleId} onChange={(v) => set({ moduleId: v })}>
-            {ctx.modules.find((m) => m.id === f.moduleId)?.name ?? 'Modül'}
-          </SinglePicker>
+          <MultiPicker label="Modül" options={moduleOptions(ctx, f.projectId)} value={f.moduleIds} onChange={(v) => set({ moduleIds: v })}>
+            {f.moduleIds.length ? f.moduleIds.map((id) => ctx.modules.find((m) => m.id === id)?.name ?? id).join(', ') : 'Modül'}
+          </MultiPicker>
           <SinglePicker label="Üst iş" options={[{ value: '', label: 'Üst iş yok' }, ...parents.map((p) => ({ value: p.id, label: `${p.key} · ${p.title}` }))]} value={f.parentId} onChange={(v) => set({ parentId: v })}>
             {parents.find((p) => p.id === f.parentId)?.key ?? 'Üst iş'}
           </SinglePicker>

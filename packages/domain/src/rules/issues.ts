@@ -120,6 +120,22 @@ export function planRelation(a: Pick<Issue, 'id' | 'relations'>, b: Pick<Issue, 
   return ok({ inverse: INVERSE_RELATION[type] })
 }
 
+/* ---------- modül kümesi (§20.9) ---------- */
+
+/**
+ * İşin modül kümesi sıralıdır; ilk öğe birincil `moduleId`. `moduleIds` kümeyi açıkça değiştirir. Yalnız `moduleId`
+ * kümeyi silmez: birincili `moduleId` yapar (kümede yoksa ekler, diğerleri kalır); `null` yalnız birincili çıkarır.
+ * İkisi birlikteyse küme `moduleIds`'tir; `moduleId` kümede varsa öne alınır, yoksa öne eklenir (birincil hep kümededir).
+ * Değişiklik yoksa `null`.
+ */
+export function planModuleSet(current: readonly string[], ids: readonly string[] | undefined, primary: string | null | undefined): string[] | null {
+  if (ids === undefined && primary === undefined) return null
+  const base = [...new Set(ids ?? current)]
+  if (primary === undefined) return base
+  if (primary === null) return ids === undefined ? base.slice(1) : base
+  return [primary, ...base.filter((m) => m !== primary)]
+}
+
 /* ---------- K-20, K-21 ---------- */
 
 /** K-20: gerçekten değişen alanlar. Boşsa no-op (`changed:false`, denetim yazılmaz). */

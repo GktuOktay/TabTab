@@ -168,6 +168,38 @@ describe('T-17 güncelleme (K-20) ve durum (K-2)', () => {
     expect(body(r).issue).toMatchObject({ moduleIds: [m2.id], moduleId: m2.id })
   })
 
+  it('modül yaması: moduleId tek başına kümeyi silmez (birincil olur, kümede kalır); moduleIds kümeyi değiştirir; birincil kümede yoksa eklenir', async () => {
+    w = await workEnv()
+    const p = await w.project()
+    const mk = async (name: string) => body(await w.ceo('POST', '/modules', { body: { projectId: p.id, name, start: '2026-02-01', end: '2026-02-07' } }))
+    const [a, b, c] = [await mk('A'), await mk('B'), await mk('C')]
+    const i = await w.issue(p.id, { moduleIds: [b.id, a.id] })
+    const patch = async (payload: object) => body(await w.ceoMatch('PATCH', `/issues/${i.id}`, etagOf(await w.ceo('GET', `/issues/${i.id}`)), payload))
+    // sıra korunur: ilk öğe birincil
+    expect(body(await w.ceo('GET', `/issues/${i.id}`))).toMatchObject({ moduleIds: [b.id, a.id], moduleId: b.id })
+    // yalnız moduleId: kümedeki başka modül silinmez, birincil değişir
+    let r = await patch({ moduleId: a.id })
+    expect(r.issue).toMatchObject({ moduleIds: [a.id, b.id], moduleId: a.id })
+    expect(r.changed).toEqual(['moduleIds'])
+    // kümede olmayan birincil eklenir, diğerleri kalır
+    r = await patch({ moduleId: c.id })
+    expect(r.issue).toMatchObject({ moduleIds: [c.id, a.id, b.id], moduleId: c.id })
+    // aynı birincil: no-op
+    expect((await patch({ moduleId: c.id })).changed).toEqual([])
+    // null yalnız birincili çıkarır
+    r = await patch({ moduleId: null })
+    expect(r.issue).toMatchObject({ moduleIds: [a.id, b.id], moduleId: a.id })
+    // moduleIds tam küme, değiştirir
+    r = await patch({ moduleIds: [b.id] })
+    expect(r.issue).toMatchObject({ moduleIds: [b.id], moduleId: b.id })
+    // ikisi birlikte: küme moduleIds, birincil kümede yoksa öne eklenir
+    r = await patch({ moduleIds: [a.id], moduleId: c.id })
+    expect(r.issue).toMatchObject({ moduleIds: [c.id, a.id], moduleId: c.id })
+    // başka projenin/var olmayan modül 422
+    const bad = await w.ceoMatch('PATCH', `/issues/${i.id}`, etagOf(await w.ceo('GET', `/issues/${i.id}`)), { moduleId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE' })
+    expect(bad.statusCode).toBe(422)
+  })
+
   it('stateId ile durum değişimi K-2 kuralından geçer: imzasız spec → 409 spec_unsigned + denied satırı; imzadan sonra serbest; blocked/backlog/canceled hep serbest', async () => {
     w = await workEnv()
     const p = await w.project()

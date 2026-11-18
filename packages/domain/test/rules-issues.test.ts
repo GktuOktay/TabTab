@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockRecord, canArchive, canStart, changedFields, checkLabelName, planBulk, planCreateIssue, planRelation, planSetParent, unsignedBound } from '../src/index.js'
+import { blockRecord, canArchive, canStart, changedFields, checkLabelName, planBulk, planCreateIssue, planModuleSet, planRelation, planSetParent, unsignedBound } from '../src/index.js'
 import { mkIssue, mkSpec } from './fixtures.js'
 
 const unsigned = mkSpec({ id: 'spec-0004', key: 'spec-0004', status: 'awaiting_signature', links: { from: [], to: ['sri-1'] } })
@@ -89,5 +89,24 @@ describe('K-23 ilişki, K-20 no-op, K-21 toplu, K-24, K-26', () => {
     expect(canArchive(mkIssue()).ok).toBe(true)
     expect(checkLabelName([{ projectId: 'sr', name: 'Bug' }], 'sr', ' bug ').ok).toBe(false)
     expect(checkLabelName([{ projectId: 'sr', name: 'Bug' }], 'ia', 'bug').ok).toBe(true)
+  })
+})
+
+describe('planModuleSet: modül kümesi (sıralı, ilk öğe birincil)', () => {
+  it('yama yoksa null; moduleIds kümeyi değiştirir ve yinelenenleri atar', () => {
+    expect(planModuleSet(['a'], undefined, undefined)).toBeNull()
+    expect(planModuleSet(['a', 'b'], ['c', 'c', 'a'], undefined)).toEqual(['c', 'a'])
+    expect(planModuleSet(['a'], [], undefined)).toEqual([])
+  })
+  it('yalnız moduleId kümeyi silmez: öne alır/ekler; null yalnız birincili çıkarır', () => {
+    expect(planModuleSet(['a', 'b'], undefined, 'b')).toEqual(['b', 'a'])
+    expect(planModuleSet(['a', 'b'], undefined, 'c')).toEqual(['c', 'a', 'b'])
+    expect(planModuleSet(['a', 'b'], undefined, null)).toEqual(['b'])
+    expect(planModuleSet([], undefined, null)).toEqual([])
+  })
+  it('ikisi birlikte: küme moduleIds, birincil kümede yoksa öne eklenir', () => {
+    expect(planModuleSet(['x'], ['a', 'b'], 'b')).toEqual(['b', 'a'])
+    expect(planModuleSet(['x'], ['a'], 'c')).toEqual(['c', 'a'])
+    expect(planModuleSet(['x'], ['a', 'b'], null)).toEqual(['a', 'b'])
   })
 })

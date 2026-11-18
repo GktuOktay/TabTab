@@ -97,6 +97,7 @@ interface IssuePatchBody {
   labels?: string[]
   cycleId?: string | null
   moduleIds?: string[]
+  moduleId?: string | null
   estimate?: number
   startDate?: string | null
   due?: string | null
@@ -110,7 +111,8 @@ interface IssuePatchBody {
  * (`PATCH /issues/{id}/visibility`, yalnız CEO) ve ayrı döner.
  *
  * - Atanan: §20.9 tek `assignee`; `assignees[0]` gider (arayüz tek atanan seçtirir).
- * - Modül: `moduleIds` tam küme (verilmişse), yoksa `moduleId` tek öğeli küme.
+ * - Modül: `moduleIds` kümeyi açıkça değiştirir (ilk öğe birincil); yalnız `moduleId` gelirse o birincil olur ve kümedeki
+ *   diğer modüller kalır (sunucu `IssuePatch.moduleId`, domain `planModuleSet`); `null` yalnız birincili çıkarır.
  * - `refs`: sunucuda yalnız spec bağı yazılabilir (`specRef`, `implements` bağı; C-19). Diğer ref türleri sunucuya
  *   yazılmaz (bağları servisler otomatik üretir); `refs` içinde spec yoksa spec bağı kalkar.
  */
@@ -123,7 +125,7 @@ export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Is
   if (p.labelIds !== undefined) body.labels = p.labelIds
   if (p.cycleId !== undefined) body.cycleId = p.cycleId
   if (p.moduleIds !== undefined) body.moduleIds = p.moduleIds
-  else if (p.moduleId !== undefined) body.moduleIds = p.moduleId ? [p.moduleId] : []
+  else if (p.moduleId !== undefined) body.moduleId = p.moduleId
   if (p.refs !== undefined) body.specRef = p.refs.find((r) => r.kind === 'spec')?.id ?? null
   if (p.estimate !== undefined) body.estimate = p.estimate
   if (p.startDate !== undefined) body.startDate = p.startDate

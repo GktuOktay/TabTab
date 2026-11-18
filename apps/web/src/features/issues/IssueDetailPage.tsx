@@ -10,7 +10,7 @@ import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
 import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
-import { personOf, subCounts, type Ctx } from './model'
+import { moduleIdsOf, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import './issues.css'
 import { dyn, pc } from '../../ui/dyn'
@@ -125,7 +125,7 @@ function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue
   const [c0, c1] = subCounts(subs.map((s) => ({ ...s, parentId: parent.id }))).get(parent.id) ?? [0, 0]
   const add = () => {
     if (!v.trim()) return
-    void create({ projectId: parent.projectId, title: v.trim(), parentId: parent.id, status: 'todo', moduleId: parent.moduleId, cycleId: parent.cycleId, visibility: parent.visibility })
+    void create({ projectId: parent.projectId, title: v.trim(), parentId: parent.id, status: 'todo', moduleIds: moduleIdsOf(parent), cycleId: parent.cycleId, visibility: parent.visibility })
     setV('')
   }
   return (

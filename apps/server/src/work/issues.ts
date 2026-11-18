@@ -3,6 +3,7 @@ import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelat
 import {
   canArchive,
   changedFields,
+  planModuleSet,
   checkLink,
   classifyDenial,
   keyFor,
@@ -55,6 +56,8 @@ interface Fields {
 }
 
 const sorted = (a: readonly string[]): string[] => [...new Set(a)].sort()
+/** Sırayı korur, yineleneni atar (modül kümesinde ilk öğe birincildir). */
+const ordered = (a: readonly string[]): string[] => [...new Set(a)]
 const cap = (s: string | null, n = 300): string | null => (s === null ? null : s.length > n ? `${s.slice(0, n)}…` : s)
 
 export class IssueService {
@@ -101,7 +104,7 @@ export class IssueService {
       const wantedSlug: IssueStatus = input.status ?? 'backlog'
       const wantedState = repo.stateBySlug(project.id, wantedSlug)
       if (!wantedState) errs.push({ path: 'status', code: 'not_found' })
-      const refs = this.resolveRefs(scope, project.id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, assignee: input.assignee, specRef: input.specRef }, errs)
+      const refs = this.resolveRefs(scope, project.id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
       let parent: IssueRow | null = null
       if (input.parentId !== undefined) {
         parent = repo.issueByRef(scope, input.parentId)
@@ -148,7 +151,7 @@ export class IssueService {
       }
       repo.insertIssue(row)
       repo.setIssueLabels(id, refs.labels)
-      repo.setIssueModules(id, refs.moduleIds)
+      repo.setIssueModules(id, planModuleSet([], refs.moduleIds, input.moduleId) ?? [])
       if (row.spec_ref) this.link(tx, row.spec_ref, id)
       this.activity(row, { kind: 'created' }, ctx.principal)
       const blockedBy = plan.status === 'blocked' && plan.blockedBySpecId ? unsignedBound(w.issue, w.specs, w.issues).map((s) => s.key) : []
@@ -203,7 +206,7 @@ export class IssueService {
     const { repo, clock } = this.d
     const mapper = new IssueMapper(repo, scope)
     const errs: FieldErr[] = []
-    const refs = this.resolveRefs(scope, cur.project_id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, assignee: input.assignee, specRef: input.specRef }, errs)
+    const refs = this.resolveRefs(scope, cur.project_id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
     let targetState: StateRow | null = null
     if (input.stateId !== undefined) {
       targetState = repo.stateById(cur.project_id, input.stateId)
@@ -221,7 +224,8 @@ export class IssueService {
     if (input.assignee !== undefined) wanted.assignee = input.assignee
     if (input.labels !== undefined) wanted.labels = refs.labels
     if (input.cycleId !== undefined) wanted.cycleId = input.cycleId
-    if (input.moduleIds !== undefined) wanted.moduleIds = refs.moduleIds
+    const nextModules = planModuleSet(curModules, input.moduleIds === undefined ? undefined : refs.moduleIds, input.moduleId)
+    if (nextModules) wanted.moduleIds = nextModules
     if (input.estimate !== undefined) wanted.estimate = input.estimate
     if (input.startDate !== undefined) wanted.startDate = input.startDate
     if (input.due !== undefined) wanted.due = input.due
@@ -460,15 +464,16 @@ export class IssueService {
   private resolveRefs(
     scope: Scope,
     projectId: string,
-    r: { labels?: string[] | undefined; cycleId?: string | null | undefined; moduleIds?: string[] | undefined; assignee?: string | null | undefined; specRef?: string | null | undefined },
+    r: { labels?: string[] | undefined; cycleId?: string | null | undefined; moduleIds?: string[] | undefined; moduleId?: string | null | undefined; assignee?: string | null | undefined; specRef?: string | null | undefined },
     errs: FieldErr[],
   ): { labels: string[]; moduleIds: string[]; spec: SpecInfo | null } {
     const { repo } = this.d
     const labels = sorted(r.labels ?? [])
     if (labels.length && repo.labelsInProject(projectId, labels).length !== labels.length) errs.push({ path: 'labels', code: 'not_found' })
     if (r.cycleId && repo.windowIdsInProject('cycle', projectId, [r.cycleId]).length === 0) errs.push({ path: 'cycleId', code: 'not_found' })
-    const moduleIds = sorted(r.moduleIds ?? [])
+    const moduleIds = ordered(r.moduleIds ?? [])
     if (moduleIds.length && repo.windowIdsInProject('module', projectId, moduleIds).length !== moduleIds.length) errs.push({ path: 'moduleIds', code: 'not_found' })
+    if (r.moduleId && repo.windowIdsInProject('module', projectId, [r.moduleId]).length === 0) errs.push({ path: 'moduleId', code: 'not_found' })
     if (r.assignee && r.assignee !== 'ceo' && !repo.agentExists(r.assignee)) errs.push({ path: 'assignee', code: 'not_found' })
     let spec: SpecInfo | null = null
     if (r.specRef) {
