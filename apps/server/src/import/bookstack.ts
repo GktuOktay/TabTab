@@ -106,8 +106,9 @@ export interface ImportReport {
   revisions: { added: number }
   tags: { recorded: number }
   archived: number
-  /** WP-3 kayıt türleri (requirement/report) henüz yok: belge olarak aktarılan sayfa sayısı. */
-  deferred: { requirement: number; report: number }
+  /** İsterler kitabı → requirement kaydı, Raporlar kitabı → report kaydı (WP-3). */
+  requirements: { created: number; unchanged: number }
+  reports: { created: number; unchanged: number }
   /** Kuru çalıştırma farkı: kayıt başına bir satır. */
   changes: string[]
   warnings: string[]
@@ -239,16 +240,16 @@ const fullBody = (p: BsPage, assets?: PageAssets): string => `${pageBody(p, asse
 const commentText = (c: BsComment): string => (c.text ?? (c.html !== undefined ? htmlToText(c.html) : '')).trim()
 
 /** Sayfanın hangi kayda dönüştüğü (aktarım ve `import-verify` aynı kuralı kullanır). */
-export function classifyPage(book: BsBook, page: BsPage): 'index' | 'question' | 'expectation' | 'spec' | 'decision' | 'document' {
+export function classifyPage(book: BsBook, page: BsPage): 'index' | 'question' | 'expectation' | 'spec' | 'decision' | 'requirement' | 'report' | 'document' {
   if (INDEX_NAMES.has(norm(page.name))) return 'index'
   if (Q_TITLE.test(page.name)) return 'question'
   if (B_TITLE.test(page.name)) return 'expectation'
   const k = kindOfPage(book.name, parseMasa(rawOf(page)))
-  return k === 'spec' ? 'spec' : k === 'decision' ? 'decision' : 'document'
+  return k === 'spec' || k === 'decision' || k === 'requirement' || k === 'report' ? k : 'document'
 }
 
 /** Yazma sayacı: yalnız veri değiştiren sonuçlar (denetim satırı yalnız bir şey yazıldıysa). */
-const writes = (r: ImportReport): number => r.documents.created + r.documents.updated + r.documents.conflict + r.questions.created + r.questions.answered + r.expectations.created + r.expectations.done + r.comments.added + r.specs.created + r.decisions.created + r.files.created
+const writes = (r: ImportReport): number => r.documents.created + r.documents.updated + r.documents.conflict + r.questions.created + r.questions.answered + r.expectations.created + r.expectations.done + r.comments.added + r.specs.created + r.decisions.created + r.requirements.created + r.reports.created + r.files.created
 
 export class ImportService {
   constructor(
@@ -319,7 +320,8 @@ export class ImportService {
       revisions: { added: 0 },
       tags: { recorded: 0 },
       archived: 0,
-      deferred: { requirement: 0, report: 0 },
+      requirements: { created: 0, unchanged: 0 },
+      reports: { created: 0, unchanged: 0 },
       changes: [],
       warnings: [],
     }
@@ -410,7 +412,7 @@ export class ImportService {
             action: 'importBookStack',
             recordType: 'project',
             recordId: project.id,
-            ...auditDiff(null, { via: 'import', shelf: shelf.name, documents: report.documents, questions: report.questions, expectations: report.expectations, specs: report.specs, decisions: report.decisions, files: report.files, comments: report.comments.added }),
+            ...auditDiff(null, { via: 'import', shelf: shelf.name, documents: report.documents, questions: report.questions, expectations: report.expectations, requirements: report.requirements, reports: report.reports, specs: report.specs, decisions: report.decisions, files: report.files, comments: report.comments.added }),
             summary: `${project.code}: BookStack aktarımı`,
             payload: { via: 'import', source: 'bookstack' },
           })
@@ -443,11 +445,46 @@ export class ImportService {
     const kind = kindOfPage(book.name, meta)
     if (kind === 'spec') return this.importSpec(project, page, meta, assets, r)
     if (kind === 'decision') return this.importDecision(project, page, meta, assets, r)
-    if (kind === 'requirement' || kind === 'report') {
-      // TODO(WP-3): requirement/report kayıt tabloları gelince burada kayda eşlenir; şimdilik belge olarak aktarılır.
-      r.deferred[kind]++
-    }
+    if (kind === 'requirement') return this.importPlanRecord('requirement', project, page, meta, assets, r)
+    if (kind === 'report') return this.importPlanRecord('report', project, page, meta, assets, r)
     this.importDocument(tx, project, book, page, meta, assets, r)
+  }
+
+  /* ----- ister / rapor (WP-3) ----- */
+
+  /** İsterler → `requirement` (yapıldı/teslim durumu `delivered`, yoksa `new`), Raporlar → `report` (okunmuş). Tekrar aktarım kaydı değiştirmez. */
+  private importPlanRecord(kind: 'requirement' | 'report', project: ProjectRow, page: BsPage, meta: Meta, assets: PageAssets | undefined, r: ImportReport): void {
+    const counts = kind === 'requirement' ? r.requirements : r.reports
+    if (this.mapGet('page', page.id)) {
+      counts.unchanged++
+      return
+    }
+    const now = this.d.clock.nowIso()
+    const n = this.nextKeyNumber(project.id, kind, null, () => false)
+    const key = keyFor[kind](project.code, n)
+    const id = this.d.ids.next(kind === 'requirement' ? 'rq' : 'rp')
+    const title = page.name.slice(0, 200) || 'Başlıksız'
+    const body = sanitizeMarkdown(fullBody(page, assets)).text.slice(0, 100_000)
+    const phase = this.phaseOf(project, meta.faz, r)
+    if (kind === 'requirement') {
+      const delivered = /yap[ıi]ld[ıi]|teslim|tamam/i.test(norm(meta.durum ?? '').toLowerCase())
+      this.d.db
+        .prepare(
+          `INSERT INTO requirement (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, goal_id, objective_index, delivery_id, acceptance, requested_by)
+           VALUES (?, ?, ?, ?, ?, ?, 'internal', ?, ?, 1, NULL, ?, NULL, NULL, NULL, ?, ?)`,
+        )
+        .run(id, key, project.id, phase, title, delivered ? 'delivered' : 'new', now, now, ACTOR, JSON.stringify(body.trim() === '' ? [] : [body.slice(0, 2000)]), ACTOR)
+    } else {
+      this.d.db
+        .prepare(
+          `INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
+           VALUES (?, ?, ?, ?, ?, 'read', 'internal', ?, ?, 1, NULL, ?, ?, ?, '[]', ?)`,
+        )
+        .run(id, key, project.id, phase, title, now, now, ACTOR, ACTOR, body, now)
+    }
+    this.mapSet('page', page.id, kind, id, sha256(`${page.name}\n${body}`))
+    counts.created++
+    r.changes.push(`yeni ${kind === 'requirement' ? 'ister' : 'rapor'}: ${key} ${title}`)
   }
 
   /* ----- belge ----- */

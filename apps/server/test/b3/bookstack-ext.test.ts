@@ -96,9 +96,12 @@ describe('BookStack genişletilmiş aktarım', () => {
     const r = await run()
     expect(r.specs).toEqual({ created: 2, unchanged: 0, conflict: 0 })
     expect(r.decisions).toEqual({ created: 2, unchanged: 0 })
-    // İsterler ve Raporlar: WP-3 tabloları yok; belge olarak, sayılarak bildirilir
-    expect(r.deferred).toEqual({ requirement: 1, report: 1 })
-    expect(r.documents.created).toBe(4) // Kurulum, Eski kurulum, İster, Rapor
+    // İsterler → requirement, Raporlar → report (belge olarak aktarılmaz)
+    expect(r.requirements).toEqual({ created: 1, unchanged: 0 })
+    expect(r.reports).toEqual({ created: 1, unchanged: 0 })
+    expect(r.documents.created).toBe(2) // Kurulum, Eski kurulum
+    expect(w.env.db.prepare('SELECT key, title, status, requested_by FROM requirement').all()).toEqual([{ key: 'SR-R1', title: 'Raporlama ister', status: 'new', requested_by: 'system:import-bookstack' }])
+    expect(w.env.db.prepare('SELECT key, title, status, body FROM report').all()).toEqual([{ key: 'SR-RP1', title: 'Haftalık rapor', status: 'read', body: 'rapor' }])
 
     // spec: anahtar kaynaktaki numarayı korur, taslak, imza yok, güncel sürüm 1, faz bağlanır
     const sp = w.env.db.prepare("SELECT s.key, s.title, s.status, s.current_version, s.created_by, p.key AS phase FROM spec s LEFT JOIN phase p ON p.id = s.phase_id WHERE s.key = 'spec-0007'").get()
@@ -176,6 +179,10 @@ describe('BookStack genişletilmiş aktarım', () => {
     expect(tables()).toEqual(before)
     expect(r2.specs).toEqual({ created: 0, unchanged: 2, conflict: 0 })
     expect(r2.decisions).toEqual({ created: 0, unchanged: 2 })
+    expect(r2.requirements).toEqual({ created: 0, unchanged: 1 })
+    expect(r2.reports).toEqual({ created: 0, unchanged: 1 })
+    expect(w.count('requirement')).toBe(1)
+    expect(w.count('report')).toBe(1)
     expect(r2.files).toMatchObject({ created: 0, reused: 2 })
     expect(r2.documents.created + r2.documents.updated + r2.documents.conflict).toBe(0)
     // spec kaynağı değişir: spec dokunulmaz

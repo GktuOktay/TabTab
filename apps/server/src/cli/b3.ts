@@ -125,9 +125,8 @@ export async function runImportBookStack(config: Config, logger: Logger, args: s
 function printBookStack(r: ImportReport, dry: boolean): void {
   if (dry) console.warn('KURU ÇALIŞTIRMA: gerçek veritabanına ve dosya deposuna yazılmadı.')
   for (const s of r.shelves) console.warn(`raf "${s.shelf}" -> ${s.project}${s.projectCreated ? ' (yeni proje)' : ''}`)
-  console.warn(`belge: ${JSON.stringify(r.documents)} · soru: ${JSON.stringify(r.questions)} · beklenen: ${JSON.stringify(r.expectations)} · spec: ${JSON.stringify(r.specs)} · karar: ${JSON.stringify(r.decisions)}`)
+  console.warn(`belge: ${JSON.stringify(r.documents)} · soru: ${JSON.stringify(r.questions)} · beklenen: ${JSON.stringify(r.expectations)} · ister: ${JSON.stringify(r.requirements)} · rapor: ${JSON.stringify(r.reports)} · spec: ${JSON.stringify(r.specs)} · karar: ${JSON.stringify(r.decisions)}`)
   console.warn(`dosya: ${JSON.stringify(r.files)} · yorum: +${r.comments.added} · revizyon: +${r.revisions.added} · etiketli sayfa: ${r.tags.recorded} · eskidi (arşiv): ${r.archived} · atlanan dizin sayfası: ${r.skipped.index}`)
-  if (r.deferred.requirement + r.deferred.report > 0) console.warn(`not: ${r.deferred.requirement} ister ve ${r.deferred.report} rapor sayfası belge olarak aktarıldı (requirement/report kayıt türleri WP-3 sonrası eşlenecek)`)
   printChanges(r.changes, dry)
   for (const w of r.warnings) console.error(`uyarı: ${w}`)
 }

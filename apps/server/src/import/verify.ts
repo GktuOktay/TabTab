@@ -44,8 +44,8 @@ const exists = (db: Db, table: string, id: string): boolean => db.prepare(`SELEC
 
 export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
   const a = new Acc()
-  const want = { question: 0, expectation: 0, spec: 0, decision: 0, document: 0 }
-  const have = { question: 0, expectation: 0, spec: 0, decision: 0, document: 0 }
+  const want = { question: 0, expectation: 0, spec: 0, decision: 0, requirement: 0, report: 0, document: 0 }
+  const have = { question: 0, expectation: 0, spec: 0, decision: 0, requirement: 0, report: 0, document: 0 }
   let openWant = 0
   let openHave = 0
   let wantComments = 0
@@ -76,6 +76,7 @@ export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
           continue
         }
         have[kind]++
+        if (kind === 'requirement' || kind === 'report') continue // yorumlar bu kayıtlara aktarılmaz
         for (const c of page.comments ?? []) {
           if ((c.text ?? c.html ?? '').trim() === '') continue
           wantComments++
@@ -96,7 +97,7 @@ export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
     }
   }
   a.check('raf', dump.shelves.length, shelves)
-  for (const k of ['question', 'expectation', 'spec', 'decision', 'document'] as const) a.check(k, want[k], have[k])
+  for (const k of ['question', 'expectation', 'spec', 'decision', 'requirement', 'report', 'document'] as const) a.check(k, want[k], have[k])
   a.check('yorum', wantComments, haveComments)
   a.info.push(`BookStack'te açık soru: ${openWant}; TabTab'ta açık soru+beklenen (bu dump): ${openHave} (kullanım sonrası fark olağandır)`)
   return a.done()
