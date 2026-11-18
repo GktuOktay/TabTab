@@ -6,8 +6,6 @@ import { addAuthenticator, type VirtualCredential } from './webauthn.js'
 interface State {
   credentials: VirtualCredential[]
   storage: Awaited<ReturnType<BrowserContext['storageState']>>
-  uiEnroll: boolean
-  uiEnrollError: string | null
 }
 export const readState = (): State => JSON.parse(readFileSync(process.env.E2E_STATE!, 'utf8')) as State
 

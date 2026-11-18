@@ -296,14 +296,17 @@
             "properties": {
               "clientDataJSON": {
                 "type": "string",
+                "maxLength": 8192,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "authenticatorData": {
                 "type": "string",
+                "maxLength": 8192,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "signature": {
                 "type": "string",
+                "maxLength": 8192,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "userHandle": {
@@ -311,6 +314,7 @@
                   "string",
                   "null"
                 ],
+                "maxLength": 256,
                 "pattern": "^[A-Za-z0-9_-]+$"
               }
             },
@@ -326,7 +330,11 @@
             "additionalProperties": {}
           },
           "authenticatorAttachment": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
           }
         },
         "required": [
@@ -394,17 +402,46 @@
             "properties": {
               "clientDataJSON": {
                 "type": "string",
+                "maxLength": 8192,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
               "attestationObject": {
                 "type": "string",
+                "maxLength": 65536,
                 "pattern": "^[A-Za-z0-9_-]+$"
               },
+              "authenticatorData": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 8192,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "publicKey": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 2048,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "publicKeyAlgorithm": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "transports": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "maxItems": 16
               }
             },
             "required": [
@@ -418,7 +455,11 @@
             "additionalProperties": {}
           },
           "authenticatorAttachment": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
           }
         },
         "required": [

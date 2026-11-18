@@ -30,5 +30,7 @@ export function gateWriters(spec: Pick<SpecView, 'gateTokens' | 'gateAgents' | '
 export const needsOsNotice = (spec: Pick<SpecView, 'gateIndependence'>): boolean => spec.gateIndependence !== undefined && spec.gateIndependence !== 'independent'
 
 /** Önceki imzalı sürüm (geçmişteki en yeni düşen imza). */
-export const previousSigned = (spec: Pick<SpecView, 'signatureHistory'>) => spec.signatureHistory.at(-1) ?? null
+/** Önceki imzalı sürüm: yalnız bu sürümden ESKİ bir sürümün düşmüş imzası sayılır (ilk sürümde ya da aynı sürüm etiketinde "imza düştü" denmez). */
+export const previousSigned = (spec: Pick<SpecView, 'signatureHistory' | 'version' | 'versionN'>) =>
+  spec.versionN > 1 ? ([...spec.signatureHistory].reverse().find((h) => h.version !== spec.version) ?? null) : null
 

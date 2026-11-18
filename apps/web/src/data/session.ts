@@ -26,9 +26,12 @@ function useHttpSession(): SessionState {
       const r = await repo.auth.me()
       if (r.ok) return r.data
       if (r.code === 'unauthenticated') return null
-      throw new Error(r.reason)
+      throw Object.assign(new Error(r.reason), { rateLimited: r.status === 429 })
     },
     staleTime: 60_000,
+    // Hız sınırı (429) kalıcı hata sayılmaz: üstel beklemeyle yeniden denenir, ekranda "Yükleniyor" kalır.
+    retry: (n, e) => (e as { rateLimited?: boolean }).rateLimited === true && n < 6,
+    retryDelay: (n) => Math.min(10_000, 1_000 * 2 ** n),
   })
   const refresh = () => void qc.invalidateQueries({ queryKey: keys.me })
   const logout = async () => {

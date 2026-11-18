@@ -1,3 +1,5 @@
+import './zodConfig' // İLK import: api-contract şemaları kurulmadan önce zod JIT kapatılır.
+import { installTrustedTypes } from './trustedTypes'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/inter/latin-400.css'
@@ -22,6 +24,7 @@ import './styles/prosemirror.css'
 import { App } from './app/App'
 import { initPreferences } from './app/preferences'
 
+installTrustedTypes()
 initPreferences()
 
 const root = document.getElementById('root')

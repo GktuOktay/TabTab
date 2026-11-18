@@ -52,3 +52,11 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 | `TABTAB_VERSION`, `TABTAB_COMMIT` | `release.env` | `/version` yanıtı |
 
 `release.env` (git'e girmez): `TABTAB_REPO` (`sahip/repo`), `TABTAB_IMAGE` (`...@sha256:<digest>`; etiket kabul edilmez), `TABTAB_VERSION`, `TABTAB_COMMIT`.
+
+## CSP ve Trusted Types
+
+`deploy/Caddyfile` CSP'si `require-trusted-types-for 'script'` içerir ve gevşetilmez (`'unsafe-eval'` yok, `trusted-types` allowlist'i yok). Ön yüz buna uyar:
+
+- zod'un `new Function('')` eval yoklaması `z.config({ jitless: true })` ile kapatılır (`apps/web/src/zodConfig.ts`, `main.tsx`'te ilk import).
+- TipTap/ProseMirror HTML dizesini `DOMParser`/`innerHTML` ile çözer (TrustedHTML ister). `apps/web/src/trustedTypes.ts` yalnız `default` ilkesini tanımlar; yalnız `createHTML` sağlar ve dizeyi dar bir etiket/öznitelik izin listesiyle süzer (script/style/olay işleyicisi/`javascript:` yok). `createScript` ve `createScriptURL` tanımsızdır: Function/eval ve script URL'leri bloklu kalır.
+- Karar: DOMPurify gibi yeni bir bağımlılık eklenmedi; içerik zaten `md.ts` ile kaçırılarak üretildiği için izin listesi yeterli ve denetlenebilir. E2E: `KA-25b` testi tam CSP'yi (Trusted Types dahil) uygular.

@@ -141,7 +141,36 @@ export class HttpClient {
     return this.etags.get(stripQuery(path))
   }
 
+  /** Aynı GET aynı anda birden çok bileşenden istenirse tek istekte birleşir (sayfa başına çağrı sayısını düşürür). */
+  private readonly getInFlight = new Map<string, Promise<Result<unknown>>>()
+
   async request<T = null>(method: string, path: string, opts: RequestOptions<T> = {}): Promise<Result<T>> {
+    if (method !== 'GET') return this.requestWithCsrfRetry(method, path, opts)
+    const k = `${path}|${opts.schema ? 1 : 0}`
+    const hit = this.getInFlight.get(k)
+    if (hit) return hit as Promise<Result<T>>
+    const p = this.getWithBackoff(path, opts).finally(() => {
+      this.getInFlight.delete(k)
+    })
+    this.getInFlight.set(k, p as Promise<Result<unknown>>)
+    return p
+  }
+
+  /** 429 (hız sınırı): GET en çok 3 kez, üstel bekleme (Retry-After varsa o) ile yeniden denenir; kullanıcıya hata yerine gecikme görünür. */
+  private async getWithBackoff<T>(path: string, opts: RequestOptions<T>): Promise<Result<T>> {
+    let r = await this.requestWithCsrfRetry('GET', path, opts)
+    for (let i = 0; i < 3 && !r.ok && r.status === 429; i++) {
+      await new Promise((res) => setTimeout(res, this.backoffMs(i)))
+      r = await this.requestWithCsrfRetry('GET', path, opts)
+    }
+    return r
+  }
+
+  private backoffMs(attempt: number): number {
+    return Math.min(8_000, 500 * 2 ** attempt) + Math.floor(Math.random() * 250)
+  }
+
+  private async requestWithCsrfRetry<T = null>(method: string, path: string, opts: RequestOptions<T> = {}): Promise<Result<T>> {
     const r = await this.requestOnce(method, path, opts)
     // Belirteç başka bir `/me` çağrısıyla geçersiz kalmış olabilir: bir kez yenile, aynı istekle yeniden dene.
     if (!r.ok && r.status === 403 && r.code === 'csrf' && !opts.noRedirect && UNSAFE.has(method)) {

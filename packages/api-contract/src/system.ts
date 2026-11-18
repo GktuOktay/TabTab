@@ -16,9 +16,17 @@ export const AttestationResponse = z
     id: B64Url,
     rawId: B64Url,
     type: z.literal('public-key'),
-    response: z.strictObject({ clientDataJSON: B64Url, attestationObject: B64Url, transports: z.array(z.string()).optional() }),
+    // Chrome ek olarak publicKey/publicKeyAlgorithm/authenticatorData gönderir; bilinen alanlar kabul, bilinmeyenler 422.
+    response: z.strictObject({
+      clientDataJSON: B64Url.max(8192),
+      attestationObject: B64Url.max(65536),
+      authenticatorData: B64Url.max(8192).nullish(),
+      publicKey: B64Url.max(2048).nullish(),
+      publicKeyAlgorithm: z.number().int().nullish(),
+      transports: z.array(z.string().max(32)).max(16).nullish(),
+    }),
     clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
-    authenticatorAttachment: z.string().optional(),
+    authenticatorAttachment: z.string().max(32).nullish(),
   })
   .openapi('AttestationResponse')
 
@@ -27,9 +35,9 @@ export const AssertionResponse = z
     id: B64Url,
     rawId: B64Url,
     type: z.literal('public-key'),
-    response: z.strictObject({ clientDataJSON: B64Url, authenticatorData: B64Url, signature: B64Url, userHandle: B64Url.nullable().optional() }),
+    response: z.strictObject({ clientDataJSON: B64Url.max(8192), authenticatorData: B64Url.max(8192), signature: B64Url.max(8192), userHandle: B64Url.max(256).nullish() }),
     clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
-    authenticatorAttachment: z.string().optional(),
+    authenticatorAttachment: z.string().max(32).nullish(),
   })
   .openapi('AssertionResponse')
 
