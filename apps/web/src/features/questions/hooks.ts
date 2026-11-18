@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { applyFilter, sortRows, useUrlFilter, useUrlSort, type FilterSpec, type SortAccessors, type SortOption, type SortState } from '../../ui'
 import { keyNumber } from '../../mocks/format'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useB2Records, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
+import { usePlanRecords, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
 import type { Decision, Project, Question, Visibility } from '@tabtab/domain'
 import { QUESTION_STATUS } from './labels'
 
@@ -59,12 +59,12 @@ export function useResolvedLinks(ids: string[]): ResolvedLink[] {
   const decisions = useDecisions().data
   const specs = useSpecs().data
   const issues = useIssues().data
-  const docs = useB2Records('docs')
-  const requirements = useB2Records('requirements')
-  const goals = useB2Records('goals')
-  const deliveries = useB2Records('deliveries')
-  const risks = useB2Records('risks')
-  const reports = useB2Records('reports')
+  const docs = usePlanRecords('docs')
+  const requirements = usePlanRecords('requirements')
+  const goals = usePlanRecords('goals')
+  const deliveries = usePlanRecords('deliveries')
+  const risks = usePlanRecords('risks')
+  const reports = usePlanRecords('reports')
   const key = ids.join('|')
   return useMemo(() => {
     const colls: Record<string, Rec[]> = { questions, decisions, specs, docs, issues, requirements, goals, deliveries, risks, reports }
@@ -92,7 +92,7 @@ export function useResolvedLinks(ids: string[]): ResolvedLink[] {
 }
 
 export function usePhaseName(phaseId: string | null): string {
-  const phases = useB2Records('phases')
+  const phases = usePlanRecords('phases')
   return phaseId ? (phases.find((p) => p.id === phaseId)?.title ?? '') : ''
 }
 

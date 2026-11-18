@@ -1,6 +1,6 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Breadcrumb, type BreadcrumbItem } from '../ui'
-import { useB2Records, useDecision, useIssue, useProject, useQuestion, useSpec } from '../data'
+import { usePlanRecords, useDecision, useIssue, useProject, useQuestion, useSpec } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
 
 /** Bölüm adları (adres parçası → görünen ad). */
@@ -75,7 +75,7 @@ export function AppBreadcrumb() {
   const question = useQuestion(section === 'sorular' ? idOf : undefined).data
   const decision = useDecision(section === 'kararlar' ? idOf : undefined).data
   const spec = useSpec(section === 'specler' ? idOf : undefined).data
-  const docs = useB2Records('docs')
+  const docs = usePlanRecords('docs')
   const recordKey =
     section === 'isler' ? issue?.key
     : section === 'sorular' ? question?.key

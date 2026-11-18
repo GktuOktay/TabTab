@@ -38,10 +38,7 @@ const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((
 const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then((m) => ({ default: m.ModulesPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
-/**
- * B2'ye kadar sunucuda karşılığı olmayan ekranlar (sohbet, git/teslim, ajan işleri, ister, risk, rapor):
- * mock modunda olduğu gibi çalışır; http modunda bilgi sayfası gösterir (§2.2, §12.2).
- */
+/** Sunucuda karşılığı olmayan tek ekran: Ajanlar (WP-4). mock modunda çalışır; http modunda bilgi sayfası gösterir. */
 function b2(title: string, el: React.ReactNode) {
   return DATA_SOURCE === 'http' ? <PlaceholderPage title={title} note="Bu ekran yakında (B2): sunucuya henüz taşınmadı." /> : el
 }
@@ -105,10 +102,10 @@ export function AppRoutes() {
         <Route path="belgeler" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocsListPage />} />
         <Route path="belgeler/:id" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocDetailPage />} />
         <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
-        <Route path="raporlar" element={b2('Raporlar', <ReportsPage />)} />
-        <Route path="isterler" element={b2('İsterler', <RequirementsPage />)} />
-        <Route path="teslimler" element={b2('Teslimler', <DeliveriesPage />)} />
-        <Route path="riskler" element={b2('Riskler', <RisksPage />)} />
+        <Route path="raporlar" element={<ReportsPage />} />
+        <Route path="isterler" element={<RequirementsPage />} />
+        <Route path="teslimler" element={<DeliveriesPage />} />
+        <Route path="riskler" element={<RisksPage />} />
         <Route path="projeler" element={<ProjectsPage />} />
         <Route path="projeler/:projectId" element={<ProjectPage notFound={<NotFoundPage what="Proje" />} />} />
         <Route path="onaylar" element={<ApprovalsPage />} />

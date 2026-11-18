@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Paperclip } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption, type SortState } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useCustomerView, useGit, useIssues, useSource } from '../../data'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
 import type { Delivery } from '@tabtab/domain'
@@ -27,7 +27,7 @@ const SPEC: FilterSpec<Delivery> = {
 
 export function DeliveriesPage() {
   const { projects, multi } = useScope()
-  const customerView = useStore((s) => s.customerView)
+  const customerView = useCustomerView()
   const rows = useScopedRecords('deliveries') as Delivery[]
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(DELIVERY_SORT, DELIVERY_SORT_OPTIONS.map((o) => o.key))
@@ -69,9 +69,8 @@ export function DeliveriesPage() {
 
 /** Teslimin PR numarası: depodaki PR kaydı varsa oraya bağlanır (müşteri görünümünde düz metin). */
 function PrLink({ d }: { d: Delivery }) {
-  const prs = useStore((s) => s.pullRequests)
-  const repos = useStore((s) => s.repositories)
-  const customerView = useStore((s) => s.customerView)
+  const { pullRequests: prs, repositories: repos } = useGit()
+  const customerView = useCustomerView()
   if (!d.pr) return <>—</>
   const pr = pullRequestOfDelivery(prs, repos, d)
   if (!pr || customerView) return <>{d.pr}</>
@@ -83,11 +82,12 @@ function PrLink({ d }: { d: Delivery }) {
 }
 
 function DeliveryDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const d = useStore((s) => s.deliveries.find((x) => x.id === id))
-  const reqs = useStore((s) => s.requirements)
-  const reports = useStore((s) => s.reports)
-  const customerView = useStore((s) => s.customerView)
-  const issues = useStore((s) => s.issues)
+  const deliveries = useSource('deliveries')
+  const d = deliveries.find((x) => x.id === id)
+  const reqs = useSource('requirements')
+  const reports = useSource('reports')
+  const customerView = useCustomerView()
+  const issues = useIssues().data
   const [kind, setKind] = useState<'musteri' | 'teknik'>('musteri')
   if (!d) return null
   const view = customerView ? 'musteri' : kind

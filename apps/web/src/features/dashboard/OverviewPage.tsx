@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, RelativeTime } from '../../ui'
-import { useB2Records, useCustomerView, useIssueMeta, useProject, useProjectRecords } from '../../data'
+import { usePlanRecords, useCustomerView, useIssueMeta, useProject, useProjectRecords } from '../../data'
 import { visibleRecords } from '../../mocks/selectors'
 import { useDashData, GROUP_LABEL, KIND_LABEL, issueStats, isOverdue } from './mocks'
 import { ActivityFeed, Bar, Section } from './parts'
@@ -24,7 +24,7 @@ export function OverviewPage() {
   const deliveries = useProjectRecords('deliveries', projectId)
   const questions = useProjectRecords('questions', projectId)
   const { states: issueStates, cycles } = useIssueMeta().data
-  const allGoals = useB2Records('goals')
+  const allGoals = usePlanRecords('goals')
   const goals = useMemo(() => visibleRecords(allGoals.filter((g) => g.projectId === projectId), cv), [allGoals, projectId, cv])
   const openQ = d.openQuestions.filter((q) => q.projectId === projectId)
   const pend = d.pendingApprovals.filter((a) => a.projectId === projectId)

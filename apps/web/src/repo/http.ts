@@ -6,6 +6,7 @@ import { CustomerViewResponse } from '@tabtab/api-contract'
 import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
 import { makeChat } from './http-chat'
+import { makePlanning } from './http-planning'
 import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
 import { webauthnCreate, webauthnError, webauthnGet } from './webauthn'
 
@@ -200,6 +201,7 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     counters: makeCounters(client),
     agents: makeAgents(client),
     chat: makeChat(client),
+    planning: makePlanning(client),
     docs: makeDocs(client),
     diagrams: makeDiagrams(client),
     search: makeSearch(client),

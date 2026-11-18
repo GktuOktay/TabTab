@@ -204,6 +204,25 @@ export function createMockRepo(): Repo {
       send: async () => FORBIDDEN(),
       markRead: async () => succeed({ cursor: 0, unread: 0 }),
     },
+    planning: {
+      list: async (key) => succeed(st()[key] as never),
+      markReportRead: async (id) => {
+        st().markReportRead(id)
+        const r = st().reports.find((x) => x.id === id)
+        return r ? succeed(r) : NOT_FOUND('Rapor')
+      },
+      linkDelivery: async (id, issueIds) => {
+        const ok = st().linkDelivery(id, issueIds)
+        const d = st().deliveries.find((x) => x.id === id)
+        return ok && d ? succeed(d) : NOT_FOUND('Teslim')
+      },
+      setWorkPackagePaused: async (id, paused) => {
+        const w = st().workPackages.find((x) => x.id === id)
+        if (!w) return NOT_FOUND('İş paketi')
+        if (w.paused !== paused) st().toggleWorkPackagePause(id)
+        return succeed(st().workPackages.find((x) => x.id === id)!)
+      },
+    },
     agents: {
       list: async (): Promise<ReturnType<typeof succeed<AgentAccount[]>>> =>
         succeed(st().agents.map((a) => ({ id: a.id, displayName: a.role, pausedAt: a.paused ? new Date().toISOString() : null, tokens: tokens.get(a.id) ?? [] }))),

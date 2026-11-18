@@ -8,7 +8,7 @@ import { DATA_SOURCE, repo, type AgentAccount, type IssueMeta, type Result, type
 import { toSpecView } from '../repo/mock'
 import { versionBody } from '../features/specs/mocks'
 import { projectsQuery } from './allProjects'
-import { useB2Records, type B2Key } from './b2'
+import { usePlanRecords, type PlanKey } from './planning'
 import { keys } from './keys'
 import { useSession } from './session'
 import { ready, type Read } from './types'
@@ -279,26 +279,26 @@ export const useAgentList: () => DomainAgent[] = DATA_SOURCE === 'http' ? useHtt
 
 /* ---------- tür kaynağı: taşınan türler veri katmanından, B2 türleri mock store'dan ---------- */
 
-export type SourceKey = MigratedKey | B2Key | 'cycles' | 'modules' | 'labels' | 'issueStates'
+export type SourceKey = MigratedKey | PlanKey | 'cycles' | 'modules' | 'labels' | 'issueStates'
 const MIGRATED_KEYS: ReadonlySet<string> = new Set<MigratedKey>(['issues', 'questions', 'decisions', 'specs', 'approvals', 'expectations', 'notifications', 'audit'])
 const META_KEYS: ReadonlySet<string> = new Set(['cycles', 'modules', 'labels', 'issueStates'])
 
 /**
  * Bir türün tüm kayıtları (görünürlük süzülü; kapsam çağıranda). Taşınan türler (§12.2): mock store / http sunucu;
- * durum, etiket, cycle, modül: `useIssueMeta`; kalanlar B2'dir (mock store, http'de boş).
+ * durum, etiket, cycle, modül: `useIssueMeta`; kalanlar planlama kayıtlarıdır (usePlanRecords).
  */
-export function useSource<K extends SourceKey>(type: K): K extends MigratedKey ? Array<Migrated[K]> : K extends B2Key ? MockData[K] : K extends 'cycles' | 'modules' | 'labels' ? IssueMeta[K] : IssueMeta['states'] {
+export function useSource<K extends SourceKey>(type: K): K extends MigratedKey ? Array<Migrated[K]> : K extends PlanKey ? MockData[K] : K extends 'cycles' | 'modules' | 'labels' ? IssueMeta[K] : IssueMeta['states'] {
   const migrated = MIGRATED_KEYS.has(type)
   const meta = META_KEYS.has(type)
   const fromData = useRecords((migrated ? type : 'audit') as MigratedKey, migrated).data
   const fromMeta = useIssueMeta(meta).data
-  const fromB2 = useB2Records((migrated || meta ? 'docs' : type) as B2Key)
+  const fromB2 = usePlanRecords((migrated || meta ? 'docs' : type) as PlanKey, !(migrated || meta))
   const out = migrated ? fromData : meta ? (type === 'issueStates' ? fromMeta.states : fromMeta[type as 'cycles' | 'modules' | 'labels']) : fromB2
   return out as never
 }
 
 /** Bir projeye ait kayıtlar (örn. `useProjectRecords('questions', 'sr')`). Müşteri görünümü uygulanır. */
-export function useProjectRecords<K extends MigratedKey | B2Key>(key: K, projectId: string) {
+export function useProjectRecords<K extends MigratedKey | PlanKey>(key: K, projectId: string) {
   const all = useSource(key) as unknown as Array<{ projectId: string; visibility: 'customer' | 'internal' }>
   const customerView = useCustomerView()
   return useMemo(() => visibleRecords(all.filter((r) => r.projectId === projectId), customerView), [all, projectId, customerView]) as unknown as ReturnType<typeof useSource<K>>
