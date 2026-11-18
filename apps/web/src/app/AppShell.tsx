@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Eye } from 'lucide-react'
 import { FlagHost, Skeleton, cx, useEscape } from '../ui'
-import { useStore } from '../mocks/store'
+import { useCustomerView } from '../data'
 import { useScopeSync } from '../mocks/scope'
 import { Topbar } from './Topbar'
 import { Sidebar } from './Sidebar'
@@ -18,7 +18,7 @@ import { useHotkeys } from './useHotkeys'
 /** Üç sabit çerçeve (üst çubuk, sol menü, durum çubuğu) + içerik + genel katmanlar. */
 export function AppShell() {
   const { sideCollapsed, mobSideOpen, closeMobSide } = useOverlays()
-  const customerView = useStore((s) => s.customerView)
+  const customerView = useCustomerView()
   useScopeSync()
   useHotkeys()
   useEscape(mobSideOpen, closeMobSide)

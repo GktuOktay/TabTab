@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, ProjectBadge } from '../../ui'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useCustomerView } from '../../data'
 import type { Cycle, Issue } from '@tabtab/domain'
 import { ListView } from './cards'
 import { useCreateShortcut, useIssueCtx } from './hooks'
@@ -24,7 +24,7 @@ export function CyclesPage() {
   const ctx = useIssueCtx()
   const scope = useScope()
   const issues = useScopedRecords('issues') as Issue[]
-  const customer = useStore((s) => s.customerView)
+  const customer = useCustomerView()
   const [params, setParams] = useSearchParams()
   const openId = params.get('c')
   const [peek, setPeek] = useState<string | null>(null)

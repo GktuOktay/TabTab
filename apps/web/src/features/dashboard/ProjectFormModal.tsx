@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Avatar, Button, DatePicker, Input, LogoUpload, Modal, Select, TagInput, Textarea, cx } from '../../ui'
-import { useStore, type ProjectInput } from '../../mocks/store'
+import type { ProjectInput } from '../../mocks/store'
+import { useActions, useAgentList, useProject } from '../../data'
 import { PROJECT_COLORS, PROJECT_STATUS, shortOf } from '../../mocks/projects'
 import type { Project, ProjectLink } from '@tabtab/domain'
 import { dyn } from '../../ui/dyn'
@@ -41,15 +42,14 @@ export interface ProjectFormModalProps {
 
 /** Proje bilgileri formu: "Yeni proje" ve "Düzenle" aynı alanlarla çalışır. */
 export function ProjectFormModal({ open, onClose, projectId, onCreated }: ProjectFormModalProps) {
-  const project = useStore((s) => s.projects.find((p) => p.id === projectId))
+  const project = useProject(projectId ?? undefined)
   if (!open) return null
   return <ProjectForm key={projectId ?? 'new'} project={project} onClose={onClose} onCreated={onCreated} />
 }
 
 function ProjectForm({ project, onClose, onCreated }: { project?: Project; onClose: () => void; onCreated?: (p: Project) => void }) {
-  const agents = useStore((s) => s.agents)
-  const createProject = useStore((s) => s.createProject)
-  const updateProject = useStore((s) => s.updateProject)
+  const agents = useAgentList()
+  const { createProject, updateProject } = useActions()
   const [d, setD] = useState<Draft>(() => toDraft(project))
   const [tried, setTried] = useState(false)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
@@ -80,12 +80,13 @@ function ProjectForm({ project, onClose, onCreated }: { project?: Project; onClo
       externalLinks: d.externalLinks.filter((l) => l.url.trim()).map((l) => ({ label: l.label.trim() || l.url.trim(), url: l.url.trim() })),
     }
     if (project) {
-      updateProject(project.id, { ...input, short: input.short?.trim().toLocaleUpperCase('tr-TR').slice(0, 3) })
-      onClose()
+      void updateProject(project.id, { ...input, short: input.short?.trim().toLocaleUpperCase('tr-TR').slice(0, 3) }).then((r) => r.ok && onClose())
     } else {
-      const p = createProject(input)
-      onClose()
-      if (p) onCreated?.(p)
+      void createProject(input).then((r) => {
+        if (!r.ok) return
+        onClose()
+        onCreated?.(r.data)
+      })
     }
   }
 

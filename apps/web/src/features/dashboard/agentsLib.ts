@@ -1,0 +1,36 @@
+import type { Scope } from '@tabtab/domain'
+import type { AgentToken } from '../../repo'
+
+/** Token kapsamları (§9.2 `Scope`); `read` her token'da varsayılan seçili. */
+export const SCOPES: Array<{ value: Scope; label: string }> = [
+  { value: 'read', label: 'Okuma' },
+  { value: 'write:issues', label: 'İş yazma' },
+  { value: 'write:questions', label: 'Soru yazma' },
+  { value: 'write:specs', label: 'Spec yazma' },
+  { value: 'write:comments', label: 'Yorum yazma' },
+  { value: 'write:approvals', label: 'Onay isteme' },
+  { value: 'gate:spec-critic', label: 'Kapı: spec-critic' },
+  { value: 'gate:appsec', label: 'Kapı: appsec' },
+  { value: 'gate:architecture-board', label: 'Kapı: architecture-board' },
+]
+export const TTL_DEFAULT = 14
+export const TTL_MAX = 30
+export const AGENT_ID = /^[a-z][a-z0-9-]{1,39}$/
+
+export const tokenState = (t: AgentToken, now = Date.now()): { label: string; tone: 'done' | 'err' | 'warn' | 'def' } => {
+  if (t.revokedAt) return { label: 'İptal edildi', tone: 'err' }
+  if (new Date(t.expiresAt).getTime() <= now) return { label: 'Süresi doldu', tone: 'def' }
+  if (t.pausedAt) return { label: 'Duraklatıldı', tone: 'warn' }
+  return { label: 'Etkin', tone: 'done' }
+}
+
+/** Panoya kopyalar; yoksa (izin/protokol) kullanıcıya elle seçmesini söyler. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+

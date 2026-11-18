@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { applyFilter, sortRows, useUrlFilter, useUrlSort, type FilterSpec, type SortAccessors, type SortOption, type SortState } from '../../ui'
 import { keyNumber } from '../../mocks/format'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useB2Records, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
 import type { Decision, Project, Question, Visibility } from '@tabtab/domain'
 import { QUESTION_STATUS } from './labels'
 
@@ -54,14 +54,24 @@ type Rec = {
 
 /** Neden zinciri bağlantılarını kayıt adına çevirir; müşteri görünümünde iç kayıtlar düşer. */
 export function useResolvedLinks(ids: string[]): ResolvedLink[] {
-  const s = useStore()
-  const customerView = s.customerView
+  const customerView = useCustomerView()
+  const questions = useQuestions().data
+  const decisions = useDecisions().data
+  const specs = useSpecs().data
+  const issues = useIssues().data
+  const docs = useB2Records('docs')
+  const requirements = useB2Records('requirements')
+  const goals = useB2Records('goals')
+  const deliveries = useB2Records('deliveries')
+  const risks = useB2Records('risks')
+  const reports = useB2Records('reports')
   const key = ids.join('|')
   return useMemo(() => {
+    const colls: Record<string, Rec[]> = { questions, decisions, specs, docs, issues, requirements, goals, deliveries, risks, reports }
     const out: ResolvedLink[] = []
     for (const id of ids) {
       for (const coll of Object.keys(KIND)) {
-        const rec = ((s as unknown as Record<string, Rec[] | undefined>)[coll] ?? []).find((r) => r.id === id)
+        const rec = (colls[coll] ?? []).find((r) => r.id === id)
         if (!rec) continue
         if (customerView && rec.visibility !== 'customer') break
         const to = SEG[coll] ? `/${SEG[coll]}/${rec.id}` : coll === 'goals' ? `/projeler/${rec.projectId}?t=amac` : `/${PLAIN[coll]}?p=${rec.projectId}`
@@ -78,15 +88,16 @@ export function useResolvedLinks(ids: string[]): ResolvedLink[] {
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, customerView, s.questions, s.decisions, s.specs, s.docs, s.issues, s.requirements, s.goals, s.deliveries, s.risks, s.reports])
+  }, [key, customerView, questions, decisions, specs, docs, issues, requirements, goals, deliveries, risks, reports])
 }
 
 export function usePhaseName(phaseId: string | null): string {
-  return useStore((s) => (phaseId ? (s.phases.find((p) => p.id === phaseId)?.title ?? '') : ''))
+  const phases = useB2Records('phases')
+  return phaseId ? (phases.find((p) => p.id === phaseId)?.title ?? '') : ''
 }
 
 export function useProjectOf(projectId: string | undefined): Project | undefined {
-  return useStore((s) => s.projects.find((p) => p.id === projectId))
+  return useProject(projectId)
 }
 
 /* ---------- sıralama ---------- */

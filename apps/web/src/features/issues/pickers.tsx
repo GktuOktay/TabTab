@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { Avatar, DatePicker, Popover, RelativeTime } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useActions } from '../../data'
 import type { Issue, Priority } from '@tabtab/domain'
 import { PRIORITIES, PRIORITY_COLOR, PRIORITY_LABEL, personOf, peopleOf, stateOf, type Ctx } from './model'
 import { dyn } from '../../ui/dyn'
@@ -111,7 +111,7 @@ export const moduleOptions = (ctx: Ctx, projectId: string): Opt[] => [{ value: '
 /* ---------- çip biçimleri ---------- */
 
 export function StateChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const st = stateOf(ctx, issue)
   return (
     <SinglePicker label="Durum" options={stateOptions(ctx, issue.projectId)} value={issue.status} onChange={(v) => update(issue.id, { status: v as Issue['status'] })}>
@@ -122,7 +122,7 @@ export function StateChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
 }
 
 export function PriorityChip({ issue, label = false }: { issue: Issue; label?: boolean }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   return (
     <SinglePicker label="Öncelik" options={priorityOptions} value={issue.priority} onChange={(v) => update(issue.id, { priority: v as Priority })}>
       <Dot color={PRIORITY_COLOR[issue.priority]} />
@@ -132,7 +132,7 @@ export function PriorityChip({ issue, label = false }: { issue: Issue; label?: b
 }
 
 export function AssigneeChip({ ctx, issue, customer = false }: { ctx: Ctx; issue: Issue; customer?: boolean }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const people = issue.assignees.map((id) => personOf(ctx, id))
   return (
     <MultiPicker label="Atanan" options={peopleOptions(ctx)} value={issue.assignees} onChange={(v) => update(issue.id, { assignees: v })} disabled={customer}>
@@ -142,7 +142,7 @@ export function AssigneeChip({ ctx, issue, customer = false }: { ctx: Ctx; issue
 }
 
 export function LabelsChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const ls = ctx.labels.filter((l) => issue.labelIds.includes(l.id))
   return (
     <MultiPicker label="Etiket" options={labelOptions(ctx, issue.projectId)} value={issue.labelIds} onChange={(v) => update(issue.id, { labelIds: v })}>
@@ -152,7 +152,7 @@ export function LabelsChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
 }
 
 export function CycleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const c = ctx.cycles.find((x) => x.id === issue.cycleId)
   return (
     <SinglePicker label="Cycle" options={cycleOptions(ctx, issue.projectId)} value={issue.cycleId ?? ''} onChange={(v) => update(issue.id, { cycleId: v || null })}>
@@ -162,7 +162,7 @@ export function CycleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
 }
 
 export function ModuleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const m = ctx.modules.find((x) => x.id === issue.moduleId)
   return (
     <SinglePicker label="Modül" options={moduleOptions(ctx, issue.projectId)} value={issue.moduleId ?? ''} onChange={(v) => update(issue.id, { moduleId: v || null })}>
@@ -196,7 +196,7 @@ export function DateValue({ label, value, onChange, overdue }: { label: string; 
 }
 
 export function DateChip({ issue, field }: { issue: Issue; field: 'startDate' | 'dueDate' }) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const late = field === 'dueDate' && !!issue.dueDate && issue.dueDate < new Date().toISOString().slice(0, 10) && issue.status !== 'done' && issue.status !== 'canceled'
   return <DateValue label={field === 'dueDate' ? 'Bitiş' : 'Başlangıç'} value={issue[field]} onChange={(v) => update(issue.id, { [field]: v })} overdue={late} />
 }

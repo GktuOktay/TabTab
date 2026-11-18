@@ -1,15 +1,25 @@
-import { Problem } from '@tabtab/api-contract'
+import { Me, Problem } from '@tabtab/api-contract'
 import { messageFor } from './messages'
 import { fail, succeed, type Result } from './types'
 import { ulid } from './ulid'
 
-/** CSRF belirteci yalnız giriş yanıtında döner (sunucu yeniden vermez); sekme yenilenince kaybolmasın diye sessionStorage'da da tutulur. */
+/**
+ * CSRF belirteci tek kaynaktır: `GET /me` ve giriş her çağrıda yenisini verir ve eskisini geçersiz kılar (§8.1).
+ * Bu yüzden belirteç sekmeler arasında paylaşılır: sessionStorage (sekme yenilenince) + BroadcastChannel (açık sekmeler).
+ * Bir sekme yeni belirteç alınca diğerleri hemen onu kullanır; böylece biri `/me` çağırınca ötekinin yazması 403 almaz.
+ */
+type MeT = ReturnType<typeof Me.parse>
+
 export interface CsrfStore {
   get(): string | null
   set(token: string | null): void
+  /** Başka sekmeden belirteç gelince çağrılır (testte ve sekme dışı dinleyiciler için). */
+  subscribe?(f: (token: string | null) => void): () => void
 }
 
 const CSRF_KEY = 'tabtab.csrf'
+const CSRF_CHANNEL = 'tabtab-csrf'
+
 export function createCsrfStore(): CsrfStore {
   let mem: string | null = null
   try {
@@ -17,15 +27,45 @@ export function createCsrfStore(): CsrfStore {
   } catch {
     /* sessionStorage yok: yalnız bellek */
   }
+  const listeners = new Set<(t: string | null) => void>()
+  const persist = (t: string | null) => {
+    try {
+      if (t) sessionStorage.setItem(CSRF_KEY, t)
+      else sessionStorage.removeItem(CSRF_KEY)
+    } catch {
+      /* yok say */
+    }
+  }
+  let channel: BroadcastChannel | null = null
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(CSRF_CHANNEL)
+      channel.onmessage = (e: MessageEvent) => {
+        const t = (e.data as { token?: string | null } | null)?.token
+        if (t !== null && typeof t !== 'string') return
+        mem = t ?? null
+        persist(mem)
+        listeners.forEach((f) => f(mem))
+      }
+    }
+  } catch {
+    channel = null
+  }
   return {
     get: () => mem,
     set(t) {
       mem = t
+      persist(t)
       try {
-        if (t) sessionStorage.setItem(CSRF_KEY, t)
-        else sessionStorage.removeItem(CSRF_KEY)
+        channel?.postMessage({ token: t })
       } catch {
         /* yok say */
+      }
+    },
+    subscribe(f) {
+      listeners.add(f)
+      return () => {
+        listeners.delete(f)
       }
     },
   }
@@ -55,6 +95,8 @@ export interface RequestOptions<T = null> {
   secret?: boolean
   /** Giriş uçları: 401 giriş ekranına yönlendirmez. */
   noRedirect?: boolean
+  /** Eylem uçlarında (`/issues/{id}:move`) ETag'in okunacağı/yazılacağı kaynak yolu (`/issues/{id}`). */
+  resource?: string
 }
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
@@ -77,13 +119,43 @@ export class HttpClient {
     this.newKey = o.newKey ?? ulid
   }
 
+  private meInFlight: Promise<Result<MeT>> | null = null
+
+  /**
+   * `GET /me` (tek uçuş): CEO ise yeni CSRF belirtecini saklar ve diğer sekmelere yayar.
+   * Oturum denetimi ve CSRF yenileme aynı çağrıdır; eşzamanlı çağrılar tek istekte birleşir.
+   */
+  fetchMe(): Promise<Result<MeT>> {
+    this.meInFlight ??= this.request('GET', '/me', { schema: Me, noRedirect: true })
+      .then((r) => {
+        if (r.ok && r.data.kind === 'ceo' && r.data.csrfToken) this.csrf.set(r.data.csrfToken)
+        return r
+      })
+      .finally(() => {
+        this.meInFlight = null
+      })
+    return this.meInFlight
+  }
+
   etagOf(path: string): string | undefined {
     return this.etags.get(stripQuery(path))
   }
 
   async request<T = null>(method: string, path: string, opts: RequestOptions<T> = {}): Promise<Result<T>> {
+    const r = await this.requestOnce(method, path, opts)
+    // Belirteç başka bir `/me` çağrısıyla geçersiz kalmış olabilir: bir kez yenile, aynı istekle yeniden dene.
+    if (!r.ok && r.status === 403 && r.code === 'csrf' && !opts.noRedirect && UNSAFE.has(method)) {
+      this.csrf.set(null)
+      const me = await this.fetchMe()
+      if (me.ok && this.csrf.get()) return this.requestOnce(method, path, opts)
+    }
+    return r
+  }
+
+  private async requestOnce<T = null>(method: string, path: string, opts: RequestOptions<T>): Promise<Result<T>> {
     type Out = T
-    const key = stripQuery(path)
+    const key = stripQuery(opts.resource ?? path)
+    if (UNSAFE.has(method) && !opts.noRedirect && !this.csrf.get()) await this.fetchMe()
     const headers: Record<string, string> = { Accept: 'application/json, application/problem+json' }
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
     if (UNSAFE.has(method)) {
@@ -94,7 +166,7 @@ export class HttpClient {
     if (opts.ifMatch) {
       let tag = typeof opts.ifMatch === 'string' ? opts.ifMatch : this.etags.get(key)
       if (!tag) {
-        await this.request('GET', path)
+        await this.request('GET', opts.resource ?? path)
         tag = this.etags.get(key)
       }
       if (tag) headers['If-Match'] = tag
@@ -108,6 +180,7 @@ export class HttpClient {
     if (!res.ok) return (await this.problem(res, key, opts.noRedirect === true)) as Result<Out>
     const tag = res.headers.get('ETag')
     if (tag) this.etags.set(key, tag)
+    else if (UNSAFE.has(method)) this.etags.delete(key)
     if (res.status === 204 || !opts.schema) {
       if (res.status !== 204) await res.body?.cancel().catch(() => undefined)
       return succeed(null) as Result<Out>

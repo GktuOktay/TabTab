@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Avatar, Button, EmptyState, Lozenge, ProjectBadge, RelativeTime, Textarea } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useAgentList, useCustomerView } from '../../data'
 import type { Comment } from '@tabtab/domain'
 import type { Project } from '@tabtab/domain'
 import { TEAM_LABEL } from './labels'
@@ -36,9 +36,9 @@ export function CauseChain({ from, to }: { from: string[]; to: string[] }) {
 
 const COLORS = (id: string, agents: Array<{ id: string; color: string; short: string }>) => agents.find((a) => a.id === id)
 
-export function CommentList({ comments, onAdd, readOnly }: { comments: Comment[]; onAdd?: (text: string) => boolean; readOnly?: boolean }) {
-  const agents = useStore((s) => s.agents)
-  const customerView = useStore((s) => s.customerView)
+export function CommentList({ comments, onAdd, readOnly }: { comments: Comment[]; onAdd?: (text: string) => boolean | Promise<boolean>; readOnly?: boolean }) {
+  const agents = useAgentList()
+  const customerView = useCustomerView()
   const [text, setText] = useState('')
   const shown = customerView ? comments.filter((c) => c.author === 'ceo') : comments
   return (
@@ -65,7 +65,7 @@ export function CommentList({ comments, onAdd, readOnly }: { comments: Comment[]
           className="qa-comment-form"
           onSubmit={(e) => {
             e.preventDefault()
-            if (onAdd(text)) setText('')
+            void Promise.resolve(onAdd(text)).then((ok) => ok && setText(''))
           }}
         >
           <Textarea label="Yorum ekle" value={text} onChange={(e) => setText(e.target.value)} rows={2} />

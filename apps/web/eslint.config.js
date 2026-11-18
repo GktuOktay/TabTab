@@ -29,6 +29,32 @@ export default [
           ],
         },
       },
+      // T-28 / spec-0001 §12.1: taşınan modüllerde bileşenler `useStore`'u doğrudan import edemez; veri `src/data` kancalarıyla gelir
+      // (mock: store, http: TanStack Query). B2 ekranları (sohbet, belge, diyagram, git, ajan işleri) kapsam dışıdır ve mock'ta kalır.
+      {
+        files: [
+          'src/features/issues/**/*.{ts,tsx}',
+          'src/features/questions/**/*.{ts,tsx}',
+          'src/features/dashboard/**/*.{ts,tsx}',
+          'src/features/specs/{SpecDetailPage,SpecsListPage,ApprovalsPage,SignModal,parts,scoped,SpecBody}.tsx',
+          'src/features/work/PlanPage.tsx',
+          'src/features/auth/**/*.{ts,tsx}',
+          'src/app/**/*.{ts,tsx}',
+          'src/ui/**/*.{ts,tsx}',
+        ],
+        ignores: ['**/*.test.{ts,tsx}'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                ...boundaries.web,
+                { group: ['**/mocks/store'], importNamePattern: '^useStore$', message: "useStore doğrudan import edilemez: src/data kancalarını (useQuestions, useActions, ...) kullanın (spec-0001 §12.1)." },
+              ],
+            },
+          ],
+        },
+      },
       // test/yapılandırma dosyaları Node import edebilir
       {
         files: ['**/*.test.{ts,tsx}', 'src/test/**', 'vite.config.ts'],

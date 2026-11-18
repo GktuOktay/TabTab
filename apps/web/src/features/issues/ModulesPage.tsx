@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Avatar, Card, EmptyState, Lozenge, PageHeader, ProjectBadge } from '../../ui'
 import { useScopedRecords } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useCustomerView } from '../../data'
 import type { Issue, Module } from '@tabtab/domain'
 import { ListView } from './cards'
 import { useIssueCtx } from './hooks'
@@ -16,7 +16,7 @@ const STATUS: Record<Module['status'], { label: string; tone: 'prog' | 'def' | '
 export function ModulesPage() {
   const ctx = useIssueCtx()
   const issues = useScopedRecords('issues') as Issue[]
-  const customer = useStore((s) => s.customerView)
+  const customer = useCustomerView()
   const [params, setParams] = useSearchParams()
   const [peek, setPeek] = useState<string | null>(null)
   const subs = useMemo(() => subCounts(issues), [issues])

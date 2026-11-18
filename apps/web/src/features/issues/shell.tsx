@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Maximize2 } from 'lucide-react'
 import { Drawer, Tabs } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useActions, useIssue } from '../../data'
 import { mdToHtml } from './IssueEditor'
 import { PropertyPanel, KeyLine } from './panels'
 import { useCtxForProject } from './hooks'
@@ -33,8 +33,8 @@ export function IssueTabs({ active }: { active: IssueTab }) {
 
 /** Sağ çekmecede önizleme. */
 export function PeekDrawer({ id, onClose, customer }: { id: string | null; onClose: () => void; customer: boolean }) {
-  const issue = useStore((s) => s.issues.find((x) => x.id === id))
-  const update = useStore((s) => s.updateIssue)
+  const { data: issue } = useIssue(id ?? undefined)
+  const { updateIssue: update } = useActions()
   const ctx = useCtxForProject(issue?.projectId ?? '')
   const [draft, setDraft] = useState<{ id: string; t: string } | null>(null)
   if (!issue) return null

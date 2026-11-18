@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortState } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useCustomerView } from '../../data'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
@@ -15,7 +15,7 @@ const tone = (s: string) => (s === 'done' || s === 'completed' ? 'done' : s === 
 const DEFAULT_PLAN_SORT: SortState = { key: 'due', dir: 'asc' }
 
 export function PlanPage() {
-  const customerView = useStore((s) => s.customerView)
+  const customerView = useCustomerView()
   const [mode, setMode] = useState<'teknik' | 'musteri'>('teknik')
   const [tab, setTab] = useState('yol')
   const showCustomer = customerView || mode === 'musteri'

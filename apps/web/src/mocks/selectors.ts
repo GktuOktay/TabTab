@@ -38,31 +38,6 @@ export function computeCounts(s: CountState, opts: VisibilityOpts): Counts {
   }
 }
 
-/** Üst çubuk ve sol menü sayaçları; kapsam ve müşteri görünümüne uyar. */
-export function useCounts(): Counts {
-  const questions = useStore((s) => s.questions)
-  const approvals = useStore((s) => s.approvals)
-  const expectations = useStore((s) => s.expectations)
-  const notifications = useStore((s) => s.notifications)
-  const customerView = useStore((s) => s.customerView)
-  const scope = useStore((s) => s.scope)
-  return useMemo(() => computeCounts({ questions, approvals, expectations, notifications }, { customerView, scope }), [questions, approvals, expectations, notifications, customerView, scope])
-}
-
-export function useProject(id: string | undefined) {
-  return useStore((s) => s.projects.find((p) => p.id === id))
-}
-
-/** Bir projeye ait kayıtlar (örn. `useProjectRecords('questions', 'sr')`). Müşteri görünümü uygulanır. */
-export function useProjectRecords<K extends 'issues' | 'questions' | 'decisions' | 'specs' | 'approvals' | 'requirements' | 'risks' | 'deliveries' | 'reports' | 'docs' | 'phases' | 'workPackages'>(
-  key: K,
-  projectId: string,
-) {
-  const all = useStore((s) => s[key])
-  const customerView = useStore((s) => s.customerView)
-  return useMemo(() => visibleRecords(all.filter((r) => r.projectId === projectId) as Array<(typeof all)[number]>, customerView), [all, projectId, customerView])
-}
-
 /* ---------- sohbet ---------- */
 
 /** Okunmamış: son okuma ile CEO'nun son mesajından sonra gelen, CEO dışı kişilerin mesajları. */

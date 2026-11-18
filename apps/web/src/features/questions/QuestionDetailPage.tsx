@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Star } from 'lucide-react'
 import { Button, DetailLayout, Lozenge, Radio, Textarea } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useActions, useCustomerView, useQuestion, useQuestions } from '../../data'
 import type { Question } from '@tabtab/domain'
 import { fullDate, timeOfDay } from '../../mocks/format'
 import { useScopedTo } from '../../mocks/scope'
@@ -80,8 +80,8 @@ function AnswerBand({ q }: { q: Question }) {
 
 function RoundProgress({ q }: { q: Question }) {
   const search = useCarrySearch()
-  const all = useStore((s) => s.questions)
-  const customerView = useStore((s) => s.customerView)
+  const all = useQuestions().data
+  const customerView = useCustomerView()
   const round = useMemo(
     () =>
       q.roundId ? all.filter((x) => x.roundId === q.roundId && x.projectId === q.projectId && (!customerView || x.visibility === 'customer')).sort((a, b) => keyNumber(a.key) - keyNumber(b.key)) : [],
@@ -125,7 +125,7 @@ function RoundProgress({ q }: { q: Question }) {
 
 function AnswerPanel({ q }: { q: Question }) {
   const scopedTo = useScopedTo()
-  const answerQuestion = useStore((s) => s.answerQuestion)
+  const { answerQuestion, convertQuestionToDecision } = useActions()
   const navigate = useNavigate()
   const locked = q.status !== 'open'
   const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
@@ -142,18 +142,17 @@ function AnswerPanel({ q }: { q: Question }) {
     setError('')
     setBusy(true)
     timer.current = window.setTimeout(() => {
-      answerQuestion(q.id, {
+      void answerQuestion(q.id, {
         optionId: choice === NONE ? null : choice,
         custom: choice === NONE ? custom.trim() : undefined,
         comment: comment.trim(),
-      })
-      setBusy(false)
+      }).then(() => setBusy(false))
     }, ANSWER_DELAY_MS)
   }
 
-  const convert = () => {
-    const id = useStore.getState().convertQuestionToDecision(q.id)
-    if (id) navigate(scopedTo(`/kararlar/${id}`))
+  const convert = async () => {
+    const r = await convertQuestionToDecision(q.id)
+    if (r.ok) navigate(scopedTo(`/kararlar/${r.data.id}`))
   }
 
   return (
@@ -170,7 +169,7 @@ function AnswerPanel({ q }: { q: Question }) {
           </div>
           <AnswerBand q={q} />
           {q.status === 'answered' && (
-            <Button variant="primary" onClick={convert}>
+            <Button variant="primary" onClick={() => void convert()}>
               Karara dönüştür
             </Button>
           )}
@@ -237,13 +236,14 @@ function AnswerPanel({ q }: { q: Question }) {
 export function QuestionDetailPage() {
   const { id } = useParams()
   const search = useCarrySearch()
-  const q = useStore((s) => s.questions.find((x) => x.id === id))
+  const { data: q, status } = useQuestion(id)
   const project = useProjectOf(q?.projectId)
   const nav = useRecordNav('questions', id)
-  const customerView = useStore((s) => s.customerView)
-  const addComment = useStore((s) => s.addComment)
+  const customerView = useCustomerView()
+  const { addQuestionComment } = useActions()
   const phase = usePhaseName(q?.phaseId ?? null)
   const back = `/sorular${search}`
+  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!q || !isVisible(q, { customerView })) return <NotFound what="Soru" back={back} />
   const st = QUESTION_STATUS[q.status]
   const links = {
@@ -268,7 +268,7 @@ export function QuestionDetailPage() {
         }}
         actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} />}
         links={<CauseChain from={links.from} to={links.to} />}
-        comments={<CommentList comments={q.comments} onAdd={(t) => addComment('question', q.id, t)} />}
+        comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} />}
       >
         <Prose text={q.body} hideCode={customerView} />
         <h3 className="qa-h">Seçenekler: artılar ve eksiler</h3>

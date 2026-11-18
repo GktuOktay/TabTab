@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useStore } from '../../mocks/store'
+import { useAudit, useAuditVerify } from '../../data'
 import type { AuditEvent } from '@tabtab/domain'
 import { applyFilter, DataTable, FilterBar, Lozenge, SortMenu, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
 import type { SortOption } from '../../ui'
@@ -26,7 +26,8 @@ const DEFAULT = { key: 'at', dir: 'desc' } as const
 
 /** Ayarlar > Denetim: genel denetim kaydı (salt okunur; eklenir, değiştirilmez, silinmez). */
 export function AuditTab() {
-  const audit = useStore((s) => s.audit)
+  const audit = useAudit().data
+  const verify = useAuditVerify().data
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort({ ...DEFAULT }, AUDIT_SORT.map((o) => o.key))
   const facets = useMemo<FacetDef[]>(() => {
@@ -49,6 +50,9 @@ export function AuditTab() {
   return (
     <>
       <p className="subtle">Her CEO ve ajan eylemi burada kayıtlıdır; kayıtlar yalnız eklenir, değiştirilemez ve silinemez.</p>
+      <p className={verify.ok ? 'subtle' : 'dash-warn'} role="status">
+        {verify.ok ? `Zincir doğrulandı (${verify.checked} kayıt).` : `Zincir uyuşmazlığı: ${verify.brokenAtSeq ? `#${verify.brokenAtSeq} kaydında` : 'tespit edildi'}.`}
+      </p>
       <FilterBar value={filter} onChange={setFilter} facets={facets} dateFilter searchLabel="Denetim kaydında ara" sort={<SortMenu value={sort} onChange={setSort} options={AUDIT_SORT} />} />
       <div className="u-margin-top-8">
         <DataTable

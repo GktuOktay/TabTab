@@ -1,27 +1,28 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
-import { useStore } from '../../mocks/store'
+import { useActions, useAgentAccounts, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpec, useSpecVersionBody } from '../../data'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
 import { fullDate } from '../../mocks/format'
 import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, RelativeTime, Select, TabPanel, Tabs } from '../../ui'
-import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, linkedIssuesOf, useSpecsLocal, versionBody } from './mocks'
+import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, linkedIssuesOf, useSpecsLocal } from './mocks'
 import { ReasonModal, SignModal, SpecStepper } from './parts'
+import { gateWriters } from './signHelpers'
 import { SpecBody } from './SpecBody'
 import './specs.css'
 
 export function SpecDetailPage() {
   const { id = '' } = useParams()
   const scoped = useScopedTo()
-  const spec = useStore((s) => s.specs.find((x) => x.id === id))
-  const project = useStore((s) => s.projects.find((p) => p.id === spec?.projectId))
-  const customerView = useStore((s) => s.customerView)
-  const tasks = useStore((s) => s.issues)
-  const questions = useStore((s) => s.questions)
-  const decisions = useStore((s) => s.decisions)
-  const requestChange = useStore((s) => s.requestSpecChange)
-  const reject = useStore((s) => s.rejectSpec)
+  const { data: spec, status } = useSpec(id)
+  const project = useProject(spec?.projectId)
+  const customerView = useCustomerView()
+  const tasks = useIssues().data
+  const questions = useQuestions().data
+  const decisions = useDecisions().data
+  const accounts = useAgentAccounts().data
+  const { requestSpecChange: requestChange, rejectSpec: reject } = useActions()
   const started = useSpecsLocal((s) => s.startedTasks[id])
   const [tab, setTab] = useState('metin')
   const [modal, setModal] = useState<'sign' | 'change' | 'reject' | null>(null)
@@ -43,7 +44,13 @@ export function SpecDetailPage() {
   }, [spec, questions, decisions])
 
   const linkedIssues = useMemo(() => (spec ? linkedIssuesOf(spec, tasks) : []), [spec, tasks])
+  const versions = spec?.versions ?? []
+  const fromV = from || versions[Math.min(1, versions.length - 1)]?.version || ''
+  const toV = to || versions[0]?.version || ''
+  const fromBody = useSpecVersionBody(spec?.id, versions.find((v) => v.version === fromV)?.n).data
+  const toBody = useSpecVersionBody(spec?.id, versions.find((v) => v.version === toV)?.n).data
 
+  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!spec || !isVisible(spec, { customerView })) {
     return (
       <>
@@ -52,12 +59,11 @@ export function SpecDetailPage() {
     )
   }
 
-  const versions = spec.versions
-  const fromV = from || versions[Math.min(1, versions.length - 1)].version
-  const toV = to || versions[0].version
-  const diff = diffLines(versionBody(spec, fromV), versionBody(spec, toV))
+  const diff = diffLines(fromBody ?? '', toBody ?? '')
   const changes = diff.filter((d) => d.kind !== 'same').length
   const openFindings = spec.findings.filter((f) => f.open)
+  const writers = gateWriters(spec, accounts)
+  const sigInvalid = spec.signature !== null && spec.signatureValid === false
   const signed = spec.status === 'signed'
   const changedAfterSign = changedBlocks(spec.signature?.body, spec.body).size
   const canSign = spec.status === 'awaiting_signature' && openFindings.length === 0 && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')
@@ -77,12 +83,19 @@ export function SpecDetailPage() {
       </Card>
       <Card>
         <h3>Kapılar</h3>
-        {spec.gates.map((g) => (
-          <div className="sp-kv" key={g.name}>
-            <span>{g.name}</span>
-            <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
-          </div>
-        ))}
+        {spec.gates.map((g) => {
+          const w = writers.find((x) => x.gate === g.name)
+          return (
+            <div className="sp-kv" key={g.name}>
+              <span>{g.name}</span>
+              <span className="u-display-flex_gap-8_align-items-center_flex-wrap-wrap">
+                {w && <small className="subtle" title={`token ${w.tokenId}`}>{w.agent ?? 'ajan'} · {w.prefix}</small>}
+                {w?.shared && <Lozenge tone="warn">Aynı token (KR-1)</Lozenge>}
+                <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
+              </span>
+            </div>
+          )
+        })}
         <h3 className="u-margin-top-12">Açık bulgular ({openFindings.length})</h3>
         {openFindings.length === 0 ? (
           <p className="sp-note u-margin-top-0">Açık bulgu yok.</p>
@@ -178,11 +191,17 @@ export function SpecDetailPage() {
           ) : undefined
         }
       >
-        <Tabs aria-label="Spec bölümleri" idPrefix="spec" value={tab} onChange={setTab} items={[{ id: 'metin', label: 'Metin' }, { id: 'fark', label: 'Sürüm farkı', count: versions.length }]} />
+        <Tabs aria-label="Spec bölümleri" idPrefix="spec" value={tab} onChange={setTab} items={[{ id: 'metin', label: 'Metin' }, { id: 'duz', label: 'Düz metin' }, { id: 'fark', label: 'Sürüm farkı', count: versions.length }]} />
         <div className="u-margin-top-16">
           <TabPanel idPrefix="spec" id="metin" value={tab}>
             <SpecStepper status={spec.status} />
-            {signed && (
+            {sigInvalid && (
+              <div className="sp-banner warn" role="alert">
+                <ShieldAlert className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>İmza geçersiz: imza sürümü, metin özeti ya da passkey doğrulaması güncel kayıtla uyuşmuyor. Spec yeniden imzalanmalı.</span>
+              </div>
+            )}
+            {signed && !sigInvalid && (
               <div className="sp-banner ok" role="status">
                 <Lock className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>Kilitli · v{spec.signature?.version ?? spec.version} imzalandı.{started && started.length > 0 ? ` ${started.length} bağlı iş Yapılacak'a geçti.` : ''}</span>
@@ -195,6 +214,10 @@ export function SpecDetailPage() {
               </div>
             )}
             <SpecBody spec={spec} showMeta={!customerView} />
+          </TabPanel>
+          <TabPanel idPrefix="spec" id="duz" value={tab}>
+            <p className="sp-note u-margin-top-0">Sunucunun özetlediği (SHA-256) baytların düz metni: imza bu metne bağlanır.</p>
+            <pre className="sp-plain sp-plain-tall" tabIndex={0} aria-label="Düz metin">{spec.body}</pre>
           </TabPanel>
           <TabPanel idPrefix="spec" id="fark" value={tab}>
             <div className="sp-difrow">

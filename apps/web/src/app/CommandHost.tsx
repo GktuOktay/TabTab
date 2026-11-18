@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, Eye, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
-import { useStore } from '../mocks/store'
+import { useScope } from '../mocks/scope'
+import { useActions, useAllProjects, useCustomerView, useDecisions, useIssues, useQuestions, useSpecs } from '../data'
 import { isVisible } from '../mocks/selectors'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
 import { useOverlays } from './overlays'
@@ -12,15 +13,14 @@ import { NAV_GROUPS } from './nav'
 export function CommandHost() {
   const navigate = useNavigate()
   const { paletteOpen, setPalette, openNotifications, openQuick, openProjectForm, toggleSide } = useOverlays()
-  const projects = useStore((s) => s.projects)
-  const questions = useStore((s) => s.questions)
-  const specs = useStore((s) => s.specs)
-  const decisions = useStore((s) => s.decisions)
-  const tasks = useStore((s) => s.issues)
-  const setScope = useStore((s) => s.setScope)
-  const customerView = useStore((s) => s.customerView)
-  const scope = useStore((s) => s.scope)
-  const setCustomerView = useStore((s) => s.setCustomerView)
+  const projects = useAllProjects().data
+  const questions = useQuestions().data
+  const specs = useSpecs().data
+  const decisions = useDecisions().data
+  const tasks = useIssues().data
+  const customerView = useCustomerView()
+  const { scope, setScope } = useScope()
+  const { setCustomerView } = useActions()
   const setTheme = usePreferences((s) => s.setTheme)
   const setMotion = usePreferences((s) => s.setMotion)
 
@@ -43,7 +43,7 @@ export function CommandHost() {
       ...projects.map((p) => ({ id: `scope-${p.id}`, label: `Kapsam: yalnız ${p.title}`, group: 'Proje', icon: LayoutGrid, run: () => setScope([p.id]) })),
       { id: 'scope-all', label: 'Kapsam: tüm projeler', group: 'Proje', icon: LayoutGrid, run: () => setScope([]) },
       { id: 'side', label: 'Sol menüyü daralt', group: 'Komut', icon: PanelLeft, run: toggleSide },
-      { id: 'cust', label: customerView ? 'Müşteri görünümünü kapat' : 'Müşteri görünümünü aç', group: 'Komut', icon: Eye, run: () => setCustomerView(!customerView) },
+      { id: 'cust', label: customerView ? 'Müşteri görünümünü kapat' : 'Müşteri görünümünü aç', group: 'Komut', icon: Eye, run: () => void setCustomerView(!customerView) },
       ...(['light', 'system', 'dark'] as Theme[]).map((t) => ({ id: `theme-${t}`, label: `Tema: ${THEME_LABEL[t]}`, group: 'Ayar', icon: Palette, run: () => setTheme(t) })),
       ...(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ id: `motion-${m}`, label: `Hareket: ${MOTION_LABEL[m]}`, group: 'Ayar', icon: Activity, run: () => setMotion(m) })),
       ...vis(questions).map((q) => ({ id: `q-${q.id}`, label: `${q.key} · ${q.title}`, group: 'Soru', icon: CircleHelp, run: go(`/sorular/${q.id}`) })),

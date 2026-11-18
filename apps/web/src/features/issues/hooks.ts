@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
-import { useStore } from '../../mocks/store'
+import { useAgentList, useIssueMeta, useProject } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { FilterState } from '../../ui'
 import { DEFAULT_PROPS, type Ctx, type DisplayLike } from './model'
@@ -8,30 +8,24 @@ import { DEFAULT_PROPS, type Ctx, type DisplayLike } from './model'
 /** Kapsama göre durum, etiket, cycle, modül, ajan listeleri. */
 export function useIssueCtx(): Ctx {
   const { ids, projects, multi } = useScope()
-  const states = useStore((s) => s.issueStates)
-  const labels = useStore((s) => s.labels)
-  const cycles = useStore((s) => s.cycles)
-  const modules = useStore((s) => s.modules)
-  const agents = useStore((s) => s.agents)
+  const { data: meta } = useIssueMeta()
+  const agents = useAgentList()
   return useMemo(() => {
     const set = new Set(ids)
     const mine = <T extends { projectId: string }>(xs: T[]) => xs.filter((x) => set.has(x.projectId))
-    return { states: mine(states), labels: mine(labels), cycles: mine(cycles), modules: mine(modules), agents, projects, multi }
-  }, [ids, projects, multi, states, labels, cycles, modules, agents])
+    return { states: mine(meta.states), labels: mine(meta.labels), cycles: mine(meta.cycles), modules: mine(meta.modules), agents, projects, multi }
+  }, [ids, projects, multi, meta, agents])
 }
 
 /** Tüm projelerin bağlamı (detay sayfası, tek kayıt için). */
 export function useCtxForProject(projectId: string): Ctx {
-  const states = useStore((s) => s.issueStates)
-  const labels = useStore((s) => s.labels)
-  const cycles = useStore((s) => s.cycles)
-  const modules = useStore((s) => s.modules)
-  const agents = useStore((s) => s.agents)
-  const projects = useStore((s) => s.projects)
+  const { data: meta } = useIssueMeta()
+  const agents = useAgentList()
+  const project = useProject(projectId)
   return useMemo(() => {
     const mine = <T extends { projectId: string }>(xs: T[]) => xs.filter((x) => x.projectId === projectId)
-    return { states: mine(states), labels: mine(labels), cycles: mine(cycles), modules: mine(modules), agents, projects: projects.filter((p) => p.id === projectId), multi: false }
-  }, [projectId, states, labels, cycles, modules, agents, projects])
+    return { states: mine(meta.states), labels: mine(meta.labels), cycles: mine(meta.cycles), modules: mine(meta.modules), agents, projects: project ? [project] : [], multi: false }
+  }, [projectId, meta, agents, project])
 }
 
 /* ---------- görünüm ayarları (kalıcı) ---------- */

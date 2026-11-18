@@ -1,9 +1,25 @@
+import type { Spec } from '@tabtab/domain'
+import { hashBody } from '@tabtab/domain'
+import { versionBody } from '../features/specs/mocks'
+import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
-import { fail, succeed, type Repo } from './types'
+import { ulid } from './ulid'
+import { fail, succeed, type AgentAccount, type AgentToken, type Repo, type SpecView } from './types'
+
+const FORBIDDEN = () => fail('forbidden', 'İşlem reddedildi.', 403)
+const NOT_FOUND = (what: string) => fail('not_found', `${what} bulunamadı.`, 404)
+
+/** Domain `Spec`'ten sunucu alanlarını türetir (sürüm numarası, gövde özeti). */
+export function toSpecView(s: Spec): SpecView {
+  const total = s.versions.length
+  return { ...s, versionN: total, bodyHash: hashBody(s.body), signatureValid: null, versions: s.versions.map((v, i) => ({ ...v, n: total - i })) }
+}
 
 /** Bugünkü zustand store'unu sarar (davranış aynı). Bileşen testleri ve `/_kit` için. Oturum her zaman açık. */
 export function createMockRepo(): Repo {
   const st = () => useStore.getState()
+  const tokens = new Map<string, AgentToken[]>()
+
   return {
     auth: {
       me: async () => succeed({ kind: 'ceo' as const, customerView: st().customerView }),
@@ -11,6 +27,10 @@ export function createMockRepo(): Repo {
       enroll: async () => succeed(undefined),
       recover: async () => succeed(undefined),
       logout: async () => succeed(undefined),
+      setCustomerView: async (on) => {
+        st().setCustomerView(on)
+        return succeed(on)
+      },
     },
     projects: {
       list: async () => succeed(st().projects),
@@ -20,12 +40,178 @@ export function createMockRepo(): Repo {
       },
       create: async (input) => {
         const p = st().createProject(input)
-        return p ? succeed(p) : fail('forbidden', 'İşlem reddedildi.', 403)
+        return p ? succeed(p) : FORBIDDEN()
       },
       update: async (id, patch) => {
         st().updateProject(id, patch)
         const p = st().projects.find((x) => x.id === id)
         return p ? succeed(p) : fail('not_found', 'Proje bulunamadı.', 404)
+      },
+    },
+    issues: {
+      list: async () => succeed(st().issues),
+      get: async (id) => {
+        const i = st().issues.find((x) => x.id === id)
+        return i ? succeed(i) : NOT_FOUND('İş')
+      },
+      meta: async () => succeed({ states: st().issueStates, labels: st().labels, cycles: st().cycles, modules: st().modules }),
+      create: async (input) => {
+        const i = st().createIssue(input)
+        return i ? succeed(i) : FORBIDDEN()
+      },
+      update: async (id, patch) => {
+        const ok = st().updateIssue(id, patch)
+        const i = st().issues.find((x) => x.id === id)
+        return ok && i ? succeed(i) : FORBIDDEN()
+      },
+      bulk: async (ids, patch) => succeed(st().bulkUpdate(ids, patch)),
+      archive: async (id) => {
+        const ok = st().archiveIssue(id)
+        const i = st().issues.find((x) => x.id === id)
+        return ok && i ? succeed(i) : FORBIDDEN()
+      },
+      setParent: async (id, parentId) => {
+        const ok = st().setIssueParent(id, parentId)
+        const i = st().issues.find((x) => x.id === id)
+        return ok && i ? succeed(i) : FORBIDDEN()
+      },
+      addRelation: async (id, type, target) => (st().addRelation(id, type, target) ? succeed(null) : FORBIDDEN()),
+      removeRelation: async (id, target) => (st().removeRelation(id, target) ? succeed(null) : FORBIDDEN()),
+      addComment: async (id, text) => (st().addIssueComment(id, text) ? succeed(null) : FORBIDDEN()),
+    },
+    questions: {
+      list: async () => succeed(st().questions),
+      get: async (id) => {
+        const q = st().questions.find((x) => x.id === id)
+        return q ? succeed(q) : NOT_FOUND('Soru')
+      },
+      answer: async (id, input) => {
+        st().answerQuestion(id, input)
+        const q = st().questions.find((x) => x.id === id)
+        return q && q.answer ? succeed(q) : FORBIDDEN()
+      },
+      comment: async (id, text) => (st().addComment('question', id, text) ? succeed(null) : FORBIDDEN()),
+      toDecision: async (id) => {
+        const did = st().convertQuestionToDecision(id)
+        const d = did ? st().decisions.find((x) => x.id === did) : undefined
+        return d ? succeed(d) : FORBIDDEN()
+      },
+    },
+    decisions: {
+      list: async () => succeed(st().decisions),
+      get: async (id) => {
+        const d = st().decisions.find((x) => x.id === id)
+        return d ? succeed(d) : NOT_FOUND('Karar')
+      },
+      accept: async (id, optionId) => {
+        const ok = st().acceptDecision(id, optionId)
+        const d = st().decisions.find((x) => x.id === id)
+        return ok && d ? succeed(d) : FORBIDDEN()
+      },
+      supersede: async (id, input) => {
+        const nid = st().supersedeDecision(id, input)
+        const d = nid ? st().decisions.find((x) => x.id === nid) : undefined
+        return d ? succeed(d) : FORBIDDEN()
+      },
+      createSpec: async (id, input) => {
+        const sid = st().createSpecFromDecision(id, input)
+        const s = sid ? st().specs.find((x) => x.id === sid) : undefined
+        return s ? succeed(s) : FORBIDDEN()
+      },
+      comment: async (id, text) => (st().addComment('decision', id, text) ? succeed(null) : FORBIDDEN()),
+    },
+    specs: {
+      list: async () => succeed(st().specs.map(toSpecView)),
+      get: async (id) => {
+        const s = st().specs.find((x) => x.id === id)
+        return s ? succeed(toSpecView(s)) : NOT_FOUND('Spec')
+      },
+      versionBody: async (id, n) => {
+        const s = st().specs.find((x) => x.id === id)
+        if (!s) return NOT_FOUND('Spec')
+        const v = toSpecView(s).versions.find((x) => x.n === n)
+        return v ? succeed(versionBody(s, v.version)) : NOT_FOUND('Sürüm')
+      },
+      sign: async (id, shown) => {
+        const s = st().specs.find((x) => x.id === id)
+        if (!s) return NOT_FOUND('Spec')
+        if (s.body !== shown.body) return fail('stale_spec', 'Spec metni değişti; güncel hali yüklendi. İmzayı yeniden başlatın.', 412)
+        const r = st().signSpec(id)
+        return r.ok ? succeed({ unblocked: r.unblocked }) : fail('rule_violation', r.reason, 409)
+      },
+      requestChange: async (id, reason) => {
+        const ok = st().requestSpecChange(id, reason)
+        const s = st().specs.find((x) => x.id === id)
+        return ok && s ? succeed(toSpecView(s)) : FORBIDDEN()
+      },
+      reject: async (id, reason) => {
+        const ok = st().rejectSpec(id, reason)
+        const s = st().specs.find((x) => x.id === id)
+        return ok && s ? succeed(toSpecView(s)) : FORBIDDEN()
+      },
+      comment: async (id, text) => {
+        const s = st().specs.find((x) => x.id === id)
+        if (!s || !text.trim()) return FORBIDDEN()
+        useStore.setState((x) => ({ specs: x.specs.map((y) => (y.id === id ? { ...y, comments: [...y.comments, { id: ulid(), author: 'ceo', text: text.trim(), at: new Date().toISOString() }] } : y)) }))
+        return succeed(null)
+      },
+    },
+    approvals: {
+      list: async () => succeed(st().approvals),
+      decide: async (id, decision, note) => {
+        const ok = st().decideApproval(id, decision, note)
+        const a = st().approvals.find((x) => x.id === id)
+        return ok && a ? succeed(a) : FORBIDDEN()
+      },
+    },
+    expectations: {
+      list: async () => succeed(st().expectations),
+      complete: async (id, note) => {
+        st().completeExpectation(id, note)
+        const e = st().expectations.find((x) => x.id === id)
+        return e && e.status === 'done' ? succeed(e) : FORBIDDEN()
+      },
+    },
+    notifications: {
+      list: async () => succeed(st().notifications),
+      markRead: async (id) => {
+        st().markNotificationRead(id)
+        return succeed(null)
+      },
+      markAllRead: async () => {
+        st().markAllNotificationsRead()
+        return succeed(null)
+      },
+    },
+    audit: {
+      list: async () =>
+        succeed(st().audit),
+      verify: async () => succeed({ ok: true, checked: st().audit.length }),
+    },
+    counters: {
+      get: async () => {
+        const s = st()
+        return succeed(computeCounts(s, { customerView: s.customerView }))
+      },
+    },
+    agents: {
+      list: async (): Promise<ReturnType<typeof succeed<AgentAccount[]>>> =>
+        succeed(st().agents.map((a) => ({ id: a.id, displayName: a.role, pausedAt: a.paused ? new Date().toISOString() : null, tokens: tokens.get(a.id) ?? [] }))),
+      create: async (id, displayName) => succeed({ id, displayName, pausedAt: null, tokens: [] }),
+      createToken: async (agentId, req) => {
+        const id = ulid()
+        const exp = new Date(Date.now() + req.ttlDays * 86_400_000).toISOString()
+        const t: AgentToken = { id, prefix: `tt_agent_${id.slice(0, 6)}`, scopes: req.scopes, projects: req.projects, expiresAt: exp, lastUsedAt: null, revokedAt: null, pausedAt: null }
+        tokens.set(agentId, [...(tokens.get(agentId) ?? []), t])
+        return succeed({ tokenId: id, token: `tt_agent_${id}_${'x'.repeat(43)}` })
+      },
+      revokeToken: async (agentId, tokenId) => {
+        tokens.set(agentId, (tokens.get(agentId) ?? []).map((t) => (t.id === tokenId ? { ...t, revokedAt: new Date().toISOString() } : t)))
+        return succeed(null)
+      },
+      resumeToken: async (agentId, tokenId) => {
+        tokens.set(agentId, (tokens.get(agentId) ?? []).map((t) => (t.id === tokenId ? { ...t, pausedAt: null } : t)))
+        return succeed(null)
       },
     },
   }

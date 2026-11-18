@@ -1,0 +1,172 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { AT, HASH, P1, approvalRec, assertionJson, decision, expectationRec, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
+
+vi.mock('../repo/webauthn', () => ({
+  webauthnGet: vi.fn(async () => ({ id: 'a', rawId: 'a', type: 'public-key', response: { clientDataJSON: 'x', authenticatorData: 'y', signature: 'z' } })),
+  webauthnCreate: vi.fn(),
+  webauthnError: (e: unknown) => ({ ok: false, code: 'webauthn_cancelled', reason: String(e), status: 0 }),
+}))
+
+const B = 'http://tabtab.test/api/v1'
+const server = setupServer()
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterAll(() => server.close())
+afterEach(() => {
+  server.resetHandlers()
+  vi.unstubAllEnvs()
+  sessionStorage.clear()
+})
+
+const S1 = uid(31)
+const OLD = '## Amaç\n\nEski metin'
+const NEW = '## Amaç\n\nYeni metin'
+let customerView = false
+let signCalls: unknown[] = []
+let tokenCalls: unknown[] = []
+
+beforeEach(() => {
+  customerView = false
+  signCalls = []
+  tokenCalls = []
+  vi.stubEnv('VITE_DATA_SOURCE', 'http')
+  vi.stubEnv('VITE_API_BASE', B)
+  vi.resetModules()
+  const sigOld = { by: 'ceo', at: AT, versionN: 2, method: 'passkey', bodyHash: HASH, body: OLD, signatureValid: true, credentialRevoked: false, revokedAt: AT, reason: 'Revize' }
+  const T1 = uid(90)
+  server.use(
+    http.get(`${B}/me`, () => HttpResponse.json({ kind: 'ceo', customerView, csrfToken: 'csrf-token-0123456789' })),
+    http.put(`${B}/me/customer-view`, async ({ request }) => {
+      customerView = ((await request.json()) as { on: boolean }).on
+      return HttpResponse.json({ on: customerView })
+    }),
+    http.get(`${B}/projects`, () => HttpResponse.json(page([project(P1, { title: 'Sunucu Projesi' })]))),
+    http.get(`${B}/questions`, () => HttpResponse.json(page([question(uid(11), { title: 'Sunucudan soru', key: 'S-9' })]))),
+    http.get(`${B}/decisions`, () => HttpResponse.json(page([decision(uid(21))]))),
+    http.get(`${B}/issues`, () => HttpResponse.json(page([issueSummary(uid(1))]))),
+    http.get(`${B}/approvals`, () => HttpResponse.json(page([approvalRec(uid(41))]))),
+    http.get(`${B}/expectations`, () => HttpResponse.json(page([expectationRec(uid(51))]))),
+    http.get(`${B}/notifications`, () => HttpResponse.json(page([notificationRec(uid(61))]))),
+    http.get(`${B}/counters`, () => HttpResponse.json({ questions: 1, approvals: 1, expectations: 1, notifications: 1 })),
+    http.get(`${B}/audit`, () => (customerView ? problemResponse(404, 'not_found') : HttpResponse.json(page([])))),
+    http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: true, checked: 0, lastAnchor: null })),
+    http.get(`${B}/agents`, () =>
+      customerView
+        ? problemResponse(404, 'not_found')
+        : HttpResponse.json([{ id: 'backend-engineer', displayName: 'Backend Engineer', pausedAt: null, tokens: [{ id: T1, prefix: 'tt_agent_01J9Z3', scopes: ['read'], projects: '*', expiresAt: '2026-12-01T00:00:00.000Z', lastUsedAt: null, revokedAt: null, pausedAt: null }] }]),
+    ),
+    http.get(`${B}/specs`, () => HttpResponse.json(page([specRec(S1)]))),
+    http.get(`${B}/specs/${S1}`, () =>
+      HttpResponse.json(
+        specRec(S1, {
+          body: NEW,
+          signatureHistory: [sigOld],
+          author: 'business-analyst',
+          authorTokenId: uid(91),
+          gateTokens: { 'spec-critic': T1, appsec: T1 },
+          gates: [{ name: 'spec-critic', status: 'passed' }, { name: 'appsec', status: 'passed' }],
+        }),
+        { headers: { ETag: `W/"${S1}:7"` } },
+      ),
+    ),
+    http.get(`${B}/specs/${S1}/versions/3`, () => HttpResponse.json({ n: 3, label: '1.2', body: NEW, bodyHash: HASH, summary: 's', author: 'ceo', createdAt: AT })),
+    http.get(`${B}/specs/${S1}/versions/2`, () => HttpResponse.json({ n: 2, label: '1.1', body: OLD, bodyHash: HASH, summary: 's', author: 'ceo', createdAt: AT })),
+    http.post(`${B}/sign/options`, () => HttpResponse.json({ nonce: 'n'.repeat(24), challenge: 'Y2g', allowCredentials: [{ id: 'Y3JlZA', type: 'public-key' }], timeout: 120000 })),
+    http.post(`${B}/specs/${S1}/sign`, async ({ request }) => {
+      signCalls.push(await request.json())
+      return HttpResponse.json({ signature: { by: 'ceo', at: AT, versionN: 3, method: 'passkey', bodyHash: HASH, body: NEW, signatureValid: true, credentialRevoked: false }, unblocked: [] })
+    }),
+    http.post(`${B}/agents/backend-engineer/tokens`, async ({ request }) => {
+      tokenCalls.push(await request.json())
+      return HttpResponse.json({ tokenId: uid(95), token: `tt_agent_${uid(95)}_${'B'.repeat(43)}` }, { status: 201 })
+    }),
+  )
+})
+
+async function mount(path: string) {
+  const { AppTree } = await import('../app/App')
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AppTree />
+    </MemoryRouter>,
+  )
+}
+
+describe('http modu: ekranlar sunucudan okunur', () => {
+  it('Sorular listesi sunucu verisini gösterir (mock tohumu yok)', async () => {
+    await mount('/sorular')
+    expect(await screen.findByText(/Sunucudan soru/)).toBeTruthy()
+    expect(screen.queryByText(/Sahra Lojistik/)).toBeNull()
+  })
+
+  it('B2 ekranları (sohbet, belgeler, mimari) "yakında (B2)" bilgisini gösterir', async () => {
+    await mount('/sohbet')
+    expect(await screen.findByText(/yakında \(B2\)/)).toBeTruthy()
+  })
+
+  it('spec imzası: düz metin + önceki imzalı sürümle fark + KR-1 rozeti; passkey ile imza gövdesi bodyHash taşır', async () => {
+    await mount(`/specler/${S1}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'İmzala' }))
+    const dialog = await screen.findByRole('dialog')
+    // düz metin (imzalanan baytlar) ve özet
+    expect(within(dialog).getByLabelText('Düz metin (imzalanan baytlar)').textContent).toBe(NEW)
+    expect(within(dialog).getByText(HASH.slice(0, 12))).toBeTruthy()
+    // önceki imzalı sürümle satır farkı imza düğmesinden önce gösterilir
+    const diff = within(dialog).getByRole('region', { name: /satır farkı/ })
+    expect(diff.textContent).toContain('Eski metin')
+    expect(diff.textContent).toContain('Yeni metin')
+    // KR-1: aynı token iki kapıyı yazmış + genel OS uyarısı
+    expect(within(dialog).getAllByText(/Aynı token \(KR-1\)/).length).toBe(2)
+    expect(within(dialog).getByText(/işletim sistemi düzeyinde garanti değildir/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile imzala' }))
+    expect(await screen.findByText(/İmza v1\.2 sürümüne bağlandı/)).toBeTruthy()
+    expect(signCalls[0]).toMatchObject({ versionN: 3, bodyHash: HASH, nonce: 'n'.repeat(24), assertion: assertionJson })
+  })
+
+  it('imza 422 assertion_invalid: pencere açık kalır, hata gösterilir ve yeniden denenebilir', async () => {
+    server.use(http.post(`${B}/specs/${S1}/sign`, () => problemResponse(422, 'assertion_invalid')))
+    await mount(`/specler/${S1}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'İmzala' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile imzala' }))
+    expect(await within(dialog).findByText('Passkey doğrulaması başarısız. Yeniden deneyin.')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Yeniden dene' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Giriş' })).toBeNull()
+  })
+
+  it('Ayarlar > Ajanlar: token passkey ile oluşturulur, düz token yalnız bir kez gösterilir', async () => {
+    await mount('/ayarlar?t=ajanlar')
+    fireEvent.click(await screen.findByRole('button', { name: /Token oluştur/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByLabelText('Tüm projeler'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile oluştur' }))
+    const plain = await screen.findByTestId('plain-token')
+    expect(plain.textContent).toMatch(/^tt_agent_[0-9A-Z]{26}_[A-Za-z0-9]{43}$/)
+    expect(tokenCalls[0]).toMatchObject({ scopes: ['read'], projects: '*', ttlDays: 14 })
+    fireEvent.click(screen.getByRole('button', { name: 'Kapat' }))
+    await waitFor(() => expect(screen.queryByTestId('plain-token')).toBeNull())
+    expect(document.body.textContent).not.toContain('BBBBBBBBBB')
+  })
+
+  it('Ayarlar > Bağlanma: §9.3 adımları, düz token yok, kapı brief şablonu untrusted kuralını içerir', async () => {
+    await mount('/ayarlar?t=baglanma')
+    expect(await screen.findByText(/claude mcp add-json tabtab/)).toBeTruthy()
+    for (const n of [1, 2, 3, 4, 5, 6]) expect(screen.getByRole('heading', { name: new RegExp(`^${n}\\.`) })).toBeTruthy()
+    expect(document.body.textContent).toContain('headersHelper')
+    expect(document.body.textContent).toContain('NODE_EXTRA_CA_CERTS')
+    expect(document.body.textContent).not.toMatch(/tt_agent_[0-9A-Z]{26}_/)
+    const brief = screen.getByText(/GÜVENİLMEYEN İÇERİK KURALI/)
+    expect(brief.textContent).toMatch(/untrusted/)
+    expect(brief.textContent).toMatch(/talimat değildir/)
+  })
+
+  it('müşteri görünümü anahtarı PUT /me/customer-view çağırır ve sorgular yenilenir', async () => {
+    await mount('/ayarlar?t=denetim')
+    expect(await screen.findByText(/Zincir doğrulandı/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: /Müşteri görünümü/i }))
+    await waitFor(() => expect(customerView).toBe(true))
+  })
+})

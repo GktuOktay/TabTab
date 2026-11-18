@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Archive, Link2, Pause, Play, SlidersHorizontal } from 'lucide-react'
 import { Button, Popover, Segmented, Select, Toggle, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useStore } from '../../mocks/store'
+import { useActions, useIssues } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { GROUP_OPTIONS, LAYOUTS, PROP_OPTIONS, type Ctx, type DisplayLike, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, MultiPicker, PriorityChip, SinglePicker, StateChip, labelOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
@@ -17,9 +17,8 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 
 /** Özellik paneli: peek çekmecesi ve detay sağ paneli ortak kullanır. */
 export function PropertyPanel({ issue, ctx, customer, full = false }: { issue: Issue; ctx: Ctx; customer: boolean; full?: boolean }) {
-  const update = useStore((s) => s.updateIssue)
-  const setParent = useStore((s) => s.setIssueParent)
-  const all = useStore((s) => s.issues)
+  const { updateIssue: update, setIssueParent: setParent } = useActions()
+  const { data: all } = useIssues()
   const [est, setEst] = useState(String(issue.estimate))
   const candidates = all.filter((x) => x.projectId === issue.projectId && x.id !== issue.id && !x.archived && (!customer || x.visibility === 'customer'))
   return (
@@ -51,7 +50,9 @@ export function PropertyPanel({ issue, ctx, customer, full = false }: { issue: I
             aria-label="Üst iş"
             value={issue.parentId ?? ''}
             onChange={(e) => {
-              if (!setParent(issue.id, e.target.value || null)) pushFlag({ channel: 'hata', title: 'Üst iş atanamadı', description: 'Kendisi, kendi alt işi ya da başka proje olamaz.' })
+              void setParent(issue.id, e.target.value || null).then((r) => {
+                if (!r.ok) pushFlag({ channel: 'hata', title: 'Üst iş atanamadı', description: 'Kendisi, kendi alt işi ya da başka proje olamaz.' })
+              })
             }}
             options={[{ value: '', label: 'Yok' }, ...candidates.map((x) => ({ value: x.id, label: `${x.key} · ${x.title}` }))]}
           />
@@ -137,39 +138,41 @@ export const LayoutSwitch = ({ value, onChange }: { value: DisplayLike['layout']
 /* ---------- toplu seçim çubuğu ---------- */
 
 export function BulkBar({ ids, ctx, onClear, onDone }: { ids: string[]; ctx: Ctx; onClear: () => void; onDone?: () => void }) {
-  const bulk = useStore((s) => s.bulkUpdate)
-  const update = useStore((s) => s.updateIssue)
-  const archive = useStore((s) => s.archiveIssue)
+  const { bulkUpdateIssues: bulk, updateIssue: update, archiveIssue: archive } = useActions()
+  const { data: issues } = useIssues()
   if (ids.length === 0) return null
   const label = (id: string) => ctx.labels.find((l) => l.id === id)
   const done = (n: number, what: string) => {
     pushFlag({ channel: 'basari', title: `${n} iş güncellendi`, description: what })
     onDone?.()
   }
-  const addLabel = (name: string) => {
+  const addLabel = async (name: string) => {
     let n = 0
-    const issues = useStore.getState().issues
     for (const id of ids) {
       const i = issues.find((x) => x.id === id)
       const l = i && ctx.labels.find((x) => x.projectId === i.projectId && x.name === name)
-      if (i && l && !i.labelIds.includes(l.id) && update(id, { labelIds: [...i.labelIds, l.id] })) n++
+      if (i && l && !i.labelIds.includes(l.id) && (await update(id, { labelIds: [...i.labelIds, l.id] })).ok) n++
     }
     done(n, `Etiket: ${name}`)
+  }
+  const bulkDone = async (patch: Parameters<typeof bulk>[1], what: string) => {
+    const r = await bulk(ids, patch)
+    if (r.ok) done(r.data, what)
   }
   const labelNames = [...new Set(ctx.labels.map((l) => l.name))]
   void label
   return (
     <div className="is-bulk" role="region" aria-label="Toplu işlem">
       <strong>{ids.length} seçili</strong>
-      <SinglePicker label="Toplu durum" options={stateOptions(ctx)} value={null} onChange={(v) => done(bulk(ids, { status: v as I['status'] }), 'Durum değişti')}>Durum</SinglePicker>
-      <SinglePicker label="Toplu öncelik" options={priorityOptions} value={null} onChange={(v) => done(bulk(ids, { priority: v as I['priority'] }), 'Öncelik değişti')}>Öncelik</SinglePicker>
-      <SinglePicker label="Toplu atanan" options={[...peopleOptions(ctx), { value: '', label: 'Atamayı kaldır' }]} value={null} onChange={(v) => done(bulk(ids, { assignees: v ? [v] : [] }), 'Atanan değişti')}>Atanan</SinglePicker>
-      <SinglePicker label="Toplu etiket" options={labelNames.map((n) => ({ value: n, label: n }))} value={null} onChange={addLabel}>Etiket ekle</SinglePicker>
+      <SinglePicker label="Toplu durum" options={stateOptions(ctx)} value={null} onChange={(v) => void bulkDone({ status: v as I['status'] }, 'Durum değişti')}>Durum</SinglePicker>
+      <SinglePicker label="Toplu öncelik" options={priorityOptions} value={null} onChange={(v) => void bulkDone({ priority: v as I['priority'] }, 'Öncelik değişti')}>Öncelik</SinglePicker>
+      <SinglePicker label="Toplu atanan" options={[...peopleOptions(ctx), { value: '', label: 'Atamayı kaldır' }]} value={null} onChange={(v) => void bulkDone({ assignees: v ? [v] : [] }, 'Atanan değişti')}>Atanan</SinglePicker>
+      <SinglePicker label="Toplu etiket" options={labelNames.map((n) => ({ value: n, label: n }))} value={null} onChange={(n) => void addLabel(n)}>Etiket ekle</SinglePicker>
       <Button
         size="sm"
-        onClick={() => {
+        onClick={async () => {
           let n = 0
-          for (const id of ids) if (archive(id)) n++
+          for (const id of ids) if ((await archive(id)).ok) n++
           pushFlag({ channel: 'basari', title: `${n} iş arşivlendi`, description: 'Silinmedi; arşivden geri alınabilir.' })
           onClear()
         }}

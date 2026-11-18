@@ -4,7 +4,7 @@ import { Button, Card, ProjectBadge, TabPanel, Tabs } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
 import { PROJECT_STATUS, useProjectStats } from '../features/dashboard/mocks'
 import { useOverlays } from './overlays'
-import { useStore } from '../mocks/store'
+import { useProject } from '../data'
 import { lazyPage } from './lazyPage'
 
 const OverviewPage = lazyPage(() => import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })))
@@ -19,7 +19,7 @@ const TABS = [
 /** /projeler/:projectId: tek proje sayfası. Sekmeler `?t=ozet|amac|ayarlar`; Özet ve Amaç ekranları features/dashboard'dan gelir. */
 export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const { projectId = '' } = useParams()
-  const project = useStore((s) => s.projects.find((p) => p.id === projectId))
+  const project = useProject(projectId)
   const [params, setParams] = useSearchParams()
   const { openProjectForm } = useOverlays()
   const list = useMemo(() => (project ? [project] : []), [project])

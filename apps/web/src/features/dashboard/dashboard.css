@@ -92,3 +92,8 @@
 .pcard h3 a:focus-visible{outline:none}
 .pcard h3 a:focus-visible::after{outline:2px solid var(--focus);outline-offset:2px}
 .pinfo-repos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+
+/* Ayarlar > Ajanlar: düz token bir kez gösterilir */
+.ag-token{display:block;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--bg-sunken);font:13px/20px "JetBrains Mono",monospace;word-break:break-all;user-select:all}
+.ag-code{display:block;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--bg-sunken);font:13px/20px "JetBrains Mono",monospace;white-space:pre-wrap;word-break:break-all;overflow:auto}
+.ag-right{margin-left:auto}

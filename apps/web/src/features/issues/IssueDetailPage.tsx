@@ -5,7 +5,7 @@ import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, 
 import { pushFlag } from '../../ui/flags'
 import { useScopedTo } from '../../mocks/scope'
 import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/selectors'
-import { useStore } from '../../mocks/store'
+import { useActions, useCustomerView, useGit, useIssue, useIssues } from '../../data'
 import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
 import { useCtxForProject } from './hooks'
@@ -53,9 +53,10 @@ function timeline(issue: Issue): Entry[] {
 export function IssueDetailPage() {
   const { id = '' } = useParams()
   // Adres hem iç id'yi hem okunur anahtarı (SRI-51) kabul eder.
-  const issue = useStore((s) => s.issues.find((t) => t.id === id || t.key.toLowerCase() === id.toLowerCase()))
-  const customer = useStore((s) => s.customerView)
+  const { data: issue, status } = useIssue(id)
+  const customer = useCustomerView()
   const to = useScopedTo()
+  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!issue || issue.archived || !isVisible(issue, { customerView: customer })) {
     return (
       <>
@@ -70,9 +71,8 @@ export function IssueDetailPage() {
 function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
   const ctx = useCtxForProject(issue.projectId)
   const to = useScopedTo()
-  const update = useStore((s) => s.updateIssue)
-  const archive = useStore((s) => s.archiveIssue)
-  const all = useStore((s) => s.issues)
+  const { updateIssue: update, archiveIssue: archive } = useActions()
+  const { data: all } = useIssues()
   const [title, setTitle] = useState<string | null>(null)
   const parent = all.find((x) => x.id === issue.parentId)
   const subsAll = all.filter((x) => x.parentId === issue.id && !x.archived && (!customer || x.visibility === 'customer'))
@@ -84,8 +84,8 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
         meta: issue.paused ? <span className="loz warn">Duraklatıldı</span> : undefined,
         actions: !customer && (
           <Button
-            onClick={() => {
-              archive(issue.id)
+            onClick={async () => {
+              if (!(await archive(issue.id)).ok) return
               pushFlag({ channel: 'basari', title: `${issue.key} arşivlendi`, description: 'Silinmedi; arşivden geri alınabilir.' })
             }}
           >
@@ -120,12 +120,12 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
 }
 
 function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue[]; ctx: Ctx; customer: boolean }) {
-  const create = useStore((s) => s.createIssue)
+  const { createIssue: create } = useActions()
   const [v, setV] = useState('')
   const [c0, c1] = subCounts(subs.map((s) => ({ ...s, parentId: parent.id }))).get(parent.id) ?? [0, 0]
   const add = () => {
     if (!v.trim()) return
-    create({ projectId: parent.projectId, title: v.trim(), parentId: parent.id, status: 'todo', moduleId: parent.moduleId, cycleId: parent.cycleId, visibility: parent.visibility })
+    void create({ projectId: parent.projectId, title: v.trim(), parentId: parent.id, status: 'todo', moduleId: parent.moduleId, cycleId: parent.cycleId, visibility: parent.visibility })
     setV('')
   }
   return (
@@ -154,9 +154,8 @@ function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue
 }
 
 function Relations({ issue }: { issue: Issue }) {
-  const all = useStore((s) => s.issues)
-  const add = useStore((s) => s.addRelation)
-  const remove = useStore((s) => s.removeRelation)
+  const { data: all } = useIssues()
+  const { addRelation: add, removeRelation: remove } = useActions()
   const [type, setType] = useState<RelationType>('blocks')
   const [target, setTarget] = useState('')
   const options = all.filter((x) => x.projectId === issue.projectId && x.id !== issue.id && !x.archived && !issue.relations.some((r) => r.issueId === x.id))
@@ -172,7 +171,7 @@ function Relations({ issue }: { issue: Issue }) {
               <span className="loz def">{REL_LABEL[r.type]}</span>
               <span className="is-key">{t?.key}</span>
               <Link className="is-title" to={`/isler/${r.issueId}`}>{t?.title ?? r.issueId}</Link>
-              <Button size="sm" variant="subtle" icon aria-label={`${t?.key ?? ''} ilişkisini kaldır`} onClick={() => remove(issue.id, r.issueId)}>
+              <Button size="sm" variant="subtle" icon aria-label={`${t?.key ?? ''} ilişkisini kaldır`} onClick={() => void remove(issue.id, r.issueId)}>
                 <X size={14} strokeWidth={1.75} aria-hidden="true" />
               </Button>
             </li>
@@ -182,7 +181,7 @@ function Relations({ issue }: { issue: Issue }) {
       <div className="is-reladd">
         <Select aria-label="İlişki türü" value={type} onChange={(e) => setType(e.target.value as RelationType)} options={(Object.keys(REL_LABEL) as RelationType[]).map((k) => ({ value: k, label: REL_LABEL[k] }))} />
         <Select aria-label="Hedef iş" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="İş seçin" options={options.map((o) => ({ value: o.id, label: `${o.key} · ${o.title}` }))} />
-        <Button size="sm" disabled={!target} onClick={() => { if (add(issue.id, type, target)) setTarget('') }}>İlişki ekle</Button>
+        <Button size="sm" disabled={!target} onClick={() => void add(issue.id, type, target).then((r) => r.ok && setTarget(''))}>İlişki ekle</Button>
       </div>
     </section>
   )
@@ -190,8 +189,7 @@ function Relations({ issue }: { issue: Issue }) {
 
 /** Bağlantılar: spec/soru/karar/teslim ve "Kod" alt bölümü (işin anahtarıyla bağlı PR ve commit'ler). Boşsa bölüm çizilmez. */
 function IssueLinks({ issue }: { issue: Issue }) {
-  const prs = useStore((s) => s.pullRequests)
-  const commits = useStore((s) => s.commits)
+  const { pullRequests: prs, commits } = useGit()
   const mine = pullRequestsOfIssue(prs, issue.key)
   const mineCommits = commitsOfIssue(commits, issue.key)
   if (issue.refs.length === 0 && mine.length === 0 && mineCommits.length === 0) return null
@@ -236,7 +234,7 @@ function RefList({ refs }: { refs: IssueRef[] }) {
 }
 
 function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
-  const addComment = useStore((s) => s.addIssueComment)
+  const { addIssueComment: addComment } = useActions()
   const [f, setF] = useState<Filter>('all')
   const [text, setText] = useState('')
   const entries = useMemo(() => timeline(issue).filter((e) => f === 'all' || (f === 'comments' ? e.kind === 'comment' : e.kind === 'activity')), [issue, f])
@@ -256,7 +254,7 @@ function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
         })}
         {entries.length === 0 && <li className="subtle">Kayıt yok.</li>}
       </ol>
-      <form onSubmit={(e) => { e.preventDefault(); if (addComment(issue.id, text)) setText('') }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; const t = text; setText(''); void addComment(issue.id, t).then((r) => { if (!r.ok) setText(t) }) }}>
         <Textarea label="Yorum yaz" value={text} onChange={(e) => setText(e.target.value)} rows={3} />
         <Button type="submit" variant="primary" size="sm" disabled={!text.trim()}>Yorum ekle</Button>
       </form>

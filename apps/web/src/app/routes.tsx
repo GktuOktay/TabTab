@@ -1,6 +1,7 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, PageHeader } from '../ui'
-import { useStore } from '../mocks/store'
+import { EmptyState, PageHeader, PlaceholderPage } from '../ui'
+import { useProject } from '../data'
+import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
 import { lazyPage } from './lazyPage'
 import { LEGACY_SECTIONS } from './nav'
@@ -34,6 +35,14 @@ const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((
 const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then((m) => ({ default: m.ModulesPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
+/**
+ * B2'ye kadar sunucuda karşılığı olmayan ekranlar (sohbet, belge, diyagram, git/teslim, ajan işleri, ister, risk, rapor):
+ * mock modunda olduğu gibi çalışır; http modunda bilgi sayfası gösterir (§2.2, §12.2).
+ */
+function b2(title: string, el: React.ReactNode) {
+  return DATA_SOURCE === 'http' ? <PlaceholderPage title={title} note="Bu ekran yakında (B2): sunucuya henüz taşınmadı." /> : el
+}
+
 export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
   return (
     <>
@@ -58,7 +67,7 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
 function LegacyProjectRedirect() {
   const { projectId = '', '*': rest = '' } = useParams()
   const { search } = useLocation()
-  const exists = useStore((s) => s.projects.some((p) => p.id === projectId))
+  const exists = useProject(projectId) !== undefined
   if (!exists) return <NotFoundPage what="Proje" />
   const [section = '', ...tail] = rest.split('/').filter(Boolean)
   const params = new URLSearchParams(search)
@@ -82,21 +91,21 @@ export function AppRoutes() {
         <Route path="isler/moduller" element={<ModulesPage />} />
         <Route path="isler/:id" element={<IssueDetailPage />} />
         <Route path="plan" element={<PlanPage />} />
-        <Route path="ajanlar" element={<AgentsPage />} />
-        <Route path="sohbet" element={<ChatPage />} />
+        <Route path="ajanlar" element={b2('Ajanlar', <AgentsPage />)} />
+        <Route path="sohbet" element={b2('Sohbet', <ChatPage />)} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />
         <Route path="kararlar" element={<DecisionsListPage />} />
         <Route path="kararlar/:id" element={<DecisionDetailPage />} />
         <Route path="specler" element={<SpecsListPage />} />
         <Route path="specler/:id" element={<SpecDetailPage />} />
-        <Route path="belgeler" element={<DocsListPage />} />
-        <Route path="belgeler/:id" element={<DocDetailPage />} />
-        <Route path="mimari" element={<ArchitecturePage />} />
-        <Route path="raporlar" element={<ReportsPage />} />
-        <Route path="isterler" element={<RequirementsPage />} />
-        <Route path="teslimler" element={<DeliveriesPage />} />
-        <Route path="riskler" element={<RisksPage />} />
+        <Route path="belgeler" element={b2('Belgeler', <DocsListPage />)} />
+        <Route path="belgeler/:id" element={b2('Belge', <DocDetailPage />)} />
+        <Route path="mimari" element={b2('Mimari', <ArchitecturePage />)} />
+        <Route path="raporlar" element={b2('Raporlar', <ReportsPage />)} />
+        <Route path="isterler" element={b2('İsterler', <RequirementsPage />)} />
+        <Route path="teslimler" element={b2('Teslimler', <DeliveriesPage />)} />
+        <Route path="riskler" element={b2('Riskler', <RisksPage />)} />
         <Route path="projeler" element={<ProjectsPage />} />
         <Route path="projeler/:projectId" element={<ProjectPage notFound={<NotFoundPage what="Proje" />} />} />
         <Route path="onaylar" element={<ApprovalsPage />} />

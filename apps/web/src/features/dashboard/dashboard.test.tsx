@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
@@ -108,7 +108,7 @@ describe('proje bilgi kartları ve formu', () => {
     expect(screen.getByRole('button', { name: /Yeni proje/ })).toBeTruthy()
   })
 
-  it('Yeni proje formu adsız kaydetmez, adla proje oluşturur', () => {
+  it('Yeni proje formu adsız kaydetmez, adla proje oluşturur', async () => {
     let created = ''
     wrap(<ProjectFormModal open onClose={() => {}} onCreated={(p) => (created = p.id)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Projeyi oluştur' }))
@@ -117,6 +117,7 @@ describe('proje bilgi kartları ve formu', () => {
     fireEvent.change(screen.getByLabelText(/Proje adı/), { target: { value: 'Deneme Projesi' } })
     fireEvent.change(screen.getByLabelText('Müşteri'), { target: { value: 'Test A.Ş.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Projeyi oluştur' }))
+    await waitFor(() => expect(created).not.toBe(''))
     const p = useStore.getState().projects.find((x) => x.id === created)!
     expect(p.title).toBe('Deneme Projesi')
     expect(p.client).toBe('Test A.Ş.')

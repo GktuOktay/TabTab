@@ -2,8 +2,8 @@ import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { TriangleAlert } from 'lucide-react'
 import { Card, EmptyState, Lozenge, PageHeader } from '../../ui'
-import { useProjectRecords, visibleRecords } from '../../mocks/selectors'
-import { useStore } from '../../mocks/store'
+import { useB2Records, useCustomerView, useProjectRecords } from '../../data'
+import { visibleRecords } from '../../mocks/selectors'
 import './dashboard.css'
 
 const REQ_STATUS = { new: 'Yeni', planned: 'Planlandı', in_progress: 'Sürüyor', delivered: 'Teslim edildi', rejected: 'Reddedildi' } as const
@@ -57,7 +57,7 @@ export function GoalPage() {
 }
 
 function useGoal(projectId: string) {
-  const all = useStore((s) => s.goals)
-  const cv = useStore((s) => s.customerView)
+  const all = useB2Records('goals')
+  const cv = useCustomerView()
   return useMemo(() => visibleRecords(all.filter((g) => g.projectId === projectId), cv), [all, projectId, cv])
 }

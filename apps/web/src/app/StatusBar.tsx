@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Bot, Map, RefreshCw, Activity } from 'lucide-react'
 import { Menu, Popover, cx } from '../ui'
-import { useStore } from '../mocks/store'
+import { useActiveProject, useAgentList, useB2Records } from '../data'
 import { MOTION_LABEL, usePreferences, type Motion } from './preferences'
 import { useOverlays } from './overlays'
 
@@ -10,10 +10,10 @@ const SYNC_TIME = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2
 
 /** Durum çubuğu: bağlantı, çalışan ajanlar, faz, eşitleme, hareket seviyesi, sürüm. */
 export function StatusBar() {
-  const agents = useStore((s) => s.agents)
-  const activeId = useStore((s) => s.activeProjectId)
-  const project = useStore((s) => s.projects.find((p) => p.id === activeId))
-  const phase = useStore((s) => s.phases.find((p) => p.id === project?.activePhaseId))
+  const agents = useAgentList()
+  const project = useActiveProject()
+  const phases = useB2Records('phases')
+  const phase = phases.find((p) => p.id === project?.activePhaseId)
   const motion = usePreferences((s) => s.motion)
   const setMotion = usePreferences((s) => s.setMotion)
   const setPalette = useOverlays((s) => s.setPalette)

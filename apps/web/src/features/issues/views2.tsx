@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, DataTable, EmptyState, ProjectBadge, RelativeTime, type Column, type SortState } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useActions } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
@@ -53,7 +53,7 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
 const DOW = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 
 export function CalendarView(v: ViewProps) {
-  const update = useStore((s) => s.updateIssue)
+  const { updateIssue: update } = useActions()
   const [cur, setCur] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
   const [over, setOver] = useState<string | null>(null)
   const days = useMemo(() => {

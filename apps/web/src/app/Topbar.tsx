@@ -1,8 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { Avatar, Button, CountBadge, Menu, ScopePicker, Segmented, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
-import { useStore } from '../mocks/store'
-import { useCounts } from '../mocks/selectors'
+import { useAllProjects, useCounts } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
 import { useOverlays } from './overlays'
@@ -24,7 +23,7 @@ function CounterButton({ label, count, tone, icon: Icon, onClick, ring }: { labe
 export function Topbar() {
   const navigate = useNavigate()
   const counts = useCounts()
-  const projects = useStore((s) => s.projects)
+  const projects = useAllProjects().data
   const scope = useScope()
   const scoped = useScopedTo()
   const { toggleSide, setPalette, openNotifications, openQuick, openProjectForm } = useOverlays()

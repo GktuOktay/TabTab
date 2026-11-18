@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useStore } from '../../mocks/store'
+import { useAllProjects, useApprovals, useB2Records, useCustomerView, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
 import { visibleRecords } from '../../mocks/selectors'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '@tabtab/domain'
@@ -26,16 +26,16 @@ export interface DashData {
 export function useDashData(): DashData {
   const { ids } = useScope()
   const s = {
-    customerView: useStore((x) => x.customerView),
-    projects: useStore((x) => x.projects),
-    questions: useStore((x) => x.questions),
-    approvals: useStore((x) => x.approvals),
-    expectations: useStore((x) => x.expectations),
-    issues: useStore((x) => x.issues),
-    deliveries: useStore((x) => x.deliveries),
-    reports: useStore((x) => x.reports),
-    risks: useStore((x) => x.risks),
-    notifications: useStore((x) => x.notifications),
+    customerView: useCustomerView(),
+    projects: useAllProjects().data,
+    questions: useQuestions().data,
+    approvals: useApprovals().data,
+    expectations: useExpectations().data,
+    issues: useIssues().data,
+    deliveries: useB2Records('deliveries'),
+    reports: useB2Records('reports'),
+    risks: useB2Records('risks'),
+    notifications: useNotifications().data,
   }
   return useMemo(() => {
     const cv = s.customerView
@@ -117,13 +117,13 @@ export interface ProjectStats {
 
 /** Proje kartı sayaçları (müşteri görünümüne uyar): aktif faz ilerlemesi, açık iş/soru, imza bekleyen spec, risk. */
 export function useProjectStats(projects: Project[]): Record<string, ProjectStats> {
-  const cv = useStore((x) => x.customerView)
-  const phases = useStore((x) => x.phases)
-  const issues = useStore((x) => x.issues)
-  const questions = useStore((x) => x.questions)
-  const approvals = useStore((x) => x.approvals)
-  const specs = useStore((x) => x.specs)
-  const risks = useStore((x) => x.risks)
+  const cv = useCustomerView()
+  const phases = useB2Records('phases')
+  const issues = useIssues().data
+  const questions = useQuestions().data
+  const approvals = useApprovals().data
+  const specs = useSpecs().data
+  const risks = useB2Records('risks')
   return useMemo(() => {
     const out: Record<string, ProjectStats> = {}
     for (const p of projects) {

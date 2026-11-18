@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, DataTable, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useActions, useB2Records } from '../../data'
 import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import type { Project } from '@tabtab/domain'
@@ -26,9 +26,8 @@ export function WaitingPage() {
   const { multi, projects } = useScope()
   const to = useScopedTo()
   const nav = useNavigate()
-  const phases = useStore((s) => s.phases)
-  const answerQuestion = useStore((s) => s.answerQuestion)
-  const decideApproval = useStore((s) => s.decideApproval)
+  const phases = useB2Records('phases')
+  const { answerQuestion, decideApproval } = useActions()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort()
   const [rejectFor, setRejectFor] = useState<{ id: string; title: string } | null>(null)
@@ -65,7 +64,7 @@ export function WaitingPage() {
                 <li key={q.id}>
                   <div className="t">{multi && <ProjectDot projectId={q.projectId} />} <Link to={`/sorular/${q.id}?p=${q.projectId}`}>{q.key} · {q.title}</Link><div className="m">{q.askedBy} · <RelativeTime value={q.createdAt} /></div></div>
                   <div className="dash-acts">
-                    {q.recommendedOptionId && <Button size="sm" aria-label={`${q.key} için öneriyi seç`} onClick={() => answerQuestion(q.id, { optionId: q.recommendedOptionId })}>Öneriyi seç</Button>}
+                    {q.recommendedOptionId && <Button size="sm" aria-label={`${q.key} için öneriyi seç`} onClick={() => void answerQuestion(q.id, { optionId: q.recommendedOptionId })}>Öneriyi seç</Button>}
                     <Button size="sm" variant="subtle" onClick={() => nav(`/sorular/${q.id}?p=${q.projectId}`)}>Aç</Button>
                   </div>
                 </li>
@@ -84,7 +83,7 @@ export function WaitingPage() {
                       <Button size="sm" variant="warn" onClick={() => nav(`/specler/${a.specId}?p=${a.projectId}`)}>İncele ve imzala</Button>
                     ) : (
                       <>
-                        <Button size="sm" variant="primary" aria-label={`${a.title} onayla`} onClick={() => decideApproval(a.id, 'approved')}>Onayla</Button>
+                        <Button size="sm" variant="primary" aria-label={`${a.title} onayla`} onClick={() => void decideApproval(a.id, 'approved')}>Onayla</Button>
                         <Button size="sm" aria-label={`${a.title} reddet`} onClick={() => setRejectFor({ id: a.id, title: a.title })}>Reddet</Button>
                       </>
                     )}
@@ -151,7 +150,7 @@ export function WaitingPage() {
         confirmLabel="Reddet"
         tone="danger"
         onSubmit={(note) => {
-          if (rejectFor) decideApproval(rejectFor.id, 'rejected', note)
+          if (rejectFor) void decideApproval(rejectFor.id, 'rejected', note)
         }}
       />
     </>

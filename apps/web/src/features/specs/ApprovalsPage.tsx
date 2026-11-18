@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCheck } from 'lucide-react'
-import { useStore } from '../../mocks/store'
+import { useActions, useCustomerView, useSpecs } from '../../data'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
 import type { Approval, ApprovalType } from '@tabtab/domain'
 import { applyFilter, Button, Card, ConfirmDialog, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, sortRows, SortMenu, useUrlFilter, useUrlSort, type FilterSpec } from '../../ui'
@@ -27,9 +27,19 @@ export function ApprovalsPage() {
   const to = useScopedTo()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, sortKeys(APPROVAL_SORT))
-  const specs = useStore((s) => s.specs)
-  const customerView = useStore((s) => s.customerView)
-  const decide = useStore((s) => s.decideApproval)
+  const specs = useSpecs().data
+  const customerView = useCustomerView()
+  const { decideApproval } = useActions()
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [errFor, setErrFor] = useState<{ id: string; reason: string } | null>(null)
+  /** Karar; zarf onayları passkey ister: bekleme ve hata (iptal, geçersiz imza) kartta gösterilir. */
+  const decide = async (id: string, d: 'approved' | 'rejected', note?: string) => {
+    setBusyId(id)
+    setErrFor(null)
+    const r = await decideApproval(id, d, note)
+    setBusyId(null)
+    if (!r.ok) setErrFor({ id, reason: r.reason })
+  }
   const [mode, setMode] = useState<Mode>('pending')
   const [type, setType] = useState<TypeFilter>('all')
   const [signFor, setSignFor] = useState<string | null>(null)
@@ -64,7 +74,7 @@ export function ApprovalsPage() {
   const approve = (a: Approval) => {
     if (a.type === 'imza' && a.specId) setSignFor(a.specId)
     else if (a.type === 'silme') setDeleteFor(a)
-    else decide(a.id, 'approved')
+    else void decide(a.id, 'approved')
   }
 
   return (
@@ -118,10 +128,12 @@ export function ApprovalsPage() {
                   </ul>
                 )}
                 {a.specId && <div className="small"><Link to={to(`/specler/${a.specId}`)}>Spec'i oku</Link></div>}
+                {errFor?.id === a.id && <div className="sp-banner warn" role="alert"><span>{errFor.reason}</span></div>}
+                {busyId === a.id && <p className="sp-note" role="status">Passkey doğrulaması bekleniyor…</p>}
                 {a.status === 'pending' ? (
                   <div className="ap-acts">
-                    <Button onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
-                    <Button variant={a.type === 'imza' ? 'warn' : a.type === 'silme' ? 'danger' : 'primary'} onClick={() => approve(a)} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
+                    <Button disabled={busyId === a.id} onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
+                    <Button disabled={busyId === a.id} variant={a.type === 'imza' ? 'warn' : a.type === 'silme' ? 'danger' : 'primary'} onClick={() => approve(a)} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
                       {a.type === 'imza' ? 'İmzala' : 'Onayla'}
                     </Button>
                   </div>
@@ -145,7 +157,7 @@ export function ApprovalsPage() {
         onSubmit={(note) => {
           if (!rejectFor) return
           // İmza onayında ret kalıcı değildir: store spec'i "Değişiklik istendi"ye alır (kalıcı ret spec sayfasındaki ayrı eylem).
-          decide(rejectFor.id, 'rejected', note)
+          void decide(rejectFor.id, 'rejected', note)
         }}
       />
       <ConfirmDialog
@@ -157,7 +169,7 @@ export function ApprovalsPage() {
         tone="danger"
         typeToConfirm="SİL"
         onConfirm={() => {
-          if (deleteFor) decide(deleteFor.id, 'approved', 'Silme onaylandı.')
+          if (deleteFor) void decide(deleteFor.id, 'approved', 'Silme onaylandı.')
           setDeleteFor(null)
         }}
       />

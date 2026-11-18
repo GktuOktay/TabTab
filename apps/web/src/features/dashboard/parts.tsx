@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, CountBadge, EmptyState, Modal, ProjectBadge, RelativeTime, Textarea, type CountTone } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useActions, useAllProjects, useProject } from '../../data'
 import type { AppNotification, Expectation } from '@tabtab/domain'
 import { dyn, pc } from '../../ui/dyn'
 
@@ -28,13 +28,13 @@ export function Section({ title, count, tone, actions, children, id }: { title: 
 }
 
 export function ProjectDot({ projectId, name }: { projectId: string; name?: boolean }) {
-  const p = useStore((s) => s.projects.find((x) => x.id === projectId))
+  const p = useProject(projectId)
   return p ? <ProjectBadge short={p.short} color={p.color} size="sm" title={p.title} name={name ? p.title : undefined} /> : null
 }
 
 /** Ajan etkinliği akışı: bildirimlerden. */
 export function ActivityFeed({ items, empty = 'Henüz etkinlik yok.', badges }: { items: AppNotification[]; empty?: string; badges?: boolean }) {
-  const projects = useStore((s) => s.projects)
+  const projects = useAllProjects().data
   if (!items.length) return <EmptyState title={empty} />
   return (
     <ul className="dash-list" aria-label="Etkinlik akışı">
@@ -53,7 +53,7 @@ export function ActivityFeed({ items, empty = 'Henüz etkinlik yok.', badges }: 
 
 /** "Yaptım + not": beklenen işi kapatmadan önce kısa not alır. */
 export function DoneButton({ e }: { e: Expectation }) {
-  const complete = useStore((s) => s.completeExpectation)
+  const { completeExpectation: complete } = useActions()
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const close = () => {
@@ -71,7 +71,7 @@ export function DoneButton({ e }: { e: Expectation }) {
         footer={
           <>
             <Button variant="subtle" onClick={close}>Vazgeç</Button>
-            <Button variant="primary" onClick={() => { complete(e.id, note); close() }}>Yaptım</Button>
+            <Button variant="primary" onClick={() => { void complete(e.id, note); close() }}>Yaptım</Button>
           </>
         }
       >

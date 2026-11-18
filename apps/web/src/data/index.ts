@@ -1,5 +1,35 @@
 export { DataProvider, createQueryClient } from './DataProvider'
 export { useSession, type SessionState } from './session'
-export { useProjects, useActions, type ProjectActions } from './projects'
+export { useProjects } from './projects'
+export { useAllProjects, useActiveProject, useProject, useRawProjects } from './allProjects'
+export { useActions, type Actions, type ProjectActions } from './actions'
+export {
+  useRecords,
+  useIssues,
+  useIssue,
+  useIssueMeta,
+  useQuestions,
+  useQuestion,
+  useDecisions,
+  useDecision,
+  useSpecs,
+  useSpec,
+  useSpecVersionBody,
+  useApprovals,
+  useExpectations,
+  useNotifications,
+  useAudit,
+  useAuditVerify,
+  useAgentAccounts,
+  useCounts,
+  useCustomerView,
+  useSource,
+  useProjectRecords,
+  useAgentList,
+  type Migrated,
+  type MigratedKey,
+} from './records'
+export { useGit } from './git'
+export { useB2Records, useQuickRequest, useNotifPrefs, type B2Key } from './b2'
 export { keys } from './keys'
 export type { Read } from './types'

@@ -2,7 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { ChevronDown, ChevronRight, GitBranch, MoveRight, Plus } from 'lucide-react'
 import { Button, Checkbox, Menu, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useStore } from '../../mocks/store'
+import { useActions, useIssues, type Actions } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { dropPatch, groupIssues, type Ctx, type DisplayLike, type Group, type GroupKey, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PlusIcon, PriorityChip, QuickAdd, StateChip } from './pickers'
@@ -25,7 +25,7 @@ export function useProject(ctx: Ctx, id: string) {
 }
 
 /** Bir işi (grup anahtarı + grup id) hedefine taşır; olmazsa hata flag'i. Proje değişimi reddedilir. */
-export function applyDrop(ctx: Ctx, issue: Issue, moves: Array<[GroupKey, string]>): boolean {
+export async function applyDrop(ctx: Ctx, issue: Issue, moves: Array<[GroupKey, string]>, update: Actions['updateIssue']): Promise<boolean> {
   let patch: Record<string, unknown> = {}
   for (const [k, id] of moves) {
     const d = dropPatch(k, id, issue, ctx)
@@ -35,7 +35,7 @@ export function applyDrop(ctx: Ctx, issue: Issue, moves: Array<[GroupKey, string
     }
     patch = { ...patch, ...d.patch }
   }
-  return useStore.getState().updateIssue(issue.id, patch)
+  return (await update(issue.id, patch)).ok
 }
 
 const show = (props: PropKey[], k: PropKey) => props.includes(k)
@@ -145,12 +145,13 @@ function BoardCard({ issue, v, moves, groups, gkey, onDragId }: { issue: Issue; 
   const { ctx, display, customer } = v
   const p = display.props
   const proj = useProject(ctx, issue.projectId)
+  const { updateIssue } = useActions()
   const [drag, setDrag] = useState(false)
   const on = v.selected.includes(issue.id)
   const idx = groups.findIndex((g) => g.id === moves[0][1])
   const moveBy = (n: number) => {
     const t = groups[idx + n]
-    if (t) applyDrop(ctx, issue, [[gkey, t.id], ...moves.slice(1)])
+    if (t) void applyDrop(ctx, issue, [[gkey, t.id], ...moves.slice(1)], updateIssue)
   }
   return (
     <div
@@ -176,7 +177,7 @@ function BoardCard({ issue, v, moves, groups, gkey, onDragId }: { issue: Issue; 
         <Menu
           label={`${issue.key} taşı`}
           align="right"
-          items={groups.map((g) => ({ id: g.id, label: g.label, checked: g.id === moves[0][1], onSelect: () => applyDrop(ctx, issue, [[gkey, g.id], ...moves.slice(1)]) }))}
+          items={groups.map((g) => ({ id: g.id, label: g.label, checked: g.id === moves[0][1], onSelect: () => void applyDrop(ctx, issue, [[gkey, g.id], ...moves.slice(1)], updateIssue) }))}
           trigger={(pp) => (
             <Button size="sm" variant="subtle" icon aria-label={`${issue.key} taşı`} {...pp}>
               <MoveRight size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -216,15 +217,17 @@ function BoardColumns({ items, v, lane }: { items: Issue[]; v: ViewProps; lane: 
   const [over, setOver] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
+  const { updateIssue } = useActions()
+  const { data: allIssues } = useIssues()
   const cols = groupIssues(items, display.group, ctx, true)
   const laneMove: Array<[GroupKey, string]> = lane ? [[display.subGroup, lane.id]] : []
   const drop = (e: DragEvent, col: Group) => {
     e.preventDefault()
     setOver(null)
     const id = e.dataTransfer.getData('text/plain') || dragId
-    const issue = v.issues.find((x) => x.id === id) ?? useStore.getState().issues.find((x) => x.id === id)
+    const issue = v.issues.find((x) => x.id === id) ?? allIssues.find((x) => x.id === id)
     setDragId(null)
-    if (issue) applyDrop(ctx, issue, [[display.group, col.id], ...laneMove])
+    if (issue) void applyDrop(ctx, issue, [[display.group, col.id], ...laneMove], updateIssue)
   }
   return (
     <div className="is-board">

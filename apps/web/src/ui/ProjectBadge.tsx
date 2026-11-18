@@ -1,4 +1,4 @@
-import { useStore } from '../mocks/store'
+import { useRawProjects } from '../data/allProjects'
 import { cx } from './cx'
 import { dyn } from './dyn'
 
@@ -19,7 +19,8 @@ export interface ProjectBadgeProps {
 
 /** Proje logosu (yuvarlatılmış kare, `--r-sm`) ya da logo yoksa proje rengi + kısa kod karesi. Avatar, satır rozeti, kanban kartı, sohbet kanalı: her yerde aynı. */
 export function ProjectBadge({ short, color, logo, size = 'md', name, title, className }: ProjectBadgeProps) {
-  const stored = useStore((s) => (logo === undefined ? s.projects.find((p) => p.short === short && p.color === color)?.logo : undefined))
+  const projects = useRawProjects().data
+  const stored = logo === undefined ? projects.find((p) => p.short === short && p.color === color)?.logo : undefined
   const src = logo === undefined ? stored : logo
   const labelled = title && !name
   const badge = (

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { PenLine } from 'lucide-react'
-import { ConfirmDialog, NotificationCenter, pushFlag, type NotificationAction, type NotificationEntry } from '../ui'
-import { useStore } from '../mocks/store'
+import { NotificationCenter, pushFlag, type NotificationAction, type NotificationEntry } from '../ui'
+import { useActions, useActiveProject, useApprovals, useCustomerView, useNotifications, useRawProjects, useSpecs } from '../data'
+import { SignModal } from '../features/specs/SignModal'
+import { useScope } from '../mocks/scope'
 import { isVisible } from '../mocks/selectors'
 import { dayLabel, timeOfDay } from '../mocks/format'
 import { useOverlays } from './overlays'
@@ -11,16 +12,15 @@ import { useOverlays } from './overlays'
 export function NotificationHost() {
   const navigate = useNavigate()
   const { ncOpen, ncTab, closeNotifications, setNcTab } = useOverlays()
-  const notifications = useStore((s) => s.notifications)
-  const approvals = useStore((s) => s.approvals)
-  const specs = useStore((s) => s.specs)
-  const activeId = useStore((s) => s.activeProjectId)
-  const customerView = useStore((s) => s.customerView)
-  const scope = useStore((s) => s.scope)
-  const projects = useStore((s) => s.projects)
-  const markRead = useStore((s) => s.markNotificationRead)
-  const markAll = useStore((s) => s.markAllNotificationsRead)
-  const signSpec = useStore((s) => s.signSpec)
+  const notifications = useNotifications().data
+  const approvals = useApprovals().data
+  const specs = useSpecs().data
+  const active = useActiveProject()
+  const activeId = active?.id
+  const customerView = useCustomerView()
+  const { scope } = useScope()
+  const projects = useRawProjects().data
+  const { markNotificationRead: markRead, markAllNotificationsRead: markAll } = useActions()
   const [scoped, setScoped] = useState(false)
   const [signId, setSignId] = useState<string | null>(null)
 
@@ -71,9 +71,9 @@ export function NotificationHost() {
         items={items}
         tab={ncTab}
         onTabChange={setNcTab}
-        onRead={markRead}
+        onRead={(id) => void markRead(id)}
         onReadAll={() => {
-          markAll()
+          void markAll()
           pushFlag({ channel: 'basari', title: 'Tümü okundu', description: 'Bildirimler okundu olarak işaretlendi.' })
         }}
         onAction={onAction}
@@ -83,19 +83,7 @@ export function NotificationHost() {
         }}
         projectScope={{ label: `Bu proje (${projects.find((p) => p.id === activeId)?.title ?? ''})`, active: scoped, onToggle: () => setScoped((v) => !v) }}
       />
-      <ConfirmDialog
-        open={Boolean(sign)}
-        onClose={() => setSignId(null)}
-        tone="warn"
-        title={sign ? `${sign.key} v${sign.version}'i imzala` : 'İmzala'}
-        description={sign ? <>İmza bu sürüme bağlanır. Spec değişirse yeniden imza istenir. Kapılar: {sign.gates.filter((g) => g.status === 'passed').length}/{sign.gates.filter((g) => g.status !== 'na').length} geçti.</> : null}
-        confirmLabel="Passkey ile imzala"
-        confirmIcon={<PenLine size={16} strokeWidth={1.75} aria-hidden="true" />}
-        onConfirm={() => {
-          if (signId) signSpec(signId)
-          setSignId(null)
-        }}
-      />
+      {sign && <SignModal spec={sign} open onClose={() => setSignId(null)} />}
     </>
   )
 }

@@ -23,23 +23,32 @@ function lazyHttpRepo(): Repo {
   let loaded: Promise<Repo> | undefined
   const load = () =>
     (loaded ??= import('./http').then((m) => m.createHttpRepo({ baseUrl: import.meta.env.VITE_API_BASE, onUnauthenticated: () => unauth.forEach((f) => f()) })))
+  /** Her modülün yöntemleri çağrıldığında gerçek HttpRepo yüklenir ve çağrı ona aktarılır. */
+  const lazyModule = <K extends keyof Repo>(name: K): Repo[K] =>
+    new Proxy({} as Repo[K], {
+      get:
+        (_t, method: string) =>
+        async (...args: unknown[]) => {
+          const mod = (await load())[name] as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+          return mod[method]!(...args)
+        },
+    })
   return {
-    auth: {
-      me: async () => (await load()).auth.me(),
-      login: async () => (await load()).auth.login(),
-      enroll: async (c) => (await load()).auth.enroll(c),
-      recover: async (c) => (await load()).auth.recover(c),
-      logout: async () => (await load()).auth.logout(),
-    },
-    projects: {
-      list: async () => (await load()).projects.list(),
-      get: async (id) => (await load()).projects.get(id),
-      create: async (i) => (await load()).projects.create(i),
-      update: async (id, p) => (await load()).projects.update(id, p),
-    },
+    auth: lazyModule('auth'),
+    projects: lazyModule('projects'),
+    issues: lazyModule('issues'),
+    questions: lazyModule('questions'),
+    decisions: lazyModule('decisions'),
+    specs: lazyModule('specs'),
+    approvals: lazyModule('approvals'),
+    expectations: lazyModule('expectations'),
+    notifications: lazyModule('notifications'),
+    audit: lazyModule('audit'),
+    counters: lazyModule('counters'),
+    agents: lazyModule('agents'),
   }
 }
 
 export const repo: Repo = DATA_SOURCE === 'http' ? lazyHttpRepo() : createMockRepo()
 
-export type { Repo, Result, Session } from './types'
+export type * from './types'

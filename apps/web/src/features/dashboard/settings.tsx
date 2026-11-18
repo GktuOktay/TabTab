@@ -1,13 +1,12 @@
 import { Checkbox, Segmented, Select, Toggle, useFlags } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useNotifPrefs } from '../../data'
 import { NOTIF_EVENTS } from '../../mocks/prefs'
 import type { NotifLevel, NotifPrefs, NotifRow } from '@tabtab/domain'
 import './dashboard.css'
 
 /** Bildirim ayar matrisi (bilesenler.html §02). Değerler store'da (prefs) durur ve tarayıcıda saklanır (mock). */
 export function NotificationPrefs() {
-  const p = useStore((s) => s.prefs)
-  const setPrefs = useStore((s) => s.setNotifPrefs)
+  const [p, setPrefs] = useNotifPrefs()
   const { lifeSeconds, setLife } = useFlags()
   const save = (patch: Partial<NotifPrefs>) => setPrefs(patch)
   const setCell = (ev: string, i: 0 | 1 | 2, v: boolean) => save({ matrix: { ...p.matrix, [ev]: p.matrix[ev].map((x, j) => (j === i ? v : x)) as NotifRow } })

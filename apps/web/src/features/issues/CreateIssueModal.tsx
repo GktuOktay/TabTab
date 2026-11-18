@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Input, Modal, Select, Textarea, Toggle, Avatar } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useStore } from '../../mocks/store'
+import { useActions, useIssues } from '../../data'
 import type { IssueStatus, Priority } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, personOf, type Ctx } from './model'
 import { DateValue, MultiPicker, SinglePicker, cycleOptions, labelOptions, moduleOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
@@ -34,9 +34,8 @@ export interface CreateIssueProps {
 }
 
 export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssueProps) {
-  const create = useStore((s) => s.createIssue)
-  const setParent = useStore((s) => s.setIssueParent)
-  const all = useStore((s) => s.issues)
+  const { createIssue: create, setIssueParent: setParent } = useActions()
+  const { data: all } = useIssues()
   const nav = useNavigate()
   const defaultProject = initial?.projectId ?? ctx.projects[0]?.id ?? ''
   const [f, setF] = useState<Form>(() => ({ ...blank(defaultProject), ...initial }))
@@ -56,13 +55,13 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
 
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }))
   const parents = useMemo(() => all.filter((x) => x.projectId === f.projectId && !x.archived), [all, f.projectId])
-  const submit = () => {
+  const submit = async () => {
     if (!f.title.trim()) {
       setErr('Başlık gerekli.')
       titleEl()?.focus()
       return
     }
-    const issue = create({
+    const r = await create({
       projectId: f.projectId,
       title: f.title,
       description: f.description,
@@ -76,8 +75,9 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
       moduleId: f.moduleId || null,
       parentId: null,
     })
-    if (!issue) return
-    if (f.parentId) setParent(issue.id, f.parentId)
+    if (!r.ok) return
+    const issue = r.data
+    if (f.parentId) await setParent(issue.id, f.parentId)
     pushFlag({ channel: 'basari', title: `${issue.key} oluşturuldu`, description: issue.title, actions: [{ label: 'Aç', onClick: () => nav(`/isler/${issue.id}`) }] })
     if (another) {
       set({ title: '', description: '' })
@@ -99,11 +99,11 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
           <Toggle label="Bir tane daha oluştur" checked={another} onChange={setAnother} />
           <span className="u-flex-1" />
           <Button onClick={onClose}>İptal</Button>
-          <Button variant="primary" onClick={submit}>İş oluştur</Button>
+          <Button variant="primary" onClick={() => void submit()}>İş oluştur</Button>
         </>
       }
     >
-      <form className="is-create" onSubmit={(e) => { e.preventDefault(); submit() }}>
+      <form className="is-create" onSubmit={(e) => { e.preventDefault(); void submit() }}>
         <Select
           label="Proje"
           value={f.projectId}

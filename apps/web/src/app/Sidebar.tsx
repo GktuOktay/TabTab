@@ -2,8 +2,7 @@ import { useId } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, ClipboardList, Inbox, Settings, ShieldCheck } from 'lucide-react'
 import { CountBadge, CustomerViewToggle, ScopePicker, cx, type CountTone } from '../ui'
-import { useStore } from '../mocks/store'
-import { useCounts } from '../mocks/selectors'
+import { useActions, useAllProjects, useCounts, useCustomerView, useQuestions, useSpecs } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
@@ -34,11 +33,13 @@ export function Sidebar() {
   const navigate = useNavigate()
   const scope = useScope()
   const scoped = useScopedTo()
-  const projects = useStore((s) => s.projects)
-  const openQuestions = useStore((s) => s.questions.filter((q) => scope.ids.includes(q.projectId) && q.status === 'open').length)
-  const awaitingSpecs = useStore((s) => s.specs.filter((x) => scope.ids.includes(x.projectId) && x.status === 'awaiting_signature').length)
-  const customerView = useStore((s) => s.customerView)
-  const setCustomerView = useStore((s) => s.setCustomerView)
+  const projects = useAllProjects().data
+  const questions = useQuestions().data
+  const specs = useSpecs().data
+  const openQuestions = questions.filter((q) => scope.ids.includes(q.projectId) && q.status === 'open').length
+  const awaitingSpecs = specs.filter((x) => scope.ids.includes(x.projectId) && x.status === 'awaiting_signature').length
+  const customerView = useCustomerView()
+  const { setCustomerView } = useActions()
   const { openNotifications, closeMobSide, mobSideOpen } = useOverlays()
 
   const projectsItem = NAV_GROUPS.find((g) => g.id === 'projeler')?.items[0]

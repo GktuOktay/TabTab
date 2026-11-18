@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useStore } from './store'
+import { useStore, type MockData } from './store'
+import { useRawProjects } from '../data/allProjects'
+import { useCustomerView, useSource, type SourceKey } from '../data/records'
 import { isVisible } from './selectors'
 import type { Project, Visibility } from '@tabtab/domain'
 
@@ -34,7 +36,7 @@ export interface ScopeApi {
 /** Global kapsam (store + URL). Okuma ve yazma; URL senkronu AppShell'deki `useScopeSync` yapar. */
 export function useScope(): ScopeApi {
   const scope = useStore((s) => s.scope)
-  const all = useStore((s) => s.projects)
+  const all = useRawProjects().data
   const setScopeRaw = useStore((s) => s.setScope)
   const projects = useMemo(() => (scope.length ? all.filter((p) => scope.includes(p.id)) : all), [scope, all])
   const ids = useMemo(() => projects.map((p) => p.id), [projects])
@@ -58,13 +60,15 @@ export function useScope(): ScopeApi {
  */
 export function useScopeSync() {
   const [params, setParams] = useSearchParams()
-  const projects = useStore((s) => s.projects)
+  const projects = useRawProjects().data
   const scope = useStore((s) => s.scope)
   const setScope = useStore((s) => s.setScope)
   const lastUrl = useRef<string | null>(null)
   const raw = params.get(SCOPE_PARAM)
 
   useEffect(() => {
+    // http modunda projeler yüklenene kadar adres kapsamı korunur (yüklenmeden doğrulanamaz).
+    if (!projects.length) return
     const urlKey = key(parseScope(raw, projects))
     const storeKey = key(scope)
     const urlChanged = lastUrl.current !== urlKey
@@ -110,15 +114,20 @@ type ScopedKey =
  * Kapsamdaki projelerin kayıtları. Müşteri görünümü uygulanır; arşivli işler (`issues`) gizlenir.
  * Örn. `useScopedRecords('questions')`.
  */
+/**
+ * Kapsamdaki projelerin kayıtları. Müşteri görünümü uygulanır; arşivli işler (`issues`) gizlenir.
+ * Taşınan türler (§12.2) veri katmanından (mock: store, http: sunucu) gelir; B2 türleri mock store'dadır (http'de boş).
+ * Örn. `useScopedRecords('questions')`.
+ */
 export function useScopedRecords<K extends ScopedKey>(type: K) {
-  const all = useStore((s) => s[type])
-  const customerView = useStore((s) => s.customerView)
+  const source = useSource(type as SourceKey)
+  const customerView = useCustomerView()
   const { ids } = useScope()
   return useMemo(() => {
-    let rows = (all as Array<{ projectId: string; visibility?: Visibility; archived?: boolean }>).filter((r) => isVisible(r, { customerView, scope: ids }))
+    let rows = (source as Array<{ projectId: string; visibility?: Visibility; archived?: boolean }>).filter((r) => isVisible(r, { customerView, scope: ids }))
     if (type === 'issues') rows = rows.filter((r) => !r.archived)
-    return rows as unknown as (typeof all)[number][]
-  }, [all, ids, customerView, type])
+    return rows as unknown as MockData[K]
+  }, [source, ids, customerView, type])
 }
 
 /**

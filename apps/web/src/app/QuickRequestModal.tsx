@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Modal, Select, Textarea } from '../ui'
-import { useStore } from '../mocks/store'
+import { useActiveProject, useAllProjects, useQuickRequest } from '../data'
 import { useOverlays } from './overlays'
 import { TabTabMark } from './TabTabMark'
 
@@ -14,9 +14,9 @@ export function QuickRequestModal() {
 
 function QuickRequestDialog() {
   const { quickText, closeQuick } = useOverlays()
-  const projects = useStore((s) => s.projects)
-  const activeId = useStore((s) => s.activeProjectId)
-  const create = useStore((s) => s.createQuickRequest)
+  const projects = useAllProjects().data
+  const activeId = useActiveProject()?.id ?? ''
+  const create = useQuickRequest()
   const [text, setText] = useState(quickText)
   const [projectId, setProjectId] = useState(activeId)
   const [lane, setLane] = useState<Lane>('auto')
@@ -27,7 +27,7 @@ function QuickRequestDialog() {
       setError('Ne istediğinizi kısaca yazın.')
       return
     }
-    create({ text, projectId, lane })
+    create?.({ text, projectId: projectId || activeId, lane })
     closeQuick()
   }
 
@@ -47,7 +47,7 @@ function QuickRequestDialog() {
           <Button variant="subtle" onClick={closeQuick}>
             Vazgeç
           </Button>
-          <Button variant="primary" onClick={submit}>
+          <Button variant="primary" onClick={submit} disabled={!create}>
             <TabTabMark size={16} />
             Tab Tab
           </Button>
@@ -60,9 +60,13 @@ function QuickRequestDialog() {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit()
         }}
       >
-        <p className="subtle u-margin-0">
-          Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.
-        </p>
+        {create ? (
+          <p className="subtle u-margin-0">
+            Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.
+          </p>
+        ) : (
+          <p className="subtle u-margin-0" role="status">Hızlı istek yakında (B2): sohbet sunucuya taşınınca açılır.</p>
+        )}
         <Textarea label="Ne istiyorsunuz?" required placeholder="ör. Müşteri portalına e-posta ile giriş" value={text} onChange={(e) => { setText(e.target.value); setError('') }} error={error} />
         <div className="grid u-grid-template-columns-1fr-1fr">
           <Select label="Proje" value={projectId} onChange={(e) => setProjectId(e.target.value)} options={projects.map((p) => ({ value: p.id, label: p.title }))} />

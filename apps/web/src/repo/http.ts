@@ -1,7 +1,9 @@
-import { CreateProjectInput, LoginOptionsResponse, LoginVerifyResponse, Me, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
+import { CreateProjectInput, LoginOptionsResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
 import type { Project } from '@tabtab/domain'
 import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
+import { CustomerViewResponse } from '@tabtab/api-contract'
+import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
 import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
 import { webauthnCreate, webauthnError, webauthnGet } from './webauthn'
 
@@ -37,7 +39,7 @@ function makeAuth(c: HttpClient): AuthRepo {
   }
   return {
     async me() {
-      const r = await c.request('GET', '/me', { schema: Me, noRedirect: true })
+      const r = await c.fetchMe()
       if (!r.ok) return r
       const m = r.data
       const s: Session = m.kind === 'ceo' ? { kind: 'ceo', customerView: m.customerView } : { kind: 'agent', agentId: m.agentId }
@@ -55,6 +57,10 @@ function makeAuth(c: HttpClient): AuthRepo {
       }),
     enroll: (enrollCode) => register(c, { enrollCode }, guard),
     recover: (recoveryCode) => register(c, { recoveryCode }, guard),
+    async setCustomerView(on) {
+      const r = await c.request('PUT', '/me/customer-view', { body: { on }, schema: CustomerViewResponse })
+      return r.ok ? succeed(r.data.on) : r
+    },
     async logout() {
       const r = await c.request('POST', '/auth/logout', { secret: true, noRedirect: true })
       c.csrf.set(null)
@@ -135,5 +141,19 @@ function makeProjects(c: HttpClient): ProjectsRepo {
 
 export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: HttpClient } {
   const client = new HttpClient(o)
-  return { client, auth: makeAuth(client), projects: makeProjects(client) }
+  return {
+    client,
+    auth: makeAuth(client),
+    projects: makeProjects(client),
+    issues: makeIssues(client),
+    questions: makeQuestions(client),
+    decisions: makeDecisions(client),
+    specs: makeSpecs(client),
+    approvals: makeApprovals(client),
+    expectations: makeExpectations(client),
+    notifications: makeNotifications(client),
+    audit: makeAudit(client),
+    counters: makeCounters(client),
+    agents: makeAgents(client),
+  }
 }

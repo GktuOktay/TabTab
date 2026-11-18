@@ -1,0 +1,463 @@
+import {
+  AgentView,
+  Approval as ApprovalSchema,
+  ApprovalPage,
+  AuditPage,
+  AuditVerify,
+  BulkIssuesResponse,
+  Comment as CommentSchema,
+  Counters,
+  CreateIssueResponse,
+  CreateTokenResponse,
+  Cycle as CycleSchema,
+  Decision as DecisionSchema,
+  DecisionPage,
+  Expectation as ExpectationSchema,
+  ExpectationPage,
+  Issue as IssueSchema,
+  IssueComment,
+  IssuePage,
+  IssueRelation,
+  IssueState as IssueStateSchema,
+  Label as LabelSchema,
+  MarkReadResponse,
+  Module as ModuleSchema,
+  NotificationPage,
+  PatchIssueResponse,
+  Question as QuestionSchema,
+  QuestionPage,
+  SignOptionsResponse,
+  SignSpecResponse,
+  Spec as SpecSchema,
+  SpecPage,
+  SpecVersion,
+  z,
+} from '@tabtab/api-contract'
+import type { Issue } from '@tabtab/domain'
+import type { HttpClient, Schema } from './http-client'
+import { toApproval, toAudit, toCycle, toDecision, toExpectation, toIssue, toLabel, toModule, toNotification, toQuestion, toSpec, toState } from './http-map'
+import { fail, succeed, type AgentAccount, type AgentsRepo, type ApprovalsRepo, type AuditRepo, type CountersRepo, type DecisionsRepo, type ExpectationsRepo, type IssueMeta, type IssuePatch, type IssuesRepo, type NotificationsRepo, type QuestionsRepo, type Result, type SpecsRepo } from './types'
+import { webauthnError, webauthnGet } from './webauthn'
+
+const MAX_PAGES = 20
+const enc = encodeURIComponent
+
+/** Tüm sayfaları toplar (`limit=200`, en çok 20 sayfa). */
+export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema<{ items: T[]; nextCursor: string | null }>, map: (x: T) => U | null): Promise<Result<U[]>> {
+  const out: U[] = []
+  let cursor: string | null = null
+  const sep = path.includes('?') ? '&' : '?'
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const r: Result<{ items: T[]; nextCursor: string | null }> = await c.request('GET', `${path}${sep}limit=200${cursor ? `&cursor=${enc(cursor)}` : ''}`, { schema })
+    if (!r.ok) return r
+    for (const x of r.data.items) {
+      const m = map(x)
+      if (m !== null) out.push(m)
+    }
+    cursor = r.data.nextCursor
+    if (!cursor) break
+  }
+  return succeed(out)
+}
+
+/* ---------- WebAuthn imza yardımcıları ---------- */
+
+type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
+export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
+
+/**
+ * `/sign/options` -> `navigator.credentials.get` (§12.1). Hata ve iptal `Result` olarak döner;
+ * `403 webauthn_required` ve `422 assertion_invalid` çağıran tarafta imza penceresinde kalır (yalnız 401 girişe atar).
+ */
+export async function signWithPasskey(c: HttpClient, body: SignBody): Promise<Result<{ nonce: string; assertion: Assertion }>> {
+  const o = await c.request('POST', '/sign/options', { body, schema: SignOptionsResponse, secret: true })
+  if (!o.ok) return o
+  try {
+    const assertion = await webauthnGet({ challenge: o.data.challenge, allowCredentials: o.data.allowCredentials, timeout: o.data.timeout, userVerification: 'required' })
+    return succeed({ nonce: o.data.nonce, assertion })
+  } catch (e) {
+    return webauthnError(e)
+  }
+}
+
+const StateList = z.array(IssueStateSchema)
+const LabelList = z.array(LabelSchema)
+const CycleList = z.array(CycleSchema)
+const ModuleList = z.array(ModuleSchema)
+const ProjectIds = z.object({ items: z.array(z.object({ id: z.string() })), nextCursor: z.string().nullable() })
+
+/* ---------- işler ---------- */
+
+interface IssuePatchBody {
+  title?: string
+  body?: string
+  priority?: string
+  assignee?: string | null
+  labels?: string[]
+  cycleId?: string | null
+  moduleIds?: string[]
+  estimate?: number
+  startDate?: string | null
+  due?: string | null
+  paused?: boolean
+  stateId?: string
+}
+
+/** Ön yüz yaması -> REST gövdesi. `status` (durum kısa adı) ayrı döner: `:move` ile uygulanır. */
+export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Issue['status'] } {
+  const body: IssuePatchBody = {}
+  if (p.title !== undefined) body.title = p.title
+  if (p.description !== undefined) body.body = p.description
+  if (p.priority !== undefined) body.priority = p.priority
+  if (p.assignees !== undefined) body.assignee = p.assignees[0] ?? null
+  if (p.labelIds !== undefined) body.labels = p.labelIds
+  if (p.cycleId !== undefined) body.cycleId = p.cycleId
+  if (p.moduleId !== undefined) body.moduleIds = p.moduleId ? [p.moduleId] : []
+  if (p.estimate !== undefined) body.estimate = p.estimate
+  if (p.startDate !== undefined) body.startDate = p.startDate
+  if (p.dueDate !== undefined) body.due = p.dueDate
+  if (p.paused !== undefined) body.paused = p.paused
+  if (p.stateId !== undefined) body.stateId = p.stateId
+  return { body, status: p.stateId === undefined ? p.status : undefined }
+}
+
+export function makeIssues(c: HttpClient): IssuesRepo {
+  const res = (id: string) => ({ resource: `/issues/${enc(id)}` })
+  const patch = async (id: string, p: IssuePatch): Promise<Result<Issue>> => {
+    const { body, status } = toIssuePatch(p)
+    let last: Result<Issue> | null = null
+    if (Object.keys(body).length) {
+      const r = await c.request('PATCH', `/issues/${enc(id)}`, { body, schema: PatchIssueResponse, ifMatch: true })
+      if (!r.ok) return r
+      last = succeed(toIssue(r.data.issue))
+    }
+    if (status) {
+      const r = await c.request('POST', `/issues/${enc(id)}:move`, { body: { status }, schema: IssueSchema, ifMatch: true, ...res(id) })
+      if (!r.ok) return r
+      last = succeed(toIssue(r.data))
+    }
+    return last ?? c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema }).then((r) => (r.ok ? succeed(toIssue(r.data)) : r))
+  }
+  return {
+    list: () => fetchAll(c, '/issues', IssuePage, toIssue),
+    async get(id) {
+      const r = await c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema })
+      return r.ok ? succeed(toIssue(r.data)) : r
+    },
+    async meta() {
+      const ps = await fetchAll(c, '/projects', ProjectIds, (p) => p.id)
+      if (!ps.ok) return ps
+      const out = { states: [] as IssueMeta['states'], labels: [] as IssueMeta['labels'], cycles: [] as IssueMeta['cycles'], modules: [] as IssueMeta['modules'] }
+      const per = await Promise.all(
+        ps.data.map(async (id) => ({
+          s: await c.request('GET', `/projects/${id}/states`, { schema: StateList }),
+          l: await c.request('GET', `/projects/${id}/labels`, { schema: LabelList }),
+          cy: await c.request('GET', `/projects/${id}/cycles`, { schema: CycleList }),
+          m: await c.request('GET', `/projects/${id}/modules`, { schema: ModuleList }),
+        })),
+      )
+      for (const { s, l, cy, m } of per) {
+        if (!s.ok) return s
+        if (!l.ok) return l
+        if (!cy.ok) return cy
+        if (!m.ok) return m
+        out.states.push(...s.data.map(toState))
+        out.labels.push(...l.data.map(toLabel))
+        out.cycles.push(...cy.data.map(toCycle))
+        out.modules.push(...m.data.map(toModule))
+      }
+      return succeed(out)
+    },
+    async create(i) {
+      const r = await c.request('POST', '/issues', {
+        body: JSON.parse(
+          JSON.stringify({
+            projectId: i.projectId,
+            title: i.title,
+            body: i.description,
+            status: i.status,
+            priority: i.priority,
+            assignee: i.assignees?.[0],
+            labels: i.labelIds,
+            cycleId: i.cycleId ?? undefined,
+            moduleIds: i.moduleId ? [i.moduleId] : undefined,
+            parentId: i.parentId ?? undefined,
+            specRef: i.specRef ?? undefined,
+            due: i.dueDate ?? undefined,
+            estimate: i.estimate,
+            visibility: i.visibility,
+          }),
+        ),
+        schema: CreateIssueResponse,
+      })
+      if (!r.ok) return r
+      const { blockedBy: _b, ...issue } = r.data
+      void _b
+      return succeed(toIssue(issue))
+    },
+    update: patch,
+    async bulk(ids, p) {
+      const { body, status } = toIssuePatch(p)
+      let changed = 0
+      if (Object.keys(body).length) {
+        const ifVersions: Record<string, number> = {}
+        for (const id of ids) {
+          const tag = c.etagOf(`/issues/${id}`)
+          const m = /:(\d+)"$/.exec(tag ?? '')
+          if (m) ifVersions[id] = Number(m[1])
+          else {
+            const g = await c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema })
+            if (!g.ok) return g
+            ifVersions[id] = g.data.rowVersion
+          }
+        }
+        const r = await c.request('POST', '/issues:bulk', { body: { ids, patch: body, ifVersions }, schema: BulkIssuesResponse })
+        if (!r.ok) return r
+        changed = r.data.changed
+      }
+      if (status) {
+        for (const id of ids) {
+          const r = await c.request('POST', `/issues/${enc(id)}:move`, { body: { status }, schema: IssueSchema, ifMatch: true, ...res(id) })
+          if (r.ok) changed++
+        }
+      }
+      return succeed(changed)
+    },
+    async archive(id) {
+      const r = await c.request('POST', `/issues/${enc(id)}:archive`, { schema: IssueSchema, ifMatch: true, ...res(id) })
+      return r.ok ? succeed(toIssue(r.data)) : r
+    },
+    async setParent(id, parentId) {
+      const r = await c.request('POST', `/issues/${enc(id)}:set-parent`, { body: { parentId }, schema: IssueSchema, ifMatch: true, ...res(id) })
+      return r.ok ? succeed(toIssue(r.data)) : r
+    },
+    async addRelation(id, type, targetId) {
+      const r = await c.request('POST', `/issues/${enc(id)}/relations`, { body: { type, targetId }, schema: IssueRelation })
+      return r.ok ? succeed(null) : r
+    },
+    removeRelation: (id, targetId) => c.request('DELETE', `/issues/${enc(id)}/relations/${enc(targetId)}`),
+    async addComment(id, text) {
+      const r = await c.request('POST', `/issues/${enc(id)}/comments`, { body: { text }, schema: IssueComment })
+      return r.ok ? succeed(null) : r
+    },
+  }
+}
+
+/* ---------- sorular ve kararlar ---------- */
+
+export function makeQuestions(c: HttpClient): QuestionsRepo {
+  return {
+    list: () => fetchAll(c, '/questions', QuestionPage, toQuestion),
+    async get(id) {
+      const r = await c.request('GET', `/questions/${enc(id)}`, { schema: QuestionSchema })
+      if (!r.ok) return r
+      const q = toQuestion(r.data)
+      return q ? succeed(q) : fail('not_found', 'Soru geri çekilmiş.', 404)
+    },
+    async answer(id, a) {
+      const body = a.custom !== undefined ? { custom: a.custom, comment: a.comment } : a.optionId === null ? { custom: a.custom ?? 'Hiçbiri, şöyle olsun', comment: a.comment } : { optionId: a.optionId, comment: a.comment }
+      const r = await c.request('POST', `/questions/${enc(id)}/answer`, { body: JSON.parse(JSON.stringify(body)), schema: QuestionSchema, ifMatch: true, resource: `/questions/${enc(id)}` })
+      if (!r.ok) return r
+      const q = toQuestion(r.data)
+      return q ? succeed(q) : fail('bad_response', 'Sunucu yanıtı beklenen biçimde değil.', 200)
+    },
+    async comment(id, text) {
+      const r = await c.request('POST', `/questions/${enc(id)}/comments`, { body: { text }, schema: CommentSchema })
+      return r.ok ? succeed(null) : r
+    },
+    async toDecision(id) {
+      const r = await c.request('POST', `/questions/${enc(id)}:to-decision`, { schema: DecisionSchema, ifMatch: true, resource: `/questions/${enc(id)}` })
+      return r.ok ? succeed(toDecision(r.data)) : r
+    },
+  }
+}
+
+export function makeDecisions(c: HttpClient): DecisionsRepo {
+  const res = (id: string) => ({ resource: `/decisions/${enc(id)}` })
+  return {
+    list: () => fetchAll(c, '/decisions', DecisionPage, toDecision),
+    async get(id) {
+      const r = await c.request('GET', `/decisions/${enc(id)}`, { schema: DecisionSchema })
+      return r.ok ? succeed(toDecision(r.data)) : r
+    },
+    async accept(id, optionId) {
+      const sig = await signWithPasskey(c, { subjectType: 'decision', subjectId: id, bind: { action: 'accept', optionId } })
+      if (!sig.ok) return sig
+      const r = await c.request('POST', `/decisions/${enc(id)}:accept`, { body: { optionId, ...sig.data }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) })
+      return r.ok ? succeed(toDecision(r.data)) : r
+    },
+    async supersede(id, input) {
+      const old = await c.request('GET', `/decisions/${enc(id)}`, { schema: DecisionSchema })
+      if (!old.ok) return old
+      const options = old.data.options.length ? old.data.options.map((o) => ({ label: o.label, summary: o.summary })) : [{ label: input.title, summary: input.reason }]
+      const bind = { action: 'supersede' as const, title: input.title, context: input.reason, options }
+      const sig = await signWithPasskey(c, { subjectType: 'decision', subjectId: id, bind })
+      if (!sig.ok) return sig
+      const r = await c.request('POST', `/decisions/${enc(id)}:supersede`, { body: { title: bind.title, context: bind.context, options, ...sig.data }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) })
+      return r.ok ? succeed(toDecision(r.data)) : r
+    },
+    async createSpec(id, input) {
+      const r = await c.request('POST', `/decisions/${enc(id)}:create-spec`, { body: JSON.parse(JSON.stringify(input ?? {})), schema: SpecSchema })
+      return r.ok ? succeed(toSpec(r.data)) : r
+    },
+    async comment(id, text) {
+      const r = await c.request('POST', `/decisions/${enc(id)}/comments`, { body: { text }, schema: CommentSchema })
+      return r.ok ? succeed(null) : r
+    },
+  }
+}
+
+/* ---------- spec ve onay ---------- */
+
+const staleSpec = () => fail('stale_spec', 'Spec metni değişti; güncel hali yüklendi. İmzayı yeniden başlatın.', 412)
+
+export function makeSpecs(c: HttpClient): SpecsRepo {
+  const res = (id: string) => ({ resource: `/specs/${enc(id)}` })
+  return {
+    list: () => fetchAll(c, '/specs', SpecPage, toSpec),
+    async get(id) {
+      const r = await c.request('GET', `/specs/${enc(id)}`, { schema: SpecSchema })
+      return r.ok ? succeed(toSpec(r.data)) : r
+    },
+    async versionBody(id, n) {
+      const r = await c.request('GET', `/specs/${enc(id)}/versions/${n}`, { schema: SpecVersion })
+      return r.ok ? succeed(r.data.body) : r
+    },
+    async sign(id, shown) {
+      // İmza ekranındaki metin sunucunun güncel metniyle bire bir aynı olmalı: ETag için her seferinde taze okunur.
+      const cur = await c.request('GET', `/specs/${enc(id)}`, { schema: SpecSchema })
+      if (!cur.ok) return cur
+      if (cur.data.versionN !== shown.versionN || cur.data.body !== shown.body) return staleSpec()
+      const sig = await signWithPasskey(c, { subjectType: 'spec', subjectId: id, versionN: cur.data.versionN })
+      if (!sig.ok) return sig
+      const r = await c.request('POST', `/specs/${enc(id)}/sign`, {
+        body: { versionN: cur.data.versionN, bodyHash: cur.data.bodyHash, ...sig.data },
+        schema: SignSpecResponse,
+        ifMatch: true,
+        secret: true,
+        ...res(id),
+      })
+      return r.ok ? succeed({ unblocked: r.data.unblocked }) : r
+    },
+    async requestChange(id, reason) {
+      const r = await c.request('POST', `/specs/${enc(id)}:request-change`, { body: { reason }, schema: SpecSchema, ifMatch: true, ...res(id) })
+      return r.ok ? succeed(toSpec(r.data)) : r
+    },
+    async reject(id, reason) {
+      const r = await c.request('POST', `/specs/${enc(id)}:reject`, { body: { reason, confirm: true }, schema: SpecSchema, ifMatch: true, ...res(id) })
+      return r.ok ? succeed(toSpec(r.data)) : r
+    },
+    async comment(id, text) {
+      const r = await c.request('POST', `/specs/${enc(id)}/comments`, { body: { text }, schema: CommentSchema })
+      return r.ok ? succeed(null) : r
+    },
+  }
+}
+
+export function makeApprovals(c: HttpClient): ApprovalsRepo {
+  return {
+    list: () => fetchAll(c, '/approvals', ApprovalPage, toApproval),
+    async decide(id, decision, note, shown) {
+      const resource = `/approvals/${enc(id)}`
+      const cur = await c.request('GET', resource, { schema: ApprovalSchema })
+      if (!cur.ok) return cur
+      const ap = cur.data
+      const post = async (body: Record<string, unknown>, secret: boolean) => {
+        const r = await c.request('POST', `${resource}/decide`, { body: JSON.parse(JSON.stringify(body)), schema: ApprovalSchema, ifMatch: true, secret, resource })
+        return r.ok ? succeed(toApproval(r.data)) : r
+      }
+      // İmza türünde ret: WebAuthn yok (K-9).
+      if (ap.type === 'imza' && decision === 'rejected') return post({ decision, note }, false)
+      if (ap.type === 'imza') {
+        if (!ap.specId) return fail('bad_response', 'Onayın spec kaydı yok.', 0)
+        const sp = await c.request('GET', `/specs/${enc(ap.specId)}`, { schema: SpecSchema })
+        if (!sp.ok) return sp
+        if (shown && (shown.versionN !== sp.data.versionN || shown.body !== sp.data.body)) return staleSpec()
+        const sig = await signWithPasskey(c, { subjectType: 'approval', subjectId: id, versionN: sp.data.versionN })
+        if (!sig.ok) return sig
+        return post({ decision, note, versionN: sp.data.versionN, bodyHash: sp.data.bodyHash, ...sig.data }, true)
+      }
+      const sig = await signWithPasskey(c, { subjectType: 'approval', subjectId: id, bind: { decision } })
+      if (!sig.ok) return sig
+      return post({ decision, note, ...sig.data }, true)
+    },
+  }
+}
+
+/* ---------- beklenenler, bildirimler, denetim, sayaçlar ---------- */
+
+export function makeExpectations(c: HttpClient): ExpectationsRepo {
+  return {
+    list: () => fetchAll(c, '/expectations', ExpectationPage, toExpectation),
+    async complete(id, note) {
+      const r = await c.request('POST', `/expectations/${enc(id)}:complete`, { body: note ? { note } : {}, schema: ExpectationSchema, ifMatch: true, resource: `/expectations/${enc(id)}` })
+      return r.ok ? succeed(toExpectation(r.data)) : r
+    },
+  }
+}
+
+export function makeNotifications(c: HttpClient): NotificationsRepo {
+  return {
+    list: () => fetchAll(c, '/notifications', NotificationPage, toNotification),
+    async markRead(id) {
+      const r = await c.request('POST', '/notifications:mark-read', { body: { ids: [id] }, schema: MarkReadResponse })
+      return r.ok ? succeed(null) : r
+    },
+    async markAllRead() {
+      const r = await c.request('POST', '/notifications:mark-read', { body: { all: true }, schema: MarkReadResponse })
+      return r.ok ? succeed(null) : r
+    },
+  }
+}
+
+export function makeAudit(c: HttpClient): AuditRepo {
+  return {
+    list: () => fetchAll(c, '/audit', AuditPage, toAudit),
+    async verify() {
+      const r = await c.request('GET', '/audit/verify', { schema: AuditVerify })
+      return r.ok ? succeed({ ok: r.data.ok, checked: r.data.checked, brokenAtSeq: r.data.brokenAtSeq }) : r
+    },
+  }
+}
+
+export function makeCounters(c: HttpClient): CountersRepo {
+  return {
+    async get() {
+      const r = await c.request('GET', '/counters', { schema: Counters })
+      return r.ok ? succeed(r.data) : r
+    },
+  }
+}
+
+/* ---------- ajanlar ve token'lar ---------- */
+
+const AgentList = z.array(AgentView)
+
+export function makeAgents(c: HttpClient): AgentsRepo {
+  const toAccount = (a: z.infer<typeof AgentView>): AgentAccount => ({
+    id: a.id,
+    displayName: a.displayName,
+    pausedAt: a.pausedAt,
+    tokens: a.tokens.map((t) => ({ ...t, pausedAt: t.pausedAt ?? null })),
+  })
+  return {
+    async list() {
+      const r = await c.request('GET', '/agents', { schema: AgentList })
+      return r.ok ? succeed(r.data.map(toAccount)) : r
+    },
+    async create(id, displayName) {
+      const r = await c.request('POST', '/agents', { body: { id, displayName }, schema: AgentView })
+      return r.ok ? succeed(toAccount(r.data)) : r
+    },
+    async createToken(agentId, req) {
+      const bind = { scopes: req.scopes, projects: req.projects, ttlDays: req.ttlDays }
+      const sig = await signWithPasskey(c, { subjectType: 'token', subjectId: agentId, bind })
+      if (!sig.ok) return sig
+      // Düz token yanıtta bir kez döner: Idempotency-Key gönderilmez (§8.1, gizli uç).
+      const r = await c.request('POST', `/agents/${enc(agentId)}/tokens`, { body: { ...bind, ...sig.data }, schema: CreateTokenResponse, secret: true })
+      return r.ok ? succeed({ tokenId: r.data.tokenId, token: r.data.token }) : r
+    },
+    revokeToken: (agentId, tokenId, reason) => c.request('DELETE', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}`, { body: { reason } }),
+    resumeToken: (agentId, tokenId) => c.request('POST', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}:resume`),
+  }
+}

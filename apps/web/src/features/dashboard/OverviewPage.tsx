@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, RelativeTime } from '../../ui'
-import { useProject, useProjectRecords, visibleRecords } from '../../mocks/selectors'
-import { useStore } from '../../mocks/store'
+import { useB2Records, useCustomerView, useIssueMeta, useProject, useProjectRecords } from '../../data'
+import { visibleRecords } from '../../mocks/selectors'
 import { useDashData, GROUP_LABEL, KIND_LABEL, issueStats, isOverdue } from './mocks'
 import { ActivityFeed, Bar, Section } from './parts'
 import './dashboard.css'
@@ -14,7 +14,7 @@ export function OverviewPage() {
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
   const d = useDashData()
-  const cv = useStore((s) => s.customerView)
+  const cv = useCustomerView()
   const phases = useProjectRecords('phases', projectId)
   const wps = useProjectRecords('workPackages', projectId)
   const tasks = useProjectRecords('issues', projectId)
@@ -23,9 +23,8 @@ export function OverviewPage() {
   const specs = useProjectRecords('specs', projectId)
   const deliveries = useProjectRecords('deliveries', projectId)
   const questions = useProjectRecords('questions', projectId)
-  const issueStates = useStore((s) => s.issueStates)
-  const cycles = useStore((s) => s.cycles)
-  const allGoals = useStore((s) => s.goals)
+  const { states: issueStates, cycles } = useIssueMeta().data
+  const allGoals = useB2Records('goals')
   const goals = useMemo(() => visibleRecords(allGoals.filter((g) => g.projectId === projectId), cv), [allGoals, projectId, cv])
   const openQ = d.openQuestions.filter((q) => q.projectId === projectId)
   const pend = d.pendingApprovals.filter((a) => a.projectId === projectId)

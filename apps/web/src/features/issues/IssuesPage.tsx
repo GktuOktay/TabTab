@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Button, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, applyFilter, filterFromParams, filterToParams, formatSort, sortRows, useUrlFilter, useUrlSort, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useActions, useCustomerView } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { CreateIssueModal } from './CreateIssueModal'
 import { BoardView, ListView, type ViewProps } from './cards'
@@ -27,7 +27,7 @@ export function IssuesPage() {
   const ctx = useIssueCtx()
   const scope = useScope()
   const all = useScopedRecords('issues') as Issue[]
-  const customer = useStore((s) => s.customerView)
+  const customer = useCustomerView()
   const display = useDisplay()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort()
@@ -38,7 +38,7 @@ export function IssuesPage() {
   const [viewName, setViewName] = useState('')
   const [activeView, setActiveView] = useState<string | undefined>()
   const saved = useSavedViews()
-  const createIssue = useStore((s) => s.createIssue)
+  const { createIssue } = useActions()
 
   useCreateShortcut(useCallback(() => setCreating(true), []), tab === 'issues')
 
@@ -107,9 +107,10 @@ export function IssuesPage() {
     pushFlag({ channel: 'basari', title: 'Görünüm kaydedildi', description: v.label })
   }
 
-  const quickAdd = (title: string, patch: Record<string, unknown>, projectId: string) => {
-    const i = createIssue({ projectId, title, ...patch })
-    if (!i) return
+  const quickAdd = async (title: string, patch: Record<string, unknown>, projectId: string) => {
+    const r = await createIssue({ projectId, title, ...patch })
+    if (!r.ok) return
+    const i = r.data
     pushFlag({ channel: 'basari', title: `${i.key} oluşturuldu`, description: i.title })
   }
 

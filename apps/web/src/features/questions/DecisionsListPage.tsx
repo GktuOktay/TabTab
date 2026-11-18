@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column } from '../../ui'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useCustomerView, useQuestions } from '../../data'
 import type { Decision } from '@tabtab/domain'
 import { DECISION_SORT, DECISION_SPEC, SORT_KEYS, useCarrySearch } from './hooks'
 import { DECISION_KIND, DECISION_STATUS, keyNumber } from './labels'
@@ -14,8 +14,8 @@ export function DecisionsListPage() {
   const scopedTo = useScopedTo()
   const { projects, multi } = useScope()
   const all = useScopedRecords('decisions') as Decision[]
-  const questions = useStore((s) => s.questions)
-  const customerView = useStore((s) => s.customerView)
+  const questions = useQuestions().data
+  const customerView = useCustomerView()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, SORT_KEYS)
   const projectOf = (id: string) => projects.find((p) => p.id === id)

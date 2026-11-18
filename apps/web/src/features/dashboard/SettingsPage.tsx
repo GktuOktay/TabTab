@@ -3,7 +3,9 @@ import { Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs } from '../../ui'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from '../../app/preferences'
 import { NotificationPrefs } from './settings'
 import { AuditTab } from './AuditTab'
-import { useStore } from '../../mocks/store'
+import { AgentsTab } from './AgentsTab'
+import { ConnectTab } from './ConnectTab'
+import { useGit } from '../../data'
 import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
 
@@ -17,12 +19,11 @@ const POLICIES: Array<[string, string, string]> = [
   ['Spec imzası', 'Passkey ile CEO imzası', 'İmza'],
 ]
 
-const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'denetim', label: 'Denetim' }]
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'denetim', label: 'Denetim' }]
 
 /** TabTab'ın kendi (ürün) deposu: yönetilen projelerin depolarından ayrı gösterilir. */
 function ProductRepos() {
-  const repos = useStore((s) => s.repositories)
-  const prs = useStore((s) => s.pullRequests)
+  const { repositories: repos, pullRequests: prs } = useGit()
   const list = productRepos(repos)
   return (
     <Card aria-labelledby="s-r">
@@ -58,11 +59,17 @@ export function SettingsPage() {
     })
   return (
     <>
-      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, onay politikaları ve denetim kaydı." />
+      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, onay politikaları ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
       <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>
           <AuditTab />
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="ajanlar" value={tab}>
+          <AgentsTab />
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="baglanma" value={tab}>
+          <ConnectTab />
         </TabPanel>
         <TabPanel idPrefix="ayar" id="genel" value={tab}>
           <div className="dash-grid">

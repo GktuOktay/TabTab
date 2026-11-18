@@ -1,6 +1,6 @@
 import { ExternalLink, Pencil } from 'lucide-react'
 import { Avatar, Button, Card, Lozenge, ProjectBadge, RelativeTime } from '../../ui'
-import { useStore } from '../../mocks/store'
+import { useAgentList, useGit } from '../../data'
 import { reposOfProject } from '../../mocks/selectors'
 import type { Project } from '@tabtab/domain'
 import { PROJECT_STATUS, PROJECT_TONE, type ProjectStats } from './mocks'
@@ -10,7 +10,7 @@ const fmtDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString
 const isHttp = (u: string) => /^https?:\/\//i.test(u)
 
 function useAgentsOf(p: Project) {
-  const agents = useStore((s) => s.agents)
+  const agents = useAgentList()
   return p.agents.map((id) => agents.find((a) => a.id === id)).filter((a) => !!a)
 }
 
@@ -55,8 +55,7 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
 /** Proje sayfası Özet sekmesinin başındaki "Proje bilgileri" kartı. */
 /** Projenin depoları (yönetilen proje deposu; ürünün kendi deposu Ayarlar > Genel'de ayrıdır). */
 function RepoList({ p }: { p: Project }) {
-  const repos = useStore((s) => s.repositories)
-  const prs = useStore((s) => s.pullRequests)
+  const { repositories: repos, pullRequests: prs } = useGit()
   const mine = reposOfProject(repos, p.id)
   if (mine.length === 0) return <>{p.repo ? (isHttp(p.repo) ? <a href={p.repo} target="_blank" rel="noreferrer noopener">{p.repo}</a> : <code>{p.repo}</code>) : '-'}</>
   return (

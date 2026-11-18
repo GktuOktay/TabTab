@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useStore } from '../../mocks/store'
+import { useB2Records } from '../../data'
 import type { Requirement } from '@tabtab/domain'
 import { REQUIREMENT_SORT, SORT_KEYS } from './hooks'
 import { REQUIREMENT_STATUS, keyNumber } from './labels'
@@ -12,8 +12,8 @@ import './questions.css'
 export function RequirementsPage() {
   const { projects, multi } = useScope()
   const all = useScopedRecords('requirements') as Requirement[]
-  const goals = useStore((s) => s.goals)
-  const deliveries = useStore((s) => s.deliveries)
+  const goals = useB2Records('goals')
+  const deliveries = useB2Records('deliveries')
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, SORT_KEYS)
   const projectOf = (id: string) => projects.find((p) => p.id === id)
