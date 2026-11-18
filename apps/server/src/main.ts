@@ -1,5 +1,6 @@
 import { buildApp } from './app.js'
 import { ConfigError, loadConfig } from './config.js'
+import { assertProxyTrust, proxyTrustReadyCheck, ProxyTrustError } from './http/proxy-guard.js'
 import { createLogger } from './logger.js'
 import { domainClock, systemClock } from './clock.js'
 import { ulidIdGen } from './ids.js'
@@ -30,6 +31,15 @@ async function main(): Promise<void> {
     throw e
   }
   const logger = createLogger(config.logLevel)
+  try {
+    assertProxyTrust(config, logger)
+  } catch (e) {
+    if (e instanceof ProxyTrustError) {
+      console.error(e.message)
+      process.exit(78)
+    }
+    throw e
+  }
 
   // §14.1: migration bitmeden dinlenmez; başarısızsa süreç başlamaz.
   const db = openDatabase(config.dbFile)
@@ -46,7 +56,7 @@ async function main(): Promise<void> {
   const dclock = domainClock(systemClock)
   const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
   const notifications = new NotificationService(db, dclock, ids)
-  const readyChecks = [dbReadyCheck(readDb, systemClock), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
+  const readyChecks = [proxyTrustReadyCheck(config), dbReadyCheck(readDb, systemClock), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
   const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
   const app = buildApp({ config, logger, readyChecks, services })
 

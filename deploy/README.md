@@ -38,6 +38,8 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 | `TABTAB_ORIGIN` | `https://tabtab.home.arpa` | WebAuthn ve CSRF `Origin` karşılaştırması; yol içermez |
 | `TABTAB_RP_ID` | `tabtab.home.arpa` | WebAuthn rp.id; boşsa `TABTAB_ORIGIN` ana makine adı. Dondurulmuş: değişirse tüm passkey'ler geçersiz olur |
 | `TABTAB_TRUSTED_PROXY` | `172.30.0.2/32` | Yalnız Caddy'nin Compose ağı adresi; `true`/loopback/geniş blok reddedilir |
+
+Güvenilir proxy denetimi (appsec N-3): `NODE_ENV=production` iken sunucu açılışta şunları doğrular, biri tutmazsa 78 koduyla başlamaz (geliştirmede yalnız uyarır): `TABTAB_TRUSTED_PROXY` tek ve tam bir IPv4 adresi olmalı (liste, `/24` gibi blok, `0.0.0.0`, `true` yasak); adres compose'taki Caddy adresiyle (`172.30.0.2`) eşleşmeli; sunucu herkese açık bir arayüzde dinlememeli (`HOST=0.0.0.0` yalnız tüm arayüzler özel/loopback ise geçer). `/readyz` aynı sonucu `proxy_trust` kontrolü olarak yalnız kodla bildirir (`proxy_not_exact_ip`, `proxy_mismatch`, `public_listen`); ayar değeri sızmaz. Üretimde ayrıca güvenilir proxy dışından gelen `X-Forwarded-For` taşıyan istek 400 ile reddedilir ve olay dakikada en fazla bir kez günlüğe yazılır. Caddy adresini ya da alt ağı değiştirirseniz `compose.yaml` ile `apps/server/src/config.ts` `DEFAULT_TRUSTED_PROXY` birlikte güncellenmelidir.
 | `TABTAB_BEARER_SOURCES` | `127.0.0.1,::1` | Ajan token'ının (Bearer) kabul edildiği kaynak adres/CIDR listesi (B-8); CEO oturumu her adresten |
 | `TABTAB_DATA_DIR` | `/data` | SQLite hacmi (VM diski) |
 | `TABTAB_DB_FILE` | `<DATA_DIR>/tabtab.db` | DB dosya yolu |

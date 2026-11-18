@@ -53,3 +53,7 @@ Hata yanıtı sızıntısı: 5xx gövdesi sabit `internal_error`, ayrıntı yok 
 7. `./stack up` imzasız ya da yanlış kimlikli imajla başlamıyor (B-9).
 8. Docker ağı: Caddy IP sabit, `tabtab:3000` yayınlı değil (N-3).
 9. Gerçek cihazda WebAuthn kayıt/giriş/imza (Safari `crossOrigin`, senkron passkey `signCount=0`) (B-16).
+
+## Takip notu: N-3 (uygulandı)
+
+`apps/server/src/http/proxy-guard.ts`: üretimde açılış denetimi (tek tam IP, Caddy adresiyle eşleşme, herkese açık arayüzde dinlememe; ihlalde süreç 78 ile çıkar, geliştirmede uyarı), `/readyz` `proxy_trust` kontrolü (yalnız kod) ve güvenilmeyen kaynaktan gelen `X-Forwarded-For` için 400 + dakikada bir günlük. Testler: `apps/server/test/proxy-guard.test.ts`. Kurulumdaki `docker network inspect` kanıtı (Caddy IP sabit, `tabtab-net`'te yalnız iki servis) hâlâ kurulum kapısında istenir.

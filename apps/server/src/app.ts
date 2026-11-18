@@ -8,6 +8,7 @@ import { createLogger } from './logger.js'
 import { errorHandler, notFoundBody, problemBody, sendProblem } from './http/problem.js'
 import { runReadyChecks, type ReadyCheck } from './http/ready.js'
 import { apiPlugin } from './http/api.js'
+import { registerForwardedForGuard } from './http/proxy-guard.js'
 import { registerRateLimit } from './http/rate-limit.js'
 import { mcpPlugin } from './mcp/route.js'
 import type { Services } from './services.js'
@@ -52,6 +53,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // V13: yalnız application/json gövde kabul edilir; Fastify'ın varsayılan text/plain ayrıştırıcısı kaldırılır.
   app.removeContentTypeParser('text/plain')
   app.setErrorHandler(errorHandler)
+
+  registerForwardedForGuard(app, config, clock, logger)
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id)
