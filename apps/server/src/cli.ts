@@ -12,11 +12,12 @@ import { migrate } from './db/migrate.js'
 import { runInline } from './jobs/worker.js'
 import { AuditService } from './audit/service.js'
 import { EnrollCodeService, type CodePurpose } from './auth/enroll-codes.js'
+import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | demo-seed | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
@@ -84,6 +85,29 @@ async function main(argv: string[]): Promise<number> {
     case 'enroll-code':
     case 'recover':
       return issueCode(config, cmd === 'enroll-code' ? 'enroll' : 'recovery', logger)
+    case 'demo-seed': {
+      // §14.3: yalnız üretim dışında ve boş veritabanında; örnek imzalar geçersizdir.
+      if (config.env === 'production') {
+        console.error('demo-seed üretim modunda çalışmaz (NODE_ENV=production).')
+        return 2
+      }
+      const db = openDatabase(config.dbFile)
+      try {
+        migrate(db)
+        const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+        const r = await runDemoSeed({ db, config, clock: systemClock, logger, spool })
+        console.warn(`demo-seed ok: ${r.projects} proje, ${r.issues} iş, ${r.questions} soru, ${r.decisions} karar, ${r.specs} spec, ${r.approvals} onay, ${r.auditEvents} denetim kaydı; zincir ${r.chain.ok ? 'geçerli' : 'BOZUK'}`)
+        return r.chain.ok ? 0 : 1
+      } catch (e) {
+        if (e instanceof DemoSeedError) {
+          console.error(e.message)
+          return e.code === 'production' ? 2 : 1
+        }
+        throw e
+      } finally {
+        db.close()
+      }
+    }
     case 'backup': {
       const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger }).run()
       console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}`)
