@@ -3,7 +3,8 @@
 **/*.tsbuildinfo
 .git
 .github
-docs
+docs/*
+!docs/kilavuz
 deploy
 **/*.local
 **/coverage

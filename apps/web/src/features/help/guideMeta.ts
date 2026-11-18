@@ -1,0 +1,18 @@
+/** Yardım kılavuzlarının adresleri ve başlıkları. Ham markdown içermez (menü ve ekmek kırıntısı ana pakete girer). */
+export interface GuideMeta {
+  slug: string
+  title: string
+  summary: string
+}
+
+export const GUIDE_META: GuideMeta[] = [
+  { slug: 'kullanim', title: 'Kullanım kılavuzu', summary: 'Kavramlar, günlük akış, imza, onay, kısayollar ve ayarlar.' },
+  { slug: 'kurulum', title: 'Kurulum', summary: 'Colima, CA, passkey, yedek, güncelleme ve sorun giderme.' },
+  { slug: 'sss', title: 'Sık sorulan sorular', summary: 'Passkey kaybı, telefon, yedek, güncelleme ve geçiş.' },
+  { slug: 'mcp-baglantisi', title: 'MCP bağlantısı', summary: "Ajan token'ı, kapsamlar, güvenli kayıt ve hata kodları." },
+  { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token türleri, saklama, döndürme, webhook ve REST örnekleri.' },
+  { slug: 'penpot', title: 'Penpot', summary: 'Penpot kurulumu ve TabTab ile ilişkisi.' },
+]
+
+export const DEFAULT_GUIDE = 'kullanim'
+export const guideTitle = (slug: string): string | undefined => GUIDE_META.find((g) => g.slug === slug)?.title

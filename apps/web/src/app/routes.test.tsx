@@ -14,6 +14,8 @@ const GLOBAL: Array<[string, string]> = [
   ['/onaylar', 'Onaylar'],
   ['/bildirimler', 'Bildirimler'],
   ['/ayarlar', 'Ayarlar'],
+  ['/yardim', 'Yardım'],
+  ['/yardim/mcp-baglantisi', 'Yardım'],
   ['/isterler', 'Müşteri isterleri'],
   ['/sorular', 'Sorular'],
   ['/sorular/s-14', 'Docker erişimi nasıl sınırlansın?'],

@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, Eye, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
+import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
 import { useScope } from '../mocks/scope'
 import { useActions, useAllProjects, useCustomerView, useDecisions, useIssues, useQuestions, useSpecs } from '../data'
@@ -38,6 +38,8 @@ export function CommandHost() {
       { id: 'g-onay', label: 'Onaylar', group: 'Git', icon: ShieldCheck, run: go('/onaylar') },
       { id: 'g-bildirim', label: 'Bildirimler', group: 'Git', icon: Bell, run: () => openNotifications('all') },
       { id: 'g-ayar', label: 'Ayarlar', group: 'Ayar', icon: Settings, run: go('/ayarlar') },
+      { id: 'g-yardim', label: 'Yardım', group: 'Git', icon: LifeBuoy, keywords: 'kılavuz kullanım kurulum sss yardim rehber', run: go('/yardim') },
+      { id: 'g-yardim-mcp', label: 'Yardım: MCP bağlantısı', group: 'Git', icon: LifeBuoy, keywords: 'ajan token claude mcp bağlanma', run: go('/yardim/mcp-baglantisi') },
       { id: 'g-kit', label: 'Bileşen kitabı (geliştirici)', group: 'Git', icon: Boxes, keywords: 'kit ui', run: go('/_kit') },
       ...NAV_GROUPS.flatMap((g) => g.items.filter((i) => i.to !== '/projeler').map((i) => ({ id: `sec-${i.to}`, label: i.label, group: 'Git', icon: i.icon, run: go(i.to) }))),
       ...projects.map((p) => ({ id: `proj-${p.id}`, label: `${p.title} proje sayfası`, group: 'Proje', icon: Folder, run: go(`/projeler/${p.id}`) })),

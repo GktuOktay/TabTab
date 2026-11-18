@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Copy, KeyRound, ShieldAlert } from 'lucide-react'
 import type { Scope } from '@tabtab/domain'
 import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '../../data'
@@ -34,7 +35,8 @@ export function AgentsTab() {
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        Ajanlar TabTab'a yalnız token ile bağlanır; token kapsam, proje ve süre ile sınırlıdır ve oluşturma passkey onayı ister. Düz token yalnız bir kez gösterilir.
+        Ajanlar TabTab'a yalnız token ile bağlanır; token kapsam, proje ve süre ile sınırlıdır ve oluşturma passkey onayı ister. Düz token yalnız bir kez gösterilir.{' '}
+        <Link to="/yardim/mcp-baglantisi#token">Token kılavuzu</Link>
       </p>
       {status === 'error' && <div className="dash-warn" role="alert">{error ?? 'Ajanlar yüklenemedi.'}</div>}
       {status === 'loading' && <p role="status" className="subtle">Yükleniyor…</p>}

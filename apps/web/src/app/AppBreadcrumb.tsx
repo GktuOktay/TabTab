@@ -2,6 +2,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { Breadcrumb, type BreadcrumbItem } from '../ui'
 import { useB2Records, useDecision, useIssue, useProject, useQuestion, useSpec } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
+import { guideTitle } from '../features/help/guideMeta'
 
 /** Bölüm adları (adres parçası → görünen ad). */
 export const SECTION_LABEL: Record<string, string> = {
@@ -22,6 +23,7 @@ export const SECTION_LABEL: Record<string, string> = {
   onaylar: 'Onaylar',
   bildirimler: 'Bildirimler',
   ayarlar: 'Ayarlar',
+  yardim: 'Yardım',
 }
 const SUB_LABEL: Record<string, string> = { cycle: "Cycle'lar", moduller: 'Modüller' }
 const PROJECT_TAB: Record<string, string> = { amac: 'Amaç', ayarlar: 'Ayarlar' }
@@ -53,6 +55,7 @@ export function crumbItems(opts: {
 
   const prefix: BreadcrumbItem[] = section !== 'ayarlar' && scopeProject ? [{ label: 'Projeler', to: '/projeler' }, { label: scopeProject.title, to: `/projeler/${scopeProject.id}` }] : []
   const home = scoped(`/${section}`)
+  if (section === 'yardim') return second ? [{ label, to: '/yardim' }, { label: guideTitle(second) ?? second }] : [{ label }]
   if (!second) return [...prefix, { label }]
   const sub = section === 'isler' ? SUB_LABEL[second] : undefined
   if (sub) return [...prefix, { label, to: home }, { label: sub }]

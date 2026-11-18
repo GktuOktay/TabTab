@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Settings } from 'lucide-react'
+import { CircleHelp, LayoutDashboard, Settings } from 'lucide-react'
 import { CountBadge, CustomerViewToggle, ScopePicker, cx } from '../ui'
 import { useActions, useAllProjects, useCustomerView, useQuestions, useSpecs } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
@@ -67,6 +67,10 @@ export function Sidebar() {
           <NavLink to="/ayarlar" className={({ isActive }) => cx('nav', isActive && 'on')} title="Ayarlar">
             <Settings className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className="txt">Ayarlar</span>
+          </NavLink>
+          <NavLink to="/yardim" className={({ isActive }) => cx('nav', isActive && 'on')} title="Yardım">
+            <CircleHelp className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="txt">Yardım</span>
           </NavLink>
         </div>
         </div>
