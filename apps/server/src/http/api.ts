@@ -6,6 +6,8 @@ import { parseBearer } from '../agents/token.js'
 import { registerAgentRoutes } from '../agents/routes.js'
 import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
+import { registerIdempotency } from '../core/idempotency.js'
+import { registerWorkRoutes } from '../work/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
@@ -159,7 +161,9 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     const p = request.principal
     if (!(err instanceof AppError) || !p || !cfg?.action) return
     const sub = typeof err.extra.subcode === 'string' ? err.extra.subcode : undefined
-    const d = { ok: false, status: err.status, code: err.code as ErrorCode, reason: err.detail, ...(sub ? { sub } : {}) } as Deny
+    // §20.5: `payload_json` yalnız alan yolları ve kodlar (değer yok); AppError `errors[].message` kodu taşır.
+    const fields = Array.isArray(err.extra.errors) ? (err.extra.errors as Array<{ path: string; message: string }>).map((f) => ({ path: f.path, code: f.message })) : []
+    const d = { ok: false, status: err.status, code: err.code as ErrorCode, reason: err.detail, ...(sub ? { sub } : {}), ...(fields.length ? { fields } : {}) } as Deny
     const write = isUnsafe(request.method)
     if (classifyDenial(d, { authenticated: true, write }) === 'row') {
       try {
@@ -183,4 +187,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
 
   registerAuthRoutes(app, deps, limit)
   registerAgentRoutes(app, deps)
+  // T-15: genel Idempotency matrisi yetki katmanından sonra, çekirdek kaynak uçlarından önce kayıt edilir.
+  registerIdempotency(app, s.idem)
+  registerWorkRoutes(app, deps)
 }

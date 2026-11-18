@@ -12,6 +12,11 @@ import type { Config } from './config.js'
 import type { Db } from './db/connection.js'
 import { SecretIdempotency } from './idempotency.js'
 import type { NotificationService } from './notifications/service.js'
+import { IdempotencyStore } from './core/idempotency.js'
+import { Uow } from './core/tx.js'
+import { IssueService } from './work/issues.js'
+import { ProjectService } from './work/projects.js'
+import { WorkRepo } from './work/repo.js'
 
 // Kimlik ve ajan servislerinin birleşik kurulumu (süreç girişi ve testler aynı fabrikayı kullanır).
 export interface Services {
@@ -24,6 +29,11 @@ export interface Services {
   identity: IdentityService
   agents: AgentService
   idempotency: SecretIdempotency
+  /** Genel Idempotency matrisi (T-15). */
+  idem: IdempotencyStore
+  uow: Uow
+  projects: ProjectService
+  issues: IssueService
 }
 
 export interface ServicesDeps {
@@ -44,5 +54,22 @@ export function createServices(d: ServicesDeps): Services {
   const webauthn = new WebAuthn({ rpId: d.config.rpId, origin: d.config.origin })
   const identity = new IdentityService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
   const agents = new AgentService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
-  return { audit: d.audit, notifications: d.notifications, sessions, challenges, codes, sign, identity, agents, idempotency: new SecretIdempotency(d.db, d.clock) }
+  const repo = new WorkRepo(d.db)
+  const uow = new Uow(d.db, d.audit, d.logger)
+  const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
+  return {
+    audit: d.audit,
+    notifications: d.notifications,
+    sessions,
+    challenges,
+    codes,
+    sign,
+    identity,
+    agents,
+    idempotency: new SecretIdempotency(d.db, d.clock),
+    idem: new IdempotencyStore(d.db, d.clock),
+    uow,
+    projects: new ProjectService(work),
+    issues: new IssueService(work),
+  }
 }

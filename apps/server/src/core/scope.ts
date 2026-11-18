@@ -1,0 +1,77 @@
+import type { Principal } from '@tabtab/domain'
+
+// Görünürlük süzgeci (spec-0001 §20.7, K-29, T-15): VARSAYILAN-RED, repository düzeyinde. Her okuma sorgusu bir `Scope`
+// ile kurulur; süzme sorguya sunucuda eklenir, istemci kapatamaz. Süzgeçsiz sorgu yalnız `system` principal'ının
+// kapsamıyla yapılabilir (`Scope.of({kind:'system'})`); eslint `src/work/*` altında `db.prepare` kullanımını yasaklar,
+// böylece SQL yalnız `repo.ts`'de (kapsam parametresiyle) yazılır.
+
+export interface SqlPart {
+  sql: string
+  params: string[]
+}
+
+export interface ColumnNames {
+  /** Kaydın proje sütunu (örn. `i.project_id`). Proje tablosunun kendisi için `id` sütunu. */
+  project: string
+  /** `visibility` sütunu; verilmezse yalnız proje kısıtı uygulanır. */
+  visibility?: string
+  /** Yalnız proje tablosu için: `code` sütunu (ajan listesi kod da içerebilir). */
+  code?: string
+}
+
+const NONE: SqlPart = { sql: '0 = 1', params: [] }
+
+export class Scope {
+  private constructor(
+    readonly principal: Principal,
+    /** CEO müşteri görünümü (önizleme): yalnız `visibility='customer'`. */
+    readonly customer: boolean,
+    /** Ajan proje listesi (kod ya da id); null = kısıt yok. */
+    private readonly projects: readonly string[] | null,
+  ) {}
+
+  static of(p: Principal): Scope {
+    if (p.kind === 'ceo') return new Scope(p, p.customerView === true, null)
+    if (p.kind === 'system') return new Scope(p, false, null)
+    return new Scope(p, false, p.projects === '*' ? null : p.projects.filter((x) => x !== '*'))
+  }
+
+  /** Ajan proje listesi boşsa hiçbir şey görmez. */
+  get blocksAll(): boolean {
+    return this.projects !== null && this.projects.length === 0
+  }
+
+  /** Kayıtlı proje bu kapsamda görünür mü (`code`/`id` ajan listesiyle; müşteri görünümünde ayrıca `customer`). */
+  canSeeProject(p: { id: string; code: string; visibility: string }): boolean {
+    if (this.projects !== null && !this.projects.includes(p.id) && !this.projects.includes(p.code)) return false
+    return this.customer ? p.visibility === 'customer' : true
+  }
+
+  /**
+   * WHERE parçası. Ajan: proje listesi (kod ya da id). Müşteri görünümü: kaydın kendisi `customer` ve projesi `customer`.
+   * Proje tablosunun kendisi için `col.project` = `p.id`, `col.visibility` = `p.visibility`.
+   */
+  where(col: ColumnNames, opts: { isProject?: boolean } = {}): SqlPart {
+    const parts: string[] = []
+    const params: string[] = []
+    if (this.projects !== null) {
+      if (this.projects.length === 0) return NONE
+      const ph = this.projects.map(() => '?').join(',')
+      if (opts.isProject) {
+        parts.push(`(${col.project} IN (${ph}) OR ${col.code ?? 'code'} IN (${ph}))`)
+        params.push(...this.projects, ...this.projects)
+      } else {
+        parts.push(`${col.project} IN (SELECT id FROM project WHERE id IN (${ph}) OR code IN (${ph}))`)
+        params.push(...this.projects, ...this.projects)
+      }
+    }
+    if (this.customer) {
+      if (col.visibility) parts.push(`${col.visibility} = 'customer'`)
+      if (!opts.isProject) parts.push(`${col.project} IN (SELECT id FROM project WHERE visibility = 'customer')`)
+    }
+    return parts.length ? { sql: parts.join(' AND '), params } : { sql: '1 = 1', params: [] }
+  }
+}
+
+/** `visibleTo(principal)`: her repository sorgusunun başında alınır (§20.7). */
+export const visibleTo = (p: Principal): Scope => Scope.of(p)

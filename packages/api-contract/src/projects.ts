@@ -125,7 +125,7 @@ export const CreateLabelInput = z
   .openapi('CreateLabelInput')
 
 export const CreateCycleInput = z
-  .strictObject({ projectId: Ulid, name: Title, start: IsoDate, end: IsoDate, description: text(20_000).optional() })
+  .strictObject({ projectId: Ulid, name: Title, start: IsoDate, end: IsoDate, description: text(20_000).optional(), visibility: Visibility.optional() })
   .refine(dateRange, { message: 'end >= start', path: ['end'] })
   .openapi('CreateCycleInput')
 export const CycleBase = z.strictObject({ name: Title, description: text(20_000), start: IsoDate, end: IsoDate, status: WindowStatus })

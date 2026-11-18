@@ -1742,6 +1742,13 @@
           "description": {
             "type": "string",
             "maxLength": 20000
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "internal"
+            ]
           }
         },
         "required": [

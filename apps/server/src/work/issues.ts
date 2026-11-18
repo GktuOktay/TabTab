@@ -1,0 +1,495 @@
+import type { z } from 'zod'
+import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
+import {
+  canArchive,
+  changedFields,
+  checkLink,
+  classifyDenial,
+  keyFor,
+  planCreateIssue,
+  planRelation,
+  planSetParent,
+  sha256Hex,
+  canStart,
+  unsignedBound,
+  type Issue,
+  type IssueStatus,
+  type Principal,
+  type RelationType,
+} from '@tabtab/domain'
+import { errorToDeny, notFound, unwrap, validation, type FieldErr } from '../core/errors.js'
+import { assertMatch, type IfMatch } from '../core/etag.js'
+import { assertCursorShape, type Page } from '../core/paging.js'
+import { Scope } from '../core/scope.js'
+import type { Tx, Written, WriteCtx } from '../core/tx.js'
+import { AppError } from '../http/problem.js'
+import { actorLabel, auditDiff, visibilityFor, mustProject, type WorkDeps } from './common.js'
+import { IssueMapper, mapComment } from './mappers.js'
+import type { IssueSortKey } from './repo.js'
+import type { IssueRow, SpecInfo, StateRow } from './rows.js'
+import { loadWorld, nodeOf, type Node } from './world.js'
+
+// İşler (T-17): CRUD, move, bulk, parent, relation, comment, archive, activity, engel alanları.
+// Kurallar domain'dedir (K-2 `canStart`, K-3 `planCreateIssue`, K-20 `changedFields`, K-21, K-22 `planSetParent`, K-23
+// `planRelation`, K-24 `canArchive`); burası okur, çağırır, yazar ve denetler. Ajan Principal'ı aynı yollardan geçer.
+
+type CreateInput = z.infer<typeof CreateIssueInput>
+type PatchInput = z.infer<typeof IssuePatch>
+type IssueView = ReturnType<IssueMapper['detail']>
+
+/** `IssuePatch`'in alan adlarıyla (public) normalleştirilmiş güncel durum; değişiklik tespiti bunun üzerinde. */
+interface Fields {
+  title: string
+  body: string
+  priority: IssueRow['priority']
+  assignee: string | null
+  labels: string[]
+  cycleId: string | null
+  moduleIds: string[]
+  estimate: number
+  startDate: string | null
+  due: string | null
+  paused: boolean
+  specRef: string | null
+  stateId: string
+}
+
+const sorted = (a: readonly string[]): string[] => [...new Set(a)].sort()
+const cap = (s: string | null, n = 300): string | null => (s === null ? null : s.length > n ? `${s.slice(0, n)}…` : s)
+
+export class IssueService {
+  constructor(private readonly d: WorkDeps) {}
+
+  /* ===================== okuma ===================== */
+
+  list(p: Principal, q: {
+    project?: string[] | undefined
+    status?: string[] | undefined
+    assignee?: string[] | undefined
+    label?: string[] | undefined
+    cycle?: string[] | undefined
+    module?: string[] | undefined
+    q?: string | undefined
+    sort?: Array<{ key: IssueSortKey; dir: 'asc' | 'desc' }> | undefined
+    archived?: boolean | undefined
+    cursor?: string | undefined
+    limit?: number | undefined
+  }): Page<ReturnType<IssueMapper['summaries']>[number]> {
+    const scope = Scope.of(p)
+    assertCursorShape(q.cursor, q.sort?.length ?? 1)
+    const projects = q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined
+    const page = this.d.repo.listIssues(scope, { ...q, projects })
+    return { ...page, items: new IssueMapper(this.d.repo, scope).summaries(page.items) }
+  }
+
+  get(p: Principal, ref: string): { row: IssueRow; body: IssueView } {
+    const scope = Scope.of(p)
+    const row = this.d.repo.issueByRef(scope, ref)
+    if (!row) throw notFound()
+    return { row, body: new IssueMapper(this.d.repo, scope).detail(row) }
+  }
+
+  /* ===================== oluşturma (K-3, K-13) ===================== */
+
+  create(ctx: WriteCtx, input: CreateInput): Written<{ row: IssueRow; body: IssueView & { blockedBy: string[] } }> {
+    const { repo, clock, ids } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const project = mustProject(repo, scope, input.projectId)
+      const visibility = visibilityFor(ctx.principal, input.visibility)
+      const errs: FieldErr[] = []
+      const wantedSlug: IssueStatus = input.status ?? 'backlog'
+      const wantedState = repo.stateBySlug(project.id, wantedSlug)
+      if (!wantedState) errs.push({ path: 'status', code: 'not_found' })
+      const refs = this.resolveRefs(scope, project.id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, assignee: input.assignee, specRef: input.specRef }, errs)
+      let parent: IssueRow | null = null
+      if (input.parentId !== undefined) {
+        parent = repo.issueByRef(scope, input.parentId)
+        if (!parent) errs.push({ path: 'parentId', code: 'not_found' })
+        else if (parent.project_id !== project.id) errs.push({ path: 'parentId', code: 'other_project' })
+      }
+      if (errs.length) throw validation(...errs)
+
+      const id = ids.next('is')
+      const n = repo.nextCounter(project.id, 'issue')
+      const draft: Node = { id, key: keyFor.issue(project.code, n), status: wantedSlug, parentId: parent?.id ?? null, specRef: refs.spec?.id ?? null, projectId: project.id, blockedBySpecId: null }
+      // K-3: imzasız spec'e bağlı iş reddedilmez, `blocked` doğar; önceki (istenen) durum saklanır.
+      const w = loadWorld(repo, draft)
+      const plan = planCreateIssue(w.issue, wantedSlug, w)
+      const state = plan.status === wantedSlug ? wantedState! : repo.stateBySlug(project.id, plan.status)!
+      const now = clock.nowIso()
+      const row: IssueRow = {
+        id,
+        key: draft.key,
+        project_id: project.id,
+        phase_id: null,
+        title: input.title,
+        status: plan.status,
+        visibility,
+        created_at: now,
+        updated_at: now,
+        version: 1,
+        archived_at: null,
+        created_by: actorLabel(ctx.principal),
+        sequence: n,
+        body: input.body ?? '',
+        state_id: state.id,
+        priority: input.priority ?? 'none',
+        assignee: input.assignee ?? null,
+        cycle_id: input.cycleId ?? null,
+        parent_id: draft.parentId,
+        spec_ref: draft.specRef,
+        start_date: null,
+        due: input.due ?? null,
+        estimate: input.estimate ?? 0,
+        paused: 0,
+        blocked_by_spec_id: plan.blockedBySpecId,
+        blocked_prev_status: plan.blockedPrevStatus,
+      }
+      repo.insertIssue(row)
+      repo.setIssueLabels(id, refs.labels)
+      repo.setIssueModules(id, refs.moduleIds)
+      if (row.spec_ref) this.link(tx, row.spec_ref, id)
+      this.activity(row, { kind: 'created' }, ctx.principal)
+      const blockedBy = plan.status === 'blocked' && plan.blockedBySpecId ? unsignedBound(w.issue, w.specs, w.issues).map((s) => s.key) : []
+      tx.audit({
+        action: 'createIssue',
+        recordType: 'issue',
+        recordId: id,
+        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body) }),
+        summary: `İş oluşturuldu: ${row.key}${plan.status !== wantedSlug ? ' (spec imzası bekliyor, blocked)' : ''}`,
+        ...(blockedBy.length ? { payload: { blockedBy } } : {}),
+      })
+      const fresh = repo.rawIssue(id)!
+      return { row: fresh, body: { ...new IssueMapper(repo, Scope.of(ctx.principal)).detail(fresh), blockedBy } }
+    })
+  }
+
+  /* ===================== güncelleme (K-20, K-2) ===================== */
+
+  patch(ctx: WriteCtx, ref: string, input: PatchInput, match: IfMatch): Written<{ row: IssueRow; body: IssueView; changed: string[] }> {
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = this.d.repo.issueByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      return this.apply(tx, ctx, scope, cur, input, 'updateIssue')
+    })
+  }
+
+  move(ctx: WriteCtx, ref: string, input: z.infer<typeof MoveIssueInput>, match: IfMatch): Written<{ row: IssueRow; body: IssueView; changed: string[] }> {
+    return this.d.uow.write(ctx, (tx) => {
+      const { repo } = this.d
+      const scope = Scope.of(ctx.principal)
+      const cur = repo.issueByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      let stateId: string
+      if ('stateId' in input) stateId = input.stateId
+      else {
+        const s = repo.stateBySlug(cur.project_id, input.status)
+        if (!s) throw validation({ path: 'status', code: 'not_found' })
+        stateId = s.id
+      }
+      return this.apply(tx, ctx, scope, cur, { stateId }, 'moveIssue')
+    })
+  }
+
+  /**
+   * Ortak güncelleme: doğrulama (K-13), değişiklik tespiti (K-20: değişiklik yoksa yazma/denetim yok), K-2, yazma,
+   * etkinlik ve denetim. `moveIssue` ve toplu güncelleme de buradan geçer.
+   */
+  private apply(tx: Tx, ctx: WriteCtx, scope: Scope, cur: IssueRow, input: PatchInput, action: string): { row: IssueRow; body: IssueView; changed: string[] } {
+    const { repo, clock } = this.d
+    const mapper = new IssueMapper(repo, scope)
+    const errs: FieldErr[] = []
+    const refs = this.resolveRefs(scope, cur.project_id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, assignee: input.assignee, specRef: input.specRef }, errs)
+    let targetState: StateRow | null = null
+    if (input.stateId !== undefined) {
+      targetState = repo.stateById(cur.project_id, input.stateId)
+      if (!targetState) errs.push({ path: 'stateId', code: 'not_found' })
+    }
+    if (errs.length) throw validation(...errs)
+
+    const curLabels = repo.labelIdsOf([cur.id]).get(cur.id) ?? []
+    const curModules = repo.moduleIdsOf([cur.id]).get(cur.id) ?? []
+    const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id }
+    const wanted: Partial<Fields> = {}
+    if (input.title !== undefined) wanted.title = input.title
+    if (input.body !== undefined) wanted.body = input.body
+    if (input.priority !== undefined) wanted.priority = input.priority
+    if (input.assignee !== undefined) wanted.assignee = input.assignee
+    if (input.labels !== undefined) wanted.labels = refs.labels
+    if (input.cycleId !== undefined) wanted.cycleId = input.cycleId
+    if (input.moduleIds !== undefined) wanted.moduleIds = refs.moduleIds
+    if (input.estimate !== undefined) wanted.estimate = input.estimate
+    if (input.startDate !== undefined) wanted.startDate = input.startDate
+    if (input.due !== undefined) wanted.due = input.due
+    if (input.paused !== undefined) wanted.paused = input.paused
+    if (input.specRef !== undefined) wanted.specRef = refs.spec?.id ?? null
+    if (input.stateId !== undefined) wanted.stateId = input.stateId
+    const changed = changedFields(current, wanted) as Array<keyof Fields>
+    if (!changed.length) return { row: cur, body: mapper.detail(cur), changed: [] }
+
+    // K-2: durum ya da spec bağı değişiyorsa tek kural çalışır (ajan için de).
+    const specChanged = changed.includes('specRef')
+    const statusChanged = targetState !== null && targetState.slug !== cur.status
+    let nextSpecRef = cur.spec_ref
+    if (specChanged) nextSpecRef = refs.spec?.id ?? null
+    if (statusChanged || (specChanged && nextSpecRef !== null)) {
+      const w = loadWorld(repo, { ...nodeOf(cur), specRef: nextSpecRef }, { dropImplementing: specChanged ? cur.spec_ref : null })
+      unwrap(canStart(w.issue as never, statusChanged ? targetState!.slug : cur.status, w))
+    }
+
+    const f: Record<string, string | number | null> = {}
+    for (const k of changed) {
+      if (k === 'title') f.title = wanted.title!
+      else if (k === 'body') f.body = wanted.body!
+      else if (k === 'priority') f.priority = wanted.priority!
+      else if (k === 'assignee') f.assignee = wanted.assignee ?? null
+      else if (k === 'cycleId') f.cycle_id = wanted.cycleId ?? null
+      else if (k === 'estimate') f.estimate = wanted.estimate!
+      else if (k === 'startDate') f.start_date = wanted.startDate ?? null
+      else if (k === 'due') f.due = wanted.due ?? null
+      else if (k === 'paused') f.paused = wanted.paused ? 1 : 0
+      else if (k === 'specRef') f.spec_ref = nextSpecRef
+    }
+    if (statusChanged) {
+      f.state_id = targetState!.id
+      f.status = targetState!.slug
+      // Durumdan çıkışta engel kaydı temizlenir; elle `blocked`'a alınan işin engel kaydı yoktur (§20.2).
+      f.blocked_by_spec_id = null
+      f.blocked_prev_status = null
+    }
+    repo.update('issue', cur.id, f, clock.nowIso())
+    if (changed.includes('labels')) repo.setIssueLabels(cur.id, wanted.labels!)
+    if (changed.includes('moduleIds')) repo.setIssueModules(cur.id, wanted.moduleIds!)
+    if (specChanged) {
+      if (cur.spec_ref) repo.deleteLink2('spec', cur.spec_ref, 'issue', cur.id, 'implements')
+      if (nextSpecRef) this.link(tx, nextSpecRef, cur.id)
+    }
+    const row = repo.rawIssue(cur.id)!
+
+    // etkinlik (değişen her alan) + denetim (kısa fark; gövde yerine özeti)
+    const before: Record<string, unknown> = {}
+    const after: Record<string, unknown> = {}
+    const names: string[] = []
+    for (const k of changed) {
+      const [from, to] = [current[k], wanted[k]]
+      const field = k === 'stateId' ? 'status' : k
+      names.push(k)
+      if (k === 'body') {
+        before.bodyHash = sha256Hex(current.body)
+        after.bodyHash = sha256Hex(wanted.body!)
+        this.activity(row, { kind: 'updated', field: 'body' }, ctx.principal)
+        continue
+      }
+      const fromS = k === 'stateId' ? cur.status : this.show(from)
+      const toS = k === 'stateId' ? row.status : this.show(to)
+      before[field] = fromS
+      after[field] = toS
+      this.activity(row, { kind: 'updated', field, from: fromS, to: toS }, ctx.principal)
+    }
+    tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names } })
+    return { row, body: mapper.detail(row), changed: names }
+  }
+
+  private show(v: unknown): string | null {
+    if (v === null || v === undefined) return null
+    if (Array.isArray(v)) return cap(v.join(','))
+    return cap(String(v))
+  }
+
+  /* ===================== toplu (K-21) ===================== */
+
+  bulk(ctx: WriteCtx, input: z.infer<typeof BulkIssuesInput>): { written: Written<{ changed: number; results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> }>; skipped: Array<{ id: string; error: AppError }> } {
+    const skipped: Array<{ id: string; error: AppError }> = []
+    const written = this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> = []
+      let changed = 0
+      for (const id of input.ids) {
+        const r = tx.attempt(() => {
+          const cur = this.d.repo.issueByRef(scope, id)
+          if (!cur) throw notFound()
+          const v = input.ifVersions[id]
+          if (v === undefined) throw new AppError(428, 'precondition_required', 'Precondition required', 'ifVersions must contain every id.')
+          if (v !== cur.version) throw new AppError(412, 'precondition_failed', 'Precondition failed', 'The record changed; reload and retry.')
+          return this.apply(tx, ctx, scope, cur, input.patch, 'bulkUpdate')
+        })
+        if (r.ok) {
+          if (r.value.changed.length) changed++
+          results.push({ id, ok: true })
+        } else {
+          const e = r.error as unknown
+          if (!(e instanceof AppError)) throw e
+          results.push({ id, ok: false, error: { code: e.extra.subcode ? String(e.extra.subcode) : e.code, detail: e.detail } })
+          skipped.push({ id, error: e })
+        }
+      }
+      return { changed, results }
+    })
+    return { written, skipped }
+  }
+
+  /** Atlanan kayıtların `denied` satırları (commit sonrası, ayrı işlem; §20.5). */
+  auditSkipped(ctx: WriteCtx, skipped: Array<{ id: string; error: AppError }>): void {
+    for (const s of skipped) {
+      const deny = errorToDeny(s.error)
+      if (classifyDenial(deny, { authenticated: true, write: true }) !== 'row') continue
+      this.d.audit.appendDenied({ principal: ctx.principal, action: 'bulkUpdate', recordType: 'issue', recordId: s.id, summary: `bulkUpdate reddedildi: ${s.error.code}`, requestId: ctx.requestId, deny })
+    }
+  }
+
+  /* ===================== arşiv (K-24) ===================== */
+
+  archive(ctx: WriteCtx, ref: string, match: IfMatch): Written<{ row: IssueRow; body: IssueView }> {
+    const { repo, clock } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = repo.issueByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      unwrap(canArchive({ archived: cur.archived_at !== null }))
+      const now = clock.nowIso()
+      repo.update('issue', cur.id, { archived_at: now }, now)
+      const row = repo.rawIssue(cur.id)!
+      this.activity(row, { kind: 'archived' }, ctx.principal)
+      tx.audit({ action: 'archiveIssue', recordType: 'issue', recordId: cur.id, ...auditDiff({ archivedAt: null }, { archivedAt: now }), summary: `${cur.key} arşivlendi` })
+      return { row, body: new IssueMapper(repo, scope).detail(row) }
+    })
+  }
+
+  /* ===================== üst iş (K-22) ===================== */
+
+  setParent(ctx: WriteCtx, ref: string, input: z.infer<typeof SetParentInput>, match: IfMatch): Written<{ row: IssueRow; body: IssueView }> {
+    const { repo, clock } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = repo.issueByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      const mapper = new IssueMapper(repo, scope)
+      if (input.parentId === cur.parent_id) return { row: cur, body: mapper.detail(cur) }
+      let parentRow: IssueRow | null = null
+      if (input.parentId !== null) {
+        parentRow = repo.issueByRef(scope, input.parentId)
+        if (!parentRow) throw notFound()
+      }
+      // Dünya: iş (eski ebeveyniyle), yeni ebeveyn ve onun zinciri; döngü ve devralınan spec'ler buradan hesaplanır.
+      const w = loadWorld(repo, nodeOf(cur))
+      const pw = parentRow ? loadWorld(repo, nodeOf(parentRow)) : null
+      const issues = [...(pw?.issues ?? []), ...w.issues.filter((x) => !(pw?.issues ?? []).some((y) => y.id === x.id))]
+      const specs = [...(pw?.specs ?? []), ...w.specs.filter((x) => !(pw?.specs ?? []).some((y) => y.id === x.id))]
+      const plan = unwrap(
+        planSetParent({ ...(w.issue as unknown as Issue), archived: cur.archived_at !== null, projectId: cur.project_id }, input.parentId, { specs, issues: issues as never }),
+      )
+      const f: Record<string, string | number | null> = { parent_id: input.parentId }
+      if (plan.block) {
+        const blocked = repo.stateBySlug(cur.project_id, 'blocked')!
+        f.status = 'blocked'
+        f.state_id = blocked.id
+        f.blocked_by_spec_id = plan.block.blockedBySpecId
+        f.blocked_prev_status = cur.status
+      }
+      repo.update('issue', cur.id, f, clock.nowIso())
+      const row = repo.rawIssue(cur.id)!
+      const fromKey = cur.parent_id ? (repo.rawIssue(cur.parent_id)?.key ?? null) : null
+      this.activity(row, { kind: 'updated', field: 'parentId', from: fromKey, to: parentRow?.key ?? null }, ctx.principal)
+      tx.audit({ action: 'setIssueParent', recordType: 'issue', recordId: cur.id, ...auditDiff({ parentId: cur.parent_id, status: cur.status }, { parentId: row.parent_id, status: row.status }), summary: `${cur.key} üst işi: ${parentRow?.key ?? 'yok'}${plan.block ? ' (spec imzası bekliyor, blocked)' : ''}` })
+      return { row, body: mapper.detail(row) }
+    })
+  }
+
+  /* ===================== ilişki (K-23) ===================== */
+
+  addRelation(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateRelationInput>): Written<{ type: RelationType; issueId: string }> {
+    const { repo, ids } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const a = repo.issueByRef(scope, ref)
+      if (!a) throw notFound()
+      const b = repo.issueByRef(scope, input.targetId)
+      if (b && a.id !== b.id && b.project_id !== a.project_id) throw validation({ path: 'targetId', code: 'other_project' })
+      const plan = unwrap(planRelation({ id: a.id, relations: repo.rawRelationsOf(a.id) as never }, b ? { id: b.id, relations: repo.rawRelationsOf(b.id) as never } : undefined, input.type))
+      repo.insertRelation(ids.next('rl'), a.id, b!.id, input.type)
+      repo.insertRelation(ids.next('rl'), b!.id, a.id, plan.inverse)
+      this.activity(a, { kind: 'relation', field: input.type, to: b!.key }, ctx.principal)
+      this.activity(b!, { kind: 'relation', field: plan.inverse, to: a.key }, ctx.principal)
+      tx.audit({ action: 'addRelation', recordType: 'issue', recordId: a.id, after: JSON.stringify({ type: input.type, target: b!.key }), summary: `${a.key} ${input.type} ${b!.key}` })
+      return { type: input.type, issueId: b!.id }
+    })
+  }
+
+  removeRelation(ctx: WriteCtx, ref: string, targetRef: string): Written<null> {
+    const { repo } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const a = repo.issueByRef(scope, ref)
+      const b = repo.issueByRef(scope, targetRef)
+      if (!a || !b) throw notFound()
+      if (repo.deleteRelationPair(a.id, b.id) === 0) throw notFound()
+      this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, ctx.principal)
+      this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, ctx.principal)
+      tx.audit({ action: 'removeRelation', recordType: 'issue', recordId: a.id, before: JSON.stringify({ target: b.key }), summary: `${a.key} ilişkisi silindi: ${b.key}` })
+      return null
+    })
+  }
+
+  /* ===================== yorum (K-19) ===================== */
+
+  addComment(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateCommentInput>): Written<ReturnType<typeof mapComment>> {
+    const { repo, clock, ids } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const issue = repo.issueByRef(scope, ref)
+      if (!issue) throw notFound()
+      // §20.7: ajan yorumu her zaman iç; CEO yorumu kaydın görünürlüğünde, istenirse iç.
+      const visibility = ctx.principal.kind === 'agent' || input.visibility === 'internal' ? 'internal' : issue.visibility
+      const row = { id: ids.next('cm'), record_type: 'issue', record_id: issue.id, author: actorLabel(ctx.principal), text: input.text, at: clock.nowIso(), visibility } as const
+      repo.insertComment(row)
+      repo.insertActivity({ id: ids.next('ac'), issue_id: issue.id, at: row.at, actor: row.author, kind: 'comment', field: null, from: null, to: null, text: cap(input.text, 200), visibility })
+      tx.audit({ action: 'addIssueComment', recordType: 'issue', recordId: issue.id, after: JSON.stringify({ commentId: row.id, textHash: sha256Hex(input.text) }), summary: `${issue.key} için yorum eklendi` })
+      return mapComment(row)
+    })
+  }
+
+  /* ===================== yardımcılar ===================== */
+
+  /** Referans doğrulaması (K-13): aynı projede var mı; hata yalnız yol + kod. */
+  private resolveRefs(
+    scope: Scope,
+    projectId: string,
+    r: { labels?: string[] | undefined; cycleId?: string | null | undefined; moduleIds?: string[] | undefined; assignee?: string | null | undefined; specRef?: string | null | undefined },
+    errs: FieldErr[],
+  ): { labels: string[]; moduleIds: string[]; spec: SpecInfo | null } {
+    const { repo } = this.d
+    const labels = sorted(r.labels ?? [])
+    if (labels.length && repo.labelsInProject(projectId, labels).length !== labels.length) errs.push({ path: 'labels', code: 'not_found' })
+    if (r.cycleId && repo.windowIdsInProject('cycle', projectId, [r.cycleId]).length === 0) errs.push({ path: 'cycleId', code: 'not_found' })
+    const moduleIds = sorted(r.moduleIds ?? [])
+    if (moduleIds.length && repo.windowIdsInProject('module', projectId, moduleIds).length !== moduleIds.length) errs.push({ path: 'moduleIds', code: 'not_found' })
+    if (r.assignee && r.assignee !== 'ceo' && !repo.agentExists(r.assignee)) errs.push({ path: 'assignee', code: 'not_found' })
+    let spec: SpecInfo | null = null
+    if (r.specRef) {
+      spec = repo.specByRef(scope, r.specRef)
+      if (!spec || spec.project_id !== projectId) {
+        errs.push({ path: 'specRef', code: 'not_found' })
+        spec = null
+      }
+    }
+    return { labels, moduleIds, spec }
+  }
+
+  /** Spec → iş `implements` bağı (§20.9 C-19): servis yazar, uç yazmaz; izinli üçlü domain'de doğrulanır. */
+  private link(tx: Tx, specId: string, issueId: string): void {
+    unwrap(checkLink('spec', 'issue', 'implements'))
+    this.d.repo.insertLink2(this.d.ids.next('lk'), 'spec', specId, 'issue', issueId, 'implements', actorLabel(tx.ctx.principal), this.d.clock.nowIso())
+  }
+
+  /** Etkinlik görünürlüğü ebeveyn kaydın görünürlüğüdür (yazım anında kopyalanır, §20.7). */
+  private activity(issue: IssueRow, a: { kind: 'created' | 'updated' | 'comment' | 'relation' | 'archived'; field?: string; from?: string | null; to?: string | null }, p: Principal): void {
+    this.d.repo.insertActivity({ id: this.d.ids.next('ac'), issue_id: issue.id, at: this.d.clock.nowIso(), actor: actorLabel(p), kind: a.kind, field: a.field ?? null, from: a.from ?? null, to: a.to ?? null, text: null, visibility: issue.visibility })
+  }
+}
+
