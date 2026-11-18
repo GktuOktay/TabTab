@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Copy } from 'lucide-react'
 import { useAgentAccounts } from '../../data'
 import { Button, Card, Input, Select, pushFlag } from '../../ui'
@@ -37,7 +38,8 @@ export function ConnectTab() {
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        Bu adımlar ajan kullanıcısında (CEO hesabında değil) yapılır. Token hiçbir komuta, kabuk geçmişine, <code>.mcp.json</code> dosyasına ya da repoya düz yazılmaz.
+        Bu adımlar ajan kullanıcısında (CEO hesabında değil) yapılır. Token hiçbir komuta, kabuk geçmişine, <code>.mcp.json</code> dosyasına ya da repoya düz yazılmaz.{' '}
+        <Link to="/yardim/mcp-baglantisi#claude-mcp-add">MCP bağlantı kılavuzu</Link>
       </p>
       <Select
         label="Ajan"

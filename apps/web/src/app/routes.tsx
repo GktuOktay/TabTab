@@ -36,6 +36,7 @@ const IssuesPage = lazyPage(() => import('../features/issues/IssuesPage').then((
 const IssueDetailPage = lazyPage(() => import('../features/issues/IssueDetailPage').then((m) => ({ default: m.IssueDetailPage })))
 const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((m) => ({ default: m.CyclesPage })))
 const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then((m) => ({ default: m.ModulesPage })))
+const HelpPage = lazyPage(() => import('../features/help/HelpPage').then((m) => ({ default: m.HelpPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 /**
@@ -115,6 +116,8 @@ export function AppRoutes() {
         <Route path="bildirimler" element={<NotificationsPage />} />
         <Route path="ayarlar" element={<SettingsPage />} />
         <Route path="p/:projectId/*" element={<LegacyProjectRedirect />} />
+        <Route path="yardim" element={<HelpPage />} />
+        <Route path="yardim/:slug" element={<HelpPage />} />
         <Route path="_kit" element={<KitPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

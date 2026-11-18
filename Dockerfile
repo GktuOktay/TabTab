@@ -25,6 +25,8 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json tsconfig.json ./
 COPY apps ./apps
 COPY packages ./packages
+# Yardım kılavuzları ön yüze derleme sırasında girer (apps/web/src/features/help/guides.ts, Vite ?raw).
+COPY docs/kilavuz ./docs/kilavuz
 RUN npm ci --ignore-scripts && npm run build
 
 # ---- Çalışma zamanı ----
