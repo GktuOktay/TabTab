@@ -164,7 +164,7 @@ describe('Sihirbaz', () => {
   it('veri aktarımı: aktarıcı yoksa uyarı + anahtar kapalı; varsa komutlar ve işaret kaydı', async () => {
     const saveData = vi.fn((id, data) => api().saveData(id, data))
     renderWizard(withStatus(api({ saveData }), (s) => ({ ...s, importers: { bookstack: true, plane: false } })), '/baslangic?s=aktarim')
-    expect(await screen.findByText('./stack tabtab import-bookstack <dump.json> --dry-run')).toBeTruthy()
+    expect(await screen.findByText('tt import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeTruthy()
     expect(screen.getByText('Bu sürümde yok')).toBeTruthy()
     const bs = screen.getByRole('region', { name: 'BookStack' })
     fireEvent.click(within(bs).getAllByRole('switch', { name: 'Tamamlandı' })[0]!)

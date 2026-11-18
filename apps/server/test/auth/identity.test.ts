@@ -359,6 +359,23 @@ describe('ek passkey, silme, oturum düşürme (KA-3, §20.4, V3.3.3)', () => {
   })
 })
 
+describe('passkey listesi ve yeniden adlandırma', () => {
+  it('liste cihaz türünü verir; PATCH adı değiştirir, denetler, oturumları düşürmez; bilinmeyen 404', async () => {
+    env = identityEnv()
+    const { auth, session } = await env.enroll()
+    const other = await env.login(auth)
+    const list = (await env.req('GET', '/credentials', { session })).json() as Array<{ id: string; label: string; deviceType: string }>
+    expect(list).toEqual([expect.objectContaining({ id: auth.id, label: 'Passkey 1', deviceType: 'platform' })])
+    const r = await env.req('PATCH', `/credentials/${auth.id}`, { session, body: { label: '  Telefonum  ' } })
+    expect(r.statusCode).toBe(200)
+    expect(r.json()).toMatchObject({ id: auth.id, label: 'Telefonum' })
+    expect((await env.req('GET', '/me', { session: other })).statusCode).toBe(200)
+    expect(env.auditRows("action='renameCredential'")).toHaveLength(1)
+    expect((await env.req('PATCH', `/credentials/${auth.id}`, { session, body: { label: '' } })).statusCode).toBe(422)
+    expect((await env.req('PATCH', '/credentials/yok', { session, body: { label: 'x' } })).statusCode).toBe(404)
+  })
+})
+
 describe('müşteri görünümü (§20.7)', () => {
   it('anahtar oturumda saklanır; /agents ve /credentials 404; yazma uçları 403 customer_view_readonly', async () => {
     env = identityEnv()

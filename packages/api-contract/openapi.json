@@ -663,13 +663,40 @@
             ],
             "format": "date-time",
             "description": "ISO 8601 UTC"
+          },
+          "deviceType": {
+            "$ref": "#/components/schemas/CredentialDeviceType"
           }
         },
         "required": [
           "id",
           "label",
           "createdAt",
-          "lastUsedAt"
+          "lastUsedAt",
+          "deviceType"
+        ],
+        "additionalProperties": false
+      },
+      "CredentialDeviceType": {
+        "type": "string",
+        "enum": [
+          "platform",
+          "phone",
+          "security_key",
+          "unknown"
+        ]
+      },
+      "RenameCredentialRequest": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "label"
         ],
         "additionalProperties": false
       },
@@ -11807,6 +11834,91 @@
       }
     },
     "/credentials/{id}": {
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Passkey adını değiştir",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credential"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "auth"

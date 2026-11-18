@@ -266,6 +266,7 @@ describe('KA-11 temeli: ajan token\'ıyla CEO-only uçlar', () => {
     { method: 'DELETE', path: '/agents/spec-critic/tokens/01J9Z3K8M6Q4W2T7V5X1B0C8DE', action: 'revokeAgentToken', body: { reason: 'x' } },
     { method: 'GET', path: '/credentials', action: 'listCredentials' },
     { method: 'DELETE', path: '/credentials/abc', action: 'deleteCredential', body: {} },
+    { method: 'PATCH', path: '/credentials/abc', action: 'renameCredential', body: { label: 'x' } },
     { method: 'POST', path: '/sign/options', action: 'signOptions', body: { subjectType: 'credential', subjectId: 'add' } },
     { method: 'PUT', path: '/me/customer-view', action: 'setCustomerView', body: { on: true } },
   ]

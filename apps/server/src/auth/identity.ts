@@ -26,6 +26,21 @@ export interface CredentialView {
   label: string
   createdAt: string
   lastUsedAt: string | null
+  deviceType: 'platform' | 'phone' | 'security_key' | 'unknown'
+}
+
+/** `transports` -> cihaz türü: dahili = bu cihaz, hybrid = telefon, usb/nfc/ble = güvenlik anahtarı. */
+export function deviceTypeOf(transports: string | null): CredentialView['deviceType'] {
+  let t: string[]
+  try {
+    t = transports ? (JSON.parse(transports) as string[]) : []
+  } catch {
+    t = []
+  }
+  if (t.includes('hybrid')) return 'phone'
+  if (t.includes('internal')) return 'platform'
+  if (t.some((x) => x === 'usb' || x === 'nfc' || x === 'ble')) return 'security_key'
+  return 'unknown'
 }
 
 interface CredRow {
@@ -85,7 +100,20 @@ export class IdentityService {
   }
 
   list(): CredentialView[] {
-    return this.activeRows().map((r) => ({ id: r.id, label: r.label ?? 'Passkey', createdAt: r.created_at, lastUsedAt: r.last_used_at }))
+    return this.activeRows().map((r) => ({ id: r.id, label: r.label ?? 'Passkey', createdAt: r.created_at, lastUsedAt: r.last_used_at, deviceType: deviceTypeOf(r.transports) }))
+  }
+
+  /** `PATCH /credentials/{id}` (C+W): yalnız ad değişir; denetlenir, oturumlar düşmez. */
+  rename(id: string, label: string, principal: Principal, ctx: RequestCtx): CredentialView {
+    const name = label.trim()
+    this.d.db
+      .transaction(() => {
+        if (!this.isKnownCredential(id)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
+        this.d.db.prepare('UPDATE webauthn_credential SET label = ? WHERE id = ?').run(name, id)
+        this.d.audit.append({ principal, action: 'renameCredential', recordType: 'credential', recordId: id, summary: 'Passkey adı değiştirildi', requestId: ctx.requestId, payload: {} })
+      })
+      .immediate()
+    return this.list().find((c) => c.id === id)!
   }
 
   recoveryReviewPending(): boolean {

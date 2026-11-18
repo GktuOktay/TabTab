@@ -16,7 +16,7 @@ Oturum çerezi `HttpOnly`'dir ve tarayıcıya aittir; betikler için tasarlanmam
 Token oluşturma yalnız arayüzden ve **passkey onayıyla** yapılır; `curl` ile oluşturulamaz.
 
 1. Ayarlar > Ajanlar'da ajanı açın (yoksa "Ajan ekle").
-2. **Token oluştur**: kapsamları, projeleri ve süreyi seçin (arayüz 1, 7, 14, 30 gün; varsayılan 14; sunucu üst sınırı 90 gün).
+2. **Token oluştur**: kapsamları, projeleri ve süreyi seçin (arayüz 7, 30 ve 90 gün sunar; varsayılan 7; sunucu üst sınırı da 90 gündür).
 3. Passkey ile onaylayın. Onay seçtiğiniz kapsam, proje ve süreye bağlanır; istek sonradan değiştirilirse doğrulama düşer.
 4. Düz token **yalnız o pencerede bir kez** gösterilir. Biçim: `tt_agent_<ULID>_<43 karakter>`. Belgelerde ve örneklerde hep `tt_agent_…` yazılır; gerçek bir değeri sohbete, issue'ya ya da repoya yapıştırmayın.
 

@@ -12,6 +12,7 @@ import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
 
 // Güncelleme sekmesi api-contract (zod) ister: ana pakete girmez (CSP/Trusted Types, bkz. zodConfig.ts).
+const SecurityTab = lazy(() => import('./SecurityTab').then((m) => ({ default: m.SecurityTab })))
 const UpdateTab = lazy(() => import('../git/UpdateTab').then((m) => ({ default: m.UpdateTab })))
 
 const POLICIES: Array<[string, string, string]> = [
@@ -24,7 +25,7 @@ const POLICIES: Array<[string, string, string]> = [
   ['Spec imzası', 'Passkey ile CEO imzası', 'İmza'],
 ]
 
-const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guvenlik', label: 'Güvenlik' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
 
 /** TabTab'ın kendi (ürün) deposu: yönetilen projelerin depolarından ayrı gösterilir. */
 function ProductRepos() {
@@ -64,7 +65,7 @@ export function SettingsPage() {
     })
   return (
     <>
-      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, onay politikaları ve denetim kaydı." />
+      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, passkey'ler, onay politikaları ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
       <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>
@@ -75,6 +76,11 @@ export function SettingsPage() {
         </TabPanel>
         <TabPanel idPrefix="ayar" id="baglanma" value={tab}>
           <ConnectTab />
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="guvenlik" value={tab}>
+          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+            <SecurityTab />
+          </Suspense>
         </TabPanel>
         <TabPanel idPrefix="ayar" id="guncelleme" value={tab}>
           <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>

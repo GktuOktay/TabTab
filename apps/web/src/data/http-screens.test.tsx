@@ -185,7 +185,7 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile oluştur' }))
     const plain = await screen.findByTestId('plain-token')
     expect(plain.textContent).toMatch(/^tt_agent_[0-9A-Z]{26}_[A-Za-z0-9]{43}$/)
-    expect(tokenCalls[0]).toMatchObject({ scopes: ['read'], projects: '*', ttlDays: 14 })
+    expect(tokenCalls[0]).toMatchObject({ scopes: ['read'], projects: '*', ttlDays: 7 })
     fireEvent.click(screen.getByRole('button', { name: 'Kapat' }))
     await waitFor(() => expect(screen.queryByTestId('plain-token')).toBeNull())
     expect(document.body.textContent).not.toContain('BBBBBBBBBB')

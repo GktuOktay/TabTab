@@ -83,7 +83,12 @@ export const CustomerViewRequest = z.strictObject({ on: z.boolean() }).openapi('
 export const CustomerViewResponse = z.strictObject({ on: z.boolean() }).openapi('CustomerViewResponse')
 
 /* ---------- passkey ---------- */
-export const Credential = z.strictObject({ id: z.string(), label: z.string(), createdAt: IsoDateTime, lastUsedAt: IsoDateTime.nullable() }).openapi('Credential')
+/** Cihaz türü kayıttaki `transports` değerlerinden türetilir: bu cihaz (dahili), telefon (hybrid), güvenlik anahtarı (usb/nfc/ble). */
+export const CredentialDeviceType = z.enum(['platform', 'phone', 'security_key', 'unknown']).openapi('CredentialDeviceType')
+export const Credential = z
+  .strictObject({ id: z.string(), label: z.string(), createdAt: IsoDateTime, lastUsedAt: IsoDateTime.nullable(), deviceType: CredentialDeviceType })
+  .openapi('Credential')
+export const RenameCredentialRequest = z.strictObject({ label: z.string().trim().min(1).max(60) }).openapi('RenameCredentialRequest')
 export const DeleteCredentialRequest = z.strictObject({ assertion: AssertionResponse, nonce: Nonce }).openapi('DeleteCredentialRequest')
 
 /* ---------- ajan ve token ---------- */

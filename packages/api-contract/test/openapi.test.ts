@@ -27,7 +27,7 @@ describe('OpenAPI 3.1 belgesi', () => {
     const expected: Array<[string, string]> = [
       ['get', '/healthz'], ['get', '/readyz'], ['get', '/version'], ['get', '/openapi.json'],
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
-      ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['delete', '/credentials/{id}'],
+      ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
       ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
       ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
       ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],

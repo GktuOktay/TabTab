@@ -200,12 +200,12 @@ Geri alma: Sistem Ayarları > Kullanıcılar ve Gruplar > `tabtab-agent` sil (ya
 cd ~/tabtab-deploy && ./stack tabtab enroll-code
 ```
 Önce `./stack tabtab doctor` (salt okunur) eksikleri ve sıradaki adımları listeler. Beklenen: 8 kelimelik kod (10 dk, tek kullanım). Tarayıcıda `https://tabtab.home.arpa` açın (kurulum sihirbazı açılır; `/kurulum` doğrudan kod ekranıdır), kodu girin, passkey'i oluşturun (Touch ID). Adres çubuğunda kilit ve **geçerli sertifika** görünmeli (adım 5 yapıldıysa uyarı çıkmaz).
-**İkinci passkey (önerilir):** aynı oturumda Ayarlar'dan ikinci bir passkey ekleyin (telefon ya da başka cihaz). Cihaz kaybında kurtarma: `./stack tabtab recover`.
+**İkinci passkey (önerilir):** aynı oturumda Ayarlar > Güvenlik sekmesinden **Passkey ekle** ile ikinci bir passkey ekleyin (mevcut passkey'inizle onay ister; telefon ya da başka cihaz; sihirbazın Passkey adımındaki "İkinci passkey ekle" düğmesi de aynı işi yapar). Aynı sekme passkey'leri adlandırır ve iptal eder (son passkey iptal edilemez). Cihaz kaybında kurtarma: `./stack tabtab recover`.
 Geri alma: yeni kayıt için veritabanını sıfırlamak ayrı karardır; kayıt kodu yalnız passkey yokken işler.
 
 ## 12. Ajan token'ı ve `claude mcp add` **[AJAN oturumu]**
 
-1. Tarayıcıda (CEO oturumunuz) Ayarlar > Ajanlar'dan ajanı (ör. `backend-engineer`) açın, token oluşturun (passkey onayı), kapsam/proje seçin, süre: 14 gün (en çok 30). Token **bir kez** gösterilir; panoya kopyalayın.
+1. Tarayıcıda (CEO oturumunuz) Ayarlar > Ajanlar'dan ajanı (ör. `backend-engineer`) açın, token oluşturun (passkey onayı), kapsam/proje seçin, süre: 7 gün (seçenekler 7, 30, 90). Token **bir kez** gösterilir; panoya kopyalayın.
 2. `tabtab-agent` oturumunda token'ı kabuğa yazmadan dosyaya alın (pano → dosya; komut satırında token yok):
    ```sh
    umask 077; mkdir -p ~/.config/tabtab
