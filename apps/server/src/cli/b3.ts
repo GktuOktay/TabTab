@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import type { Logger } from 'pino'
@@ -9,7 +10,9 @@ import { domainClock, systemClock } from '../clock.js'
 import type { Config } from '../config.js'
 import { openDatabase } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
-import { fetchBookStackDump, type BsDump } from '../import/bookstack.js'
+import { fetchBookStackDump, type BsDump, type ImportReport } from '../import/bookstack.js'
+import { fetchPlaneDump, type PlDump, type PlaneReport } from '../import/plane.js'
+import { verifyBookStack, verifyPlane } from '../import/verify.js'
 import { ulidIdGen } from '../ids.js'
 import { NotificationService } from '../notifications/service.js'
 import { createServices, type Services } from '../services.js'
@@ -78,7 +81,7 @@ export function runDocsSync(config: Config, logger: Logger, args: string[]): num
  * `./cli import-bookstack --fetch --url <taban> --out <dump.json>` (BOOKSTACK_TOKEN_ID / BOOKSTACK_TOKEN_SECRET ortamdan).
  */
 export async function runImportBookStack(config: Config, logger: Logger, args: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({ args, options: { map: { type: 'string', multiple: true }, ceo: { type: 'string' }, fetch: { type: 'boolean' }, url: { type: 'string' }, out: { type: 'string' } }, allowPositionals: true })
+  const { values, positionals } = parseArgs({ args, options: { map: { type: 'string', multiple: true }, ceo: { type: 'string' }, fetch: { type: 'boolean' }, url: { type: 'string' }, out: { type: 'string' }, 'dry-run': { type: 'boolean' } }, allowPositionals: true })
   if (values.fetch) {
     const id = process.env.BOOKSTACK_TOKEN_ID
     const secret = process.env.BOOKSTACK_TOKEN_SECRET
@@ -106,14 +109,136 @@ export async function runImportBookStack(config: Config, logger: Logger, args: s
     }
     projectMap[m.slice(0, i)] = m.slice(i + 1)
   }
-  const { services, close } = open(config, logger)
+  const dry = values['dry-run'] === true
+  const sandbox = dry ? dryRunSandbox(config) : null
+  const { services, close } = open(sandbox?.config ?? config, logger)
   try {
-    const r = services.importer.import(dump, { projectMap, ...(values.ceo ? { ceoName: values.ceo } : {}) })
-    for (const s of r.shelves) console.warn(`raf "${s.shelf}" -> ${s.project}${s.projectCreated ? ' (yeni proje)' : ''}`)
-    console.warn(`belge: ${JSON.stringify(r.documents)} · soru: ${JSON.stringify(r.questions)} · beklenen: ${JSON.stringify(r.expectations)} · yorum: +${r.comments.added} · atlanan dizin sayfası: ${r.skipped.index}`)
-    for (const w of r.warnings) console.error(`uyarı: ${w}`)
+    const r = await services.importer.importAsync(dump, { projectMap, ...(values.ceo ? { ceoName: values.ceo } : {}) })
+    printBookStack(r, dry)
     return 0
   } finally {
     close()
+    sandbox?.cleanup()
+  }
+}
+
+function printBookStack(r: ImportReport, dry: boolean): void {
+  if (dry) console.warn('KURU ÇALIŞTIRMA: gerçek veritabanına ve dosya deposuna yazılmadı.')
+  for (const s of r.shelves) console.warn(`raf "${s.shelf}" -> ${s.project}${s.projectCreated ? ' (yeni proje)' : ''}`)
+  console.warn(`belge: ${JSON.stringify(r.documents)} · soru: ${JSON.stringify(r.questions)} · beklenen: ${JSON.stringify(r.expectations)} · spec: ${JSON.stringify(r.specs)} · karar: ${JSON.stringify(r.decisions)}`)
+  console.warn(`dosya: ${JSON.stringify(r.files)} · yorum: +${r.comments.added} · revizyon: +${r.revisions.added} · etiketli sayfa: ${r.tags.recorded} · eskidi (arşiv): ${r.archived} · atlanan dizin sayfası: ${r.skipped.index}`)
+  if (r.deferred.requirement + r.deferred.report > 0) console.warn(`not: ${r.deferred.requirement} ister ve ${r.deferred.report} rapor sayfası belge olarak aktarıldı (requirement/report kayıt türleri WP-3 sonrası eşlenecek)`)
+  printChanges(r.changes, dry)
+  for (const w of r.warnings) console.error(`uyarı: ${w}`)
+}
+
+function printChanges(changes: string[], dry: boolean): void {
+  if (!dry) return
+  const max = 100
+  for (const c of changes.slice(0, max)) console.warn(`  ${c}`)
+  if (changes.length > max) console.warn(`  … ve ${changes.length - max} değişiklik daha`)
+}
+
+/** Kuru çalıştırma: veritabanı (VACUUM INTO) ve dosya deposu geçici kopyada çalışır; gerçek veriye dokunulmaz. */
+function dryRunSandbox(config: Config): { config: Config; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'tabtab-dry-'))
+  const dbFile = join(dir, 'tabtab.db')
+  const src = openDatabase(config.dbFile)
+  try {
+    src.exec(`VACUUM INTO '${dbFile.replace(/'/g, "''")}'`)
+  } finally {
+    src.close()
+  }
+  const filesDir = join(dir, 'files')
+  if (existsSync(config.filesDir)) cpSync(config.filesDir, filesDir, { recursive: true })
+  return { config: { ...config, dbFile, filesDir }, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+const parseMap = (items: string[] | undefined, flag: string): Record<string, string> | null => {
+  const out: Record<string, string> = {}
+  for (const m of items ?? []) {
+    const i = m.lastIndexOf('=')
+    if (i < 1) {
+      console.error(`${flag} "Ad=DEĞER" biçiminde olmalı: ${m}`)
+      return null
+    }
+    out[m.slice(0, i)] = m.slice(i + 1)
+  }
+  return out
+}
+
+/**
+ * `./cli import-plane <dump.json> [--map "SRI=KOD"] [--member "Ad=ceo|ajan"] [--default-assignee ceo] [--dry-run]` ya da
+ * `./cli import-plane --fetch --url <taban> --workspace <slug> --token-file <dosya> [--out dump.json] [--dry-run]`.
+ */
+export async function runImportPlane(config: Config, logger: Logger, args: string[], fetchFn?: typeof fetch): Promise<number> {
+  const { values, positionals } = parseArgs({ args, options: { map: { type: 'string', multiple: true }, member: { type: 'string', multiple: true }, 'default-assignee': { type: 'string' }, fetch: { type: 'boolean' }, url: { type: 'string' }, workspace: { type: 'string' }, 'token-file': { type: 'string' }, out: { type: 'string' }, 'dry-run': { type: 'boolean' } }, allowPositionals: true })
+  let dump: PlDump
+  if (values.fetch) {
+    if (!values.url || !values.workspace || !values['token-file']) {
+      console.error('kullanım: cli.js import-plane --fetch --url <taban> --workspace <slug> --token-file <dosya> [--out dump.json] [--dry-run]')
+      return 2
+    }
+    const token = readFileSync(values['token-file'], 'utf8').trim()
+    dump = await fetchPlaneDump({ baseUrl: values.url, token, workspace: values.workspace, ...(fetchFn ? { fetchFn } : {}), onWarn: (m) => console.error(`uyarı: ${m}`) })
+    if (values.out) {
+      writeFileSync(values.out, `${JSON.stringify(dump, null, 2)}
+`, { mode: 0o600 })
+      console.warn(`dump yazıldı: ${values.out} (${dump.projects.length} proje)`)
+    }
+  } else {
+    const file = positionals[0]
+    if (!file) {
+      console.error('kullanım: cli.js import-plane <dump.json> [--map "SRI=KOD"] [--member "Ad=ceo|ajan"] [--default-assignee ceo] [--dry-run]')
+      return 2
+    }
+    dump = JSON.parse(readFileSync(file, 'utf8')) as PlDump
+  }
+  const projectMap = parseMap(values.map, '--map')
+  const memberMap = parseMap(values.member, '--member')
+  if (!projectMap || !memberMap) return 2
+  const dry = values['dry-run'] === true
+  const sandbox = dry ? dryRunSandbox(config) : null
+  const { services, close } = open(sandbox?.config ?? config, logger)
+  try {
+    const r = services.planeImporter.import(dump, { projectMap, memberMap, ...(values['default-assignee'] ? { defaultAssignee: values['default-assignee'] } : {}) })
+    printPlane(r, dry)
+    return 0
+  } finally {
+    close()
+    sandbox?.cleanup()
+  }
+}
+
+function printPlane(r: PlaneReport, dry: boolean): void {
+  if (dry) console.warn('KURU ÇALIŞTIRMA: gerçek veritabanına yazılmadı.')
+  for (const p of r.projects) console.warn(`proje "${p.identifier}" -> ${p.project}${p.projectCreated ? ' (yeni proje)' : ''}`)
+  console.warn(`iş: ${JSON.stringify(r.issues)} · etiket: ${JSON.stringify(r.labels)} · cycle: ${JSON.stringify(r.cycles)} · modül: ${JSON.stringify(r.modules)} · ilişki: +${r.relations.added} · yorum: +${r.comments.added} · not: ${JSON.stringify(r.notes)}`)
+  printChanges(r.changes, dry)
+  for (const w of r.warnings) console.error(`uyarı: ${w}`)
+}
+
+/**
+ * `./cli import-verify --source bookstack|plane <dump.json>`: dump ile TabTab'ı sayı ve kimlikte karşılaştırır (salt okunur);
+ * uyuşmazlıkta çıkış kodu 1.
+ */
+export function runImportVerify(config: Config, _logger: Logger, args: string[]): number {
+  const { values, positionals } = parseArgs({ args, options: { source: { type: 'string' } }, allowPositionals: true })
+  const file = positionals[0]
+  if ((values.source !== 'bookstack' && values.source !== 'plane') || !file) {
+    console.error('kullanım: cli.js import-verify --source bookstack|plane <dump.json>')
+    return 2
+  }
+  const dump = JSON.parse(readFileSync(file, 'utf8')) as BsDump & PlDump
+  const db = openDatabase(config.dbFile, { readonly: true })
+  try {
+    const res = values.source === 'bookstack' ? verifyBookStack(db, dump) : verifyPlane(db, dump)
+    for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
+    for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
+    for (const i of res.info) console.warn(`bilgi: ${i}`)
+    console.warn(res.ok ? 'DOĞRULAMA BAŞARILI' : 'DOĞRULAMA BAŞARISIZ')
+    return res.ok ? 0 : 1
+  } finally {
+    db.close()
   }
 }

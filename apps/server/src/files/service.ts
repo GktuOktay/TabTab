@@ -98,6 +98,19 @@ export class FileService {
     })
   }
 
+  /**
+   * İçe aktarma (CLI): aynı tür/boyut denetimi, bayt yazma ve `file` satırı; denetim satırını çağıran (içe aktarıcı) yazar.
+   * Reddedilen dosya `validation` hatası fırlatır.
+   */
+  async ingest(input: { data: Buffer; name: string; project: string; createdBy: string }): Promise<{ sha: string; id: string; mime: string; name: string; size: number }> {
+    const project = mustProject(this.d.repo, Scope.of({ kind: 'system', job: 'import' }), input.project)
+    const p = await this.prepare({ data: input.data, name: input.name, kind: 'attachment' })
+    await this.store.put(p.sha, p.data)
+    const row: FileRow = { id: this.d.ids.next('fl'), sha256: p.sha, name: p.name, mime: p.mime, size: p.data.length, kind: 'attachment', project_id: project.id, visibility: 'internal', created_by: input.createdBy, created_at: this.d.clock.nowIso() }
+    this.insert(row)
+    return { sha: p.sha, id: row.id, mime: row.mime, name: row.name, size: row.size }
+  }
+
   /** Proje logosu (yalnız CEO; yeni logo `project.logo_sha`'yı değiştirir, eski dosya satırı kalır). */
   async setLogo(ctx: WriteCtx, projectRef: string, data: Buffer, name: string): Promise<Written<{ logo: string; file: FileView }>> {
     const scope = Scope.of(ctx.principal)

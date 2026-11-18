@@ -68,6 +68,8 @@ export interface SyncItemIn {
   kind?: DocumentRow['kind'] | undefined
   book?: string | undefined
   format?: BodyFormat | undefined
+  /** İçe aktarma: eski sürümler (eskiden yeniye); yalnız belge ilk oluşurken yazılır, son sürüm `body`'dir. */
+  history?: Array<{ body: string; author: string; at?: string | undefined; summary?: string | undefined }> | undefined
 }
 
 export type SyncOutcome = 'created' | 'updated' | 'unchanged' | 'conflict'
@@ -189,8 +191,8 @@ export class DocsService {
 
   private nowIso = (): string => this.d.clock.nowIso()
 
-  private versionRow(n: number, body: string, searchText: string, summary: string, author: string, source: VersionRow['source'], format?: BodyFormat): VersionRow {
-    return { n, ...(format ? { format } : {}), body, body_hash: hashBody(body), search_text: searchText, summary, author, source, created_at: this.nowIso() }
+  private versionRow(n: number, body: string, searchText: string, summary: string, author: string, source: VersionRow['source'], format?: BodyFormat, at?: string): VersionRow {
+    return { n, ...(format ? { format } : {}), body, body_hash: hashBody(body), search_text: searchText, summary, author, source, created_at: at ?? this.nowIso() }
   }
 
   /* ===================== belge: okuma ===================== */
@@ -423,8 +425,28 @@ export class DocsService {
       row.source_sha = item.sourceSha
       row.synced_version = 1
       row.sync_state = 'clean'
+      // Geçmiş sürümler (içe aktarma): ardışık aynı gövde tekilleşir; son sürüm her zaman `body`.
+      let n = 0
+      let lastHash = ''
+      const hist: Array<{ prep: DocBodyIn; h: NonNullable<SyncItemIn['history']>[number] }> = []
+      for (const h of item.history ?? []) {
+        const hp = prepareBody(format, h.body)
+        const hh = hashBody(hp.body)
+        if (hh === lastHash) continue
+        lastHash = hh
+        hist.push({ prep: hp, h })
+      }
+      if (hist.length > 0 && hashBody(hist[hist.length - 1]!.prep.body) === bodyHash) hist.pop()
+      if (hist.length > 0) {
+        row.current_version = hist.length + 1
+        row.synced_version = hist.length + 1
+      }
       this.docs.insertDocument(row)
-      this.docs.insertVersion('document', row.id, this.versionRow(1, prep.body, prep.searchText, '', actorLabel(principal), source, format))
+      for (const { prep: hp, h } of hist) {
+        n++
+        this.docs.insertVersion('document', row.id, this.versionRow(n, hp.body, hp.searchText, h.summary ?? '', h.author, source, format, h.at))
+      }
+      this.docs.insertVersion('document', row.id, this.versionRow(n + 1, prep.body, prep.searchText, '', actorLabel(principal), source, format))
       return { sourcePath: item.sourcePath, outcome: 'created', documentId: row.id, proposalId: null, row }
     }
     const curV = this.docs.versionOf('document', ex.id, ex.current_version)!
