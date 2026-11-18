@@ -159,7 +159,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
 }
 
 /** Token oluşturma: kapsam + proje + süre → passkey → düz token yalnız bu pencerede bir kez gösterilir. */
-function TokenModal({ agent, onClose }: { agent: AgentAccount; onClose: () => void }) {
+export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; onClose: () => void; onIssued?: (r: { tokenId: string; token: string }) => void }) {
   const { createToken } = useActions()
   const projects = useAllProjects().data
   const [scopes, setScopes] = useState<Scope[]>(['read'])
@@ -182,6 +182,7 @@ function TokenModal({ agent, onClose }: { agent: AgentAccount; onClose: () => vo
     setBusy(false)
     if (!r.ok) return setError(r.reason)
     setIssued(r.data.token)
+    onIssued?.(r.data)
   }
   const close = () => {
     setIssued(null) // düz token bellekten düşer

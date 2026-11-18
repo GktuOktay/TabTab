@@ -199,7 +199,7 @@ Geri alma: Sistem Ayarları > Kullanıcılar ve Gruplar > `tabtab-agent` sil (ya
 ```sh
 cd ~/tabtab-deploy && ./stack tabtab enroll-code
 ```
-Beklenen: 8 kelimelik kod (10 dk, tek kullanım). Tarayıcıda `https://tabtab.home.arpa/kurulum` açın, kodu girin, passkey'i oluşturun (Touch ID). Adres çubuğunda kilit ve **geçerli sertifika** görünmeli (adım 5 yapıldıysa uyarı çıkmaz).
+Önce `./stack tabtab doctor` (salt okunur) eksikleri ve sıradaki adımları listeler. Beklenen: 8 kelimelik kod (10 dk, tek kullanım). Tarayıcıda `https://tabtab.home.arpa` açın (kurulum sihirbazı açılır; `/kurulum` doğrudan kod ekranıdır), kodu girin, passkey'i oluşturun (Touch ID). Adres çubuğunda kilit ve **geçerli sertifika** görünmeli (adım 5 yapıldıysa uyarı çıkmaz).
 **İkinci passkey (önerilir):** aynı oturumda Ayarlar'dan ikinci bir passkey ekleyin (telefon ya da başka cihaz). Cihaz kaybında kurtarma: `./stack tabtab recover`.
 Geri alma: yeni kayıt için veritabanını sıfırlamak ayrı karardır; kayıt kodu yalnız passkey yokken işler.
 

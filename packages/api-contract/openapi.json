@@ -9021,6 +9021,325 @@
           "rank"
         ],
         "additionalProperties": false
+      },
+      "SetupStatus": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "pre-passkey",
+              "ready"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "nextStep": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ortam",
+              "passkey",
+              "yedek",
+              "proje",
+              "ajan",
+              "bildirim",
+              "aktarim",
+              "penpot",
+              "runner",
+              "bitti",
+              null
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupStep"
+            }
+          },
+          "importers": {
+            "type": "object",
+            "properties": {
+              "bookstack": {
+                "type": "boolean"
+              },
+              "plane": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "bookstack",
+              "plane"
+            ],
+            "additionalProperties": false
+          },
+          "runnerPresent": {
+            "type": "boolean"
+          },
+          "credentialCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "phase",
+          "complete",
+          "percent",
+          "nextStep",
+          "steps",
+          "importers",
+          "runnerPresent",
+          "credentialCount"
+        ],
+        "additionalProperties": false
+      },
+      "SetupStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "ortam",
+              "passkey",
+              "yedek",
+              "proje",
+              "ajan",
+              "bildirim",
+              "aktarim",
+              "penpot",
+              "runner",
+              "bitti"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "skippable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "done",
+              "skipped"
+            ]
+          },
+          "verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          }
+        },
+        "required": [
+          "id",
+          "required",
+          "skippable",
+          "status",
+          "verified",
+          "data",
+          "completedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SetupEnvironment": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "production": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupCheck"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "production",
+          "origin",
+          "rpId",
+          "checks"
+        ],
+        "additionalProperties": false
+      },
+      "SetupCheck": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "proxy",
+              "tls",
+              "rpid",
+              "data",
+              "backups",
+              "anchors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "SetupBackup": {
+        "type": "object",
+        "properties": {
+          "dirConfigured": {
+            "type": "boolean"
+          },
+          "dirWritable": {
+            "type": "boolean"
+          },
+          "recipientPresent": {
+            "type": "boolean"
+          },
+          "ageAvailable": {
+            "type": "boolean"
+          },
+          "jobsEnabled": {
+            "type": "boolean"
+          },
+          "backupCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lastBackup": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dirConfigured",
+          "dirWritable",
+          "recipientPresent",
+          "ageAvailable",
+          "jobsEnabled",
+          "backupCount",
+          "lastBackup",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "SetupBackupTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "age_not_found",
+              "age_failed",
+              "recipient_missing",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "bytes",
+          "ms",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "SetupSkipInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupStepData": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
       }
     },
     "parameters": {}
@@ -23404,6 +23723,509 @@
             }
           },
           "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Kurulum durumu",
+        "description": "İlk passkey kaydedilene kadar kimliksiz; sonrasında yalnız CEO oturumu (401).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/environment": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Ortam kontrolü",
+        "description": "Kimlik kuralı `GET /setup` ile aynı.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupEnvironment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/backup": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Yedekleme yapılandırma denetimi",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupBackup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/backup:test": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Test yedeği al",
+        "description": "Geçici dizine yedek alır, sonucu bildirir, dosyayı siler.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupBackupTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/steps/{id}:complete": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Kurulum adımını tamamla",
+        "description": "`ortam` adımı yalnız ilk passkeyden önce kimliksiz tamamlanabilir. Sunucu adımı yeniden doğrular.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ortam",
+                "passkey",
+                "yedek",
+                "proje",
+                "ajan",
+                "bildirim",
+                "aktarim",
+                "penpot",
+                "runner",
+                "bitti"
+              ]
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/steps/{id}:skip": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Kurulum adımını atla",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ortam",
+                "passkey",
+                "yedek",
+                "proje",
+                "ajan",
+                "bildirim",
+                "aktarim",
+                "penpot",
+                "runner",
+                "bitti"
+              ]
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupSkipInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/steps/{id}/data": {
+      "put": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Adım verisini kaydet",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ortam",
+                "passkey",
+                "yedek",
+                "proje",
+                "ajan",
+                "bildirim",
+                "aktarim",
+                "penpot",
+                "runner",
+                "bitti"
+              ]
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupStepData"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/agent-test": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Ajan bağlantı testi (SSE)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "tokenId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "description": "text/event-stream: `connected` olayı"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

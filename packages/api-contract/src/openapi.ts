@@ -16,6 +16,7 @@ import * as doc from './documents.js'
 import * as dgm from './diagrams.js'
 import * as fil from './files.js'
 import * as sch from './search.js'
+import * as stp from './setup.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -264,6 +265,17 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/files/{sha}', tag: 'files', summary: 'Dosya içeriği', auth: 'CA', params: z.object({ sha: z.string().regex(/^[0-9a-f]{64}$/) }), ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'İçerik türü sunucunun doğruladığı tür; nosniff ve sandbox CSP başlıklarıyla.' })
   add({ method: 'post', path: '/projects/{id}/logo', tag: 'projects', summary: 'Proje logosu yükle', auth: 'C', multipart: fil.LogoForm, ok: { 200: fil.LogoResponse }, errors: [403, 404] })
   add({ method: 'get', path: '/search', tag: 'search', summary: 'Arama (FTS5)', auth: 'CA', query: sch.SearchQuery, ok: { 200: sch.SearchResponse } })
+
+  /* ---------- İlk kurulum sihirbazı (setup) ---------- */
+  const stepParam = z.object({ id: stp.SetupStepId })
+  add({ method: 'get', path: '/setup', tag: 'setup', summary: 'Kurulum durumu', auth: 'none', ok: { 200: stp.SetupStatus }, errors: [401], description: 'İlk passkey kaydedilene kadar kimliksiz; sonrasında yalnız CEO oturumu (401).' })
+  add({ method: 'get', path: '/setup/environment', tag: 'setup', summary: 'Ortam kontrolü', auth: 'none', ok: { 200: stp.SetupEnvironment }, errors: [401], description: 'Kimlik kuralı `GET /setup` ile aynı.' })
+  add({ method: 'get', path: '/setup/backup', tag: 'setup', summary: 'Yedekleme yapılandırma denetimi', auth: 'C', ok: { 200: stp.SetupBackup } })
+  add({ method: 'post', path: '/setup/backup:test', tag: 'setup', summary: 'Test yedeği al', auth: 'C', ok: { 200: stp.SetupBackupTestResult }, description: 'Geçici dizine yedek alır, sonucu bildirir, dosyayı siler.' })
+  add({ method: 'post', path: '/setup/steps/{id}:complete', tag: 'setup', summary: 'Kurulum adımını tamamla', auth: 'C', params: stepParam, ok: { 200: stp.SetupStatus }, errors: [409], description: '`ortam` adımı yalnız ilk passkeyden önce kimliksiz tamamlanabilir. Sunucu adımı yeniden doğrular.' })
+  add({ method: 'post', path: '/setup/steps/{id}:skip', tag: 'setup', summary: 'Kurulum adımını atla', auth: 'C', params: stepParam, body: stp.SetupSkipInput, ok: { 200: stp.SetupStatus }, errors: [409] })
+  add({ method: 'put', path: '/setup/steps/{id}/data', tag: 'setup', summary: 'Adım verisini kaydet', auth: 'C', params: stepParam, body: stp.SetupStepData, ok: { 200: stp.SetupStatus } })
+  add({ method: 'get', path: '/setup/agent-test', tag: 'setup', summary: 'Ajan bağlantı testi (SSE)', auth: 'C', query: z.object({ tokenId: Ulid }), ok: { 200: z.string().openapi({ type: 'string', description: 'text/event-stream: `connected` olayı' }) }, errors: [404] })
 
   return r
 }

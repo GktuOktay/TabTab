@@ -22,7 +22,8 @@ chmod 600 ~/tabtab-backup.key
 cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TABTAB_VERSION, TABTAB_COMMIT
 ./stack up                              # cosign verify -> compose up
 ./stack enroll-code                     # 8 kelimelik kod, 10 dk, tek kullanım; yalnız passkey yokken
-# tarayıcıda https://tabtab.home.arpa/kurulum
+# tarayıcıda https://tabtab.home.arpa  (kurulum sihirbazı /baslangic sizi adım adım yönlendirir)
+./stack doctor                          # salt okunur ortam denetimi (Colima, portlar, CA, ajan kullanıcısı) + sıradaki adımlar
 ./stack recover                         # cihaz kaybı: kurtarma kodu (tüm oturumlar düşer)
 ./stack backup                          # şifreli yedek -> /backups hacmi
 ./stack update --image <ref@sha256:…> --version <x.y.z>   # doğrula -> yedek -> migration -> sağlık; hatada otomatik geri dönüş

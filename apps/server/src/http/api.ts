@@ -12,6 +12,7 @@ import { registerMiscRoutes } from '../misc/routes.js'
 import { registerDocRoutes } from '../docs/routes.js'
 import { registerFileRoutes } from '../files/routes.js'
 import { registerSearchRoutes } from '../search/routes.js'
+import { registerSetupRoutes } from '../setup/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
 import { registerSpecRoutes } from '../specs/routes.js'
 import { registerWorkRoutes } from '../work/routes.js'
@@ -199,4 +200,5 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerDocRoutes(app, deps)
   await registerFileRoutes(app, deps)
   registerSearchRoutes(app, deps)
+  registerSetupRoutes(app, deps)
 }

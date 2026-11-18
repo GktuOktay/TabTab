@@ -138,6 +138,12 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   syncGit: C(),
   requestGitAction: A('write:approvals'),
   viewUpdates: C({ mutating: false, audited: false }),
+  // İlk kurulum sihirbazı: yalnız CEO (ortam kontrolü ilk passkeyden önce kimliksiz, rota içinde ayrıca denetlenir).
+  viewSetup: C({ mutating: false, audited: false }),
+  completeSetupStep: C(),
+  skipSetupStep: C(),
+  saveSetupData: C({ audited: false }),
+  testBackup: C(),
   /** `/sign/options`: imza/onay/token/passkey challenge'ı almak yazma sayılır (müşteri görünümünde yok). */
   signOptions: C({ audited: false }),
   listAgents: C({ mutating: false, audited: false }),

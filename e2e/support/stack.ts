@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -74,8 +74,15 @@ export async function startStack(): Promise<Stack> {
     // B4: geçici git kökü + SAHTE yürütücü (hiçbir git komutu yürütülmez; çağrılar `git-fake-executor.log` dosyasına yazılır).
     TABTAB_GIT_ROOT: join(dir, 'repos'),
     TABTAB_GIT_EXECUTOR: 'fake',
+    // Kurulum sihirbazı (yedek adımı): yedek dizini + alıcı dosyası + SAHTE age (şifrelemeyi kopyalamaya indirger; yalnız test).
+    TABTAB_BACKUP_DIR: join(dir, 'backups'),
+    TABTAB_BACKUP_RECIPIENTS: join(dir, 'backup.pub'),
+    TABTAB_AGE_BIN: join(dir, 'fake-age.sh'),
   }
   mkdirSync(join(dir, 'repos'))
+  writeFileSync(join(dir, 'backup.pub'), 'age1' + 'q'.repeat(58) + '\n')
+  writeFileSync(join(dir, 'fake-age.sh'), '#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncp "$5" "$4"\n')
+  chmodSync(join(dir, 'fake-age.sh'), 0o755)
   const cli = (cmd: string): string => execFileSync('node', ['dist/cli.js', cmd], { cwd: join(ROOT, 'apps/server'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   cli('migrate')
 

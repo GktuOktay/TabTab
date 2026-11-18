@@ -1,0 +1,230 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { identityEnv } from '../auth/env.js'
+import { body, problem, workEnv } from '../work/env.js'
+
+// İlk kurulum sihirbazı: kimliksiz pencere yalnız ilk passkeyden önce, sunucu tarafı yeniden doğrulama, denetim, test yedeği, SSE.
+
+const roots: string[] = []
+afterEach(() => {
+  while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true })
+})
+
+/** Veri dizini + yedek dizini + alıcı dosyası + sahte `age` (kopyalar). */
+function layout(withBackup = true) {
+  const root = mkdtempSync(join(tmpdir(), 'tabtab-setup-'))
+  roots.push(root)
+  const data = join(root, 'data')
+  mkdirSync(data)
+  const cfg: Record<string, string> = { TABTAB_DATA_DIR: data, TABTAB_DB_FILE: join(data, 'tabtab.db') }
+  if (withBackup) {
+    const age = join(root, 'fake-age.sh')
+    writeFileSync(age, '#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncp "$5" "$4"\n')
+    chmodSync(age, 0o755)
+    writeFileSync(join(root, 'backup.pub'), 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n')
+    Object.assign(cfg, { TABTAB_BACKUP_DIR: join(root, 'backups'), TABTAB_BACKUP_RECIPIENTS: join(root, 'backup.pub'), TABTAB_AGE_BIN: age, TABTAB_ANCHOR_SPOOL_DIR: join(root, 'spool') })
+  }
+  return { root, data, cfg }
+}
+
+describe('setup: kimliksiz pencere', () => {
+  it('ilk passkeyden ÖNCE GET /setup ve ortam kontrolü kimliksiz; ortam adımı sistem principal ile tamamlanır ve denetlenir', async () => {
+    const L = layout()
+    const e = identityEnv(L.cfg)
+    try {
+      const r = await e.req('GET', '/setup')
+      expect(r.statusCode).toBe(200)
+      const s = body<{ phase: string; complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; required: boolean; status: string }> }>(r)
+      expect([s.phase, s.complete, s.percent, s.nextStep]).toEqual(['pre-passkey', false, 0, 'ortam'])
+      expect(s.steps.map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'])
+      expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje'])
+
+      const env = body<{ ok: boolean; checks: Array<{ id: string; status: string; code: string }> }>(await e.req('GET', '/setup/environment'))
+      expect(env.checks.map((c) => c.id)).toEqual(['proxy', 'tls', 'rpid', 'data', 'backups', 'anchors'])
+      expect(env.checks.find((c) => c.id === 'data')).toMatchObject({ status: 'ok' })
+      expect(JSON.stringify(env)).not.toContain(L.root) // yol sızmaz
+
+      // kimliksiz yalnız `ortam`
+      expect(problem(await e.req('POST', '/setup/steps/yedek:complete', { body: {} })).code).toBe('unauthenticated')
+      const done = await e.req('POST', '/setup/steps/ortam:complete', { body: {} })
+      expect(done.statusCode, done.body).toBe(200)
+      expect(body<{ steps: Array<{ id: string; status: string }> }>(done).steps[0]).toMatchObject({ id: 'ortam', status: 'done' })
+      expect(e.auditRows("action = 'completeSetupStep'")).toMatchObject([{ actor_id: 'system:setup', record_id: 'ortam' }])
+    } finally {
+      await e.close()
+    }
+  })
+
+  it('ilk passkeyden SONRA kimliksiz GET /setup 401, ajan 403, CEO 200', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      expect(problem(await w.env.req('GET', '/setup')).code).toBe('unauthenticated')
+      expect(problem(await w.env.req('GET', '/setup/environment')).code).toBe('unauthenticated')
+      expect(problem(await w.env.req('POST', '/setup/steps/ortam:complete', { body: {} })).code).toBe('unauthenticated')
+      const ag = await w.agent('dev', ['read'])
+      const r = await ag.req('GET', '/setup')
+      expect([r.statusCode, problem(r).code]).toEqual([403, 'agent_not_allowed'])
+      const ok = await w.ceo('GET', '/setup')
+      expect(ok.statusCode).toBe(200)
+      expect(body<{ phase: string; credentialCount: number }>(ok)).toMatchObject({ phase: 'ready', credentialCount: 1 })
+    } finally {
+      await w.close()
+    }
+  })
+})
+
+describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
+  it('gerekli adımlar bitince complete=true; atlama kuralları; denetim satırları', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      const st = async () => body<{ complete: boolean; percent: number; nextStep: string | null; steps: Array<{ id: string; status: string; verified: boolean | null }> }>(await w.ceo('GET', '/setup'))
+      let s = await st()
+      expect(s.complete).toBe(false)
+      expect(s.steps.find((x) => x.id === 'passkey')).toMatchObject({ verified: true })
+      // atlanamaz adım
+      expect(problem(await w.ceo('POST', '/setup/steps/passkey:skip', { body: {} })).code).toBe('step_not_skippable')
+      // proje yok: tamamlanamaz, atlanabilir
+      expect(problem(await w.ceo('POST', '/setup/steps/proje:complete', { body: {} })).code).toBe('step_not_verified')
+      // ortam ve passkey
+      expect((await w.ceo('POST', '/setup/steps/ortam:complete', { body: {} })).statusCode).toBe(200)
+      expect((await w.ceo('POST', '/setup/steps/passkey:complete', { body: {} })).statusCode).toBe(200)
+      // yedek: yapılandırma var ama dizin henüz oluşmamış olabilir; doğrula
+      const bk = body<{ ok: boolean; recipientPresent: boolean; ageAvailable: boolean; dirWritable: boolean }>(await w.ceo('GET', '/setup/backup'))
+      expect(bk).toMatchObject({ ok: true, recipientPresent: true, ageAvailable: true, dirWritable: true })
+      expect((await w.ceo('POST', '/setup/steps/yedek:complete', { body: {} })).statusCode).toBe(200)
+      s = await st()
+      expect(s.complete).toBe(false) // proje bekliyor
+      const skipped = await w.ceo('POST', '/setup/steps/proje:skip', { body: { reason: 'BookStack/Plane içe aktarılacak' } })
+      expect(skipped.statusCode).toBe(200)
+      s = await st()
+      expect(s.complete).toBe(true)
+      expect(s.percent).toBe(30) // yalnız tamamlananlar sayılır (atlanan değil)
+      expect(s.nextStep).toBe('ajan')
+      // bitti, gerekli adımlar bittiği için tamamlanabilir
+      expect((await w.ceo('POST', '/setup/steps/bitti:complete', { body: {} })).statusCode).toBe(200)
+      expect(w.env.auditRows("action IN ('completeSetupStep','skipSetupStep') AND result = 'ok'").map((r) => `${r.action}:${r.record_id}`)).toEqual(['completeSetupStep:ortam', 'completeSetupStep:passkey', 'completeSetupStep:yedek', 'skipSetupStep:proje', 'completeSetupStep:bitti'])
+      expect(JSON.parse(w.env.auditRows("action = 'skipSetupStep' AND result = 'ok'")[0]!.payload_json)).toMatchObject({ reason: 'BookStack/Plane içe aktarılacak' })
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('yedek yapılandırması yoksa (alıcı/dizin) yedek adımı 409 verir; bitti gerekli adımlar bitmeden 409', async () => {
+    const L = layout(false)
+    const w = await workEnv(L.cfg)
+    try {
+      const bk = body<{ ok: boolean; dirConfigured: boolean; recipientPresent: boolean }>(await w.ceo('GET', '/setup/backup'))
+      expect([bk.ok, bk.dirConfigured, bk.recipientPresent]).toEqual([false, false, false])
+      expect(problem(await w.ceo('POST', '/setup/steps/yedek:complete', { body: {} })).code).toBe('step_not_verified')
+      expect(problem(await w.ceo('POST', '/setup/steps/bitti:complete', { body: {} })).code).toBe('step_not_verified')
+      const t = await w.ceo('POST', '/setup/backup:test', { body: {} })
+      expect(body(t)).toMatchObject({ ok: false, code: 'recipient_missing' })
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('test yedeği geçici dizine alır, sonucu verir, dosyayı bırakmaz ve denetler; ajan 403', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      // config.dbFile gerçek bir veritabanı olmalı (VACUUM INTO kaynağı)
+      w.env.db.exec(`VACUUM INTO '${join(L.data, 'tabtab.db')}'`)
+      const before = readdirSync(tmpdir()).filter((f) => f.startsWith('tabtab-setup-backup-'))
+      const t = await w.ceo('POST', '/setup/backup:test', { body: {} })
+      expect(t.statusCode, t.body).toBe(200)
+      expect(body<{ ok: boolean; bytes: number; code: string }>(t)).toMatchObject({ ok: true, code: 'ok' })
+      expect(body<{ bytes: number }>(t).bytes).toBeGreaterThan(0)
+      expect(readdirSync(tmpdir()).filter((f) => f.startsWith('tabtab-setup-backup-'))).toEqual(before)
+      expect(existsSync(join(L.root, 'backups')) ? readdirSync(join(L.root, 'backups')).filter((f) => f.endsWith('.age')) : []).toEqual([]) // gerçek yedek dizinine dokunmaz
+      expect(w.env.auditRows("action = 'testBackup'")).toHaveLength(1)
+      const ag = await w.agent('dev', ['read'])
+      expect((await ag.req('POST', '/setup/backup:test', { body: {} })).statusCode).toBe(403)
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('Penpot adresi doğrulanır ve saklanır; geçersiz adres 422; adım verisiz tamamlanamaz', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      expect(problem(await w.ceo('POST', '/setup/steps/penpot:complete', { body: {} })).code).toBe('step_not_verified')
+      for (const bad of ['javascript:alert(1)', 'ftp://x', 'not a url', 'https://u:p@host.example']) {
+        const r = await w.ceo('PUT', '/setup/steps/penpot/data', { body: { data: { penpotUrl: bad } } })
+        expect([r.statusCode, problem(r).code], bad).toEqual([422, 'validation_failed'])
+      }
+      const ok = await w.ceo('PUT', '/setup/steps/penpot/data', { body: { data: { penpotUrl: 'https://penpot.home.arpa' } } })
+      expect(ok.statusCode).toBe(200)
+      expect(body<{ steps: Array<{ id: string; data: Record<string, string>; verified: boolean }> }>(ok).steps.find((x) => x.id === 'penpot')).toMatchObject({ data: { penpotUrl: 'https://penpot.home.arpa' }, verified: true })
+      expect((await w.ceo('POST', '/setup/steps/penpot:complete', { body: {} })).statusCode).toBe(200)
+      // aktarım işaretleri birleşir; bilinmeyen alan şeması reddedilir
+      await w.ceo('PUT', '/setup/steps/aktarim/data', { body: { data: { bookstackDry: true } } })
+      const m = await w.ceo('PUT', '/setup/steps/aktarim/data', { body: { data: { bookstackRun: true } } })
+      expect(body<{ steps: Array<{ id: string; data: Record<string, boolean> }> }>(m).steps.find((x) => x.id === 'aktarim')!.data).toEqual({ bookstackDry: true, bookstackRun: true })
+      expect((await w.ceo('PUT', '/setup/steps/aktarim/data', { body: { data: { x: { nested: 1 } } } })).statusCode).toBe(422)
+      expect((await w.ceo('PUT', '/setup/steps/bitti/data', { body: { data: { a: 1 } } })).statusCode).toBe(422)
+      expect((await w.ceo('POST', '/setup/steps/yok:complete', { body: {} })).statusCode).toBe(404)
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('runner kodu yoksa tamamlanamaz (atlanır); importers/runner varlığı raporlanır', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      const s = body<{ importers: { bookstack: boolean; plane: boolean }; runnerPresent: boolean }>(await w.ceo('GET', '/setup'))
+      expect(s.importers.bookstack).toBe(true)
+      expect(typeof s.importers.plane).toBe('boolean')
+      if (!s.runnerPresent) expect(problem(await w.ceo('POST', '/setup/steps/runner:complete', { body: {} })).code).toBe('step_not_available')
+      expect((await w.ceo('POST', '/setup/steps/runner:skip', { body: {} })).statusCode).toBe(200)
+    } finally {
+      await w.close()
+    }
+  })
+})
+
+describe('setup: ajan bağlantı testi (SSE)', () => {
+  it('token ilk kullanıldığında `connected` olayı gelir; önceden kullanılmışsa hemen', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      const ag = await w.agent('dev', ['read'])
+      const pending = w.env.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`, { session: w.session })
+      setTimeout(() => w.env.db.prepare('UPDATE agent_token SET last_used_at = ? WHERE id = ?').run('2026-11-18T10:00:05.000Z', ag.tokenId), 300)
+      const r = await pending
+      expect(r.headers['content-type']).toContain('text/event-stream')
+      expect(r.body).toContain('event: connected')
+      expect(r.body).toContain('2026-11-18T10:00:05.000Z')
+      const again = await w.env.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`, { session: w.session })
+      expect(again.body).toContain('event: connected')
+      expect((await w.env.req('GET', '/setup/agent-test?tokenId=01J9Z3K8M6Q4W2T7V5X1B0C8DE', { session: w.session })).statusCode).toBe(404)
+      expect((await w.env.req('GET', '/setup/agent-test?tokenId=x', { session: w.session })).statusCode).toBe(422)
+      expect((await ag.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`)).statusCode).toBe(403)
+    } finally {
+      await w.close()
+    }
+  })
+})
+
+describe('setup: mevcut kurulum (yükseltme)', () => {
+  it('migration, passkey zaten varsa gerekli adımları tamam sayar; isteğe bağlılar beklemede kalır', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      // Yeni kurulumda satır yok. Migration'ın seed ifadesini passkey VARKEN yeniden çalıştırıp yükseltme durumunu doğrula.
+      w.env.db.exec('DELETE FROM setup_state')
+      const sql = readFileSync(new URL('../../migrations/1100_setup_state.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')[1]!
+      w.env.db.exec(sql)
+      const s = body<{ complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; status: string; data: Record<string, unknown> }> }>(await w.ceo('GET', '/setup'))
+      expect(s.complete).toBe(true)
+      expect(s.steps.filter((x) => x.status === 'done').map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje'])
+      expect(s.steps[0]!.data).toEqual({ legacy: true })
+      expect([s.percent, s.nextStep]).toEqual([40, 'ajan'])
+    } finally {
+      await w.close()
+    }
+  })
+})
