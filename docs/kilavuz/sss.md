@@ -110,7 +110,7 @@ Bu sürümde Plane içe aktarıcısı yoktur. TabTab kendi iş yönetimini içer
 
 ### Penpot ile ilişkisi nedir? {#penpot}
 
-Tasarım Penpot'ta kalır. TabTab, Penpot'un parçası değildir ve onu gömmez (güvenlik başlıkları dış çerçeveyi engeller). Penpot dosyasına belge, iş ya da sohbet mesajına bağlantı yapıştırarak başvurursunuz. Kendi Penpot'unuzu kurmak için [Penpot kılavuzuna](/yardim/penpot) bakın.
+Tasarım Penpot'ta kalır. TabTab, Penpot'un parçası değildir ve onu gömmez (güvenlik başlıkları dış çerçeveyi engeller). Penpot dosyasını ya da panosunu işe, belgeye, soruya, diyagram düğümüne ve sohbet mesajına bağlarsınız; ad ve küçük resim önizlemesi kart olarak görünür. Kendi Penpot'unuzu kurmak için [Penpot kılavuzuna](/yardim/penpot) bakın.
 
 ## Sorun giderme {#sorun}
 

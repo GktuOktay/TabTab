@@ -83,6 +83,10 @@ const schema = z.object({
   TABTAB_GIT_ROOT: z.string().min(1).optional(),
   /** `fake`: yalnız geliştirme/test (üretimde reddedilir); eylemler yürütülmez, kayıt dosyasına yazılır. */
   TABTAB_GIT_EXECUTOR: z.enum(['real', 'fake']).default('real'),
+  /** WP-9: Penpot adresi (kurulum sihirbazındaki ayarın üstüne geçer). Belirteç: ya dosya yolu ya ortam değişkeni; API'den asla dönmez. */
+  TABTAB_PENPOT_URL: z.url().optional(),
+  TABTAB_PENPOT_TOKEN_FILE: z.string().min(1).optional(),
+  TABTAB_PENPOT_TOKEN: z.string().min(8).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -109,6 +113,9 @@ export type Config = Readonly<{
   webDir?: string
   gitRoot: string
   gitExecutor: 'real' | 'fake'
+  penpotUrl?: string
+  penpotTokenFile?: string
+  penpotToken?: string
   version: string
   commit: string
 }>
@@ -156,6 +163,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     gitRoot: v.TABTAB_GIT_ROOT ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/repos`,
     gitExecutor: v.TABTAB_GIT_EXECUTOR,
+    ...(v.TABTAB_PENPOT_URL !== undefined ? { penpotUrl: v.TABTAB_PENPOT_URL } : {}),
+    ...(v.TABTAB_PENPOT_TOKEN_FILE !== undefined ? { penpotTokenFile: v.TABTAB_PENPOT_TOKEN_FILE } : {}),
+    ...(v.TABTAB_PENPOT_TOKEN !== undefined ? { penpotToken: v.TABTAB_PENPOT_TOKEN } : {}),
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }

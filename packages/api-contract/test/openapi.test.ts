@@ -64,6 +64,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
+      // WP-9: Penpot bağlantıları
+      ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
     ]

@@ -6,6 +6,7 @@ import type { DiagramFull, MarkInfo, PinThreadInfo, ProposalInfo } from '../../r
 import { Button, Lozenge, RelativeTime } from '../../ui'
 import { addNode, addStep, connect, groupNodes, moveNode, moveStep, overlayView, parseProposal, patchNode, removeEdges, removeNodes, removeStep, sameDraft, ungroup, type Draft } from './canvasModel'
 import { useCanvasActions, useDocActions } from './hooks'
+import { PenpotLinks } from '../penpot/PenpotLinks'
 
 // Düzenlenebilir iki yönlü diyagram tuvali (WP-6, F-48/F-51..F-54, F-60). Metinler düz metindir (JSX metin düğümü).
 // Fare/dokunma dışında her işlem klavyeyle erişilebilir düğmelerle de yapılır (öğe listesi, "bağla", "sil", "grupla").
@@ -325,6 +326,7 @@ function Canvas({ d, readOnly, proposals, pins, marks }: Props) {
                 </div>
               </section>
             )}
+            {sel1 && savedIds.has(sel1.id) && <PenpotLinks recordType="diagram" recordId={d.id} anchor={`node:${sel1.id}`} heading="Düğümün Penpot ekranı" />}
             {editable && selEdge && (
               <section aria-label="Seçili kenar">
                 <h3>Seçili kenar</h3>

@@ -1,0 +1,16 @@
+.pp-sec{margin-top:24px}
+.pp-h{font-size:14px;font-weight:600;margin:0 0 8px}
+.pp-list{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.pp-card{display:flex;gap:10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);padding:8px}
+.pp-thumb{width:96px;height:72px;object-fit:cover;border-radius:var(--r-sm);background:var(--bg-sunken);flex:none}
+.pp-none{display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-subtlest)}
+.pp-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pp-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-sub{font-size:12px;color:var(--text-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-warn{font-size:12px;color:var(--warning-bold,var(--text-subtle))}
+.pp-actions{display:flex;gap:8px;align-items:center;margin-top:auto;font-size:12px}
+.pp-x{border:0;background:none;color:var(--text-subtle);cursor:pointer;padding:2px}
+.pp-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pp-form input{flex:1 1 240px;min-width:0}
+.pp-err{color:var(--danger-bold,var(--text));font-size:13px;margin:4px 0 0}
+.pp-msg{margin-top:6px}

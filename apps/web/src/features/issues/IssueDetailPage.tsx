@@ -8,6 +8,7 @@ import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/sele
 import { useActions, useCustomerView, useGit, useIssue, useIssues } from '../../data'
 import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
+import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
 import { moduleIdsOf, personOf, subCounts, type Ctx } from './model'
@@ -116,6 +117,7 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       </section>
       <SubIssues parent={issue} subs={subsAll} ctx={ctx} customer={customer} />
       {!customer && <Relations issue={issue} />}
+      <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} />
     </DetailLayout>
   )
 }

@@ -3,6 +3,7 @@ import { useStore } from '../../mocks/store'
 import { useScopedTo } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import { pushFlag } from '../../ui/flags'
+import { PenpotLinks } from '../penpot/PenpotLinks'
 import { Card, DetailLayout, EmptyState, Input, Lozenge, ProjectBadge, RelativeTime, Toggle } from '../../ui'
 import { DocEditor } from './DocEditor'
 import { docKind, useVisibleDocs } from './mocks'
@@ -75,6 +76,7 @@ export function DocDetailPage() {
         </div>
       )}
       <DocEditor key={`${doc.id}-${customerView}`} initialMd={doc.body} readOnly={customerView} pinKey={pin} onSave={(md) => editDoc(doc.id, { body: md })} />
+      <PenpotLinks recordType="document" recordId={doc.id} hidden={customerView} />
     </DetailLayout>
   )
 }

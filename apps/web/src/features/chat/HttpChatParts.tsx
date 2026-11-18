@@ -1,3 +1,4 @@
+import { PenpotMessageCards } from '../penpot/PenpotLinks'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, HelpCircle, ListChecks, Paperclip, Scale, ShieldCheck, ClipboardList, FileSignature } from 'lucide-react'
@@ -172,6 +173,7 @@ export function MessageExtras({ m }: { m: ChatMessageInfo }) {
   return (
     <>
       <MessageAttachments items={m.attachments} />
+      <PenpotMessageCards messageId={m.id} text={m.text} />
       {m.derived.map((d) => (d.type === 'question' ? <QuestionRefCard key={d.id} r={d} /> : d.type === 'approval' ? <ApprovalRefCard key={d.id} r={d} /> : <RefPreview key={d.id} r={d} />))}
       {previews.map((p) => (
         <RefPreview key={p.id} r={p} />

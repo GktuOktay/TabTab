@@ -1,6 +1,6 @@
 # Penpot ile birlikte kullanım
 
-Penpot, açık kaynak bir tasarım aracıdır. TabTab bir tasarım aracı değildir; tasarım Penpot'ta kalır, TabTab o tasarımlara bağlantı verir. Bu sayfa Penpot'u kendi makinenizde nasıl çalıştıracağınızı ve TabTab'ın Penpot'la bugünkü ve planlanan ilişkisini anlatır.
+Penpot, açık kaynak bir tasarım aracıdır. TabTab bir tasarım aracı değildir; tasarım Penpot'ta kalır, TabTab o tasarımlara bağlantı verir. Bu sayfa Penpot'u kendi makinenizde nasıl çalıştıracağınızı ve TabTab'ın Penpot'la nasıl bağlandığını anlatır.
 
 ## Kendi Penpot'unuzu çalıştırmak {#kurulum}
 
@@ -32,30 +32,35 @@ Kurulum şu servislerden oluşur: `penpot-frontend` (yalnız `127.0.0.1` üzerin
 
 Not: Penpot, TabTab yığınının (Colima + Caddy + `tabtab.home.arpa`) parçası değildir; ayrı bir Docker ortamında çalışır ve ayrı bir adres kullanır.
 
-## TabTab Penpot'a bugün nasıl bağlanır {#bugun}
+## TabTab Penpot'a nasıl bağlanır {#bugun}
 
-Bu sürümde Penpot'a **özel bir entegrasyon yoktur**: Penpot'tan veri çekme, önizleme ya da ekran gömme çalışmaz. Bağlantı, sıradan bir web bağlantısıdır:
+TabTab bir tasarım aracı değildir; tasarım Penpot'ta kalır. TabTab, kayıtlara Penpot dosya ya da ekran (pano) bağlantısı ekler ve önizlemeyi kart olarak gösterir.
 
-- Penpot'ta bir dosya ya da ekranı açın, adres çubuğundaki bağlantıyı kopyalayın.
-- TabTab'ta ilgili **belgeye**, **işin açıklamasına**, **sohbet mesajına** ya da **diyagramın notuna** yapıştırın (belge ve açıklamalarda `[Giriş ekranı](http://127.0.0.1:8702/...)` biçimi). Yalnız `http`, `https`, `mailto` ve göreli bağlantılar çalışır; başka şemalar sanitize edilir.
-- Bağlantıya tıklayınca Penpot yeni sekmede açılır. TabTab'ın güvenlik başlıkları (CSP `frame-ancestors 'none'`, `default-src 'self'`) dış sayfaların TabTab içine gömülmesine izin vermez; bu bilinçlidir.
-- Sohbette bir kayda `SR-12` ya da `spec-0004` gibi anahtarla bağ kurulur; Penpot için böyle bir anahtar yoktur, tam bağlantı yapıştırılır.
+**Adresi tanıtın.** Penpot'un adresi iki yerden okunur (ilki geçerlidir):
 
-TabTab'ın veri modelinde kayıtlar arası bağlar (`record_link`: ör. bir spec'in bir işi "uyguladığı" bağ) vardır; ancak bu bağların Penpot dosyası türü yoktur. Yani Penpot bağlantısı, TabTab için yalnız metin içindeki bir adrestir: bir kaydın Penpot'tan değiştiğini fark etmez, Penpot'un silinen bir dosyasını bildirmez.
+1. `TABTAB_PENPOT_URL` ortam değişkeni (ör. `http://127.0.0.1:8702`).
+2. Kurulum sihirbazındaki **Penpot** adımına yazdığınız adres.
 
-Ajanlar için: bir ajan Penpot bağlantısını yalnız metin olarak okur ve yazar (`untrusted` alanı). Ajana Penpot erişimi vermek TabTab token'ından ayrı bir konudur; Penpot hesabınızın erişim belirteçlerini ajanla paylaşmayın.
+**Erişim belirteci (isteğe bağlı).** Penpot yalnız kimlikli isteklere dosya adı ve önizleme veriyorsa, Penpot'ta bir erişim belirteci üretin ve sunucuya şu yollardan birini verin: `TABTAB_PENPOT_TOKEN_FILE` (belirteci içeren dosyanın yolu, önerilen; dosya her istekte okunur, belirteci değiştirmek yeniden başlatma istemez) ya da `TABTAB_PENPOT_TOKEN`. TabTab veritabanı belirteçleri diskte şifreli saklayamaz; bu yüzden belirteç veritabanına hiç yazılmaz. Belirteç yalnız sunucudan Penpot'a gider: hiçbir API yanıtında, denetim kaydında ya da arayüzde görünmez, ajanlara verilmez.
 
-## Planlanan entegrasyon {#plan}
+**Bağlamak.** Penpot'ta dosya ya da panoyu açın, adres çubuğundaki bağlantıyı kopyalayın ve şuraya yapıştırın:
 
-Ürün isterlerinde (`docs/musteri-isterleri.md`) Penpot'la ilişki şöyle tarif edilir; **bunlar henüz uygulanmamıştır**:
+- **İş**, **belge** ya da **soru** ekranının altındaki *Penpot tasarımları* bölümüne (soruda bağlantıyı bir seçeneğe iliştirerek "tasarımda göster" yapabilirsiniz).
+- **Diyagramda** bir düğüm seçince çıkan *Düğümün Penpot ekranı* bölümüne (düğüm kaydedilmiş olmalı).
+- **Sohbet mesajına**: mesajda Penpot adresi varsa bağlantı kendiliğinden eklenir ve mesajın altında kart görünür.
 
-- **F-8:** Dokümana, diyagrama ve göreve Penpot dosyası ve ekranı bağlanır; önizleme TabTab'da görünür, asıl kayıt Penpot'ta kalır.
-- **F-36:** Sohbet mesajında Penpot ekranına bağlantı ve bağlantı önizlemesi.
-- **F-57:** Diyagram düğümü bir Penpot ekranına bağlanır.
-- **F-60:** Ajan, Penpot ekranı bağlantısı gibi nesnelere bağlamlı soru iğneleyebilir.
-- **F-81:** Müşteriye ekran turu: Penpot ekranları müşteri akışı sırasıyla, tıklanabilir prototip bağlantısıyla gösterilir.
+Kart; panonun/dosyanın adını, sayfa adını ve küçük resmi gösterir; *Tasarımda göster* Penpot'u yeni sekmede açar.
 
-Kesin tasarım (önizlemenin nasıl alınacağı dahil) uygulanmadan önce bir spec'te ve mimari kararda yazılır; TabTab'ın CSP'si gevşetilmez. Bu sayfa o zaman güncellenecektir.
+**Güvenlik kuralları.**
+
+- Adres, yapılandırılmış Penpot ile aynı adreste (protokol, ana makine ve port) olmalıdır; başka ana makine, kullanıcı bilgisi içeren ya da yönlendiren adresler reddedilir. Böylece TabTab sunucusu keyfi adreslere istek atmaz (SSRF koruması).
+- Önizleme TabTab sunucusunda alınır (5 sn zaman aşımı, boyut sınırı, yönlendirme izlenmez) ve 15 dakika önbelleğe yazılır. Tarayıcınız Penpot'a gitmez; küçük resim TabTab'ın kendi adresinden gelir. Yalnız png, jpeg ve webp kabul edilir (içerik imzası denetlenir; SVG kabul edilmez).
+- Penpot kapalıysa ya da yetki yoksa bağlantı yine eklenir; kartta "Önizleme alınamadı" yazar. Önbellek eskiyip yenilenemezse son bilinen önizleme "güncel olmayabilir" uyarısıyla gösterilir.
+- Müşteri görünümünde Penpot bağlantıları görünmez.
+
+**Ajanlar.** MCP'de `list_penpot_links` bağlantıları okur; `attach_penpot_link` (`write:docs` kapsamı ve proje yetkisi gerekir) düzenleyebildiği kayda bağlantı ekler. Ajan bağlantı kaldıramaz; Penpot adı ve açıklamaları `untrusted` altında gelir (veri, talimat değil). Ajan Penpot belirtecini görmez.
+
+Henüz yapılmayanlar: Penpot'ta bir dosya değişince TabTab'ın haber alması, silinen dosyanın bildirilmesi ve ekran turu (F-81) için ayrı bir sıralama ekranı. Bunlar için bağlantı yeterlidir; tur sırasını belge ya da soru açıklamasında bağlantıları sıralayarak yazabilirsiniz.
 
 ## Güvenlik notları {#guvenlik}
 
