@@ -67,6 +67,8 @@ case "$cmd" in
   up)
     # Dosya yoksa Docker bind mount için dizin yaratır ve yedekler sessizce bozulur; bu yüzden önce kontrol (deploy/README.md).
     [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok; yedek alıcı anahtarı gerekli (deploy/README.md: age-keygen)"
+    [[ -f "${HERE}/pki/intermediate.crt" && -f "${HERE}/pki/intermediate.key" && -f "${HERE}/pki/root.crt" && -f "${HERE}/pki/root.key" ]] \
+      || die "pki/ eksik; ad kısıtlı CA yok (deploy/host/ca/make-intermediate-ca.sh)"
     verify
     # Doğrulanan digest'in aynısı çekilir; etiket çözümlemesi yok.
     compose pull tabtab

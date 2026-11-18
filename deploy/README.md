@@ -2,6 +2,8 @@
 
 Bu dizin Colima VM'inde çalışan yığını tanımlar (`compose.yaml`, `Caddyfile`, `stack`). `./stack` CEO kullanıcısına aittir; ajan kullanıcısı çalıştıramaz.
 
+Host kurulumu (Colima, ad kısıtlı CA, `pf`, çapa, ajan kullanıcısı, sınır kanıtı): [`host/KURULUM.md`](host/KURULUM.md).
+
 ## Yedek alıcı anahtarı (bir kez)
 
 Yedekler `age` ile şifrelenir (oturum/token özetleri ve passkey açık anahtarları içerir). Yalnız **açık** anahtar sunucuya gider; gizli anahtar CEO'da kalır.

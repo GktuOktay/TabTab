@@ -77,9 +77,12 @@ services:
         condition: service_healthy
     ports:
       # Konuk 443 → Colima portForwards ile ana makine 127.0.0.1:8443 ve LAN:8443; pf 443→8443 (§11.4).
-      - "443:443"
+      - "443:443"   # loopback dinleyicisi (host 127.0.0.1:8443)
+      - "444:444"   # LAN dinleyicisi (yalnız host/lima-override.yaml --lan-ip ile yayınlanır)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Ad kısıtlı kök + ara CA (deploy/host/ca/make-intermediate-ca.sh); yalnız VM içine salt okur bağlanır.
+      - ./pki:/pki:ro
       # CA anahtarları yalnız bu hacimde, yalnız VM içinde (§11.3).
       - caddy-data:/data
       - caddy-config:/config

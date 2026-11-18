@@ -1,0 +1,20 @@
+# Lima port yönlendirme kuralları (spec-0001 §11.4, C-33). `apply-colima-config.sh` bunu
+# ~/.colima/_lima/_config/override.yaml olarak kurar (Colima, Lima'yı LIMA_HOME=~/.colima/_lima ile çağırır).
+# Kural sırası önemlidir: ilk eşleşen kazanır. Açık izinler en üstte, "geri kalan her şey yok sayılır" en altta.
+#
+# Konuk 443  (Caddy loopback dinleyicisi) -> host 127.0.0.1:8443        [pf: 127.0.0.1:443 -> 8443]
+# Konuk 444  (Caddy LAN dinleyicisi)      -> host __LAN_IP__:8443       [yalnız --lan-ip verilirse; KARAR D-1]
+# Diğer tüm konuk portları (Docker'ın yayınladıkları dahil) yönlendirilmez.
+portForwards:
+  - guestPort: 443
+    guestIP: 0.0.0.0
+    hostIP: 127.0.0.1
+    hostPort: 8443
+    proto: tcp
+  # __LAN_RULE__
+  - guestPortRange: [1, 65535]
+    guestIP: 0.0.0.0
+    ignore: true
+  - guestPortRange: [1, 65535]
+    guestIP: "::"
+    ignore: true

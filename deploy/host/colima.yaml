@@ -1,0 +1,44 @@
+# TabTab Colima profili (spec-0001 §11.4, §11.5-4). CEO kullanıcısında koşar.
+# Doğrudan kullanılmaz: `apply-colima-config.sh` __HOME__ yer tutucusunu CEO ev dizininin mutlak yoluyla değiştirip
+# ~/.colima/default/colima.yaml olarak yazar. Port yönlendirme kuralları ayrı: lima-override.yaml.
+# Anahtar adları Colima 0.8+ içindir; sürüm farkında `colima template` çıktısıyla karşılaştırın (KURULUM.md adım 3).
+
+cpu: 4
+memory: 6          # GiB
+disk: 40           # GiB; SQLite/WAL VM diskinde adlandırılmış hacimde durur (A-5), virtiofs'te değil
+arch: host
+runtime: docker
+hostname: tabtab-colima
+autoActivate: false   # CEO'nun varsayılan docker bağlamı değişmez; ./stack DOCKER_HOST kullanır
+kubernetes:
+  enabled: false
+
+# VZ + virtiofs (§11.4). VM ağı: yalnız NAT; köprü/adres yok (LAN'a doğrudan görünmez).
+vmType: vz
+rosetta: false
+mountType: virtiofs
+mountInotify: false
+cpuType: host
+network:
+  address: false
+  mode: shared
+forwardAgent: false     # CEO ssh-agent'ı VM'e sızmaz
+sshConfig: false        # ~/.ssh/config'e dokunulmaz
+sshPort: 0              # rastgele boş port; Lima yalnız 127.0.0.1'de dinler
+# Docker Desktop yok; VM içi daemon varsayılanları.
+docker: {}
+
+# Varsayılan "ev dizinini bağla" davranışı AÇIKÇA kapatılır: yalnız aşağıdakiler VM'e görünür (§11.5-4).
+mounts:
+  # Çapa spool'u: konteyner yalnız yeni dosya ekler (§20.8). Host'ta root'a ait, ACL ile yalnız CEO ekleyebilir.
+  - location: /Library/TabTab/anchor-spool
+    writable: true
+  # Root'un yazdığı çapa günlüğü: VM salt okur (§20.8-4).
+  - location: /Library/TabTab/anchors
+    writable: false
+  # compose.yaml, Caddyfile, backup.pub ve pki/ (ad kısıtlı CA) bind bağlamaları için; salt okur.
+  # (Spec §11.5-4 listesine ek: bu olmadan ./Caddyfile ve ./backup.pub VM içinde bulunamaz.)
+  - location: __HOME__/tabtab-deploy
+    writable: false
+
+env: {}
