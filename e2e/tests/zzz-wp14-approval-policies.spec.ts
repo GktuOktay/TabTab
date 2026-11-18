@@ -89,6 +89,9 @@ test('WP-14: CEO etiketi oturum onayına indirir (passkey), ajan etiket ister �
     expect(audit.items.length).toBeGreaterThanOrEqual(1)
     expect((await api.ok(api.call('GET', '/audit/verify'))).json).toMatchObject({ ok: true })
   } finally {
+    // Politika küresel: sonraki koşulara/özelliklere sızmasın diye etiket kipi varsayılana (passkey) döner.
+    const s = await api.signed({ subjectType: 'policy', subjectId: '*:git_tag', bind: { policyMode: 'webauthn' } })
+    await api.call('PUT', '/approval-policies/git_tag', { body: { mode: 'webauthn', ...s } })
     await c.close()
   }
 })
