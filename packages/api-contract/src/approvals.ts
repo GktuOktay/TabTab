@@ -1,4 +1,5 @@
 import { z, Ulid, IsoDateTime, ApprovalType, NotificationKind, Title, Reason, Actor, Visibility } from './common.js'
+import { NotifyChannel, NotificationAction } from './notify-prefs.js'
 import { baseShape } from './projects.js'
 import { PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
 import { Nonce, AssertionResponse } from './system.js'
@@ -85,6 +86,10 @@ export const AppNotification = z
     to: z.string(),
     recordId: Ulid.nullable(),
     createdAt: IsoDateTime,
+    /** WP-13: tercih kanalı ve bildirimden doğrudan eylemler (onay yalnız 'open'). */
+    channel: NotifyChannel,
+    recordType: z.string().nullable(),
+    actions: z.array(NotificationAction),
   })
   .openapi('Notification')
 export const ListNotificationsQuery = PageQuery.extend({

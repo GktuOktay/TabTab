@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, MarkReadInput } from '@tabtab/api-contract'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
-import { keyFor, type Principal, type Visibility } from '@tabtab/domain'
+import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '@tabtab/domain'
 import { verifyAnchors, verifyChain } from '../audit/verify.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
@@ -41,7 +41,12 @@ export function mapExpectation(r: ExpectationRow) {
   }
 }
 
-export const mapNotification = (n: NotificationRow, forAgent: boolean) => ({
+export type NotificationActionView =
+  | { type: 'answer'; questionId: string; options: Array<{ id: string; label: string }> }
+  | { type: 'open'; to: string }
+  | { type: 'complete'; expectationId: string }
+
+export const mapNotification = (n: NotificationRow, forAgent: boolean, actions: NotificationActionView[] = [{ type: 'open', to: n.toPath }]) => ({
   id: n.id,
   // Sözleşmede `beklenen` türü yok (sayaç ayrı); liste `bildirim` olarak gösterir.
   kind: (n.kind === 'beklenen' ? 'bildirim' : n.kind) as 'soru' | 'onay' | 'bildirim',
@@ -56,6 +61,9 @@ export const mapNotification = (n: NotificationRow, forAgent: boolean) => ({
   to: n.toPath,
   recordId: n.recordId,
   createdAt: n.createdAt,
+  channel: n.channel,
+  recordType: n.recordType,
+  actions,
 })
 
 export class MiscService {
@@ -139,10 +147,41 @@ export class MiscService {
     const slice = more ? rows.slice(0, limit) : rows
     const last = slice.at(-1)
     return {
-      items: slice.map((n) => mapNotification(n, agent)),
+      items: slice.map((n) => mapNotification(n, agent, agent ? undefined : this.actionsOf(n))),
       nextCursor: more && last ? encodeCursor([last.createdAt], last.id) : null,
       total: this.d.notifications.count(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}) }),
     }
+  }
+
+  /**
+   * Bildirimden doğrudan eylem ipuçları (F-120): açık soruda şıklar (cevap mevcut `answerQuestion` ucundan gider), açık beklenende
+   * "tamam", her satırda "aç". Onay ASLA bildirimden verilmez: yalnız `open` (imza/zarf onayı kendi ekranında WebAuthn ile).
+   */
+  private actionsOf(n: NotificationRow): NotificationActionView[] {
+    const out: NotificationActionView[] = []
+    if (n.recordType === 'question' && n.recordId) {
+      const q = this.d.questions.rawQuestion(n.recordId)
+      if (q && q.status === 'open') out.push({ type: 'answer', questionId: q.id, options: this.d.questions.optionsOf(q.id).map((o) => ({ id: o.id, label: o.label })) })
+    } else if (n.recordType === 'expectation' && n.recordId) {
+      const e = this.repo.rawExpectation(n.recordId)
+      if (e && e.status === 'open') out.push({ type: 'complete', expectationId: e.id })
+    }
+    out.push({ type: 'open', to: n.toPath })
+    return out
+  }
+
+  getNotifyPrefs(): NotifyPrefsValue {
+    return this.d.notifications.prefs()
+  }
+
+  setNotifyPrefs(ctx: WriteCtx, prefs: NotifyPrefsValue): Written<NotifyPrefsValue> {
+    return this.d.uow.write(ctx, (tx) => {
+      const before = this.d.notifications.prefs()
+      for (const id of prefs.mutedProjects) if (!this.d.repo.projectByRef(Scope.of(ctx.principal), id)) throw validation({ path: 'mutedProjects', code: 'not_found' })
+      this.d.notifications.savePrefs(prefs)
+      tx.audit({ action: 'updateNotifyPrefs', recordType: 'notification', recordId: 'prefs', ...auditDiff({ quiet: before.quiet, urgentBypass: before.urgentBypass, muted: before.mutedProjects.length }, { quiet: prefs.quiet, urgentBypass: prefs.urgentBypass, muted: prefs.mutedProjects.length }), summary: 'Bildirim tercihleri güncellendi' })
+      return prefs
+    })
   }
 
   markRead(p: Principal, input: z.infer<typeof MarkReadInput>): { count: number } {

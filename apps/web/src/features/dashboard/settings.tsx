@@ -1,8 +1,9 @@
-import { Checkbox, Segmented, Select, Toggle, useFlags } from '../../ui'
+import { Checkbox, Segmented, Select, useFlags } from '../../ui'
 import { useNotifPrefs } from '../../data'
 import { NOTIF_EVENTS } from '../../mocks/prefs'
 import type { NotifLevel, NotifPrefs, NotifRow } from '@tabtab/domain'
 import { BrowserNotifyPrefs } from './BrowserNotifyPrefs'
+import { ServerNotifyPrefs } from './ServerNotifyPrefs'
 import './dashboard.css'
 
 /** Bildirim ayar matrisi (bilesenler.html §02). Değerler store'da (prefs) durur ve tarayıcıda saklanır (mock). */
@@ -14,7 +15,8 @@ export function NotificationPrefs() {
   const setLevel = (ev: string, v: NotifLevel) => save({ matrix: { ...p.matrix, [ev]: [p.matrix[ev][0], p.matrix[ev][1], p.matrix[ev][2], v] } })
   return (
     <div>
-      <div className="u-overflow-auto">
+      <ServerNotifyPrefs />
+      <div className="u-overflow-auto u-margin-top-16">
         <table className="dash-mtx">
           <caption className="subtle u-text-align-left_padding-bottom-8">Olay başına kanal ve önem</caption>
           <thead><tr><th scope="col">Olay</th><th scope="col">Kanal</th><th scope="col">Uygulama içi</th><th scope="col">Masaüstü</th><th scope="col">Ses</th><th scope="col">Önem</th></tr></thead>
@@ -30,16 +32,6 @@ export function NotificationPrefs() {
         </table>
       </div>
       <div className="dash-grid dash-3 u-margin-top-16">
-        <div>
-          <b>Sessiz saatler</b>
-          <div className="u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap">
-            <Toggle label="Sessiz saatler" checked={p.quiet} onChange={(v) => save({ quiet: v })} />
-            <input type="time" aria-label="Sessiz saat başlangıcı" value={p.from} disabled={!p.quiet} onChange={(e) => save({ from: e.target.value })} />
-            <span aria-hidden="true">–</span>
-            <input type="time" aria-label="Sessiz saat bitişi" value={p.to} disabled={!p.quiet} onChange={(e) => save({ to: e.target.value })} />
-          </div>
-          <span className="subtle m">Acil olanlar sessiz saatte de gelir.</span>
-        </div>
         <div>
           <b>Flag süresi</b>
           <div className="u-margin-8-0">

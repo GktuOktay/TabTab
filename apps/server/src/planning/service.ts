@@ -458,6 +458,8 @@ export class PlanningService {
       const row: ReportRow = { ...b, status: 'unread', author_id: actorLabel(ctx.principal), body: input.body, attachments: json(input.attachments), read_at: null }
       this.repo.insert('reports', row)
       this.done(tx, 'createReport', 'reports', row, `Rapor eklendi: ${row.key}`, null, { key: row.key, size: row.body.length })
+      // WP-13 (WP-3 eksiği): ajan raporu CEO'ya bildirim olur (başlık ajan metni: iç başlık).
+      if (ctx.principal.kind === 'agent') this.d.notifications.notify({ event: 'agent_report', title: `Yeni rapor: ${row.title}`, meta: `${row.author_id} · ${row.key}`, projectId: project.id, record: { type: 'report', id: row.id, visibility: row.visibility }, toPath: '/raporlar', internalTitle: true })
       return { row, body: mapReport(row) }
     })
   }

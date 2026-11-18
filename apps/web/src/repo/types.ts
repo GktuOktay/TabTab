@@ -15,6 +15,7 @@ import type {
   IssueStatus,
   Label,
   Module,
+  NotifyPrefsValue,
   Phase,
   Project,
   Question,
@@ -151,6 +152,9 @@ export interface NotificationsRepo {
   list(): Promise<Result<AppNotification[]>>
   markRead(id: string): Promise<Result<null>>
   markAllRead(): Promise<Result<null>>
+  /** WP-13: sunucu tarafı tercihler (kanal, sessiz saat, proje susturma). */
+  prefs(): Promise<Result<NotifyPrefsValue>>
+  savePrefs(prefs: NotifyPrefsValue): Promise<Result<NotifyPrefsValue>>
 }
 
 export interface AuditRepo {

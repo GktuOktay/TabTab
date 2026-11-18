@@ -6,6 +6,7 @@ import { DATA_SOURCE } from '../repo'
 import { keys } from '../data/keys'
 import { onLiveEvent, useLiveStatus } from '../data/live'
 import { usePreferences } from './preferences'
+import { browserAllowed, useServerNotifyPrefs } from './notifyPrefs'
 
 /** Tarayıcı (Web Notifications) bildirimleri: CEO'yu bekleyen yeni soru ve imza/onay için. */
 
@@ -16,6 +17,8 @@ export interface PendingItem {
   code: string
   title: string
   href: string
+  /** WP-13: proje susturma ve sessiz saat kararı için. */
+  projectId?: string
 }
 
 export const SEEN_KEY = 'tabtab-bildirim-gorulen'
@@ -63,6 +66,8 @@ export interface NotifyOptions {
   questions: boolean
   approvals: boolean
   navigate: (to: string) => void
+  /** WP-13: sunucu tercihleri yüklüyse kanal/proje/sessiz saat kararı (bu cihazdaki soru/onay anahtarlarına EK olarak). */
+  allow?: (item: PendingItem) => boolean
 }
 
 /**
@@ -81,6 +86,7 @@ export function processItems(items: PendingItem[], memory: Set<string>, seeded: 
   if (!opts.enabled || permissionState() !== 'granted' || !pageIsBackground()) return
   for (const i of fresh) {
     if (i.kind === 'question' ? !opts.questions : !opts.approvals) continue
+    if (opts.allow && !opts.allow(i)) continue
     try {
       const n = new Notification(KIND_TITLE[i.kind], { body: plainShort(`${i.code} · ${i.title}`), icon: '/favicon.svg', tag: i.id })
       n.onclick = () => {
@@ -116,17 +122,44 @@ const MSG_SEEN_MAX = 200
 
 /** Ajan mesajı SSE ile geldiğinde (sekme arka plandaysa) tarayıcı bildirimi; gövdede mesaj metni yok, yalnız yazar. */
 function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => void }) {
+  const serverPrefs = useServerNotifyPrefs((s) => s.prefs)
+  const prefsRef = useRef(serverPrefs)
   const ref = useRef(opts)
   useEffect(() => {
     ref.current = opts
+    prefsRef.current = serverPrefs
   })
   const seen = useRef(new Set<string>())
   useEffect(
     () =>
       onLiveEvent((e) => {
-        if (e.type !== 'message' || typeof e.data.author !== 'string' || e.data.author === 'ceo') return
         const { enabled, navigate } = ref.current
+        // Sunucu 'notification' olayı (bahsedilme, ajan raporu): teslim kararı sunucuda yazım anında verildi (`browser`).
+        if (e.type === 'notification') {
+          const ch = e.data.channel
+          if (e.data.browser !== true || (ch !== 'bahsedilme' && ch !== 'ajan_raporu')) return
+          if (!enabled || permissionState() !== 'granted' || !pageIsBackground()) return
+          if (e.id) {
+            if (seen.current.has(e.id)) return
+            seen.current.add(e.id)
+          }
+          try {
+            const n = new Notification(ch === 'bahsedilme' ? 'Senden bahsedildi' : 'Yeni ajan raporu', { icon: '/favicon.svg', tag: e.id || `nt-${String(ch)}` })
+            n.onclick = () => {
+              window.focus()
+              navigate(ch === 'bahsedilme' ? '/sohbet' : '/raporlar')
+              n.close()
+            }
+          } catch {
+            /* bazı tarayıcılar yapıcıyı reddeder: sessizce geç */
+          }
+          return
+        }
+        if (e.type !== 'message' || typeof e.data.author !== 'string' || e.data.author === 'ceo') return
         if (!enabled || permissionState() !== 'granted' || !pageIsBackground()) return
+        // WP-13: sohbet kanalı + proje susturma + sessiz saat (sunucu tercihleri yüklüyse).
+        const sp = prefsRef.current
+        if (sp && !browserAllowed(sp, { channel: 'sohbet', projectId: typeof e.data.projectId === 'string' ? e.data.projectId : null, urgentApproval: false })) return
         if (e.id) {
           if (seen.current.has(e.id)) return
           seen.current.add(e.id)
@@ -156,6 +189,11 @@ export function useBrowserNotify() {
   const projects = useRawProjects().data
   const memory = useRef(new Set<string>())
   const seeded = useRef(false)
+  const serverPrefs = useServerNotifyPrefs((s) => s.prefs)
+  const loadPrefs = useServerNotifyPrefs((s) => s.load)
+  useEffect(() => {
+    void loadPrefs()
+  }, [loadPrefs])
 
   usePoll(browserNotify.enabled)
   useMessageNotify({ enabled: browserNotify.enabled, navigate })
@@ -167,7 +205,7 @@ export function useBrowserNotify() {
       ...questions.data
         .filter((q) => q.status === 'open')
         // Netleştirme sonrası ajan yanıtı soruyu yeniden "cevap bekliyor" yapar: bekleme turu (yorum sayısı) kimliğe girer.
-        .map((q): PendingItem => ({ id: `${q.id}#${q.comments.length}`, kind: 'question', code: code(q.projectId), title: q.title, href: `/sorular/${q.id}` })),
+        .map((q): PendingItem => ({ id: `${q.id}#${q.comments.length}`, kind: 'question', code: code(q.projectId), title: q.title, href: `/sorular/${q.id}`, projectId: q.projectId })),
       ...approvals.data
         .filter((a) => a.status === 'pending')
         .map((a): PendingItem => ({
@@ -176,9 +214,12 @@ export function useBrowserNotify() {
           code: code(a.projectId),
           title: a.title || a.action,
           href: a.type === 'imza' && a.specId ? `/specler/${a.specId}` : '/onaylar',
+          projectId: a.projectId,
         })),
     ]
-    processItems(items, memory.current, seeded.current, { ...browserNotify, navigate })
+    // WP-13: sunucu tercihleri (kanal, proje susturma, sessiz saat; acil onay istisnası) yüklüyse karar onlarındır.
+    const allow = serverPrefs ? (i: PendingItem) => browserAllowed(serverPrefs, { channel: i.kind === 'question' ? 'soru' : 'onay', projectId: i.projectId ?? null, urgentApproval: i.kind !== 'question' }) : undefined
+    processItems(items, memory.current, seeded.current, { ...browserNotify, navigate, ...(allow ? { allow } : {}) })
     seeded.current = true
-  }, [questions.data, questions.status, approvals.data, approvals.status, projects, browserNotify, navigate])
+  }, [questions.data, questions.status, approvals.data, approvals.status, projects, browserNotify, navigate, serverPrefs])
 }

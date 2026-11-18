@@ -23,6 +23,7 @@ import {
   MarkReadResponse,
   Module as ModuleSchema,
   NotificationPage,
+  NotifyPrefs,
   PatchIssueResponse,
   SetVisibilityResponse,
   Question as QuestionSchema,
@@ -435,6 +436,8 @@ export function makeNotifications(c: HttpClient): NotificationsRepo {
       const r = await c.request('POST', '/notifications:mark-read', { body: { all: true }, schema: MarkReadResponse })
       return r.ok ? succeed(null) : r
     },
+    prefs: () => c.request('GET', '/notification-prefs', { schema: NotifyPrefs }),
+    savePrefs: (prefs) => c.request('PUT', '/notification-prefs', { body: prefs, schema: NotifyPrefs }),
   }
 }
 

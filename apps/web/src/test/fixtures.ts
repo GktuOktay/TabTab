@@ -184,6 +184,9 @@ export const notificationRec = (id: string, over: Record<string, unknown> = {}) 
   to: '/isler',
   recordId: null,
   createdAt: AT,
+  channel: 'bildirim',
+  recordType: null,
+  actions: [{ type: 'open', to: '/isler' }],
   ...over,
 })
 

@@ -5515,6 +5515,29 @@
             "type": "string",
             "format": "date-time",
             "description": "ISO 8601 UTC"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "soru",
+              "onay",
+              "bildirim",
+              "sohbet",
+              "bahsedilme",
+              "ajan_raporu"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationAction"
+            }
           }
         },
         "required": [
@@ -5528,9 +5551,100 @@
           "urgent",
           "to",
           "recordId",
-          "createdAt"
+          "createdAt",
+          "channel",
+          "recordType",
+          "actions"
         ],
         "additionalProperties": false
+      },
+      "NotificationAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "answer"
+                ]
+              },
+              "questionId": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 6
+              }
+            },
+            "required": [
+              "type",
+              "questionId",
+              "options"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "open"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "complete"
+                ]
+              },
+              "expectationId": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              }
+            },
+            "required": [
+              "type",
+              "expectationId"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "MarkReadResponse": {
         "type": "object",
@@ -5595,6 +5709,114 @@
             "additionalProperties": false
           }
         ]
+      },
+      "NotifyPrefs": {
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "object",
+            "properties": {
+              "soru": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "onay": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "bildirim": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "sohbet": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "bahsedilme": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "ajan_raporu": {
+                "$ref": "#/components/schemas/ChannelDelivery"
+              }
+            },
+            "required": [
+              "soru",
+              "onay",
+              "bildirim",
+              "sohbet",
+              "bahsedilme",
+              "ajan_raporu"
+            ],
+            "additionalProperties": false
+          },
+          "quiet": {
+            "$ref": "#/components/schemas/QuietHours"
+          },
+          "urgentBypass": {
+            "type": "boolean"
+          },
+          "mutedProjects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "channels",
+          "quiet",
+          "urgentBypass",
+          "mutedProjects"
+        ],
+        "additionalProperties": false
+      },
+      "ChannelDelivery": {
+        "type": "object",
+        "properties": {
+          "badge": {
+            "type": "boolean"
+          },
+          "push": {
+            "type": "boolean"
+          },
+          "browser": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "badge",
+          "push",
+          "browser"
+        ],
+        "additionalProperties": false
+      },
+      "QuietHours": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "enabled",
+          "start",
+          "end",
+          "timezone"
+        ],
+        "additionalProperties": false
       },
       "Counters": {
         "type": "object",
@@ -22176,6 +22398,127 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MarkReadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notification-prefs": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Bildirim tercihleri",
+        "description": "Kanal başına rozet/SSE/tarayıcı anahtarı, sessiz saatler (varsayılan Europe/Istanbul), acil onay istisnası, proje susturma.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyPrefs"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Bildirim tercihlerini kaydet",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyPrefs"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyPrefs"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }

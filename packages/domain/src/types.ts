@@ -493,7 +493,16 @@ export interface AppNotification {
   /** İlgili kayıt id'si (soru/onay/görev…). */
   recordId: string | null
   createdAt: string
+  /** WP-13: tercih kanalı, kayıt türü ve bildirimden doğrudan eylemler (http modunda sunucudan). */
+  channel?: 'soru' | 'onay' | 'bildirim' | 'sohbet' | 'bahsedilme' | 'ajan_raporu'
+  recordType?: string | null
+  actions?: NotificationAction[]
 }
+
+export type NotificationAction =
+  | { type: 'answer'; questionId: string; options: Array<{ id: string; label: string }> }
+  | { type: 'open'; to: string }
+  | { type: 'complete'; expectationId: string }
 
 export interface Counts {
   /** Açık sorular (kapsam ve müşteri görünümüne göre). */

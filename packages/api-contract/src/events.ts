@@ -6,7 +6,7 @@ import { z, Ulid, IsoDateTime } from './common.js'
 export const EVENT_TYPES = ['counter', 'notification', 'message', 'record.changed', 'maintenance'] as const
 export const EventType = z.enum(EVENT_TYPES)
 
-export const NotificationEventData = z.strictObject({ id: Ulid, kind: z.string(), urgent: z.boolean(), projectId: Ulid.nullable() })
+export const NotificationEventData = z.strictObject({ id: Ulid, kind: z.string(), urgent: z.boolean(), projectId: Ulid.nullable(), channel: z.string().optional(), browser: z.boolean().optional() })
 export const MessageEventData = z.strictObject({ channelId: Ulid, projectId: Ulid.nullable(), seq: z.number().int(), author: z.string() })
 export const RecordChangedEventData = z.strictObject({ type: z.string(), id: z.string() })
 

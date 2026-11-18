@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -48,6 +48,13 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
 
   app.post('/notifications::mark-read', { config: { action: 'markNotificationsRead', recordType: 'notification' } }, async (request) => misc.markRead(principalOf(request), parse(MarkReadInput, request.body)))
+
+  app.get('/notification-prefs', { config: { action: 'readNotifyPrefs', recordType: 'notification' } }, async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.getNotifyPrefs()
+  })
+
+  app.put('/notification-prefs', { config: { action: 'updateNotifyPrefs', recordType: 'notification' } }, async (request, reply) => audited(reply, misc.setNotifyPrefs(writeCtx(request), parse(NotifyPrefs, request.body))))
 
   app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {
     reply.header('cache-control', 'no-store')

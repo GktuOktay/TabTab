@@ -2,7 +2,9 @@ import { act, render } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStore } from '../mocks/store'
+import { DEFAULT_NOTIFY_PREFS, type NotifyPrefsValue } from '@tabtab/domain'
 import { usePreferences } from './preferences'
+import { useServerNotifyPrefs } from './notifyPrefs'
 import { plainShort, useBrowserNotify } from './browserNotify'
 
 const created: Array<{ title: string; opts: NotificationOptions; onclick: (() => void) | null; close: () => void }> = []
@@ -44,6 +46,7 @@ describe('tarayıcı bildirimleri', () => {
     FakeNotification.permission = 'granted'
     vi.stubGlobal('Notification', FakeNotification)
     useStore.getState().resetMock()
+    void useServerNotifyPrefs.getState().save(DEFAULT_NOTIFY_PREFS)
     usePreferences.setState({ browserNotify: { enabled: true, questions: true, approvals: true } })
     setHidden(true)
   })
@@ -109,6 +112,53 @@ describe('tarayıcı bildirimleri', () => {
     act(() => created[0].onclick?.())
     expect(focus).toHaveBeenCalled()
     expect(getByTestId('loc').textContent).toBe('/sorular/q-git')
+  })
+
+  describe('sunucu tercihleri (WP-13)', () => {
+    const ALL_DAY: NotifyPrefsValue['quiet'] = { enabled: true, start: '00:00', end: '23:59', timezone: 'UTC' }
+    const withPrefs = async (patch: Partial<NotifyPrefsValue>) => {
+      await act(async () => {
+        await useServerNotifyPrefs.getState().save({ ...DEFAULT_NOTIFY_PREFS, ...patch })
+      })
+    }
+
+    it('sessiz saat tarayıcı bildirimini bastırır', async () => {
+      await withPrefs({ quiet: ALL_DAY })
+      mount()
+      addQuestion('q-sessiz')
+      expect(created).toHaveLength(0)
+    })
+
+    it('sessiz saat kapalıysa ya da kanal tarayıcı anahtarı açıksa bildirim çıkar; kanal kapalıysa çıkmaz', async () => {
+      await withPrefs({ quiet: { ...ALL_DAY, enabled: false } })
+      mount()
+      addQuestion('q-acik')
+      expect(created).toHaveLength(1)
+      await withPrefs({ channels: { ...DEFAULT_NOTIFY_PREFS.channels, soru: { badge: true, push: true, browser: false } } })
+      addQuestion('q-kanal-kapali')
+      expect(created).toHaveLength(1)
+    })
+
+    it('susturulan projenin sorusu bildirim çıkarmaz; başka proje çıkarır', async () => {
+      const base = useStore.getState().questions[0]
+      await withPrefs({ mutedProjects: [base.projectId] })
+      mount()
+      addQuestion('q-susturulmus')
+      expect(created).toHaveLength(0)
+      act(() => useStore.setState((s) => ({ questions: [{ ...base, id: 'q-diger', key: 'q-diger', title: 'Başka', status: 'open', projectId: 'baska-proje' }, ...s.questions] })))
+      expect(created).toHaveLength(1)
+    })
+
+    it('acil onay/imza sessiz saatte ve susturmada da gelir (istisna açıkken); kapalıysa gelmez', async () => {
+      const base = useStore.getState().approvals[0]
+      await withPrefs({ quiet: ALL_DAY, mutedProjects: [base.projectId] })
+      mount()
+      act(() => useStore.setState((s) => ({ approvals: [{ ...base, id: 'a-acil', type: 'push', specId: null, status: 'pending' }, ...s.approvals] })))
+      expect(created.map((c) => c.title)).toEqual(['Onay bekliyor'])
+      await withPrefs({ quiet: ALL_DAY, mutedProjects: [base.projectId], urgentBypass: false })
+      act(() => useStore.setState((s) => ({ approvals: [{ ...base, id: 'a-acil-2', type: 'push', specId: null, status: 'pending' }, ...s.approvals] })))
+      expect(created).toHaveLength(1)
+    })
   })
 
   it('metni düz ve kısa tutar', () => {
