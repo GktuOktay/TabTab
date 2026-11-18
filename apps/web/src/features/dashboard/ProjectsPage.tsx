@@ -6,7 +6,7 @@ import { useScope } from '../../mocks/scope'
 import type { Project } from '@tabtab/domain'
 import { useOverlays } from '../../app/overlays'
 import { PROJECT_STATUS, PROJECT_TONE, useProjectStats, type ProjectStats } from './mocks'
-import { useDashData } from './mocks'
+import { useProjects } from '../../data'
 import { ProjectDot } from './parts'
 import { ProjectCard } from './ProjectInfo'
 import './dashboard.css'
@@ -31,17 +31,24 @@ const FACETS: FacetDef[] = [
 ]
 
 export function ProjectsPage() {
-  const d = useDashData()
+  const { data: projectList, status, error } = useProjects()
   const nav = useNavigate()
   const { openProjectForm } = useOverlays()
   const [view, setView] = useState<View>('cards')
   const { projects } = useScope()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort()
-  const stats = useProjectStats(d.projects)
-  const rows = useMemo<Row[]>(() => d.projects.map((p) => ({ ...p, sum: stats[p.id] })), [d.projects, stats])
+  const stats = useProjectStats(projectList)
+  const rows = useMemo<Row[]>(() => projectList.map((p) => ({ ...p, sum: stats[p.id] })), [projectList, stats])
   const shown = useMemo(() => sortRows(applyFilter(rows, filter, SPEC), sort, ACC), [rows, filter, sort])
-  const empty = <EmptyState title="Proje bulunamadı" description="Süzgeci değiştirin ya da temizleyin." />
+  const empty =
+    status === 'loading' ? (
+      <EmptyState title="Projeler yükleniyor" description="Birazdan hazır." />
+    ) : status === 'error' ? (
+      <EmptyState title="Projeler yüklenemedi" description={error} />
+    ) : (
+      <EmptyState title="Proje bulunamadı" description="Süzgeci değiştirin ya da temizleyin." />
+    )
   const cols: Column<Row>[] = [
     { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
     { key: 's', header: 'Durum', sortValue: (r) => r.status, render: (r) => <Lozenge tone={PROJECT_TONE[r.status]}>{PROJECT_STATUS[r.status]}</Lozenge> },

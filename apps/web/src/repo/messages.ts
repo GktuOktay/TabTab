@@ -1,0 +1,54 @@
+import type { Problem } from '@tabtab/api-contract'
+
+/** Hata kodu -> kullanıcıya gösterilen Türkçe mesaj (§20.6). Sunucu `detail`'i gösterilmez (iç ayrıntı sızmasın). */
+const BY_CODE: Record<string, string> = {
+  unauthenticated: 'Oturum açmanız gerekiyor.',
+  webauthn_required: 'Bu işlem için passkey ile imza gerekiyor.',
+  assertion_invalid: 'Passkey doğrulaması başarısız. Yeniden deneyin.',
+  precondition_failed: 'Kayıt başka yerde değişmiş; güncel hali yüklendi. Değişikliğinizi yeniden uygulayın.',
+  precondition_required: 'Kayıt sürümü bilinmiyor; sayfayı yenileyin.',
+  idempotency_required: 'İstek anahtarı eksik.',
+  idempotency_in_flight: 'Aynı işlem sürüyor; birazdan yeniden deneyin.',
+  idempotency_mismatch: 'Aynı istek anahtarı farklı içerikle kullanıldı.',
+  rate_limited: 'Çok fazla deneme. Biraz bekleyip yeniden deneyin.',
+  not_found: 'Kayıt bulunamadı.',
+  validation_failed: 'Girilen bilgiler geçersiz.',
+  hidden_characters: 'Metinde görünmez karakterler var.',
+  bad_request: 'İstek geçersiz.',
+  csrf: 'Oturum doğrulaması başarısız; yeniden giriş yapın.',
+  origin: 'İstek kaynağı kabul edilmedi.',
+  enroll_used: 'Bu kayıt kodu zaten kullanılmış.',
+  customer_view_readonly: 'Müşteri görünümünde yazma yapılamaz.',
+  scope_missing: 'Bu işlem için yetkiniz yok.',
+  agent_not_allowed: 'Bu işlemi ajan yapamaz.',
+  self_review: 'Kendi işinizi onaylayamazsınız.',
+  maintenance: 'Sunucu bakımda; biraz sonra yeniden deneyin.',
+  not_ready: 'Sunucu henüz hazır değil.',
+  internal_error: 'Sunucu hatası. Yeniden deneyin.',
+}
+
+const BY_SUBCODE: Record<string, string> = {
+  spec_unsigned: "Spec henüz imzalanmamış.",
+  gates_pending: 'Kapılar bitmeden imzalanamaz.',
+  open_findings: 'Açık bulgular var.',
+  wrong_stage: 'Kayıt bu aşamada bu işleme uygun değil.',
+  already_signed: 'Zaten imzalanmış.',
+  approval_stale: 'Onay eskimiş; yeniden isteyin.',
+  last_credential: 'Son passkey silinemez.',
+  too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
+}
+
+export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> | null): string {
+  if (p) {
+    if (p.code === 'rule_violation') return (p.subcode && BY_SUBCODE[p.subcode]) || 'İşlem kurallara aykırı; reddedildi.'
+    if (p.code === 'version_conflict') return BY_CODE.precondition_failed!
+    if (status === 403 && !BY_CODE[p.code]) return 'İşlem reddedildi.'
+    const m = BY_CODE[p.code]
+    if (m) return m
+  }
+  if (status === 401) return BY_CODE.unauthenticated!
+  if (status === 403) return 'İşlem reddedildi.'
+  if (status === 0) return 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.'
+  if (status >= 500) return BY_CODE.internal_error!
+  return 'İşlem tamamlanamadı.'
+}
