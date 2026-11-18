@@ -3,6 +3,7 @@ import type { AuditInput, Principal } from '@tabtab/domain'
 import type { AuditService, SealedAudit } from '../audit/service.js'
 import { triggerAbortCode } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
+import type { EventService } from '../events/service.js'
 import { AppError } from '../http/problem.js'
 import { ruleViolation } from './errors.js'
 
@@ -38,13 +39,19 @@ export class Uow {
     private readonly db: Db,
     private readonly audit: AuditService,
     private readonly logger: Logger,
+    /** Gerçek zamanlı olaylar (spec-0002): başarılı denetimli yazma COMMIT sonrası `record.changed` + `counter` üretir. */
+    private readonly events?: EventService,
   ) {}
 
   write<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
     let last: SealedAudit | null = null
+    const touched = new Map<string, { type: string; id: string }>()
     const tx: Tx = {
       ctx,
-      audit: (entry, opts) => (last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts)),
+      audit: (entry, opts) => {
+        touched.set(`${entry.recordType}:${entry.recordId}`, { type: entry.recordType, id: entry.recordId })
+        return (last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts))
+      },
       attempt: (f) => {
         const name = `sp${++this.sp}`
         this.db.exec(`SAVEPOINT ${name}`)
@@ -62,10 +69,17 @@ export class Uow {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const value = fn(tx)
+      if (this.events && touched.size > 0) {
+        // Olay satırları aynı işlemde yazılır (geri alınırsa kaybolur); dağıtım COMMIT sonrası. Sohbet mesajı kendi `message` olayını üretir.
+        for (const t of touched.values()) if (t.type !== 'message') this.events.record({ type: 'record.changed', payload: { type: t.type, id: t.id } })
+        this.events.record({ type: 'counter', visibility: 'customer' })
+      }
       this.db.exec('COMMIT')
+      this.events?.flush()
       return { value, auditId: last ? (last as SealedAudit).id : null }
     } catch (e) {
       if (this.db.inTransaction) this.db.exec('ROLLBACK')
+      this.events?.discard()
       throw this.translate(e)
     }
   }

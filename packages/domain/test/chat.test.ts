@@ -3,7 +3,7 @@ import { CHAT_TEXT_MAX, extractKeyCandidates, extractMentions, sanitizeChatText,
 
 describe('sohbet arındırma (K-41, KA-37)', () => {
   it('gizli ve bidi karakterleri çıkarır, satır sonlarını korur', () => {
-    expect(sanitizeChatText('a​b‮c\u0000d\r\ne\tf')).toBe('abcd\ne\tf')
+    expect(sanitizeChatText('a\u200Bb\u202Ec\u0000d\r\ne\tf')).toBe('abcd\ne\tf')
   })
   it('ham HTML başlangıcını etkisizleştirir, kod tipi yazımına dokunmaz', () => {
     expect(sanitizeChatText('<script>alert(1)</script>')).toBe('&lt;script>alert(1)&lt;/script>')
@@ -15,7 +15,7 @@ describe('sohbet arındırma (K-41, KA-37)', () => {
     expect(sanitizeChatText('  é  ')).toBe('é')
   })
   it('boş ve aşırı uzun metin reddedilir', () => {
-    expect(validateChatText(' ​ ')).toMatchObject({ ok: false, status: 422, code: 'validation_failed' })
+    expect(validateChatText(' \u200B ')).toMatchObject({ ok: false, status: 422, code: 'validation_failed' })
     expect(validateChatText('x'.repeat(CHAT_TEXT_MAX))).toMatchObject({ ok: true })
     expect(validateChatText('x'.repeat(CHAT_TEXT_MAX + 1))).toMatchObject({ ok: false, status: 422 })
   })

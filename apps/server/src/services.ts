@@ -11,6 +11,9 @@ import { WebAuthn } from './auth/webauthn.js'
 import type { Config } from './config.js'
 import type { Db } from './db/connection.js'
 import { SecretIdempotency } from './idempotency.js'
+import { EventService } from './events/service.js'
+import { ChatService } from './chat/service.js'
+import { ScheduleService } from './schedules/service.js'
 import type { NotificationService } from './notifications/service.js'
 import { IdempotencyStore } from './core/idempotency.js'
 import { Uow } from './core/tx.js'
@@ -48,6 +51,10 @@ export interface Services {
   specs: SpecService
   approvals: ApprovalService
   misc: MiscService
+  /** B2 (spec-0002) */
+  events: EventService
+  chat: ChatService
+  schedules: ScheduleService
 }
 
 export interface ServicesDeps {
@@ -69,10 +76,14 @@ export function createServices(d: ServicesDeps): Services {
   const identity = new IdentityService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
   const agents = new AgentService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(d.db)
-  const uow = new Uow(d.db, d.audit, d.logger)
+  const events = new EventService(d.db, d.clock, d.ids)
+  d.notifications.setEvents(events)
+  const uow = new Uow(d.db, d.audit, d.logger, events)
   const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
-  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign }
+  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign, events }
   const specs = new SpecService(core)
+  const misc = new MiscService(core)
+  const issues = new IssueService(work)
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -86,12 +97,15 @@ export function createServices(d: ServicesDeps): Services {
     idem: new IdempotencyStore(d.db, d.clock),
     uow,
     projects: new ProjectService(work),
-    issues: new IssueService(work),
+    issues,
     questions: new QuestionService(core),
     decisions: new DecisionService(core),
     comments: new CommentService(core),
     specs,
     approvals: new ApprovalService(core, specs),
-    misc: new MiscService(core),
+    misc,
+    events,
+    chat: new ChatService(core),
+    schedules: new ScheduleService(core, { misc, issues }),
   }
 }

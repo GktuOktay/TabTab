@@ -9,6 +9,7 @@ import * as iss from './issues.js'
 import * as qst from './questions.js'
 import * as spc from './specs.js'
 import * as apr from './approvals.js'
+import * as cht from './chat.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -201,6 +202,18 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/risks', tag: 'records', summary: 'Riskler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RiskPage } })
   add({ method: 'get', path: '/deliveries', tag: 'records', summary: 'Teslimler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.DeliveryPage } })
   add({ method: 'get', path: '/reports', tag: 'records', summary: 'Raporlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.ReportPage } })
+
+  /* ---------- sohbet, gerçek zamanlı, zamanlanmış işler (spec-0002) ---------- */
+  add({ method: 'get', path: '/chat/channels', tag: 'chat', summary: 'Sohbet kanalları', auth: 'CA', ok: { 200: cht.ChatChannelList }, description: 'Proje kanalları + CEO↔ajan DM. Müşteri görünümünde 404.' })
+  add({ method: 'get', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesajlar', auth: 'CA', query: cht.ListMessagesQuery, ok: { 200: cht.ChatMessagePage }, errors: [404] })
+  add({ method: 'post', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesaj gönder', auth: 'CA', body: cht.SendMessageInput, idempotency: 'required', ok: { 201: cht.ChatMessage }, errors: [403, 404], description: 'Metin sunucuda arındırılır (K-41).' })
+  add({ method: 'post', path: '/chat/channels/{id}:read', tag: 'chat', summary: 'Okundu işaretle', auth: 'C', body: cht.ChannelReadInput, ok: { 200: cht.ChannelReadResponse }, errors: [404] })
+  add({ method: 'get', path: '/chat/unread', tag: 'chat', summary: 'Okunmamış sayıları', auth: 'C', ok: { 200: cht.ChatUnread } })
+  add({ method: 'get', path: '/events', tag: 'events', summary: 'Olay akışı (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [403], description: 'text/event-stream. `Last-Event-ID` ile yeniden oynatma; ajan token\'ı 403. Olay türleri: counter, notification, message, record.changed, maintenance; ayrıca ready ve reset.' })
+  add({ method: 'get', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış ajan işleri', auth: 'CA', ok: { 200: cht.ScheduleList } })
+  add({ method: 'post', path: '/schedules', tag: 'schedules', summary: 'Zamanlanmış iş oluştur', auth: 'C', body: cht.CreateScheduleInput, idempotency: 'optional', ok: { 201: cht.Schedule }, errors: [404] })
+  add({ method: 'patch', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş güncelle', auth: 'C', ifMatch: true, body: cht.SchedulePatch, ok: { 200: cht.Schedule }, errors: [404] })
+  add({ method: 'delete', path: '/schedules/{id}', tag: 'schedules', summary: 'Zamanlanmış iş sil', auth: 'C', ifMatch: true, ok: { 204: null }, errors: [404] })
 
   return r
 }

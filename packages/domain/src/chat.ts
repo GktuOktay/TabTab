@@ -8,7 +8,7 @@ import { deny, ok, type Result } from './result.js'
 
 export const CHAT_TEXT_MAX = 4000
 
-const HIDDEN = /[​-‏‪-‮⁦-⁩⁠-⁤﻿]|[\p{Cc}\p{Cf}]/gu
+const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u2060-\u2064\uFEFF]|[\p{Cc}\p{Cf}]/gu
 const RAW_HTML = /<(?=[A-Za-z/!?])/g
 
 export function sanitizeChatText(text: string): string {

@@ -85,4 +85,11 @@ export class SessionService {
   setCustomerView(idHash: string, on: boolean): void {
     this.db.prepare('UPDATE session SET customer_view = ? WHERE id_hash = ?').run(on ? 1 : 0, idHash)
   }
+
+  /** SSE akışı için salt okunur durum: oturum hâlâ geçerli mi ve müşteri görünümü açık mı (kayan süreyi uzatmaz). */
+  streamState(idHash: string): { valid: boolean; customerView: boolean } {
+    const r = this.db.prepare('SELECT expires_at, revoked_at, customer_view FROM session WHERE id_hash = ?').get(idHash) as { expires_at: string; revoked_at: string | null; customer_view: number } | undefined
+    if (!r || r.revoked_at !== null || r.expires_at <= this.clock.nowIso()) return { valid: false, customerView: false }
+    return { valid: true, customerView: r.customer_view === 1 }
+  }
 }
