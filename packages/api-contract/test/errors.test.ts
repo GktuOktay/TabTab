@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { ERROR_CODES, ERROR_CODES_BY_STATUS, ErrorCode, Problem, RULE_VIOLATION_SUBCODES, STATUS_BY_CODE } from '../src/index.js'
+
+// §20.6 tablosundan elle çıkarılmış beklenen küme.
+const SPEC_20_6 = [
+  'bad_request', 'ambiguous_auth', 'bad_cursor', 'unauthenticated',
+  'agent_not_allowed', 'scope_missing', 'self_review', 'self_review_token', 'webauthn_required', 'customer_view_readonly', 'csrf', 'origin',
+  'not_found', 'rule_violation', 'version_conflict', 'idempotency_in_flight', 'idempotent_replay_secret', 'enroll_used',
+  'precondition_failed', 'unsupported_media_type',
+  'validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid',
+  'precondition_required', 'idempotency_required', 'rate_limited', 'maintenance', 'not_ready',
+]
+
+describe('§20.6 hata kodları', () => {
+  it('tablodaki her kod var (+ internal_error)', () => {
+    expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, 'internal_error'].sort())
+  })
+  it('kodlar benzersiz ve her kodun durumu bir', () => {
+    expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length)
+    expect(STATUS_BY_CODE.not_found).toBe(404)
+    expect(STATUS_BY_CODE.rule_violation).toBe(409)
+    expect(STATUS_BY_CODE.precondition_failed).toBe(412)
+    expect(STATUS_BY_CODE.idempotency_required).toBe(428)
+    expect(STATUS_BY_CODE.not_ready).toBe(503)
+    for (const [status, codes] of Object.entries(ERROR_CODES_BY_STATUS)) for (const c of codes) expect(STATUS_BY_CODE[c]).toBe(Number(status))
+  })
+  it('rule_violation alt kodları tabloyla aynı', () => {
+    expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending'].sort(),
+    )
+  })
+  it('ErrorCode bilinmeyen kodu reddeder', () => {
+    expect(ErrorCode.safeParse('nope').success).toBe(false)
+  })
+})
+
+describe('Problem şeması', () => {
+  const ok = { type: 'urn:tabtab:problem:not_found', title: 'Not found', status: 404, code: 'not_found', detail: 'x' }
+  it('sunucu iskeletinin çıktısını kabul eder', () => {
+    expect(Problem.safeParse(ok).success).toBe(true)
+    expect(Problem.safeParse({ ...ok, status: 422, code: 'validation_failed', errors: [{ path: 'title', message: 'required' }] }).success).toBe(true)
+    expect(Problem.safeParse({ ...ok, status: 409, code: 'rule_violation', subcode: 'spec_unsigned' }).success).toBe(true)
+  })
+  it('bilinmeyen alan, kod ya da durum reddedilir', () => {
+    expect(Problem.safeParse({ ...ok, extra: 1 }).success).toBe(false)
+    expect(Problem.safeParse({ ...ok, code: 'x' }).success).toBe(false)
+    expect(Problem.safeParse({ ...ok, status: 200 }).success).toBe(false)
+    expect(Problem.safeParse({ ...ok, subcode: 'nope' }).success).toBe(false)
+  })
+})

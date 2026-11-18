@@ -1,0 +1,155 @@
+import { z, Ulid, IsoDate, IsoDateTime, RowVersion, IssueStatus, Priority, RelationType, Title, Body, Actor, CommentText, Reason } from './common.js'
+import { baseShape } from './projects.js'
+import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
+
+export const IssueRelation = z.strictObject({ type: RelationType, issueId: Ulid }).openapi('IssueRelation')
+export const IssueComment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, edited: z.boolean().optional() }).openapi('IssueComment')
+export const IssueActivity = z
+  .strictObject({
+    id: Ulid,
+    actor: Actor,
+    kind: z.enum(['created', 'updated', 'comment', 'relation', 'archived']),
+    field: z.string().optional(),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    at: IsoDateTime,
+  })
+  .openapi('IssueActivity')
+export const IssueRef = z.strictObject({ kind: z.enum(['spec', 'question', 'decision', 'delivery', 'doc']), id: z.string(), label: z.string() }).openapi('IssueRef')
+export const IssueAttachment = z.strictObject({ id: z.string(), name: z.string(), size: z.string(), at: z.string() }).openapi('IssueAttachment')
+
+/** `status` her zaman `issue_state.slug`, `stateId` ayrı (§20.9). */
+export const Issue = z
+  .strictObject({
+    ...baseShape,
+    status: IssueStatus,
+    stateId: z.string(),
+    description: z.string(),
+    priority: Priority,
+    assignees: z.array(Actor),
+    labelIds: z.array(z.string()),
+    cycleId: Ulid.nullable(),
+    moduleId: Ulid.nullable(),
+    estimate: z.number(),
+    startDate: IsoDate.nullable(),
+    dueDate: IsoDate.nullable(),
+    parentId: Ulid.nullable(),
+    relations: z.array(IssueRelation),
+    refs: z.array(IssueRef),
+    attachments: z.array(IssueAttachment),
+    comments: z.array(IssueComment),
+    activity: z.array(IssueActivity),
+    paused: z.boolean(),
+    archived: z.boolean(),
+    sequence: z.number().int(),
+    workPackageId: Ulid.nullable(),
+    specRef: z.string().nullable(),
+    blockedBySpecId: Ulid.nullable().optional(),
+    blockedPrevStatus: IssueStatus.nullable().optional(),
+  })
+  .openapi('Issue')
+
+/** Liste satırı: ağır alanlar (açıklama, ilişki, yorum, etkinlik, ek, ref) yok. */
+export const IssueSummary = Issue.omit({ description: true, relations: true, refs: true, attachments: true, comments: true, activity: true }).openapi('IssueSummary')
+
+/* ---------- istekler ---------- */
+
+const issueFields = {
+  title: Title,
+  body: Body,
+  priority: Priority,
+  assignee: Actor.nullable(),
+  labels: z.array(Ulid).max(50),
+  cycleId: Ulid.nullable(),
+  moduleIds: z.array(Ulid).max(20),
+  estimate: z.number().min(0).max(10_000),
+  startDate: IsoDate.nullable(),
+  due: IsoDate.nullable(),
+  paused: z.boolean(),
+  specRef: z.string().min(1).max(64).nullable(),
+  parentId: Ulid.nullable(),
+}
+
+export const CreateIssueInput = z
+  .strictObject({
+    projectId: Ulid,
+    title: Title,
+    body: issueFields.body.optional(),
+    status: IssueStatus.optional(),
+    priority: Priority.optional(),
+    assignee: Actor.optional(),
+    labels: issueFields.labels.optional(),
+    cycleId: Ulid.optional(),
+    moduleIds: issueFields.moduleIds.optional(),
+    parentId: Ulid.optional(),
+    specRef: z.string().min(1).max(64).optional(),
+    due: IsoDate.optional(),
+    estimate: issueFields.estimate.optional(),
+  })
+  .openapi('CreateIssueInput')
+
+/** Durum hariç alanlar; `stateId` K-2 kuralından geçer. `labels`/`moduleIds` tam küme, değiştirir. */
+export const IssuePatch = z
+  .strictObject({
+    title: issueFields.title,
+    body: issueFields.body,
+    priority: issueFields.priority,
+    assignee: issueFields.assignee,
+    labels: issueFields.labels,
+    cycleId: issueFields.cycleId,
+    moduleIds: issueFields.moduleIds,
+    estimate: issueFields.estimate,
+    startDate: issueFields.startDate,
+    due: issueFields.due,
+    paused: issueFields.paused,
+    specRef: issueFields.specRef,
+    stateId: z.string().min(1),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
+  .openapi('IssuePatch')
+
+export const CreateIssueResponse = Issue.extend({ blockedBy: z.array(z.string()) }).openapi('CreateIssueResponse')
+export const PatchIssueResponse = z.strictObject({ issue: Issue, changed: z.array(z.string()) }).openapi('PatchIssueResponse')
+
+export const MoveIssueInput = z
+  .union([z.strictObject({ status: IssueStatus }), z.strictObject({ stateId: z.string().min(1) })])
+  .openapi('MoveIssueInput')
+
+export const BulkIssuesInput = z
+  .strictObject({
+    ids: z.array(Ulid).min(1).max(100),
+    patch: IssuePatch,
+    ifVersions: z.record(Ulid, RowVersion),
+  })
+  .openapi('BulkIssuesInput')
+export const BulkIssuesResponse = z
+  .strictObject({
+    changed: z.number().int().min(0),
+    results: z.array(z.strictObject({ id: Ulid, ok: z.boolean(), error: z.strictObject({ code: z.string(), detail: z.string() }).optional() })),
+  })
+  .openapi('BulkIssuesResponse')
+
+export const SetParentInput = z.strictObject({ parentId: Ulid.nullable() }).openapi('SetParentInput')
+export const CreateRelationInput = z.strictObject({ type: RelationType, targetId: Ulid }).openapi('CreateRelationInput')
+export const CreateCommentInput = z.strictObject({ text: CommentText }).openapi('CreateCommentInput')
+export const ArchiveReason = z.strictObject({ reason: Reason.optional() })
+
+/* ---------- sorgu: ?project ?sort ?f.* ---------- */
+
+export const ISSUE_SORT_KEYS = ['updated', 'created', 'priority', 'due', 'sequence'] as const
+export const IssueSort = sortOf(ISSUE_SORT_KEYS)
+
+export const ListIssuesQuery = PageQuery.extend({
+  project: ProjectFilter.optional(),
+  'f.status': CsvList.pipe(z.array(IssueStatus)).optional(),
+  'f.assignee': CsvList.optional(),
+  'f.label': CsvList.optional(),
+  'f.cycle': CsvList.optional(),
+  'f.module': CsvList.optional(),
+  'f.q': z.string().trim().min(1).max(200).optional(),
+  sort: IssueSort.optional(),
+  archived: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+}).openapi('ListIssuesQuery')
+
+export const IssuePage = pageOf(IssueSummary).openapi('IssuePage')

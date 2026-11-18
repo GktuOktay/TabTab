@@ -1,0 +1,172 @@
+import { z, Ulid, IsoDateTime, ApprovalType, NotificationKind, Title, Reason, Actor, Visibility } from './common.js'
+import { baseShape } from './projects.js'
+import { PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
+import { Nonce, AssertionResponse } from './system.js'
+
+export const Approval = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['pending', 'approved', 'rejected']),
+    type: ApprovalType,
+    action: z.string(),
+    impact: z.string(),
+    reversible: z.boolean(),
+    evidence: z.array(z.string()),
+    requestedBy: Actor,
+    specId: Ulid.nullable(),
+    decision: z.strictObject({ by: z.literal('ceo'), at: IsoDateTime, note: z.string() }).nullable(),
+  })
+  .openapi('Approval')
+
+/** `imza` türü elle açılamaz (reviseSpec/passGate üretir). */
+export const CreateApprovalInput = z
+  .strictObject({
+    projectId: Ulid,
+    type: z.enum(['push', 'deploy', 'silme']),
+    action: z.string().trim().min(1).max(500),
+    impact: z.string().trim().min(1).max(2000),
+    reversible: z.boolean(),
+    evidence: z.array(z.string().min(1).max(2000)).max(50),
+    specId: Ulid.optional(),
+  })
+  .openapi('CreateApprovalInput')
+
+export const DecideApprovalInput = z
+  .strictObject({ decision: z.enum(['approved', 'rejected']), note: Reason.optional(), nonce: Nonce, assertion: AssertionResponse })
+  .refine((v) => v.decision !== 'rejected' || (v.note?.length ?? 0) > 0, { message: 'ret notu zorunlu', path: ['note'] })
+  .openapi('DecideApprovalInput')
+
+export const Expectation = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['open', 'done']),
+    kind: z.enum(['takildi', 'engel', 'ci', 'rapor', 'is']),
+    hint: z.string(),
+    to: z.string(),
+    note: z.string(),
+    doneAt: IsoDateTime.nullable(),
+  })
+  .openapi('Expectation')
+export const CreateExpectationInput = z
+  .strictObject({ projectId: Ulid, title: Title, description: z.string().trim().min(1).max(20_000), how: z.string().max(5000).optional(), issueId: Ulid.optional() })
+  .openapi('CreateExpectationInput')
+export const CreateExpectationResponse = z.strictObject({ id: Ulid, key: z.string() }).openapi('CreateExpectationResponse')
+export const CompleteExpectationInput = z.strictObject({ note: z.string().max(2000).optional() }).openapi('CompleteExpectationInput')
+
+export const AppNotification = z
+  .strictObject({
+    id: Ulid,
+    kind: NotificationKind,
+    title: z.string(),
+    meta: z.string(),
+    projectId: Ulid,
+    visibility: Visibility,
+    read: z.boolean(),
+    urgent: z.boolean(),
+    tone: z.enum(['success', 'danger', 'info', 'warning', 'teal']).optional(),
+    to: z.string(),
+    recordId: Ulid.nullable(),
+    createdAt: IsoDateTime,
+  })
+  .openapi('Notification')
+export const ListNotificationsQuery = PageQuery.extend({
+  unread: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  kind: CsvList.pipe(z.array(NotificationKind)).optional(),
+}).openapi('ListNotificationsQuery')
+export const MarkReadInput = z
+  .union([z.strictObject({ ids: z.array(Ulid).min(1).max(200), project: Ulid.optional() }), z.strictObject({ all: z.literal(true), project: Ulid.optional() })])
+  .openapi('MarkReadInput')
+export const MarkReadResponse = z.strictObject({ count: z.number().int().min(0) }).openapi('MarkReadResponse')
+
+export const Counters = z
+  .strictObject({ questions: z.number().int().min(0), approvals: z.number().int().min(0), expectations: z.number().int().min(0), notifications: z.number().int().min(0) })
+  .openapi('Counters')
+
+/** Denetim satırı (§8.2, §20.5): sonuç `ok|denied`. */
+export const AuditEntry = z
+  .strictObject({
+    seq: z.number().int().min(1),
+    at: IsoDateTime,
+    actor: Actor,
+    action: z.string(),
+    recordType: z.string(),
+    recordId: z.string(),
+    summary: z.string(),
+    result: z.enum(['ok', 'denied']),
+    reason: z.string().nullable(),
+  })
+  .openapi('AuditEntry')
+export const ListAuditQuery = PageQuery.extend({
+  record: z.string().max(64).optional(),
+  actor: Actor.optional(),
+  action: z.string().max(64).optional(),
+  result: z.enum(['ok', 'denied']).optional(),
+  from: IsoDateTime.optional(),
+  to: IsoDateTime.optional(),
+}).openapi('ListAuditQuery')
+export const AuditVerify = z
+  .strictObject({
+    ok: z.boolean(),
+    checked: z.number().int().min(0),
+    brokenAtSeq: z.number().int().min(1).optional(),
+    lastAnchor: z.strictObject({ seq: z.number().int(), at: IsoDateTime }).nullable(),
+  })
+  .openapi('AuditVerify')
+
+export const ChainNode = z.strictObject({ id: z.string(), key: z.string(), type: z.string(), title: z.string(), status: z.string() }).openapi('ChainNode')
+export const ChainEdge = z.strictObject({ from: z.string(), to: z.string(), kind: z.enum(['answers', 'derives', 'implements', 'supersedes']) }).openapi('ChainEdge')
+export const Chain = z.strictObject({ nodes: z.array(ChainNode), edges: z.array(ChainEdge) }).openapi('Chain')
+
+/* ---------- salt okunur kayıtlar (B1) ---------- */
+export const Goal = z
+  .strictObject({ ...baseShape, status: z.literal('active'), purpose: z.string(), objectives: z.array(z.string()), principles: z.array(z.string()), successCriteria: z.array(z.string()) })
+  .openapi('Goal')
+export const Requirement = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['new', 'planned', 'in_progress', 'delivered', 'rejected']),
+    goalId: Ulid.nullable(),
+    objectiveId: z.number().int().nullable(),
+    deliveryId: Ulid.nullable(),
+    acceptance: z.array(z.string()),
+    requestedBy: Actor,
+  })
+  .openapi('Requirement')
+export const Risk = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['open', 'mitigating', 'accepted', 'closed']),
+    probability: z.number().min(1).max(5),
+    impact: z.number().min(1).max(5),
+    mitigation: z.string(),
+    ownerId: Actor.nullable(),
+  })
+  .openapi('Risk')
+export const Delivery = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['planned', 'in_review', 'delivered', 'failed']),
+    repo: z.string(),
+    pr: z.string().nullable(),
+    ci: z.enum(['passed', 'failed', 'running', 'none']),
+    version: z.string(),
+    releaseNotes: z.string(),
+  })
+  .openapi('Delivery')
+export const Report = z
+  .strictObject({ ...baseShape, status: z.enum(['unread', 'read']), authorId: Actor, body: z.string(), attachments: z.array(z.string()) })
+  .openapi('Report')
+
+export const ListByProjectQuery = PageQuery.extend({ project: ProjectFilter.optional() })
+export const ListExpectationsQuery = PageQuery.extend({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(z.enum(['open', 'done']))).optional() }).openapi('ListExpectationsQuery')
+export const ListApprovalsQuery = PageQuery.extend({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(z.enum(['pending', 'approved', 'rejected']))).optional() }).openapi('ListApprovalsQuery')
+
+export const ApprovalPage = pageOf(Approval).openapi('ApprovalPage')
+export const ExpectationPage = pageOf(Expectation).openapi('ExpectationPage')
+export const NotificationPage = pageOf(AppNotification).openapi('NotificationPage')
+export const AuditPage = pageOf(AuditEntry).openapi('AuditPage')
+export const GoalPage = pageOf(Goal).openapi('GoalPage')
+export const RequirementPage = pageOf(Requirement).openapi('RequirementPage')
+export const RiskPage = pageOf(Risk).openapi('RiskPage')
+export const DeliveryPage = pageOf(Delivery).openapi('DeliveryPage')
+export const ReportPage = pageOf(Report).openapi('ReportPage')

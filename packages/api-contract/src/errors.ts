@@ -1,0 +1,70 @@
+import { z, Ulid } from './common.js'
+
+/** §20.6 hata kodu tablosu: HTTP durumu -> kodlar. 421 Caddy'den gelir, uygulama üretmez. */
+export const ERROR_CODES_BY_STATUS = {
+  400: ['bad_request', 'ambiguous_auth', 'bad_cursor'],
+  401: ['unauthenticated'],
+  403: ['agent_not_allowed', 'scope_missing', 'self_review', 'self_review_token', 'webauthn_required', 'customer_view_readonly', 'csrf', 'origin'],
+  404: ['not_found'],
+  409: ['rule_violation', 'version_conflict', 'idempotency_in_flight', 'idempotent_replay_secret', 'enroll_used'],
+  412: ['precondition_failed'],
+  415: ['unsupported_media_type'],
+  422: ['validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid'],
+  428: ['precondition_required', 'idempotency_required'],
+  429: ['rate_limited'],
+  503: ['maintenance', 'not_ready'],
+  // Tabloda yok: işlenmemiş hata (sunucu iskeleti, 500). İç ayrıntı sızmaz.
+  500: ['internal_error'],
+} as const
+
+export type ErrorStatus = keyof typeof ERROR_CODES_BY_STATUS
+
+/** `409 rule_violation` altında gelen alt kodlar (§20.6). */
+export const RULE_VIOLATION_SUBCODES = [
+  'spec_unsigned',
+  'gates_pending',
+  'open_findings',
+  'wrong_stage',
+  'already_signed',
+  'approval_stale',
+  'question_closed',
+  'decision_not_accepted',
+  'same_body',
+  'cycle_in_parent',
+  'last_credential',
+  'too_many_pending',
+] as const
+
+type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]
+
+export const ERROR_CODES = Object.values(ERROR_CODES_BY_STATUS).flat() as unknown as readonly [AnyCode, ...AnyCode[]]
+
+export const ErrorCode = z.enum(ERROR_CODES)
+export const RuleViolationSubcode = z.enum(RULE_VIOLATION_SUBCODES)
+export type ErrorCodeT = z.infer<typeof ErrorCode>
+
+/** Kodun HTTP durumu (kod -> durum). */
+export const STATUS_BY_CODE: Readonly<Record<ErrorCodeT, ErrorStatus>> = Object.fromEntries(
+  (Object.entries(ERROR_CODES_BY_STATUS) as Array<[string, readonly string[]]>).flatMap(([status, codes]) => codes.map((c) => [c, Number(status)])),
+) as Record<ErrorCodeT, ErrorStatus>
+
+export const ProblemFieldError = z.strictObject({ path: z.string(), message: z.string() })
+
+/**
+ * RFC 9457 application/problem+json (§8.1). `type` = `urn:tabtab:problem:<code>`.
+ * `subcode` yalnız `409 rule_violation` için (§20.6 alt kod). Müşteri görünümünde recordId/auditId taşınmaz (B-7).
+ */
+export const Problem = z
+  .strictObject({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int().min(400).max(599),
+    code: ErrorCode,
+    subcode: RuleViolationSubcode.optional(),
+    detail: z.string(),
+    recordId: Ulid.optional(),
+    auditId: z.string().optional(),
+    errors: z.array(ProblemFieldError).optional(),
+  })
+  .openapi('Problem')
+export type Problem = z.infer<typeof Problem>

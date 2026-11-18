@@ -11,9 +11,10 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "openapi": "tsc -b && node scripts/openapi.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

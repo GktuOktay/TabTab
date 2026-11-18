@@ -1,0 +1,114 @@
+import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS } from './common.js'
+import { baseShape } from './projects.js'
+import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
+import { Nonce, AssertionResponse } from './system.js'
+import { Comment } from './questions.js'
+
+export const SpecStatus = z.enum(['draft', 'review', 'awaiting_signature', 'signed', 'changes_requested', 'rejected'])
+export const Severity = z.enum(['low', 'medium', 'high'])
+export const BODY_HASH_PATTERN = /^[0-9a-f]{64}$/
+export const BodyHash = z.string().regex(BODY_HASH_PATTERN)
+
+export const SpecFinding = z.strictObject({ id: z.string(), gate: GateName, severity: Severity, text: z.string(), open: z.boolean() }).openapi('SpecFinding')
+
+/** İmza görünümü: domain SpecSignature'a `version` yerine `versionN` + doğrulama (§20.9 C-13, A-14). */
+export const SpecSignatureView = z
+  .strictObject({
+    by: z.literal('ceo'),
+    at: IsoDateTime,
+    versionN: z.number().int().min(1),
+    method: z.literal('passkey'),
+    bodyHash: BodyHash,
+    body: z.string(),
+    signatureValid: z.boolean(),
+    credentialRevoked: z.boolean(),
+  })
+  .openapi('SpecSignature')
+
+export const RevokedSignatureView = SpecSignatureView.extend({ revokedAt: IsoDateTime, reason: z.string() }).openapi('RevokedSignature')
+
+export const SpecVersionSummary = z.strictObject({ n: z.number().int().min(1), label: z.string(), at: IsoDateTime, summary: z.string() }).openapi('SpecVersionSummary')
+
+export const Spec = z
+  .strictObject({
+    ...baseShape,
+    status: SpecStatus,
+    versionN: z.number().int().min(1),
+    versionLabel: z.string(),
+    lane: Lane,
+    gates: z.array(z.strictObject({ name: GateName, status: GateStatus })),
+    findings: z.array(SpecFinding),
+    signature: SpecSignatureView.nullable(),
+    signatureHistory: z.array(RevokedSignatureView),
+    body: z.string(),
+    bodyHash: BodyHash,
+    versions: z.array(SpecVersionSummary),
+    comments: z.array(Comment),
+    author: Actor.optional(),
+    authorTokenId: Ulid.nullable().optional(),
+    gateTokens: z.partialRecord(GateName, Ulid).optional(),
+  })
+  .openapi('Spec')
+
+export const SpecVersion = z
+  .strictObject({ n: z.number().int().min(1), label: z.string(), body: z.string(), bodyHash: BodyHash, summary: z.string(), author: Actor, createdAt: IsoDateTime })
+  .openapi('SpecVersion')
+
+/* ---------- istekler ---------- */
+export const ReviseSpecInput = z
+  .strictObject({ body: z.string().min(1).max(LIMITS.specBody), note: Reason })
+  .openapi('ReviseSpecInput')
+export const ReviseSpecResponse = z
+  .strictObject({ n: z.number().int().min(2), status: z.literal('review'), signatureRevoked: z.boolean(), reblocked: z.array(Ulid) })
+  .openapi('ReviseSpecResponse')
+
+const GateFinding = z.strictObject({ severity: Severity, text: z.string().trim().min(1).max(2000) })
+/** `passed` bulgu taşıyamaz, `failed` en az bir bulgu ister (K-7). */
+export const GateResultInput = z
+  .strictObject({ status: z.enum(['passed', 'failed']), findings: z.array(GateFinding).max(50).optional(), note: Reason.optional() })
+  .superRefine((v, ctx) => {
+    const n = v.findings?.length ?? 0
+    if (v.status === 'passed' && n > 0) ctx.addIssue({ code: 'custom', message: 'passed bulgu taşıyamaz', path: ['findings'] })
+    if (v.status === 'failed' && n === 0) ctx.addIssue({ code: 'custom', message: 'failed en az bir bulgu ister', path: ['findings'] })
+  })
+  .openapi('GateResultInput')
+export const GateResultResponse = z.strictObject({ spec: Spec }).openapi('GateResultResponse')
+
+export const SignSpecInput = z
+  .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce, assertion: AssertionResponse })
+  .openapi('SignSpecInput')
+export const SignSpecResponse = z
+  .strictObject({
+    signature: SpecSignatureView,
+    unblocked: z.array(Ulid),
+  })
+  .openapi('SignSpecResponse')
+export const RequestChangeInput = z.strictObject({ reason: Reason }).openapi('RequestChangeInput')
+export const RejectSpecInput = z.strictObject({ reason: Reason, confirm: z.literal(true) }).openapi('RejectSpecInput')
+
+export const SignatureHistoryItem = z
+  .strictObject({
+    versionN: z.number().int().min(1),
+    bodyHash: BodyHash,
+    signedAt: IsoDateTime,
+    method: z.literal('passkey'),
+    rpId: z.string(),
+    origin: z.string(),
+    signatureValid: z.boolean(),
+    credentialRevoked: z.boolean(),
+    revokedAt: IsoDateTime.nullable(),
+    revokedReason: z.string().nullable(),
+  })
+  .openapi('SignatureHistoryItem')
+
+/* ---------- sorgu ---------- */
+export const SPEC_SORT_KEYS = ['updated', 'key'] as const
+export const ListSpecsQuery = PageQuery.extend({
+  project: ProjectFilter.optional(),
+  'f.status': CsvList.pipe(z.array(SpecStatus)).optional(),
+  'f.lane': CsvList.pipe(z.array(z.enum(['0', '1', '2', '3']))).optional(),
+  sort: sortOf(SPEC_SORT_KEYS).optional(),
+}).openapi('ListSpecsQuery')
+export const SpecPage = pageOf(Spec).openapi('SpecPage')
+export const SpecVersionList = z.array(SpecVersion.omit({ body: true })).openapi('SpecVersionList')
+export const GateParam = z.object({ id: Ulid, n: z.coerce.number().int().min(1), gate: GateName })

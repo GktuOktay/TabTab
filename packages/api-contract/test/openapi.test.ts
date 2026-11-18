@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { generateOpenApiDocument, ERROR_CODES } from '../src/index.js'
+
+type Doc = ReturnType<typeof generateOpenApiDocument>
+const doc: Doc = generateOpenApiDocument()
+const ops = Object.entries(doc.paths ?? {}).flatMap(([path, item]) =>
+  (['get', 'post', 'put', 'patch', 'delete'] as const).flatMap((m) => {
+    const op = (item as Record<string, unknown>)[m] as { responses: Record<string, unknown>; parameters?: Array<{ name: string; in: string }>; security?: unknown[] } | undefined
+    return op ? [{ method: m, path, op }] : []
+  }),
+)
+const has = (method: string, path: string) => ops.some((o) => o.method === method && o.path === path)
+
+describe('OpenAPI 3.1 belgesi', () => {
+  it('sürüm 3.1.0 ve servers', () => {
+    expect(doc.openapi).toBe('3.1.0')
+    expect(doc.servers?.[0]?.url).toBe('/api/v1')
+  })
+  it('tüm $ref çözülür', () => {
+    const text = JSON.stringify(doc)
+    const refs = [...text.matchAll(/"\$ref":"#\/components\/([a-zA-Z]+)\/([^"]+)"/g)]
+    expect(refs.length).toBeGreaterThan(50)
+    const comps = doc.components as unknown as Record<string, Record<string, unknown>>
+    for (const [, kind, name] of refs) expect(comps[kind!]?.[name!], `${kind}/${name}`).toBeDefined()
+  })
+  it('§8.2 uçlarının tamamı kayıtlı', () => {
+    const expected: Array<[string, string]> = [
+      ['get', '/healthz'], ['get', '/readyz'], ['get', '/version'], ['get', '/openapi.json'],
+      ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
+      ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['delete', '/credentials/{id}'],
+      ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
+      ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
+      ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
+      ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
+      ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],
+      ['post', '/issues/{id}:set-parent'], ['post', '/issues/{id}/relations'], ['delete', '/issues/{id}/relations/{targetId}'], ['post', '/issues/{id}/comments'],
+      ['get', '/questions'], ['post', '/questions'], ['get', '/questions/{id}'], ['post', '/questions/{id}/answer'], ['post', '/questions/{id}:withdraw'], ['post', '/questions/{id}:to-decision'],
+      ['get', '/answers'], ['post', '/answers:ack'], ['get', '/decisions'], ['get', '/decisions/{id}'], ['post', '/decisions/{id}:accept'], ['post', '/decisions/{id}:supersede'], ['post', '/decisions/{id}:create-spec'],
+      ['post', '/questions/{id}/comments'], ['post', '/decisions/{id}/comments'], ['post', '/specs/{id}/comments'],
+      ['get', '/specs'], ['get', '/specs/{id}'], ['get', '/specs/{id}/versions'], ['get', '/specs/{id}/versions/{n}'], ['post', '/specs/{id}/versions'],
+      ['put', '/specs/{id}/versions/{n}/gates/{gate}'], ['post', '/specs/{id}/sign'], ['post', '/specs/{id}:request-change'], ['post', '/specs/{id}:reject'], ['get', '/specs/{id}/signatures'],
+      ['get', '/approvals'], ['get', '/approvals/{id}'], ['post', '/approvals'], ['post', '/approvals/{id}/decide'],
+      ['get', '/expectations'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
+      ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
+      ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
+    ]
+    for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
+    expect(ops.length).toBe(expected.length)
+  })
+  it('If-Match zorunlu uçlar başlığı ve 412 taşır; muaflar taşımaz (C-15)', () => {
+    const find = (m: string, p: string) => ops.find((o) => o.method === m && o.path === p)!
+    for (const [m, p] of [['patch', '/issues/{id}'], ['post', '/specs/{id}/sign'], ['post', '/approvals/{id}/decide'], ['delete', '/cycles/{id}'], ['post', '/specs/{id}/versions']] as const) {
+      expect(find(m, p).op.parameters?.some((x) => x.in === 'header' && x.name === 'if-match'), `${m} ${p}`).toBe(true)
+      expect(find(m, p).op.responses['412']).toBeDefined()
+    }
+    for (const [m, p] of [['put', '/me/customer-view'], ['put', '/specs/{id}/versions/{n}/gates/{gate}'], ['post', '/issues/{id}/comments'], ['delete', '/credentials/{id}']] as const) {
+      expect(find(m, p).op.parameters?.some((x) => x.name === 'if-match') ?? false, `${m} ${p}`).toBe(false)
+    }
+  })
+  it('ajan oluşturma uçları Idempotency-Key ister (428)', () => {
+    const op = ops.find((o) => o.method === 'post' && o.path === '/issues')!.op
+    expect(op.parameters?.some((x) => x.name === 'idempotency-key')).toBe(true)
+    expect(op.responses['428']).toBeDefined()
+  })
+  it('hata yanıtları problem+json ve §20.6 kodlarını içerir', () => {
+    const text = JSON.stringify(doc)
+    expect(text).toContain('application/problem+json')
+    const problem = (doc.components?.schemas as Record<string, { properties: { code: { enum: string[] } } }>).Problem!
+    expect(problem.properties.code.enum).toEqual([...ERROR_CODES])
+  })
+  it('güvenlik: kimliksiz uçlarda boş, diğerlerinde şema', () => {
+    expect(ops.find((o) => o.path === '/healthz')!.op.security).toEqual([])
+    expect(ops.find((o) => o.path === '/answers')!.op.security).toEqual([{ agentBearer: [] }])
+  })
+  it('ULID yol parametresi desen taşır', () => {
+    const p = ops.find((o) => o.path === '/issues/{id}' && o.method === 'get')!.op.parameters!
+    expect(JSON.stringify(p)).toContain('0-9A-HJKMNP-TV-Z')
+  })
+})
+
+describe('openapi.json', () => {
+  it('depodaki dosya üreticiyle senkron (`npm run openapi -w packages/api-contract`)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8')) as unknown
+    expect(committed).toEqual(JSON.parse(JSON.stringify(doc)))
+  })
+})

@@ -1,0 +1,212 @@
+import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi'
+import { z, Ulid } from './common.js'
+import { Problem, type ErrorStatus } from './errors.js'
+import { IfMatchHeader, IdempotencyHeader, IdempotencyRequiredHeader } from './headers.js'
+import { PageQuery } from './pagination.js'
+import * as sys from './system.js'
+import * as prj from './projects.js'
+import * as iss from './issues.js'
+import * as qst from './questions.js'
+import * as spc from './specs.js'
+import * as apr from './approvals.js'
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
+/** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
+type Auth = 'none' | 'C' | 'CW' | 'A' | 'CA'
+type Idem = 'none' | 'optional' | 'required'
+
+interface Route {
+  method: Method
+  path: string
+  tag: string
+  summary: string
+  auth: Auth
+  /** Yol parametreleri; verilmezse `{id}` varsa Ulid. */
+  params?: z.ZodObject
+  query?: z.ZodObject
+  body?: z.ZodType
+  ifMatch?: boolean
+  idempotency?: Idem
+  /** durum -> şema (null = gövdesiz). */
+  ok: Record<number, z.ZodType | null>
+  errors?: ErrorStatus[]
+  description?: string
+}
+
+const TITLES: Partial<Record<number, string>> = {
+  200: 'OK',
+  201: 'Created',
+  204: 'No content',
+}
+
+export function buildRegistry(): OpenAPIRegistry {
+  const r = new OpenAPIRegistry()
+
+  r.registerComponent('securitySchemes', 'cookieAuth', { type: 'apiKey', in: 'cookie', name: '__Host-tt_sid', description: 'CEO oturumu. Yazma uçlarında X-CSRF-Token ve Origin gerekir.' })
+  r.registerComponent('securitySchemes', 'csrfToken', { type: 'apiKey', in: 'header', name: 'X-CSRF-Token' })
+  r.registerComponent('securitySchemes', 'agentBearer', { type: 'http', scheme: 'bearer', description: 'Ajan token\'ı: Authorization: Bearer tt_agent_…' })
+
+  const idParam = z.object({ id: Ulid })
+
+  function add(def: Route): void {
+    const security: Array<Record<string, string[]>> =
+      def.auth === 'none' ? [] : def.auth === 'A' ? [{ agentBearer: [] }] : def.auth === 'CA' ? [{ cookieAuth: [], csrfToken: [] }, { agentBearer: [] }] : [{ cookieAuth: [], csrfToken: [] }]
+    const hasId = def.path.includes('{id}')
+    const request: NonNullable<Parameters<OpenAPIRegistry['registerPath']>[0]['request']> = {}
+    if (def.params ?? hasId) request.params = def.params ?? idParam
+    if (def.query) request.query = def.query
+    const headers: z.ZodObject[] = []
+    if (def.ifMatch) headers.push(IfMatchHeader)
+    if (def.idempotency === 'required') headers.push(IdempotencyRequiredHeader)
+    else if (def.idempotency === 'optional') headers.push(IdempotencyHeader)
+    if (headers.length > 0) request.headers = headers.reduce((a, b) => a.extend(b.shape)) as never
+    if (def.body) request.body = { required: true, content: { 'application/json': { schema: def.body } } }
+
+    const responses: Record<string, object> = {}
+    for (const [status, schema] of Object.entries(def.ok)) {
+      responses[status] = schema
+        ? { description: TITLES[Number(status)] ?? 'OK', content: { 'application/json': { schema } } }
+        : { description: TITLES[Number(status)] ?? 'OK' }
+    }
+    const errs = new Set<ErrorStatus>(def.errors ?? [])
+    if (def.auth !== 'none') errs.add(401)
+    if (def.ifMatch) {
+      errs.add(412)
+      errs.add(428)
+    }
+    if (def.body || def.query) errs.add(422)
+    if (def.idempotency === 'required') errs.add(428)
+    if (def.auth !== 'none') errs.add(429)
+    for (const status of [...errs].sort()) {
+      responses[String(status)] = { description: 'Problem', content: { 'application/problem+json': { schema: Problem } } }
+    }
+    r.registerPath({
+      method: def.method,
+      path: def.path,
+      tags: [def.tag],
+      summary: def.summary,
+      description: def.description,
+      security,
+      request,
+      responses: responses as never,
+    })
+  }
+
+  /* ---------- sistem ve kimlik ---------- */
+  add({ method: 'get', path: '/healthz', tag: 'system', summary: 'Canlılık', auth: 'none', ok: { 200: sys.Healthz } })
+  add({ method: 'get', path: '/readyz', tag: 'system', summary: 'Hazırlık', auth: 'none', ok: { 200: sys.Readyz }, errors: [503] })
+  add({ method: 'get', path: '/version', tag: 'system', summary: 'Sürüm', auth: 'none', ok: { 200: sys.VersionInfo } })
+  add({ method: 'get', path: '/openapi.json', tag: 'system', summary: 'OpenAPI 3.1 belgesi', auth: 'CA', ok: { 200: z.record(z.string(), z.unknown()) } })
+  add({ method: 'post', path: '/auth/register/options', tag: 'auth', summary: 'Passkey kayıt seçenekleri', auth: 'none', body: sys.RegisterOptionsRequest, ok: { 200: sys.RegisterOptionsResponse }, errors: [429] })
+  add({ method: 'post', path: '/auth/register/verify', tag: 'auth', summary: 'Passkey kaydını doğrula', auth: 'none', body: sys.RegisterVerifyRequest, ok: { 200: sys.RegisterVerifyResponse }, errors: [400, 409] })
+  add({ method: 'post', path: '/auth/login/options', tag: 'auth', summary: 'Giriş seçenekleri', auth: 'none', ok: { 200: sys.LoginOptionsResponse }, errors: [429] })
+  add({ method: 'post', path: '/auth/login/verify', tag: 'auth', summary: 'Girişi doğrula', auth: 'none', body: sys.LoginVerifyRequest, ok: { 200: sys.LoginVerifyResponse }, errors: [429], description: 'Set-Cookie: __Host-tt_sid; gövdede csrfToken.' })
+  add({ method: 'post', path: '/auth/logout', tag: 'auth', summary: 'Çıkış', auth: 'C', ok: { 204: null } })
+  add({ method: 'get', path: '/me', tag: 'auth', summary: 'Geçerli principal', auth: 'CA', ok: { 200: sys.Me } })
+  add({ method: 'put', path: '/me/customer-view', tag: 'auth', summary: 'Müşteri görünümü aç/kapat', auth: 'C', body: sys.CustomerViewRequest, ok: { 200: sys.CustomerViewResponse } })
+  add({ method: 'get', path: '/credentials', tag: 'auth', summary: 'Passkey listesi', auth: 'C', ok: { 200: z.array(sys.Credential) } })
+  add({ method: 'delete', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey sil', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.DeleteCredentialRequest, ok: { 204: null }, errors: [403, 409] })
+  add({ method: 'get', path: '/agents', tag: 'agents', summary: 'Ajanlar ve token\'lar', auth: 'C', ok: { 200: z.array(sys.AgentView) } })
+  add({ method: 'post', path: '/agents', tag: 'agents', summary: 'Ajan oluştur', auth: 'C', body: sys.CreateAgentRequest, ok: { 201: sys.AgentView }, errors: [409] })
+  add({ method: 'post', path: '/agents/{id}/tokens', tag: 'agents', summary: 'Token oluştur', auth: 'CW', params: z.object({ id: sys.AgentId }), body: sys.CreateTokenRequest, ok: { 201: sys.CreateTokenResponse }, errors: [403, 409], description: 'Düz token yalnız bu yanıtta döner; gövde idempotency için saklanmaz.' })
+  add({ method: 'delete', path: '/agents/{id}/tokens/{tokenId}', tag: 'agents', summary: 'Token iptal', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), body: sys.RevokeTokenRequest, ok: { 204: null }, errors: [404] })
+  add({ method: 'post', path: '/agents/{id}/tokens/{tokenId}:resume', tag: 'agents', summary: 'Duraklatılmış token\'ı sürdür', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'post', path: '/sign/options', tag: 'auth', summary: 'İmza challenge\'ı', auth: 'C', body: sys.SignOptionsRequest, ok: { 200: sys.SignOptionsResponse }, errors: [404, 409] })
+
+  /* ---------- projeler ---------- */
+  add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: PageQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
+  add({ method: 'post', path: '/projects', tag: 'projects', summary: 'Proje oluştur', auth: 'C', body: prj.CreateProjectInput, idempotency: 'optional', ok: { 201: prj.ProjectCreated }, errors: [403, 409] })
+  add({ method: 'get', path: '/projects/{id}', tag: 'projects', summary: 'Proje', auth: 'CA', ok: { 200: prj.ProjectDetail }, errors: [404] })
+  add({ method: 'patch', path: '/projects/{id}', tag: 'projects', summary: 'Proje güncelle', auth: 'C', ifMatch: true, body: prj.ProjectPatch, ok: { 200: prj.Project }, errors: [403] })
+  add({ method: 'post', path: '/projects/{id}/links', tag: 'projects', summary: 'Proje bağlantısı ekle', auth: 'C', body: prj.CreateProjectLinkInput, ok: { 201: prj.ProjectDetail }, errors: [404] })
+  add({ method: 'delete', path: '/projects/{id}/links/{linkId}', tag: 'projects', summary: 'Proje bağlantısı sil', auth: 'C', params: z.object({ id: Ulid, linkId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/states', tag: 'projects', summary: 'Durumlar', auth: 'CA', ok: { 200: z.array(prj.IssueState) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/labels', tag: 'projects', summary: 'Etiketler', auth: 'CA', ok: { 200: z.array(prj.Label) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/cycles', tag: 'projects', summary: 'Cycle\'lar', auth: 'CA', ok: { 200: z.array(prj.Cycle) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/modules', tag: 'projects', summary: 'Modüller', auth: 'CA', ok: { 200: z.array(prj.Module) }, errors: [404] })
+  add({ method: 'get', path: '/projects/{id}/phases', tag: 'projects', summary: 'Fazlar', auth: 'CA', ok: { 200: z.array(prj.Phase) }, errors: [404] })
+  add({ method: 'post', path: '/labels', tag: 'projects', summary: 'Etiket oluştur', auth: 'CA', body: prj.CreateLabelInput, idempotency: 'required', ok: { 201: prj.Label }, errors: [409] })
+  add({ method: 'post', path: '/cycles', tag: 'projects', summary: 'Cycle oluştur', auth: 'CA', body: prj.CreateCycleInput, idempotency: 'required', ok: { 201: prj.Cycle } })
+  add({ method: 'post', path: '/modules', tag: 'projects', summary: 'Modül oluştur', auth: 'CA', body: prj.CreateModuleInput, idempotency: 'required', ok: { 201: prj.Module } })
+  add({ method: 'patch', path: '/cycles/{id}', tag: 'projects', summary: 'Cycle güncelle', auth: 'CA', ifMatch: true, body: prj.CyclePatch, ok: { 200: prj.Cycle } })
+  add({ method: 'patch', path: '/modules/{id}', tag: 'projects', summary: 'Modül güncelle', auth: 'CA', ifMatch: true, body: prj.ModulePatch, ok: { 200: prj.Module } })
+  add({ method: 'delete', path: '/cycles/{id}', tag: 'projects', summary: 'Cycle sil', auth: 'C', ifMatch: true, ok: { 204: null }, errors: [403] })
+  add({ method: 'delete', path: '/modules/{id}', tag: 'projects', summary: 'Modül sil', auth: 'C', ifMatch: true, ok: { 204: null }, errors: [403] })
+
+  /* ---------- işler ---------- */
+  add({ method: 'get', path: '/issues', tag: 'issues', summary: 'İşler', auth: 'CA', query: iss.ListIssuesQuery, ok: { 200: iss.IssuePage }, errors: [400] })
+  add({ method: 'post', path: '/issues', tag: 'issues', summary: 'İş oluştur', auth: 'CA', body: iss.CreateIssueInput, idempotency: 'required', ok: { 201: iss.CreateIssueResponse }, errors: [403, 404], description: 'K-3: imzasız spec\'e bağlıysa iş `blocked` doğar; yanıtta `blockedBy`.' })
+  add({ method: 'get', path: '/issues/{id}', tag: 'issues', summary: 'İş', auth: 'CA', ok: { 200: iss.Issue }, errors: [404] })
+  add({ method: 'patch', path: '/issues/{id}', tag: 'issues', summary: 'İş güncelle', auth: 'CA', ifMatch: true, idempotency: 'optional', body: iss.IssuePatch, ok: { 200: iss.PatchIssueResponse }, errors: [409] })
+  add({ method: 'post', path: '/issues/{id}:move', tag: 'issues', summary: 'İşi taşı', auth: 'CA', ifMatch: true, idempotency: 'optional', body: iss.MoveIssueInput, ok: { 200: iss.Issue }, errors: [409] })
+  add({ method: 'post', path: '/issues:bulk', tag: 'issues', summary: 'Toplu güncelle', auth: 'CA', idempotency: 'optional', body: iss.BulkIssuesInput, ok: { 200: iss.BulkIssuesResponse } })
+  add({ method: 'post', path: '/issues/{id}:archive', tag: 'issues', summary: 'İşi arşivle', auth: 'C', ifMatch: true, ok: { 200: iss.Issue }, errors: [403] })
+  add({ method: 'post', path: '/issues/{id}:set-parent', tag: 'issues', summary: 'Üst iş ata', auth: 'CA', ifMatch: true, body: iss.SetParentInput, ok: { 200: iss.Issue }, errors: [409] })
+  add({ method: 'post', path: '/issues/{id}/relations', tag: 'issues', summary: 'İlişki ekle', auth: 'CA', body: iss.CreateRelationInput, ok: { 201: iss.IssueRelation }, errors: [409] })
+  add({ method: 'delete', path: '/issues/{id}/relations/{targetId}', tag: 'issues', summary: 'İlişki sil', auth: 'CA', params: z.object({ id: Ulid, targetId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'post', path: '/issues/{id}/comments', tag: 'issues', summary: 'İşe yorum', auth: 'CA', body: iss.CreateCommentInput, ok: { 201: iss.IssueComment } })
+
+  /* ---------- sorular ve kararlar ---------- */
+  add({ method: 'get', path: '/questions', tag: 'questions', summary: 'Sorular', auth: 'CA', query: qst.ListQuestionsQuery, ok: { 200: qst.QuestionPage } })
+  add({ method: 'post', path: '/questions', tag: 'questions', summary: 'Soru aç', auth: 'CA', body: qst.CreateQuestionInput, idempotency: 'required', ok: { 201: qst.CreateQuestionResponse } })
+  add({ method: 'get', path: '/questions/{id}', tag: 'questions', summary: 'Soru', auth: 'CA', ok: { 200: qst.Question }, errors: [404] })
+  add({ method: 'post', path: '/questions/{id}/answer', tag: 'questions', summary: 'Soruyu cevapla', auth: 'C', ifMatch: true, body: qst.AnswerQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
+  add({ method: 'post', path: '/questions/{id}:withdraw', tag: 'questions', summary: 'Soruyu geri çek', auth: 'CA', ifMatch: true, body: qst.WithdrawQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
+  add({ method: 'post', path: '/questions/{id}:to-decision', tag: 'questions', summary: 'Sorudan karar', auth: 'C', ifMatch: true, ok: { 201: qst.Decision }, errors: [403, 409] })
+  add({ method: 'get', path: '/answers', tag: 'questions', summary: 'Cevaplar (imleçli)', auth: 'A', query: qst.AnswersQuery, ok: { 200: qst.AnswersResponse } })
+  add({ method: 'post', path: '/answers:ack', tag: 'questions', summary: 'Cevap imlecini ilerlet', auth: 'A', body: qst.AckAnswersInput, ok: { 200: qst.AckAnswersResponse } })
+  add({ method: 'get', path: '/decisions', tag: 'decisions', summary: 'Kararlar', auth: 'CA', query: qst.ListDecisionsQuery, ok: { 200: qst.DecisionPage } })
+  add({ method: 'get', path: '/decisions/{id}', tag: 'decisions', summary: 'Karar', auth: 'CA', ok: { 200: qst.Decision }, errors: [404] })
+  add({ method: 'post', path: '/decisions/{id}:accept', tag: 'decisions', summary: 'Kararı kabul et', auth: 'CW', ifMatch: true, body: qst.AcceptDecisionInput, ok: { 200: qst.Decision }, errors: [403, 409] })
+  add({ method: 'post', path: '/decisions/{id}:supersede', tag: 'decisions', summary: 'Kararın yerini al', auth: 'CW', ifMatch: true, body: qst.SupersedeDecisionInput, ok: { 201: qst.Decision }, errors: [403, 409] })
+  add({ method: 'post', path: '/decisions/{id}:create-spec', tag: 'decisions', summary: 'Karardan spec', auth: 'CA', body: qst.CreateSpecFromDecisionInput, idempotency: 'required', ok: { 201: spc.Spec }, errors: [409] })
+  for (const kind of qst.CommentableType.options) {
+    add({ method: 'post', path: `/${kind}/{id}/comments`, tag: kind, summary: `Yorum (${kind})`, auth: 'CA', body: iss.CreateCommentInput, ok: { 201: qst.Comment }, errors: [404] })
+  }
+
+  /* ---------- spec, kapı, imza ---------- */
+  add({ method: 'get', path: '/specs', tag: 'specs', summary: 'Spec\'ler', auth: 'CA', query: spc.ListSpecsQuery, ok: { 200: spc.SpecPage } })
+  add({ method: 'get', path: '/specs/{id}', tag: 'specs', summary: 'Spec', auth: 'CA', ok: { 200: spc.Spec }, errors: [404] })
+  add({ method: 'get', path: '/specs/{id}/versions', tag: 'specs', summary: 'Sürümler', auth: 'CA', ok: { 200: spc.SpecVersionList }, errors: [404] })
+  add({ method: 'get', path: '/specs/{id}/versions/{n}', tag: 'specs', summary: 'Sürüm', auth: 'CA', params: z.object({ id: Ulid, n: z.coerce.number().int().min(1) }), ok: { 200: spc.SpecVersion }, errors: [404] })
+  add({ method: 'post', path: '/specs/{id}/versions', tag: 'specs', summary: 'Spec revize et', auth: 'CA', ifMatch: true, body: spc.ReviseSpecInput, ok: { 201: spc.ReviseSpecResponse }, errors: [409] })
+  add({ method: 'put', path: '/specs/{id}/versions/{n}/gates/{gate}', tag: 'specs', summary: 'Kapı sonucu yaz', auth: 'CA', params: spc.GateParam, body: spc.GateResultInput, ok: { 200: spc.GateResultResponse }, errors: [403, 409] })
+  add({ method: 'post', path: '/specs/{id}/sign', tag: 'specs', summary: 'Spec imzala', auth: 'CW', ifMatch: true, body: spc.SignSpecInput, ok: { 200: spc.SignSpecResponse }, errors: [403, 409] })
+  add({ method: 'post', path: '/specs/{id}:request-change', tag: 'specs', summary: 'Değişiklik iste', auth: 'C', ifMatch: true, body: spc.RequestChangeInput, ok: { 200: spc.Spec }, errors: [403, 409] })
+  add({ method: 'post', path: '/specs/{id}:reject', tag: 'specs', summary: 'Spec\'i kalıcı reddet', auth: 'C', ifMatch: true, body: spc.RejectSpecInput, ok: { 200: spc.Spec }, errors: [403, 409] })
+  add({ method: 'get', path: '/specs/{id}/signatures', tag: 'specs', summary: 'İmza geçmişi', auth: 'C', ok: { 200: z.array(spc.SignatureHistoryItem) } })
+
+  /* ---------- onay, beklenen, bildirim, denetim ---------- */
+  add({ method: 'get', path: '/approvals', tag: 'approvals', summary: 'Onaylar', auth: 'CA', query: apr.ListApprovalsQuery, ok: { 200: apr.ApprovalPage } })
+  add({ method: 'get', path: '/approvals/{id}', tag: 'approvals', summary: 'Onay', auth: 'CA', ok: { 200: apr.Approval }, errors: [404] })
+  add({ method: 'post', path: '/approvals', tag: 'approvals', summary: 'Zarf onayı iste', auth: 'CA', body: apr.CreateApprovalInput, idempotency: 'required', ok: { 201: apr.Approval } })
+  add({ method: 'post', path: '/approvals/{id}/decide', tag: 'approvals', summary: 'Onayı karara bağla', auth: 'CW', ifMatch: true, body: apr.DecideApprovalInput, ok: { 200: apr.Approval }, errors: [403, 409] })
+  add({ method: 'get', path: '/expectations', tag: 'expectations', summary: 'Beklenenler', auth: 'CA', query: apr.ListExpectationsQuery, ok: { 200: apr.ExpectationPage } })
+  add({ method: 'post', path: '/expectations', tag: 'expectations', summary: 'Beklenen aç', auth: 'CA', body: apr.CreateExpectationInput, idempotency: 'required', ok: { 201: apr.CreateExpectationResponse } })
+  add({ method: 'post', path: '/expectations/{id}:complete', tag: 'expectations', summary: 'Beklenen tamam', auth: 'C', ifMatch: true, body: apr.CompleteExpectationInput, ok: { 200: apr.Expectation }, errors: [403, 409] })
+  add({ method: 'get', path: '/notifications', tag: 'notifications', summary: 'Bildirimler', auth: 'CA', query: apr.ListNotificationsQuery, ok: { 200: apr.NotificationPage } })
+  add({ method: 'post', path: '/notifications:mark-read', tag: 'notifications', summary: 'Okundu işaretle', auth: 'C', body: apr.MarkReadInput, ok: { 200: apr.MarkReadResponse } })
+  add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', ok: { 200: apr.Counters } })
+  add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
+  add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })
+  add({ method: 'get', path: '/records/{type}/{id}/chain', tag: 'records', summary: 'Neden zinciri', auth: 'CA', params: z.object({ type: z.string().min(1).max(32), id: Ulid }), ok: { 200: apr.Chain }, errors: [404] })
+  add({ method: 'get', path: '/goals', tag: 'records', summary: 'Amaçlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.GoalPage } })
+  add({ method: 'get', path: '/requirements', tag: 'records', summary: 'İsterler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RequirementPage } })
+  add({ method: 'get', path: '/risks', tag: 'records', summary: 'Riskler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RiskPage } })
+  add({ method: 'get', path: '/deliveries', tag: 'records', summary: 'Teslimler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.DeliveryPage } })
+  add({ method: 'get', path: '/reports', tag: 'records', summary: 'Raporlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.ReportPage } })
+
+  return r
+}
+
+export const OPENAPI_VERSION = '0.0.0'
+
+/** OpenAPI 3.1 belgesi (spec §8). `GET /api/v1/openapi.json` bunu döner. */
+export function generateOpenApiDocument(version: string = OPENAPI_VERSION) {
+  const registry = buildRegistry()
+  return new OpenApiGeneratorV31(registry.definitions).generateDocument({
+    openapi: '3.1.0',
+    info: { title: 'TabTab API', version, description: 'TabTab REST API (spec-0001 §8). Hata gövdesi application/problem+json (RFC 9457).' },
+    servers: [{ url: '/api/v1' }],
+  })
+}

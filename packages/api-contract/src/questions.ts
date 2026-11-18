@@ -1,0 +1,109 @@
+import { z, Ulid, IsoDateTime, Title, Body, Reason, Actor } from './common.js'
+import { baseShape } from './projects.js'
+import { Cursor, PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
+import { Nonce } from './system.js'
+
+export const Comment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime }).openapi('Comment')
+
+export const QuestionOption = z.strictObject({ id: z.string(), label: z.string(), pros: z.string(), cons: z.string() }).openapi('QuestionOption')
+export const QuestionAnswer = z
+  .strictObject({ optionId: z.string().nullable(), custom: z.string().optional(), comment: z.string(), by: z.literal('ceo'), at: IsoDateTime })
+  .openapi('QuestionAnswer')
+
+/** §20.9 C-20: soru durumu `open|answered|withdrawn|converted`. */
+export const QuestionStatus = z.enum(['open', 'answered', 'withdrawn', 'converted'])
+export const Question = z
+  .strictObject({
+    ...baseShape,
+    status: QuestionStatus,
+    askedBy: Actor,
+    body: z.string(),
+    options: z.array(QuestionOption),
+    recommendedOptionId: z.string().nullable(),
+    answer: QuestionAnswer.nullable(),
+    comments: z.array(Comment),
+    roundId: z.string().nullable(),
+    decisionId: Ulid.nullable(),
+  })
+  .openapi('Question')
+
+export const DecisionOption = z.strictObject({ id: z.string(), label: z.string(), summary: z.string() }).openapi('DecisionOption')
+export const Decision = z
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['proposed', 'accepted', 'superseded']),
+    kind: z.enum(['adr', 'karar']),
+    context: z.string(),
+    options: z.array(DecisionOption),
+    criteria: z.array(z.string()),
+    scores: z.record(z.string(), z.array(z.number().min(1).max(5))),
+    chosenOptionId: z.string().nullable(),
+    rationale: z.string(),
+    consequences: z.string(),
+    supersededBy: Ulid.nullable(),
+    sourceQuestionId: Ulid.nullable(),
+    comments: z.array(Comment),
+  })
+  .openapi('Decision')
+
+/* ---------- istekler ---------- */
+
+const OptionInput = z.strictObject({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional() })
+
+export const CreateQuestionInput = z
+  .strictObject({
+    projectId: Ulid,
+    title: Title,
+    body: Body.optional(),
+    options: z.array(OptionInput).max(6).optional(),
+    recommendation: z.string().max(2000).optional(),
+    source: z.string().max(200).optional(),
+  })
+  .openapi('CreateQuestionInput')
+export const CreateQuestionResponse = z.strictObject({ id: Ulid, key: z.string() }).openapi('CreateQuestionResponse')
+
+/** `optionId` ya da `custom` (biri zorunlu, ikisi birden olmaz). */
+export const AnswerQuestionInput = z
+  .strictObject({ optionId: z.string().min(1).optional(), custom: z.string().trim().min(1).max(5000).optional(), comment: z.string().max(5000).optional() })
+  .refine((v) => (v.optionId === undefined) !== (v.custom === undefined), { message: 'optionId ya da custom (yalnız biri)' })
+  .openapi('AnswerQuestionInput')
+export const WithdrawQuestionInput = z.strictObject({ reason: Reason }).openapi('WithdrawQuestionInput')
+
+export const AnswerItem = z
+  .strictObject({
+    questionId: Ulid,
+    key: z.string(),
+    answer: z.strictObject({ optionId: z.string().nullable().optional(), custom: z.string().optional(), comment: z.string() }),
+    at: IsoDateTime,
+    seq: z.number().int().min(1),
+  })
+  .openapi('AnswerItem')
+export const AnswersQuery = z.strictObject({ since: z.coerce.number().int().min(0).optional() }).openapi('AnswersQuery')
+export const AnswersResponse = z.strictObject({ items: z.array(AnswerItem), cursor: z.number().int().min(0) }).openapi('AnswersResponse')
+export const AckAnswersInput = z.strictObject({ upTo: z.number().int().min(0) }).openapi('AckAnswersInput')
+export const AckAnswersResponse = z.strictObject({ cursor: z.number().int().min(0) }).openapi('AckAnswersResponse')
+
+export const AcceptDecisionInput = z.strictObject({ optionId: z.string().min(1), nonce: Nonce.optional(), assertion: z.unknown().optional() }).openapi('AcceptDecisionInput')
+export const SupersedeDecisionInput = z
+  .strictObject({
+    title: Title,
+    context: z.string().max(20_000),
+    options: z.array(z.strictObject({ label: z.string().trim().min(1).max(200), summary: z.string().max(2000) })).min(1).max(10),
+  })
+  .openapi('SupersedeDecisionInput')
+export const CreateSpecFromDecisionInput = z
+  .strictObject({ title: Title.optional(), body: z.string().max(200_000).optional(), lane: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional() })
+  .openapi('CreateSpecFromDecisionInput')
+
+export const CommentableType = z.enum(['questions', 'decisions', 'specs'])
+
+/* ---------- sorgular ---------- */
+export const ListQuestionsQuery = z
+  .strictObject({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(QuestionStatus)).optional(), cursor: Cursor.optional(), limit: PageQuery.shape.limit })
+  .openapi('ListQuestionsQuery')
+export const ListDecisionsQuery = PageQuery.extend({
+  project: ProjectFilter.optional(),
+  'f.status': CsvList.pipe(z.array(z.enum(['proposed', 'accepted', 'superseded']))).optional(),
+}).openapi('ListDecisionsQuery')
+export const QuestionPage = pageOf(Question).openapi('QuestionPage')
+export const DecisionPage = pageOf(Decision).openapi('DecisionPage')
