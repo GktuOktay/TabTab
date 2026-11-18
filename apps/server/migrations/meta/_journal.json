@@ -71,6 +71,13 @@
       "when": 1763424400000,
       "tag": "0400_clarification",
       "breakpoints": true
+    },
+    {
+      "idx": 700,
+      "version": "6",
+      "when": 1763424700000,
+      "tag": "0700_diagram_canvas",
+      "breakpoints": true
     }
   ]
 }

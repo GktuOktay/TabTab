@@ -1,40 +1,24 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Network } from 'lucide-react'
-import { Background, Controls, ReactFlow, ReactFlowProvider, type Edge, type Node } from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
 import { useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiagramFull } from '../../repo'
 import { EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
 import { ProposalList, VersionPicker } from './DocsHttpPage'
-import { useDiagram, useDiagramDiff, useDiagramList, useDiagramProposals, useDiagramVersions, useDocActions } from './hooks'
+import { DiagramCanvas } from './DiagramCanvas'
+import { useDiagram, useDiagramDiff, useDiagramList, useDiagramMarks, useDiagramPins, useDiagramProposals, useDiagramVersions, useDocActions } from './hooks'
 import './b3.css'
 
 // Mimari (http modu, spec-0003 S-10): diyagram listesi, salt okunur tuval (@xyflow), sürüm geçmişi + yapısal fark, ajan önerileri.
-// Etiketler düz metindir. Tuvalde düzenleme ve önerinin tuvalde önizlemesi sonraki iştir (B2 sonrası).
-
-const STATUS_LABEL = { done: 'bitti', doing: 'sürüyor', todo: 'yapılacak', blocked: 'engelli' } as const
-
-function Flow({ d }: { d: DiagramFull }) {
-  const nodes = useMemo<Node[]>(() => d.nodes.map((n) => ({ id: n.id, position: { x: n.x, y: n.y }, data: { label: n.status ? `${n.label} (${STATUS_LABEL[n.status]})` : n.label }, draggable: false, connectable: false })), [d])
-  const edges = useMemo<Edge[]>(() => d.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.label ? { label: e.label } : {}) })), [d])
-  return (
-    <div className="b3-flow" role="img" aria-label={`${d.title}: ${d.nodes.length} düğüm, ${d.edges.length} kenar`}>
-      <ReactFlowProvider>
-        <ReactFlow nodes={nodes} edges={edges} fitView nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }}>
-          <Background />
-          <Controls showInteractive={false} />
-        </ReactFlow>
-      </ReactFlowProvider>
-    </div>
-  )
-}
+// Etiketler düz metindir. Tuval düzenlenebilir (WP-6): yeni sürüm olarak kaydedilir, iğne/işaret/öneri katmanı/anlatım `DiagramCanvas`ta.
 
 function DiagramDetail({ d, readOnly }: { d: DiagramFull; readOnly: boolean }) {
   const [tab, setTab] = useState('tuval')
   const versions = useDiagramVersions(d.id)
   const proposals = useDiagramProposals(d.id)
+  const pins = useDiagramPins(readOnly ? undefined : d.id)
+  const marks = useDiagramMarks(readOnly ? undefined : d.id)
   const actions = useDocActions()
   const vs = versions.data ?? []
   const [fromSel, setFrom] = useState<number | null>(null)
@@ -61,7 +45,7 @@ function DiagramDetail({ d, readOnly }: { d: DiagramFull; readOnly: boolean }) {
           { id: 'oneriler', label: 'Öneriler', count: proposals.data?.filter((p) => p.status === 'pending').length ?? 0 },
         ]}
       />
-      {tab === 'tuval' && <Flow d={d} />}
+      {tab === 'tuval' && <DiagramCanvas d={d} readOnly={readOnly} proposals={readOnly ? [] : (proposals.data ?? [])} pins={pins.data ?? []} marks={marks.data ?? []} />}
       {tab === 'surumler' && (
         <div>
           <ul className="b3-list">

@@ -303,9 +303,38 @@ export interface DiagramSummary {
   pendingProposals: number
   updatedAt: string
 }
+export interface DiagramStepInfo {
+  nodes: string[]
+  edges: string[]
+  text: string
+}
 export interface DiagramFull extends DiagramSummary {
   nodes: DiagramNode[]
   edges: DiagramEdge[]
+  /** WP-6: anlatım adımları ve mermaid kaynağı (kaydederken korunur). */
+  steps: DiagramStepInfo[]
+  mermaid?: string
+}
+/** WP-6: iğne konuşması (CEO ve ajan mesajları); metinler ajan/CEO yazımıdır, düz metin çizilir. */
+export interface PinThreadInfo {
+  id: string
+  nodeId: string | null
+  edgeId: string | null
+  by: string
+  at: string
+  question: { id: string; key: string; title: string; status: string }
+  messages: Array<{ id: string; by: string; role: 'ceo' | 'agent'; text: string; at: string }>
+}
+/** WP-6: CEO'nun işareti: seçili düğümler + istek; ajan için bağlı iş açılır. */
+export interface MarkInfo {
+  id: string
+  nodeIds: string[]
+  text: string
+  by: string
+  at: string
+  baseVersion: number
+  issueKey: string
+  issueStatus: string
 }
 export interface DiagramDiffInfo {
   from: number | null
@@ -320,6 +349,14 @@ export interface DiagramsRepo {
   diff(id: string, from?: number, to?: number): Promise<Result<DiagramDiffInfo>>
   proposals(id: string): Promise<Result<ProposalInfo[]>>
   decide(id: string, proposalId: string, decision: 'accept' | 'reject'): Promise<Result<null>>
+  /** WP-6 (yalnız http): tuvali yeni sürüm olarak kaydeder (CEO, If-Match). */
+  save(id: string, body: { nodes: DiagramNode[]; edges: DiagramEdge[]; steps: DiagramStepInfo[]; mermaid?: string }, summary?: string): Promise<Result<DiagramFull>>
+  pinThreads(id: string): Promise<Result<PinThreadInfo[]>>
+  /** Düğüm/kenara soru iğneler (soru açılır, iğne bağlanır). */
+  pin(id: string, projectId: string, target: { nodeId?: string; edgeId?: string }, title: string): Promise<Result<null>>
+  reply(id: string, pinId: string, text: string): Promise<Result<null>>
+  marks(id: string): Promise<Result<MarkInfo[]>>
+  mark(id: string, nodeIds: string[], text: string): Promise<Result<MarkInfo>>
 }
 
 export interface SearchHitInfo {

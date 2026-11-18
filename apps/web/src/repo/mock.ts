@@ -244,7 +244,7 @@ export function createMockRepo(): Repo {
       proposals: UNSUPPORTED,
       decide: UNSUPPORTED,
     },
-    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED },
+    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED, save: UNSUPPORTED, pinThreads: UNSUPPORTED, pin: UNSUPPORTED, reply: UNSUPPORTED, marks: UNSUPPORTED, mark: UNSUPPORTED },
     search: { query: async () => succeed([]) },
   }
 }

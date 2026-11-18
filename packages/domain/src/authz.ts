@@ -93,6 +93,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   deleteSchedule: C(),
   createDiagram: A('write:docs'),
   createDiagramPin: A('write:docs'),
+  /** WP-6: iğne konuşması (CEO ve ajan) ve CEO'nun diyagram işareti. */
+  answerDiagramPin: A('write:comments'),
+  createDiagramMark: C(),
   handleDiagramRequest: A('write:comments'),
   proposeDiagramChange: A('write:docs'),
   uploadFile: A('write:docs'),
