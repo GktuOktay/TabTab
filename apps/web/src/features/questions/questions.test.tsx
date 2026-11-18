@@ -163,9 +163,8 @@ describe('v2: kapsam ve sıralama', () => {
     expect(screen.getByRole('button', { name: /Sırala: Karar tarihi/ })).toBeTruthy()
   })
 
-  it('detayda proje rozeti, iz çubuğu ve yeni adresli bağlantılar', () => {
+  it('detayda proje rozeti ve yeni adresli bağlantılar', () => {
     renderAt('/sorular/s-14')
-    expect(screen.getByRole('navigation', { name: 'İz çubuğu' }).textContent).toMatch(/Sorular.*S-14/)
     expect(document.querySelector('.pbadge')).toBeTruthy()
     for (const a of document.querySelectorAll('main a, .dl a')) expect(a.getAttribute('href') ?? '').not.toMatch(/^\/p\//)
   })

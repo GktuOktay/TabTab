@@ -18,6 +18,7 @@
 
 .app{position:fixed;top:var(--topbar-h);bottom:var(--footer-h);left:0;right:0;display:grid;grid-template-columns:var(--side-w) 1fr;transition:grid-template-columns var(--d-wide) var(--ease-in)}
 .app.collapsed{grid-template-columns:56px 1fr}
+.side>*{flex:none}
 .side{background:var(--bg-sunken);border-right:1px solid var(--border);overflow-y:auto;overflow-x:hidden;padding:8px;display:flex;flex-direction:column;gap:0}
 .side-wait{display:flex;flex-direction:column;gap:0;padding:4px;margin:8px 0 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
 .grp-wrap{display:flex;flex-direction:column;margin-top:16px}

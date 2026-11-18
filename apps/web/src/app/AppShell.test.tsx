@@ -135,3 +135,16 @@ describe('AppShell', () => {
     expect(useStore.getState().customerView).toBe(true)
   })
 })
+
+describe('Sidebar Pano', () => {
+  it('Pano bağlantısı diğer menü öğeleriyle aynı nav sınıfını kullanır', () => {
+    render(<MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>)
+    const side = screen.getByRole('navigation', { name: 'Ana menü' })
+    const pano = within(side).getByRole('link', { name: 'Pano' })
+    const isler = within(side).getByRole('link', { name: 'İşler' })
+    expect(pano.className).toContain('nav')
+    expect(pano.className).toContain('on')
+    expect(isler.className).toContain('nav')
+    expect(pano.querySelector('svg')?.getAttribute('width')).toBe(isler.querySelector('svg')?.getAttribute('width'))
+  })
+})

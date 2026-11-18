@@ -7,7 +7,7 @@ import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { isOverdue, useDashData } from './mocks'
 import { ActivityFeed, ProjectDot, Section } from './parts'
-import { DecisionQueue, ProjectHealth } from './DashboardPanels'
+import { DecisionQueue, ProjectList } from './DashboardPanels'
 import type { QueueKind } from './queueLib'
 import './dashboard.css'
 
@@ -24,7 +24,7 @@ function Kpi({ label, n, tone, to, icon: Icon }: { label: string; n: number; ton
 
 const KINDS: Array<QueueKind | 'all'> = ['all', 'soru', 'onay', 'beklenen']
 
-/** "/": Pano. KPI kartları, karar kuyruğu, proje sağlığı, ajan etkinliği, son teslimler. Kapsam ve müşteri görünümüne uyar. */
+/** "/": Pano. KPI kartları, karar kuyruğu, projeler, ajan etkinliği, son teslimler. Kapsam ve müşteri görünümüne uyar. */
 export function WaitingPage() {
   const d = useDashData()
   const { multi } = useScope()
@@ -70,9 +70,9 @@ export function WaitingPage() {
         </div>
         <div className="dash-cols">
           <DecisionQueue d={d} filter={filter} onFilter={setFilter} onReject={setRejectFor} />
-          <ProjectHealth d={d} />
+          <ProjectList d={d} />
         </div>
-        <div className="dash-grid dash-2 u-margin-top-12">
+        <div className="dash-grid dash-2 dash-after">
           <Section id="w-act" title="Ajan etkinliği"><ActivityFeed items={d.notifications.slice(0, 8)} empty="Etkinlik yok." badges={multi} /></Section>
           <Section id="w-dl" title="Son teslimler">
             {delivered.length === 0 ? <p className="subtle">Henüz teslim yok.</p> : (

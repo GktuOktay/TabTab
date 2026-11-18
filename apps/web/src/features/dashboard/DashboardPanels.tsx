@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Button, Lozenge, RelativeTime, Segmented } from '../../ui'
-import { useActions, useIssueMeta } from '../../data'
+import { Button, Lozenge, ProjectBadge, RelativeTime, Segmented } from '../../ui'
+import { useActions, useB2Records, useIssueMeta } from '../../data'
 import { useScope, useScopedTo } from '../../mocks/scope'
-import type { Project } from '@tabtab/domain'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
-import { useProjectStats, type DashData } from './mocks'
+import type { DashData } from './mocks'
+import { buildProjectRows } from './projectRows'
 import { Bar, DoneButton, ProjectDot, Section } from './parts'
 
 const PAGE = 8
@@ -72,41 +72,43 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
   )
 }
 
-export function ProjectHealth({ d }: { d: DashData }) {
+export function ProjectList({ d }: { d: DashData }) {
   const to = useScopedTo()
-  const stats = useProjectStats(d.projects)
   const cycles = useIssueMeta().data.cycles
-  const active = (p: Project) => cycles.find((c) => c.projectId === p.id && c.status === 'active')
-  const cyclePct = (cid: string) => {
-    const list = d.issues.filter((i) => i.cycleId === cid)
-    return list.length ? Math.round((list.filter((i) => i.status === 'done').length / list.length) * 100) : 0
-  }
+  const phases = useB2Records('phases')
+  const rows = useMemo(() => buildProjectRows(d, cycles, phases), [d, cycles, phases])
   return (
-    <Section id="h-list" title="Proje sağlığı" actions={<Link to={to('/projeler')}>Projeler</Link>}>
-      {d.projects.length === 0 ? <p className="subtle">Kapsamda proje yok.</p> : (
-        <ul className="dash-health" aria-label="Proje sağlığı">
-          {d.projects.map((p) => {
-            const s = stats[p.id]
-            const c = active(p)
-            if (!s) return null
-            return (
-              <li key={p.id}>
-                <div className="dash-health-h">
-                  <span className="u-display-inline-flex_gap-8_align-items-center"><ProjectDot projectId={p.id} /><Link to={`/projeler/${p.id}`}>{p.title}</Link></span>
-                  <Lozenge tone={s.maxRisk >= 15 ? 'err' : s.maxRisk >= 8 ? 'warn' : 'def'}>Risk: {s.riskLabel}</Lozenge>
+    <Section id="h-list" title="Projeler" actions={<Link to={to('/projeler')}>Tümü</Link>}>
+      {rows.length === 0 ? <p className="subtle">Kapsamda proje yok.</p> : (
+        <ul className="dash-prj" aria-label="Projeler">
+          {rows.map((r) => (
+            <li key={r.project.id}>
+              <div className="dash-prj-h">
+                <ProjectBadge short={r.project.short} color={r.project.color} logo={r.project.logo} size="sm" />
+                <Link to={`/projeler/${r.project.id}`}>{r.project.title}</Link>
+                <span className="dash-prj-ph subtle">{r.phase ?? 'Aktif faz yok'}</span>
+              </div>
+              {r.cycle && (
+                <div className="dash-prj-c">
+                  <Bar value={r.cycle.pct} label={`${r.project.title} ${r.cycle.name} ilerlemesi`} />
+                  <span className="subtle">{r.cycle.name}: {r.cycle.done}/{r.cycle.total} iş · %{r.cycle.pct}</span>
                 </div>
-                <div className="m subtle">{s.phase ? `${s.phase.title} · %${s.progress}` : 'Aktif faz yok'}</div>
-                <Bar value={s.progress} label={`${p.title} faz ilerlemesi`} />
-                {c && (
-                  <>
-                    <div className="m subtle">{c.name} · %{cyclePct(c.id)}</div>
-                    <Bar value={cyclePct(c.id)} label={`${p.title} ${c.name} ilerlemesi`} />
-                  </>
+              )}
+              <div className="dash-prj-b">
+                {r.needs === 0 ? <span className="subtle">Sizden bekleyen yok</span> : (
+                  <span className="dash-prj-need">
+                    {[
+                      r.questions > 0 && <Link key="q" to={`/sorular?p=${r.project.id}`}>{r.questions} soru</Link>,
+                      r.signatures > 0 && <Link key="s" to={`/onaylar?p=${r.project.id}`}>{r.signatures} imza</Link>,
+                      r.approvals > 0 && <Link key="a" to={`/onaylar?p=${r.project.id}`}>{r.approvals} onay</Link>,
+                    ].filter(Boolean).flatMap((x, i) => (i ? [', ', x] : [x]))}{' bekliyor'}
+                  </span>
                 )}
-                <div className="dash-health-m"><span>{s.openIssues} açık iş</span><span>{s.questions} soru</span><span>{s.signatures + s.approvals} imza/onay</span></div>
-              </li>
-            )
-          })}
+                {r.overdue > 0 && <Link className="dash-prj-bad" to={`/isler?p=${r.project.id}&qk=overdue`}>{r.overdue} geciken</Link>}
+                {r.blocked > 0 && <Link className="dash-prj-bad" to={`/isler?p=${r.project.id}&f.status=blocked`}>{r.blocked} engelli</Link>}
+              </div>
+            </li>
+          ))}
         </ul>
       )}
     </Section>

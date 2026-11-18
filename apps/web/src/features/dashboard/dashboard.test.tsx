@@ -48,11 +48,12 @@ describe('dashboard', () => {
     if (firstNonUrgent >= 0) rows.slice(firstNonUrgent).forEach((r) => expect(within(r).queryByText('Acil')).toBeNull())
   })
 
-  it('proje sağlığı kartları ve aktif cycle ilerlemesi gösterilir', () => {
+  it('Projeler listesi aktif cycle ilerlemesini ve sizden bekleyenleri gösterir', () => {
     wrap(<WaitingPage />)
-    const health = screen.getByRole('list', { name: 'Proje sağlığı' })
-    expect(within(health).getAllByRole('progressbar').length).toBeGreaterThan(useStore.getState().projects.length - 1)
-    expect(within(health).getAllByRole('progressbar', { name: /Cycle/ }).length).toBeGreaterThan(0)
+    const list = screen.getByRole('list', { name: 'Projeler' })
+    expect(within(list).getAllByRole('progressbar', { name: /Cycle/ }).length).toBeGreaterThan(0)
+    expect(within(list).getAllByText(/bekliyor|Sizden bekleyen yok/).length).toBe(useStore.getState().projects.length)
+    expect(within(list).queryByText(/Risk/)).toBeNull()
   })
 
   it('proje filtresi aramaya göre daraltır', () => {
@@ -116,7 +117,7 @@ describe('kapsam ve sıralama', () => {
     act(() => useStore.getState().setScope([pid]))
     wrap(<WaitingPage />)
     expect(kpiN('Açık sorular')).toBe(want)
-    expect(within(screen.getByRole('list', { name: 'Proje sağlığı' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(screen.getByRole('list', { name: 'Projeler' })).getAllByRole('listitem')).toHaveLength(1)
   })
   it('çoklu kapsamda riskler Proje sütunu gösterir, tek projede gizler', () => {
     wrap(<RisksPage />, '/riskler')

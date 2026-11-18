@@ -5,6 +5,7 @@ import { FlagHost, Skeleton, cx, useEscape } from '../ui'
 import { useCustomerView } from '../data'
 import { useScopeSync } from '../mocks/scope'
 import { Topbar } from './Topbar'
+import { AppBreadcrumb } from './AppBreadcrumb'
 import { Sidebar } from './Sidebar'
 import { StatusBar } from './StatusBar'
 import { NotificationHost } from './NotificationHost'
@@ -35,6 +36,7 @@ export function AppShell() {
         <Sidebar />
         <main className="main" id="main" tabIndex={-1}>
           <div className="content">
+            <AppBreadcrumb />
             {customerView && (
               <div className="cv-banner" role="status">
                 <Eye className="i" size={16} strokeWidth={1.75} aria-hidden="true" />

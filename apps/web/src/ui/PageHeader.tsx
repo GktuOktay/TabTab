@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 
 export interface Crumb {
   label: string
@@ -8,7 +7,7 @@ export interface Crumb {
 }
 
 export interface PageHeaderProps {
-  /** İz çubuğu: Projeler / Proje / Bölüm. */
+  /** Eski uyumluluk: sayfa yolu artık AppShell'deki genel Breadcrumb'da çizilir; burada çizilmez. */
   crumbs?: Crumb[]
   title: ReactNode
   /** Başlığın yanında (Lozenge, anahtar no vb.). */
@@ -18,21 +17,10 @@ export interface PageHeaderProps {
   actions?: ReactNode
 }
 
-export function PageHeader({ crumbs, title, meta, description, actions }: PageHeaderProps) {
+export function PageHeader({ title, meta, description, actions }: PageHeaderProps) {
   return (
     <div className="ph">
       <div className="u-min-width-0">
-        {crumbs && crumbs.length > 0 && (
-          <nav className="crumbs" aria-label="İz çubuğu">
-            <ol>
-              {crumbs.map((c, i) => (
-                <li key={`${c.label}-${i}`} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>
-                  {c.to ? <Link to={c.to}>{c.label}</Link> : c.label}
-                </li>
-              ))}
-            </ol>
-          </nav>
-        )}
         <div className="ttl">
           <h1>{title}</h1>
           {meta}

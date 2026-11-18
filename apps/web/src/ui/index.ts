@@ -62,6 +62,7 @@ export {
 export { DataTable, type DataTableProps, type Column, type SortState } from './DataTable'
 export { EmptyState, type EmptyStateProps } from './EmptyState'
 export { Skeleton, type SkeletonProps } from './Skeleton'
+export { Breadcrumb, type BreadcrumbItem, type BreadcrumbProps } from './Breadcrumb'
 export { PageHeader, type PageHeaderProps, type Crumb } from './PageHeader'
 export { DetailLayout, type DetailLayoutProps } from './DetailLayout'
 export { PlaceholderPage } from './PlaceholderPage'
