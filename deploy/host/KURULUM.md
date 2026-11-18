@@ -151,6 +151,21 @@ Geri alma: `rm` ile silinir; yeni anahtar eski yedekleri açmaz.
    curl --cacert ~/tabtab-ca-root.crt https://tabtab.home.arpa/healthz
    ```
 Beklenen: `stack: imza doğrulandı`, `./stack status` iki servis `healthy`/`running`, `curl` → `ok`.
+
+6. **Ağ adresi doğrulaması (N-3)** [CEO]: `TABTAB_TRUSTED_PROXY=172.30.0.2/32` yalnız Caddy'nin gerçek adresi 172.30.0.2 ise doğrudur. Compose bunu sabitler (`ipv4_address`), yine de her kurulumda ve her güncellemeden sonra gözle doğrulayın:
+   ```sh
+   export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
+   docker network inspect tabtab_tabtab-net --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}{{(index .IPAM.Config 0).Subnet}} gw={{(index .IPAM.Config 0).Gateway}}'
+   ```
+   Beklenen: `tabtab-caddy-1 172.30.0.2/24`, `tabtab-tabtab-1 172.30.0.3/24`, `172.30.0.0/24 gw=172.30.0.1`. Adres farklıysa (ör. ağ elle yeniden oluşturulduysa) `./stack down`, `docker network rm tabtab_tabtab-net`, `./stack up`. Adres uyuşmazken uygulama kaynak IP'yi yanlış çözer (XFF güveni boşa çıkar); sessizce çalışmaya bırakmayın.
+7. **Port yayını doğrulaması (N-1)** [CEO]: konuk 443/444 yalnız VM loopback'inde olmalı:
+   ```sh
+   docker ps --format '{{.Names}} {{.Ports}}' | grep caddy      # beklenen: 127.0.0.1:443->443/tcp, 127.0.0.1:444->444/tcp (0.0.0.0 görünmemeli)
+   curl --cacert ~/tabtab-ca-root.crt https://tabtab.home.arpa/healthz   # ana makineden hâlâ ok (Lima guestIP 127.0.0.1 kuralı çalışıyor)
+   ./stack logs caddy | grep -m3 remote_ip                        # kaynak adresi 127.0.0.1 / 172.30.0.1 / 192.168.5.2'den biri olmalı (Caddyfile @mcp_ext listesi)
+   ```
+   Ajan oturumunda `/mcp` Bearer'sız 401 dönmüyor da 403 dönüyorsa Caddy kaynağı listede olmayan bir adresten görüyordur: `remote_ip` değerini loglardan okuyup `Caddyfile` listesine ekleyin (yalnız VM/ağ geçidi adresleri; LAN adresi ASLA).
+   LAN denemesi (telefon istiyorsanız `--lan-ip` ile; 8443 yayını varsa 403, yoksa bağlantı reddi): `~/tabtab-deploy/verify-boundary.sh --lan-check --lan-ip $(ipconfig getifaddr en0)` → çıkış 0.
 Uygulama geliştirme (imza olmadan çalıştırma): sunucuyu bu yığının **dışında** (`npm run dev`, ayrı port) çalıştırın; bu yığın yalnız imzalı sürüm içindir.
 Hata: `pki/ eksik` → adım 4; `imza doğrulanamadı` → release işi bitmemiş ya da `TABTAB_REPO` yanlış, başlatılmaz (doğru davranış).
 Geri alma: `./stack down` (hacimler kalır).
@@ -218,6 +233,7 @@ Geri alma: yeni kayıt için veritabanını sıfırlamak ayrı karardır; kayıt
 echo "çıkış=$?"
 ```
 Beklenen: tüm satırlar `GEÇTİ`, çıkış `0`. Dosyanın son satırı `SHA256 ...`.
+LAN sınaması (N-1; `--ceo` ile birlikte de verilebilir): `~/tabtab-deploy/verify-boundary.sh --lan-check --lan-ip $(ipconfig getifaddr en0)`; LAN adresinden 443 ve 8443'e `/mcp` ile Bearer'lı istek 403 ya da bağlantı reddi olmalı, çıkış `0`.
 Olumsuz sınama (KA-24): CEO kullanıcısında kısa süre uzun süren bir `claude` süreci (ör. `claude` etkileşimli oturumu) açıkken `--ceo` **çıkış 1** vermelidir; sonra kapatın. (`claude --version` ihlal sayılmaz.)
 
 **[AJAN] `tabtab-agent` kullanıcısının kendi grafik oturumunda** (`sudo -u` ile **değil**; hızlı kullanıcı değiştirme):

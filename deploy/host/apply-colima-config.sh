@@ -49,7 +49,7 @@ run chmod 700 "$COLIMA_HOME" "${COLIMA_HOME}/default" "${COLIMA_HOME}/_lima" "${
 sed "s|__HOME__|${HOME}|g" "${HERE}/colima.yaml" | write_file "$CFG" 600 "$(id -un):$(id -gn)"
 
 if [[ -n "$LAN_IP" ]]; then
-  lan_rule="- guestPort: 444\n    guestIP: 0.0.0.0\n    hostIP: ${LAN_IP}\n    hostPort: 8443\n    proto: tcp"
+  lan_rule="- guestPort: 444\n    guestIP: 127.0.0.1\n    hostIP: ${LAN_IP}\n    hostPort: 8443\n    proto: tcp\n  - guestPort: 444\n    guestIP: 0.0.0.0\n    hostIP: ${LAN_IP}\n    hostPort: 8443\n    proto: tcp"
   sed "s|# __LAN_RULE__|${lan_rule}|; s|__LAN_IP__|${LAN_IP}|g" "${HERE}/lima-override.yaml" | write_file "$OVR" 600 "$(id -un):$(id -gn)"
 else
   sed "/# __LAN_RULE__/d" "${HERE}/lima-override.yaml" | write_file "$OVR" 600 "$(id -un):$(id -gn)"

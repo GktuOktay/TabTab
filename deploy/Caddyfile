@@ -66,6 +66,26 @@
 tabtab.home.arpa:443 {
 	import site_common
 
+	# Derinlemesine savunma (N-1): /mcp ve Bearer yalnız gerçek loopback bağlantısından. İzinli kaynaklar:
+	#   127.0.0.1  (konuk içi)   172.30.0.1 (Compose ağ geçidi: Docker 127.0.0.1 yayınında docker-proxy buradan bağlanır)
+	#   192.168.5.2 (Lima kullanıcı-modu ağ geçidi: host'tan yönlendirilen bağlantı konuğa böyle görünür)
+	# LAN'daki başka bir makine bu adreslerden biri olarak görünemez (Docker gelen bağlantıda kaynağı değiştirmez).
+	# Beklenen kaynak adresi farklı çıkarsa (`./stack logs caddy` içinde remote_ip) liste elle genişletilir; sessiz açma yok.
+	@mcp_ext {
+		path /mcp /mcp/*
+		not remote_ip 127.0.0.1 172.30.0.1 192.168.5.2
+	}
+	@bearer_ext {
+		header Authorization *
+		not remote_ip 127.0.0.1 172.30.0.1 192.168.5.2
+	}
+	handle @mcp_ext {
+		respond "Forbidden" 403
+	}
+	handle @bearer_ext {
+		respond "Forbidden" 403
+	}
+
 	handle {
 		reverse_proxy tabtab:3000 {
 			# Bu dinleyici yalnız host loopback'ine açıktır: kaynak 127.0.0.1 sayılır (B-8, TABTAB_BEARER_SOURCES).

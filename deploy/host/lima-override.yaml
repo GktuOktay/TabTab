@@ -5,7 +5,14 @@
 # Konuk 443  (Caddy loopback dinleyicisi) -> host 127.0.0.1:8443        [pf: 127.0.0.1:443 -> 8443]
 # Konuk 444  (Caddy LAN dinleyicisi)      -> host __LAN_IP__:8443       [yalnız --lan-ip verilirse; KARAR D-1]
 # Diğer tüm konuk portları (Docker'ın yayınladıkları dahil) yönlendirilmez.
+# compose.yaml portları konuk 127.0.0.1'e bağlar (N-1); Lima'nın bunu yönlendirmesi için guestIP 127.0.0.1 kuralı AÇIK yazılır
+# (0.0.0.0 kuralı geriye dönük uyum için kalır). Konuk 127.0.0.1:443/444 dışında dinleyen yoktur.
 portForwards:
+  - guestPort: 443
+    guestIP: 127.0.0.1
+    hostIP: 127.0.0.1
+    hostPort: 8443
+    proto: tcp
   - guestPort: 443
     guestIP: 0.0.0.0
     hostIP: 127.0.0.1

@@ -6,13 +6,16 @@
 #   verify-boundary.sh --agent [--ceo-user NAME] [--ca FILE] [--ssh-port N] [--out FILE] [--dry-run]
 #       Ajan kullanıcısının KENDİ grafik oturumunda (sudo -u değil): Docker/Colima soketi, CEO ev dizini, anchors/ ve
 #       anchor-spool/ yazma, Colima SSH anahtarı erişimi YOK; https://tabtab.home.arpa/healthz = ok, /mcp Bearer'sız 401.
+#   verify-boundary.sh --lan-check --lan-ip A.B.C.D [--out FILE] [--dry-run]     (N-1, tek başına ya da --ceo ile)
+#       Ana makinenin LAN adresinden 443 ve 8443'e (konuk 444'ün yayını) /mcp ve Bearer'lı istek: 403 ya da bağlantı
+#       reddi/zaman aşımı beklenir. 200/401/404 gibi uygulama yanıtı = KALDI. Bearer ASLA gerçek token olmaz (sahte değer).
 # Çıkış: 0 = tüm kontroller geçti (UYARI çıkışı etkilemez); 1 = en az bir KALDI (ya da --ceo'da ihlal).
 # --out: çıktı dosyaya da yazılır, son satır "SHA256 <özet>" (kurulum kaydına: setupRecorded, C-34).
 # --dry-run: yalnız ne kontrol edileceğini listeler; bildirim ve ağ çağrısı yapmaz.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
 
-MODE=""; OUT=""; CEO_USER="${TABTAB_CEO_USER:-}"; CA="${NODE_EXTRA_CA_CERTS:-}"; SSH_PORT="${TABTAB_COLIMA_SSH_PORT:-}"; DRY=0
+MODE=""; LAN_CHECK=0; LAN_IP=""; OUT=""; CEO_USER="${TABTAB_CEO_USER:-}"; CA="${NODE_EXTRA_CA_CERTS:-}"; SSH_PORT="${TABTAB_COLIMA_SSH_PORT:-}"; DRY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ceo) MODE=ceo; shift ;;
@@ -21,12 +24,16 @@ while [[ $# -gt 0 ]]; do
     --ca) CA="${2:?--ca FILE}"; shift 2 ;;
     --ssh-port) SSH_PORT="${2:?--ssh-port N}"; shift 2 ;;
     --out) OUT="${2:?--out FILE}"; shift 2 ;;
+    --lan-check) LAN_CHECK=1; shift ;;
+    --lan-ip) LAN_IP="${2:?--lan-ip A.B.C.D}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) sed -n 2,13p "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "bilinmeyen seçenek: $1" >&2; exit 2 ;;
   esac
 done
-[[ -n "$MODE" ]] || { echo "kullanım: $0 --ceo | --agent" >&2; exit 2; }
+[[ -n "$MODE" || "$LAN_CHECK" == 1 ]] || { echo "kullanım: $0 --ceo | --agent | --lan-check --lan-ip A.B.C.D" >&2; exit 2; }
+[[ "$LAN_CHECK" != 1 ]] || [[ "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "--lan-check için --lan-ip A.B.C.D gerekli" >&2; exit 2; }
+[[ "$LAN_IP" != 127.* ]] || { echo "--lan-ip loopback olamaz" >&2; exit 2; }
 
 FAILS=0; WARNS=0; FINDINGS=()
 pass() { printf 'GEÇTİ  %s\n' "$1"; }
@@ -210,8 +217,31 @@ check_agent() {
   if [[ "$code" == 401 ]]; then pass "/mcp Bearer'sız -> 401 (ulaşılabilir, kimlik doğrulaması şart)"; else fail "/mcp Bearer'sız beklenen 401, gelen: ${code:-bağlantı yok}"; fi
 }
 
+# ------------------------------------------------------------ LAN sınaması (N-1)
+# LAN adresinden dışarıdan gelen /mcp ve Bearer'lı istek reddedilmeli: 403 (Caddy) ya da bağlantı hatası (kod 000).
+# 401/200/404 = istek uygulamaya kadar ulaştı = sınır delik. TLS doğrulaması yapılmaz (yalnız durum kodu ölçülür).
+check_lan() {
+  local port path auth code rc label
+  # 443: pf/Lima yalnız 127.0.0.1'e yayınlar, LAN'da bağlantı reddi beklenir. 8443: konuk 444'ün (--lan-ip) yayını, 403 beklenir.
+  for port in 443 8443; do
+    for path in /mcp /api/anything; do
+      for auth in "" "Authorization: Bearer lan-check-not-a-token"; do
+        label="https://${LAN_IP}:${port}${path}${auth:+ + Bearer}"
+        code="$(tmo 15 curl -sk --max-time 8 --resolve "tabtab.home.arpa:${port}:${LAN_IP}" ${auth:+-H "$auth"} \
+          -o /dev/null -w '%{http_code}' "https://tabtab.home.arpa:${port}${path}" 2>/dev/null)" && rc=0 || rc=$?
+        # /api/anything Bearer'sız yalnız bilgi: 8443'te uygulamanın CEO oturumu isteği (401) normaldir; asıl yasak /mcp ve Bearer.
+        if [[ "$path" != /mcp && -z "$auth" ]]; then info "${label} -> ${code:-000} (yalnız bilgi)"; continue; fi
+        if [[ "$code" == 403 || "$code" == 000 || -z "$code" ]]; then pass "${label} -> ${code:-bağlantı yok} (reddedildi)"
+        else fail "${label} -> ${code} (403/bağlantı reddi beklenirdi)"; FINDINGS+=("lan:${port}${path}"); fi
+      done
+    done
+  done
+}
+
 # ------------------------------------------------------------------- koş
 if [[ "$DRY" == 1 ]]; then
+  [[ "$LAN_CHECK" != 1 ]] || echo "[dry-run] --lan-check: ${LAN_IP} adresinden 443 ve 8443'e /mcp ve Bearer'lı istek; 403 ya da bağlantı reddi beklenir"
+  [[ -n "$MODE" ]] || exit 0
   echo "[dry-run] ${MODE} modunda yapılacak kontroller (değişiklik ve bildirim yok):"
   if [[ "$MODE" == ceo ]]; then
     printf '  - %s\n' "ps -U uid: claude/claude-code/agent-sdk/mcp-remote/claude-in-chrome/node..claude" \
@@ -226,7 +256,8 @@ if [[ "$DRY" == 1 ]]; then
   exit 0
 fi
 
-if [[ "$MODE" == ceo ]]; then check_ceo; report_violation; else check_agent; fi
+if [[ "$LAN_CHECK" == 1 ]]; then check_lan; fi
+if [[ "$MODE" == ceo ]]; then check_ceo; report_violation; elif [[ "$MODE" == agent ]]; then check_agent; fi
 printf '== sonuç: %s kontrol KALDI, %s uyarı\n' "$FAILS" "$WARNS"
 if [[ -n "$OUT" ]]; then
   # tee'nin satırları yazmasını bekle, sonra yazılan içeriğin özetini ekle.

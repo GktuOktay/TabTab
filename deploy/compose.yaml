@@ -19,11 +19,12 @@ services:
     environment:
       NODE_ENV: production
       TABTAB_ORIGIN: https://tabtab.home.arpa
-      # Yalnız Caddy konteyneri güvenilir proxy (§8.1, §20); aşağıdaki ağ adresiyle aynı olmalı.
+      # Yalnız Caddy konteyneri güvenilir proxy (§8.1, §20); Caddy'nin aşağıda SABİTLENMİŞ ağ adresiyle (172.30.0.2) aynı olmalı.
       TABTAB_TRUSTED_PROXY: 172.30.0.2/32
       # WebAuthn rp.id (§11.4): dondurulmuş ad; değişirse tüm passkey'ler geçersiz olur.
       TABTAB_RP_ID: tabtab.home.arpa
-      # Bearer (ajan token'ı) yalnız bu kaynaklardan kabul edilir (B-8); Caddy ayrıca `remote_ip 127.0.0.1` ister.
+      # Bearer (ajan token'ı) yalnız bu kaynaklardan kabul edilir (B-8). Caddy 443 bloğu kaynağı sabit "127.0.0.1" yazar
+      # (X-Forwarded-For) ve /mcp ile Bearer'lı istekte gerçek bağlantı adresi loopback/ağ geçidi değilse 403 verir (N-1).
       TABTAB_BEARER_SOURCES: 127.0.0.1,::1
       TABTAB_DATA_DIR: /data
       # Şifreli yedekler (§14.2): hacim /backups, alıcı açık anahtar /etc/tabtab/backup.pub (aşağıda salt okur).
@@ -76,9 +77,12 @@ services:
       tabtab:
         condition: service_healthy
     ports:
-      # Konuk 443 → Colima portForwards ile ana makine 127.0.0.1:8443 ve LAN:8443; pf 443→8443 (§11.4).
-      - "443:443"   # loopback dinleyicisi (host 127.0.0.1:8443)
-      - "444:444"   # LAN dinleyicisi (yalnız host/lima-override.yaml --lan-ip ile yayınlanır)
+      # Yayınlar VM'in YALNIZ loopback'ine bağlanır (N-1, derinlemesine savunma): VM'in başka arayüzünden (Lima ağı,
+      # varsa LAN köprüsü) 443/444'e ulaşılamaz. Colima/Lima, konuk 127.0.0.1'de dinleyen portları da host'a yönlendirir
+      # (host/lima-override.yaml guestIP: 127.0.0.1 kuralları): konuk 443 → host 127.0.0.1:8443, pf 443→8443 (§11.4).
+      # Docker, 127.0.0.1 yayınında docker-proxy kullanır: Caddy bağlantıyı ağ geçidi adresinden (172.30.0.1) görür.
+      - "127.0.0.1:443:443"   # loopback dinleyicisi (host 127.0.0.1:8443)
+      - "127.0.0.1:444:444"   # LAN dinleyicisi (yalnız host/lima-override.yaml --lan-ip ile host LAN IP:8443'e yayınlanır)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Ad kısıtlı kök + ara CA (deploy/host/ca/make-intermediate-ca.sh); yalnız VM içine salt okur bağlanır.
@@ -88,7 +92,8 @@ services:
       - caddy-config:/config
     networks:
       tabtab-net:
-        # tabtab TABTAB_TRUSTED_PROXY ile eşleşen sabit adres.
+        # tabtab TABTAB_TRUSTED_PROXY ile eşleşen SABİT adres (ipam subnet 172.30.0.0/24; ağ geçidi 172.30.0.1 ayrılmıştır).
+        # Doğrulama: host/KURULUM.md adım 8 (`docker network inspect`) ve verify-boundary.sh.
         ipv4_address: 172.30.0.2
     logging:
       driver: json-file
@@ -100,6 +105,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
 
 volumes:
   tabtab-data:
