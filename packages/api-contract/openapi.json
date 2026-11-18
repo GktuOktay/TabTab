@@ -136,7 +136,11 @@
               "same_body",
               "cycle_in_parent",
               "last_credential",
-              "too_many_pending"
+              "too_many_pending",
+              "claim_conflict",
+              "claim_limit",
+              "claim_unavailable",
+              "lease_expired"
             ]
           },
           "detail": {
@@ -7338,6 +7342,291 @@
           "totalUnread",
           "channels"
         ],
+        "additionalProperties": false
+      },
+      "AgentDesk": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AgentDeskItem"
+        }
+      },
+      "AgentDeskItem": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentWorkStatus"
+          },
+          "pausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueClaim"
+            }
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingItem"
+            }
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "token": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/AgentTokenState"
+              },
+              "expiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              },
+              "lastUsedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              }
+            },
+            "required": [
+              "state",
+              "expiresAt",
+              "lastUsedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "agentId",
+          "displayName",
+          "status",
+          "pausedAt",
+          "claims",
+          "waiting",
+          "lastActivityAt",
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "AgentWorkStatus": {
+        "type": "string",
+        "enum": [
+          "aktif",
+          "bekliyor",
+          "takildi",
+          "duraklatildi"
+        ]
+      },
+      "IssueClaim": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "issueId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "issueKey": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "claimedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "heartbeatAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "ttlSeconds": {
+            "type": "integer"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "issueId",
+          "issueKey",
+          "projectId",
+          "agentId",
+          "claimedAt",
+          "heartbeatAt",
+          "expiresAt",
+          "ttlSeconds",
+          "untrusted"
+        ],
+        "additionalProperties": false
+      },
+      "WaitingItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "question",
+              "approval",
+              "signature"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "key": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "key",
+          "projectId",
+          "untrusted"
+        ],
+        "additionalProperties": false
+      },
+      "AgentTokenState": {
+        "type": "string",
+        "enum": [
+          "yok",
+          "gecerli",
+          "bitiyor",
+          "duraklatildi",
+          "iptal",
+          "suresi-doldu"
+        ]
+      },
+      "IssueClaimList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IssueClaim"
+        }
+      },
+      "ForceReleaseRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AgentWorkSettings": {
+        "type": "object",
+        "properties": {
+          "maxActiveClaims": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "defaultTtlSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "maxActiveClaims",
+          "defaultTtlSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "AgentWorkSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "maxActiveClaims": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "defaultTtlSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          }
+        },
         "additionalProperties": false
       },
       "ScheduleList": {
@@ -19915,6 +20204,301 @@
             }
           },
           "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent-work/desk": {
+      "get": {
+        "tags": [
+          "agent-work"
+        ],
+        "summary": "Ajan masası: durum, alınan iş, bekleyen, son etkinlik, token",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDesk"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent-work/claims": {
+      "get": {
+        "tags": [
+          "agent-work"
+        ],
+        "summary": "Etkin iş kilitleri",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueClaimList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent-work/claims/{id}:release": {
+      "post": {
+        "tags": [
+          "agent-work"
+        ],
+        "summary": "Kilidi zorla bırak (CEO)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceReleaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent-work/settings": {
+      "get": {
+        "tags": [
+          "agent-work"
+        ],
+        "summary": "İş alımı ayarları",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWorkSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "agent-work"
+        ],
+        "summary": "İş alımı ayarlarını güncelle",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentWorkSettingsPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWorkSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

@@ -55,6 +55,8 @@ describe('OpenAPI 3.1 belgesi', () => {
         ['get', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals/{pid}:accept`], ['post', `/${r}/{id}/proposals/{pid}:reject`],
       ] as Array<[string, string]>),
       ['post', '/documents:sync'], ['get', '/documents/{id}/comments'], ['post', '/documents/{id}/comments'], ['get', '/diagrams/{id}/pins'], ['post', '/diagrams/{id}/pins'],
+      // WP-4: ajan masası ve iş kilitleri
+      ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)

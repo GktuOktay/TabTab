@@ -26,7 +26,7 @@ describe('§20.6 hata kodları', () => {
   })
   it('rule_violation alt kodları tabloyla aynı', () => {
     expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
-      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending'].sort(),
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired'].sort(),
     )
   })
   it('ErrorCode bilinmeyen kodu reddeder', () => {

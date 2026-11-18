@@ -7,6 +7,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, modu
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
 import { useProject, type ViewProps } from './cards'
 import { dyn, pc } from '../../ui/dyn'
+import { ClaimBadge } from '../work/ClaimBadge'
 
 /* ---------- tablo ---------- */
 
@@ -14,7 +15,7 @@ export function TableView(v: ViewProps & { sort: SortState; onSort: (s: SortStat
   const { ctx, display, customer } = v
   const p = display.props
   const cols: Column<Issue>[] = [
-    { key: 'key', header: 'Anahtar', width: 96, sortValue: (i) => i.sequence, render: (i) => <span className="is-key">{i.key}</span> },
+    { key: 'key', header: 'Anahtar', width: 96, sortValue: (i) => i.sequence, render: (i) => <><span className="is-key">{i.key}</span><ClaimBadge issueId={i.id} /></> },
     { key: 'name', header: 'Başlık', sortValue: (i) => i.title, render: (i) => (
       <button type="button" className="is-title" onClick={() => v.onOpen(i.id)} aria-label={`${i.key} ${i.title}, önizle`}>{i.title}</button>
     ) },

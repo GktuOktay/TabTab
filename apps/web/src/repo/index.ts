@@ -50,6 +50,7 @@ function lazyHttpRepo(): Repo {
     docs: lazyModule('docs'),
     diagrams: lazyModule('diagrams'),
     search: lazyModule('search'),
+    agentWork: lazyModule('agentWork'),
   }
 }
 

@@ -56,7 +56,7 @@ describe('B3 migration', () => {
     db.pragma('foreign_keys = ON')
 
     const r = migrate(db)
-    expect(r.applied).toEqual(['0100_chat_realtime', '0200_documents_diagrams', '0201_files_search', '0300_git_updates'])
+    expect(r.applied.slice(0, 4)).toEqual(['0100_chat_realtime', '0200_documents_diagrams', '0201_files_search', '0300_git_updates'])
     const find = (q: string) =>
       (db.prepare("SELECT d.type, d.record_id FROM search_fts JOIN search_doc d ON d.id = search_fts.rowid WHERE search_fts MATCH ? ORDER BY d.type").all(q) as Array<{ type: string; record_id: string }>).map((x) => `${x.type}:${x.record_id}`)
     expect(find('"kullanici"*')).toEqual(['issue:I1']) // ı -> i katlanmış

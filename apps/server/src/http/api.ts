@@ -18,6 +18,7 @@ import { registerWorkRoutes } from '../work/routes.js'
 import { registerChatRoutes } from '../chat/routes.js'
 import { registerEventRoutes } from '../events/routes.js'
 import { registerScheduleRoutes } from '../schedules/routes.js'
+import { registerAgentWorkRoutes } from '../agentwork/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
@@ -196,6 +197,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerChatRoutes(app, deps)
   registerEventRoutes(app, deps)
   registerScheduleRoutes(app, deps)
+  registerAgentWorkRoutes(app, deps)
   registerDocRoutes(app, deps)
   await registerFileRoutes(app, deps)
   registerSearchRoutes(app, deps)

@@ -98,6 +98,13 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   createDiagramRequest: C(),
   acceptProposal: C(),
   rejectProposal: C(),
+  // ajan iş alımı ve kilit (WP-4, F-103): ajan alır/uzatır/bırakır; CEO zorla bırakır ve ayarları yönetir
+  claimIssue: A('write:issues'),
+  renewClaim: A('write:issues'),
+  releaseClaim: A('write:issues'),
+  forceReleaseClaim: C(),
+  setAgentWorkSettings: C(),
+  readAgentDesk: C({ mutating: false, audited: false }),
   // okuma (ajan için `read` kapsamı); müşteri görünümünde de çalışır
   readRecords: A('read', { mutating: false, audited: false }),
   // yalnız CEO

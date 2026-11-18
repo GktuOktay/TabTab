@@ -91,6 +91,14 @@ describe('connectLive', () => {
     expect(k.some((x) => JSON.stringify(x).includes('whatever'))).toBe(false)
   })
 
+  it('record.changed issue_claim / agent: Ajanlar masası ve rozet sorguları (agentwork) yenilenir', async () => {
+    connectLive(qc, { EventSourceImpl: ES })
+    const es = FakeES.all[0]!
+    es.emit('record.changed', { type: 'issue_claim', id: 'C1' })
+    await tick()
+    expect(keysInvalidated()).toContainEqual(['agentwork'])
+  })
+
   it('message: kanal ve mesaj sorguları yenilenir, abonelere ham olay iletilir', async () => {
     connectLive(qc, { EventSourceImpl: ES })
     const es = FakeES.all[0]!

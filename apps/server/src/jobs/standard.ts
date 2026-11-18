@@ -3,6 +3,7 @@ import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handler
 import type { BackupService } from '../backup/service.js'
 import type { Clock } from '../clock.js'
 import type { GitService } from '../git/service.js'
+import type { AgentWorkService } from '../agentwork/service.js'
 import type { JobDef } from './runner.js'
 import type { JobExecutor } from './worker.js'
 
@@ -21,6 +22,8 @@ export interface StandardJobsDeps {
   anchorsDir?: string | undefined
   /** B4: `poll` kipindeki git bağlantılarını yoklar (yalnız yerel klon okuma). */
   git?: GitService | undefined
+  /** WP-4: süresi dolan iş kilitlerini düşürür (dakikada bir). */
+  agentWork?: AgentWorkService | undefined
 }
 
 export function standardJobs(d: StandardJobsDeps): JobDef[] {
@@ -85,6 +88,10 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
         return { ok: r.failed === 0 || r.ok > 0, detail: { ...r } }
       },
     })
+  }
+  if (d.agentWork) {
+    const aw = d.agentWork
+    jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: () => ({ ok: true, detail: { expired: aw.expireDue() } }) })
   }
   if (d.backup) {
     const backup = d.backup

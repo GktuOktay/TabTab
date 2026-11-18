@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,7 @@ import { identityEnv } from '../auth/env.js'
 import { body, problem } from '../work/env.js'
 import { workEnv } from '../work/env.js'
 
+const LATEST_MIGRATION = (JSON.parse(readFileSync(fileURLToPath(new URL('../../migrations/meta/_journal.json', import.meta.url)), 'utf8')) as { entries: Array<{ idx: number; tag: string }> }).entries.sort((a, b) => b.idx - a.idx)[0]!.tag
 const CLI = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
 const dirs: string[] = []
 afterEach(() => {
@@ -35,7 +36,7 @@ describe('B4 güncelleme durumu (Ayarlar > Güncelleme için GET /system/update)
     const w = await workEnv()
     try {
       const s0 = body(await w.ceo('GET', '/system/update'))
-      expect(s0).toMatchObject({ current: { version: '1.2.3', commit: 'abc1234', migration: '0300_git_updates' }, maintenance: false, lastRun: null, runs: [] })
+      expect(s0).toMatchObject({ current: { version: '1.2.3', commit: 'abc1234', migration: LATEST_MIGRATION }, maintenance: false, lastRun: null, runs: [] })
       expect(s0.policy).toMatchObject({ issuer: 'https://token.actions.githubusercontent.com', workflow: '.github/workflows/release.yml' })
 
       const { UpdateRecordInput } = await import('@tabtab/api-contract')
