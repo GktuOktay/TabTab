@@ -144,3 +144,8 @@
 .dash-prj-need{color:var(--text)}
 .dash-prj-need a{font-weight:600}
 .dash-prj-bad{color:var(--danger)}
+
+/* Tab triyajı */
+.dash-tabbar{margin:0 0 8px;font-size:12px;color:var(--text-subtle)}
+.dash-tabbar kbd{font:inherit;padding:0 5px;border:1px solid var(--border);border-radius:4px}
+.dash-tri>li:focus-visible{outline:2px solid var(--focus,var(--brand,#0c66e4));outline-offset:-2px;border-radius:4px}

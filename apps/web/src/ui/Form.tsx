@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { Check, ChevronDown, TriangleAlert, X } from 'lucide-react'
 import { cx } from './cx'
-import { AutoTextarea } from './AutoTextarea'
+import { AutoTextarea, type AutoTextareaProps } from './AutoTextarea'
 
 /* ---------- Field ---------- */
 
@@ -97,7 +97,7 @@ export function DatePicker(props: Omit<InputProps, 'type'>) {
 
 /* ---------- Textarea ---------- */
 
-export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement>, FieldProps {
+export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement>, FieldProps, Pick<AutoTextareaProps, 'ghost' | 'onAcceptGhost'> {
   /** maxLength verilmişse sağ altta "n / max" sayacı gösterilir. */
   counter?: boolean
 }

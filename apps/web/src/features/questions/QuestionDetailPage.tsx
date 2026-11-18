@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star 
 import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
 import { useActions, useCustomerView, useQuestion, useQuestions } from '../../data'
 import type { Question } from '@tabtab/domain'
+import { usePreferences } from '../../app/preferences'
 import { fullDate, timeOfDay } from '../../mocks/format'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
@@ -11,6 +12,7 @@ import { useCarrySearch, usePhaseName, useProjectOf, useRecordNav } from './hook
 import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
 import { Prose } from './Prose'
+import { ghostOf } from './recommend'
 import './questions.css'
 
 const NONE = 'none'
@@ -134,6 +136,8 @@ function AnswerPanel({ q }: { q: Question }) {
   const [custom, setCustom] = useState('')
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
+  const tabOn = usePreferences((p) => p.tab.enabled)
+  const ghost = tabOn && !waitingAgent && choice !== CLARIFY && choice !== NONE ? ghostOf(q) : null
   const [busy, setBusy] = useState(false)
   /** null = otomatik (soru işareti varsa netleştirme); false = CEO "cevap olarak gönder" dedi. */
   const [override, setOverride] = useState<boolean | null>(null)
@@ -258,7 +262,20 @@ function AnswerPanel({ q }: { q: Question }) {
               {choice === CLARIFY && <Textarea aria-label="Neyi netleştirelim?" placeholder="Neyi netleştirmemizi istiyorsunuz?" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} />}
             </div>
           </fieldset>
-          <Textarea label="Yorum (isteğe bağlı)" help="Şıkla birlikte kaydedilir." rows={3} value={comment} onChange={(e) => setComment(e.target.value)} disabled={busy} />
+          <Textarea
+            label="Yorum (isteğe bağlı)"
+            help="Şıkla birlikte kaydedilir."
+            rows={3}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            disabled={busy}
+            ghost={ghost?.text}
+            onAcceptGhost={(t) => {
+              if (!ghost) return
+              setChoice(ghost.optionId)
+              setComment(t)
+            }}
+          />
           {detected && (
             <div className="qa-clarify-note" role="status">
               <span>{asClarification ? 'Netleştirme isteği olarak gönderilecek' : 'Cevap olarak gönderilecek'}</span>

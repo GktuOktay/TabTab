@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs } from '../../ui'
+import { Button, Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs, Toggle } from '../../ui'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from '../../app/preferences'
 import { NotificationPrefs } from './settings'
 import { AuditTab } from './AuditTab'
@@ -50,7 +50,7 @@ function ProductRepos() {
 
 /** /ayarlar: sekmeler `?t=genel|denetim`. */
 export function SettingsPage() {
-  const { theme, motion, setTheme, setMotion } = usePreferences()
+  const { theme, motion, setTheme, setMotion, tab: tabPrefs, setTab: setTabPrefs } = usePreferences()
   const [params, setParams] = useSearchParams()
   const raw = params.get('t')
   const tab = TABS.some((t) => t.id === raw) ? (raw as string) : 'genel'
@@ -92,6 +92,13 @@ export function SettingsPage() {
                 <div><b id="tema-l">Tema</b><div className="u-margin-top-8"><Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((v) => ({ value: v, label: THEME_LABEL[v] }))} /></div></div>
                 <div><b id="hareket-l">Animasyonlar</b><p className="subtle small">Geçiş ve vurgu animasyonları. Azaltılmış: yalnız solma; Kapalı: animasyon yok.</p><div className="u-margin-top-8"><Segmented<Motion> aria-label="Animasyonlar" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
               </div>
+            </Card>
+            <Card aria-labelledby="s-t">
+              <h2 id="s-t" className="dash-card-h u-font-size-14">Tab kısayolları</h2>
+              <p className="subtle small">Cevap alanında soluk öneriyi Tab ile kabul et; Panoda Sıradaki kararlar listesinde Tab ile öneriyi kabul edip sonraki satıra geç. Onay ve imza asla Tab ile verilmez.</p>
+              <div className="u-margin-top-8"><Toggle label="Tab kısayolları" checked={tabPrefs.enabled} onChange={(v) => setTabPrefs({ enabled: v })} /></div>
+              <div className="u-margin-top-8"><Toggle label="Tab ile cevap onayını bir daha sorma" checked={tabPrefs.skipConfirm} onChange={(v) => setTabPrefs({ skipConfirm: v })} disabled={!tabPrefs.enabled} /></div>
+              <div className="u-margin-top-8"><Button size="sm" variant="subtle" onClick={() => setTabPrefs({ tourSeen: false })}>Tab turunu yeniden göster</Button></div>
             </Card>
             <ProductRepos />
             <Card aria-labelledby="s-p">
