@@ -73,7 +73,8 @@ describe('araçlar', () => {
     expect(await names(narrow.token)).toEqual(['SR'])
     expect(await names(wide.token)).toEqual(['SR', 'TT'])
     const item = structured(await (await m.client(wide.token)).callTool({ name: 'list_projects', arguments: {} })).items[0]
-    expect(Object.keys(item).sort()).toEqual(['code', 'id', 'status', 'title'])
+    expect(Object.keys(item).sort()).toEqual(['code', 'id', 'status', 'untrusted'])
+    expect(item.untrusted).toEqual({ title: expect.any(String) })
   })
 
   it('get_issue: kapsam içi tam kayıt (untrusted ayrı), kapsam dışı ve yok not_found; sürüm yanıtta', async () => {
@@ -89,7 +90,9 @@ describe('araçlar', () => {
     const ok = await c.callTool({ name: 'get_issue', arguments: { idOrKey: i1.key } })
     expect(isError(ok)).toBe(false)
     const s = structured(ok)
-    expect(s.issue).toMatchObject({ id: i1.id, key: i1.key, title: 'Birinci', projectId: sr.id })
+    expect(s.issue).toMatchObject({ id: i1.id, key: i1.key, projectId: sr.id })
+    expect(s.issue.title).toBeUndefined()
+    expect(s.untrusted.title).toBe('Birinci')
     expect(typeof s.version).toBe('number')
     expect(s.untrusted.description).toBe('gövde metni')
     expect(s.untrusted.comments[0]).toMatchObject({ text: 'merhaba' })

@@ -65,7 +65,6 @@ export const getSpec = defineTool({
         spec: {
           id: s.id,
           key: s.key,
-          title: s.title,
           projectId: s.projectId,
           status: s.status,
           currentVersionN: s.versionN,
@@ -78,6 +77,7 @@ export const getSpec = defineTool({
         gates: current ? s.gates.map((g) => ({ name: g.name, status: g.status })) : [],
         version: row.version,
         untrusted: {
+          title: s.title,
           body: text,
           findings: s.findings.filter((f) => current || f.versionN === n).map((f) => ({ id: f.id, gate: f.gate, severity: f.severity, open: f.open, versionN: f.versionN ?? null, text: f.text })),
           comments: s.comments,

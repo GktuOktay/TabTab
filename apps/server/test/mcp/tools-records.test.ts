@@ -169,7 +169,7 @@ describe('onay, yorum, karar, okuma', () => {
 
     const exp = await call(c, 'list_expectations', { status: ['open'] })
     expect(exp.s.items).toHaveLength(1)
-    expect(exp.s.items[0]).toMatchObject({ title: 'Beklenen', status: 'open', untrusted: { description: 'AÇIKLAMA' } })
+    expect(exp.s.items[0]).toMatchObject({ status: 'open', untrusted: { title: 'Beklenen', description: 'AÇIKLAMA' } })
     expect(JSON.stringify(exp.s.items[0], (k, v) => (k === 'untrusted' ? undefined : v))).not.toContain('AÇIKLAMA')
 
     const notes = await call(c, 'list_notifications', { project: 'SR' })

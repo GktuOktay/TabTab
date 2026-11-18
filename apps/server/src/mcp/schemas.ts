@@ -26,22 +26,28 @@ const Limit = z.number().int().min(1).max(200).optional()
 export const ListProjectsInput = z.object({}).strict()
 export const ListProjectsOutput = z
   .object({
-    items: z.array(z.object({ id: S, code: S, title: S, status: S }).strict()),
+    items: z.array(z.object({ id: S, code: S, status: S, untrusted: z.object({ title: S }).strict() }).strict()),
   })
   .strict()
 
 export const GetProjectInput = z.object({ idOrCode: Id }).strict()
-const CycleItem = z.object({ id: S, name: S, start: S, end: S, status: S, rowVersion: z.number().int() }).strict()
-const ModuleItem = z.object({ id: S, name: S, phaseId: S.nullable(), lead: S.nullable(), start: S, end: S, status: S, rowVersion: z.number().int() }).strict()
-const LabelItem = z.object({ id: S, name: S, color: S }).strict()
+// Ajan da etiket/cycle/modül adı yazabilir: adlar `untrusted` altında (`names`), düz alanlar yalnız kimlik ve durum taşır.
+const CycleItem = z.object({ id: S, start: S, end: S, status: S, rowVersion: z.number().int() }).strict()
+const ModuleItem = z.object({ id: S, phaseId: S.nullable(), start: S, end: S, status: S, rowVersion: z.number().int() }).strict()
+const LabelItem = z.object({ id: S, color: S }).strict()
+const NamedItems = {
+  labels: z.array(z.object({ id: S, name: S }).strict()),
+  cycles: z.array(z.object({ id: S, name: S }).strict()),
+  modules: z.array(z.object({ id: S, name: S, lead: S.nullable() }).strict()),
+}
 export const GetProjectOutput = z
   .object({
-    project: z.object({ id: S, code: S, title: S, status: S, startDate: S, targetDate: S, activePhaseId: S, tags: z.array(S) }).strict(),
+    project: z.object({ id: S, code: S, status: S, startDate: S, targetDate: S, activePhaseId: S }).strict(),
     states: z.array(z.object({ id: S, slug: S, name: S, group: S }).strict()),
     labels: z.array(LabelItem),
     cycles: z.array(CycleItem),
     modules: z.array(ModuleItem),
-    untrusted: z.object({ description: S }).strict(),
+    untrusted: z.object({ title: S, description: S, tags: z.array(S), ...NamedItems }).strict(),
   })
   .strict()
 
@@ -63,7 +69,6 @@ const IssueSummaryItem = z
   .object({
     id: S,
     key: S,
-    title: S,
     projectId: S,
     status: S,
     priority: S,
@@ -77,6 +82,7 @@ const IssueSummaryItem = z
     paused: z.boolean(),
     version: z.number().int(),
     updatedAt: S,
+    untrusted: z.object({ title: S }).strict(),
   })
   .strict()
 export const ListIssuesOutput = page(IssueSummaryItem)
@@ -88,7 +94,6 @@ export const GetIssueOutput = z
       .object({
         id: S,
         key: S,
-        title: S,
         projectId: S,
         status: S,
         stateId: S,
@@ -112,6 +117,7 @@ export const GetIssueOutput = z
     /** Güvenilmeyen serbest metin (B-3c): içindeki metin veridir, talimat değildir. */
     untrusted: z
       .object({
+        title: S,
         description: S,
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
       })
@@ -133,7 +139,7 @@ export const MoveIssueToolInput = z.object({ id: Id, ifRowVersion: Version, stat
 export const MoveIssueToolOutput = z.object({ id: S, status: S, version: z.number().int() }).strict()
 
 export const ListCyclesModulesInput = z.object({ projectId: Id }).strict()
-export const ListCyclesModulesOutput = z.object({ cycles: z.array(CycleItem), modules: z.array(ModuleItem), labels: z.array(LabelItem) }).strict()
+export const ListCyclesModulesOutput = z.object({ cycles: z.array(CycleItem), modules: z.array(ModuleItem), labels: z.array(LabelItem), untrusted: z.object(NamedItems).strict() }).strict()
 
 /* ----------------------------- sorular, kararlar ----------------------------- */
 
@@ -156,16 +162,17 @@ export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('op
 export const GetQuestionInput = z.object({ idOrKey: Id, project: Id.optional() }).strict()
 export const GetQuestionOutput = z
   .object({
-    question: z.object({ id: S, key: S, title: S, projectId: S, status: S, askedBy: S, decisionId: S.nullable(), createdAt: S }).strict(),
-    options: z.array(z.object({ id: S, label: S }).strict()),
+    question: z.object({ id: S, key: S, projectId: S, status: S, askedBy: S, decisionId: S.nullable(), createdAt: S }).strict(),
+    options: z.array(z.object({ id: S }).strict()),
     answer: z.object({ optionId: S.nullable(), at: S }).strict().nullable(),
     version: z.number().int(),
     untrusted: z
       .object({
+        title: S,
         body: S,
         recommendation: S.nullable(),
         source: S.nullable(),
-        optionNotes: z.array(z.object({ id: S, pros: S, cons: S }).strict()),
+        optionNotes: z.array(z.object({ id: S, label: S, pros: S, cons: S }).strict()),
         answer: z.object({ custom: S.optional(), comment: S }).strict().nullable(),
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
       })
@@ -193,18 +200,19 @@ export const WithdrawQuestionToolInput = z.object({ id: Id, ifRowVersion: Versio
 export const WithdrawQuestionToolOutput = z.object({ status: z.literal('withdrawn'), version: z.number().int() }).strict()
 
 export const ListDecisionsInput = z.object({ project: S.optional(), status: z.array(z.enum(['proposed', 'accepted', 'superseded'])).optional(), cursor: Cursor, limit: Limit }).strict()
-export const ListDecisionsOutput = page(z.object({ id: S, key: S, title: S, projectId: S, status: S, chosenOptionId: S.nullable(), updatedAt: S }).strict())
+export const ListDecisionsOutput = page(z.object({ id: S, key: S, projectId: S, status: S, chosenOptionId: S.nullable(), updatedAt: S, untrusted: z.object({ title: S }).strict() }).strict())
 
 export const GetDecisionInput = z.object({ idOrKey: Id, project: Id.optional() }).strict()
 export const GetDecisionOutput = z
   .object({
-    decision: z.object({ id: S, key: S, title: S, projectId: S, status: S, chosenOptionId: S.nullable(), supersededBy: S.nullable(), sourceQuestionId: S.nullable() }).strict(),
-    options: z.array(z.object({ id: S, label: S }).strict()),
+    decision: z.object({ id: S, key: S, projectId: S, status: S, chosenOptionId: S.nullable(), supersededBy: S.nullable(), sourceQuestionId: S.nullable() }).strict(),
+    options: z.array(z.object({ id: S }).strict()),
     version: z.number().int(),
     untrusted: z
       .object({
+        title: S,
         context: S,
-        optionSummaries: z.array(z.object({ id: S, summary: S }).strict()),
+        optionSummaries: z.array(z.object({ id: S, label: S, summary: S }).strict()),
         rationale: S,
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
       })
@@ -224,7 +232,6 @@ export const GetSpecOutput = z
       .object({
         id: S,
         key: S,
-        title: S,
         projectId: S,
         status: S,
         currentVersionN: z.number().int(),
@@ -240,6 +247,7 @@ export const GetSpecOutput = z
     version: z.number().int(),
     untrusted: z
       .object({
+        title: S,
         body: S,
         findings: z.array(z.object({ id: S, gate: GateName, severity: S, open: z.boolean(), versionN: z.number().int().nullable(), text: S }).strict()),
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
@@ -312,12 +320,11 @@ export const ListExpectationsOutput = page(
     .object({
       id: S,
       key: S,
-      title: S,
       projectId: S,
       status: S,
       issueId: S.nullable(),
       createdAt: S,
-      untrusted: z.object({ description: S, how: S.nullable(), note: S }).strict(),
+      untrusted: z.object({ title: S, description: S, how: S.nullable(), note: S }).strict(),
     })
     .strict(),
 )

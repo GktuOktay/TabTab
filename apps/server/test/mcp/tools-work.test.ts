@@ -20,7 +20,7 @@ describe('proje ve iş araçları', () => {
     expect(JSON.stringify(r.s.project)).not.toContain('AÇIKLAMA')
     expect((await call(c, 'get_project', { idOrCode: tt.key })).s.code).toBe('not_found')
     const cm = await call(c, 'list_cycles_modules', { projectId: 'SR' })
-    expect(Object.keys(cm.s).sort()).toEqual(['cycles', 'labels', 'modules'])
+    expect(Object.keys(cm.s).sort()).toEqual(['cycles', 'labels', 'modules', 'untrusted'])
     expect((await call(c, 'list_cycles_modules', { projectId: tt.id })).s.code).toBe('not_found')
   })
 
