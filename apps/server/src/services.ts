@@ -2,6 +2,7 @@ import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
+import { RunnerService } from './runner/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -75,6 +76,8 @@ export interface Services {
   importer: ImportService
   /** WP-4: ajan iş alımı ve kilit */
   agentWork: AgentWorkService
+  /** spec-0007: TabTab Runner */
+  runner: RunnerService
 }
 
 export interface ServicesDeps {
@@ -141,5 +144,6 @@ export function createServices(d: ServicesDeps): Services {
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs),
     agentWork: new AgentWorkService(core),
+    runner: new RunnerService(core),
   }
 }

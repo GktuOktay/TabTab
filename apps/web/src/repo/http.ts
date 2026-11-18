@@ -5,6 +5,7 @@ import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
 import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
 import { makeAgentWork } from './http-agentwork'
+import { makeRunner } from './http-runner'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
 import { makeChat } from './http-chat'
 import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
@@ -205,5 +206,6 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     diagrams: makeDiagrams(client),
     search: makeSearch(client),
     agentWork: makeAgentWork(client),
+    runner: makeRunner(client),
   }
 }

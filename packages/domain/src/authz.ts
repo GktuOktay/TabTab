@@ -105,6 +105,13 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   forceReleaseClaim: C(),
   setAgentWorkSettings: C(),
   readAgentDesk: C({ mutating: false, audited: false }),
+  // TabTab Runner (spec-0007): ajan gelen kutusunu okur, ölçüm yazar, çalışma özeti saklar; CEO ayar/ölçüm yönetir. İmza/onay/cevap yok.
+  readAgentInbox: A('read', { mutating: false, audited: false }),
+  recordRunnerRun: A('read', { audited: false }),
+  saveWorkSummary: A('read'),
+  readRunner: C({ mutating: false, audited: false }),
+  setRunnerSettings: C(),
+  addRunnerBaseline: C(),
   // okuma (ajan için `read` kapsamı); müşteri görünümünde de çalışır
   readRecords: A('read', { mutating: false, audited: false }),
   // yalnız CEO

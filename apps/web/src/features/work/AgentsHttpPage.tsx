@@ -4,6 +4,7 @@ import { Lock, Pause, Play } from 'lucide-react'
 import { useCustomerView } from '../../data'
 import type { AgentDeskInfo, AgentTokenStateT, AgentWorkStatusT, IssueClaimInfo, WaitingItemInfo } from '../../repo'
 import { Avatar, Button, Card, EmptyState, Input, Lozenge, Modal, PageHeader, RelativeTime, Skeleton, Textarea, pushFlag, type LozengeTone } from '../../ui'
+import { RunnerCard } from './RunnerCard'
 import { useAgentDesk, useAgentWorkActions, useAgentWorkSettings } from './agentWorkHooks'
 import './work.css'
 
@@ -57,6 +58,7 @@ function Content() {
         </div>
       )}
       <IntakeSettings />
+      <RunnerCard />
       <ReleaseModal claim={releasing} onClose={() => setReleasing(null)} />
     </>
   )
