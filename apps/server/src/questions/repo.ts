@@ -32,7 +32,12 @@ export interface QuestionRow {
   source: string | null
   message_id: string | null
   withdrawn_reason: string | null
+  /** 1 = CEO netleştirme istedi (durum `open` kalır; API `clarification_requested` türetir, spec-0005). */
+  clarification: 0 | 1
 }
+
+/** API durumu: `open` + netleştirme bekliyor = `clarification_requested`. */
+export const effectiveStatus = (r: Pick<QuestionRow, 'status' | 'clarification'>): QuestionRow['status'] | 'clarification_requested' => (r.status === 'open' && r.clarification === 1 ? 'clarification_requested' : r.status)
 
 export interface OptionRow {
   id: string
@@ -50,6 +55,17 @@ export interface AnswerRow {
   comment: string | null
   by: 'ceo'
   at: string
+}
+
+export interface AnswerFeedRow {
+  seq: number
+  question_id: string
+  key: string
+  option_id: string | null
+  custom: string | null
+  comment: string | null
+  at: string
+  kind: 'answer' | 'clarification'
 }
 
 export interface DecisionRow {
@@ -95,8 +111,16 @@ export class QuestionRepo {
       params.push(...f.projects)
     }
     if (f.status?.length) {
-      sql.push(`q.status IN (${f.status.map(() => '?').join(',')})`)
-      params.push(...f.status)
+      // `open` yalnız cevabı CEO'dan beklenenler; `clarification_requested` top ajandayken (status open + clarification 1).
+      const parts: string[] = []
+      const plain = f.status.filter((x) => x !== 'open' && x !== 'clarification_requested')
+      if (plain.length) {
+        parts.push(`q.status IN (${plain.map(() => '?').join(',')})`)
+        params.push(...plain)
+      }
+      if (f.status.includes('open')) parts.push("(q.status = 'open' AND q.clarification = 0)")
+      if (f.status.includes('clarification_requested')) parts.push("(q.status = 'open' AND q.clarification = 1)")
+      sql.push(`(${parts.join(' OR ')})`)
     }
     return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'q.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
   }
@@ -104,8 +128,8 @@ export class QuestionRepo {
   insertQuestion(r: QuestionRow): void {
     this.db
       .prepare(
-        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason)`,
+        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification)`,
       )
       .run(r)
   }
@@ -116,6 +140,16 @@ export class QuestionRepo {
 
   optionsOf(questionId: string): OptionRow[] {
     return this.db.prepare('SELECT id, label, pros, cons, position FROM question_option WHERE question_id = ? ORDER BY position, id').all(questionId) as OptionRow[]
+  }
+
+  /** Cevap yokken (netleştirme sürerken) şıkları ajanın revizyonuyla değiştirir. */
+  replaceOptions(questionId: string, next: Array<{ id: string; label: string; pros?: string | undefined; cons?: string | undefined }>): void {
+    this.db.prepare('DELETE FROM question_option WHERE question_id = ?').run(questionId)
+    next.forEach((o, i) => this.insertOption(o.id, questionId, o, i))
+  }
+
+  insertClarification(c: { seq: number; questionId: string; commentId: string; at: string }): void {
+    this.db.prepare('INSERT INTO question_clarification (seq, question_id, comment_id, at) VALUES (?, ?, ?, ?)').run(c.seq, c.questionId, c.commentId, c.at)
   }
 
   answerOf(questionId: string): AnswerRow | null {
@@ -137,16 +171,25 @@ export class QuestionRepo {
 
   openQuestionCount(scope: Scope): number {
     const w = scope.where(QCOLS)
-    return (this.db.prepare(`SELECT COUNT(*) AS c FROM question q WHERE q.status = 'open' AND q.archived_at IS NULL AND ${w.sql}`).get(...w.params) as { c: number }).c
+    return (this.db.prepare(`SELECT COUNT(*) AS c FROM question q WHERE q.status = 'open' AND q.clarification = 0 AND q.archived_at IS NULL AND ${w.sql}`).get(...w.params) as { c: number }).c
   }
 
   /* ---------- cevap imleci (§20.9 C-3) ---------- */
 
-  answersSince(scope: Scope, since: number, limit: number): Array<AnswerRow & { key: string }> {
+  /** Cevaplar ve netleştirme istekleri tek akışta, `seq` sırasıyla (aynı küresel sayaç). */
+  answersSince(scope: Scope, since: number, limit: number): AnswerFeedRow[] {
     const w = scope.where(QCOLS)
     return this.db
-      .prepare(`SELECT a.*, q.key AS key FROM question_answer a JOIN question q ON q.id = a.question_id WHERE a.seq > ? AND ${w.sql} ORDER BY a.seq LIMIT ?`)
-      .all(since, ...w.params, limit) as Array<AnswerRow & { key: string }>
+      .prepare(
+        `SELECT * FROM (
+           SELECT a.seq AS seq, a.question_id AS question_id, q.key AS key, a.option_id AS option_id, a.custom AS custom, a.comment AS comment, a.at AS at, 'answer' AS kind
+             FROM question_answer a JOIN question q ON q.id = a.question_id WHERE a.seq > ? AND ${w.sql}
+           UNION ALL
+           SELECT c.seq, c.question_id, q.key, NULL, NULL, m.text, c.at, 'clarification'
+             FROM question_clarification c JOIN question q ON q.id = c.question_id JOIN comment m ON m.id = c.comment_id WHERE c.seq > ? AND ${w.sql}
+         ) ORDER BY seq LIMIT ?`,
+      )
+      .all(since, ...w.params, since, ...w.params, limit) as AnswerFeedRow[]
   }
 
   agentCursor(agentId: string): number {
@@ -154,7 +197,7 @@ export class QuestionRepo {
   }
 
   maxAnswerSeq(): number {
-    return (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM question_answer').get() as { m: number }).m
+    return (this.db.prepare('SELECT MAX(COALESCE((SELECT MAX(seq) FROM question_answer), 0), COALESCE((SELECT MAX(seq) FROM question_clarification), 0)) AS m').get() as { m: number }).m
   }
 
   /** İmleç yalnız ileri gider (`MAX(last_seq, upTo)`); dönüş yeni değer. */

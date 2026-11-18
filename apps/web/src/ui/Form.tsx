@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { Check, ChevronDown, TriangleAlert, X } from 'lucide-react'
 import { cx } from './cx'
+import { AutoTextarea } from './AutoTextarea'
 
 /* ---------- Field ---------- */
 
@@ -108,7 +109,7 @@ export function Textarea({ label, required, help, error, ok, className, counter,
       {({ id, describedBy, invalid }) => (
         <>
           <div className={cx('input', invalid && 'invalid', disabled && 'disabled')}>
-            <textarea id={id} value={value} maxLength={maxLength} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
+            <AutoTextarea id={id} value={value} maxLength={maxLength} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
           </div>
           {counter && maxLength && (
             <span className="help right" aria-hidden="true">

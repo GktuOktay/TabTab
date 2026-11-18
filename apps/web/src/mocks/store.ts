@@ -95,6 +95,8 @@ import {
   buildSpecFromDecision,
   canAcceptDecision,
   canAnswer,
+  canReplyToQuestion,
+  canRequestClarification,
   canStart,
   canSupersede,
   canSign,
@@ -237,6 +239,10 @@ export interface StoreActions {
   setCustomerView: (on: boolean) => void
   /** Soruyu cevapla; kilitlenir, bildirim üretir, sayaçlar düşer. Yalnız CEO. */
   answerQuestion: (id: string, input: AnswerInput, as?: Principal) => void
+  /** spec-0005: CEO netleştirme ister; soru açık kalır (`clarification_requested`), metin iç yorum olarak diziye girer. Yalnız CEO. */
+  requestClarification: (id: string, text: string, as?: Principal) => boolean
+  /** spec-0005: ajan netleştirmeyi yorumla yanıtlar (şık/öneri revizyonu isteğe bağlı); soru yeniden `open` olur ve CEO'ya bildirim gider. Yalnız ajan. */
+  replyToQuestion: (id: string, text: string, revise?: { options?: Array<{ label: string; pros?: string; cons?: string }>; recommendation?: string }, as?: Principal) => boolean
   /**
    * Spec'i imzala (passkey simülasyonu). Ön koşul: durum "İmza bekliyor", tüm kapılar geçti/gerekmiyor, açık bulgu 0; yalnız CEO.
    * Reddedilirse `{ok:false, reason}`, hata flag'i ve denetim kaydı. Başarıda bağlı Engelli işleri Yapılacak'a geçirir.
@@ -671,8 +677,52 @@ export const useStore = create<MockStore>()((set, get) => ({
         ...s.notifications.map((n) => (n.recordId === id && n.kind === 'soru' ? { ...n, read: true } : n)),
       ],
     }))
-    ok(p, 'answerQuestion', 'question', id, `${q.key} cevaplandı`, 'open', 'answered')
+    ok(p, 'answerQuestion', 'question', id, `${q.key} cevaplandı`, q.status, 'answered')
     pushFlag({ channel: 'basari', title: `${q.key} cevaplandı`, description: `${q.askedBy} bilgilendirildi.` })
+  },
+
+  requestClarification: (id, text, as) => {
+    const p = guard(as, 'requestClarification', 'question', id)
+    if (!p) return false
+    const q = get().questions.find((x) => x.id === id)
+    const chk = canRequestClarification(q, text, p)
+    if (!chk.ok || !q) return deny(p, 'requestClarification', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason)
+    const at = nowIso()
+    const c = { id: nid('c'), author: 'ceo', text: text.trim(), at, visibility: 'internal' as const }
+    set((s) => ({
+      questions: s.questions.map((x) => (x.id === id ? { ...x, status: 'clarification_requested', updatedAt: at, comments: [...x.comments, c] } : x)),
+      notifications: s.notifications.map((n) => (n.recordId === id && n.kind === 'soru' ? { ...n, read: true } : n)),
+    }))
+    ok(p, 'requestClarification', 'question', id, `${q.key} için netleştirme istendi`, q.status, 'clarification_requested')
+    return true
+  },
+
+  replyToQuestion: (id, text, revise, as) => {
+    const p = guard(as ?? mockAgent('business-analyst'), 'replyToQuestion', 'question', id)
+    if (!p) return false
+    const q = get().questions.find((x) => x.id === id)
+    const chk = canReplyToQuestion(q, text, p)
+    if (!chk.ok || !q) return deny(p, 'replyToQuestion', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason)
+    const at = nowIso()
+    const c = { id: nid('c'), author: actorOf(p), text: text.trim(), at, visibility: 'internal' as const }
+    set((s) => ({
+      questions: s.questions.map((x) =>
+        x.id === id
+          ? {
+              ...x,
+              status: 'open',
+              updatedAt: at,
+              comments: [...x.comments, c],
+              ...(revise?.options ? { options: revise.options.map((o, i) => ({ id: `${x.id}-o${Date.now()}${i}`, label: o.label, pros: o.pros ?? '', cons: o.cons ?? '' })), recommendedOptionId: null } : {}),
+              ...(revise?.recommendation !== undefined ? { recommendation: revise.recommendation } : {}),
+            }
+          : x,
+      ),
+      notifications: [mk({ kind: 'soru', title: `${q.key} · netleştirme yanıtı`, meta: `${actorOf(p)} · ${projectName(s, q.projectId)}`, projectId: q.projectId, to: `/p/${q.projectId}/sorular/${q.id}`, recordId: q.id, tone: 'teal' }), ...s.notifications],
+    }))
+    ok(p, 'replyToQuestion', 'question', id, `${q.key} netleştirmesi yanıtlandı`, 'clarification_requested', 'open')
+    eventFlag('Yeni soru', { channel: 'soru', title: `${q.key} · ${q.title}`, description: 'Cevap bekliyor.' })
+    return true
   },
 
   signSpec: (id, as) => {

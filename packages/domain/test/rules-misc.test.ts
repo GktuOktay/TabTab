@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALLOWED_LINKS, buildDecisionFromQuestion, canAcceptDecision, canAnswer, canSupersede, canWithdraw, checkComment, checkLink, checkProject, checkRange, checkRef, checkTitle, firstDeny, isVisible, visibleRecords, visibleRef } from '../src/index.js'
+import { ALLOWED_LINKS, buildDecisionFromQuestion, canAcceptDecision, canAnswer, canReplyToQuestion, canRequestClarification, canSupersede, canWithdraw, checkComment, checkLink, checkProject, checkRange, checkRef, checkTitle, firstDeny, isVisible, visibleRecords, visibleRef } from '../src/index.js'
 import { CEO, agent, mkDecision, mkQuestion } from './fixtures.js'
 
 describe('K-13 oluşturma doğrulaması', () => {
@@ -33,6 +33,30 @@ describe('K-14 / K-15a soru', () => {
     expect(canWithdraw(q, 'x', CEO).ok).toBe(true)
     expect(canWithdraw(q, ' ', CEO)).toMatchObject({ code: 'validation_failed' })
     expect(canWithdraw(mkQuestion({ status: 'answered', askedBy: 'ba' }), 'x', agent('ba'))).toMatchObject({ sub: 'question_closed' })
+  })
+})
+
+describe('spec-0005 netleştirme döngüsü', () => {
+  const waiting = mkQuestion({ status: 'clarification_requested' })
+  it('netleştirme isteği yalnız CEO, açık (ya da zaten netleştirmede) soruda, boş olmayan metinle', () => {
+    expect(canRequestClarification(mkQuestion(), 'Bu hangi ortam?', CEO).ok).toBe(true)
+    expect(canRequestClarification(waiting, 'bir de şu', CEO).ok).toBe(true)
+    expect(canRequestClarification(mkQuestion(), 'x', agent('ba'))).toMatchObject({ code: 'agent_not_allowed' })
+    expect(canRequestClarification(undefined, 'x', CEO)).toMatchObject({ status: 404 })
+    expect(canRequestClarification(mkQuestion({ status: 'answered' }), 'x', CEO)).toMatchObject({ sub: 'question_closed' })
+    expect(canRequestClarification(mkQuestion(), '  ', CEO)).toMatchObject({ code: 'validation_failed', fields: [{ path: 'text', code: 'required' }] })
+  })
+  it('ajan yanıtı yalnız netleştirme bekleyen soruya; CEO yorum yazar (yanıt değil); boş metin yok', () => {
+    expect(canReplyToQuestion(waiting, 'şu ortam', agent('ba')).ok).toBe(true)
+    expect(canReplyToQuestion(mkQuestion(), 'şu ortam', agent('ba'))).toMatchObject({ status: 409, sub: 'wrong_stage' })
+    expect(canReplyToQuestion(waiting, 'x', CEO)).toMatchObject({ code: 'agent_not_allowed' })
+    expect(canReplyToQuestion(waiting, ' ', agent('ba'))).toMatchObject({ code: 'validation_failed' })
+    expect(canReplyToQuestion(undefined, 'x', agent('ba'))).toMatchObject({ status: 404 })
+  })
+  it('netleştirme sürerken CEO kesin cevap verebilir; ajan hâlâ cevaplayamaz; geri çekme sürer', () => {
+    expect(canAnswer(waiting, { optionId: 'a' }, CEO).ok).toBe(true)
+    expect(canAnswer(waiting, { optionId: 'a' }, agent('ba'))).toMatchObject({ code: 'agent_not_allowed' })
+    expect(canWithdraw(mkQuestion({ status: 'clarification_requested', askedBy: 'ba' }), 'vazgeçtim', agent('ba')).ok).toBe(true)
   })
 })
 

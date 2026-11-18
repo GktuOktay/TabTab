@@ -34,6 +34,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   addComment: A('write:comments'),
   addIssueComment: A('write:comments'),
   answerQuestion: C(),
+  /** spec-0005: CEO netleştirme ister; ajan yalnız yorumla yanıtlar (`replyToQuestion`), cevap/kapatma CEO'dadır. */
+  requestClarification: C(),
+  replyToQuestion: A('write:questions'),
   convertQuestionToDecision: C(),
   acceptDecision: C({ webauthn: true }),
   supersedeDecision: C({ webauthn: true }),

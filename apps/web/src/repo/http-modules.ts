@@ -283,6 +283,10 @@ export function makeQuestions(c: HttpClient): QuestionsRepo {
       const r = await c.request('POST', `/questions/${enc(id)}/answer`, { body: JSON.parse(JSON.stringify(body)), schema: QuestionSchema, ifMatch: true, resource: `/questions/${enc(id)}` })
       return r.ok ? succeed(toQuestion(r.data)) : r
     },
+    async clarify(id, text) {
+      const r = await c.request('POST', `/questions/${enc(id)}:clarify`, { body: { text }, schema: QuestionSchema, ifMatch: true, resource: `/questions/${enc(id)}` })
+      return r.ok ? succeed(toQuestion(r.data)) : r
+    },
     async comment(id, text) {
       const r = await c.request('POST', `/questions/${enc(id)}/comments`, { body: { text }, schema: CommentSchema })
       return r.ok ? succeed(null) : r

@@ -187,6 +187,8 @@ const AnswerItem = z
   .object({
     questionId: S,
     key: S,
+    /** `clarification`: CEO cevap vermedi, netleştirme istedi; metni `untrusted.comment` içinde. Yanıt: `reply_to_question`. */
+    kind: z.enum(['answer', 'clarification']),
     answer: z.object({ optionId: S.nullable() }).strict(),
     at: S,
     seq: z.number().int(),
@@ -194,6 +196,22 @@ const AnswerItem = z
   })
   .strict()
 export const GetAnswersSinceOutput = z.object({ items: z.array(AnswerItem), cursor: z.number().int() }).strict()
+
+export const ReplyToQuestionToolInput = z
+  .object({
+    id: Id,
+    text: z.string().trim().min(1).max(5000),
+    options: z
+      .array(z.object({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional() }).strict())
+      .min(1)
+      .max(6)
+      .optional()
+      .describe('Revised option list (replaces the current options). Omit to keep them.'),
+    recommendation: z.string().max(2000).optional(),
+    ...ReqIdem,
+  })
+  .strict()
+export const ReplyToQuestionToolOutput = z.object({ status: z.literal('open'), commentId: S, version: z.number().int() }).strict()
 
 export const AckAnswersInput = z.object({ upTo: z.number().int().min(0) }).strict()
 export const AckAnswersOutput = z.object({ cursor: z.number().int() }).strict()
@@ -358,8 +376,8 @@ export const GetContextOutput = z
   .object({
     project: T({ id: S, code: S, status: S }, { title: S }),
     decisions: z.array(T({ key: S, chosenOptionId: S.nullable(), acceptedAt: S }, { title: S })),
-    openQuestions: z.array(T({ key: S, askedAt: S }, { title: S })),
-    newAnswers: z.array(T({ questionId: S, key: S, optionId: S.nullable(), seq: z.number().int(), at: S }, { custom: S.optional(), comment: S })),
+    openQuestions: z.array(T({ key: S, askedAt: S, status: z.enum(['open', 'clarification_requested']) }, { title: S })),
+    newAnswers: z.array(T({ questionId: S, key: S, kind: z.enum(['answer', 'clarification']), optionId: S.nullable(), seq: z.number().int(), at: S }, { custom: S.optional(), comment: S })),
     specs: z.array(T({ key: S, status: S, versionN: z.number().int(), signed: z.boolean() }, { title: S })),
     myIssues: z.array(T({ key: S, status: S, blockedBy: z.array(S) }, { title: S })),
     openExpectations: z.array(T({ key: S, createdAt: S }, { title: S })),

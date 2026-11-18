@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Paperclip, Send, X } from 'lucide-react'
-import { Button, Tooltip } from '../../ui'
+import { AutoTextarea, Button, Tooltip } from '../../ui'
 import { useStore } from '../../mocks/store'
 import { dyn } from '../../ui/dyn'
 
@@ -93,7 +93,7 @@ export function Composer({ onSend, disabled }: { onSend: (text: string) => void;
         </ul>
       )}
       <div className="cmp-row">
-        <textarea
+        <AutoTextarea maxHeight="40vh"
           ref={ta}
           className="cmp-ta"
           aria-label="Mesaj"

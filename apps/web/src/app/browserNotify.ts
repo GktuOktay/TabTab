@@ -166,7 +166,8 @@ export function useBrowserNotify() {
     const items: PendingItem[] = [
       ...questions.data
         .filter((q) => q.status === 'open')
-        .map((q): PendingItem => ({ id: q.id, kind: 'question', code: code(q.projectId), title: q.title, href: `/sorular/${q.id}` })),
+        // Netleştirme sonrası ajan yanıtı soruyu yeniden "cevap bekliyor" yapar: bekleme turu (yorum sayısı) kimliğe girer.
+        .map((q): PendingItem => ({ id: `${q.id}#${q.comments.length}`, kind: 'question', code: code(q.projectId), title: q.title, href: `/sorular/${q.id}` })),
       ...approvals.data
         .filter((a) => a.status === 'pending')
         .map((a): PendingItem => ({

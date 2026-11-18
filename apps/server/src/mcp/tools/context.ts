@@ -59,10 +59,11 @@ export const getContext = defineTool({
 
     const openQuestions = inc.has('open_questions')
       ? services.questions
-          .list(principal, { project: [pid], status: ['open'], limit: 200 })
+          .list(principal, { project: [pid], status: ['open', 'clarification_requested'], limit: 200 })
           .items.filter((q) => after(q.createdAt))
           .slice(0, N)
-          .map((q) => ({ key: q.key, askedAt: q.createdAt, untrusted: { title: q.title } }))
+          
+          .map((q) => ({ key: q.key, askedAt: q.createdAt, status: q.status as 'open' | 'clarification_requested', untrusted: { title: q.title } }))
       : []
 
     const newAnswers: Out['newAnswers'] = []
@@ -76,7 +77,7 @@ export const getContext = defineTool({
           if (e instanceof AppError) continue
           throw e
         }
-        newAnswers.push({ questionId: a.questionId, key: a.key, optionId: a.answer.optionId, seq: a.seq, at: a.at, untrusted: { ...(a.answer.custom !== undefined ? { custom: a.answer.custom } : {}), comment: a.answer.comment } })
+        newAnswers.push({ questionId: a.questionId, key: a.key, kind: a.kind, optionId: a.answer.optionId, seq: a.seq, at: a.at, untrusted: { ...(a.answer.custom !== undefined ? { custom: a.answer.custom } : {}), comment: a.answer.comment } })
       }
     }
 

@@ -23,6 +23,7 @@ export interface Actions {
   removeRelation(id: string, targetId: string): Promise<Result<null>>
   addIssueComment(id: string, text: string): Promise<Result<null>>
   answerQuestion(id: string, input: AnswerInput): Promise<Result<Question>>
+  requestClarification(id: string, text: string): Promise<Result<Question>>
   addQuestionComment(id: string, text: string): Promise<Result<null>>
   convertQuestionToDecision(id: string): Promise<Result<Decision>>
   acceptDecision(id: string, optionId: string): Promise<Result<Decision>>
@@ -68,6 +69,7 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     removeRelation: w((id: string, target: string) => repo.issues.removeRelation(id, target)),
     addIssueComment: w((id: string, text: string) => repo.issues.addComment(id, text)),
     answerQuestion: w((id: string, i: AnswerInput) => repo.questions.answer(id, i)),
+    requestClarification: w((id: string, text: string) => repo.questions.clarify(id, text)),
     addQuestionComment: w((id: string, text: string) => repo.questions.comment(id, text)),
     convertQuestionToDecision: w((id: string) => repo.questions.toDecision(id)),
     acceptDecision: w((id: string, opt: string) => repo.decisions.accept(id, opt)),

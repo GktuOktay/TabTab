@@ -107,6 +107,7 @@ beforeAll(async () => {
         source: null,
         message_id: null,
         withdrawn_reason: null,
+        clarification: 0,
       })
     }
   })

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Hash, Send, User } from 'lucide-react'
-import { Avatar, Button, CountBadge, EmptyState, PageHeader, pushFlag } from '../../ui'
+import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, PageHeader, pushFlag } from '../../ui'
 import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage } from '../../data/chat'
 import { useCustomerView } from '../../data'
 import { dayLabel, timeOfDay } from '../../mocks/format'
@@ -142,7 +142,7 @@ export function HttpChatPage() {
                 </div>
                 <div className="cmp">
                   <div className="cmp-row">
-                    <textarea
+                    <AutoTextarea maxHeight="40vh"
                       className="cmp-ta"
                       aria-label="Mesaj"
                       placeholder="Ajanlara yazın. @ajan-adı ile anın, Enter gönderir, Shift+Enter satır ekler."

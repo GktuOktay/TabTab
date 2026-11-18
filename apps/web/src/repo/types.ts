@@ -80,6 +80,8 @@ export interface QuestionsRepo {
   list(): Promise<Result<Question[]>>
   get(id: string): Promise<Result<Question>>
   answer(id: string, input: AnswerInput): Promise<Result<Question>>
+  /** spec-0005: cevap yerine netleştirme iste (soru açık kalır). */
+  clarify(id: string, text: string): Promise<Result<Question>>
   comment(id: string, text: string): Promise<Result<null>>
   /** Cevaplanan soru -> 'önerildi' karar. */
   toDecision(id: string): Promise<Result<Decision>>

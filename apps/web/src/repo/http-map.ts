@@ -56,6 +56,7 @@ export function toModule(m: C<typeof ModuleSchema>): Module {
  */
 export const QUESTION_STATUS_FROM_API: Record<C<typeof QuestionSchema>['status'], Question['status']> = {
   open: 'open',
+  clarification_requested: 'clarification_requested',
   answered: 'answered',
   withdrawn: 'withdrawn',
   converted: 'decided',

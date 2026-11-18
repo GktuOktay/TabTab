@@ -3,15 +3,15 @@ import { baseShape } from './projects.js'
 import { Cursor, PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
 import { Nonce } from './system.js'
 
-export const Comment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime }).openapi('Comment')
+export const Comment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, visibility: z.enum(['internal', 'customer']).optional() }).openapi('Comment')
 
 export const QuestionOption = z.strictObject({ id: z.string(), label: z.string(), pros: z.string(), cons: z.string() }).openapi('QuestionOption')
 export const QuestionAnswer = z
   .strictObject({ optionId: z.string().nullable(), custom: z.string().optional(), comment: z.string(), by: z.literal('ceo'), at: IsoDateTime })
   .openapi('QuestionAnswer')
 
-/** §20.9 C-20: soru durumu `open|answered|withdrawn|converted`. */
-export const QuestionStatus = z.enum(['open', 'answered', 'withdrawn', 'converted'])
+/** §20.9 C-20: soru durumu `open|answered|withdrawn|converted`; spec-0005: `clarification_requested` = CEO netleştirme istedi (soru açık, top ajanda). */
+export const QuestionStatus = z.enum(['open', 'clarification_requested', 'answered', 'withdrawn', 'converted'])
 export const Question = z
   .strictObject({
     ...baseShape,
@@ -71,12 +71,20 @@ export const AnswerQuestionInput = z
   .strictObject({ optionId: z.string().min(1).optional(), custom: z.string().trim().min(1).max(5000).optional(), comment: z.string().max(5000).optional() })
   .refine((v) => (v.optionId === undefined) !== (v.custom === undefined), { message: 'optionId ya da custom (yalnız biri)' })
   .openapi('AnswerQuestionInput')
+/** spec-0005: CEO cevap vermeden netleştirme ister (ya da geri soru sorar); metin yorum dizisine ve ajan akışına düşer. */
+export const RequestClarificationInput = z.strictObject({ text: z.string().trim().min(1).max(5000) }).openapi('RequestClarificationInput')
+/** spec-0005: ajan netleştirmeyi yorumla yanıtlar; isteğe bağlı şık/öneri revizyonu. Ajan cevaplayamaz. */
+export const ReplyToQuestionInput = z
+  .strictObject({ text: z.string().trim().min(1).max(5000), options: z.array(OptionInput).min(1).max(6).optional(), recommendation: z.string().max(2000).optional() })
+  .openapi('ReplyToQuestionInput')
 export const WithdrawQuestionInput = z.strictObject({ reason: Reason }).openapi('WithdrawQuestionInput')
 
 export const AnswerItem = z
   .strictObject({
     questionId: Ulid,
     key: z.string(),
+    /** `clarification`: cevap değil, CEO'nun netleştirme isteği (metin `answer.comment`'ta). Eksikse `answer`. */
+    kind: z.enum(['answer', 'clarification']).optional(),
     answer: z.strictObject({ optionId: z.string().nullable().optional(), custom: z.string().optional(), comment: z.string() }),
     at: IsoDateTime,
     seq: z.number().int().min(1),

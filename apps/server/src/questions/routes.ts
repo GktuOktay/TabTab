@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AcceptDecisionInput, AckAnswersInput, AnswerQuestionInput, AnswersQuery, CreateCommentInput, CreateQuestionInput, CreateSpecFromDecisionInput, ListDecisionsQuery, ListQuestionsQuery, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
+import { AcceptDecisionInput, AckAnswersInput, AnswerQuestionInput, AnswersQuery, CreateCommentInput, CreateQuestionInput, CreateSpecFromDecisionInput, ListDecisionsQuery, ListQuestionsQuery, ReplyToQuestionInput, RequestClarificationInput, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -33,6 +33,19 @@ export function registerQuestionRoutes(app: FastifyInstance, deps: ApiDeps): voi
   app.post(`/questions/:id(${KEY})/answer`, { config: { action: 'answerQuestion', recordType: 'question', idem: 'optional' } }, async (request, reply) => {
     const match = ifMatchOf(request)
     const { row, body } = audited(reply, questions.answer(writeCtx(request), param(request), parse(AnswerQuestionInput, request.body), match))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
+  app.post(`/questions/:id(${KEY})::clarify`, { config: { action: 'requestClarification', recordType: 'question', idem: 'optional' } }, async (request, reply) => {
+    const match = ifMatchOf(request)
+    const { row, body } = audited(reply, questions.requestClarification(writeCtx(request), param(request), parse(RequestClarificationInput, request.body), match))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
+  app.post(`/questions/:id(${KEY})::reply`, { config: { action: 'replyToQuestion', recordType: 'question', idem: 'optional' } }, async (request, reply) => {
+    const { row, body } = audited(reply, questions.reply(writeCtx(request), param(request), parse(ReplyToQuestionInput, request.body)))
     setEtag(reply, row.id, row.version)
     return body
   })

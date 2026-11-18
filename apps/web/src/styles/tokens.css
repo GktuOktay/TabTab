@@ -126,6 +126,8 @@ kbd{display:inline-block;padding:0 5px;min-width:18px;text-align:center;border:1
 .input.disabled{background:var(--bg-neutral);border-color:transparent;color:var(--text-disabled);cursor:not-allowed}
 .input input,.input select,.input textarea{flex:1;min-width:0;border:0;outline:0;background:none;color:inherit;font:14px/20px Inter;padding:7px 0}
 .input textarea{resize:vertical;min-height:72px}
+textarea.autota{resize:none;overflow-y:hidden}
+.input textarea.autota{resize:none;min-height:0}
 .input select{appearance:none;cursor:pointer}
 .input .i{color:var(--text-subtlest)}
 input::placeholder,textarea::placeholder{color:var(--text-subtlest)}

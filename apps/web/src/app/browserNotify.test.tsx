@@ -54,11 +54,24 @@ describe('tarayıcı bildirimleri', () => {
     addQuestion('q-yeni')
     expect(created).toHaveLength(1)
     expect(created[0].title).toBe('Yeni soru')
-    expect(created[0].opts.tag).toBe('q-yeni')
+    expect(created[0].opts.tag).toBe('q-yeni#0')
     expect(created[0].opts.icon).toBe('/favicon.svg')
     expect(created[0].opts.body).toContain('Başlık q-yeni')
     act(() => useStore.setState((s) => ({ questions: [...s.questions] })))
     expect(created).toHaveLength(1)
+  })
+
+  it('netleştirme sonrası ajan yanıtı soruyu yeniden bekleyen yapar: tekrar bildirim çıkar (spec-0005)', () => {
+    mount()
+    addQuestion('q-net')
+    expect(created).toHaveLength(1)
+    act(() => useStore.getState().requestClarification('q-net', 'Hangi sürüm?'))
+    expect(created).toHaveLength(1) // top ajandadır; CEO'ya bildirim yok
+    act(() => {
+      useStore.getState().replyToQuestion('q-net', 'Şu sürüm.', undefined, { kind: 'agent', agentId: 'business-analyst', tokenId: 't', scopes: ['read', 'write:questions'], projects: '*' })
+    })
+    expect(created).toHaveLength(2)
+    expect(created[1].opts.tag).toBe('q-net#2')
   })
 
   it('sekme görünürken çıkarmaz', () => {

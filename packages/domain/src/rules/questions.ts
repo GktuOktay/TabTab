@@ -18,9 +18,30 @@ export interface AnswerInput {
 export function canAnswer(q: Pick<Question, 'key' | 'status' | 'options'> | undefined, input: AnswerInput, p: Principal): Result {
   if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) soru cevaplayamaz.`)
   if (!q) return deny('not_found', 'Soru bulunamadı.')
-  if (q.status !== 'open') return violation('question_closed', `${q.key} cevaplanmış ya da kapalı.`)
+  if (!isOpenish(q.status)) return violation('question_closed', `${q.key} cevaplanmış ya da kapalı.`)
   if (input.optionId !== null && !q.options.some((o) => o.id === input.optionId)) return deny('validation_failed', 'Şık bu soruya ait değil.', { fields: [{ path: 'optionId', code: 'unknown' }] })
   if (input.optionId === null && !input.custom?.trim() && q.options.length) return deny('validation_failed', '"Hiçbiri" için özel cevap metni gerekir.', { fields: [{ path: 'custom', code: 'required' }] })
+  return ok()
+}
+
+/** Cevap bekleyen sorular: `open` ve netleştirme sürerken `clarification_requested` (spec-0005). */
+const isOpenish = (s: Question['status']): boolean => s === 'open' || s === 'clarification_requested'
+
+/** spec-0005 K-14a: netleştirme isteği yalnız CEO'dan; soru açık (ya da zaten netleştirmede) ve metin boş değil. */
+export function canRequestClarification(q: Pick<Question, 'key' | 'status'> | undefined, text: string, p: Principal): Result {
+  if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) netleştirme isteği açamaz.`)
+  if (!q) return deny('not_found', 'Soru bulunamadı.')
+  if (!isOpenish(q.status)) return violation('question_closed', `${q.key} cevaplanmış ya da kapalı.`)
+  if (!text.trim()) return deny('validation_failed', 'Netleştirme isteği için metin gerekir.', { fields: [{ path: 'text', code: 'required' }] })
+  return ok()
+}
+
+/** spec-0005 K-14b: ajan netleştirmeyi yorumla yanıtlar; yalnız `clarification_requested` soruya. Soruyu cevaplayamaz/kapatamaz. */
+export function canReplyToQuestion(q: Pick<Question, 'key' | 'status'> | undefined, text: string, p: Principal): Result {
+  if (p.kind !== 'agent') return deny('agent_not_allowed', 'Netleştirme yanıtı yalnız ajandan gelir (CEO yorum yazar).')
+  if (!q) return deny('not_found', 'Soru bulunamadı.')
+  if (q.status !== 'clarification_requested') return violation('wrong_stage', `${q.key} netleştirme beklemiyor.`)
+  if (!text.trim()) return deny('validation_failed', 'Yanıt metni boş olamaz.', { fields: [{ path: 'text', code: 'required' }] })
   return ok()
 }
 
@@ -29,7 +50,7 @@ export function canWithdraw(q: Pick<Question, 'key' | 'status' | 'askedBy'> | un
   if (!q) return deny('not_found', 'Soru bulunamadı.')
   if (p.kind === 'system') return deny('agent_not_allowed', 'Sistem soru geri çekemez.')
   if (p.kind === 'agent' && q.askedBy !== p.agentId) return deny('agent_not_allowed', `Ajan (${p.agentId}) yalnız kendi sorusunu geri çekebilir.`)
-  if (q.status !== 'open') return violation('question_closed', `${q.key} açık değil.`)
+  if (!isOpenish(q.status)) return violation('question_closed', `${q.key} açık değil.`)
   if (!reason.trim()) return deny('validation_failed', 'Geri çekme gerekçesi zorunlu.', { fields: [{ path: 'reason', code: 'required' }] })
   return ok()
 }

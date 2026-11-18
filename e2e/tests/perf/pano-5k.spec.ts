@@ -68,6 +68,12 @@ test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)'
   const total = ((await api.ok(api.call('GET', '/issues?limit=1'))).json.total as number | undefined) ?? 0
   expect(total).toBeGreaterThanOrEqual(ISSUES)
 
+  // CEO kovası (600 istek/dk) önceki testlerden dolu olabilir; perf projesi ayrı işçide koştuğundan bütçe izi yok: 429 bitene dek bekle.
+  for (let i = 0; i < 45; i++) {
+    if ((await api.call('GET', '/counters')).status !== 429) break
+    await new Promise((r) => setTimeout(r, 2_000))
+  }
+
   const slow: Array<{ url: string; ms: number }> = []
   ceo.on('requestfinished', (r) => {
     const t = r.timing()

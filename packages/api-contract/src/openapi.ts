@@ -166,6 +166,8 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/questions', tag: 'questions', summary: 'Soru aç', auth: 'CA', body: qst.CreateQuestionInput, idempotency: 'required', ok: { 201: qst.CreateQuestionResponse } })
   add({ method: 'get', path: '/questions/{id}', tag: 'questions', summary: 'Soru', auth: 'CA', ok: { 200: qst.Question }, errors: [404] })
   add({ method: 'post', path: '/questions/{id}/answer', tag: 'questions', summary: 'Soruyu cevapla', auth: 'C', ifMatch: true, body: qst.AnswerQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
+  add({ method: 'post', path: '/questions/{id}:clarify', tag: 'questions', summary: 'Netleştirme iste (CEO)', auth: 'C', ifMatch: true, body: qst.RequestClarificationInput, ok: { 200: qst.Question }, errors: [403, 409] })
+  add({ method: 'post', path: '/questions/{id}:reply', tag: 'questions', summary: 'Netleştirmeyi yanıtla (ajan)', auth: 'A', body: qst.ReplyToQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
   add({ method: 'post', path: '/questions/{id}:withdraw', tag: 'questions', summary: 'Soruyu geri çek', auth: 'CA', ifMatch: true, body: qst.WithdrawQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
   add({ method: 'post', path: '/questions/{id}:to-decision', tag: 'questions', summary: 'Sorudan karar', auth: 'C', ifMatch: true, ok: { 201: qst.Decision }, errors: [403, 409] })
   add({ method: 'get', path: '/answers', tag: 'questions', summary: 'Cevaplar (imleçli)', auth: 'A', query: qst.AnswersQuery, ok: { 200: qst.AnswersResponse } })

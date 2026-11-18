@@ -72,7 +72,7 @@ html[data-motion="off"] .chat-dots i,html[data-motion="reduced"] .chat-dots i{an
 /* mesaj kutusu */
 .cmp{position:relative;border-top:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:8px}
 .cmp-row{display:flex;gap:8px;align-items:flex-end}
-.cmp-ta{flex:1;min-width:0;resize:vertical;min-height:56px;max-height:200px;padding:8px 12px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border-input);border-radius:var(--r)}
+.cmp-ta{flex:1;min-width:0;resize:none;min-height:56px;max-height:40vh;padding:8px 12px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border-input);border-radius:var(--r)}
 .cmp-ta:focus-visible{outline:2px solid var(--focus);outline-offset:0}
 .cmp-hint{font-size:12px}
 .cmp-hint kbd{padding:0 4px;border:1px solid var(--border-bold);border-radius:var(--r-sm);font-size:11px}

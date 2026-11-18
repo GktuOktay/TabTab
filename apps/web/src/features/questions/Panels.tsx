@@ -40,11 +40,11 @@ export function CommentList({ comments, onAdd, readOnly }: { comments: Comment[]
   const agents = useAgentList()
   const customerView = useCustomerView()
   const [text, setText] = useState('')
-  const shown = customerView ? comments.filter((c) => c.author === 'ceo') : comments
+  const shown = customerView ? comments.filter((c) => c.author === 'ceo' && c.visibility !== 'internal') : comments
   return (
     <div>
       {shown.length === 0 && <p className="qa-muted">Henüz yorum yok.</p>}
-      <ul className="qa-comments">
+      <ul className="qa-comments" aria-label="Konuşma">
         {shown.map((c) => {
           const ag = COLORS(c.author, agents)
           return (

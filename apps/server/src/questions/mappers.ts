@@ -1,7 +1,7 @@
 import type { Scope } from '../core/scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
-import type { AnswerRow, DecisionRow, OptionRow, QuestionRepo, QuestionRow } from './repo.js'
+import { effectiveStatus, type AnswerRow, type DecisionRow, type OptionRow, type QuestionRepo, type QuestionRow } from './repo.js'
 
 // Satır -> yanıt (§20.9 C-30). Soru ve karar domain biçimini korur (tip eşitlik testi); sunucuya özgü ek alanlar
 // (`recommendation`, `source`, `withdrawnReason`, `answerSeq`, `description`) yanıtta EK alan olarak döner, sözleşme şemasını bozmaz.
@@ -28,13 +28,13 @@ export function mapQuestion(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
   const answer = repo.answerOf(r.id)
   return {
     ...base(r),
-    status: r.status,
+    status: effectiveStatus(r),
     askedBy: r.asked_by,
     body: r.body,
     options: repo.optionsOf(r.id).map(mapOption),
     recommendedOptionId: null as string | null,
     answer: answer ? mapAnswer(answer) : null,
-    comments: work.commentsOf(scope, 'question', r.id).map(mapComment),
+    comments: work.commentsOf(scope, 'question', r.id).map((c) => ({ ...mapComment(c), visibility: c.visibility })),
     roundId: null as string | null,
     decisionId: repo.decisionIdOf(r.id),
     recommendation: r.recommendation,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Star } from 'lucide-react'
-import { Button, DetailLayout, Lozenge, Radio, Textarea } from '../../ui'
+import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
+import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
 import { useActions, useCustomerView, useQuestion, useQuestions } from '../../data'
 import type { Question } from '@tabtab/domain'
 import { fullDate, timeOfDay } from '../../mocks/format'
@@ -14,6 +14,7 @@ import { Prose } from './Prose'
 import './questions.css'
 
 const NONE = 'none'
+const CLARIFY = 'clarify'
 const ANSWER_DELAY_MS = 400
 
 function OptionsTable({ q }: { q: Question }) {
@@ -91,7 +92,7 @@ function RoundProgress({ q }: { q: Question }) {
   const idx = round.findIndex((x) => x.id === q.id)
   const prev = round[idx - 1]
   const next = round[idx + 1]
-  const answered = round.filter((x) => x.status !== 'open').length
+  const answered = round.filter((x) => x.status !== 'open' && x.status !== 'clarification_requested').length
   const to = (x: Question) => `/sorular/${x.id}${search}`
   return (
     <div className="qa-round" aria-label="Soru turu ilerlemesi">
@@ -125,19 +126,45 @@ function RoundProgress({ q }: { q: Question }) {
 
 function AnswerPanel({ q }: { q: Question }) {
   const scopedTo = useScopedTo()
-  const { answerQuestion, convertQuestionToDecision } = useActions()
+  const { answerQuestion, requestClarification, convertQuestionToDecision } = useActions()
   const navigate = useNavigate()
-  const locked = q.status !== 'open'
+  const waitingAgent = q.status === 'clarification_requested'
+  const locked = q.status !== 'open' && !waitingAgent
   const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
   const [custom, setCustom] = useState('')
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  /** null = otomatik (soru işareti varsa netleştirme); false = CEO "cevap olarak gönder" dedi. */
+  const [override, setOverride] = useState<boolean | null>(null)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
+  // Şıksız serbest metinde '?' = netleştirme isteği (spec-0005). Şık seçiliyse hiç sezilmez.
+  const free = choice === NONE ? custom : choice === '' ? comment : ''
+  const detected = (choice === NONE || choice === '') && free.includes('?')
+  const asClarification = choice === CLARIFY || (detected && override !== false)
+
   const submit = () => {
-    if (!choice) return setError('Bir şık seçin ya da "Hiçbiri, şöyle olsun" deyin.')
+    if (asClarification) {
+      const text = [custom.trim(), comment.trim()].filter(Boolean).join('\n\n') || (choice === '' ? comment.trim() : '')
+      if (!text) return setError('Neyi netleştirmemizi istediğinizi yazın.')
+      setError('')
+      setBusy(true)
+      timer.current = window.setTimeout(() => {
+        void requestClarification(q.id, text).then((r) => {
+          setBusy(false)
+          if (r.ok) {
+            setCustom('')
+            setComment('')
+            setOverride(null)
+            if (choice === CLARIFY) setChoice(q.recommendedOptionId ?? '')
+          }
+        })
+      }, ANSWER_DELAY_MS)
+      return
+    }
+    if (!choice) return setError('Bir şık seçin, "Hiçbiri, şöyle olsun" deyin ya da netleştirme isteyin.')
     if (choice === NONE && !custom.trim()) return setError('Nasıl olmasını istediğinizi yazın.')
     setError('')
     setBusy(true)
@@ -162,6 +189,15 @@ function AnswerPanel({ q }: { q: Question }) {
         <Lozenge tone={QUESTION_STATUS[q.status].tone}>{QUESTION_STATUS[q.status].label}</Lozenge>
       </div>
       <RoundProgress q={q} />
+      {waitingAgent && (
+        <div className="qa-band" role="status">
+          <MessageCircleQuestion size={16} strokeWidth={1.75} aria-hidden="true" />
+          <div>
+            <strong>Netleştirme istediniz</strong>
+            <div className="qa-band-sub">Ajanın yanıtı bekleniyor; yanıt gelince bildirim alırsınız. İsterseniz yine de cevaplayabilirsiniz.</div>
+          </div>
+        </div>
+      )}
       {locked ? (
         <>
           <div className="qa-locked">
@@ -215,17 +251,27 @@ function AnswerPanel({ q }: { q: Question }) {
             ))}
             <div className={choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
               <Radio name={`q-${q.id}`} value={NONE} checked={choice === NONE} onChange={() => setChoice(NONE)} label="Hiçbiri, şöyle olsun" />
-              {choice === NONE && <Textarea aria-label="Nasıl olsun?" placeholder="Nasıl olmasını istiyorsunuz?" rows={2} value={custom} onChange={(e) => setCustom(e.target.value)} />}
+              {choice === NONE && <Textarea aria-label="Nasıl olsun?" placeholder="Nasıl olmasını istiyorsunuz?" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} />}
+            </div>
+            <div className={choice === CLARIFY ? 'qa-opt sel' : 'qa-opt'}>
+              <Radio name={`q-${q.id}`} value={CLARIFY} checked={choice === CLARIFY} onChange={() => setChoice(CLARIFY)} label="Netleştirme istiyorum" />
+              {choice === CLARIFY && <Textarea aria-label="Neyi netleştirelim?" placeholder="Neyi netleştirmemizi istiyorsunuz?" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} />}
             </div>
           </fieldset>
           <Textarea label="Yorum (isteğe bağlı)" help="Şıkla birlikte kaydedilir." rows={3} value={comment} onChange={(e) => setComment(e.target.value)} disabled={busy} />
+          {detected && (
+            <div className="qa-clarify-note" role="status">
+              <span>{asClarification ? 'Netleştirme isteği olarak gönderilecek' : 'Cevap olarak gönderilecek'}</span>
+              <Toggle size="sm" label="Netleştirme isteği olarak gönder" checked={asClarification} onChange={(v) => setOverride(v)} disabled={busy} />
+            </div>
+          )}
           {error && (
             <p className="qa-error" role="alert">
               {error}
             </p>
           )}
           <Button variant="primary" type="submit" loading={busy} className="qa-submit">
-            Cevapla
+            {asClarification ? 'Netleştirme iste' : 'Cevapla'}
           </Button>
         </form>
       )}

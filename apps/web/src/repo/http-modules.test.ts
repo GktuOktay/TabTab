@@ -216,7 +216,7 @@ describe('HttpRepo sorular ve kararlar', () => {
     server.use(http.get(`${B}/questions`, () => HttpResponse.json(page([question(ID.q1, { status: 'converted' }), question(uid(12), { status: 'withdrawn' }), question(uid(13))]))))
     const r = await make().questions.list()
     expect(r.ok && r.data.map((q) => q.status)).toEqual(['decided', 'withdrawn', 'open'])
-    expect(QUESTION_STATUS_FROM_API).toEqual({ open: 'open', answered: 'answered', withdrawn: 'withdrawn', converted: 'decided' })
+    expect(QUESTION_STATUS_FROM_API).toEqual({ open: 'open', clarification_requested: 'clarification_requested', answered: 'answered', withdrawn: 'withdrawn', converted: 'decided' })
   })
 
   it('answer: şık cevabı If-Match ile; "hiçbiri" custom metne eşlenir', async () => {
@@ -233,6 +233,21 @@ describe('HttpRepo sorular ve kararlar', () => {
     await repo.questions.answer(ID.q1, { optionId: null, custom: 'Şöyle olsun' })
     expect(bodies[0]).toEqual({ ifm: `W/"${ID.q1}:2"`, body: { optionId: 'o1', comment: 'ok' } })
     expect((bodies[1] as { body: unknown }).body).toEqual({ custom: 'Şöyle olsun' })
+  })
+
+  it('clarify: :clarify If-Match ile { text } gönderir; clarification_requested durumu ve iç yorum ön yüze geçer', async () => {
+    const seen: unknown[] = []
+    server.use(
+      http.get(`${B}/questions/${ID.q1}`, () => HttpResponse.json(question(ID.q1), { headers: { ETag: `W/"${ID.q1}:2"` } })),
+      http.post(`${B}/questions/${ID.q1}\\:clarify`, async ({ request }) => {
+        seen.push({ ifm: request.headers.get('if-match'), body: await request.json() })
+        return HttpResponse.json(question(ID.q1, { status: 'clarification_requested', comments: [{ id: uid(40), author: 'ceo', text: 'Hangi sürüm?', at: AT, visibility: 'internal' }] }))
+      }),
+    )
+    const r = await make().questions.clarify(ID.q1, 'Hangi sürüm?')
+    expect(r.ok && r.data.status).toBe('clarification_requested')
+    expect(r.ok && r.data.comments[0]).toMatchObject({ author: 'ceo', visibility: 'internal' })
+    expect(seen).toEqual([{ ifm: `W/"${ID.q1}:2"`, body: { text: 'Hangi sürüm?' } }])
   })
 
   it('karar kabulü: /sign/options (accept) -> passkey -> :accept nonce+assertion, Idempotency-Key yok', async () => {

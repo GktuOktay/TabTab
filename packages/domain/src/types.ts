@@ -30,6 +30,8 @@ export interface Comment {
   author: string
   text: string
   at: string
+  /** Netleştirme dizisi ve ajan yorumları `internal`: müşteri görünümünde gizlenir (spec-0005). Yoksa mevcut davranış. */
+  visibility?: 'internal' | 'customer'
 }
 
 /* ---------- proje, faz, iş paketi, görev ---------- */
@@ -229,9 +231,9 @@ export interface QuestionAnswer {
 export interface Question extends BaseRecord {
   /**
    * `decided` = sunucudaki `converted` (cevaplanıp karara dönüşmüş; eşleme `QUESTION_STATUS_FROM_API`, §20.9 C-20);
-   * `withdrawn` = geri çekildi.
+   * `withdrawn` = geri çekildi. `clarification_requested` = CEO netleştirme istedi; soru açık kalır, top ajandadır (spec-0005).
    */
-  status: 'open' | 'answered' | 'decided' | 'withdrawn'
+  status: 'open' | 'clarification_requested' | 'answered' | 'decided' | 'withdrawn'
   /** Soruyu açan ajan id'si. */
   askedBy: string
   /** Bağlam ve anlatım gövdesi (markdown). */

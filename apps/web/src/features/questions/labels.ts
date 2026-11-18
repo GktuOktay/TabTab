@@ -3,6 +3,7 @@ import type { Decision, Question, Requirement } from '@tabtab/domain'
 
 export const QUESTION_STATUS: Record<Question['status'], { label: string; tone: LozengeTone }> = {
   open: { label: 'Cevap bekliyor', tone: 'q' },
+  clarification_requested: { label: 'Netleştirme bekliyor', tone: 'warn' },
   answered: { label: 'Cevaplandı', tone: 'prog' },
   decided: { label: 'Karar', tone: 'done' },
   withdrawn: { label: 'Geri çekildi', tone: 'def' },

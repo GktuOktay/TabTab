@@ -141,7 +141,7 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
             hi: !!cur && cur.nodes.includes(n.id),
             mark: n.mark,
             noted: requests.some((r) => r.nodeId === n.id && r.status === 'open'),
-            pin: q ? { key: q.key, answered: q.status !== 'open', id: q.id } : null,
+            pin: q ? { key: q.key, answered: q.status !== 'open' && q.status !== 'clarification_requested', id: q.id } : null,
             issue: iss ? { key: iss.key, id: iss.id } : null,
             onPin,
           },

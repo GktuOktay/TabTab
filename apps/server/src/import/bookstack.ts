@@ -309,6 +309,7 @@ export class ImportService {
       recommendation: null,
       source: `bookstack:page:${page.id}`,
       message_id: null,
+      clarification: 0,
       withdrawn_reason: null,
     }
     questions.insertQuestion(row)

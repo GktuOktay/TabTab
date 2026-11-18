@@ -1,9 +1,11 @@
 import type { z } from 'zod'
-import type { AcceptDecisionInput, AnswerQuestionInput, CreateCommentInput, CreateQuestionInput, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
+import type { AcceptDecisionInput, AnswerQuestionInput, CreateCommentInput, CreateQuestionInput, ReplyToQuestionInput, RequestClarificationInput, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import {
   buildDecisionFromQuestion,
   canAcceptDecision,
   canAnswer,
+  canReplyToQuestion,
+  canRequestClarification,
   canSupersede,
   canWithdraw,
   checkLink,
@@ -24,7 +26,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject, visibilityFor } from '../work/common.js'
 import { mapComment } from '../work/mappers.js'
 import { CUSTOM_OPTION_LABEL, mapAnswer, mapDecision, mapQuestion } from './mappers.js'
-import type { DecisionRow, QuestionRow } from './repo.js'
+import { effectiveStatus, type DecisionRow, type QuestionRow } from './repo.js'
 
 // Sorular, kararlar, yorumlar (T-18; K-14..K-17, K-15a, K-19, K-31). Kurallar domain'dedir (`canAnswer`, `canWithdraw`,
 // `buildDecisionFromQuestion`, `canAcceptDecision`, `canSupersede`); burası okur, çağırır, yazar ve denetler.
@@ -51,7 +53,7 @@ const ceoSession = (p: Principal): string => {
 
 const domainQuestion = (d: CoreDeps, r: QuestionRow): Pick<DQuestion, 'key' | 'status' | 'options' | 'askedBy'> => ({
   key: r.key,
-  status: r.status as DQuestion['status'],
+  status: effectiveStatus(r) as DQuestion['status'],
   askedBy: r.asked_by,
   options: d.questions.optionsOf(r.id).map((o) => ({ id: o.id, label: o.label, pros: o.pros ?? '', cons: o.cons ?? '' })),
 })
@@ -107,6 +109,7 @@ export class QuestionService {
         source: input.source ?? null,
         message_id: null,
         withdrawn_reason: null,
+        clarification: 0,
       }
       questions.insertQuestion(row)
       ;(input.options ?? []).forEach((o, i) => questions.insertOption(ids.next('qo'), id, o, i))
@@ -131,7 +134,7 @@ export class QuestionService {
       // Cevap sırası küresel sayaçtan, aynı işlemde (§20.9 C-3); cevap bir kez yazılır (TR-5 `question_answer_once`).
       const seq = repo.nextCounter('*', 'answer')
       questions.insertAnswer({ questionId: cur.id, seq, optionId: input.optionId ?? null, custom: input.custom ?? null, comment: input.comment ?? null, at: now })
-      questions.update('question', cur.id, { status: 'answered' }, now)
+      questions.update('question', cur.id, { status: 'answered', clarification: 0 }, now)
       notifications.markRecordRead('question', cur.id, ['soru'])
       notifications.notify({ event: 'info', title: `Cevaplandı: ${cur.title}`, meta: cur.key, projectId: cur.project_id, record: { type: 'question', id: cur.id, visibility: cur.visibility }, toPath: '/sorular', internalTitle: true })
       const row = questions.rawQuestion(cur.id)!
@@ -139,10 +142,72 @@ export class QuestionService {
         action: 'answerQuestion',
         recordType: 'question',
         recordId: cur.id,
-        ...auditDiff({ status: 'open' }, { status: 'answered', optionId: input.optionId ?? null, customHash: input.custom ? sha256Hex(input.custom) : null, answerSeq: seq }),
+        ...auditDiff({ status: effectiveStatus(cur) }, { status: 'answered', optionId: input.optionId ?? null, customHash: input.custom ? sha256Hex(input.custom) : null, answerSeq: seq }),
         summary: `${cur.key} cevaplandı`,
       })
       return { row, body: mapQuestion(questions, repo, scope, row) }
+    })
+  }
+
+  /* ===================== netleştirme (spec-0005) ===================== */
+
+  /**
+   * CEO cevap vermek yerine netleştirme ister: soru `open` kalır (`clarification_requested`), CEO metni yorum dizisine (iç) ve
+   * ajan akışına (`get_answers_since`, `kind: "clarification"`) yazılır; CEO'nun bekleyen-soru sayacı düşer (top ajandadır).
+   */
+  requestClarification(ctx: WriteCtx, ref: string, input: z.infer<typeof RequestClarificationInput>, match: IfMatch): Written<{ row: QuestionRow; body: QuestionView }> {
+    const { questions, repo, clock, ids, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = questions.questionByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      unwrap(canRequestClarification(domainQuestion(this.d, cur), input.text, ctx.principal))
+      const now = clock.nowIso()
+      const commentId = ids.next('cm')
+      repo.insertComment({ id: commentId, record_type: 'question', record_id: cur.id, author: 'ceo', text: input.text, at: now, visibility: 'internal' })
+      const seq = repo.nextCounter('*', 'answer')
+      questions.insertClarification({ seq, questionId: cur.id, commentId, at: now })
+      questions.update('question', cur.id, { clarification: 1 }, now)
+      notifications.markRecordRead('question', cur.id, ['soru'])
+      const row = questions.rawQuestion(cur.id)!
+      tx.audit({
+        action: 'requestClarification',
+        recordType: 'question',
+        recordId: cur.id,
+        ...auditDiff({ status: effectiveStatus(cur) }, { status: 'clarification_requested', textHash: sha256Hex(input.text), seq }),
+        summary: `${cur.key} için netleştirme istendi`,
+      })
+      return { row, body: mapQuestion(questions, repo, scope, row) }
+    })
+  }
+
+  /**
+   * Ajan netleştirmeyi yorumla yanıtlar (isteğe bağlı şık/öneri revizyonuyla). Soru yeniden `open` olur ve CEO'ya yeniden
+   * "cevap bekliyor" bildirimi gider. Ajan cevaplayamaz ya da kapatamaz (K-14); yorum her zaman iç.
+   */
+  reply(ctx: WriteCtx, ref: string, input: z.infer<typeof ReplyToQuestionInput>): Written<{ row: QuestionRow; body: QuestionView; commentId: string }> {
+    const { questions, repo, clock, ids, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = questions.questionByRef(scope, ref)
+      if (!cur) throw notFound()
+      unwrap(canReplyToQuestion(domainQuestion(this.d, cur), input.text, ctx.principal))
+      const now = clock.nowIso()
+      const commentId = ids.next('cm')
+      repo.insertComment({ id: commentId, record_type: 'question', record_id: cur.id, author: actorLabel(ctx.principal), text: input.text, at: now, visibility: 'internal' })
+      if (input.options) questions.replaceOptions(cur.id, input.options.map((o) => ({ id: ids.next('qo'), ...o })))
+      questions.update('question', cur.id, { clarification: 0, ...(input.recommendation !== undefined ? { recommendation: input.recommendation } : {}) }, now)
+      notifications.notify({ event: 'question_asked', title: `Netleştirme yanıtı: ${cur.title}`, meta: `${actorLabel(ctx.principal)} · ${cur.key}`, projectId: cur.project_id, record: { type: 'question', id: cur.id, visibility: cur.visibility }, toPath: '/sorular', internalTitle: true })
+      const row = questions.rawQuestion(cur.id)!
+      tx.audit({
+        action: 'replyToQuestion',
+        recordType: 'question',
+        recordId: cur.id,
+        ...auditDiff({ status: 'clarification_requested' }, { status: 'open', commentId, textHash: sha256Hex(input.text), optionsRevised: Boolean(input.options), recommendationRevised: input.recommendation !== undefined }),
+        summary: `${cur.key} netleştirmesi yanıtlandı`,
+      })
+      return { row, body: mapQuestion(questions, repo, scope, row), commentId }
     })
   }
 
@@ -156,10 +221,10 @@ export class QuestionService {
       if (!cur) throw notFound()
       assertMatch(match, cur)
       unwrap(canWithdraw(domainQuestion(this.d, cur), input.reason, ctx.principal))
-      questions.update('question', cur.id, { status: 'withdrawn', withdrawn_reason: input.reason }, clock.nowIso())
+      questions.update('question', cur.id, { status: 'withdrawn', withdrawn_reason: input.reason, clarification: 0 }, clock.nowIso())
       notifications.markRecordRead('question', cur.id, ['soru'])
       const row = questions.rawQuestion(cur.id)!
-      tx.audit({ action: 'withdrawQuestion', recordType: 'question', recordId: cur.id, ...auditDiff({ status: 'open' }, { status: 'withdrawn', reasonHash: sha256Hex(input.reason) }), summary: `${cur.key} geri çekildi` })
+      tx.audit({ action: 'withdrawQuestion', recordType: 'question', recordId: cur.id, ...auditDiff({ status: effectiveStatus(cur) }, { status: 'withdrawn', reasonHash: sha256Hex(input.reason) }), summary: `${cur.key} geri çekildi` })
       return { row, body: mapQuestion(questions, repo, scope, row) }
     })
   }
@@ -238,13 +303,13 @@ export class QuestionService {
   /* ===================== cevap imleci (§20.9 C-3) ===================== */
 
   /** `since` verilirse `seq > since` (imleç yazmaz); verilmezse `agent_cursor.last_seq`. */
-  answersSince(p: Principal, since: number | undefined): { items: Array<{ questionId: string; key: string; answer: { optionId: string | null; custom?: string; comment: string }; at: string; seq: number }>; cursor: number } {
+  answersSince(p: Principal, since: number | undefined): { items: Array<{ questionId: string; key: string; kind: 'answer' | 'clarification'; answer: { optionId: string | null; custom?: string; comment: string }; at: string; seq: number }>; cursor: number } {
     const scope = Scope.of(p)
     const from = since ?? (p.kind === 'agent' ? this.d.questions.agentCursor(p.agentId) : 0)
     const rows = this.d.questions.answersSince(scope, from, 200)
     const cursor = rows.length ? rows[rows.length - 1]!.seq : from
     return {
-      items: rows.map((r) => ({ questionId: r.question_id, key: r.key, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '' }, at: r.at, seq: r.seq })),
+      items: rows.map((r) => ({ questionId: r.question_id, key: r.key, kind: r.kind, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '' }, at: r.at, seq: r.seq })),
       cursor,
     }
   }

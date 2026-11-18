@@ -7,10 +7,10 @@ const WRITE: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs'
 
 describe('K-1 yetki matrisi', () => {
   it('AGENT_ACTIONS matristen türetilir; imza, onay, cevap, karar, silme, ret ajan için yok', () => {
-    for (const a of ['signSpec', 'decideApproval', 'rejectSpec', 'requestSpecChange', 'acceptDecision', 'supersedeDecision', 'deleteCycle', 'deleteModule', 'answerQuestion', 'convertQuestionToDecision', 'archiveIssue', 'completeExpectation', 'setVisibility', 'createProject', 'createAgentToken']) {
+    for (const a of ['signSpec', 'decideApproval', 'rejectSpec', 'requestSpecChange', 'acceptDecision', 'supersedeDecision', 'deleteCycle', 'deleteModule', 'answerQuestion', 'requestClarification', 'convertQuestionToDecision', 'archiveIssue', 'completeExpectation', 'setVisibility', 'createProject', 'createAgentToken']) {
       expect(AGENT_ACTIONS.has(a), a).toBe(false)
     }
-    for (const a of ['createIssue', 'createQuestion', 'reviseSpec', 'passGate', 'addComment', 'submitSpec', 'withdrawQuestion', 'requestApproval']) expect(AGENT_ACTIONS.has(a), a).toBe(true)
+    for (const a of ['createIssue', 'createQuestion', 'reviseSpec', 'passGate', 'addComment', 'submitSpec', 'withdrawQuestion', 'requestApproval', 'replyToQuestion']) expect(AGENT_ACTIONS.has(a), a).toBe(true)
     expect([...AGENT_ACTIONS].every((a) => ACTIONS[a].agent)).toBe(true)
   })
 
