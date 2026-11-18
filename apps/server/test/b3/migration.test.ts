@@ -97,7 +97,7 @@ describe('B3 migration', () => {
     db.prepare("INSERT INTO diagram (id, key, project_id, title, created_at, updated_at, created_by) VALUES ('G1', 'SR-DGM1', 'P1', 'Akış', ?, ?, 'ceo')").run(NOW, NOW)
     db.prepare("INSERT INTO diagram_pin (id, diagram_id, node_id, question_id, \"by\", at) VALUES ('N1', 'G1', 'a', 'Q1', 'ceo', ?)").run(NOW)
     db.pragma('foreign_keys = ON')
-    expect(migrate(db).applied).toEqual(['0900_search_chat_pins'])
+    expect(migrate(db).applied).toEqual(j.entries.filter((e) => e.idx >= 900).map((e) => (e as unknown as { tag: string }).tag))
     const find = (q: string) =>
       (db.prepare("SELECT d.type, d.record_id FROM search_fts JOIN search_doc d ON d.id = search_fts.rowid WHERE search_fts MATCH ? ORDER BY d.type").all(q) as Array<{ type: string; record_id: string }>).map((x) => `${x.type}:${x.record_id}`)
     expect(find('"zebrakuyruk"')).toEqual(['chat:M1'])

@@ -12,6 +12,7 @@ import * as apr from './approvals.js'
 import * as git from './git.js'
 import * as upd from './updates.js'
 import * as cht from './chat.js'
+import * as cx from './chat-extra.js'
 import * as doc from './documents.js'
 import * as dgm from './diagrams.js'
 import * as dgx from './diagram-extra.js'
@@ -228,9 +229,10 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/projects/{id}/git/webhook', tag: 'git', summary: 'Git webhook (yalnız yerel kaynak)', auth: 'none', body: git.GitWebhookPayload, ok: { 204: null }, errors: [401, 403], description: '`x-tabtab-signature: sha256=<hmac>` ve izinli kaynak adresi gerekir.' })
   add({ method: 'get', path: '/system/update', tag: 'system', summary: 'Güncelleme durumu', auth: 'C', ok: { 200: upd.UpdateStatus } })
   /* ---------- sohbet, gerçek zamanlı, zamanlanmış işler (spec-0002) ---------- */
-  add({ method: 'get', path: '/chat/channels', tag: 'chat', summary: 'Sohbet kanalları', auth: 'CA', ok: { 200: cht.ChatChannelList }, description: 'Proje kanalları + CEO↔ajan DM. Müşteri görünümünde 404.' })
-  add({ method: 'get', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesajlar', auth: 'CA', query: cht.ListMessagesQuery, ok: { 200: cht.ChatMessagePage }, errors: [404] })
-  add({ method: 'post', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesaj gönder', auth: 'CA', body: cht.SendMessageInput, idempotency: 'required', ok: { 201: cht.ChatMessage }, errors: [403, 404], description: 'Metin sunucuda arındırılır (K-41).' })
+  add({ method: 'get', path: '/chat/channels', tag: 'chat', summary: 'Sohbet kanalları', auth: 'CA', ok: { 200: cx.ChatChannelListX }, description: 'Proje kanalları + CEO↔ajan DM + genel (projesiz) kanal. Müşteri görünümünde 404.' })
+  add({ method: 'get', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesajlar', auth: 'CA', query: cht.ListMessagesQuery, ok: { 200: cx.ChatMessagePageX }, errors: [404], description: 'Eskiden yeniye; `before` imleciyle eskiye sayfalama. Her mesaj iç bağlantı önizlemesi, ek ve üretilen kayıtlarla gelir.' })
+  add({ method: 'post', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesaj gönder', auth: 'CA', body: cx.SendMessageInputX, idempotency: 'required', ok: { 201: cx.ChatMessageX }, errors: [403, 404, 422], description: 'Metin sunucuda arındırılır (K-41). Ekler önce POST /files ile yüklenir (tür ve boyut dosya deposunda denetlenir).' })
+  add({ method: 'post', path: '/chat/messages/{id}:convert', tag: 'chat', summary: 'Mesajdan kayıt üret', auth: 'CA', body: cx.ConvertMessageInput, idempotency: 'required', ok: { 201: cx.ConvertMessageResponse }, errors: [403, 404, 422], description: 'Soru, beklenen, onay isteği, iş ya da belge açar; mesaja geri bağlanır ve denetlenir. Hedef türün yetkisi çağıran için ayrıca denetlenir.' })
   add({ method: 'post', path: '/chat/channels/{id}:read', tag: 'chat', summary: 'Okundu işaretle', auth: 'C', body: cht.ChannelReadInput, ok: { 200: cht.ChannelReadResponse }, errors: [404] })
   add({ method: 'get', path: '/chat/unread', tag: 'chat', summary: 'Okunmamış sayıları', auth: 'C', ok: { 200: cht.ChatUnread } })
   add({ method: 'get', path: '/events', tag: 'events', summary: 'Olay akışı (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [403], description: 'text/event-stream. `Last-Event-ID` ile yeniden oynatma; ajan token\'ı 403. Olay türleri: counter, notification, message, record.changed, maintenance; ayrıca ready ve reset.' })

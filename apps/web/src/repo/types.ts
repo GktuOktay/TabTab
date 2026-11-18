@@ -194,7 +194,7 @@ export interface AgentsRepo {
 /** Sohbet (spec-0002): kanal ve mesaj. Mock modunda sohbet store'dadır; bu arayüz yalnız http modunda kullanılır. */
 export interface ChatChannelInfo {
   id: string
-  kind: 'project' | 'dm'
+  kind: 'project' | 'dm' | 'general'
   projectId: string | null
   agentId: string | null
   name: string
@@ -213,13 +213,48 @@ export interface ChatMessageInfo {
   mentions: string[]
   links: Array<{ type: string; id: string; key: string }>
   createdAt: string
+  /** WP-7: yüklenmiş ekler (içerik adresli URL). */
+  attachments: ChatAttachmentInfo[]
+  /** Metindeki iç anahtarların (#KEY, spec, belge) önizlemesi; sunucu kayıtlarından, dış adres çekilmez. */
+  previews: ChatRefInfo[]
+  /** Bu mesajdan üretilmiş kayıtlar; soru/onay kartı olarak gösterilir. */
+  derived: ChatRefInfo[]
 }
+
+export interface ChatAttachmentInfo {
+  id: string
+  name: string
+  mime: string
+  size: number
+  sha256: string
+  url: string
+}
+
+export interface ChatRefInfo {
+  type: 'issue' | 'question' | 'decision' | 'expectation' | 'approval' | 'spec' | 'document'
+  id: string
+  key: string
+  title: string
+  status: string
+  projectId: string
+}
+
+export type ChatConvertInput =
+  | { to: 'question'; projectId?: string; title?: string; options?: Array<{ label: string }> }
+  | { to: 'expectation'; projectId?: string; title?: string }
+  | { to: 'approval'; projectId?: string; type: 'push' | 'deploy' | 'silme'; action?: string; impact: string; reversible: boolean }
+  | { to: 'issue'; projectId?: string; title?: string }
+  | { to: 'document'; projectId?: string; title?: string }
 
 export interface ChatRepo {
   channels(): Promise<Result<{ items: ChatChannelInfo[]; totalUnread: number }>>
   /** En yeni `limit` mesaj (eskiden yeniye); `before` ile eskiye sayfalama. */
   messages(channelId: string, o?: { before?: number; limit?: number }): Promise<Result<{ items: ChatMessageInfo[]; nextBefore: number | null; lastSeq: number }>>
-  send(channelId: string, text: string): Promise<Result<ChatMessageInfo>>
+  send(channelId: string, text: string, attachmentIds?: string[]): Promise<Result<ChatMessageInfo>>
+  /** Mesajdan soru / beklenen / onay isteği / iş / belge (sunucu tarafında, denetimli). */
+  convert(messageId: string, input: ChatConvertInput): Promise<Result<{ message: ChatMessageInfo; record: ChatRefInfo }>>
+  /** Sohbet eki: B3 dosya deposuna yükler (tür ve boyut sunucuda denetlenir); dönen kimlik `send`'e verilir. */
+  upload(file: File, projectId?: string): Promise<Result<ChatAttachmentInfo>>
   markRead(channelId: string, upTo?: number): Promise<Result<{ cursor: number; unread: number }>>
 }
 

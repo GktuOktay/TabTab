@@ -207,6 +207,8 @@ export function createMockRepo(): Repo {
       channels: async () => succeed({ items: [], totalUnread: 0 }),
       messages: async () => succeed({ items: [], nextBefore: null, lastSeq: 0 }),
       send: async () => FORBIDDEN(),
+      convert: async () => FORBIDDEN(),
+      upload: async () => FORBIDDEN(),
       markRead: async () => succeed({ cursor: 0, unread: 0 }),
     },
     agents: {

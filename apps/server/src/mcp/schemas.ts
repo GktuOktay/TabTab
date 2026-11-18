@@ -156,10 +156,11 @@ export const AskQuestionInput = z
       .optional(),
     recommendation: z.string().max(2000).optional(),
     source: z.string().max(200).optional(),
+    channelId: Id.optional().describe('Optional chat channel id (list_channels). Also posts the question as an inline card in that channel; the CEO can answer it there.'),
     ...ReqIdem,
   })
   .strict()
-export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int() }).strict()
+export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int(), messageId: S.optional(), channelId: S.optional() }).strict()
 
 export const GetQuestionInput = z.object({ idOrKey: Id, project: Id.optional() }).strict()
 export const GetQuestionOutput = z

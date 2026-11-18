@@ -1,26 +1,19 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Hash, Send, User } from 'lucide-react'
-import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, PageHeader, pushFlag } from '../../ui'
-import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage } from '../../data/chat'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { FILE_LIMITS } from '@tabtab/api-contract'
+import { Globe, Hash, MoreHorizontal, Paperclip, Send, User, X } from 'lucide-react'
+import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, Menu, PageHeader, pushFlag } from '../../ui'
+import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage, useUploadChatFile } from '../../data/chat'
 import { useCustomerView } from '../../data'
 import { dayLabel, timeOfDay } from '../../mocks/format'
 import { useScope } from '../../mocks/scope'
 import { Prose } from '../questions/Prose'
-import type { ChatChannelInfo } from '../../repo'
+import type { ChatAttachmentInfo, ChatChannelInfo, ChatMessageInfo } from '../../repo'
+import { CONVERT_LABEL, ConvertDialog, MessageExtras, type ConvertTo } from './HttpChatParts'
 import './chat.css'
 
 // Sohbet ekranı, sunucudan (spec-0002): proje kanalları + ajan DM'leri, okunmamış rozetleri, SSE ile canlı mesaj.
 // Metin sunucuda arındırılır; burada HTML hiç yorumlanmaz (React öğeleri). Sunucu `<` karakterini `&lt;` olarak gönderir.
-
-const LINK_PATH: Record<string, (id: string) => string> = {
-  issue: (id) => `/isler/${id}`,
-  question: (id) => `/sorular/${id}`,
-  decision: (id) => `/kararlar/${id}`,
-  spec: (id) => `/specler/${id}`,
-  expectation: () => '/beklenenler',
-  approval: () => '/onaylar',
-}
 
 const decode = (t: string): string => t.replace(/&lt;/g, '<')
 
@@ -41,8 +34,15 @@ export function HttpChatPage() {
   const channel: ChatChannelInfo | undefined = list.find((c) => c.id === picked) ?? list.find((c) => c.id === fromScope) ?? list.find((c) => c.kind === 'project') ?? list[0]
   const msgs = useChatMessages(customerView ? undefined : channel?.id)
   const send = useSendChatMessage()
+  const upload = useUploadChatFile()
   const [text, setText] = useState('')
+  const [files, setFiles] = useState<ChatAttachmentInfo[]>([])
+  const [conv, setConv] = useState<{ m: ChatMessageInfo; to: ConvertTo } | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const topRef = useRef<HTMLDivElement>(null)
+  const restore = useRef<{ h: number; t: number } | null>(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   useMarkChannelRead(channel?.id, msgs.lastSeq, channel?.unread ?? 0, !customerView && !document.hidden)
 
   const last = msgs.data.at(-1)?.id
@@ -51,13 +51,69 @@ export function HttpChatPage() {
     if (el) el.scrollTop = el.scrollHeight
   }, [last, channel?.id])
 
+  // Yukarı kaydırınca eski mesajlar (imleç sayfalama): yeni sayfa eklenince kaydırma konumu korunur, görünen mesaj yerinde kalır.
+  const { hasOlder, loadOlder } = msgs
+  const older = useCallback(async () => {
+    const el = logRef.current
+    if (!el || loadingOlder || !hasOlder) return
+    restore.current = { h: el.scrollHeight, t: el.scrollTop }
+    setLoadingOlder(true)
+    try {
+      await loadOlder()
+    } catch (e) {
+      restore.current = null
+      pushFlag({ channel: 'hata', title: 'Eski mesajlar yüklenemedi', ...(e instanceof Error ? { description: e.message } : {}) })
+    } finally {
+      setLoadingOlder(false)
+    }
+  }, [hasOlder, loadOlder, loadingOlder])
+  const first = msgs.data[0]?.id
+  useLayoutEffect(() => {
+    const el = logRef.current
+    const r = restore.current
+    if (el && r) {
+      el.scrollTop = el.scrollHeight - r.h + r.t
+      restore.current = null
+    }
+  }, [first])
+  useEffect(() => {
+    const top = topRef.current
+    const root = logRef.current
+    if (!top || !root || !hasOlder || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(), { root, rootMargin: '120px 0px 0px 0px' })
+    io.observe(top)
+    return () => io.disconnect()
+  }, [hasOlder, older, channel?.id])
+
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    for (const f of picked) {
+      if (files.length >= 5) return pushFlag({ channel: 'hata', title: 'En çok 5 ek eklenebilir' })
+      if (f.size > FILE_LIMITS.attachment) {
+        pushFlag({ channel: 'hata', title: `${f.name} çok büyük`, description: `Sınır ${Math.round(FILE_LIMITS.attachment / 1024 / 1024)} MB.` })
+        continue
+      }
+      upload.mutate(
+        { file: f, ...(channel?.projectId ? { projectId: channel.projectId } : {}) },
+        {
+          onSuccess: (a) => setFiles((cur) => (cur.length < 5 ? [...cur, a] : cur)),
+          onError: (err) => pushFlag({ channel: 'hata', title: `${f.name} yüklenemedi`, description: err.message }),
+        },
+      )
+    }
+  }
+
   const submit = () => {
     const body = text.trim()
-    if (!body || !channel || send.isPending) return
+    if ((!body && files.length === 0) || !channel || send.isPending) return
     send.mutate(
-      { channelId: channel.id, text: body },
+      { channelId: channel.id, text: body, ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}) },
       {
-        onSuccess: () => setText(''),
+        onSuccess: () => {
+          setText('')
+          setFiles([])
+        },
         onError: (e) => pushFlag({ channel: 'hata', title: 'Mesaj gönderilemedi', description: e.message }),
       },
     )
@@ -86,7 +142,7 @@ export function HttpChatPage() {
           <nav className="chat-channels" aria-label="Kanallar">
             {list.map((c) => (
               <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel?.id ? 'true' : undefined} onClick={() => setPicked(c.id)}>
-                {c.kind === 'dm' ? <User size={14} strokeWidth={1.75} aria-hidden="true" /> : <Hash size={14} strokeWidth={1.75} aria-hidden="true" />}
+                {c.kind === 'dm' ? <User size={14} strokeWidth={1.75} aria-hidden="true" /> : c.kind === 'general' ? <Globe size={14} strokeWidth={1.75} aria-hidden="true" /> : <Hash size={14} strokeWidth={1.75} aria-hidden="true" />}
                 <span className="chat-ch-name">{c.name}</span>
                 <CountBadge value={c.unread} tone="n" />
                 <span className="sr-only">{c.unread ? `${c.unread} okunmamış` : ''}</span>
@@ -101,9 +157,11 @@ export function HttpChatPage() {
               <>
                 <div className="chat-log" ref={logRef} role="log" aria-live="polite" aria-label="Mesajlar" tabIndex={0}>
                   {msgs.hasOlder && (
-                    <Button size="sm" variant="subtle" onClick={() => void msgs.loadOlder()}>
-                      Daha eski mesajlar
-                    </Button>
+                    <div ref={topRef} className="chat-older">
+                      <Button size="sm" variant="subtle" disabled={loadingOlder} onClick={() => void older()}>
+                        {loadingOlder ? 'Yükleniyor…' : 'Daha eski mesajlar'}
+                      </Button>
+                    </div>
                   )}
                   {msgs.status === 'ready' && rows.length === 0 && <EmptyState title="Henüz mesaj yok" description="İlk mesajı yazın ya da @ajan-adı ile bir ajanı anın." />}
                   {rows.map(({ m, sep, grouped }) => {
@@ -131,19 +189,41 @@ export function HttpChatPage() {
                             <div className="msg-text">
                               <Prose text={decode(m.text)} />
                             </div>
-                            {m.links.map((l) => (
-                              <Link key={l.id} className="chip" to={(LINK_PATH[l.type] ?? (() => '/'))(l.id)}>
-                                {l.key}
-                              </Link>
-                            ))}
+                            <MessageExtras m={m} />
                           </div>
+                          <Menu
+                            label="Mesaj eylemleri"
+                            align={a.mine ? 'left' : 'right'}
+                            trigger={(p) => (
+                              <Button {...p} icon variant="subtle" size="sm" className="msg-act" aria-label="Mesaj eylemleri">
+                                <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+                              </Button>
+                            )}
+                            items={(['question', 'expectation', 'approval', 'issue', 'document'] as const).map((to) => ({ id: to, label: CONVERT_LABEL[to], onSelect: () => setConv({ m, to }) }))}
+                          />
                         </article>
                       </Fragment>
                     )
                   })}
                 </div>
                 <div className="cmp">
+                  {files.length > 0 && (
+                    <ul className="cmp-files" aria-label="Eklenecek dosyalar">
+                      {files.map((f) => (
+                        <li key={f.id} className="chip">
+                          {f.name}
+                          <button type="button" aria-label={`Eki kaldır: ${f.name}`} onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))}>
+                            <X size={12} strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="cmp-row">
+                    <input ref={fileRef} type="file" className="sr-only" aria-label="Dosya seç" multiple accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,application/pdf" onChange={pick} tabIndex={-1} />
+                    <Button icon variant="subtle" aria-label="Dosya ekle" disabled={upload.isPending || files.length >= 5} onClick={() => fileRef.current?.click()}>
+                      <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </Button>
                     <AutoTextarea maxHeight="40vh"
                       className="cmp-ta"
                       aria-label="Mesaj"
@@ -155,7 +235,7 @@ export function HttpChatPage() {
                       onChange={(e) => setText(e.target.value)}
                       onKeyDown={onKey}
                     />
-                    <Button variant="primary" onClick={submit} disabled={send.isPending || !text.trim()}>
+                    <Button variant="primary" onClick={submit} disabled={send.isPending || upload.isPending || (!text.trim() && files.length === 0)}>
                       <Send size={16} strokeWidth={1.75} aria-hidden="true" />
                       Gönder
                     </Button>
@@ -166,6 +246,7 @@ export function HttpChatPage() {
           </section>
         </div>
       )}
+      {conv && channel && <ConvertDialog message={conv.m} to={conv.to} channel={channel} onClose={() => setConv(null)} />}
     </div>
   )
 }

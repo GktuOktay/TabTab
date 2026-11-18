@@ -23,7 +23,7 @@ describe('KA-36: kanallar ve kapsam', () => {
     expect(list.filter((c) => c.kind === 'project').map((c) => c.projectId).sort()).toEqual([p1.id, p2.id].sort())
     expect(list.filter((c) => c.kind === 'dm').map((c) => c.agentId)).toEqual(['alpha'])
     expect((await channels(w)).map((c) => c.id).sort()).toEqual(list.map((c) => c.id).sort())
-    expect(w.env.db.prepare('SELECT COUNT(*) c FROM chat_channel').get()).toEqual({ c: 3 })
+    expect(w.env.db.prepare('SELECT COUNT(*) c FROM chat_channel').get()).toEqual({ c: 4 })
   })
 
   it('CEO yazar; mesajlar seq sırasında, before ile sayfalanır', async () => {

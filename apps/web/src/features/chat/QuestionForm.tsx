@@ -2,10 +2,15 @@ import { useId, useState } from 'react'
 import { Button, Lozenge, Radio, Textarea } from '../../ui'
 import { useStore } from '../../mocks/store'
 import type { Question } from '@tabtab/domain'
+import type { AnswerInput } from '../../repo'
 
-/** Şık seç + yorum + Cevapla. Sohbet kartında ve diyagram popover'ında ortak. */
-export function QuestionForm({ question, onAnswered }: { question: Question; onAnswered?: () => void }) {
-  const answer = useStore((s) => s.answerQuestion)
+/**
+ * Şık seç + yorum + Cevapla. Sohbet kartında ve diyagram popover'ında ortak.
+ * `answerFn` verilirse (http modu) cevap sunucuya oradan gider; verilmezse mock store'a.
+ */
+export function QuestionForm({ question, onAnswered, answerFn }: { question: Question; onAnswered?: () => void; answerFn?: (id: string, input: AnswerInput) => void | Promise<unknown> }) {
+  const storeAnswer = useStore((s) => s.answerQuestion)
+  const answer = answerFn ?? storeAnswer
   const name = useId()
   const [choice, setChoice] = useState<string>('')
   const [comment, setComment] = useState('')

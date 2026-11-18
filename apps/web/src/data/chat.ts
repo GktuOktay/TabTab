@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { repo, type ChatChannelInfo, type ChatMessageInfo } from '../repo'
-import { chatKeys } from './keys'
+import { repo, type ChatAttachmentInfo, type ChatChannelInfo, type ChatConvertInput, type ChatMessageInfo } from '../repo'
+import { chatKeys, keys } from './keys'
 import { unwrap } from './records'
 import type { Read } from './types'
 
@@ -43,12 +43,26 @@ export function useChatMessages(channelId: string | undefined): Read<ChatMessage
 export function useSendChatMessage() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { channelId: string; text: string }) => unwrap(repo.chat.send(v.channelId, v.text)),
+    mutationFn: (v: { channelId: string; text: string; attachmentIds?: string[] }) => unwrap(repo.chat.send(v.channelId, v.text, v.attachmentIds)),
     onSuccess: (m) => {
       void qc.invalidateQueries({ queryKey: chatKeys.messages(m.channelId) })
       void qc.invalidateQueries({ queryKey: chatKeys.channels })
     },
   })
+}
+
+/** Mesajdan soru / beklenen / onay / iş / belge üretir; sohbet ve tüm kayıt sorguları yenilenir (rozetler, listeler). */
+export function useConvertChatMessage() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { messageId: string; input: ChatConvertInput }) => unwrap(repo.chat.convert(v.messageId, v.input)),
+    onSuccess: () => void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] }),
+  })
+}
+
+/** Sohbet eki yükleme (B3 dosya deposu: tür ve boyut sunucuda). */
+export function useUploadChatFile() {
+  return useMutation<ChatAttachmentInfo, Error, { file: File; projectId?: string }>({ mutationFn: (v) => unwrap(repo.chat.upload(v.file, v.projectId)) })
 }
 
 /** Açık kanalın okunmamışlarını, yeni mesaj geldikçe okundu işaretler (aynı `seq` için bir kez). */
