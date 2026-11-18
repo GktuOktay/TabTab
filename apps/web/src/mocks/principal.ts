@@ -3,7 +3,7 @@ import type { GateName, Principal, Scope } from '@tabtab/domain'
 
 export const CEO: Principal = { kind: 'ceo' }
 
-const BASE_SCOPES: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals']
+const BASE_SCOPES: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals']
 const GATES: GateName[] = ['spec-critic', 'appsec', 'architecture-board']
 
 /**

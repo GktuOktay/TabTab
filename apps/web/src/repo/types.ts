@@ -5,6 +5,8 @@ import type {
   Counts,
   Cycle,
   Decision,
+  DiagramEdge,
+  DiagramNode,
   Expectation,
   Issue,
   IssueState,
@@ -187,6 +189,118 @@ export interface AgentsRepo {
   resumeToken(agentId: string, tokenId: string): Promise<Result<null>>
 }
 
+
+/* ---------- B3: belge, diyagram, arama (spec-0003) ---------- */
+
+export interface DocSummary {
+  id: string
+  key: string
+  title: string
+  projectId: string
+  visibility: 'customer' | 'internal'
+  status: 'draft' | 'published'
+  kind: 'belge' | 'mimari' | 'adr' | 'plan' | 'rapor' | 'diger'
+  book: string
+  format: 'markdown' | 'tiptap'
+  versionN: number
+  rowVersion: number
+  sourcePath: string | null
+  syncState: 'none' | 'clean' | 'conflict'
+  pendingProposals: number
+  createdAt: string
+  updatedAt: string
+}
+export interface DocFull extends DocSummary {
+  body: string
+  bodyHash: string
+}
+export interface VersionInfo {
+  n: number
+  summary: string
+  author: string
+  source: string
+  createdAt: string
+  bodyHash: string
+}
+export interface DiffLine {
+  op: 'eq' | 'add' | 'del'
+  text: string
+}
+export interface DocDiff {
+  from: number | null
+  to: number
+  lines: DiffLine[]
+  added: number
+  removed: number
+}
+export interface ProposalInfo {
+  id: string
+  baseVersion: number
+  summary: string
+  status: 'pending' | 'accepted' | 'rejected'
+  source: 'agent' | 'repo'
+  by: string
+  at: string
+  stale: boolean
+  /** Ajanın yazdığı metin: ekranda yalnız düz metin olarak gösterilir. */
+  body: string
+}
+
+export interface DocsRepo {
+  list(): Promise<Result<DocSummary[]>>
+  get(id: string): Promise<Result<DocFull>>
+  versions(id: string): Promise<Result<VersionInfo[]>>
+  diff(id: string, from?: number, to?: number): Promise<Result<DocDiff>>
+  create(input: { projectId: string; title: string; body: string; kind?: DocSummary['kind'] }): Promise<Result<DocFull>>
+  /** Yeni gövde yeni sürüm üretir (CEO). */
+  update(id: string, patch: { title?: string; body?: string; summary?: string; status?: DocSummary['status'] }): Promise<Result<DocFull>>
+  proposals(id: string): Promise<Result<ProposalInfo[]>>
+  decide(id: string, proposalId: string, decision: 'accept' | 'reject'): Promise<Result<null>>
+}
+
+export interface DiagramSummary {
+  id: string
+  key: string
+  title: string
+  projectId: string
+  visibility: 'customer' | 'internal'
+  versionN: number
+  rowVersion: number
+  nodeCount: number
+  pendingProposals: number
+  updatedAt: string
+}
+export interface DiagramFull extends DiagramSummary {
+  nodes: DiagramNode[]
+  edges: DiagramEdge[]
+}
+export interface DiagramDiffInfo {
+  from: number | null
+  to: number
+  nodes: { added: string[]; removed: string[]; changed: string[] }
+  edges: { added: string[]; removed: string[]; changed: string[] }
+}
+export interface DiagramsRepo {
+  list(): Promise<Result<DiagramSummary[]>>
+  get(id: string): Promise<Result<DiagramFull>>
+  versions(id: string): Promise<Result<VersionInfo[]>>
+  diff(id: string, from?: number, to?: number): Promise<Result<DiagramDiffInfo>>
+  proposals(id: string): Promise<Result<ProposalInfo[]>>
+  decide(id: string, proposalId: string, decision: 'accept' | 'reject'): Promise<Result<null>>
+}
+
+export interface SearchHitInfo {
+  type: 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram'
+  id: string
+  key: string
+  projectId: string
+  title: string
+  snippet: string
+}
+export interface SearchRepo {
+  query(q: string): Promise<Result<SearchHitInfo[]>>
+}
+
 /** Veri kaynağı arayüzü (spec-0001 §12.1). Sohbet, belge, diyagram ve git B2'de eklenir; mock'ta store'da kalır. */
 export interface Repo {
   auth: AuthRepo
@@ -201,6 +315,10 @@ export interface Repo {
   audit: AuditRepo
   counters: CountersRepo
   agents: AgentsRepo
+  /** B3 */
+  docs: DocsRepo
+  diagrams: DiagramsRepo
+  search: SearchRepo
 }
 
 export type { IssueStatus }

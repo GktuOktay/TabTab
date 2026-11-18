@@ -16,5 +16,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Tam paralel koşuda (yük altında) http-modu ekranları 5 sn varsayılanını aşabiliyor; asyncUtilTimeout ile uyumlu.
+    testTimeout: 30_000,
   },
 })

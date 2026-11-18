@@ -77,6 +77,36 @@ export class CeoApi {
     ) as Promise<ApiResult<T>>
   }
 
+  /** Dosya yükleme (multipart): tarayıcıda `FormData` + `fetch`; CSRF ve oturum çerezi sayfadan. */
+  async upload(path: string, file: { name: string; base64: string }, fields: Record<string, string> = {}): Promise<ApiResult> {
+    for (let attempt = 0; ; attempt++) {
+      // CSRF belirteci her `GET /me` ile (arayüz de çağırır) yenilenir: 403 csrf olursa bir kez yenile.
+      if (!this.csrf) this.csrf = ((await this.raw('GET', '/me')).json as { csrfToken?: string }).csrfToken ?? null
+      const r = (await this.page.evaluate(
+        async ({ path, file, fields, csrf }) => {
+          const form = new FormData()
+          for (const [k, v] of Object.entries(fields)) form.append(k, v)
+          form.append('file', new Blob([Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))]), file.name)
+          const r = await fetch(`/api/v1${path}`, { method: 'POST', credentials: 'same-origin', headers: csrf ? { 'x-csrf-token': csrf } : {}, body: form })
+          const text = await r.text()
+          let json: unknown = null
+          try {
+            json = text ? JSON.parse(text) : null
+          } catch {
+            json = text
+          }
+          return { status: r.status, etag: r.headers.get('etag'), json }
+        },
+        { path, file, fields, csrf: this.csrf },
+      )) as ApiResult
+      if (r.status === 403 && (r.json as { code?: string })?.code === 'csrf' && attempt === 0) {
+        this.csrf = null
+        continue
+      }
+      return r
+    }
+  }
+
   /** `/sign/options` + sanal authenticator assertion'ı (UV). */
   async signed(s: Subject): Promise<{ nonce: string; assertion: unknown }> {
     const opt = await this.call<{ nonce: string; challenge: string; allowCredentials: Array<{ id: string }> }>('POST', '/sign/options', { body: s })

@@ -87,6 +87,8 @@ export interface HttpClientOptions {
 
 export interface RequestOptions<T = null> {
   body?: unknown
+  /** Dosya yükleme: `multipart/form-data` (Content-Type tarayıcıdan, sınırla birlikte). `body` ile birlikte verilmez. */
+  form?: FormData
   /** Başarı gövdesinin api-contract şeması; gövde bununla doğrulanır. Yoksa gövde yok sayılır (204). */
   schema?: Schema<T>
   /** true: önbellekteki ETag `If-Match` olarak gider (yoksa önce GET ile alınır). Dize: açık değer. */
@@ -186,7 +188,7 @@ export class HttpClient {
     const key = stripQuery(opts.resource ?? path)
     if (UNSAFE.has(method) && !opts.noRedirect && !this.csrf.get()) await this.fetchMe()
     const headers: Record<string, string> = { Accept: 'application/json, application/problem+json' }
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+    if (opts.body !== undefined && !opts.form) headers['Content-Type'] = 'application/json'
     if (UNSAFE.has(method)) {
       const t = this.csrf.get()
       if (t) headers['X-CSRF-Token'] = t
@@ -202,7 +204,7 @@ export class HttpClient {
     }
     let res: Response
     try {
-      res = await this.fetchImpl(`${this.baseUrl}${path}`, { method, headers, credentials: 'same-origin', body: opts.body === undefined ? undefined : JSON.stringify(opts.body) })
+      res = await this.fetchImpl(`${this.baseUrl}${path}`, { method, headers, credentials: 'same-origin', body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)) })
     } catch {
       return fail('network', messageFor(0, null)) as Result<Out>
     }

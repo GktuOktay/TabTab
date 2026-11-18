@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, Eye, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
@@ -8,6 +8,7 @@ import { isVisible } from '../mocks/selectors'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
+import { DATA_SOURCE, repo } from '../repo'
 
 /** ⌘K paleti: sayfalar, bölümler, projeler, kayıtlar ve ayar komutları. */
 export function CommandHost() {
@@ -54,5 +55,16 @@ export function CommandHost() {
     return list
   }, [navigate, setScope, scope, projects, questions, specs, decisions, tasks, customerView, openQuick, openProjectForm, openNotifications, toggleSide, setCustomerView, setTheme, setMotion])
 
-  return <CommandPalette open={paletteOpen} onClose={() => setPalette(false)} commands={commands} onQuickRequest={(q) => openQuick(q)} />
+  // http modu: yazılan metin sunucu aramasına (FTS5) gider; görünürlük ve proje kapsamı sunucuda uygulanır (müşteri görünümü dahil).
+  const remote = useCallback(async (q: string): Promise<PaletteCommand[]> => {
+    const r = await repo.search.query(q)
+    if (!r.ok) return []
+    const ROUTE = { issue: ['/isler/', 'Görev', SquareCheck], question: ['/sorular/', 'Soru', CircleHelp], decision: ['/kararlar/', 'Karar', Scale], spec: ['/specler/', 'Spec', FileText], document: ['/belgeler/', 'Belge', FileText], diagram: ['/mimari?d=', 'Diyagram', Folder] } as const
+    return r.data.map((h) => {
+      const [to, group, icon] = ROUTE[h.type]
+      return { id: `srv-${h.type}-${h.id}`, label: `${h.key} · ${h.title}`, group, icon, run: () => navigate(`${to}${h.id}`) }
+    })
+  }, [navigate])
+
+  return <CommandPalette open={paletteOpen} onClose={() => setPalette(false)} commands={commands} onQuickRequest={(q) => openQuick(q)} {...(DATA_SOURCE === 'http' ? { remote } : {})} />
 }

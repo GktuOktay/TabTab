@@ -7,6 +7,7 @@ import { ulid } from './ulid'
 import { fail, succeed, type AgentAccount, type AgentToken, type Repo, type SpecView } from './types'
 
 const FORBIDDEN = () => fail('forbidden', 'İşlem reddedildi.', 403)
+const UNSUPPORTED = async () => fail('unsupported', 'Mock modunda bu işlem yok.', 501)
 const NOT_FOUND = (what: string) => fail('not_found', `${what} bulunamadı.`, 404)
 
 /** Domain `Spec`'ten sunucu alanlarını türetir (sürüm numarası, gövde özeti). */
@@ -220,5 +221,18 @@ export function createMockRepo(): Repo {
         return succeed(null)
       },
     },
+    // B3: mock modunda belge ve diyagram ekranları doğrudan store'u kullanır; bu modüller yalnız http içindir.
+    docs: {
+      list: UNSUPPORTED,
+      get: UNSUPPORTED,
+      versions: UNSUPPORTED,
+      diff: UNSUPPORTED,
+      create: UNSUPPORTED,
+      update: UNSUPPORTED,
+      proposals: UNSUPPORTED,
+      decide: UNSUPPORTED,
+    },
+    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED },
+    search: { query: async () => succeed([]) },
   }
 }

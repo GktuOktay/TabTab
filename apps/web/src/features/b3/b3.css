@@ -1,0 +1,16 @@
+/* B3 (spec-0003) http modu: belgeler ve mimari. Metin her yerde DÜZ METİN olarak çizilir (HTML yorumlanmaz). */
+.b3-split { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.b3-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.b3-list a { display: block; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; text-decoration: none; color: inherit; }
+.b3-list a[aria-current='page'] { border-color: var(--brand); }
+.b3-list .meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; opacity: 0.8; }
+.b3-body { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.b3-edit { width: 100%; min-height: 240px; font-family: ui-monospace, monospace; }
+.b3-diff { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; overflow-x: auto; }
+.b3-diff div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 4px; }
+.b3-diff .add { background: rgba(34, 197, 94, 0.16); }
+.b3-diff .del { background: rgba(239, 68, 68, 0.16); text-decoration: line-through; }
+.b3-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.b3-prop { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.b3-flow { height: 420px; border: 1px solid var(--border); border-radius: 6px; }
+@media (max-width: 760px) { .b3-split { grid-template-columns: minmax(0, 1fr); } }

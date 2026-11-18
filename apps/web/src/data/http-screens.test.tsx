@@ -123,7 +123,7 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
   })
 
-  it('B2 ekranları (sohbet, belgeler, mimari) "yakında (B2)" bilgisini gösterir', async () => {
+  it('B2 ekranları (sohbet) "yakında (B2)" bilgisini gösterir', async () => {
     await mount('/sohbet')
     expect(await screen.findByText(/yakında \(B2\)/)).toBeTruthy()
   })

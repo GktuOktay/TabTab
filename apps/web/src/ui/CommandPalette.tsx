@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Search, type LucideIcon } from 'lucide-react'
 import { useEscape, useFocusTrap } from './hooks'
@@ -21,7 +21,12 @@ export interface CommandPaletteProps {
   commands: PaletteCommand[]
   /** Tab Tab: yazılan metinle hızlı istek aç. */
   onQuickRequest?: (query: string) => void
+  /** Sunucu araması (http modu, spec-0003 S-7): yazılan metinle, kısa beklemeden sonra çağrılır; sonuçlar yerel eşleşmelerin altına eklenir. */
+  remote?: (query: string) => Promise<PaletteCommand[]>
 }
+
+const REMOTE_MIN_CHARS = 2
+const REMOTE_DEBOUNCE_MS = 250
 
 const MAX_RESULTS = 50
 const DOUBLE_TAB_MS = 400
@@ -32,7 +37,7 @@ export function CommandPalette({ open, ...rest }: CommandPaletteProps) {
   return open ? <PaletteDialog {...rest} /> : null
 }
 
-function PaletteDialog({ onClose, commands, onQuickRequest }: Omit<CommandPaletteProps, 'open'>) {
+function PaletteDialog({ onClose, commands, onQuickRequest, remote }: Omit<CommandPaletteProps, 'open'>) {
   const [query, setQuery] = useState('')
   const [sel, setSel] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
@@ -41,11 +46,31 @@ function PaletteDialog({ onClose, commands, onQuickRequest }: Omit<CommandPalett
   useFocusTrap(ref, true, () => input.current)
   useEscape(true, onClose)
 
+  const [remoteHits, setRemoteHits] = useState<{ q: string; items: PaletteCommand[] }>({ q: '', items: [] })
+  useEffect(() => {
+    const q = query.trim()
+    if (!remote || q.length < REMOTE_MIN_CHARS) return
+    let live = true
+    const t = setTimeout(() => {
+      remote(q).then(
+        (items) => live && setRemoteHits({ q, items }),
+        () => live && setRemoteHits({ q, items: [] }),
+      )
+    }, REMOTE_DEBOUNCE_MS)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [query, remote])
+
   const results = useMemo(() => {
     const q = lc(query.trim())
     const list = q ? commands.filter((c) => lc(`${c.label} ${c.group} ${c.keywords ?? ''}`).includes(q)) : commands
-    return list.slice(0, MAX_RESULTS)
-  }, [commands, query])
+    const local = list.slice(0, MAX_RESULTS)
+    // Sunucu sonuçları yalnız güncel sorguya aittir; yerelle aynı kimlik/etiket tekrarlanmaz.
+    const extra = remoteHits.q === query.trim() ? remoteHits.items.filter((r) => !local.some((l) => l.id === r.id)) : []
+    return [...local, ...extra]
+  }, [commands, query, remoteHits])
 
   const run = (i: number) => {
     const c = results[i]
