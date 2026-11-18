@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Hash, Send, User } from 'lucide-react'
 import { Avatar, Button, CountBadge, EmptyState, PageHeader, pushFlag } from '../../ui'
 import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage } from '../../data/chat'
@@ -33,7 +33,9 @@ export function HttpChatPage() {
   const customerView = useCustomerView()
   const scope = useScope()
   const channels = useChatChannels(!customerView)
-  const [picked, setPicked] = useState<string | null>(null)
+  // `?c=<kanal>`: arama sonucundan doğrudan kanal açılır.
+  const [urlParams] = useSearchParams()
+  const [picked, setPicked] = useState<string | null>(urlParams.get('c'))
   const list = channels.data.items
   const fromScope = scope.single ? list.find((c) => c.projectId === scope.single)?.id : undefined
   const channel: ChatChannelInfo | undefined = list.find((c) => c.id === picked) ?? list.find((c) => c.id === fromScope) ?? list.find((c) => c.kind === 'project') ?? list[0]

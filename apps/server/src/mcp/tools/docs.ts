@@ -160,7 +160,7 @@ export const searchRecords = defineTool({
   recordId: () => 'n/a',
   handler: ({ principal, services }, i) => {
     const r = services.search.search(principal, { q: i.q, project: i.project ? [i.project] : undefined, type: i.type ? [i.type] : undefined, limit: i.limit })
-    return { value: { items: r.items.map((h) => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId, untrusted: { title: h.title, snippet: h.snippet } })), total: r.total }, summary: `${r.items.length} hit(s)` }
+    return { value: { items: r.items.map((h) => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId ?? '', untrusted: { title: h.title, snippet: h.snippet } })), total: r.total }, summary: `${r.items.length} hit(s)` }
   },
 })
 

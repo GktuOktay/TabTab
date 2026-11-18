@@ -8964,11 +8964,19 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "counts"
         ],
         "additionalProperties": false
       },
@@ -8983,7 +8991,9 @@
               "decision",
               "spec",
               "document",
-              "diagram"
+              "diagram",
+              "chat",
+              "pin"
             ]
           },
           "id": {
@@ -8996,7 +9006,10 @@
             "type": "string"
           },
           "projectId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
@@ -9004,11 +9017,29 @@
           "title": {
             "type": "string"
           },
+          "titleMarked": {
+            "type": "string"
+          },
           "snippet": {
             "type": "string"
           },
           "rank": {
             "type": "number"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9017,8 +9048,12 @@
           "key",
           "projectId",
           "title",
+          "titleMarked",
           "snippet",
-          "rank"
+          "rank",
+          "status",
+          "date",
+          "parentId"
         ],
         "additionalProperties": false
       }
@@ -23382,6 +23417,47 @@
           },
           {
             "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "recent"
+              ],
+              "default": "relevance"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 50,
@@ -23389,6 +23465,20 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 500,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
             "in": "query"
           }
         ],

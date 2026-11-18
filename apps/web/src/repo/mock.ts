@@ -240,6 +240,6 @@ export function createMockRepo(): Repo {
       decide: UNSUPPORTED,
     },
     diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED },
-    search: { query: async () => succeed([]) },
+    search: { query: async () => succeed([]), run: async () => succeed({ items: [], total: 0, counts: {} }) },
   }
 }

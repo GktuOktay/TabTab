@@ -14,12 +14,12 @@
 | Soru detayı | `/sorular/:id` | 12 | 1 | GET /questions/:id |
 | Kararlar | `/kararlar` | 11 | 0 |  |
 | Specler | `/specler` | 2 | 0 |  |
-| Onaylar | `/onaylar` | 2 | 0 |  |
-| Bildirimler | `/bildirimler` | 2 | 10 | GET /approvals?…<br>GET /counters<br>GET /agents<br>GET /specs?…<br>GET /expectations?…<br>GET /notifications?…<br>GET /issues?…<br>GET /decisions?…<br>GET /projects?…<br>GET /questions?… |
-| Projeler | `/projeler` | 2 | 1 | GET /me |
-| Proje | `/projeler/:id` | 2 | 0 |  |
-| Ayarlar | `/ayarlar` | 2 | 0 |  |
-| Ayarlar/Denetim | `/ayarlar?t=denetim` | 2 | 0 |  |
+| Onaylar | `/onaylar` | 11 | 0 |  |
+| Bildirimler | `/bildirimler` | 12 | 0 |  |
+| Projeler | `/projeler` | 11 | 0 |  |
+| Proje | `/projeler/:id` | 24 | 12 | GET /projects/:id/states ×3<br>GET /projects/:id/labels ×3<br>GET /projects/:id/cycles ×3<br>GET /projects/:id/modules ×3 |
+| Ayarlar | `/ayarlar` | 11 | 0 |  |
+| Ayarlar/Denetim | `/ayarlar?t=denetim` | 13 | 2 | GET /audit?…<br>GET /audit/verify |
 
 ## İlk yükleme istekleri
 
@@ -33,9 +33,9 @@
 - **Soru detayı** (12): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /questions/:id; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events
 - **Kararlar** (11): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events
 - **Specler** (2): GET /me ×2
-- **Onaylar** (2): GET /me ×2
-- **Bildirimler** (2): GET /me ×2
-- **Projeler** (2): GET /me ×2
-- **Proje** (2): GET /me ×2
-- **Ayarlar** (2): GET /me ×2
-- **Ayarlar/Denetim** (2): GET /me ×2
+- **Onaylar** (11): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events
+- **Bildirimler** (12): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events; GET /expectations?…
+- **Projeler** (11): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events
+- **Proje** (24): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /approvals?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /events; GET /expectations?…; GET /projects/:id/states ×3; GET /projects/:id/labels ×3; GET /projects/:id/cycles ×3; GET /projects/:id/modules ×3
+- **Ayarlar** (11): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events
+- **Ayarlar/Denetim** (13): GET /me; GET /counters; GET /projects?…; GET /questions?…; GET /specs?…; GET /issues?…; GET /agents; GET /decisions?…; GET /notifications?…; GET /approvals?…; GET /events; GET /audit?…; GET /audit/verify

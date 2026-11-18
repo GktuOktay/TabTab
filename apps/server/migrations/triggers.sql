@@ -217,3 +217,24 @@ BEGIN
   INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('diagram', NEW.id);
   INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(COALESCE((SELECT search_text FROM diagram_version WHERE diagram_id = NEW.id AND n = NEW.current_version), ''), 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'diagram' AND record_id = NEW.id;
 END;
+
+-- TR-S-1: sohbet mesajı ve diyagram iğnesi FTS dizininde (0900). Sohbet mesajı değişmez: yalnız INSERT.
+CREATE TRIGGER search_chat_ai AFTER INSERT ON chat_message
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'chat' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('chat', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, '', replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'chat' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_pin_ai AFTER INSERT ON diagram_pin
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'pin' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('pin', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT d.id, replace(replace(q.title, 'ı', 'i'), 'İ', 'I'), replace(replace(q.body, 'ı', 'i'), 'İ', 'I') FROM search_doc d, question q WHERE d.type = 'pin' AND d.record_id = NEW.id AND q.id = NEW.question_id;
+END;
+
+CREATE TRIGGER search_pin_qu AFTER UPDATE OF title, body ON question
+BEGIN
+  DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_doc WHERE type = 'pin' AND record_id IN (SELECT id FROM diagram_pin WHERE question_id = NEW.id));
+  INSERT INTO search_fts (rowid, title, body) SELECT d.id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc d JOIN diagram_pin p ON p.id = d.record_id WHERE d.type = 'pin' AND p.question_id = NEW.id;
+END;
