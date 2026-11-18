@@ -196,6 +196,13 @@ export function createMockRepo(): Repo {
         return succeed(computeCounts(s, { customerView: s.customerView, ...(scope?.length ? { scope: [...scope] } : {}) }))
       },
     },
+    // Mock modunda sohbet store'dadır (ChatPage); bu modül yalnız arayüzü doldurur.
+    chat: {
+      channels: async () => succeed({ items: [], totalUnread: 0 }),
+      messages: async () => succeed({ items: [], nextBefore: null, lastSeq: 0 }),
+      send: async () => FORBIDDEN(),
+      markRead: async () => succeed({ cursor: 0, unread: 0 }),
+    },
     agents: {
       list: async (): Promise<ReturnType<typeof succeed<AgentAccount[]>>> =>
         succeed(st().agents.map((a) => ({ id: a.id, displayName: a.role, pausedAt: a.paused ? new Date().toISOString() : null, tokens: tokens.get(a.id) ?? [] }))),

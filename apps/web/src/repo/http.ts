@@ -4,6 +4,7 @@ import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs } from './http-modules'
+import { makeChat } from './http-chat'
 import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
 import { webauthnCreate, webauthnError, webauthnGet } from './webauthn'
 
@@ -155,5 +156,6 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     audit: makeAudit(client),
     counters: makeCounters(client),
     agents: makeAgents(client),
+    chat: makeChat(client),
   }
 }

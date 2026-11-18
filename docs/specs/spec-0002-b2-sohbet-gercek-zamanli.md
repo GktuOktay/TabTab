@@ -151,12 +151,13 @@ Principal: C = CEO oturumu, A(kapsam) = ajan token'ı. Tümü `/api/v1` altında
 | KA-42 | `packages/domain/test/cron.test.ts`, `apps/server/test/schedules/schedules.test.ts` |
 | KA-43 | `apps/server/test/mcp/chat-tools.test.ts`, `mcp/tools-list.snapshot.test.ts` (güncellendi) |
 | KA-44 | `e2e/tests/realtime-chat.spec.ts` |
-| KA-45 | `apps/web/src/data/live.test.tsx` |
+| KA-45 | `apps/web/src/data/live.test.tsx`, `apps/web/src/features/chat/http-chat.test.tsx` (Sohbet ekranı, KA-36 ön yüz) |
 | KA-46 | `packages/api-contract` testleri, kök `tsc -b`/`lint`/`test`/`build` |
 
 ## 12. Riskler ve kararlar
 
 - R-1 SSE yükü tek süreç, tek kullanıcı: bellek içi abone listesi yeter; oturum başına 8 akış sınırı sızıntıyı sınırlar.
 - R-2 `record.changed` her denetimli yazmada üretilir; yük küçük ve metinsizdir, istemci yalnız ilgili sorguyu geçersiz kılar.
+- R-4 Ön yüzde mock Sohbet (`ChatPage`: genel kanal, soru/iş/belge dönüşümü, diyagram) mock modunda aynen kalır; http modunda `HttpChatPage` yalnız metin + bağlantı çipi gösterir (F-35/F-36 dönüşümleri B3'e dek yok).
 - R-3 Mesaj `seq` ve olay kimliği ayrıdır: kanal sayfalama `seq`, SSE yeniden oynatma ULID.
 - Varsayım (CEO onayı sohbette verildi): "genel" kanal B2'de yok; müşteri görünümünde SSE `counter` olayı yük taşımaz, zamanlaması dışında bilgi sızdırmaz.

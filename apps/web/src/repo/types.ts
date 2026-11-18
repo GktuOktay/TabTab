@@ -187,6 +187,38 @@ export interface AgentsRepo {
   resumeToken(agentId: string, tokenId: string): Promise<Result<null>>
 }
 
+/** Sohbet (spec-0002): kanal ve mesaj. Mock modunda sohbet store'dadır; bu arayüz yalnız http modunda kullanılır. */
+export interface ChatChannelInfo {
+  id: string
+  kind: 'project' | 'dm'
+  projectId: string | null
+  agentId: string | null
+  name: string
+  unread: number
+  lastMessageAt: string | null
+  lastSeq: number
+}
+
+export interface ChatMessageInfo {
+  id: string
+  seq: number
+  channelId: string
+  author: string
+  /** Sunucu arındırılmış markdown; ham HTML başlangıçları `&lt;` olarak gelir. */
+  text: string
+  mentions: string[]
+  links: Array<{ type: string; id: string; key: string }>
+  createdAt: string
+}
+
+export interface ChatRepo {
+  channels(): Promise<Result<{ items: ChatChannelInfo[]; totalUnread: number }>>
+  /** En yeni `limit` mesaj (eskiden yeniye); `before` ile eskiye sayfalama. */
+  messages(channelId: string, o?: { before?: number; limit?: number }): Promise<Result<{ items: ChatMessageInfo[]; nextBefore: number | null; lastSeq: number }>>
+  send(channelId: string, text: string): Promise<Result<ChatMessageInfo>>
+  markRead(channelId: string, upTo?: number): Promise<Result<{ cursor: number; unread: number }>>
+}
+
 /** Veri kaynağı arayüzü (spec-0001 §12.1). Sohbet, belge, diyagram ve git B2'de eklenir; mock'ta store'da kalır. */
 export interface Repo {
   auth: AuthRepo
@@ -201,6 +233,7 @@ export interface Repo {
   audit: AuditRepo
   counters: CountersRepo
   agents: AgentsRepo
+  chat: ChatRepo
 }
 
 export type { IssueStatus }
