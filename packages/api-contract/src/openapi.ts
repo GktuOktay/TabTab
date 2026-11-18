@@ -114,6 +114,10 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/agents/{id}/tokens/{tokenId}:resume', tag: 'agents', summary: 'Duraklatılmış token\'ı sürdür', auth: 'C', params: z.object({ id: sys.AgentId, tokenId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'post', path: '/sign/options', tag: 'auth', summary: 'İmza challenge\'ı', auth: 'C', body: sys.SignOptionsRequest, ok: { 200: sys.SignOptionsResponse }, errors: [404, 409] })
 
+  for (const type of spc.VISIBILITY_TYPES) {
+    add({ method: 'patch', path: `/${type}/{id}/visibility`, tag: type, summary: `Görünürlüğü değiştir (${type})`, auth: 'C', params: z.object({ id: z.string().min(1).max(64) }), ifMatch: true, idempotency: 'optional', body: spc.SetVisibilityInput, ok: { 200: spc.SetVisibilityResponse }, errors: [404, 409], description: 'Yalnız CEO (K-33); `id` ULID ya da anahtar. Müşteri görünümünde yok (§20.7).' })
+  }
+
   /* ---------- projeler ---------- */
   add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: PageQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
   add({ method: 'post', path: '/projects', tag: 'projects', summary: 'Proje oluştur', auth: 'C', body: prj.CreateProjectInput, idempotency: 'optional', ok: { 201: prj.ProjectCreated }, errors: [403, 409] })
@@ -187,7 +191,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/expectations/{id}:complete', tag: 'expectations', summary: 'Beklenen tamam', auth: 'C', ifMatch: true, body: apr.CompleteExpectationInput, ok: { 200: apr.Expectation }, errors: [403, 409] })
   add({ method: 'get', path: '/notifications', tag: 'notifications', summary: 'Bildirimler', auth: 'CA', query: apr.ListNotificationsQuery, ok: { 200: apr.NotificationPage } })
   add({ method: 'post', path: '/notifications:mark-read', tag: 'notifications', summary: 'Okundu işaretle', auth: 'C', body: apr.MarkReadInput, ok: { 200: apr.MarkReadResponse } })
-  add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', ok: { 200: apr.Counters } })
+  add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
   add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })
   add({ method: 'get', path: '/records/{type}/{id}/chain', tag: 'records', summary: 'Neden zinciri', auth: 'CA', params: z.object({ type: z.string().min(1).max(32), id: Ulid }), ok: { 200: apr.Chain }, errors: [404] })

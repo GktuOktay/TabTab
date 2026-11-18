@@ -92,6 +92,8 @@ export const MarkReadResponse = z.strictObject({ count: z.number().int().min(0) 
 export const Counters = z
   .strictObject({ questions: z.number().int().min(0), approvals: z.number().int().min(0), expectations: z.number().int().min(0), notifications: z.number().int().min(0) })
   .openapi('Counters')
+/** `?project=SR,IA`: sayaçlar yalnız bu projelerin kayıtlarını sayar (kapsam daraltır, genişletmez). */
+export const CountersQuery = z.strictObject({ project: ProjectFilter.optional() }).openapi('CountersQuery')
 
 /** Denetim satırı (§8.2, §20.5): sonuç `ok|denied`. */
 export const AuditEntry = z

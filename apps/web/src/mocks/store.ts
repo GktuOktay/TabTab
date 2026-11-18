@@ -202,7 +202,7 @@ export interface AnswerInput {
 }
 
 /** `updateIssue` ile değiştirilebilen alanlar. */
-export type IssuePatch = Partial<Pick<Issue, 'title' | 'description' | 'status' | 'stateId' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId' | 'estimate' | 'startDate' | 'dueDate' | 'paused' | 'visibility' | 'refs'>>
+export type IssuePatch = Partial<Pick<Issue, 'title' | 'description' | 'status' | 'stateId' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId' | 'moduleIds' | 'estimate' | 'startDate' | 'dueDate' | 'paused' | 'visibility' | 'refs'>>
 
 export interface CreateIssueInput {
   projectId: string
@@ -214,6 +214,7 @@ export interface CreateIssueInput {
   labelIds?: string[]
   cycleId?: string | null
   moduleId?: string | null
+  moduleIds?: string[]
   phaseId?: string | null
   estimate?: number
   startDate?: string | null

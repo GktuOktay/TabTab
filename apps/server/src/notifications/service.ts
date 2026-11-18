@@ -107,7 +107,7 @@ export interface ListOptions {
   before?: { createdAt: string; id: string }
 }
 
-export type CounterProvider = (principal: Principal) => number
+export type CounterProvider = (principal: Principal, projectIds?: readonly string[]) => number
 
 export class NotificationService {
   private readonly counterProviders = new Map<'questions' | 'approvals' | 'expectations', CounterProvider>()
@@ -198,10 +198,11 @@ export class NotificationService {
   }
 
   /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
-  counters(principal: Principal): { questions: number; approvals: number; expectations: number; notifications: number } {
+  counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
     const vis = visibleClause(principal)
-    const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND ${vis.sql}`).get(...vis.params) as { c: number }).c : 0
-    const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal) ?? 0
+    const proj = projectIds ? (projectIds.length ? { sql: ` AND project_id IN (${projectIds.map(() => '?').join(',')})`, params: [...projectIds] } : { sql: ' AND 0 = 1', params: [] }) : { sql: '', params: [] as string[] }
+    const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
+    const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds) ?? 0
     return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: unread }
   }
 

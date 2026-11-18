@@ -173,11 +173,14 @@ export interface Issue extends BaseRecord {
   /** Markdown. */
   description: string
   priority: Priority
-  /** Ajan id'si ya da 'ceo'. */
+  /** Ajan id'si ya da 'ceo'. Spec §20.9: tek atanan (`assignee`); dizi biçimi ön yüz uyumu için, en çok 1 öğe. */
   assignees: string[]
   labelIds: string[]
   cycleId: string | null
+  /** Birincil modül (`moduleIds[0]`). */
   moduleId: string | null
+  /** Modül kümesi (§20.9 `IssuePatch.moduleIds`, tam küme); sunucu doldurur. */
+  moduleIds?: string[]
   /** Tahmin (saat). */
   estimate: number
   startDate: string | null

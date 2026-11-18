@@ -126,6 +126,7 @@ export class IssueMapper {
       labelIds: c.labels.get(r.id) ?? [],
       cycleId: r.cycle_id,
       moduleId: c.modules.get(r.id)?.[0] ?? null,
+      moduleIds: c.modules.get(r.id) ?? [],
       estimate: r.estimate,
       startDate: r.start_date,
       dueDate: r.due,

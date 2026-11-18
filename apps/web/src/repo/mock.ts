@@ -191,9 +191,9 @@ export function createMockRepo(): Repo {
       verify: async () => succeed({ ok: true, checked: st().audit.length }),
     },
     counters: {
-      get: async () => {
+      get: async (scope) => {
         const s = st()
-        return succeed(computeCounts(s, { customerView: s.customerView }))
+        return succeed(computeCounts(s, { customerView: s.customerView, ...(scope?.length ? { scope: [...scope] } : {}) }))
       },
     },
     agents: {

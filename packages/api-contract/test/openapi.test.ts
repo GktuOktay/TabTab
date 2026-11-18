@@ -28,7 +28,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/healthz'], ['get', '/readyz'], ['get', '/version'], ['get', '/openapi.json'],
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['delete', '/credentials/{id}'],
-      ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
+      ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
       ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
       ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
@@ -42,6 +42,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/approvals'], ['get', '/approvals/{id}'], ['post', '/approvals'], ['post', '/approvals/{id}/decide'],
       ['get', '/expectations'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
       ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
+      ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
       ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)

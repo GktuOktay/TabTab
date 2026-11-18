@@ -135,9 +135,10 @@ export function AssigneeChip({ ctx, issue, customer = false }: { ctx: Ctx; issue
   const { updateIssue: update } = useActions()
   const people = issue.assignees.map((id) => personOf(ctx, id))
   return (
-    <MultiPicker label="Atanan" options={peopleOptions(ctx)} value={issue.assignees} onChange={(v) => update(issue.id, { assignees: v })} disabled={customer}>
+    // §20.9: tek atanan (sunucu `assignee` tek değer); çoklu seçim yok.
+    <SinglePicker label="Atanan" options={[...peopleOptions(ctx), { value: '', label: 'Atamayı kaldır' }]} value={issue.assignees[0] ?? ''} onChange={(v) => update(issue.id, { assignees: v ? [v] : [] })} disabled={customer}>
       {people.length === 0 ? <span className="subtle">Atanmamış</span> : people.map((p) => <Avatar key={p.id} size="sm" label={p.short} color={p.color} title={p.name} />)}
-    </MultiPicker>
+    </SinglePicker>
   )
 }
 

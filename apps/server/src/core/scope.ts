@@ -28,7 +28,14 @@ export class Scope {
     readonly customer: boolean,
     /** Ajan proje listesi (kod ya da id); null = kısıt yok. */
     private readonly projects: readonly string[] | null,
+    /** Çağıranın istediği ek proje daraltması (`?project=`); proje id'leri. Kapsamı genişletmez, yalnız daraltır. */
+    private readonly only: readonly string[] | null = null,
   ) {}
+
+  /** Ek proje daraltması: görünürlük/ajan kapsamının KESİŞİMİ (boş küme = hiçbir şey). */
+  narrow(projectIds: readonly string[]): Scope {
+    return new Scope(this.principal, this.customer, this.projects, projectIds)
+  }
 
   static of(p: Principal): Scope {
     if (p.kind === 'ceo') return new Scope(p, p.customerView === true, null)
@@ -64,6 +71,11 @@ export class Scope {
         parts.push(`${col.project} IN (SELECT id FROM project WHERE id IN (${ph}) OR code IN (${ph}))`)
         params.push(...this.projects, ...this.projects)
       }
+    }
+    if (this.only !== null) {
+      if (this.only.length === 0) return NONE
+      parts.push(`${col.project} IN (${this.only.map(() => '?').join(',')})`)
+      params.push(...this.only)
     }
     if (this.customer) {
       if (col.visibility) parts.push(`${col.visibility} = 'customer'`)

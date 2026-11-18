@@ -1,4 +1,4 @@
-import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS, Visibility } from './common.js'
+import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS, Visibility, RowVersion } from './common.js'
 import { baseShape } from './projects.js'
 import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
 import { Nonce, AssertionResponse } from './system.js'
@@ -86,6 +86,9 @@ export const CloseFindingInput = z.strictObject({ note: Reason }).openapi('Close
 export const SetLaneInput = z.strictObject({ lane: Lane }).openapi('SetLaneInput')
 export const AddGateInput = z.strictObject({ gate: GateName }).openapi('AddGateInput')
 export const SetVisibilityInput = z.strictObject({ visibility: Visibility }).openapi('SetVisibilityInput')
+/** `PATCH /{type}/{id}/visibility` (K-33, yalnız CEO): yeni görünürlük ve satır sürümü. */
+export const SetVisibilityResponse = z.strictObject({ id: z.string(), visibility: Visibility, rowVersion: RowVersion }).openapi('SetVisibilityResponse')
+export const VISIBILITY_TYPES = ['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects'] as const
 
 export const SignSpecInput = z
   .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce, assertion: AssertionResponse })

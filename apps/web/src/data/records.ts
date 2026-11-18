@@ -164,11 +164,12 @@ function useMockCounts(): Read<Counts> {
   return useMemo(() => ready(computeCounts({ questions, approvals, expectations, notifications }, { customerView, scope })), [questions, approvals, expectations, notifications, customerView, scope])
 }
 function useHttpCounts(): Read<Counts> {
-  const q = useQuery({ queryKey: keys.counters, queryFn: () => unwrap(repo.counters.get()) })
+  const scope = useStore((s) => s.scope)
+  const q = useQuery({ queryKey: [...keys.counters, ...scope], queryFn: () => unwrap(repo.counters.get(scope)) })
   return fromQuery(q, ZERO)
 }
 const useCountsRead = DATA_SOURCE === 'http' ? useHttpCounts : useMockCounts
-/** Üst çubuk ve sol menü sayaçları. mock: kapsama ve müşteri görünümüne uyar; http: `GET /counters` (sunucu, görünürlük süzülü, kapsamsız). */
+/** Üst çubuk ve sol menü sayaçları. mock: kapsama ve müşteri görünümüne uyar; http: `GET /counters?project=` (sunucu; görünürlük ve seçili proje kapsamıyla süzülü). */
 export function useCounts(): Counts {
   return useCountsRead().data
 }

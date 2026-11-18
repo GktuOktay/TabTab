@@ -65,7 +65,7 @@ export class MiscService {
 
   constructor(private readonly d: CoreDeps) {
     this.repo = new MiscRepo(d.db)
-    d.notifications.registerCounter('expectations', (p) => this.repo.openExpectationCount(Scope.of(p)))
+    d.notifications.registerCounter('expectations', (p, ids) => this.repo.openExpectationCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== beklenen ===================== */
@@ -150,8 +150,10 @@ export class MiscService {
     return { count: this.d.notifications.markRead(p, 'ids' in input ? input.ids : undefined, projectId) }
   }
 
-  counters(p: Principal) {
-    return this.d.notifications.counters(p)
+  /** `?project=` kod/id listesi görünür projelere çözülür; çözülmeyen ad sayıya girmez (boş küme = 0). */
+  counters(p: Principal, project?: string[]) {
+    const ids = project ? this.d.repo.projectIdsByRefs(Scope.of(p), project) : undefined
+    return this.d.notifications.counters(p, ids)
   }
 
   /* ===================== denetim ===================== */

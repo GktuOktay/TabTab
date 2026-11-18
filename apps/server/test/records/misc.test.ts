@@ -114,6 +114,33 @@ describe('T-21 bildirim ve sayaç', () => {
   })
 })
 
+describe('GET /counters kapsamı (?project=)', () => {
+  it('project kodu/id ile daralır; bilinmeyen proje 0; geçersiz parametre 422; müşteri görünümüyle kesişir', async () => {
+    w = await recEnv()
+    const p = await w.project('SR')
+    const q = await w.project('IA')
+    const mk = (projectId: string, title: string) => w.ceo('POST', '/questions', { body: { projectId, title } })
+    await mk(p.id, 'bir')
+    await mk(p.id, 'iki')
+    const third = body(await mk(q.id, 'üç'))
+    await w.ceo('POST', '/expectations', { body: { projectId: p.id, title: 'iş', description: 'd' } })
+    expect(body(await w.ceo('GET', '/counters'))).toMatchObject({ questions: 3, expectations: 1, notifications: 4 })
+    expect(body(await w.ceo('GET', '/counters?project=SR'))).toEqual({ questions: 2, approvals: 0, expectations: 1, notifications: 3 })
+    expect(body(await w.ceo('GET', `/counters?project=${q.id}`))).toEqual({ questions: 1, approvals: 0, expectations: 0, notifications: 1 })
+    expect(body(await w.ceo('GET', '/counters?project=SR,IA'))).toMatchObject({ questions: 3 })
+    expect(body(await w.ceo('GET', '/counters?project=YOK'))).toEqual({ questions: 0, approvals: 0, expectations: 0, notifications: 0 })
+    expect((await w.ceo('GET', '/counters?project=')).statusCode).toBe(422)
+    expect((await w.ceo('GET', '/counters?baska=1')).statusCode).toBe(422)
+    // müşteri görünümü: yalnız müşteri-görünür kayıtlar ve proje daraltması kesişir
+    await w.ceoMatch('PATCH', `/projects/${q.id}/visibility`, `W/"${q.id}:1"`, { visibility: 'customer' })
+    await w.ceoMatch('PATCH', `/questions/${third.id}/visibility`, `W/"${third.id}:1"`, { visibility: 'customer' })
+    await w.ceo('PUT', '/me/customer-view', { body: { on: true } })
+    expect(body(await w.ceo('GET', '/counters?project=IA'))).toMatchObject({ questions: 1 })
+    expect(body(await w.ceo('GET', '/counters?project=SR'))).toEqual({ questions: 0, approvals: 0, expectations: 0, notifications: 0 })
+    expect(body(await w.ceo('GET', '/counters'))).toMatchObject({ questions: 1 })
+  })
+})
+
 describe('T-21 denetim ve zincir doğrulaması', () => {
   it('GET /audit: yeniden eskiye, süzgeçler (record, actor, action, result, from/to), sayfalama; ajan yalnız kendi satırları; müşteri görünümünde 404', async () => {
     w = await recEnv()

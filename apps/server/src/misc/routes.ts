@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListByProjectQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, ListAuditQuery, ListByProjectQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -45,7 +45,7 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {
     reply.header('cache-control', 'no-store')
-    return misc.counters(principalOf(request))
+    return misc.counters(principalOf(request), parse(CountersQuery, request.query).project)
   })
 
   /* ----- denetim (müşteri görünümünde 404, §20.7) ----- */

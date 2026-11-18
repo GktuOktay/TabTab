@@ -26,10 +26,14 @@ export const Issue = z
     stateId: z.string(),
     description: z.string(),
     priority: Priority,
-    assignees: z.array(Actor),
+    /** §20.9: tek atanan (`assignee` yazılır); dizi biçimi en çok 1 öğe taşır. */
+    assignees: z.array(Actor).max(1),
     labelIds: z.array(z.string()),
     cycleId: Ulid.nullable(),
+    /** Birincil modül (`moduleIds[0]`). */
     moduleId: Ulid.nullable(),
+    /** Modül kümesi (tam küme; `IssuePatch.moduleIds` ile yazılır). */
+    moduleIds: z.array(Ulid).optional(),
     estimate: z.number(),
     startDate: IsoDate.nullable(),
     dueDate: IsoDate.nullable(),

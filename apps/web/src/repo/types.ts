@@ -147,7 +147,8 @@ export interface AuditRepo {
 }
 
 export interface CountersRepo {
-  get(): Promise<Result<Counts>>
+  /** `scope`: proje id'leri (boş/yok = tümü); http'de `GET /counters?project=` olarak gider. */
+  get(scope?: readonly string[]): Promise<Result<Counts>>
 }
 
 export interface AgentToken {

@@ -29,7 +29,7 @@ export class ApprovalService {
     private readonly d: CoreDeps,
     private readonly specSvc: SpecService,
   ) {
-    d.notifications.registerCounter('approvals', (p) => d.specs.pendingApprovalCount(Scope.of(p)))
+    d.notifications.registerCounter('approvals', (p, ids) => d.specs.pendingApprovalCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
     d.sign.register('approval', (req) => this.signSubject(req))
   }
 

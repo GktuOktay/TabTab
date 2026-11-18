@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { encodeCursor } from '@tabtab/api-contract'
 import { createHttpRepo } from './http'
+import { toIssuePatch } from './http-modules'
 import { createCsrfStore } from './http-client'
 import { AT, HASH, P1, P2, approvalRec, assertionJson, decision, expectationRec, issueFull, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
 
@@ -126,6 +127,40 @@ describe('HttpRepo issues', () => {
       { m: 'MOVE', ifm: `W/"${ID.i1}:3"`, body: { status: 'doing' } },
     ])
     expect(repo.client.etagOf(`/issues/${ID.i1}`)).toBe(`W/"${ID.i1}:4"`)
+  })
+
+  it('update: visibility ayrı uca (PATCH /visibility, If-Match kaynak ETag\'i), refs -> specRef, moduleIds tam küme; sonuç güncel GET', async () => {
+    const seen: Array<{ m: string; ifm: string | null; body: unknown }> = []
+    server.use(
+      http.get(`${B}/issues/${ID.i1}`, () => HttpResponse.json(issueFull(ID.i1, { visibility: 'customer', rowVersion: 4 }), { headers: { ETag: `W/"${ID.i1}:4"` } })),
+      http.patch(`${B}/issues/${ID.i1}`, async ({ request }) => {
+        seen.push({ m: 'PATCH', ifm: request.headers.get('if-match'), body: await request.json() })
+        return HttpResponse.json({ issue: issueFull(ID.i1, { rowVersion: 3 }), changed: ['specRef', 'moduleIds'] }, { headers: { ETag: `W/"${ID.i1}:3"` } })
+      }),
+      http.patch(`${B}/issues/${ID.i1}/visibility`, async ({ request }) => {
+        seen.push({ m: 'VIS', ifm: request.headers.get('if-match'), body: await request.json() })
+        return HttpResponse.json({ id: ID.i1, visibility: 'customer', rowVersion: 4 }, { headers: { ETag: `W/"${ID.i1}:4"` } })
+      }),
+    )
+    const repo = make()
+    const r = await repo.issues.update(ID.i1, { visibility: 'customer', refs: [{ kind: 'spec', id: ID.s1, label: 'spec-0001' }, { kind: 'doc', id: 'd1', label: 'Belge' }], moduleIds: ['m1', 'm2'] })
+    expect(r.ok && r.data.visibility).toBe('customer')
+    expect(seen).toEqual([
+      { m: 'PATCH', ifm: `W/"${ID.i1}:4"`, body: { moduleIds: ['m1', 'm2'], specRef: ID.s1 } },
+      { m: 'VIS', ifm: `W/"${ID.i1}:3"`, body: { visibility: 'customer' } },
+    ])
+    expect(repo.client.etagOf(`/issues/${ID.i1}`)).toBe(`W/"${ID.i1}:4"`)
+    // refs içinde spec yoksa bağ kalkar
+    seen.length = 0
+    await repo.issues.update(ID.i1, { refs: [] })
+    expect(seen[0]!.body).toEqual({ specRef: null })
+  })
+
+  it('toIssuePatch: atanan tek değer (assignees[0]), moduleId tek öğeli küme, moduleIds önceliklidir', () => {
+    expect(toIssuePatch({ assignees: ['qa-engineer', 'ceo'], moduleId: 'm1' }).body).toEqual({ assignee: 'qa-engineer', moduleIds: ['m1'] })
+    expect(toIssuePatch({ assignees: [], moduleId: null }).body).toEqual({ assignee: null, moduleIds: [] })
+    expect(toIssuePatch({ moduleId: 'm1', moduleIds: ['a', 'b'] }).body).toEqual({ moduleIds: ['a', 'b'] })
+    expect(toIssuePatch({ visibility: 'internal' })).toEqual({ body: {}, status: undefined, visibility: 'internal' })
   })
 
   it('412: çakışma iletisi; 409 spec_unsigned: Türkçe kural iletisi', async () => {
@@ -358,12 +393,13 @@ describe('HttpRepo spec ve onay', () => {
 describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri görünümü', () => {
   it('beklenen kapatma; bildirim okundu ve tümü; sayaçlar', async () => {
     let mark: unknown[] = []
+    const counterUrls: string[] = []
     server.use(
       http.get(`${B}/expectations/${ID.e1}`, () => HttpResponse.json(expectationRec(ID.e1), { headers: { ETag: `W/"${ID.e1}:2"` } })),
       http.post(`${B}/expectations/${ID.e1}\\:complete`, () => HttpResponse.json(expectationRec(ID.e1, { status: 'done', doneAt: AT }))),
       http.get(`${B}/notifications`, () => HttpResponse.json(page([notificationRec(ID.n1)]))),
       http.post(`${B}/notifications\\:mark-read`, async ({ request }) => ((mark = [...mark, await request.json()]), HttpResponse.json({ count: 1 }))),
-      http.get(`${B}/counters`, () => HttpResponse.json({ questions: 2, approvals: 1, expectations: 3, notifications: 4 })),
+      http.get(`${B}/counters`, ({ request }) => ((counterUrls.push(new URL(request.url).search), HttpResponse.json({ questions: 2, approvals: 1, expectations: 3, notifications: 4 })))),
     )
     const repo = make()
     expect((await repo.expectations.complete(ID.e1, 'yaptım')).ok).toBe(true)
@@ -372,6 +408,9 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
     await repo.notifications.markAllRead()
     expect(mark).toEqual([{ ids: [ID.n1] }, { all: true }])
     expect(await repo.counters.get()).toEqual({ ok: true, data: { questions: 2, approvals: 1, expectations: 3, notifications: 4 } })
+    await repo.counters.get([P1, 'IA'])
+    await repo.counters.get([])
+    expect(counterUrls).toEqual(['', `?project=${P1},IA`, ''])
   })
 
   it('denetim: sonuç ok/denied -> başarılı/reddedildi; zincir doğrulama', async () => {

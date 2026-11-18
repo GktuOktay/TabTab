@@ -24,6 +24,7 @@ import {
   Module as ModuleSchema,
   NotificationPage,
   PatchIssueResponse,
+  SetVisibilityResponse,
   Question as QuestionSchema,
   QuestionPage,
   SignOptionsResponse,
@@ -101,10 +102,19 @@ interface IssuePatchBody {
   due?: string | null
   paused?: boolean
   stateId?: string
+  specRef?: string | null
 }
 
-/** Ön yüz yaması -> REST gövdesi. `status` (durum kısa adı) ayrı döner: `:move` ile uygulanır. */
-export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Issue['status'] } {
+/**
+ * Ön yüz yaması -> REST gövdesi. `status` (durum kısa adı) ayrı döner: `:move` ile uygulanır; `visibility` ayrı uçtur
+ * (`PATCH /issues/{id}/visibility`, yalnız CEO) ve ayrı döner.
+ *
+ * - Atanan: §20.9 tek `assignee`; `assignees[0]` gider (arayüz tek atanan seçtirir).
+ * - Modül: `moduleIds` tam küme (verilmişse), yoksa `moduleId` tek öğeli küme.
+ * - `refs`: sunucuda yalnız spec bağı yazılabilir (`specRef`, `implements` bağı; C-19). Diğer ref türleri sunucuya
+ *   yazılmaz (bağları servisler otomatik üretir); `refs` içinde spec yoksa spec bağı kalkar.
+ */
+export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Issue['status']; visibility?: Issue['visibility'] } {
   const body: IssuePatchBody = {}
   if (p.title !== undefined) body.title = p.title
   if (p.description !== undefined) body.body = p.description
@@ -112,19 +122,21 @@ export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Is
   if (p.assignees !== undefined) body.assignee = p.assignees[0] ?? null
   if (p.labelIds !== undefined) body.labels = p.labelIds
   if (p.cycleId !== undefined) body.cycleId = p.cycleId
-  if (p.moduleId !== undefined) body.moduleIds = p.moduleId ? [p.moduleId] : []
+  if (p.moduleIds !== undefined) body.moduleIds = p.moduleIds
+  else if (p.moduleId !== undefined) body.moduleIds = p.moduleId ? [p.moduleId] : []
+  if (p.refs !== undefined) body.specRef = p.refs.find((r) => r.kind === 'spec')?.id ?? null
   if (p.estimate !== undefined) body.estimate = p.estimate
   if (p.startDate !== undefined) body.startDate = p.startDate
   if (p.dueDate !== undefined) body.due = p.dueDate
   if (p.paused !== undefined) body.paused = p.paused
   if (p.stateId !== undefined) body.stateId = p.stateId
-  return { body, status: p.stateId === undefined ? p.status : undefined }
+  return { body, status: p.stateId === undefined ? p.status : undefined, visibility: p.visibility }
 }
 
 export function makeIssues(c: HttpClient): IssuesRepo {
   const res = (id: string) => ({ resource: `/issues/${enc(id)}` })
   const patch = async (id: string, p: IssuePatch): Promise<Result<Issue>> => {
-    const { body, status } = toIssuePatch(p)
+    const { body, status, visibility } = toIssuePatch(p)
     let last: Result<Issue> | null = null
     if (Object.keys(body).length) {
       const r = await c.request('PATCH', `/issues/${enc(id)}`, { body, schema: PatchIssueResponse, ifMatch: true })
@@ -135,6 +147,12 @@ export function makeIssues(c: HttpClient): IssuesRepo {
       const r = await c.request('POST', `/issues/${enc(id)}:move`, { body: { status }, schema: IssueSchema, ifMatch: true, ...res(id) })
       if (!r.ok) return r
       last = succeed(toIssue(r.data))
+    }
+    if (visibility) {
+      // Görünürlük ayrı uç (K-33, yalnız CEO); ETag kaynak yolunda tutulur. Sonuç güncel kaydı döner.
+      const r = await c.request('PATCH', `/issues/${enc(id)}/visibility`, { body: { visibility }, schema: SetVisibilityResponse, ifMatch: true, ...res(id) })
+      if (!r.ok) return r
+      last = null
     }
     return last ?? c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema }).then((r) => (r.ok ? succeed(toIssue(r.data)) : r))
   }
@@ -180,7 +198,7 @@ export function makeIssues(c: HttpClient): IssuesRepo {
             assignee: i.assignees?.[0],
             labels: i.labelIds,
             cycleId: i.cycleId ?? undefined,
-            moduleIds: i.moduleId ? [i.moduleId] : undefined,
+            moduleIds: i.moduleIds ?? (i.moduleId ? [i.moduleId] : undefined),
             parentId: i.parentId ?? undefined,
             specRef: i.specRef ?? undefined,
             due: i.dueDate ?? undefined,
@@ -197,7 +215,7 @@ export function makeIssues(c: HttpClient): IssuesRepo {
     },
     update: patch,
     async bulk(ids, p) {
-      const { body, status } = toIssuePatch(p)
+      const { body, status, visibility } = toIssuePatch(p)
       let changed = 0
       if (Object.keys(body).length) {
         const ifVersions: Record<string, number> = {}
@@ -219,6 +237,12 @@ export function makeIssues(c: HttpClient): IssuesRepo {
         for (const id of ids) {
           const r = await c.request('POST', `/issues/${enc(id)}:move`, { body: { status }, schema: IssueSchema, ifMatch: true, ...res(id) })
           if (r.ok) changed++
+        }
+      }
+      if (visibility) {
+        for (const id of ids) {
+          const r = await c.request('PATCH', `/issues/${enc(id)}/visibility`, { body: { visibility }, schema: SetVisibilityResponse, ifMatch: true, ...res(id) })
+          if (r.ok && !Object.keys(body).length && !status) changed++
         }
       }
       return succeed(changed)
@@ -422,8 +446,9 @@ export function makeAudit(c: HttpClient): AuditRepo {
 
 export function makeCounters(c: HttpClient): CountersRepo {
   return {
-    async get() {
-      const r = await c.request('GET', '/counters', { schema: Counters })
+    async get(scope) {
+      const project = scope?.length ? `?project=${scope.map(encodeURIComponent).join(',')}` : ''
+      const r = await c.request('GET', `/counters${project}`, { schema: Counters })
       return r.ok ? succeed(r.data) : r
     },
   }

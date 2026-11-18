@@ -120,9 +120,9 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
             <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': PRIORITY_COLOR[f.priority] })} aria-hidden="true" />
             {f.priority === 'none' ? 'Öncelik' : PRIORITY_LABEL[f.priority]}
           </SinglePicker>
-          <MultiPicker label="Atanan" options={peopleOptions(ctx)} value={f.assignees} onChange={(v) => set({ assignees: v })}>
+          <SinglePicker label="Atanan" options={[...peopleOptions(ctx), { value: '', label: 'Atamayı kaldır' }]} value={f.assignees[0] ?? ''} onChange={(v) => set({ assignees: v ? [v] : [] })}>
             {person.length ? person.map((p) => <Avatar key={p.id} size="sm" label={p.short} color={p.color} title={p.name} />) : 'Atanan'}
-          </MultiPicker>
+          </SinglePicker>
           <MultiPicker label="Etiket" options={labelOptions(ctx, f.projectId)} value={f.labelIds} onChange={(v) => set({ labelIds: v })}>
             {f.labelIds.length ? `${f.labelIds.length} etiket` : 'Etiket'}
           </MultiPicker>

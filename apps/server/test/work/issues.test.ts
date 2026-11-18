@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { Issue as IssueSchema } from '@tabtab/api-contract'
 import { body, etagOf, idemKey, problem, workEnv, type Issue, type Project, type WorkEnv } from './env.js'
 
 let w: WorkEnv
@@ -148,6 +149,23 @@ describe('T-17 güncelleme (K-20) ve durum (K-2)', () => {
     const r = await w.ceoMatch('PATCH', `/issues/${i.id}`, `W/"${i.id}:1"`, { labels: [l2!.id], moduleIds: [] })
     expect(body(r).issue).toMatchObject({ labelIds: [l2!.id], moduleId: null })
     expect(body(r).changed.sort()).toEqual(['labels', 'moduleIds'])
+  })
+
+  it('§20.9: modül kümesi yanıtta `moduleIds` (tam küme, birincil `moduleId`); tek atanan `assignees` en çok 1 öğe; yanıt sözleşmeye uyar', async () => {
+    w = await workEnv()
+    const p = await w.project()
+    const mk = async (name: string) => body(await w.ceo('POST', '/modules', { body: { projectId: p.id, name, start: '2026-02-01', end: '2026-02-07' } }))
+    const [m1, m2] = [await mk('A'), await mk('B')]
+    const i = await w.issue(p.id, { moduleIds: [m1.id, m2.id], assignee: 'ceo' })
+    const got = body(await w.ceo('GET', `/issues/${i.id}`))
+    expect([...got.moduleIds].sort()).toEqual([m1.id, m2.id].sort())
+    expect(got.moduleIds).toContain(got.moduleId)
+    expect(got.assignees).toEqual(['ceo'])
+    expect(IssueSchema.safeParse(got).success, JSON.stringify(IssueSchema.safeParse(got).error?.issues)).toBe(true)
+    // çoklu atanan dizisi sözleşmede yok: yazma tek `assignee`
+    expect((await w.ceoMatch('PATCH', `/issues/${i.id}`, etagOf(await w.ceo('GET', `/issues/${i.id}`)), { assignees: ['ceo', 'qa'] })).statusCode).toBe(422)
+    const r = await w.ceoMatch('PATCH', `/issues/${i.id}`, etagOf(await w.ceo('GET', `/issues/${i.id}`)), { moduleIds: [m2.id] })
+    expect(body(r).issue).toMatchObject({ moduleIds: [m2.id], moduleId: m2.id })
   })
 
   it('stateId ile durum değişimi K-2 kuralından geçer: imzasız spec → 409 spec_unsigned + denied satırı; imzadan sonra serbest; blocked/backlog/canceled hep serbest', async () => {
