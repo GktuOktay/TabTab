@@ -5,6 +5,7 @@ import { Nonce, AssertionResponse } from './system.js'
 import { Comment } from './questions.js'
 
 export const SpecStatus = z.enum(['draft', 'review', 'awaiting_signature', 'signed', 'changes_requested', 'rejected'])
+export const SignatureMethod = z.enum(['passkey', 'demo'])
 export const GateIndependence = z.enum(['independent', 'same_token', 'same_os_user'])
 export const Severity = z.enum(['low', 'medium', 'high'])
 export const BODY_HASH_PATTERN = /^[0-9a-f]{64}$/
@@ -18,7 +19,7 @@ export const SpecSignatureView = z
     by: z.literal('ceo'),
     at: IsoDateTime,
     versionN: z.number().int().min(1),
-    method: z.literal('passkey'),
+    method: SignatureMethod,
     bodyHash: BodyHash,
     body: z.string(),
     signatureValid: z.boolean(),
@@ -107,7 +108,7 @@ export const SignatureHistoryItem = z
     versionN: z.number().int().min(1),
     bodyHash: BodyHash,
     signedAt: IsoDateTime,
-    method: z.literal('passkey'),
+    method: SignatureMethod,
     rpId: z.string(),
     origin: z.string(),
     signatureValid: z.boolean(),

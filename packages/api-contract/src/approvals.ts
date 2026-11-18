@@ -15,6 +15,8 @@ export const Approval = z
     requestedBy: Actor,
     specId: Ulid.nullable(),
     decision: z.strictObject({ by: z.literal('ceo'), at: IsoDateTime, note: z.string() }).nullable(),
+    /** İmza onayında hangi spec sürümü için (sunucu). */
+    versionN: z.number().int().min(1).nullable().optional(),
   })
   .openapi('Approval')
 
@@ -56,6 +58,9 @@ export const Expectation = z
     to: z.string(),
     note: z.string(),
     doneAt: IsoDateTime.nullable(),
+    description: z.string().optional(),
+    how: z.string().nullable().optional(),
+    issueId: Ulid.nullable().optional(),
   })
   .openapi('Expectation')
 export const CreateExpectationInput = z

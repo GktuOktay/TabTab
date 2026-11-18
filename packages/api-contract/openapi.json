@@ -2162,7 +2162,8 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "maxItems": 1
           },
           "labelIds": {
             "type": "array",
@@ -2187,6 +2188,15 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "moduleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            }
           },
           "estimate": {
             "type": "number"
@@ -2558,7 +2568,8 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "maxItems": 1
           },
           "labelIds": {
             "type": "array",
@@ -2583,6 +2594,15 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "moduleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            }
           },
           "estimate": {
             "type": "number"
@@ -3269,6 +3289,28 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "recommendation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "withdrawnReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "answerSeq": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -4205,7 +4247,8 @@
           "method": {
             "type": "string",
             "enum": [
-              "passkey"
+              "passkey",
+              "demo"
             ]
           },
           "bodyHash": {
@@ -4655,7 +4698,8 @@
           "method": {
             "type": "string",
             "enum": [
-              "passkey"
+              "passkey",
+              "demo"
             ]
           },
           "rpId": {
@@ -4855,6 +4899,13 @@
               "note"
             ],
             "additionalProperties": false
+          },
+          "versionN": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
         },
         "required": [
@@ -5090,6 +5141,24 @@
             ],
             "format": "date-time",
             "description": "ISO 8601 UTC"
+          },
+          "description": {
+            "type": "string"
+          },
+          "how": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issueId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
           }
         },
         "required": [

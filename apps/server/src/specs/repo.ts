@@ -91,6 +91,8 @@ export interface SignatureRow {
   rp_id: string
   origin: string
   at: string
+  /** `demo`: demo-seed satırı (gerçek WebAuthn doğrulaması yok); arayüz "örnek imza" gösterir. */
+  method: 'passkey' | 'demo'
   revoked_at: string | null
   revoked_reason: string | null
   credential_revoked_at: string | null
@@ -253,8 +255,8 @@ export class SpecRepo {
   insertSignature(s: Omit<SignatureRow, 'revoked_at' | 'revoked_reason' | 'credential_revoked_at'>): void {
     this.db
       .prepare(
-        `INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at)
-         VALUES (@id, @spec_id, @version_n, @body_hash, @credential_id, @authenticator_data, @client_data_json, @sig, @nonce, @rp_id, @origin, @at)`,
+        `INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method)
+         VALUES (@id, @spec_id, @version_n, @body_hash, @credential_id, @authenticator_data, @client_data_json, @sig, @nonce, @rp_id, @origin, @at, @method)`,
       )
       .run(s)
   }

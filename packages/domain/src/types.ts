@@ -244,6 +244,11 @@ export interface Question extends BaseRecord {
   /** Soru turu: aynı turdaki soruların ortak anahtarı. */
   roundId: string | null
   decisionId: string | null
+  /** Sunucu alanları (isteğe bağlı): ajanın serbest metin önerisi, kaynak, geri çekme gerekçesi, cevap sırası. */
+  recommendation?: string | null
+  source?: string | null
+  withdrawnReason?: string | null
+  answerSeq?: number
 }
 
 export interface DecisionOption {
@@ -285,7 +290,8 @@ export interface SpecSignature {
   by: 'ceo'
   at: string
   version: string
-  method: 'passkey'
+  /** `demo`: demo-seed satırı; arayüz "örnek imza" etiketi gösterir, hiçbir zaman geçerli imza sayılmaz. */
+  method: 'passkey' | 'demo'
   /** İmzalanan gövdenin özeti (`mocks/hash.ts`): imzadan sonra metin değiştiyse uyuşmaz. */
   bodyHash: string
   /** İmza anındaki gövde: "imzadan sonra değişen paragraf" bununla karşılaştırılır. */
@@ -343,6 +349,8 @@ export interface Approval extends BaseRecord {
   requestedBy: string
   specId: string | null
   decision: { by: 'ceo'; at: string; note: string } | null
+  /** İmza onayında hangi spec sürümü için (sunucu). */
+  versionN?: number | null
 }
 
 /* ---------- diğer kayıt türleri ---------- */
@@ -395,6 +403,10 @@ export interface Expectation extends BaseRecord {
   /** "Yaptım" notu. */
   note: string
   doneAt: string | null
+  /** Sunucu alanları (isteğe bağlı). */
+  description?: string
+  how?: string | null
+  issueId?: string | null
 }
 
 export interface Report extends BaseRecord {

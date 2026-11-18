@@ -120,7 +120,7 @@ export class SpecService {
     return Promise.all(
       agg.sigs.map(async (s) => {
         const v = await signatureView(this.d.specs, agg, s)
-        return { versionN: s.version_n, bodyHash: s.body_hash, signedAt: s.at, method: 'passkey' as const, rpId: s.rp_id, origin: s.origin, signatureValid: v.signatureValid, credentialRevoked: v.credentialRevoked, revokedAt: s.revoked_at, revokedReason: s.revoked_reason }
+        return { versionN: s.version_n, bodyHash: s.body_hash, signedAt: s.at, method: s.method, rpId: s.rp_id, origin: s.origin, signatureValid: v.signatureValid, credentialRevoked: v.credentialRevoked, revokedAt: s.revoked_at, revokedReason: s.revoked_reason }
       }),
     )
   }
@@ -435,7 +435,7 @@ export class SpecService {
    * `/specs/{id}/sign` ve imza türü onay kararı aynı fonksiyondur (§20.11). Sıra: ön kontrol (canSign) → assertion
    * (challenge DB'deki güncel sürümden yeniden hesaplanır) → işlemde yeniden kontrol → imza yaz (TR-7), K-5, denetim + çapa.
    */
-  async sign(ctx: WriteCtx, ref: string, match: IfMatch | null, input: z.infer<typeof SignSpecInput>, approvalNote?: string): Promise<Written<SignResult>> {
+  async sign(ctx: WriteCtx, ref: string, match: IfMatch | null, input: z.infer<typeof SignSpecInput>, approvalNote?: string, opts: { method?: 'passkey' | 'demo' } = {}): Promise<Written<SignResult>> {
     const { specs, repo, clock, ids, config, notifications } = this.d
     const scope = Scope.of(ctx.principal)
     const sessionId = ceoSession(ctx.principal)
@@ -486,6 +486,8 @@ export class SpecService {
         rp_id: config.rpId,
         origin: config.origin,
         at: now,
+        // `demo`: yalnız demo-seed (HTTP/MCP yolu bu parametreyi hiç geçmez); gerçek imza her zaman `passkey`.
+        method: opts.method ?? 'passkey',
       })
       specs.update(cur.id, { status: 'signed' }, now)
       const keyOf = new Map(issues.map((i) => [i.id, i.key]))

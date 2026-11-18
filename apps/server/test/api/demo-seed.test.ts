@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { ApprovalPage, Counters, Cycle, DecisionPage, ExpectationPage, Issue as IssueSchema, IssuePage, IssueState, Label, Module, ProjectDetail, NotificationPage, QuestionPage, Spec as SpecSchema, SpecPage } from '@tabtab/api-contract'
 import { DemoSeedError, runDemoSeed } from '../../src/cli/demo-seed.js'
 import { identityEnv, type Env } from '../auth/env.js'
 import { testConfig } from '../helpers.js'
@@ -44,9 +46,13 @@ describe('T-30 demo-seed (KA-32)', () => {
     const specs = body<{ items: Array<{ key: string; status: string; signed: boolean }> }>(await ceo('GET', '/specs?limit=50')).items
     expect(Object.fromEntries(specs.map((s) => [s.key, s.status]))).toEqual({ 'spec-0001': 'signed', 'spec-0002': 'signed', 'spec-0003': 'signed', 'spec-0004': 'awaiting_signature', 'spec-0005': 'review' })
     for (const key of ['spec-0001', 'spec-0002', 'spec-0003']) {
-      const sigs = body<Array<{ signatureValid: boolean }>>(await ceo('GET', `/specs/${key}/signatures`))
+      const sigs = body<Array<{ signatureValid: boolean; method: string }>>(await ceo('GET', `/specs/${key}/signatures`))
       expect(sigs).toHaveLength(1)
       expect(sigs[0]!.signatureValid).toBe(false)
+      expect(sigs[0]!.method).toBe('demo') // arayüz "örnek imza" etiketi bunu kullanır
+      const detail = body<{ signature: { method: string; signatureValid: boolean } }>(await ceo('GET', `/specs/${key}`))
+      expect(detail.signature).toMatchObject({ method: 'demo', signatureValid: false })
+      expect(SpecSchema.safeParse(detail).success, JSON.stringify(SpecSchema.safeParse(detail).error?.issues)).toBe(true)
     }
     // spec-0004/0005'e bağlı başlangıç durumlu işler engelli doğdu; imzalı spec'lere bağlılar serbest.
     const blocked = body<{ items: Array<{ key: string; status: string }>; total: number }>(await ceo('GET', '/issues?f.status=blocked&limit=50'))
@@ -60,6 +66,40 @@ describe('T-30 demo-seed (KA-32)', () => {
     expect(c.questions).toBeGreaterThanOrEqual(7)
     expect(c.approvals).toBeGreaterThanOrEqual(3)
     expect(env.auditRows("action='demoSeed'")).toHaveLength(1)
+  })
+
+  it('demo verisinin tüm liste yanıtları api-contract şemasına uyar (strict): web http modu bad_response vermez', async () => {
+    env = identityEnv()
+    await runDemoSeed({ db: env.db, config: cfg(), clock: env.clock, logger: env.logs.logger })
+    const { session } = await env.enroll()
+    const get = async (path: string) => env!.req('GET', path, { session }).then((r) => r.json())
+    const cases: Array<[string, { safeParse(v: unknown): { success: boolean; error?: { issues: unknown[] } } }]> = [
+      ['/specs?limit=50', SpecPage],
+      ['/issues?limit=200', IssuePage],
+      ['/questions?limit=200', QuestionPage],
+      ['/decisions?limit=200', DecisionPage],
+      ['/approvals?limit=200', ApprovalPage],
+      ['/expectations?limit=200', ExpectationPage],
+      ['/notifications?limit=200', NotificationPage],
+      ['/counters', Counters],
+    ]
+    for (const [path, schema] of cases) {
+      const r = schema.safeParse(await get(path))
+      expect(r.success, `${path}: ${JSON.stringify(r.error?.issues.slice(0, 3))}`).toBe(true)
+    }
+    // tek kayıtlar: iş ayrıntısı (moduleIds/assignees), proje ve alt listeleri
+    const issues = (await get('/issues?limit=200')) as { items: Array<{ id: string }> }
+    for (const i of issues.items) {
+      const r = IssueSchema.safeParse(await get(`/issues/${i.id}`))
+      expect(r.success, `/issues/${i.id}: ${JSON.stringify(r.error?.issues.slice(0, 3))}`).toBe(true)
+    }
+    const projects = (await get('/projects?limit=50')) as { items: Array<{ id: string }> }
+    for (const p of projects.items) {
+      for (const [sub, schema] of [['', ProjectDetail], ['/states', z.array(IssueState)], ['/labels', z.array(Label)], ['/cycles', z.array(Cycle)], ['/modules', z.array(Module)]] as const) {
+        const r = schema.safeParse(await get(`/projects/${p.id}${sub}`))
+        expect(r.success, `/projects/${p.id}${sub}: ${JSON.stringify(r.error?.issues.slice(0, 3))}`).toBe(true)
+      }
+    }
   })
 
   it('üretim modunda reddedilir: ayrıştırılmış hata ve CLI çıkış 2 (veritabanına dokunmaz)', async () => {

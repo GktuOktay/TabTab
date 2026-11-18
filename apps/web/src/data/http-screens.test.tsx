@@ -147,6 +147,20 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(signCalls[0]).toMatchObject({ versionN: 3, bodyHash: HASH, nonce: 'n'.repeat(24), assertion: assertionJson })
   })
 
+  it('demo imzası (method: demo) "Örnek imza" olarak etiketlenir, "İmza geçersiz" uyarısı çıkmaz; gerçek passkey imzası geçersizse uyarı çıkar', async () => {
+    const sig = { by: 'ceo', at: AT, versionN: 3, method: 'demo', bodyHash: HASH, body: NEW, signatureValid: false, credentialRevoked: false }
+    server.use(http.get(`${B}/specs/${S1}`, () => HttpResponse.json(specRec(S1, { status: 'signed', body: NEW, signature: sig }), { headers: { ETag: `W/"${S1}:7"` } })))
+    const view = await mount(`/specler/${S1}`)
+    expect((await screen.findAllByText('Örnek imza')).length).toBeGreaterThan(0)
+    expect(screen.getByText(/gerçek bir passkey imzası değildir/)).toBeTruthy()
+    expect(screen.queryByText(/İmza geçersiz/)).toBeNull()
+    view.unmount()
+    server.use(http.get(`${B}/specs/${S1}`, () => HttpResponse.json(specRec(S1, { status: 'signed', body: NEW, signature: { ...sig, method: 'passkey' } }), { headers: { ETag: `W/"${S1}:7"` } })))
+    await mount(`/specler/${S1}`)
+    expect(await screen.findByText(/İmza geçersiz/)).toBeTruthy()
+    expect(screen.queryByText('Örnek imza')).toBeNull()
+  })
+
   it('imza 422 assertion_invalid: pencere açık kalır, hata gösterilir ve yeniden denenebilir', async () => {
     server.use(http.post(`${B}/specs/${S1}/sign`, () => problemResponse(422, 'assertion_invalid')))
     await mount(`/specler/${S1}`)

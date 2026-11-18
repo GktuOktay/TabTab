@@ -130,6 +130,17 @@ describe('T-14 §6.2 şeması', () => {
     s.sign('SPEC1')
   })
 
+  it('0004: signature.method varsayılan passkey; yalnız passkey|demo kabul edilir', () => {
+    const s = seed()
+    s.sign('SPEC1')
+    expect(s.db.prepare('SELECT method FROM signature').all()).toEqual([{ method: 'passkey' }])
+    s.db.prepare("UPDATE signature SET revoked_at = ?, revoked_reason = 'r'").run(NOW)
+    s.sign('SPEC1', {})
+    s.db.prepare("UPDATE signature SET method = 'demo' WHERE revoked_at IS NULL").run()
+    expect(s.db.prepare('SELECT method FROM signature WHERE revoked_at IS NULL').get()).toEqual({ method: 'demo' })
+    expect(() => s.db.prepare("UPDATE signature SET method = 'sms' WHERE revoked_at IS NULL").run()).toThrow(/CHECK/)
+  })
+
   it('notification.project_id artık FK: olmayan proje reddedilir, NULL serbest', () => {
     const s = seed()
     const ins = (p: string | null) =>

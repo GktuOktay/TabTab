@@ -15,7 +15,7 @@ import { verifyChain } from '../audit/verify.js'
 // `cli.js demo-seed` (spec-0001 §14.3, T-30): web mock verisine denk demo verisi. Her kayıt servis katmanından geçer
 // (kurallar, K-2 engelleri, denetim zinciri). Üretimde çalışmaz; boş veritabanı ister. WebAuthn taklidi yoktur: imza
 // ve CEO onayı satırları sahte (geçersiz) assertion ile yazılır, `webauthn_credential` satırı iptalli ve örnek etiketlidir;
-// bu yüzden `signatureValid` her zaman `false` ve arayüz "örnek imza" gösterir.
+// bu yüzden `signatureValid` her zaman `false`; imza satırı `method='demo'` işaretlenir ve arayüz "örnek imza" gösterir.
 
 export class DemoSeedError extends Error {
   constructor(
@@ -93,7 +93,10 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString())
 
   const ceo: Principal = { kind: 'ceo', sessionId: 'demo-seed', customerView: false }
-  const agent = (agentId: string, tokenSuffix = ''): Principal => ({ kind: 'agent', agentId, tokenId: `demo-${agentId}${tokenSuffix}`, scopes: SCOPES, projects: '*', via: 'rest' })
+  // Token kimlikleri gerçek biçimde (ULID) olmalı: yanıt sözleşmesi `gateTokens` için ULID ister; aynı ajan+sonek hep aynı kimlik.
+  const demoTokens = new Map<string, string>()
+  const demoToken = (key: string): string => demoTokens.get(key) ?? (demoTokens.set(key, ids.next('tk')), demoTokens.get(key)!)
+  const agent = (agentId: string, tokenSuffix = ''): Principal => ({ kind: 'agent', agentId, tokenId: demoToken(`${agentId}${tokenSuffix}`), scopes: SCOPES, projects: '*', via: 'rest' })
   const ctx = (p: Principal): WriteCtx => ({ principal: p, requestId: null })
   const m = (r: { id: string; version: number }) => ({ id: r.id, rowVersion: r.version })
   const rctx = { requestId: null }
@@ -207,7 +210,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const signSpec = async (specId: string) => {
     tick(30)
     const g = await s.specs.get(ceo, specId)
-    await s.specs.sign(ctx(ceo), specId, m(g.row), { versionN: g.row.current_version, bodyHash: g.body.bodyHash, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never)
+    await s.specs.sign(ctx(ceo), specId, m(g.row), { versionN: g.row.current_version, bodyHash: g.body.bodyHash, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, undefined, { method: 'demo' })
   }
   const submit = async (specId: string) => {
     tick(10)

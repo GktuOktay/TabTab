@@ -24,6 +24,10 @@ export const Question = z
     comments: z.array(Comment),
     roundId: z.string().nullable(),
     decisionId: Ulid.nullable(),
+    recommendation: z.string().nullable().optional(),
+    source: z.string().nullable().optional(),
+    withdrawnReason: z.string().nullable().optional(),
+    answerSeq: z.number().int().min(1).optional(),
   })
   .openapi('Question')
 

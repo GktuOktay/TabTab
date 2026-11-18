@@ -63,7 +63,9 @@ export function SpecDetailPage() {
   const changes = diff.filter((d) => d.kind !== 'same').length
   const openFindings = spec.findings.filter((f) => f.open)
   const writers = gateWriters(spec, accounts)
-  const sigInvalid = spec.signature !== null && spec.signatureValid === false
+  // Demo tohumu imzası (`method: 'demo'`) gerçek passkey değildir: "geçersiz" değil "örnek imza" olarak etiketlenir.
+  const sampleSig = spec.signature?.method === 'demo'
+  const sigInvalid = spec.signature !== null && spec.signatureValid === false && !sampleSig
   const signed = spec.status === 'signed'
   const changedAfterSign = changedBlocks(spec.signature?.body, spec.body).size
   const canSign = spec.status === 'awaiting_signature' && openFindings.length === 0 && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')
@@ -135,7 +137,7 @@ export function SpecDetailPage() {
             <div className="sp-kv"><span>Kim</span><span>CEO</span></div>
             <div className="sp-kv"><span>Zaman</span><span>{fullDate(spec.signature.at)}</span></div>
             <div className="sp-kv"><span>Sürüm</span><span>v{spec.signature.version}</span></div>
-            <div className="sp-kv"><span>Yöntem</span><span>Passkey</span></div>
+            <div className="sp-kv"><span>Yöntem</span>{sampleSig ? <Lozenge tone="def">Örnek imza</Lozenge> : <span>Passkey</span>}</div>
             <p className="sp-note"><Lock size={12} strokeWidth={1.75} aria-hidden="true" /> Metin kilitli. Değişiklik yeni sürüm ve yeniden imza gerektirir.</p>
             <div className="sp-kv"><span>Özet</span><code title={spec.signature.bodyHash}>{spec.signature.bodyHash.slice(0, 12)}</code></div>
           </>
@@ -201,7 +203,13 @@ export function SpecDetailPage() {
                 <span>İmza geçersiz: imza sürümü, metin özeti ya da passkey doğrulaması güncel kayıtla uyuşmuyor. Spec yeniden imzalanmalı.</span>
               </div>
             )}
-            {signed && !sigInvalid && (
+            {sampleSig && (
+              <div className="sp-banner warn" role="note">
+                <ShieldAlert className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>Örnek imza: demo verisi, gerçek bir passkey imzası değildir.</span>
+              </div>
+            )}
+            {signed && !sigInvalid && !sampleSig && (
               <div className="sp-banner ok" role="status">
                 <Lock className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>Kilitli · v{spec.signature?.version ?? spec.version} imzalandı.{started && started.length > 0 ? ` ${started.length} bağlı iş Yapılacak'a geçti.` : ''}</span>
