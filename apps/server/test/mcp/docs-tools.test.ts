@@ -114,6 +114,7 @@ describe('diyagram ve arama araçları', () => {
     const { tools } = await (await m.client(a.token)).listTools()
     const names = tools.map((t) => t.name)
     for (const n of ['list_documents', 'read_document', 'propose_document_change', 'list_diagrams', 'read_diagram', 'propose_diagram_change', 'search_records']) expect(names).toContain(n)
-    expect(names.filter((n) => /document|diagram|proposal/.test(n) && !/^(list|read|propose)_/.test(n))).toEqual([])
+    // WP-10: create_document yalnız iç markdown TASLAĞI açar (var olanı değiştirmez, yayımlayamaz); öteki yazma araçları yalnız propose_*.
+    expect(names.filter((n) => /document|diagram|proposal/.test(n) && !/^(list|read|propose)_/.test(n))).toEqual(['create_document'])
   })
 })

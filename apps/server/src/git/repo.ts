@@ -39,6 +39,8 @@ export interface PullRow {
   author: string
   url: string | null
   updated_at: string
+  /** WP-11: PR başının sha'sı (CI sonucu bununla eşleşir). */
+  head_sha?: string | null
 }
 
 export interface ActionRow {
@@ -164,12 +166,12 @@ export class GitRepo {
   upsertPull(p: PullRow): void {
     this.db
       .prepare(
-        `INSERT INTO git_pull_request (id, project_id, number, title, state, head_branch, base_branch, author, url, updated_at)
-         VALUES (@id, @project_id, @number, @title, @state, @head_branch, @base_branch, @author, @url, @updated_at)
+        `INSERT INTO git_pull_request (id, project_id, number, title, state, head_branch, base_branch, author, url, updated_at, head_sha)
+         VALUES (@id, @project_id, @number, @title, @state, @head_branch, @base_branch, @author, @url, @updated_at, @head_sha)
          ON CONFLICT (project_id, number) DO UPDATE SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
-           base_branch = excluded.base_branch, author = excluded.author, url = excluded.url, updated_at = excluded.updated_at`,
+           base_branch = excluded.base_branch, author = excluded.author, url = excluded.url, updated_at = excluded.updated_at, head_sha = COALESCE(excluded.head_sha, head_sha)`,
       )
-      .run(p)
+      .run({ ...p, head_sha: p.head_sha ?? null })
   }
 
   /* ---- eylemler ---- */

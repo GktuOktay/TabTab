@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { ConnectGitInput, ListGitCommitsQuery, RequestGitActionInput } from '@tabtab/api-contract'
+import { ConnectGitInput, CreateReleaseNotesInput, ListGitCommitsQuery, RequestGitActionInput, SetGithubRepoInput } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -11,7 +11,7 @@ import { bearerSources } from '../http/sources.js'
 const G = (recordType = 'git') => ({ action: 'readRecords', recordType, idParam: 'id', hiddenInCustomerView: true }) as const
 
 export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { git, updates } = deps.services
+  const { git, updates, gitCi, releaseNotes } = deps.services
   const P = `/projects/:id(${KEY})/git`
 
   app.get(P, { config: G() }, async (request) => git.get(principalOf(request), param(request)))
@@ -30,6 +30,18 @@ export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: git.actions(principalOf(request), param(request)) }))
   app.post(`${P}/actions`, { config: { action: 'requestGitAction', recordType: 'git_action', idem: 'create' } }, async (request, reply) => {
     const out = audited(reply, git.requestAction(writeCtx(request), param(request), parse(RequestGitActionInput, request.body)))
+    return reply.code(201).send(out)
+  })
+
+  // WP-11: CI sonucu, PR geri bağı, sürüm notu.
+  app.get('/issues/:id([A-Za-z0-9-]{1,40})/git', { config: { ...G('git_check'), idParam: 'id' } }, async (request) => gitCi.issueGit(principalOf(request), param(request)))
+  app.put(`${P}/github`, { config: { action: 'setGithubRepo', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => {
+    audited(reply, gitCi.setGithubRepo(writeCtx(request), param(request), parse(SetGithubRepoInput, request.body).githubRepo))
+    return reply.code(204).send()
+  })
+  app.post(`${P}/ci/poll`, { config: { action: 'pollGitCi', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, await gitCi.pollByRef(writeCtx(request), param(request))))
+  app.post(`${P}/release-notes`, { config: { action: 'createReleaseNotes', recordType: 'document', hiddenInCustomerView: true } }, async (request, reply) => {
+    const out = audited(reply, await releaseNotes.create(writeCtx(request), param(request), parse(CreateReleaseNotesInput, request.body)))
     return reply.code(201).send(out)
   })
 

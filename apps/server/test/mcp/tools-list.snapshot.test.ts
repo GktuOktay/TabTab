@@ -67,12 +67,16 @@ const EXPECTED = [
   'list_risks',
   'list_work_packages',
   'read_report',
+  // WP-10 (F-29): proje isteği (onaylı), belge taslağı, beklenen
+  'create_project',
+  'create_document',
+  'create_expectation',
 ].sort()
 
-const WRITE = ['answer_pin', 'ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'reply_to_question', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question', 'create_delivery', 'create_report', 'create_requirement', 'create_risk', 'claim_issue', 'release_claim', 'renew_claim']
+const WRITE = ['answer_pin', 'ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'reply_to_question', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question', 'create_delivery', 'create_report', 'create_requirement', 'create_risk', 'claim_issue', 'release_claim', 'renew_claim', 'create_project', 'create_document', 'create_expectation']
 
 // CEO eylemleri ve bilerek olmayan araçlar (§9.2): hiçbir ad, ne tam ne de eylem kökü olarak, listede bulunmaz.
-const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'create_project', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']
+const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']
 
 describe('KA-12: tools/list', () => {
   it('araç kümesi tam §9.2 listesidir; CEO eylemi yok', async () => {
@@ -102,7 +106,7 @@ describe('KA-12: tools/list', () => {
     m = await mcpEnv()
     const a = await m.agent('all', ALL_SCOPES)
     const { tools } = await (await m.client(a.token)).listTools()
-    for (const n of ['create_issue', 'create_requirement', 'create_risk', 'create_delivery', 'create_report', 'ask_question', 'reply_to_question', 'request_approval', 'request_git_action', 'post_message']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
+    for (const n of ['create_issue', 'create_requirement', 'create_risk', 'create_delivery', 'create_report', 'ask_question', 'reply_to_question', 'request_approval', 'request_git_action', 'post_message', 'create_project', 'create_document', 'create_expectation']) expect((tools.find((t) => t.name === n)!.inputSchema.required ?? []) as string[], n).toContain('idempotencyKey')
     const patch = (tools.find((t) => t.name === 'update_issue')!.inputSchema.properties as Record<string, { properties: Record<string, unknown> }>).patch!
     expect(Object.keys(patch.properties)).not.toContain('status')
     expect(Object.keys(patch.properties)).not.toContain('stateId')

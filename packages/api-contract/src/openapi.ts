@@ -22,6 +22,8 @@ import * as sch from './search.js'
 import * as stp from './setup.js'
 import * as pln from './planning.js'
 import * as awk from './agentwork.js'
+import * as cap from './capture.js'
+import * as gci from './git-ci.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -299,6 +301,16 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/files/{sha}', tag: 'files', summary: 'Dosya içeriği', auth: 'CA', params: z.object({ sha: z.string().regex(/^[0-9a-f]{64}$/) }), ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'İçerik türü sunucunun doğruladığı tür; nosniff ve sandbox CSP başlıklarıyla.' })
   add({ method: 'post', path: '/projects/{id}/logo', tag: 'projects', summary: 'Proje logosu yükle', auth: 'C', multipart: fil.LogoForm, ok: { 200: fil.LogoResponse }, errors: [403, 404] })
   add({ method: 'get', path: '/search', tag: 'search', summary: 'Arama (FTS5)', auth: 'CA', query: sch.SearchQuery, ok: { 200: sch.SearchResponse } })
+
+  /* ---------- WP-10: hızlı yakalama ve proje açılışı ---------- */
+  add({ method: 'post', path: '/captures', tag: 'capture', summary: 'Hızlı yakalama (iş / beklenen / not)', auth: 'C', body: cap.CreateCaptureInput, idempotency: 'optional', ok: { 201: cap.CaptureCreated }, errors: [403, 404, 422], description: 'Tek metin + sayfa bağlamı (rota, seçili kayıt, seçili metin). Bağlam saklanır ve denetlenir; beklenen/iş seçili kayda bağlanır.' })
+  add({ method: 'post', path: '/projects:init', tag: 'projects', summary: 'Proje açılışı (tek çağrı, idempotent)', auth: 'C', body: cap.InitProjectInput, ok: { 200: cap.InitProjectResult, 201: cap.InitProjectResult }, errors: [403, 422], description: 'Proje, yedi durum, etiketler, ilk faz ve müşteri/teknik plan belge taslağı. Aynı kod ikinci kez çağrılırsa eksikleri tamamlar (201 yalnız yeni proje).' })
+
+  /* ---------- WP-11: git CI, PR geri bağı, sürüm notu ---------- */
+  add({ method: 'get', path: '/issues/{id}/git', tag: 'git', summary: 'İşin CI, PR ve commit görünümü', auth: 'CA', ok: { 200: gci.IssueGitInfo }, errors: [404] })
+  add({ method: 'put', path: '/projects/{id}/git/github', tag: 'git', summary: 'GitHub deposu adı (CI yoklaması için)', auth: 'C', body: gci.SetGithubRepoInput, ok: { 204: null }, errors: [404, 409] })
+  add({ method: 'post', path: '/projects/{id}/git/ci/poll', tag: 'git', summary: 'CI sonuçlarını şimdi yokla', auth: 'C', ok: { 200: gci.CiPollResult }, errors: [404, 409], description: 'GitHub check-runs REST uçları, belirteç dosyasıyla. Webhook (`check_run`, `workflow_run`) aynı sonucu yerel kaynaktan getirir.' })
+  add({ method: 'post', path: '/projects/{id}/git/release-notes', tag: 'git', summary: 'Sürüm notu taslağı üret', auth: 'C', body: gci.CreateReleaseNotesInput, ok: { 201: gci.ReleaseNotesCreated }, errors: [404, 409, 422], description: 'İki etiket arasındaki birleşen PR ve kapanan işlerden müşteri ve teknik bölümlü bir belge taslağı açar; CEO düzenler.' })
 
   /* ---------- İlk kurulum sihirbazı (setup) ---------- */
   const stepParam = z.object({ id: stp.SetupStepId })

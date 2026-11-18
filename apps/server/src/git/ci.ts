@@ -1,0 +1,224 @@
+import type { Principal } from '@tabtab/domain'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound } from '../core/errors.js'
+import type { WriteCtx } from '../core/tx.js'
+import type { Written } from '../core/tx.js'
+import { bumpRow, placeholders } from '../core/rowops.js'
+import { Scope } from '../core/scope.js'
+import { AppError } from '../http/problem.js'
+import { mustProject } from '../work/common.js'
+import type { CiFetcher, RawCheck } from './ports.js'
+import type { GitRepo } from './repo.js'
+
+// Git CI sonucu (WP-11, F-115). Kontrol sonuçları (check-run) commit sha'sına yazılır; sha işe `[KOD-12]` anahtarıyla bağlanır
+// (eşitlenmiş commit, webhook'taki commit mesajı ya da PR başlığı/dalı). İşin CI durumu, işe bağlı EN SON sha'nın kontrollerinin
+// özetidir. Teslimin `ci` alanı, içindeki işlerin en kötü durumudur: `failed` ya da `running` iken teslim "delivered" olamaz (domain kuralı).
+
+export type Ci = 'passed' | 'failed' | 'running' | 'none'
+
+const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale'])
+
+/** Kontrol kümesi özeti: başarısız > çalışıyor > geçti; küme boşsa `none`. */
+export function aggregateCi(checks: ReadonlyArray<{ status: string; conclusion: string | null }>): Ci {
+  if (checks.length === 0) return 'none'
+  if (checks.some((c) => c.status === 'completed' && c.conclusion !== null && FAILED.has(c.conclusion))) return 'failed'
+  if (checks.some((c) => c.status !== 'completed')) return 'running'
+  return 'passed'
+}
+
+const RANK: Record<Ci, number> = { none: 0, passed: 1, running: 2, failed: 3 }
+const worst = (xs: readonly Ci[]): Ci => xs.reduce<Ci>((a, b) => (RANK[b] > RANK[a] ? b : a), 'none')
+
+const KEY_LOOSE = /(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9}-\d{1,9})(?![A-Za-z0-9])/g
+const KEY_BRACKET = /\[([A-Z][A-Z0-9]{1,9}-\d{1,9})\]/g
+/** Başlık/ileti: `[KOD-12]`. Dal adı: gevşek `feat/KOD-12-...` (büyük harfe çevrilir). */
+export const keysIn = (text: string, loose = false): string[] => [...new Set([...text.matchAll(loose ? KEY_LOOSE : KEY_BRACKET)].map((m) => m[1]!.toUpperCase()))]
+
+interface CheckRow {
+  name: string
+  status: 'queued' | 'in_progress' | 'completed'
+  conclusion: string | null
+  url: string | null
+  updated_at: string
+}
+
+export class GitCiService {
+  constructor(
+    private readonly d: CoreDeps,
+    private readonly repo: GitRepo,
+    private readonly fetcher: CiFetcher | null,
+  ) {}
+
+  /* ===================== yazma: kontrol sonuçları ===================== */
+
+  /** Sonuçları sha'ya yazar, işlere bağlar, işlerin ve teslimlerin CI durumunu yeniden hesaplar. Değişen iş anahtarlarını döner. */
+  ingest(projectId: string, sha: string, checks: readonly RawCheck[], message?: string): { issues: string[]; deliveries: number } {
+    const now = this.d.clock.nowIso()
+    const sys: WriteCtx = { principal: { kind: 'system', job: 'git-ci' }, requestId: null }
+    const out = this.d.uow.write(sys, (tx) => {
+      // sha → iş bağı: eşitlenmiş commit, iletideki anahtar, aynı sha'yı baş alan PR (başlık/dal).
+      const keys = new Set<string>(message ? keysIn(message) : [])
+      for (const r of this.d.db.prepare('SELECT i.key AS key FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id JOIN issue i ON i.id = ci.issue_id WHERE c.project_id = ? AND c.sha = ?').all(projectId, sha) as Array<{ key: string }>) keys.add(r.key)
+      for (const p of this.d.db.prepare('SELECT title, head_branch FROM git_pull_request WHERE project_id = ? AND head_sha = ?').all(projectId, sha) as Array<{ title: string; head_branch: string }>) {
+        for (const k of keysIn(p.title)) keys.add(k)
+        for (const k of keysIn(p.head_branch, true)) keys.add(k)
+      }
+      const issues = this.repo.issueIdsByKeys(projectId, [...keys])
+      const issueIds = [...issues.values()]
+      const before = new Map(issueIds.map((id) => [id, this.issueCi(projectId, id).ci]))
+
+      const up = this.d.db.prepare(
+        `INSERT INTO git_check_run (project_id, sha, name, status, conclusion, url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (project_id, sha, name) DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, url = excluded.url, updated_at = excluded.updated_at`,
+      )
+      for (const c of checks) up.run(projectId, sha, c.name, c.status, c.conclusion, c.url, now)
+      const link = this.d.db.prepare('INSERT OR IGNORE INTO git_check_issue (project_id, sha, issue_id) VALUES (?, ?, ?)')
+      for (const id of issueIds) link.run(projectId, sha, id)
+
+      const deliveries = this.refreshDeliveries(issueIds, now)
+      const after = new Map(issueIds.map((id) => [id, this.issueCi(projectId, id).ci]))
+      const state = worst([...after.values()])
+      // Bildirim yalnız "başarısız"a GEÇİŞTE (aynı sha'nın her yeni kontrolünde yinelenmez).
+      const newlyFailed = [...issues.entries()].filter(([, id]) => after.get(id) === 'failed' && before.get(id) !== 'failed').map(([k]) => k)
+      if (issueIds.length > 0) {
+        tx.audit({ action: 'ingestCi', recordType: 'project', recordId: projectId, summary: `CI sonucu işlendi: ${[...issues.keys()].join(', ')} (${state})`, payload: { sha: sha.slice(0, 12), checks: checks.length, issues: [...issues.keys()], ci: state, deliveries } })
+        if (newlyFailed.length > 0) this.d.notifications.notify({ event: 'job_failed', title: `CI başarısız: ${newlyFailed.join(', ')}`, projectId, toPath: '/isler', record: null })
+      }
+      return { issues: [...issues.keys()], deliveries }
+    })
+    return out.value
+  }
+
+  /** İçinde verilen işlerden biri olan teslimlerin `ci` alanını işlerin en kötü durumuna çeker (teslim edilmişlere dokunmaz). */
+  private refreshDeliveries(issueIds: readonly string[], now: string): number {
+    if (issueIds.length === 0) return 0
+    const rows = this.d.db.prepare(`SELECT DISTINCT d.id AS id, d.project_id AS project_id, d.status AS status, d.ci AS ci FROM delivery d JOIN delivery_issue di ON di.delivery_id = d.id WHERE di.issue_id IN (${placeholders(issueIds.length)})`).all(...issueIds) as Array<{ id: string; project_id: string; status: string; ci: Ci }>
+    let changed = 0
+    for (const dl of rows) {
+      if (dl.status === 'delivered') continue
+      const members = this.d.db.prepare('SELECT issue_id FROM delivery_issue WHERE delivery_id = ?').all(dl.id) as Array<{ issue_id: string }>
+      const next = worst(members.map((m) => this.issueCi(dl.project_id, m.issue_id).ci))
+      if (next !== 'none' && next !== dl.ci) {
+        bumpRow(this.d.db, 'delivery', dl.id, { ci: next }, now)
+        changed++
+      }
+    }
+    return changed
+  }
+
+  /* ===================== okuma ===================== */
+
+  private shasOf(projectId: string, issueId: string): string[] {
+    const rows = this.d.db
+      .prepare(
+        `SELECT sha FROM git_check_issue WHERE project_id = ? AND issue_id = ?
+         UNION SELECT c.sha FROM git_commit_issue ci JOIN git_commit c ON c.id = ci.commit_id WHERE ci.issue_id = ?
+         UNION SELECT p.head_sha FROM git_pull_request p JOIN issue i ON i.id = ? WHERE p.project_id = ? AND p.head_sha IS NOT NULL AND (instr(p.title, '[' || i.key || ']') > 0 OR instr(upper(p.head_branch), i.key) > 0)`,
+      )
+      .all(projectId, issueId, issueId, issueId, projectId) as Array<{ sha: string | null }>
+    return rows.map((r) => r.sha).filter((s): s is string => !!s)
+  }
+
+  private checksOf(projectId: string, sha: string): CheckRow[] {
+    return this.d.db.prepare('SELECT name, status, conclusion, url, updated_at FROM git_check_run WHERE project_id = ? AND sha = ? ORDER BY name').all(projectId, sha) as CheckRow[]
+  }
+
+  /** İşe bağlı en son (kontrolü olan) sha ve kontrolleri. */
+  private issueCi(projectId: string, issueId: string): { ci: Ci; sha: string | null; checks: CheckRow[] } {
+    const shas = this.shasOf(projectId, issueId)
+    if (shas.length === 0) return { ci: 'none', sha: null, checks: [] }
+    const top = this.d.db.prepare(`SELECT sha, MAX(updated_at) AS m, MAX(rowid) AS r FROM git_check_run WHERE project_id = ? AND sha IN (${placeholders(shas.length)}) GROUP BY sha ORDER BY m DESC, r DESC LIMIT 1`).get(projectId, ...shas) as { sha: string } | undefined
+    if (!top) return { ci: 'none', sha: null, checks: [] }
+    const checks = this.checksOf(projectId, top.sha)
+    return { ci: aggregateCi(checks), sha: top.sha, checks }
+  }
+
+  issueGit(p: Principal, ref: string) {
+    const issue = this.d.repo.issueByRef(Scope.of(p), ref)
+    if (!issue) throw notFound()
+    const st = this.issueCi(issue.project_id, issue.id)
+    const pulls = this.repo
+      .pulls(issue.project_id)
+      .filter((r) => keysIn(r.title).includes(issue.key) || keysIn(r.head_branch, true).includes(issue.key))
+      .map((r) => ({ number: r.number, state: r.state, url: r.url, ci: r.head_sha ? aggregateCi(this.checksOf(issue.project_id, r.head_sha)) : ('none' as Ci), untrusted: { title: r.title } }))
+    const commits = this.repo.commits(issue.project_id, { issueKey: issue.key, limit: 10 }).map((c) => ({ sha: c.sha, authoredAt: c.authored_at, untrusted: { subject: c.subject } }))
+    return {
+      issueId: issue.id,
+      key: issue.key,
+      ci: st.ci,
+      sha: st.sha,
+      checks: st.checks.map((c) => ({ name: c.name, status: c.status, conclusion: c.conclusion, url: c.url, updatedAt: c.updated_at })),
+      pulls,
+      commits,
+    }
+  }
+
+  /* ===================== yoklama (GitHub REST) ===================== */
+
+  setGithubRepo(ctx: WriteCtx, ref: string, githubRepo: string | null): Written<null> {
+    return this.d.uow.write(ctx, (tx) => {
+      const proj = mustProject(this.d.repo, Scope.of(ctx.principal), ref)
+      const r = this.d.db.prepare('UPDATE git_connection SET github_repo = ?, version = version + 1, updated_at = ? WHERE project_id = ?').run(githubRepo, this.d.clock.nowIso(), proj.id)
+      if (r.changes === 0) throw new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
+      tx.audit({ action: 'setGithubRepo', recordType: 'project', recordId: proj.id, after: JSON.stringify({ githubRepo }), summary: `GitHub deposu ${githubRepo ? `ayarlandı: ${githubRepo}` : 'kaldırıldı'} (${proj.code})` })
+      return null
+    })
+  }
+
+  /** Yoklanacak sha'lar: işe bağlı son commit'ler ve açık PR başları. */
+  private candidateShas(projectId: string): string[] {
+    const a = this.d.db.prepare('SELECT DISTINCT c.sha AS sha FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id WHERE c.project_id = ? ORDER BY c.authored_at DESC LIMIT 30').all(projectId) as Array<{ sha: string }>
+    const b = this.d.db.prepare("SELECT head_sha AS sha FROM git_pull_request WHERE project_id = ? AND state = 'open' AND head_sha IS NOT NULL LIMIT 20").all(projectId) as Array<{ sha: string }>
+    return [...new Set([...a, ...b].map((x) => x.sha))]
+  }
+
+  async pollProject(projectId: string): Promise<{ polled: number; updated: number }> {
+    const c = this.repo.connection(projectId)
+    const gh = (this.d.db.prepare('SELECT github_repo FROM git_connection WHERE project_id = ?').get(projectId) as { github_repo: string | null } | undefined)?.github_repo
+    if (!c) throw new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
+    if (!gh || !this.fetcher) throw new AppError(409, 'rule_violation', 'Rule violation', 'No GitHub repository is configured for CI polling.', { subcode: 'github_repo_missing' })
+    let polled = 0
+    let updated = 0
+    for (const sha of this.candidateShas(projectId)) {
+      let checks: RawCheck[]
+      try {
+        checks = await this.fetcher.checkRuns(gh, sha)
+      } catch {
+        continue
+      }
+      polled++
+      if (checks.length === 0) continue
+      const before = this.d.db.prepare('SELECT name, status, conclusion FROM git_check_run WHERE project_id = ? AND sha = ?').all(projectId, sha) as Array<{ name: string; status: string; conclusion: string | null }>
+      const same = checks.length === before.length && checks.every((n) => before.some((b) => b.name === n.name && b.status === n.status && b.conclusion === n.conclusion))
+      if (same) continue
+      this.ingest(projectId, sha, checks)
+      updated++
+    }
+    return { polled, updated }
+  }
+
+  async pollByRef(ctx: WriteCtx, ref: string) {
+    const proj = mustProject(this.d.repo, Scope.of(ctx.principal), ref)
+    const r = await this.pollProject(proj.id)
+    return this.d.uow.write(ctx, (tx) => {
+      tx.audit({ action: 'pollGitCi', recordType: 'project', recordId: proj.id, summary: `CI yoklandı: ${proj.code} (${r.updated} değişti)`, payload: r })
+      return r
+    })
+  }
+
+  /** Zamanlanmış iş: GitHub deposu tanımlı tüm bağlantılar; biri başarısız olsa diğerleri sürer. */
+  async pollAll(): Promise<{ ok: number; failed: number }> {
+    if (!this.fetcher) return { ok: 0, failed: 0 }
+    let ok = 0
+    let failed = 0
+    for (const r of this.d.db.prepare('SELECT project_id FROM git_connection WHERE github_repo IS NOT NULL').all() as Array<{ project_id: string }>) {
+      try {
+        await this.pollProject(r.project_id)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    return { ok, failed }
+  }
+}

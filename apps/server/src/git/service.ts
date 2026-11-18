@@ -14,6 +14,8 @@ import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
 import type { GitExecutor, GitReader } from './ports.js'
 import { GitRepo, type ActionRow, type ConnectionRow } from './repo.js'
+import { CheckRunPayload, WorkflowRunPayload } from '@tabtab/api-contract'
+import type { GitCiService } from './ci.js'
 
 // Git bağlantısı (spec-0004 §4). OKUMA: yerel klonu yoklar ya da webhook alır; commit'ler `[KOD-12]` ile aynı projenin işine bağlanır.
 // EYLEM (push/merge/tag/deploy): ajan yalnız `requestAction` çağırır (zarf onayı açar); yürütücüye YALNIZ `runApproved` ulaşır
@@ -28,6 +30,8 @@ type Input<T extends z.ZodType> = z.infer<T>
 export interface GitDeps {
   reader: GitReader
   executor: GitExecutor
+  /** WP-11: CI sonucu (webhook ve yoklama). */
+  ci?: GitCiService
 }
 
 const noConnection = (): AppError => new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
@@ -168,6 +172,8 @@ export class GitService {
         failed++
       }
     }
+    // WP-11: GitHub deposu tanımlı bağlantılarda CI sonuçları da yoklanır (hata bağlantıyı etkilemez).
+    await this.git.ci?.pollAll().catch(() => undefined)
     return { ok, failed }
   }
 
@@ -190,7 +196,27 @@ export class GitService {
       }
       const pr = parsed.pull_request
       if (!pr) throw validation({ path: 'pull_request', code: 'required' })
-      this.repo.upsertPull({ id: this.d.ids.next('gp'), project_id: proj.id, number: pr.number, title: pr.title, state: pr.state === 'open' ? 'open' : pr.merged ? 'merged' : 'closed', head_branch: pr.head.ref, base_branch: pr.base.ref, author: pr.user.login, url: pr.html_url ?? null, updated_at: this.d.clock.nowIso() })
+      const headSha = (pr.head as { sha?: unknown }).sha
+      this.repo.upsertPull({ id: this.d.ids.next('gp'), project_id: proj.id, number: pr.number, title: pr.title, state: pr.state === 'open' ? 'open' : pr.merged ? 'merged' : 'closed', head_branch: pr.head.ref, base_branch: pr.base.ref, author: pr.user.login, url: pr.html_url ?? null, updated_at: this.d.clock.nowIso(), head_sha: typeof headSha === 'string' && /^[0-9a-f]{7,64}$/.test(headSha) ? headSha : null })
+    } else if ((event === 'check_run' || event === 'workflow_run') && this.git.ci) {
+      let json: unknown
+      try {
+        json = JSON.parse(rawBody.toString('utf8'))
+      } catch {
+        throw validation({ path: 'body', code: 'invalid_json' })
+      }
+      if (event === 'check_run') {
+        const r = CheckRunPayload.safeParse(json)
+        if (!r.success) throw validation({ path: 'check_run', code: 'invalid' })
+        const c = r.data.check_run
+        this.git.ci.ingest(proj.id, c.head_sha, [{ name: c.name, status: c.status, conclusion: c.conclusion ?? null, url: c.html_url ?? null }], c.head_commit_message)
+      } else {
+        const r = WorkflowRunPayload.safeParse(json)
+        if (!r.success) throw validation({ path: 'workflow_run', code: 'invalid' })
+        const c = r.data.workflow_run
+        const status = c.status === 'completed' ? 'completed' : c.status === 'in_progress' ? 'in_progress' : 'queued'
+        this.git.ci.ingest(proj.id, c.head_sha, [{ name: c.name, status, conclusion: c.conclusion ?? null, url: c.html_url ?? null }], c.head_commit?.message)
+      }
     } else if (event === 'push') {
       await this.syncProject(proj.id).catch(() => undefined)
     }

@@ -83,6 +83,9 @@ const schema = z.object({
   TABTAB_GIT_ROOT: z.string().min(1).optional(),
   /** `fake`: yalnız geliştirme/test (üretimde reddedilir); eylemler yürütülmez, kayıt dosyasına yazılır. */
   TABTAB_GIT_EXECUTOR: z.enum(['real', 'fake']).default('real'),
+  /** CI yoklaması (WP-11): GitHub REST kök adresi ve belirteç DOSYASI yolu (belirteç ortamda/günlükte değil, dosyada durur; `gh` aracı gerekmez). */
+  TABTAB_GITHUB_API: z.url().default('https://api.github.com'),
+  TABTAB_GITHUB_TOKEN_FILE: z.string().min(1).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -109,6 +112,8 @@ export type Config = Readonly<{
   webDir?: string
   gitRoot: string
   gitExecutor: 'real' | 'fake'
+  githubApi: string
+  githubTokenFile?: string
   version: string
   commit: string
 }>
@@ -156,6 +161,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     gitRoot: v.TABTAB_GIT_ROOT ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/repos`,
     gitExecutor: v.TABTAB_GIT_EXECUTOR,
+    githubApi: v.TABTAB_GITHUB_API.replace(/\/+$/, ''),
+    ...(v.TABTAB_GITHUB_TOKEN_FILE !== undefined ? { githubTokenFile: v.TABTAB_GITHUB_TOKEN_FILE } : {}),
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }
