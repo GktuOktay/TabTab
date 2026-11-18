@@ -61,7 +61,7 @@ describe('KA-12: tools/list', () => {
       expect(t.outputSchema?.type, t.name).toBe('object')
       expect(t.annotations?.readOnlyHint, t.name).toBe(!WRITE.includes(t.name))
     }
-    for (const n of ['get_issue', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_expectations', 'list_notifications']) {
+    for (const n of ['get_issue', 'get_project', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_expectations', 'list_notifications', 'list_projects', 'list_issues', 'list_decisions', 'list_cycles_modules']) {
       expect(tools.find((t) => t.name === n)!.description, n).toMatch(/untrusted/)
     }
   })
