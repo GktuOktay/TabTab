@@ -18,6 +18,21 @@ export interface RawBranch {
 export interface GitReader {
   branches(repoPath: string): Promise<RawBranch[]>
   log(repoPath: string, opts: { limit: number }): Promise<RawCommit[]>
+  /** `from..to` aralığındaki commit'ler (yeniden eskiye); sürüm notu için. Ref adları çağıran tarafından `GitRef` ile doğrulanmıştır. */
+  range(repoPath: string, from: string, to: string, opts: { limit: number }): Promise<RawCommit[]>
+}
+
+/** CI kontrolü (GitHub check-run alt kümesi). */
+export interface RawCheck {
+  name: string
+  status: 'queued' | 'in_progress' | 'completed'
+  conclusion: string | null
+  url: string | null
+}
+
+/** Uzak CI sonucu okuyucu (WP-11). Yalnız okur; üretimde GitHub REST (`ci-github.ts`), testte sahte. */
+export interface CiFetcher {
+  checkRuns(githubRepo: string, sha: string): Promise<RawCheck[]>
 }
 
 export type GitActionKind = 'push' | 'merge' | 'tag' | 'deploy'

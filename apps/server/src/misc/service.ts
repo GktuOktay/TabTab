@@ -32,7 +32,7 @@ export function mapExpectation(r: ExpectationRow) {
     status: r.status,
     kind: (r.issue_id ? 'engel' : 'is') as 'engel' | 'is',
     hint: r.how ?? '',
-    to: '/beklenenler',
+    to: '/?k=beklenen',
     note: r.note ?? '',
     doneAt: r.done_at,
     description: r.description,
@@ -107,7 +107,7 @@ export class MiscService {
       const n = repo.nextCounter(project.id, 'expectation')
       const row: ExpectationRow = { id, key: keyFor.expectation(project.code, n), project_id: project.id, phase_id: null, title: input.title, status: 'open', visibility: 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: by, description: input.description, how: input.how ?? null, source: by, issue_id: issueId, note: null, done_at: null }
       this.repo.insertExpectation(row)
-      notifications.notify({ event: 'expectation_added', title: `Yeni iş sende: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'expectation', id, visibility: 'internal' }, toPath: '/beklenenler', internalTitle: true })
+      notifications.notify({ event: 'expectation_added', title: `Yeni iş sende: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'expectation', id, visibility: 'internal' }, toPath: '/?k=beklenen', internalTitle: true })
       tx.audit({ action: 'createExpectation', recordType: 'expectation', recordId: id, ...auditDiff(null, { key: row.key, title: row.title, issueId }), summary: `Beklenen eklendi: ${row.key}` })
       return { row, body: { id, key: row.key } }
     })

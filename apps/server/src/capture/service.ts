@@ -1,0 +1,188 @@
+import type { z } from 'zod'
+import type { CreateCaptureInput, InitProjectInput, RequestProjectInput } from '@tabtab/api-contract'
+import { checkCreateProject, type Principal } from '@tabtab/domain'
+import type { ApprovalService } from '../approvals/service.js'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound, unwrap } from '../core/errors.js'
+import { Scope } from '../core/scope.js'
+import type { Written, WriteCtx } from '../core/tx.js'
+import type { DocsService } from '../docs/service.js'
+import type { MiscService } from '../misc/service.js'
+import type { IssueService } from '../work/issues.js'
+import type { ProjectService } from '../work/projects.js'
+import { actorLabel, mustProject } from '../work/common.js'
+
+// WP-10 (F-29, F-31, F-109, F-110): hızlı yakalama, tek çağrıda proje açılışı, ajanın proje isteği (onay).
+// Çekirdek servisler kendi işlemini açar (iç içe işlem yok): yakalama sırayla "kayıt" + "yakalama izi" yazar. Her adım denetlidir.
+
+type Ctx = z.infer<typeof CreateCaptureInput>['context']
+type CaptureOut = {
+  id: string
+  kind: 'issue' | 'expectation' | 'note'
+  projectId: string
+  record: { type: 'issue' | 'expectation' | 'comment' | 'document'; id: string; key: string }
+  linkedKey: string | null
+  createdAt: string
+}
+type InitOut = { created: boolean; projectId: string; code: string; states: number; labels: number; phaseId: string | null; docs: Array<{ id: string; key: string; title: string; audience: 'customer' | 'technical'; created: boolean }> }
+
+const PLAN_DOCS = [
+  { audience: 'customer', title: 'Müşteri planı', body: '# Müşteri planı\n\n## Amaç\n\n_Müşterinin gördüğü hedef, tek paragraf._\n\n## Kapsam\n\n- \n\n## Teslim takvimi\n\n| Aşama | Tarih |\n|---|---|\n|  |  |\n\n## Müşteriden beklenenler\n\n- \n' },
+  { audience: 'technical', title: 'Teknik plan', body: '# Teknik plan\n\n## Mimari özet\n\n_Bileşenler ve aralarındaki bağlar._\n\n## Kararlar\n\n- \n\n## Riskler\n\n- \n\n## İş kırılımı\n\n- \n' },
+] as const
+
+const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim().slice(0, max)
+
+/** Gösterilen rota yalnız yoldur: sorgu ve parça (belirteç taşıyabilir) atılır. */
+const cleanRoute = (r: string): string => r.split(/[?#]/)[0]!.slice(0, 300)
+
+export class CaptureService {
+  constructor(
+    private readonly d: CoreDeps,
+    private readonly x: { projects: ProjectService; issues: IssueService; misc: MiscService; docs: DocsService; approvals: ApprovalService },
+  ) {
+    x.approvals.onEnvelopeDecided((id, decision) => this.onDecided(id, decision))
+  }
+
+  /* ===================== hızlı yakalama (F-109) ===================== */
+
+  private describe(text: string, ctx: Ctx): string {
+    const lines = [text.trim()]
+    if (ctx) {
+      lines.push('', '— Yakalama bağlamı —', `Sayfa: ${cleanRoute(ctx.route)}`)
+      if (ctx.recordType && ctx.recordRef) lines.push(`Kayıt: ${ctx.recordType} ${oneLine(ctx.recordRef, 64)}`)
+      const sel = (ctx.selectedText ?? '').trim()
+      if (sel) lines.push('Seçili metin:', ...sel.slice(0, 4000).split('\n').map((l) => `> ${l}`))
+    }
+    return lines.join('\n').slice(0, 19_000)
+  }
+
+  create(ctx: WriteCtx, input: z.infer<typeof CreateCaptureInput>): Written<CaptureOut> {
+    const scope = Scope.of(ctx.principal)
+    const proj = mustProject(this.d.repo, scope, input.projectId)
+    const c = input.context
+    // Bağlam bir işe işaret ediyorsa ve aynı projedeyse bağlanır; eski/yabancı bağ sessizce düşer (yakalama yine de kaydedilir).
+    const linked = c?.recordType === 'issue' && c.recordRef ? this.d.repo.issueByRef(scope, c.recordRef) : null
+    const issue = linked && linked.project_id === proj.id ? linked : null
+    const description = this.describe(input.text, c)
+    const title = oneLine(input.text.split('\n')[0]!, 120) || 'Hızlı istek'
+
+    let record: CaptureOut['record']
+    if (input.kind === 'issue') {
+      const w = this.x.issues.create(ctx, { projectId: proj.id, title, body: description, status: 'todo' })
+      record = { type: 'issue', id: w.value.row.id, key: w.value.row.key }
+    } else if (input.kind === 'expectation') {
+      const w = this.x.misc.createExpectation(ctx, { projectId: proj.id, title, description, ...(issue ? { issueId: issue.id } : {}) })
+      record = { type: 'expectation', id: w.value.row.id, key: w.value.row.key }
+    } else if (issue) {
+      const w = this.x.issues.addComment(ctx, issue.id, { text: description.slice(0, 5000), visibility: 'internal' })
+      record = { type: 'comment', id: w.value.id, key: issue.key }
+    } else {
+      const w = this.x.docs.createDocument(ctx, { projectId: proj.id, title: `Not: ${title}`.slice(0, 200), body: description, kind: 'belge', book: 'Notlar', format: 'markdown', status: 'draft' })
+      record = { type: 'document', id: w.value.row.id, key: w.value.row.key }
+    }
+
+    const now = this.d.clock.nowIso()
+    const id = this.d.ids.next('cp')
+    const stored = JSON.stringify({ route: c ? cleanRoute(c.route) : null, recordType: c?.recordType ?? null, recordRef: c?.recordRef ?? null, linkedKey: issue?.key ?? null, selectedText: c?.selectedText ? c.selectedText.slice(0, 4000) : null })
+    const w = this.d.uow.write(ctx, (tx) => {
+      this.d.db.prepare('INSERT INTO capture (id, project_id, kind, record_type, record_id, record_key, context_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, proj.id, input.kind, record.type, record.id, record.key, stored, actorLabel(ctx.principal), now)
+      tx.audit({ action: 'createCapture', recordType: 'capture', recordId: id, after: JSON.stringify({ kind: input.kind, record: record.key, route: c ? cleanRoute(c.route) : null, linked: issue?.key ?? null, selectedChars: c?.selectedText?.length ?? 0 }), summary: `Hızlı yakalama: ${input.kind} → ${record.key}` })
+      return { id, kind: input.kind, projectId: proj.id, record, linkedKey: issue?.key ?? null, createdAt: now } satisfies CaptureOut
+    })
+    return { value: w.value, auditId: w.auditId }
+  }
+
+  /* ===================== proje açılışı (F-31, F-110) ===================== */
+
+  /** İdempotent: aynı kod varsa eksikleri (durum/etiket/ilk faz zaten projeyle gelir) ve plan belgelerini tamamlar. */
+  init(ctx: WriteCtx, input: z.infer<typeof InitProjectInput>): { value: InitOut; auditId: string | null } {
+    const scope = Scope.of(ctx.principal)
+    let created = false
+    let auditId: string | null = null
+    let proj = this.d.repo.projectByRef(scope, input.code)
+    if (!proj) {
+      const w = this.x.projects.create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}), ...(input.visibility !== undefined ? { visibility: input.visibility } : {}) })
+      created = true
+      auditId = w.auditId
+      proj = this.d.repo.projectByRef(scope, w.value.id)
+      if (!proj) throw notFound()
+    }
+    const docs: InitOut['docs'] = []
+    if (input.withPlanDocs) {
+      const existing = this.x.docs.listDocuments(ctx.principal, { project: [proj.id], kind: ['plan'], limit: 200 }).items
+      for (const t of PLAN_DOCS) {
+        const have = existing.find((e) => e.title === t.title)
+        if (have) {
+          docs.push({ id: have.id, key: have.key, title: have.title, audience: t.audience, created: false })
+          continue
+        }
+        const w = this.x.docs.createDocument(ctx, { projectId: proj.id, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
+        auditId = w.auditId ?? auditId
+        docs.push({ id: w.value.row.id, key: w.value.row.key, title: t.title, audience: t.audience, created: true })
+      }
+    }
+    const view = scope
+    return {
+      value: { created, projectId: proj.id, code: proj.code, states: this.d.repo.listStates(view, proj.id).length, labels: this.d.repo.listLabels(view, proj.id).length, phaseId: proj.active_phase_id, docs },
+      auditId,
+    }
+  }
+
+  /* ===================== ajanın proje isteği (onay) ===================== */
+
+  /**
+   * Ajan proje AÇAMAZ: istek, bağlı olduğu mevcut projede zarf onayı açar; CEO passkey ile onaylayınca sunucu projeyi açar (init).
+   * Kod ve tarihler istek anında doğrulanır; onay anında kod hâlâ boş olmalıdır.
+   */
+  request(ctx: WriteCtx, anchorProject: string, input: z.infer<typeof RequestProjectInput>): Written<{ requestId: string; approvalId: string; approvalKey: string }> {
+    const anchor = mustProject(this.d.repo, Scope.of(ctx.principal), anchorProject)
+    unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, this.d.repo.takenProjectCodes()))
+    const requestId = this.d.ids.next('pq')
+    const by = actorLabel(ctx.principal)
+    const w = this.x.approvals.create(
+      ctx,
+      { projectId: anchor.id, type: 'push', action: `Yeni proje aç: ${input.code} — ${oneLine(input.title, 80)}`, impact: `${input.code} kodlu yeni proje açılır (yedi durum, etiketler, ilk faz, müşteri ve teknik plan taslağı). Silinemez, arşivlenebilir.`, reversible: false, evidence: [`project_request:${requestId}`, `code:${input.code}`, `by:${by}`] },
+      (_tx, ap) => {
+        const now = this.d.clock.nowIso()
+        this.d.db.prepare('INSERT INTO project_request (id, approval_id, params_json, status, project_id, result, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)').run(requestId, ap.id, JSON.stringify(input), 'requested', by, now, now)
+      },
+    )
+    return { auditId: w.auditId, value: { requestId, approvalId: w.value.body.id, approvalKey: w.value.body.key } }
+  }
+
+  private async onDecided(approvalId: string, decision: 'approved' | 'rejected'): Promise<void> {
+    const pr = this.d.db.prepare('SELECT * FROM project_request WHERE approval_id = ?').get(approvalId) as { id: string; params_json: string; status: string } | undefined
+    if (!pr) return
+    const now = (): string => this.d.clock.nowIso()
+    const set = (to: string, projectId: string | null, result: string | null): boolean => this.d.db.prepare("UPDATE project_request SET status = ?, project_id = COALESCE(?, project_id), result = ?, updated_at = ? WHERE id = ? AND status = 'requested'").run(to, projectId, result, now(), pr.id).changes === 1
+    if (decision === 'rejected') {
+      set('rejected', null, null)
+      return
+    }
+    // Kapılar git eylemiyle aynı: onay satırı `approved`, WebAuthn assertion'ı kayıtlı ve karar CEO'dan.
+    const ap = this.d.specs.rawApproval(approvalId)
+    if (!ap || ap.status !== 'approved' || ap.assertion_json === null || ap.decided_by !== 'ceo') {
+      set('failed', null, 'not_approved')
+      return
+    }
+    const sys: WriteCtx = { principal: { kind: 'system', job: 'project-request' } satisfies Principal, requestId: null }
+    try {
+      const input = JSON.parse(pr.params_json) as z.infer<typeof RequestProjectInput>
+      const r = this.init(sys, { ...input, withPlanDocs: true })
+      set('created', r.value.projectId, null)
+      this.d.uow.write(sys, (tx) => {
+        tx.audit({ action: 'createProject', recordType: 'project_request', recordId: pr.id, summary: `Proje isteği onaylandı ve açıldı: ${r.value.code}`, payload: { projectId: r.value.projectId } })
+        this.d.notifications.notify({ event: 'info', title: `Proje açıldı: ${r.value.code}`, projectId: r.value.projectId, toPath: '/projeler', record: null })
+      })
+    } catch (e) {
+      set('failed', null, (e instanceof Error ? e.message : 'error').slice(0, 300))
+    }
+  }
+
+  /** Test/yönetim için: isteğin durumu. */
+  requestStatus(approvalId: string): { status: string; projectId: string | null } | null {
+    return (this.d.db.prepare('SELECT status, project_id AS projectId FROM project_request WHERE approval_id = ?').get(approvalId) as { status: string; projectId: string | null } | undefined) ?? null
+  }
+}
+

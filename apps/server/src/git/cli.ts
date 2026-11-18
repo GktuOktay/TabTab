@@ -50,6 +50,25 @@ export class GitCliReader implements GitReader {
         return { sha: sha!, author: author!, authoredAt: new Date(at!).toISOString(), subject: subject!, body: (body ?? '').trim().slice(0, 2000), branch: src ? src.replace(/^refs\/heads\//, '') : null }
       })
   }
+
+  async range(repoPath: string, from: string, to: string, opts: { limit: number }): Promise<RawCommit[]> {
+    // Ref adlarını önce doğrularız (varlık + commit); aralık `a..b` tek argüman, `--` ile yol ayrılır.
+    for (const ref of [from, to]) {
+      const v = await git(repoPath, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], this.bin)
+      if (v.code !== 0) throw new Error(`ref bulunamadı: ${ref}`)
+    }
+    const fmt = '%H%x1f%an%x1f%aI%x1f%s%x1f%b%x1e'
+    const r = await git(repoPath, ['log', `-n${Math.max(1, Math.min(opts.limit, 2000))}`, `--format=${fmt}`, `${from}..${to}`, '--'], this.bin)
+    if (r.code !== 0) throw new Error(`git log başarısız: ${clip(r.stderr)}`)
+    return r.stdout
+      .split('\x1e')
+      .map((c) => c.replace(/^\n+/, ''))
+      .filter((c) => c.length > 0)
+      .map((c) => {
+        const [sha, author, at, subject, body] = c.split('\x1f')
+        return { sha: sha!, author: author!, authoredAt: new Date(at!).toISOString(), subject: subject!, body: (body ?? '').trim().slice(0, 2000), branch: null }
+      })
+  }
 }
 
 /** Gerçek yürütücü: push / merge / tag. Deploy bu sürümde yapılandırılmamıştır ve açıkça başarısız olur (spec-0004 §4.5). */

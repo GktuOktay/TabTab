@@ -23,8 +23,13 @@ import type { CoreDeps } from './core/deps.js'
 import { ApprovalService } from './approvals/service.js'
 import { PolicyService } from './approvals/policy.js'
 import { GitCliExecutor, GitCliReader, FakeGitExecutor, fakeLogPath } from './git/cli.js'
-import type { GitExecutor, GitReader } from './git/ports.js'
+import type { CiFetcher, GitExecutor, GitReader } from './git/ports.js'
 import { GitService } from './git/service.js'
+import { GitCiService } from './git/ci.js'
+import { GithubCiFetcher } from './git/ci-github.js'
+import { ReleaseNotesService } from './git/release.js'
+import { GitRepo } from './git/repo.js'
+import { CaptureService } from './capture/service.js'
 import { UpdateService } from './update/service.js'
 import { MiscService } from './misc/service.js'
 import { PlanningService } from './planning/service.js'
@@ -93,6 +98,11 @@ export interface Services {
   penpot: PenpotService
   /** spec-0007: TabTab Runner */
   runner: RunnerService
+  /** WP-10: hızlı yakalama, proje açılışı, proje isteği */
+  capture: CaptureService
+  /** WP-11: CI sonucu ve sürüm notu */
+  gitCi: GitCiService
+  releaseNotes: ReleaseNotesService
 }
 
 export interface ServicesDeps {
@@ -108,6 +118,8 @@ export interface ServicesDeps {
   gitExecutor?: GitExecutor
   /** Test: Penpot API çağrıları için sahte fetch (gerçek Penpot'a asla gidilmez). */
   penpotFetch?: (input: string, init?: RequestInit) => Promise<Response>
+  /** Test: uzak CI okuyucu (varsayılan: GitHub REST + belirteç dosyası). */
+  gitCiFetcher?: CiFetcher
 }
 
 export function createServices(d: ServicesDeps): Services {
@@ -135,6 +147,8 @@ export function createServices(d: ServicesDeps): Services {
   const docs = new DocsService(core, docsRepo)
   const files = new FileService(core)
   const questions = new QuestionService(core)
+  const gitReader = d.gitReader ?? new GitCliReader()
+  const gitCi = new GitCiService(core, new GitRepo(d.db), d.gitCiFetcher ?? new GithubCiFetcher(d.config.githubApi, d.config.githubTokenFile))
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -157,7 +171,7 @@ export function createServices(d: ServicesDeps): Services {
     policies,
     misc,
     planning: new PlanningService(core),
-    git: new GitService(core, approvals, { reader: d.gitReader ?? new GitCliReader(), executor }),
+    git: new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
     chat: new ChatService(core, { questions, misc, approvals, issues, docs }),
@@ -172,5 +186,8 @@ export function createServices(d: ServicesDeps): Services {
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
     runner: new RunnerService(core),
+    capture: new CaptureService(core, { projects, issues, misc, docs, approvals }),
+    gitCi,
+    releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
   }
 }

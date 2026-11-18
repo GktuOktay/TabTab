@@ -20,7 +20,7 @@ export const REF_PATH: Record<ChatRefInfo['type'], (id: string) => string> = {
   question: (id) => `/sorular/${id}`,
   decision: (id) => `/kararlar/${id}`,
   spec: (id) => `/specler/${id}`,
-  expectation: () => '/beklenenler',
+  expectation: () => '/?k=beklenen',
   approval: () => '/onaylar',
   document: (id) => `/belgeler/${id}`,
 }

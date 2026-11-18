@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FakeGitExecutor } from '../../src/git/cli.js'
 import { GitCliReader } from '../../src/git/cli.js'
+import type { CiFetcher } from '../../src/git/ports.js'
 import { mcpEnv, type McpEnv } from '../mcp/env.js'
 
 // B4 test ortamı: geçici git kökü (TABTAB_GIT_ROOT), gerçek `git` ile geçici klonlar, sahte yürütücü. Gerçek uzak depoya hiçbir şey gitmez.
@@ -19,10 +20,10 @@ export interface GitEnv extends McpEnv {
   repo(name: string, messages?: string[]): string
 }
 
-export async function gitEnv(): Promise<GitEnv> {
+export async function gitEnv(ci?: CiFetcher): Promise<GitEnv> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'tabtab-gitroot-')))
   const exec = new FakeGitExecutor()
-  const w = (await mcpEnv({ TABTAB_GIT_ROOT: root }, { gitExecutor: exec, gitReader: new GitCliReader() })) as GitEnv
+  const w = (await mcpEnv({ TABTAB_GIT_ROOT: root }, { gitExecutor: exec, gitReader: new GitCliReader(), ...(ci ? { gitCiFetcher: ci } : {}) })) as GitEnv
   w.root = root
   w.exec = exec
   w.repo = (name, messages = ['ilk commit']) => {

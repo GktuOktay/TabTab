@@ -87,6 +87,9 @@ const schema = z.object({
   TABTAB_PENPOT_URL: z.url().optional(),
   TABTAB_PENPOT_TOKEN_FILE: z.string().min(1).optional(),
   TABTAB_PENPOT_TOKEN: z.string().min(8).optional(),
+  /** CI yoklaması (WP-11): GitHub REST kök adresi ve belirteç DOSYASI yolu (belirteç ortamda/günlükte değil, dosyada durur; `gh` aracı gerekmez). */
+  TABTAB_GITHUB_API: z.url().default('https://api.github.com'),
+  TABTAB_GITHUB_TOKEN_FILE: z.string().min(1).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -116,6 +119,8 @@ export type Config = Readonly<{
   penpotUrl?: string
   penpotTokenFile?: string
   penpotToken?: string
+  githubApi: string
+  githubTokenFile?: string
   version: string
   commit: string
 }>
@@ -166,6 +171,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(v.TABTAB_PENPOT_URL !== undefined ? { penpotUrl: v.TABTAB_PENPOT_URL } : {}),
     ...(v.TABTAB_PENPOT_TOKEN_FILE !== undefined ? { penpotTokenFile: v.TABTAB_PENPOT_TOKEN_FILE } : {}),
     ...(v.TABTAB_PENPOT_TOKEN !== undefined ? { penpotToken: v.TABTAB_PENPOT_TOKEN } : {}),
+    githubApi: v.TABTAB_GITHUB_API.replace(/\/+$/, ''),
+    ...(v.TABTAB_GITHUB_TOKEN_FILE !== undefined ? { githubTokenFile: v.TABTAB_GITHUB_TOKEN_FILE } : {}),
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }

@@ -49,7 +49,7 @@ export const usePlanRecords: <K extends PlanKey>(key: K, enabled?: boolean) => M
 
 export type QuickRequestInput = { text: string; projectId: string; lane: 'auto' | '1' | '2' | '3' }
 
-/** Hızlı istek (sohbet kaydı üretir) B2'dedir: http modunda null (arayüz "yakında (B2)" der). */
+/** Eski hızlı istek (sohbet kaydı üretir) yalnız mock modunda; http modunda hızlı yakalama `features/capture/CaptureDialog` (WP-10) ile sunucuya gider. */
 function useMockQuickRequest(): ((input: QuickRequestInput) => void) | null {
   return useStore((s) => s.createQuickRequest)
 }

@@ -184,6 +184,14 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   syncGit: C(),
   requestGitAction: A('write:approvals'),
   viewUpdates: C({ mutating: false, audited: false }),
+  // WP-10 (F-109, F-31, F-29): hızlı yakalama ve proje açılışı CEO'dadır; ajan proje yalnız ISTER (onay açar).
+  createCapture: C(),
+  initProject: C(),
+  requestProject: A('write:approvals'),
+  // WP-11 (F-115..F-117): CI yoklaması, GitHub deposu adı, sürüm notu taslağı CEO'dadır; CI webhook'u gövde HMAC'iyle gelir.
+  pollGitCi: C(),
+  setGithubRepo: C(),
+  createReleaseNotes: C(),
   // İlk kurulum sihirbazı: yalnız CEO (ortam kontrolü ilk passkeyden önce kimliksiz, rota içinde ayrıca denetlenir).
   viewSetup: C({ mutating: false, audited: false }),
   completeSetupStep: C(),

@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { Button, Modal, Select, Textarea } from '../ui'
+import { DATA_SOURCE } from '../repo'
+import { CaptureDialog } from '../features/capture/CaptureDialog'
+import { useSelectionTracking } from '../features/capture/pageContext'
 import { useActiveProject, useAllProjects, useQuickRequest } from '../data'
 import { useOverlays } from './overlays'
 import { TabTabMark } from './TabTabMark'
@@ -9,7 +12,13 @@ type Lane = 'auto' | '1' | '2' | '3'
 /** Hızlı istek (Tab Tab): kısa isteği yazın, ajanlar soruları sorar, isteri ve spec'i açar. */
 export function QuickRequestModal() {
   const quickOpen = useOverlays((s) => s.quickOpen)
-  return quickOpen ? <QuickRequestDialog /> : null
+  const quickText = useOverlays((s) => s.quickText)
+  const closeQuick = useOverlays((s) => s.closeQuick)
+  // Sunucu modunda (WP-10) yakalama gerçektir: metin + sayfa bağlamı ajan için kayda dönüşür. Mock modunda eski sohbet kaydı akışı sürer.
+  const http = DATA_SOURCE === 'http'
+  useSelectionTracking()
+  if (!quickOpen) return null
+  return http ? <CaptureDialog initialText={quickText} onClose={closeQuick} /> : <QuickRequestDialog />
 }
 
 function QuickRequestDialog() {
@@ -60,13 +69,9 @@ function QuickRequestDialog() {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit()
         }}
       >
-        {create ? (
-          <p className="subtle u-margin-0">
-            Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.
-          </p>
-        ) : (
-          <p className="subtle u-margin-0" role="status">Hızlı istek yakında (B2): sohbet sunucuya taşınınca açılır.</p>
-        )}
+        <p className="subtle u-margin-0">
+          Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.
+        </p>
         <Textarea label="Ne istiyorsunuz?" required placeholder="ör. Müşteri portalına e-posta ile giriş" value={text} onChange={(e) => { setText(e.target.value); setError('') }} error={error} />
         <div className="grid u-grid-template-columns-1fr-1fr">
           <Select label="Proje" value={projectId} onChange={(e) => setProjectId(e.target.value)} options={projects.map((p) => ({ value: p.id, label: p.title }))} />

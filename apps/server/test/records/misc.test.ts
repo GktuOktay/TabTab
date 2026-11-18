@@ -88,7 +88,7 @@ describe('T-21 bildirim ve sayaç', () => {
     await w.ceo('POST', '/expectations', { body: { projectId: p.id, title: 'iş', description: 'd' } })
     const all = body(await w.ceo('GET', '/notifications'))
     expect(all.total).toBe(4)
-    expect(all.items[0]).toMatchObject({ kind: 'bildirim', title: 'Yeni iş sende: iş', projectId: p.id, visibility: 'internal', read: false, urgent: false, tone: 'info', to: '/beklenenler' })
+    expect(all.items[0]).toMatchObject({ kind: 'bildirim', title: 'Yeni iş sende: iş', projectId: p.id, visibility: 'internal', read: false, urgent: false, tone: 'info', to: '/?k=beklenen' })
     expect(all.items.filter((n: Json) => n.kind === 'soru')).toHaveLength(3)
     expect(body(await w.ceo('GET', '/notifications?kind=soru')).total).toBe(3)
     expect(body(await w.ceo('GET', '/notifications?kind=bildirim')).total).toBe(1)

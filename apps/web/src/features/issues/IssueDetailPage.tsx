@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { Archive, X } from 'lucide-react'
 import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, Select, Textarea } from '../../ui'
@@ -14,6 +15,7 @@ import { KeyLine, PropertyPanel } from './panels'
 import { moduleIdsOf, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import { ClaimBadge } from '../work/ClaimBadge'
+import { DATA_SOURCE } from '../../repo'
 import './issues.css'
 import { dyn, pc } from '../../ui/dyn'
 
@@ -190,15 +192,53 @@ function Relations({ issue }: { issue: Issue }) {
   )
 }
 
+/**
+ * Sunucu modunda "Kod" bölümü (WP-11): işin CI durumu (son sha'nın kontrolleri), PR geri bağı (başlık, numara, durum, CI) ve commit'ler.
+ * Boşsa çizilmez. CI, webhook ya da yoklamayla gelir; 20 sn'de bir tazelenir.
+ */
+function IssueGitSection({ issue }: { issue: Issue }) {
+  const q = useQuery({ queryKey: ['issue-git', issue.id], queryFn: async () => { const { captureApi } = await import('../capture/captureApi'); const r = await captureApi().issueGit(issue.id); if (!r.ok) throw new Error(r.reason); return r.data }, refetchInterval: 20_000, retry: false })
+  const g = q.data
+  if (!g || (g.ci === 'none' && g.pulls.length === 0 && g.commits.length === 0)) return null
+  return (
+    <section className="is-code" aria-label="Kod">
+      <h4>
+        Kod <span className={`loz ${CI_TONE[g.ci]}`} data-testid="issue-ci">CI: {CI_LABEL[g.ci]}</span>
+      </h4>
+      <ul className="is-refs">
+        {g.checks.map((c) => (
+          <li key={c.name}>
+            <span className="loz def">Kontrol</span> {c.url ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.name}</a> : c.name}{' '}
+            <span className={`loz ${c.status !== 'completed' ? 'prog' : c.conclusion === 'success' || c.conclusion === 'neutral' || c.conclusion === 'skipped' ? 'done' : 'err'}`}>{c.status !== 'completed' ? 'Çalışıyor' : c.conclusion ?? ''}</span>
+          </li>
+        ))}
+        {g.pulls.map((p) => (
+          <li key={p.number}>
+            <span className="loz def">PR</span> {p.url ? <a href={p.url} target="_blank" rel="noreferrer noopener">#{p.number} {p.untrusted.title.replace(/^(\[[A-Za-z]+-\d+\])+\s*/, '')}</a> : <>#{p.number} {p.untrusted.title}</>}{' '}
+            <span className="loz def">{PR_STATE[p.state]}</span> <span className={`loz ${CI_TONE[p.ci]}`}>CI: {CI_LABEL[p.ci]}</span>
+          </li>
+        ))}
+        {g.commits.map((c) => (
+          <li key={c.sha}>
+            <span className="loz def">Commit</span> <code>{c.sha.slice(0, 7)}</code> {c.untrusted.subject.replace(/^(\[[A-Za-z]+-\d+\])+\s*/, '')}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** Bağlantılar: spec/soru/karar/teslim ve "Kod" alt bölümü (işin anahtarıyla bağlı PR ve commit'ler). Boşsa bölüm çizilmez. */
 function IssueLinks({ issue }: { issue: Issue }) {
   const { pullRequests: prs, commits } = useGit()
   const mine = pullRequestsOfIssue(prs, issue.key)
   const mineCommits = commitsOfIssue(commits, issue.key)
-  if (issue.refs.length === 0 && mine.length === 0 && mineCommits.length === 0) return null
+  const http = DATA_SOURCE === 'http'
+  if (issue.refs.length === 0 && mine.length === 0 && mineCommits.length === 0 && !http) return null
   return (
     <>
       {issue.refs.length > 0 && <RefList refs={issue.refs} />}
+      {http && <IssueGitSection issue={issue} />}
       {(mine.length > 0 || mineCommits.length > 0) && (
         <section className="is-code" aria-label="Kod">
           <h4>Kod</h4>
