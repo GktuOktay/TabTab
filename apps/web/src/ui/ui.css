@@ -161,3 +161,7 @@
 .bc li.first{flex:none}
 @media (max-width:860px){.bc li.mid{flex:0 1 auto;max-width:72px}.bc li.first{flex:0 1 auto;max-width:96px}}
 .tabs{margin-bottom:16px}
+
+/* Tab: hayalet öneri ipucu ve odak halkası */
+.ghost-hint{display:inline-block;margin:4px 0 0 8px;padding:0 6px;border:1px solid var(--border);border-radius:var(--radius-sm,4px);font:inherit;font-size:11px;line-height:18px;color:var(--text-subtle);background:var(--surface-sunken,transparent)}
+textarea.autota[data-ghost]::placeholder{opacity:.7;font-style:italic}

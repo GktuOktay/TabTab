@@ -78,3 +78,8 @@ a.sb{cursor:pointer}
 
 /* Dar ekran: topbar taşmasın. Beklenenler Pano'da, logo yerine menü düğmesi yeter. */
 @media (max-width:480px){.topbar{gap:4px;padding:0 8px}.topbar .hide-xs{display:none!important}}
+
+/* Tab turu ipucu */
+.tab-tour{position:fixed;left:16px;bottom:40px;z-index:40;max-width:340px;padding:12px 14px;background:var(--surface-raised,var(--surface,#fff));border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgb(0 0 0/.18);font-size:13px}
+.tab-tour ul{margin:6px 0 10px;padding-left:18px}
+.tab-tour kbd{font:inherit;padding:0 4px;border:1px solid var(--border);border-radius:4px}

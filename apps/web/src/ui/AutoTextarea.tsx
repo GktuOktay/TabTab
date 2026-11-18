@@ -1,9 +1,16 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
 import { cx } from './cx'
 
 export interface AutoTextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   /** Yükseklik üst sınırı (px ya da `40vh` gibi CSS uzunluğu). Verilmezse sınır yok; sayfa kayar. Aşılınca kutu kendi içinde kayar. */
   maxHeight?: number | string
+  /**
+   * Hayalet öneri: alan boşken soluk (placeholder gibi) satır içi öneri. Tab (imleç sonda) kabul eder, yazmak ya da Esc kapatır.
+   * Öneri yokken Tab olağan odak gezintisidir (odak tuzağı yok).
+   */
+  ghost?: string | null
+  /** Tab ile kabul edilince çağrılır; metni yerleştirmek çağırana aittir. Kendiliğinden gönderme yok. */
+  onAcceptGhost?: (text: string) => void
 }
 
 const px = (v: number | string, el: HTMLElement): number => {
@@ -18,7 +25,7 @@ const px = (v: number | string, el: HTMLElement): number => {
  * İçeriğe göre uzayan metin alanı: iç kaydırma çubuğu yok, en az `rows` (varsayılan 3) satır, üst sınır yok.
  * `maxHeight` yalnız bilinçli istisnada verilir (ör. sohbet yazma kutusu 40vh).
  */
-export const AutoTextarea = forwardRef<HTMLTextAreaElement, AutoTextareaProps>(function AutoTextarea({ maxHeight, rows = 3, className, value, onInput, ...rest }, fwd) {
+export const AutoTextarea = forwardRef<HTMLTextAreaElement, AutoTextareaProps>(function AutoTextarea({ maxHeight, rows = 3, className, value, onInput, onKeyDown, onChange, placeholder, ghost, onAcceptGhost, ...rest }, fwd) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(fwd, () => ref.current as HTMLTextAreaElement)
   const fit = useCallback(() => {
@@ -35,17 +42,47 @@ export const AutoTextarea = forwardRef<HTMLTextAreaElement, AutoTextareaProps>(f
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
   }, [fit])
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const empty = value === undefined || value === ''
+  const visible = !!ghost && empty && dismissed !== ghost && !rest.disabled && !rest.readOnly
+  const text = visible ? ghost : ''
   return (
-    <textarea
-      {...rest}
-      ref={ref}
-      rows={rows}
-      value={value}
-      className={cx('autota', className)}
-      onInput={(e) => {
-        fit()
-        onInput?.(e)
-      }}
-    />
+    <>
+      <textarea
+        {...rest}
+        ref={ref}
+        rows={rows}
+        value={value}
+        placeholder={visible ? ghost : placeholder}
+        data-ghost={visible ? 'on' : undefined}
+        className={cx('autota', className)}
+        onInput={(e) => {
+          fit()
+          onInput?.(e)
+        }}
+        onChange={(e) => {
+          if (visible) setDismissed(ghost)
+          onChange?.(e)
+        }}
+        onKeyDown={(e) => {
+          onKeyDown?.(e)
+          if (e.defaultPrevented || !visible) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setDismissed(ghost)
+          } else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && e.currentTarget.selectionStart === e.currentTarget.value.length) {
+            e.preventDefault()
+            onAcceptGhost?.(ghost)
+          }
+        }}
+      />
+      {onAcceptGhost && (
+        <>
+          <span className="sr-only" aria-live="polite">{text ? `Öneri: ${text}. Kabul için Tab` : ''}</span>
+          {visible && <kbd className="ghost-hint" aria-hidden="true">⇥ öneriyi kabul et</kbd>}
+        </>
+      )}
+    </>
   )
 })

@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Button, Lozenge, ProjectBadge, RelativeTime, Segmented } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Lozenge, ProjectBadge, RelativeTime, Segmented, cx } from '../../ui'
+import { usePreferences } from '../../app/preferences'
 import { useActions, useB2Records, useIssueMeta } from '../../data'
 import { useScope, useScopedTo } from '../../mocks/scope'
+import { recommendedOptionOf } from '../questions/recommend'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
 import type { DashData } from './mocks'
 import { buildProjectRows } from './projectRows'
@@ -10,14 +12,79 @@ import { Bar, DoneButton, ProjectDot, Section } from './parts'
 
 const PAGE = 8
 
+/** Oturum boyunca "Tab ile cevap gönderilecek" onayı verildi mi (sayfa yenilenince yeniden sorulur). */
+let sessionConfirmed = false
+export const resetTabConfirm = () => {
+  sessionConfirmed = false
+}
+
 export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; filter: QueueKind | 'all'; onFilter: (k: QueueKind | 'all') => void; onReject: (a: { id: string; title: string }) => void }) {
   const nav = useNavigate()
   const { multi } = useScope()
   const { answerQuestion, decideApproval } = useActions()
   const [shown, setShown] = useState(PAGE)
   const all = useMemo(() => buildQueue({ questions: d.openQuestions, approvals: d.pendingApprovals, expectations: d.waiting, notifications: d.notifications }), [d])
+  const tab = usePreferences((p) => p.tab)
+  const setTab = usePreferences((p) => p.setTab)
+  const listRef = useRef<HTMLUListElement>(null)
+  const [note, setNote] = useState('')
+  const [pending, setPending] = useState<{ q: NonNullable<QueueItem['question']>; next: string | null } | null>(null)
+  const [never, setNever] = useState(false)
   const items = filter === 'all' ? all : all.filter((x) => x.kind === filter)
   const options: Array<{ value: QueueKind | 'all'; label: string }> = [{ value: 'all', label: `Hepsi ${all.length}` }, ...(['soru', 'onay', 'beklenen'] as QueueKind[]).map((k) => ({ value: k, label: `${QUEUE_KIND_LABEL[k]} ${all.filter((x) => x.kind === k).length}` }))]
+
+  const visibleItems = items.slice(0, shown)
+  const focusRow = (id: string | null) => {
+    if (!id) return
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`)?.focus())
+  }
+  const sendAnswer = async (q: NonNullable<QueueItem['question']>, next: string | null) => {
+    const r = await answerQuestion(q.id, { optionId: recommendedOptionOf(q)?.id ?? null })
+    setNote(r.ok ? `${q.key} önerilen şıkla cevaplandı.` : `${q.key} cevaplanamadı.`)
+    focusRow(next)
+  }
+  /** Tab: odaktaki satırın öneriyi kabulü. Onay ve imza asla otomatik verilmez; yalnız pencere açılır. */
+  const accept = (x: QueueItem, next: string | null): 'moved' | 'left' => {
+    if (x.question) {
+      const q = x.question
+      if (q.status !== 'open') setNote(`${x.key} netleştirme bekliyor; Tab ile cevaplanmaz.`)
+      else if (!recommendedOptionOf(q)) setNote(`${x.key} için öneri yok.`)
+      else if (tab.skipConfirm || sessionConfirmed) void sendAnswer(q, next)
+      else {
+        setNever(false)
+        setPending({ q, next })
+        return 'left'
+      }
+    } else if (x.approval) {
+      const a = x.approval
+      if (a.type === 'imza' && a.specId) {
+        nav(`${x.to}${x.to.includes('?') ? '&' : '?'}imzala=1`)
+        return 'left'
+      }
+      setNote(`${x.key} Tab ile onaylanmaz; Enter ile açın.`)
+    } else setNote(`${x.key} beklenen kayıt; Tab bir şey yapmaz.`)
+    return 'moved'
+  }
+  const onRowKey = (e: KeyboardEvent<HTMLLIElement>, x: QueueItem, i: number) => {
+    if (!tab.enabled || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
+    const prev = visibleItems[i - 1]
+    const next = visibleItems[i + 1]
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      nav(x.to)
+    } else if (e.key === 'Tab' && e.shiftKey) {
+      if (!prev) return
+      e.preventDefault()
+      focusRow(prev.id)
+    } else if (e.key === 'Tab') {
+      // Son satırda Tab odağı olağan akışa bırakır (tuzak yok).
+      const r = accept(x, next?.id ?? null)
+      if (r === 'moved' && next) {
+        e.preventDefault()
+        focusRow(next.id)
+      } else if (r === 'left') e.preventDefault()
+    }
+  }
 
   const actions = (x: QueueItem) => {
     if (x.question) {
@@ -25,7 +92,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
       return (
         <>
           <Button size="sm" variant="primary" aria-label={`${x.key} cevapla`} onClick={() => nav(x.to)}>Cevapla</Button>
-          {q.recommendedOptionId && <Button size="sm" aria-label={`${x.key} için öneriyi seç`} onClick={() => void answerQuestion(q.id, { optionId: q.recommendedOptionId })}>Öneriyi seç</Button>}
+          {recommendedOptionOf(q) && <Button size="sm" aria-label={`${x.key} için öneriyi seç`} onClick={() => void answerQuestion(q.id, { optionId: recommendedOptionOf(q)!.id })}>Öneriyi seç</Button>}
         </>
       )
     }
@@ -52,10 +119,12 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
       <div className="dash-q-h">
         <Segmented<QueueKind | 'all'> aria-label="Karar türü" value={filter} onChange={onFilter} options={options} />
       </div>
+      {tab.enabled && items.length > 0 && <p className="dash-tabbar" id="q-tabhint"><kbd>⇥</kbd> öneriyi kabul et · <kbd>⇧⇥</kbd> geri · <kbd>↵</kbd> aç</p>}
+      <span className="sr-only" role="status" aria-live="polite">{note}</span>
       {items.length === 0 ? <p className="subtle">Bekleyen karar yok.</p> : (
-        <ul className="dash-list" aria-label="Sıradaki kararlar">
-          {items.slice(0, shown).map((x) => (
-            <li key={x.id}>
+        <ul ref={listRef} className={cx('dash-list', tab.enabled && 'dash-tri')} aria-label="Sıradaki kararlar" aria-describedby={tab.enabled ? 'q-tabhint' : undefined}>
+          {visibleItems.map((x, i) => (
+            <li key={x.id} data-qid={x.id} tabIndex={tab.enabled ? 0 : undefined} onKeyDown={(e) => onRowKey(e, x, i)}>
               <div className="t">
                 {multi && <ProjectDot projectId={x.projectId} />} <Link to={x.to}>{x.key} · {x.title}</Link>
                 <div className="m">
@@ -68,6 +137,26 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
         </ul>
       )}
       {items.length > shown && <div className="dash-more"><Button size="sm" variant="subtle" onClick={() => setShown(shown + PAGE)}>Daha fazla göster ({items.length - shown})</Button></div>}
+      <ConfirmDialog
+        open={!!pending}
+        onClose={() => setPending(null)}
+        title="Tab ile cevap gönderilecek"
+        description={pending && (
+          <>
+            <p>{pending.q.key} önerilen şıkla cevaplanacak. Cevap geri alınamaz.</p>
+            <Checkbox label="Bir daha sorma" checked={never} onChange={(e) => setNever(e.target.checked)} />
+          </>
+        )}
+        confirmLabel="Cevapla"
+        onConfirm={async () => {
+          const p = pending
+          setPending(null)
+          if (!p) return
+          sessionConfirmed = true
+          if (never) setTab({ skipConfirm: true })
+          await sendAnswer(p.q, p.next)
+        }}
+      />
     </Section>
   )
 }

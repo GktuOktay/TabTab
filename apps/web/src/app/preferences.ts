@@ -6,6 +6,16 @@ export type Motion = 'full' | 'reduced' | 'off'
 export const THEME_KEY = 'tabtab-tema'
 export const MOTION_KEY = 'tabtab-hareket'
 export const BROWSER_NOTIFY_KEY = 'tabtab-tarayici-bildirim'
+export const TAB_KEY = 'tabtab-tab-kisayollari'
+
+export interface TabPrefs {
+  /** Tab kısayolları (hayalet öneri, kuyruk triyajı). */
+  enabled: boolean
+  /** "Tab turu" ipucu gösterildi / kapatıldı. */
+  tourSeen: boolean
+  /** "Tab ile cevap gönderilecek" onayı bir daha sorulmasın. */
+  skipConfirm: boolean
+}
 
 export interface BrowserNotifyPrefs {
   enabled: boolean
@@ -44,6 +54,17 @@ function initialBrowserNotify(): BrowserNotifyPrefs {
   return d
 }
 
+function initialTab(): TabPrefs {
+  const d: TabPrefs = { enabled: true, tourSeen: false, skipConfirm: false }
+  try {
+    const v = JSON.parse(read(TAB_KEY) ?? 'null') as Partial<TabPrefs> | null
+    if (v && typeof v === 'object') return { enabled: v.enabled !== false, tourSeen: v.tourSeen === true, skipConfirm: v.skipConfirm === true }
+  } catch {
+    /* bozuk değer: varsayılan */
+  }
+  return d
+}
+
 function systemMotion(): Motion {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
 }
@@ -73,12 +94,20 @@ interface PreferenceState {
   setMotion: (m: Motion) => void
   browserNotify: BrowserNotifyPrefs
   setBrowserNotify: (patch: Partial<BrowserNotifyPrefs>) => void
+  tab: TabPrefs
+  setTab: (patch: Partial<TabPrefs>) => void
 }
 
 export const usePreferences = create<PreferenceState>((set, get) => ({
   theme: initialTheme(),
   motion: initialMotion(),
   browserNotify: initialBrowserNotify(),
+  tab: initialTab(),
+  setTab: (patch) => {
+    const next = { ...get().tab, ...patch }
+    write(TAB_KEY, JSON.stringify(next))
+    set({ tab: next })
+  },
   setBrowserNotify: (patch) => {
     const next = { ...get().browserNotify, ...patch }
     write(BROWSER_NOTIFY_KEY, JSON.stringify(next))

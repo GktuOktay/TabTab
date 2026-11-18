@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
 import { useActions, useAgentAccounts, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpec, useSpecVersionBody } from '../../data'
 import { useScopedTo } from '../../mocks/scope'
@@ -26,6 +26,15 @@ export function SpecDetailPage() {
   const started = useSpecsLocal((s) => s.startedTasks[id])
   const [tab, setTab] = useState('metin')
   const [modal, setModal] = useState<'sign' | 'change' | 'reject' | null>(null)
+  // Pano kuyruğunda Tab: yalnız imza penceresini açar (?imzala=1); imzayı yine passkey ile CEO atar.
+  const [params] = useSearchParams()
+  const autoSign = useRef(params.get('imzala') === '1')
+  useEffect(() => {
+    if (autoSign.current && spec && spec.status === 'awaiting_signature' && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')) {
+      autoSign.current = false
+      setModal('sign')
+    }
+  }, [spec])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
 
