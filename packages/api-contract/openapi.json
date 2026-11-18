@@ -1000,7 +1000,8 @@
               "approval",
               "decision",
               "credential",
-              "token"
+              "token",
+              "policy"
             ]
           },
           "subjectId": {
@@ -1150,6 +1151,24 @@
                 },
                 "required": [
                   "decision"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "policyMode": {
+                    "type": "string",
+                    "enum": [
+                      "webauthn",
+                      "session",
+                      "auto",
+                      "inherit"
+                    ]
+                  }
+                },
+                "required": [
+                  "policyMode"
                 ],
                 "additionalProperties": false
               }
@@ -5019,7 +5038,8 @@
               "by": {
                 "type": "string",
                 "enum": [
-                  "ceo"
+                  "ceo",
+                  "policy"
                 ]
               },
               "at": {
@@ -5044,6 +5064,14 @@
               "null"
             ],
             "minimum": 1
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "webauthn",
+              "session",
+              "auto"
+            ]
           }
         },
         "required": [
@@ -7635,6 +7663,14 @@
           },
           "approvalKey": {
             "type": "string"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "webauthn",
+              "session",
+              "auto"
+            ]
           }
         },
         "required": [
@@ -7832,6 +7868,167 @@
             ]
           }
         }
+      },
+      "ApprovalPolicyList": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalPolicy"
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalPolicy": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PolicyKind"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PolicyMode"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "global",
+              "project"
+            ]
+          },
+          "defaultMode": {
+            "$ref": "#/components/schemas/PolicyMode"
+          },
+          "floor": {
+            "$ref": "#/components/schemas/PolicyMode"
+          },
+          "immutable": {
+            "type": "boolean"
+          },
+          "globalMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PolicyMode"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "projectMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PolicyMode"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          }
+        },
+        "required": [
+          "kind",
+          "mode",
+          "source",
+          "defaultMode",
+          "floor",
+          "immutable",
+          "globalMode",
+          "projectMode",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "PolicyKind": {
+        "type": "string",
+        "enum": [
+          "git_push",
+          "git_merge",
+          "git_tag",
+          "deploy",
+          "spec_sign",
+          "external_message",
+          "money",
+          "permanent_delete",
+          "dependency_add",
+          "prod_config_change"
+        ]
+      },
+      "PolicyMode": {
+        "type": "string",
+        "enum": [
+          "webauthn",
+          "session",
+          "auto"
+        ]
+      },
+      "SetApprovalPolicyInput": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PolicyMode"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "assertion": {
+            "$ref": "#/components/schemas/AssertionResponse"
+          }
+        },
+        "required": [
+          "mode",
+          "nonce",
+          "assertion"
+        ],
+        "additionalProperties": false
       },
       "UpdateStatus": {
         "type": "object",
@@ -25089,6 +25286,187 @@
             }
           },
           "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approval-policies": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Onay politikaları (etkin kipler)",
+        "description": "`project` verilirse o projenin etkin kipleri (geçersiz kılma > genel > varsayılan). Alt sınırı sabit türler `immutable` işaretlidir.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": false,
+            "description": "ULID",
+            "name": "project",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalPolicyList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approval-policies/{kind}": {
+      "put": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Onay politikasını değiştir",
+        "description": "Yalnız CEO + passkey (`/sign/options` subjectType `policy`). Ajan 403. Alt sınırın altına inen kip 422 `validation_failed` (`mode: below_floor`). Denetlenir ve çapalanır.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PolicyKind"
+            },
+            "required": true,
+            "name": "kind",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetApprovalPolicyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalPolicyList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

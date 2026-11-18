@@ -350,7 +350,7 @@ export interface Approval extends BaseRecord {
   evidence: string[]
   requestedBy: string
   specId: string | null
-  decision: { by: 'ceo'; at: string; note: string } | null
+  decision: { by: 'ceo' | 'policy'; at: string; note: string } | null
   /** İmza onayında hangi spec sürümü için (sunucu). */
   versionN?: number | null
 }

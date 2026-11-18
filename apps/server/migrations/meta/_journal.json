@@ -106,6 +106,13 @@
       "when": 1763425100000,
       "tag": "1100_setup_state",
       "breakpoints": true
+    },
+    {
+      "idx": 1200,
+      "version": "6",
+      "when": 1763425200000,
+      "tag": "1200_approval_policy",
+      "breakpoints": true
     }
   ]
 }

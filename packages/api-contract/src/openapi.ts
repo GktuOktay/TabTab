@@ -10,6 +10,7 @@ import * as qst from './questions.js'
 import * as spc from './specs.js'
 import * as apr from './approvals.js'
 import * as git from './git.js'
+import * as pol from './policies.js'
 import * as upd from './updates.js'
 import * as cht from './chat.js'
 import * as cx from './chat-extra.js'
@@ -243,6 +244,9 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/projects/{id}/git/actions', tag: 'git', summary: 'Git eylemleri ve onay durumları', auth: 'CA', ok: { 200: z.strictObject({ items: z.array(git.GitAction) }) }, errors: [404] })
   add({ method: 'post', path: '/projects/{id}/git/actions', tag: 'git', summary: 'Git eylemi iste (onay açar)', auth: 'CA', body: git.RequestGitActionInput, idempotency: 'required', ok: { 201: git.GitActionCreated }, errors: [404, 409], description: 'Eylemi YÜRÜTMEZ: zarf onayı açar. CEO passkey ile onaylayınca yürür.' })
   add({ method: 'post', path: '/projects/{id}/git/webhook', tag: 'git', summary: 'Git webhook (yalnız yerel kaynak)', auth: 'none', body: git.GitWebhookPayload, ok: { 204: null }, errors: [401, 403], description: '`x-tabtab-signature: sha256=<hmac>` ve izinli kaynak adresi gerekir.' })
+  /* ---------- WP-14: onay politikaları (CEO yönetir, ajan yalnız okur) ---------- */
+  add({ method: 'get', path: '/approval-policies', tag: 'approvals', summary: 'Onay politikaları (etkin kipler)', auth: 'CA', query: pol.ListApprovalPoliciesQuery, ok: { 200: pol.ApprovalPolicyList }, errors: [404], description: '`project` verilirse o projenin etkin kipleri (geçersiz kılma > genel > varsayılan). Alt sınırı sabit türler `immutable` işaretlidir.' })
+  add({ method: 'put', path: '/approval-policies/{kind}', tag: 'approvals', summary: 'Onay politikasını değiştir', auth: 'CW', params: z.strictObject({ kind: pol.PolicyKind }), body: pol.SetApprovalPolicyInput, ok: { 200: pol.ApprovalPolicyList }, errors: [403, 404, 422], description: 'Yalnız CEO + passkey (`/sign/options` subjectType `policy`). Ajan 403. Alt sınırın altına inen kip 422 `validation_failed` (`mode: below_floor`). Denetlenir ve çapalanır.' })
   add({ method: 'get', path: '/system/update', tag: 'system', summary: 'Güncelleme durumu', auth: 'C', ok: { 200: upd.UpdateStatus } })
   /* ---------- sohbet, gerçek zamanlı, zamanlanmış işler (spec-0002) ---------- */
   add({ method: 'get', path: '/chat/channels', tag: 'chat', summary: 'Sohbet kanalları', auth: 'CA', ok: { 200: cx.ChatChannelListX }, description: 'Proje kanalları + CEO↔ajan DM + genel (projesiz) kanal. Müşteri görünümünde 404.' })

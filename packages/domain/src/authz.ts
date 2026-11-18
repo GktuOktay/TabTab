@@ -52,6 +52,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   decideApproval: C(),
   decideEnvelopeApproval: C({ webauthn: true }),
   requestApproval: A('write:approvals'),
+  /** WP-14: onay politikasını yalnız CEO ve passkey ile değiştirir; ajan yalnız okur (`readRecords`). */
+  setApprovalPolicy: C({ webauthn: true }),
   setLane: C(),
   addGate: A('write:specs'),
   // işler

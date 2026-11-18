@@ -63,7 +63,7 @@ export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema
 
 /* ---------- WebAuthn imza yardımcıları ---------- */
 
-type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
+type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
 export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
 
 /**
@@ -403,6 +403,8 @@ export function makeApprovals(c: HttpClient): ApprovalsRepo {
         if (!sig.ok) return sig
         return post({ decision, note, versionN: sp.data.versionN, bodyHash: sp.data.bodyHash, ...sig.data }, true)
       }
+      // WP-14: politika `session` ise zarf kararı passkey istemez (CEO oturumu yeter); sunucu kipi onay açılırken kayda yazar.
+      if (ap.authMode === 'session') return post({ decision, note }, false)
       const sig = await signWithPasskey(c, { subjectType: 'approval', subjectId: id, bind: { decision } })
       if (!sig.ok) return sig
       return post({ decision, note, ...sig.data }, true)

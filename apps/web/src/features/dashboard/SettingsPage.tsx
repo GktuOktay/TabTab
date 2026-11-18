@@ -6,7 +6,7 @@ import { NotificationPrefs } from './settings'
 import { AuditTab } from './AuditTab'
 import { AgentsTab } from './AgentsTab'
 import { ConnectTab } from './ConnectTab'
-import { useGit } from '../../data'
+import { useAllProjects, useGit } from '../../data'
 import { SetupResumeCard } from '../setup/SetupResumeCard'
 import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
@@ -14,17 +14,20 @@ import './dashboard.css'
 // Güncelleme sekmesi api-contract (zod) ister: ana pakete girmez (CSP/Trusted Types, bkz. zodConfig.ts).
 const UpdateTab = lazy(() => import('../git/UpdateTab').then((m) => ({ default: m.UpdateTab })))
 
-const POLICIES: Array<[string, string, string]> = [
-  ['main dalına push / merge', 'Her seferinde CEO onayı', 'Onay'],
-  ['Canlıya deploy', 'Her seferinde CEO onayı', 'Onay'],
-  ['Kalıcı silme', 'Yazarak onay; yedek doğrulanır', 'Onay'],
-  ['Herkese açık yayın', 'Her seferinde CEO onayı', 'Onay'],
-  ['Dış mesaj (e-posta, sohbet)', 'Her seferinde CEO onayı', 'Onay'],
-  ['Para ve ödeme', 'Her seferinde CEO onayı', 'Onay'],
-  ['Spec imzası', 'Passkey ile CEO imzası', 'İmza'],
-]
+// Onay politikaları sekmesi de api-contract (zod) ister: UpdateTab gibi ana pakete girmez.
+const PoliciesTab = lazy(() => import('../policies/PoliciesTab').then((m) => ({ default: m.PoliciesTab })))
 
-const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'politikalar', label: 'Onay politikaları' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
+
+/** Proje listesi yalnız burada okunur; sekme kodu (zod) tembel yüklenir. */
+function PoliciesPanel() {
+  const { data: projects } = useAllProjects()
+  return (
+    <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+      <PoliciesTab projects={projects.map((p) => ({ id: p.id, code: p.key, title: p.title }))} />
+    </Suspense>
+  )
+}
 
 /** TabTab'ın kendi (ürün) deposu: yönetilen projelerin depolarından ayrı gösterilir. */
 function ProductRepos() {
@@ -73,6 +76,9 @@ export function SettingsPage() {
         <TabPanel idPrefix="ayar" id="ajanlar" value={tab}>
           <AgentsTab />
         </TabPanel>
+        <TabPanel idPrefix="ayar" id="politikalar" value={tab}>
+          <PoliciesPanel />
+        </TabPanel>
         <TabPanel idPrefix="ayar" id="baglanma" value={tab}>
           <ConnectTab />
         </TabPanel>
@@ -104,9 +110,8 @@ export function SettingsPage() {
             </Card>
             <ProductRepos />
             <Card aria-labelledby="s-p">
-              <h2 id="s-p" className="dash-card-h u-font-size-14">Onay politikaları (özet)</h2>
-              <p className="subtle">Politikaları yalnız CEO değiştirir; ajan değiştiremez. <Link to="/onaylar">Bekleyen onaylar</Link></p>
-              <ul className="dash-list">{POLICIES.map(([n, r, t]) => <li key={n}><div className="t">{n}<div className="m">{r}</div></div><Lozenge tone="warn">{t}</Lozenge></li>)}</ul>
+              <h2 id="s-p" className="dash-card-h u-font-size-14">Onay politikaları</h2>
+              <p className="subtle">Hangi eylemin passkey, oturum onayı ya da onaysız geçeceğini yalnız CEO belirler; ajan değiştiremez. <Link to="?t=politikalar">Politikaları yönet</Link> · <Link to="/onaylar">Bekleyen onaylar</Link></p>
             </Card>
           </div>
         </TabPanel>

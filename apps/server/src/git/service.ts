@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { join, relative, isAbsolute, sep } from 'node:path'
 import type { z } from 'zod'
 import type { ConnectGitInput, RequestGitActionInput, GitWebhookPayload } from '@tabtab/api-contract'
-import { canonicalJson, type Principal } from '@tabtab/domain'
+import { canonicalJson, policyKindFor, type Principal } from '@tabtab/domain'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
@@ -231,7 +231,7 @@ export class GitService {
   /* ===================== eylem isteği (ajan) ===================== */
 
   /** Eylemi YÜRÜTMEZ: zarf onayı + `git_action` satırı tek işlemde doğar. Onay metni sunucuda parametrelerden üretilir. */
-  requestAction(ctx: WriteCtx, ref: string, input: Input<typeof RequestGitActionInput>): Written<{ actionId: string; approvalId: string; approvalKey: string }> {
+  async requestAction(ctx: WriteCtx, ref: string, input: Input<typeof RequestGitActionInput>): Promise<Written<{ actionId: string; approvalId: string; approvalKey: string; authMode: 'webauthn' | 'session' | 'auto' }>> {
     const proj = this.project(ctx.principal, ref)
     if (!this.repo.connection(proj.id)) throw noConnection()
     const desc = describe(input)
@@ -244,8 +244,11 @@ export class GitService {
         const now = this.d.clock.nowIso()
         this.repo.insertAction({ id: actionId, project_id: proj.id, kind: input.kind, params_json: JSON.stringify(desc.params), approval_id: ap.id, status: 'requested', result: null, requested_by: by, created_at: now, updated_at: now, finished_at: null })
       },
+      { policyKind: policyKindFor(desc.type, input.kind) },
     )
-    return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key } }
+    // WP-14: politikası `auto` olan eylem onay beklemez; satır kalıcı olduktan sonra burada yürür (CEO kararı yok, `decided_by = policy`).
+    await this.approvals.settleAuto(w.value.row.id)
+    return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key, authMode: w.value.row.auth_mode ?? 'webauthn' } }
   }
 
   /* ===================== yürütme (yalnız onay sonrası) ===================== */
@@ -270,7 +273,10 @@ export class GitService {
     const fail = (msg: string): void => {
       this.repo.transition(a.id, 'requested', 'failed', clock.nowIso(), msg)
     }
-    if (!ap || ap.status !== 'approved' || ap.assertion_json === null || ap.decided_by !== 'ceo') return fail('not_approved')
+    // Kapı, onayın AÇILIRKEN kayda yazılan kipine göre: webauthn = CEO + assertion; session = CEO oturumu; auto = politika.
+    const mode = ap?.auth_mode ?? 'webauthn'
+    const decidedOk = ap !== null && ap.status === 'approved' && (mode === 'auto' ? ap.decided_by === 'policy' : ap.decided_by === 'ceo' && (mode === 'session' || ap.assertion_json !== null))
+    if (!ap || !decidedOk) return fail('not_approved')
     if (ap.type !== (a.kind === 'deploy' ? 'deploy' : 'push')) return fail('type_mismatch')
     const conn = this.repo.connection(a.project_id)
     if (!conn) return fail('not_connected')

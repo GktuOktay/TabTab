@@ -37,13 +37,13 @@ export const requestGitAction = defineTool({
   recordType: 'git_action',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, projectId, ...rest } = input
     void _k
     const parsed = RequestGitActionInput.safeParse(Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)))
     if (!parsed.success) throw validation(...parsed.error.issues.map((i) => ({ path: i.path.join('.'), code: i.code })))
-    const w = c.services.git.requestAction(wctx(c), projectId, parsed.data)
-    return { value: { ...w.value, state: 'requested' as const }, summary: `${w.value.approvalKey} requested (${parsed.data.kind})`, auditId: w.auditId }
+    const w = await c.services.git.requestAction(wctx(c), projectId, parsed.data)
+    return { value: { ...w.value, state: w.value.authMode === 'auto' ? ('approved' as const) : ('requested' as const) }, summary: `${w.value.approvalKey} requested (${parsed.data.kind})`, auditId: w.auditId }
   },
 })
 

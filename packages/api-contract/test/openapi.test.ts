@@ -57,6 +57,8 @@ describe('OpenAPI 3.1 belgesi', () => {
         ['get', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals`], ['post', `/${r}/{id}/proposals/{pid}:accept`], ['post', `/${r}/{id}/proposals/{pid}:reject`],
       ] as Array<[string, string]>),
       ['post', '/documents:sync'], ['get', '/documents/{id}/comments'], ['post', '/documents/{id}/comments'], ['get', '/diagrams/{id}/pins'], ['post', '/diagrams/{id}/pins'],
+      // WP-14: onay politikaları
+      ['get', '/approval-policies'], ['put', '/approval-policies/{kind}'],
       // WP-6: iğne konuşması ve CEO işareti
       ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
