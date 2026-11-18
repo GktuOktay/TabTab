@@ -4,3 +4,4 @@ dist
 .vite
 release.env
 *.tsbuildinfo
+graphify-out/
