@@ -35,6 +35,22 @@ describe('T-21 beklenenler (K-28)', () => {
     expect(body(await ro.req('GET', '/expectations')).total).toBe(2)
   })
 
+  it('GET /expectations/:id: id ve anahtarla, ETag, ajan okur; olmayan 404; müşteri görünümünde internal 404', async () => {
+    w = await recEnv()
+    const p = await w.project()
+    const a = await w.agent('analyst', ['read'])
+    const ex = body(await w.ceo('POST', '/expectations', { body: { projectId: p.id, title: 'İş', description: 'd' } }))
+    const r = await w.ceo('GET', `/expectations/${ex.id}`)
+    expect(r.statusCode).toBe(200)
+    expect(etagOf(r)).toBe(`W/"${ex.id}:1"`)
+    expect(body(r)).toMatchObject({ id: ex.id, key: ex.key, status: 'open', rowVersion: 1 })
+    expect(body(await w.ceo('GET', `/expectations/${ex.key}`)).id).toBe(ex.id)
+    expect(body(await a.req('GET', `/expectations/${ex.id}`)).id).toBe(ex.id)
+    expect((await w.ceo('GET', '/expectations/01HZZZZZZZZZZZZZZZZZZZZZZZ')).statusCode).toBe(404)
+    await w.ceo('PUT', '/me/customer-view', { body: { on: true } })
+    expect((await w.ceo('GET', `/expectations/${ex.id}`)).statusCode).toBe(404)
+  })
+
   it('kapatma yalnız CEO: If-Match zorunlu, not isteğe bağlı, ikinci kapatma 409, ajan 403 + denied; bildirim okundu; sayaç düşer', async () => {
     w = await recEnv()
     const p = await w.project()

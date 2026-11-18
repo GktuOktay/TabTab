@@ -42,7 +42,7 @@ export const AssertionResponse = z
     response: z.strictObject({
       clientDataJSON: B64Url.max(2048), // ~150-300 bayt JSON (type, challenge, origin, crossOrigin, topOrigin); 1536 bayt payı
       authenticatorData: B64Url.max(2048), // 37 bayt + eklentiler CBOR; 1536 bayt payı
-      signature: B64Url.max(1366), // DER ES256 <=72 bayt (96), ES512 <=139 (186), RSA-4096 512 bayt (683), RSA-8192 1024 bayt (1366)
+      signature: B64Url.max(6200), // ES256 DER <=72 bayt (96), RSA-4096 512 (683), RSA-8192 1024 (1366); post-kuantum: ML-DSA-44 2420 (3227), ML-DSA-65 3309 (4412), ML-DSA-87 4627 bayt (6170 karakter)
       userHandle: B64Url.max(256).nullish(), // spec: <=64 bayt (86 karakter)
     }),
     clientExtensionResults: z.record(z.string(), z.unknown()).optional(),

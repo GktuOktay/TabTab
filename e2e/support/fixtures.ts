@@ -9,9 +9,9 @@ interface State {
 }
 export const readState = (): State => JSON.parse(readFileSync(process.env.E2E_STATE!, 'utf8')) as State
 
-// CEO kovası 600 istek/dk (sabit pencere) ve her sayfa ~15 çağrı yapar: bütçe düşükse sonraki test pencere açılana kadar bekler.
+// CEO kovası 600 istek/dk (sabit pencere; başlangıcı bilinmez, bu yüzden kayan pencereyle tahmin edilir ve pay geniş tutulur): bütçe düşükse sonraki test pencere açılana kadar bekler.
 const stamps: number[] = []
-async function waitForBudget(need = 300): Promise<void> {
+async function waitForBudget(need = 450): Promise<void> {
   const now = Date.now()
   const recent = stamps.filter((t) => now - t < 60_000)
   if (recent.length + need > 600) await new Promise((r) => setTimeout(r, 60_000 - (now - recent[0]!) + 1_000))

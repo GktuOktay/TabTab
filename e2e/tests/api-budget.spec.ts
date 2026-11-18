@@ -5,10 +5,11 @@ import { projectCode } from '../support/seed.js'
 
 // Sayfa başına /api isteği ölçümü (http modu). İki ölçü: "ilk yükleme" (tam sayfa yüklemesi: kabuk + sayfa sorguları) ve
 // "SPA geçişi" (kabuk önbellekte; yalnız sayfanın kendi sorguları). Tablo e2e/reports/api-calls.md'ye yazılır.
-// Bütçe (ölçümden: SPA en çok 6, ilk yükleme en çok 27): SPA geçişi ≤ 10, ilk yükleme ≤ 30. İlk yüklemede /me, /counters ve her liste
-// ×2 görünür (kabuk + sayfa ya da tekrar sorgu): web tarafında tekilleştirme adayı, burada yalnız ölçülür. Aşan sayfa test hatası verir; sorgu listesi rapora girer.
-const BUDGET_SPA = 10
-const BUDGET_FIRST = 30
+// Bütçe: her sorgu bir kez gider (`issueMeta` proje listesini `projects` sorgusundan alır). İş sayfalarında proje başına 4 istek
+// (states/labels/cycles/modules) eklenir; tam takımda 3 proje görünür. Ölçüm: tam takımda SPA en çok 13, ilk yükleme en çok 23
+// (tek başına 5 / 15). Bütçe: SPA geçişi ≤ 16, ilk yükleme ≤ 26. Aşan sayfa test hatası verir; sorgu listesi rapora girer.
+const BUDGET_SPA = 16
+const BUDGET_FIRST = 26
 
 const norm = (url: string) => new URL(url).pathname.replace('/api/v1', '').replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, ':id') + (new URL(url).search ? '?…' : '')
 
@@ -40,6 +41,7 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
     await ceo.goto(path)
     await settle()
     const first = bucket
+    bucket = [] // ayrı dizi: sonraki gezinti `first`e sızmasın (önceden her istek ×2 görünüyordu: ölçüm hatası)
     // SPA geçişi: önce başka bir sayfaya git (Pano), sonra istemci yönlendirmesiyle hedefe geç.
     await ceo.goto('/bildirimler')
     await settle()

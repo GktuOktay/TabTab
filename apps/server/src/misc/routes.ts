@@ -22,6 +22,12 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return misc.listExpectations(principalOf(request), { project: v.project, status: v['f.status'], cursor: v.cursor, limit: v.limit })
   })
 
+  app.get(`/expectations/:id(${KEY})`, { config: READ('expectation') }, async (request, reply) => {
+    const { row, body } = misc.getExpectation(principalOf(request), param(request))
+    setEtag(reply, row.id, row.version)
+    return body
+  })
+
   app.post('/expectations', { config: { action: 'createExpectation', recordType: 'expectation', idem: 'create' } }, async (request, reply) => {
     const { row, body } = audited(reply, misc.createExpectation(writeCtx(request), parse(CreateExpectationInput, request.body)))
     setEtag(reply, row.id, row.version)

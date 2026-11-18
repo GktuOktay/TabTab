@@ -164,8 +164,8 @@ export function makeIssues(c: HttpClient): IssuesRepo {
       const r = await c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema })
       return r.ok ? succeed(toIssue(r.data)) : r
     },
-    async meta() {
-      const ps = await fetchAll(c, '/projects', ProjectIds, (p) => p.id)
+    async meta(projectIds) {
+      const ps = projectIds ? succeed(projectIds) : await fetchAll(c, '/projects', ProjectIds, (p) => p.id)
       if (!ps.ok) return ps
       const out = { states: [] as IssueMeta['states'], labels: [] as IssueMeta['labels'], cycles: [] as IssueMeta['cycles'], modules: [] as IssueMeta['modules'] }
       const per = await Promise.all(

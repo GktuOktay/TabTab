@@ -15,15 +15,18 @@ function useMockAllProjects(): Read<Project[]> {
   return useMemo(() => ready(visibleRecords(all, cv)), [all, cv])
 }
 
+/** Proje listesi sorgusu: `useAllProjects` ve `issueMeta` aynı önbelleği/uçuştaki isteği paylaşır (tek `GET /projects`). */
+export const projectsQuery = {
+  queryKey: keys.projects,
+  queryFn: async (): Promise<Project[]> => {
+    const r = await repo.projects.list()
+    if (!r.ok) throw new Error(r.reason)
+    return r.data
+  },
+}
+
 function useHttpAllProjects(): Read<Project[]> {
-  const q = useQuery({
-    queryKey: keys.projects,
-    queryFn: async () => {
-      const r = await repo.projects.list()
-      if (!r.ok) throw new Error(r.reason)
-      return r.data
-    },
-  })
+  const q = useQuery(projectsQuery)
   const data = q.data ?? EMPTY
   if (q.isPending) return { data, status: 'loading' }
   if (q.isError) return { data, status: 'error', error: q.error.message }

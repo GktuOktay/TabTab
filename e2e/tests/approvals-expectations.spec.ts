@@ -25,11 +25,12 @@ test('KA-28: onay kararı (onayla ve gerekçeli reddet) arayüzden, durum + dene
   await expect(decided.getByText('Onaylandı')).toBeVisible()
   expect((await api.ok(api.call('GET', `/approvals/${a1.id}`))).json.status).toBe('approved')
 
-  // Reddet: gerekçe zorunlu (boş iken onay düğmesi pasif), sonra reddedilir.
+  // Reddet: gerekçe zorunlu (boş gönderimde "Gerekçe yazın." hatası, pencere açık kalır), sonra reddedilir.
   await ceo.getByRole('radio', { name: /^Bekleyen/ }).click()
   await ceo.getByRole('button', { name: `Reddet: ${a2.title}` }).click()
   const dialog = ceo.getByRole('dialog')
-  await expect(dialog.getByRole('button', { name: 'Reddet' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Reddet' }).click()
+  await expect(dialog.getByText('Gerekçe yazın.')).toBeVisible()
   await dialog.getByLabel('Not (gerekçe)').fill('Kapsam dışı, önce test.')
   await dialog.getByRole('button', { name: 'Reddet' }).click()
   await expect(dialog).toBeHidden()
@@ -74,10 +75,7 @@ test('KA-28: beklenen kapat (REST): durum + not + denetim + bildirim', async ({ 
 })
 
 // KA-28 (beklenen kapat, arayüz): Pano kuyruğunda "Yaptım" + not.
-// BİLİNEN HATA: http modunda web, ETag için `GET /expectations/:id` çağırır; sunucuda bu uç yok (404) → kapatma sessizce başarısız.
-// Düzelince `test.fail` satırını kaldırın.
 test('KA-28: beklenen kapat ("Yaptım" + not) arayüzden', async ({ ceo, api }) => {
-  test.fail(true, 'GET /expectations/:id sunucuda yok (404): web ETag alamıyor')
   const code = projectCode('EY')
   const p = await api.project(code)
   const e = (await api.ok(api.call('POST', '/expectations', { body: { projectId: p.id, title: `Arayüz beklenen ${code}`, description: 'CEO yapacak' } }))).json

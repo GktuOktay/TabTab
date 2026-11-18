@@ -19,6 +19,7 @@ test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
   const secretIssue = (await api.ok(api.call('POST', '/issues', { body: { projectId: p.id, title: `${SECRET} is ${code}` } }))).json
 
   await ceo.goto('/')
+  await ceo.waitForLoadState('networkidle') // ilk yükleme bitmeden tıklama, oturum sorgusuyla yarışabilir
   const toggle = ceo.getByRole('switch', { name: 'Müşteri görünümü' })
   await toggle.click()
   try {

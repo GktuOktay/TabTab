@@ -62,7 +62,8 @@ export interface IssuesRepo {
   /** Liste satırları (http: `IssueSummary`; açıklama, yorum, etkinlik, ilişki boştur). Detay için `get`. */
   list(): Promise<Result<Issue[]>>
   get(id: string): Promise<Result<Issue>>
-  meta(): Promise<Result<IssueMeta>>
+  /** `projectIds` verilirse proje listesi yeniden çekilmez (veri katmanı mevcut `projects` sorgusunu paylaşır). */
+  meta(projectIds?: string[]): Promise<Result<IssueMeta>>
   create(input: CreateIssueInput): Promise<Result<Issue>>
   update(id: string, patch: IssuePatch): Promise<Result<Issue>>
   bulk(ids: string[], patch: IssuePatch): Promise<Result<number>>

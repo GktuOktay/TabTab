@@ -187,6 +187,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/approvals', tag: 'approvals', summary: 'Zarf onayı iste', auth: 'CA', body: apr.CreateApprovalInput, idempotency: 'required', ok: { 201: apr.Approval } })
   add({ method: 'post', path: '/approvals/{id}/decide', tag: 'approvals', summary: 'Onayı karara bağla', auth: 'CW', ifMatch: true, body: apr.DecideApprovalInput, ok: { 200: apr.Approval }, errors: [403, 409] })
   add({ method: 'get', path: '/expectations', tag: 'expectations', summary: 'Beklenenler', auth: 'CA', query: apr.ListExpectationsQuery, ok: { 200: apr.ExpectationPage } })
+  add({ method: 'get', path: '/expectations/{id}', tag: 'expectations', summary: 'Beklenen', auth: 'CA', ok: { 200: apr.Expectation }, errors: [404] })
   add({ method: 'post', path: '/expectations', tag: 'expectations', summary: 'Beklenen aç', auth: 'CA', body: apr.CreateExpectationInput, idempotency: 'required', ok: { 201: apr.CreateExpectationResponse } })
   add({ method: 'post', path: '/expectations/{id}:complete', tag: 'expectations', summary: 'Beklenen tamam', auth: 'C', ifMatch: true, body: apr.CompleteExpectationInput, ok: { 200: apr.Expectation }, errors: [403, 409] })
   add({ method: 'get', path: '/notifications', tag: 'notifications', summary: 'Bildirimler', auth: 'CA', query: apr.ListNotificationsQuery, ok: { 200: apr.NotificationPage } })

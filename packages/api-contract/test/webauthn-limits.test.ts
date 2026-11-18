@@ -12,10 +12,12 @@ describe('WebAuthn alan sınırları', () => {
     expect(ok({ userHandle: null })).toBe(true)
     expect(nonce.length).toBe(32)
   })
-  it('signature: RSA-8192 (1366) geçer, 1367 reddedilir', () => {
+  it('signature: ML-DSA-87 (6170) geçer, 6200 geçer, 6201 reddedilir', () => {
     expect(ok({ signature: a(683) })).toBe(true)
-    expect(ok({ signature: a(1366) })).toBe(true)
-    expect(ok({ signature: a(1367) })).toBe(false)
+    expect(ok({ signature: a(3227) })).toBe(true) // ML-DSA-44
+    expect(ok({ signature: a(6170) })).toBe(true) // ML-DSA-87
+    expect(ok({ signature: a(6200) })).toBe(true)
+    expect(ok({ signature: a(6201) })).toBe(false)
   })
   it('clientDataJSON ve authenticatorData: 2048 geçer, 2049 reddedilir', () => {
     for (const k of ['clientDataJSON', 'authenticatorData']) {

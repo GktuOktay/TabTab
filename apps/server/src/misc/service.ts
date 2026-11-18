@@ -77,6 +77,13 @@ export class MiscService {
     return { ...page, items: page.items.map(mapExpectation) }
   }
 
+  /** Tek beklenen: liste ile aynı kapsam (görünürlük/müşteri görünümü/ajan proje kapsamı). */
+  getExpectation(p: Principal, ref: string): { row: ExpectationRow; body: ExpectationView } {
+    const row = this.repo.expectationByRef(Scope.of(p), ref)
+    if (!row) throw notFound()
+    return { row, body: mapExpectation(row) }
+  }
+
   createExpectation(ctx: WriteCtx, input: z.infer<typeof CreateExpectationInput>): Written<{ row: ExpectationRow; body: { id: string; key: string } }> {
     const { repo, clock, ids, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {

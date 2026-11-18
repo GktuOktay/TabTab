@@ -40,7 +40,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/specs'], ['get', '/specs/{id}'], ['get', '/specs/{id}/versions'], ['get', '/specs/{id}/versions/{n}'], ['post', '/specs/{id}/versions'],
       ['put', '/specs/{id}/versions/{n}/gates/{gate}'], ['post', '/specs/{id}/sign'], ['post', '/specs/{id}:request-change'], ['post', '/specs/{id}:reject'], ['get', '/specs/{id}/signatures'],
       ['get', '/approvals'], ['get', '/approvals/{id}'], ['post', '/approvals'], ['post', '/approvals/{id}/decide'],
-      ['get', '/expectations'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
+      ['get', '/expectations'], ['get', '/expectations/{id}'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
       ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
       ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
       ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
