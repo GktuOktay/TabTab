@@ -1,0 +1,209 @@
+import type { z } from 'zod'
+import type { CreatePlanItemInput, CustomerSummary, PlanItem, PlanItemPatch, PlanSet } from '@tabtab/api-contract'
+import { findHidden, type Principal } from '@tabtab/domain'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound, ruleViolation, validation } from '../core/errors.js'
+import { Scope } from '../core/scope.js'
+import type { Written, WriteCtx } from '../core/tx.js'
+import type { DocsService } from '../docs/service.js'
+import { AppError } from '../http/problem.js'
+import { auditDiff, mustProject } from '../work/common.js'
+import { PlansRepo, type ItemRow, type LinkType } from './repo.js'
+
+// WP-8: müşteri planı / teknik plan. İki ayrı belge türü (`musteri_plani`, `teknik_plan`) projede birer tane; müşteri planı kalemleri
+// teknik kayıtlara (faz, ister, iş, belge) bağlanır. Müşteri özeti HER ZAMAN müşteri kapsamıyla derlenir (`Scope.asCustomer`):
+// iç kayıt sorguya hiç girmez, dışa aktarma da yalnız bu özetten üretilir.
+
+type Input = z.infer<typeof CreatePlanItemInput>
+type Patch = z.infer<typeof PlanItemPatch>
+type Item = z.infer<typeof PlanItem>
+type Set = z.infer<typeof PlanSet>
+type Summary = z.infer<typeof CustomerSummary>
+
+const arr = (s: string): string[] => {
+  try {
+    const v: unknown = JSON.parse(s)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function noHidden(path: string, text: string): void {
+  const hit = findHidden(text).find((h) => h.kind !== 'html')
+  if (hit) throw new AppError(422, 'hidden_characters', 'Hidden characters', 'Hidden or bidirectional control characters are not allowed.', { errors: [{ path, message: hit.kind }] })
+}
+
+export const CUSTOMER_PLAN_TEMPLATE = `# Müşteri planı
+
+## Amaç ve kapsam
+Bu projede neyi, kimin için teslim edeceğimizi sade bir dille yazın.
+
+## Kapsam dışı
+Bu projede yapılmayacaklar.
+
+## Takvim
+Aşamalar ve teslim tarihleri.
+
+## Riskler ve bağımlılıklar
+Müşterinin bilmesi gerekenler.
+`
+
+export const technicalPlanTemplate = (customerKey: string): string => `# Teknik plan
+
+Müşteri planı: [[${customerKey}]]
+
+## Fazlar
+Her fazın amacı, çıkış ölçütü ve bağımlılıkları.
+
+## Spec ve görevler
+Hangi spec hangi işe bölünür.
+
+## Bağımlılıklar ve riskler
+Teknik bağımlılıklar, sıralama, açık sorular.
+`
+
+interface PhaseR { id: string; key: string; title: string; status: 'planned' | 'active' | 'done'; start: string; end: string; progress: number; customer_summary: string }
+interface ReqR { id: string; key: string; title: string; status: 'new' | 'planned' | 'in_progress' | 'delivered' | 'rejected'; acceptance: string }
+interface DelR { id: string; key: string; title: string; status: 'planned' | 'in_review' | 'delivered' | 'failed'; release_version: string; release_notes: string }
+interface DecR { id: string; key: string; title: string; status: 'proposed' | 'accepted' | 'superseded'; context: string; chosen_option_id: string | null }
+interface RiskR { id: string; key: string; title: string; status: 'open' | 'mitigating' | 'accepted' | 'closed'; probability: number; impact: number; mitigation: string }
+interface GoalR { id: string; purpose: string; objectives: string; success_criteria: string }
+
+export class PlansService {
+  readonly repo: PlansRepo
+
+  constructor(
+    private readonly d: CoreDeps,
+    private readonly docs: DocsService,
+  ) {
+    this.repo = new PlansRepo(d.db)
+  }
+
+  /* ===================== okuma ===================== */
+
+  private links(scope: Scope, projectId: string, itemIds: string[]): Map<string, Item['links']> {
+    const out = new Map<string, Item['links']>()
+    for (const l of this.repo.linksOf(itemIds)) {
+      const t = this.repo.target(scope, l.target_type, l.target_id, projectId)
+      if (!t) continue
+      const cur = out.get(l.item_id) ?? []
+      cur.push({ type: l.target_type, id: t.id, key: t.key, title: t.title, customerVisible: t.visibility === 'customer' })
+      out.set(l.item_id, cur)
+    }
+    return out
+  }
+
+  private itemView(r: ItemRow, links: Map<string, Item['links']>): Item {
+    return { id: r.id, projectId: r.project_id, position: r.position, title: r.title, detail: r.detail, links: links.get(r.id) ?? [], createdAt: r.created_at, updatedAt: r.updated_at, rowVersion: r.version }
+  }
+
+  /** Plan belgeleri ve kalemler. Müşteri görünümünde teknik plan görünmez; bağlar yalnız müşteriye açık hedefleri gösterir. */
+  get(p: Principal, ref: string): Set {
+    const scope = Scope.of(p)
+    const project = mustProject(this.d.repo, scope, ref)
+    const rows = this.repo.items(project.id)
+    const links = this.links(scope, project.id, rows.map((r) => r.id))
+    const cust = this.repo.planDocument(scope, project.id, 'musteri_plani')
+    const tech = scope.customer ? null : this.repo.planDocument(scope, project.id, 'teknik_plan')
+    return { projectId: project.id, customerDocId: cust?.id ?? null, technicalDocId: tech?.id ?? null, customerDocKey: cust?.key ?? null, technicalDocKey: tech?.key ?? null, items: rows.map((r) => this.itemView(r, links)) }
+  }
+
+  /** Müşteri özeti: çağıran kim olursa olsun müşteri kapsamıyla (yalnız müşteriye açık kayıtlar). */
+  customerSummary(p: Principal, ref: string): Summary {
+    const caller = Scope.of(p)
+    mustProject(this.d.repo, caller, ref)
+    const cs = caller.asCustomer()
+    const project = this.d.repo.projectByRef(cs, ref)
+    if (!project) throw ruleViolation('wrong_stage', 'The project is not visible to customers.')
+    const today = this.d.clock.nowIso().slice(0, 10)
+    const pid = project.id
+
+    const goal = this.repo.rows<GoalR>('goal', cs, pid, 't.created_at')[0]
+    const phases = this.repo.rows<PhaseR>('phase', cs, pid, 't.start, t.id')
+    const reqs = this.repo.rows<ReqR>('requirement', cs, pid, 't.created_at, t.id').filter((r) => r.status !== 'rejected')
+    const dels = this.repo.rows<DelR>('delivery', cs, pid, 't.created_at, t.id').filter((r) => r.status !== 'failed')
+    const decs = this.repo.rows<DecR>('decision', cs, pid, 't.created_at, t.id').filter((r) => r.status === 'accepted')
+    const risks = this.repo.rows<RiskR>('risk', cs, pid, 't.created_at, t.id').filter((r) => r.status !== 'closed')
+    const items = this.repo.items(pid)
+    const links = this.links(cs, pid, items.map((i) => i.id))
+    const doc = this.repo.planDocument(cs, pid, 'musteri_plani')
+
+    return {
+      projectId: pid,
+      projectCode: project.code,
+      projectTitle: project.title,
+      customerName: project.customer_name,
+      generatedAt: this.d.clock.nowIso(),
+      goal: goal ? { purpose: goal.purpose, objectives: arr(goal.objectives), successCriteria: arr(goal.success_criteria) } : null,
+      items: items.map((i) => ({ id: i.id, title: i.title, detail: i.detail, links: (links.get(i.id) ?? []).map((l) => ({ type: l.type, key: l.key, title: l.title })) })),
+      phases: phases.map((f) => ({ key: f.key, title: f.title, status: f.status, start: f.start, end: f.end, progress: f.progress, summary: f.customer_summary, late: f.status !== 'done' && f.end < today })),
+      requirements: reqs.map((r) => ({ key: r.key, title: r.title, status: r.status as 'new' | 'planned' | 'in_progress' | 'delivered', acceptance: arr(r.acceptance) })),
+      deliveries: dels.map((r) => ({ key: r.key, title: r.title, status: r.status as 'planned' | 'in_review' | 'delivered', version: r.release_version, releaseNotes: r.release_notes })),
+      decisions: decs.map((r) => ({ key: r.key, title: r.title, chosen: this.repo.optionLabel(r.id, r.chosen_option_id), why: r.context })),
+      risks: risks.map((r) => ({ key: r.key, title: r.title, level: r.probability * r.impact >= 15 ? ('high' as const) : r.probability * r.impact >= 6 ? ('medium' as const) : ('low' as const), mitigation: r.mitigation })),
+      planBody: doc ? this.repo.documentBody(doc.id, doc.current_version) : null,
+    }
+  }
+
+  /* ===================== yazma ===================== */
+
+  /** İki plan belgesini açar (yoksa); varsa dokunmaz. Müşteri planı müşteriye açık, teknik plan internal ve ona [[bağ]] verir. */
+  ensure(ctx: WriteCtx, ref: string): Set {
+    const scope = Scope.of(ctx.principal)
+    const project = mustProject(this.d.repo, scope, ref)
+    const base = { projectId: project.id, status: 'draft' as const, book: 'Planlar', parentId: null, format: 'markdown' as const }
+    let cust = this.docs.docs.planDocument(project.id, 'musteri_plani')
+    if (!cust) cust = this.docs.createDocument(ctx, { ...base, title: `${project.title} · Müşteri planı`, body: CUSTOMER_PLAN_TEMPLATE, kind: 'musteri_plani', visibility: 'customer' }).value.row
+    if (!this.docs.docs.planDocument(project.id, 'teknik_plan')) this.docs.createDocument(ctx, { ...base, title: `${project.title} · Teknik plan`, body: technicalPlanTemplate(cust.key), kind: 'teknik_plan', visibility: 'internal' })
+    return this.get(ctx.principal, project.id)
+  }
+
+  private checkLinks(scope: Scope, projectId: string, links: ReadonlyArray<{ type: LinkType; id: string }>): void {
+    links.forEach((l, i) => {
+      if (!this.repo.target(scope, l.type, l.id, projectId)) throw validation({ path: `links.${i}`, code: 'not_found' })
+    })
+  }
+
+  createItem(ctx: WriteCtx, ref: string, input: Input): Written<Item> {
+    const scope = Scope.of(ctx.principal)
+    noHidden('title', input.title)
+    noHidden('detail', input.detail)
+    return this.d.uow.write(ctx, (tx) => {
+      const project = mustProject(this.d.repo, scope, ref)
+      this.checkLinks(scope, project.id, input.links)
+      const now = this.d.clock.nowIso()
+      const row: ItemRow = { id: this.d.ids.next('pi'), project_id: project.id, position: this.repo.nextPosition(project.id), title: input.title, detail: input.detail, created_at: now, updated_at: now, version: 1, created_by: 'ceo' }
+      this.repo.insertItem(row)
+      this.repo.replaceLinks(row.id, input.links)
+      tx.audit({ action: 'createPlanItem', recordType: 'plan_item', recordId: row.id, ...auditDiff(null, { projectId: project.id, position: row.position, links: input.links.length }), summary: `Müşteri planı kalemi eklendi (${project.code})` })
+      return this.itemView(row, this.links(scope, project.id, [row.id]))
+    })
+  }
+
+  patchItem(ctx: WriteCtx, id: string, patch: Patch): Written<Item> {
+    const scope = Scope.of(ctx.principal)
+    if (patch.title !== undefined) noHidden('title', patch.title)
+    if (patch.detail !== undefined) noHidden('detail', patch.detail)
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.repo.item(id)
+      if (!cur || !this.d.repo.projectByRef(scope, cur.project_id)) throw notFound()
+      if (patch.links) this.checkLinks(scope, cur.project_id, patch.links)
+      this.repo.updateItem(id, { title: patch.title, detail: patch.detail, position: patch.position }, this.d.clock.nowIso())
+      if (patch.links) this.repo.replaceLinks(id, patch.links)
+      const row = this.repo.item(id)!
+      tx.audit({ action: 'updatePlanItem', recordType: 'plan_item', recordId: id, ...auditDiff({ position: cur.position, version: cur.version }, { position: row.position, version: row.version, ...(patch.links ? { links: patch.links.length } : {}) }), summary: 'Müşteri planı kalemi güncellendi' })
+      return this.itemView(row, this.links(scope, cur.project_id, [id]))
+    })
+  }
+
+  deleteItem(ctx: WriteCtx, id: string): Written<null> {
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.repo.item(id)
+      if (!cur || !this.d.repo.projectByRef(Scope.of(ctx.principal), cur.project_id)) throw notFound()
+      this.repo.deleteItem(id)
+      tx.audit({ action: 'deletePlanItem', recordType: 'plan_item', recordId: id, ...auditDiff({ projectId: cur.project_id, position: cur.position }, null), summary: 'Müşteri planı kalemi silindi' })
+      return null
+    })
+  }
+}

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortState } from '../../ui'
 import { useCustomerView } from '../../data'
+import { DATA_SOURCE } from '../../repo'
+import { CustomerPlanHttp, TechnicalLinksHttp } from './CustomerPlanHttp'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
@@ -15,37 +17,63 @@ const STATUS_LABEL = { planned: 'Planlandı', active: 'Devam ediyor', done: 'Tam
 const tone = (s: string) => (s === 'done' || s === 'completed' ? 'done' : s === 'active' ? 'prog' : 'def')
 const DEFAULT_PLAN_SORT: SortState = { key: 'due', dir: 'asc' }
 
+/** WP-8 (F-97): iki ayrı plan sekmesi; seçim adreste (`?plan=musteri|teknik`) durur, kapsam (`?p=`) korunur. */
+type PlanMode = 'teknik' | 'musteri'
+
 export function PlanPage() {
   const customerView = useCustomerView()
-  const [mode, setMode] = useState<'teknik' | 'musteri'>('teknik')
+  const [params, setParams] = useSearchParams()
+  const mode: PlanMode = params.get('plan') === 'musteri' ? 'musteri' : 'teknik'
+  const setMode = (m: string) =>
+    setParams(
+      (cur) => {
+        const n = new URLSearchParams(cur)
+        n.set('plan', m)
+        return n
+      },
+      { replace: true },
+    )
   const [tab, setTab] = useState('yol')
   const showCustomer = customerView || mode === 'musteri'
+  const customerBody = DATA_SOURCE === 'http' ? <CustomerPlanHttp /> : <CustomerPlan />
 
   return (
     <>
       <PageHeader
         crumbs={[{ label: 'Çalışma' }, { label: 'Plan' }]}
         title="Plan"
-        description={showCustomer ? 'Müşteri planı: ne teslim edilecek, ne zaman, hangi aşamada.' : 'Yol haritası: kapsamdaki projelerin fazları ve cycle\'ları. İşler için fazı ya da cycle\'ı açın.'}
-        actions={
-          customerView ? (
-            <Lozenge tone="q">Müşteri görünümü</Lozenge>
-          ) : (
-            <Segmented aria-label="Plan türü" value={mode} onChange={setMode} options={[{ value: 'teknik', label: 'Teknik plan' }, { value: 'musteri', label: 'Müşteri planı' }]} />
-          )
-        }
+        description={showCustomer ? 'Müşteri planı: ne teslim edilecek, ne zaman, hangi aşamada.' : 'Teknik plan: kapsamdaki projelerin fazları ve cycle\'ları. İşler için fazı ya da cycle\'ı açın.'}
+        actions={customerView ? <Lozenge tone="q">Müşteri görünümü</Lozenge> : undefined}
       />
-      {showCustomer ? (
-        <CustomerPlan />
+      {customerView ? (
+        customerBody
       ) : (
         <>
-          <Tabs aria-label="Plan görünümleri" idPrefix="plan" value={tab} onChange={setTab} items={[{ id: 'yol', label: 'Yol haritası' }, { id: 'liste', label: 'Liste' }]} />
+          <Tabs
+            aria-label="Plan türü"
+            idPrefix="plantur"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { id: 'musteri', label: 'Müşteri planı' },
+              { id: 'teknik', label: 'Teknik plan' },
+            ]}
+          />
           <div className="u-margin-top-16">
-            <TabPanel idPrefix="plan" id="yol" value={tab}>
-              <Roadmap />
+            <TabPanel idPrefix="plantur" id="musteri" value={mode}>
+              {customerBody}
             </TabPanel>
-            <TabPanel idPrefix="plan" id="liste" value={tab}>
-              <ListView />
+            <TabPanel idPrefix="plantur" id="teknik" value={mode}>
+              <Tabs aria-label="Plan görünümleri" idPrefix="plan" value={tab} onChange={setTab} items={[{ id: 'yol', label: 'Yol haritası' }, { id: 'liste', label: 'Liste' }]} />
+              <div className="u-margin-top-16">
+                <TabPanel idPrefix="plan" id="yol" value={tab}>
+                  <Roadmap />
+                </TabPanel>
+                <TabPanel idPrefix="plan" id="liste" value={tab}>
+                  <ListView />
+                </TabPanel>
+              </div>
+              {DATA_SOURCE === 'http' && <TechnicalLinksHttp onOpenCustomer={() => setMode('musteri')} />}
             </TabPanel>
           </div>
         </>

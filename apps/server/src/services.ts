@@ -3,6 +3,7 @@ import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
+import { PlansService } from './plans/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -103,6 +104,8 @@ export interface Services {
   /** WP-11: CI sonucu ve sürüm notu */
   gitCi: GitCiService
   releaseNotes: ReleaseNotesService
+  /** WP-8: müşteri planı / teknik plan, müşteri özeti, dışa aktarma */
+  plans: PlansService
 }
 
 export interface ServicesDeps {
@@ -189,5 +192,6 @@ export function createServices(d: ServicesDeps): Services {
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals }),
     gitCi,
     releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
+    plans: new PlansService(core, docs),
   }
 }

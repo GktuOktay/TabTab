@@ -68,6 +68,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
       // WP-10: hızlı yakalama, proje açılışı; WP-11: CI, PR geri bağı, sürüm notu
       ['post', '/captures'], ['post', '/projects:init'], ['get', '/issues/{id}/git'], ['put', '/projects/{id}/git/github'], ['post', '/projects/{id}/git/ci/poll'], ['post', '/projects/{id}/git/release-notes'],
+      // WP-8
+      ['get', '/projects/{id}/plans'], ['post', '/projects/{id}/plans:ensure'], ['post', '/projects/{id}/plans/items'], ['patch', '/plans/items/{id}'], ['delete', '/plans/items/{id}'], ['get', '/projects/{id}/plans/customer-summary'], ['get', '/projects/{id}/plans/customer-export'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
       // WP-9: Penpot bağlantıları
       ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],

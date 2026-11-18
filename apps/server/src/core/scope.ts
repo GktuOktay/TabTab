@@ -37,6 +37,11 @@ export class Scope {
     return new Scope(this.principal, this.customer, this.projects, projectIds)
   }
 
+  /** Aynı proje kapsamı, ama her zaman müşteri görünümü (WP-8: müşteri özeti ve dışa aktarma çağıran kim olursa olsun müşteri verisidir). */
+  asCustomer(): Scope {
+    return new Scope(this.principal, true, this.projects, this.only)
+  }
+
   static of(p: Principal): Scope {
     if (p.kind === 'ceo') return new Scope(p, p.customerView === true, null)
     if (p.kind === 'system') return new Scope(p, false, null)

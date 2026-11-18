@@ -126,6 +126,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   readRunner: C({ mutating: false, audited: false }),
   setRunnerSettings: C(),
   addRunnerBaseline: C(),
+  /** WP-8: müşteri planı kalemleri ve plan belgeleri yalnız CEO yazar. */
+  ensurePlans: C(),
+  createPlanItem: C(),
+  updatePlanItem: C(),
+  deletePlanItem: C(),
   // okuma (ajan için `read` kapsamı); müşteri görünümünde de çalışır
   readRecords: A('read', { mutating: false, audited: false }),
   // yalnız CEO

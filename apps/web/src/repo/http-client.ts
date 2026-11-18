@@ -121,6 +121,11 @@ export class HttpClient {
     this.newKey = o.newKey ?? ulid
   }
 
+  /** Tam adres (bağlantı/indirme için; `fetch` kullanmayan GET). */
+  urlFor(path: string): string {
+    return `${this.baseUrl}${path}`
+  }
+
   private meInFlight: Promise<Result<MeT>> | null = null
 
   /**

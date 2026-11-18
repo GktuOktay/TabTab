@@ -16,7 +16,7 @@ import './b3.css'
 // yeni sürüm olarak kaydetme (If-Match), sürüm geçmişi + fark, geri bağlantılar, şablondan oluşturma, ajan önerileri (CEO kabul/ret).
 // Ham HTML hiçbir yerde yorumlanmaz; öneri metni ve sürüm farkı düz metindir.
 
-const KIND_LABEL: Record<DocSummary['kind'], string> = { belge: 'Belge', mimari: 'Mimari', adr: 'ADR', plan: 'Plan', rapor: 'Rapor', diger: 'Diğer' }
+const KIND_LABEL: Record<DocSummary['kind'], string> = { belge: 'Belge', mimari: 'Mimari', adr: 'ADR', plan: 'Plan', rapor: 'Rapor', diger: 'Diğer', musteri_plani: 'Müşteri planı', teknik_plan: 'Teknik plan' }
 
 export function DiffView({ lines }: { lines: DiffLine[] }) {
   return (
