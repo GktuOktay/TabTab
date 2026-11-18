@@ -36,6 +36,11 @@ export function extractMentions(text: string, known: ReadonlySet<string>): strin
   return out
 }
 
+/** WP-13: metinde `@ceo` bahsi var mı (büyük/küçük harf duyarsız; kelime sınırı gözetilir). */
+export function mentionsCeo(text: string): boolean {
+  return /(?:^|[\s(])@ceo(?![A-Za-z0-9_-])/i.test(text)
+}
+
 /** Kayıt anahtarı adayları: `SR-12`, `SR-S3`, `SR-D1`, `SR-B1`, `SR-ONY1`, `spec-0003` (ilk görünme sırasıyla, en çok 10). */
 export function extractKeyCandidates(text: string): string[] {
   const out: string[] = []

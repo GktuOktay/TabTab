@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { ConvertMessageInput } from '@tabtab/api-contract'
-import { authorize, extractKeyCandidates, extractMentions, validateChatText, type Principal } from '@tabtab/domain'
+import { authorize, extractKeyCandidates, extractMentions, mentionsCeo, validateChatText } from '@tabtab/domain'
+import type { Principal } from '@tabtab/domain'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
@@ -360,6 +361,21 @@ export class ChatService {
         ...auditDiff(null, { channelId: ch.id, seq, chars: v.text.length, mentions, attachments: attachments.length, ...(opts.source ? { source: opts.source.key } : {}) }),
         summary: ch.kind === 'dm' ? `DM mesajı (${ch.agent_id})` : ch.kind === 'general' ? 'Genel kanala mesaj' : 'Proje kanalına mesaj',
       })
+      // WP-13: ajanın `@ceo` bahsi → bahsedilme bildirimi; aksi halde DM'deki ajan mesajı → sohbet bildirimi (gövde bildirime girmez).
+      if (p.kind === 'agent') {
+        const dm = ch.kind === 'dm'
+        if (mentionsCeo(v.text) || dm) {
+          this.d.notifications.notify({
+            event: mentionsCeo(v.text) ? 'mention' : 'chat_message',
+            title: mentionsCeo(v.text) ? `${authorOf(p)} senden bahsetti` : `${authorOf(p)} yazdı`,
+            meta: ch.kind === 'project' ? 'Proje kanalı' : dm ? 'Doğrudan mesaj' : 'Genel kanal',
+            projectId: ch.project_id,
+            record: { type: 'message', id, visibility: 'internal' },
+            toPath: `/sohbet?c=${ch.id}`,
+            internalTitle: true,
+          })
+        }
+      }
       // Yazarın kendi imleci ilerler (kendi mesajı okunmamış sayılmaz zaten; imleç yalnız karşı mesajları kapsar).
       this.d.events.record({ type: 'message', projectId: ch.project_id, payload: { channelId: ch.id, projectId: ch.project_id, seq, author: authorOf(p) } })
       return this.decorate(p, [db.prepare('SELECT * FROM chat_message WHERE seq = ?').get(seq) as MessageRow])[0]!

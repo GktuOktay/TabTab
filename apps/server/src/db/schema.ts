@@ -173,6 +173,12 @@ export const jobRun = sqliteTable(
   (t) => [index('job_run_job_idx').on(t.job, t.startedAt)],
 )
 
+export const notifyPref = sqliteTable('notify_pref', {
+  id: text('id').primaryKey(),
+  prefsJson: text('prefs_json').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
 export const notification = sqliteTable(
   'notification',
   {
@@ -189,6 +195,11 @@ export const notification = sqliteTable(
     visibility: text('visibility', { enum: ['internal', 'customer'] }).notNull(),
     createdAt: text('created_at').notNull(),
     readAt: text('read_at'),
+    // WP-13 (1400): tercih kanalı ve yazım anında çözülen teslim kararı.
+    channel: text('channel'),
+    badge: integer('badge').notNull().default(1),
+    push: integer('push').notNull().default(1),
+    browser: integer('browser').notNull().default(1),
   },
   (t) => [index('notification_read_created_idx').on(t.readAt, t.createdAt), index('notification_project_idx').on(t.projectId)],
 )

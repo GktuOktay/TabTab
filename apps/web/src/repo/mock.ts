@@ -1,5 +1,5 @@
-import type { Spec } from '@tabtab/domain'
-import { gateIndependence, hashBody } from '@tabtab/domain'
+import type { NotifyPrefsValue, Spec } from '@tabtab/domain'
+import { DEFAULT_NOTIFY_PREFS, gateIndependence, hashBody, normalizePrefs } from '@tabtab/domain'
 import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
@@ -22,6 +22,7 @@ export function toSpecView(s: Spec): SpecView {
 export function createMockRepo(): Repo {
   const st = () => useStore.getState()
   const tokens = new Map<string, AgentToken[]>()
+  let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
 
   return {
     auth: {
@@ -189,6 +190,11 @@ export function createMockRepo(): Repo {
       markAllRead: async () => {
         st().markAllNotificationsRead()
         return succeed(null)
+      },
+      prefs: async () => succeed(notifyPrefs),
+      savePrefs: async (p) => {
+        notifyPrefs = normalizePrefs(p)
+        return succeed(notifyPrefs)
       },
     },
     audit: {

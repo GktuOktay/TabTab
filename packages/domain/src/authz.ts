@@ -117,6 +117,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   verifyAudit: C({ mutating: false, audited: false }),
   readSignatures: C({ mutating: false, audited: false }),
   readCounters: C({ mutating: false, audited: false }),
+  // WP-13: bildirim tercihleri yalnız CEO
+  readNotifyPrefs: C({ mutating: false, audited: false }),
+  updateNotifyPrefs: C(),
   setVisibility: C(),
   linkDelivery: C(),
   markReportRead: C(),

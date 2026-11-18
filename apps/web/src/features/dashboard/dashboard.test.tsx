@@ -100,6 +100,22 @@ describe('proje ve genel sayfalar', () => {
     expect(screen.getByText(/Azaltılmış: yalnız solma; Kapalı: animasyon yok\./)).toBeTruthy()
     expect(screen.queryByText('Hareket')).toBeNull()
   })
+  it('bildirim panelinden şık seçmek soruyu cevaplar (F-120); onay bildiriminde yalnız "Onayı aç" vardır, otomatik onay yok', async () => {
+    const st = useStore.getState()
+    const n = st.notifications.find((x) => x.kind === 'soru' && !x.read && st.questions.some((q) => q.id === x.recordId && q.status === 'open'))!
+    const q = st.questions.find((x) => x.id === n.recordId)!
+    wrap(<NotificationsPage />)
+    const btn = screen.getAllByRole('button', { name: `${n.title}: ${q.options[0].label} şıkkını seç` })[0]
+    fireEvent.click(btn)
+    await waitFor(() => expect(useStore.getState().questions.find((x) => x.id === q.id)!.status).not.toBe('open'))
+    const ap = useStore.getState().notifications.find((x) => x.kind === 'onay' && !x.read)
+    if (ap) {
+      const row = screen.getByText(ap.title).closest('span')!.parentElement!
+      expect(within(row).getByRole('link', { name: 'Onayı aç' })).toBeTruthy()
+      expect(within(row).queryByRole('button')).toBeNull()
+    }
+    expect(useStore.getState().approvals.filter((a) => a.status === 'pending').length).toBeGreaterThan(0)
+  })
   it('bildirimler ve ayarlar çizilir', () => {
     wrap(<NotificationsPage />)
     expect(screen.getByRole('table', { name: 'Bildirimler' })).toBeTruthy()

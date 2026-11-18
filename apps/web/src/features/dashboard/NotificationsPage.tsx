@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import { useActions } from '../../data'
+import { useActions, useExpectations, useQuestions } from '../../data'
 import { useScope } from '../../mocks/scope'
-import type { AppNotification } from '@tabtab/domain'
+import type { AppNotification, Expectation, NotificationAction, Question } from '@tabtab/domain'
 import { useDashData } from './mocks'
 import { NotificationPrefs } from './settings'
 import { ProjectDot } from './parts'
@@ -17,10 +17,39 @@ const SPEC: FilterSpec<AppNotification> = {
   date: (n) => n.createdAt,
   quick: { urgent: (n) => n.urgent },
 }
+/** Sunucu `actions` göndermediyse (mock) açık soru/beklenenden türetir. Onay için yalnız "aç": panelden asla onay verilmez. */
+function actionsFor(n: AppNotification, questions: Question[], expectations: Expectation[]): NotificationAction[] {
+  if (n.actions) return n.actions
+  const open: NotificationAction = { type: 'open', to: n.to }
+  const q = n.kind === 'soru' && n.recordId ? questions.find((x) => x.id === n.recordId && x.status === 'open') : undefined
+  if (q) return [{ type: 'answer', questionId: q.id, options: q.options.slice(0, 6).map((o) => ({ id: o.id, label: o.label })) }, open]
+  const e = n.recordId ? expectations.find((x) => x.id === n.recordId && x.status === 'open') : undefined
+  return e ? [{ type: 'complete', expectationId: e.id }, open] : [open]
+}
+
+/** F-120: bildirimden doğrudan eylem. Soruda şık seç, beklenende tamam; onayda yalnız ekranı aç (otomatik onay yok). */
+function NotificationActions({ n, actions }: { n: AppNotification; actions: NotificationAction[] }) {
+  const { answerQuestion, completeExpectation, markNotificationRead } = useActions()
+  const done = async (r: Promise<{ ok: boolean }>) => {
+    if ((await r).ok) void markNotificationRead(n.id)
+  }
+  return (
+    <span className="u-display-flex_gap-8_align-items-center_flex-wrap-wrap" data-testid="notif-actions" onClick={(e) => e.stopPropagation()}>
+      {actions.map((a) => {
+        if (a.type === 'answer') return a.options.map((o) => <Button key={o.id} size="sm" variant="subtle" aria-label={`${n.title}: ${o.label} şıkkını seç`} onClick={() => void done(answerQuestion(a.questionId, { optionId: o.id }))}>{o.label}</Button>)
+        if (a.type === 'complete') return <Button key="c" size="sm" variant="subtle" aria-label={`${n.title}: tamamlandı`} onClick={() => void done(completeExpectation(a.expectationId, ''))}>Tamam</Button>
+        return <Link key="o" to={a.to} onClick={() => void markNotificationRead(n.id)}>{n.kind === 'onay' ? 'Onayı aç' : 'Aç'}</Link>
+      })}
+    </span>
+  )
+}
+
 const ACC = { updated: (n: AppNotification) => n.createdAt, created: (n: AppNotification) => n.createdAt, due: () => undefined, priority: (n: AppNotification) => (n.urgent ? 1 : 0), name: (n: AppNotification) => n.title }
 
 export function NotificationsPage() {
   const d = useDashData()
+  const questions = useQuestions().data
+  const expectations = useExpectations().data
   const nav = useNavigate()
   const { markNotificationRead: markRead, markAllNotificationsRead: markAll } = useActions()
   const { projects, multi } = useScope()
@@ -35,7 +64,7 @@ export function NotificationsPage() {
   const cols: Column<AppNotification>[] = [
     ...(multi ? [{ key: 'project', header: 'Proje', sortValue: (n: AppNotification) => n.projectId, render: (n: AppNotification) => <ProjectDot projectId={n.projectId} /> }] : []),
     { key: 'k', header: 'Tür', sortValue: (n) => n.kind, render: (n) => <Lozenge tone={TONE[n.kind]}>{KIND[n.kind]}</Lozenge> },
-    { key: 'name', header: 'Bildirim', sortValue: (n) => n.title, render: (n) => <span className={n.read ? 'u-font-weight-400' : 'u-font-weight-600'}>{n.urgent && <Lozenge tone="err">Acil</Lozenge>} <Link to={n.to} onClick={() => void markRead(n.id)}>{n.title}</Link><div className="m subtle">{n.meta}</div></span> },
+    { key: 'name', header: 'Bildirim', sortValue: (n) => n.title, render: (n) => <span className={n.read ? 'u-font-weight-400' : 'u-font-weight-600'}>{n.urgent && <Lozenge tone="err">Acil</Lozenge>} <Link to={n.to} onClick={() => void markRead(n.id)}>{n.title}</Link><div className="m subtle">{n.meta}</div>{!n.read && <NotificationActions n={n} actions={actionsFor(n, questions, expectations)} />}</span> },
     { key: 'updated', header: 'Zaman', hideOnSmall: true, sortValue: (n) => n.createdAt, render: (n) => <RelativeTime value={n.createdAt} /> },
     { key: 'r', header: '', render: (n) => (n.read ? <span className="subtle m">Okundu</span> : <Button size="sm" variant="subtle" aria-label={`${n.title} okundu işaretle`} onClick={() => void markRead(n.id)}>Okundu</Button>) },
   ]

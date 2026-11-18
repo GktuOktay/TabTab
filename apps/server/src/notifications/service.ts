@@ -1,5 +1,7 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
+import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
+import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
 import type { EventService } from '../events/service.js'
 
 // Bildirim servisi (spec-0001 §6.2, §20.7, §20.10; T-8c). Görünürlük ebeveyn kaydın görünürlüğüdür ve yazım anında
@@ -23,7 +25,13 @@ export const NOTIFICATION_EVENTS = {
   question_asked: { kind: 'soru', tone: 'info', urgent: false, internalOnly: false },
   expectation_added: { kind: 'beklenen', tone: 'info', urgent: false, internalOnly: false },
   info: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false },
-} as const satisfies Record<string, { kind: NotificationKind; tone: NotificationTone; urgent: boolean; internalOnly: boolean }>
+  // WP-13: tercih kanalları (kind sözleşmede 'bildirim' kalır; kanal ayrı sütundur).
+  chat_message: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'sohbet' },
+  mention: { kind: 'bildirim', tone: 'teal', urgent: false, internalOnly: false, channel: 'bahsedilme' },
+  agent_report: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'ajan_raporu' },
+} as const satisfies Record<string, { kind: NotificationKind; tone: NotificationTone; urgent: boolean; internalOnly: boolean; channel?: NotifyChannelId }>
+
+const channelOfKind = (k: NotificationKind): NotifyChannelId => (k === 'beklenen' ? 'bildirim' : k)
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS
 
@@ -54,6 +62,11 @@ export interface NotificationRow {
   visibility: Visibility
   createdAt: string
   readAt: string | null
+  channel: NotifyChannelId
+  /** Yazım anında tercihten çözülen teslim kararı. */
+  badge: boolean
+  push: boolean
+  browser: boolean
 }
 
 interface Raw {
@@ -70,6 +83,10 @@ interface Raw {
   visibility: Visibility
   created_at: string
   read_at: string | null
+  channel: NotifyChannelId | null
+  badge: number
+  push: number
+  browser: number
 }
 
 const toRow = (r: Raw): NotificationRow => ({
@@ -86,6 +103,10 @@ const toRow = (r: Raw): NotificationRow => ({
   visibility: r.visibility,
   createdAt: r.created_at,
   readAt: r.read_at,
+  channel: r.channel ?? channelOfKind(r.kind),
+  badge: r.badge === 1,
+  push: r.push === 1,
+  browser: r.browser === 1,
 })
 
 /** Principal'ın görebileceği satırlar için WHERE parçası; `null` = hiçbir şey görmez. */
@@ -132,15 +153,35 @@ export class NotificationService {
     const customer = !def.internalOnly && !input.internalTitle && input.record?.visibility === 'customer'
     const id = this.ids.next('nt')
     const at = this.clock.nowIso()
+    const channel: NotifyChannelId = ('channel' in def ? def.channel : undefined) ?? channelOfKind(def.kind)
+    // Teslim kararı yazım anında çözülür (tercih sonradan değişse de geçmiş kayıt değişmez). Acil geri alınamaz onay istisnası kural içinde.
+    const dec = decideDelivery(this.prefs(), { channel, projectId: input.projectId ?? null, urgentApproval: def.urgent && def.kind === 'onay', at: new Date(at) })
     this.db
       .prepare(
-        `INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at, channel, badge, push, browser)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at)
+      .run(id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at, channel, dec.badge ? 1 : 0, dec.push ? 1 : 0, dec.browser ? 1 : 0)
     const row = this.get(id)!
-    this.events?.record({ type: 'notification', projectId: row.projectId, visibility: row.visibility, payload: { id, kind: row.kind, urgent: row.urgent, projectId: row.projectId } })
+    if (dec.push) this.events?.record({ type: 'notification', projectId: row.projectId, visibility: row.visibility, payload: { id, kind: row.kind, urgent: row.urgent, projectId: row.projectId, channel, browser: dec.browser } })
     return row
+  }
+
+  /** CEO bildirim tercihleri (tek satır); yoksa ya da bozuksa varsayılan. */
+  prefs(): NotifyPrefsValue {
+    const r = this.db.prepare("SELECT prefs_json FROM notify_pref WHERE id = 'ceo'").get() as { prefs_json: string } | undefined
+    if (!r) return DEFAULT_NOTIFY_PREFS
+    try {
+      return normalizePrefs(JSON.parse(r.prefs_json))
+    } catch {
+      return DEFAULT_NOTIFY_PREFS
+    }
+  }
+
+  savePrefs(prefs: NotifyPrefsValue): void {
+    this.db
+      .prepare("INSERT INTO notify_pref (id, prefs_json, updated_at) VALUES ('ceo', ?, ?) ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at")
+      .run(JSON.stringify(prefs), this.clock.nowIso())
   }
 
   get(id: string): NotificationRow | null {
@@ -210,7 +251,7 @@ export class NotificationService {
   counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
     const vis = visibleClause(principal)
     const proj = projectIds ? (projectIds.length ? { sql: ` AND project_id IN (${projectIds.map(() => '?').join(',')})`, params: [...projectIds] } : { sql: ' AND 0 = 1', params: [] }) : { sql: '', params: [] as string[] }
-    const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
+    const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND badge = 1 AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
     const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds) ?? 0
     return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: unread }
   }
