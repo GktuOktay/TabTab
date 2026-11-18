@@ -9,6 +9,7 @@ import { errorHandler, notFoundBody, problemBody, sendProblem } from './http/pro
 import { runReadyChecks, type ReadyCheck } from './http/ready.js'
 import { apiPlugin } from './http/api.js'
 import { registerRateLimit } from './http/rate-limit.js'
+import { mcpPlugin } from './mcp/route.js'
 import type { Services } from './services.js'
 
 export interface AppDeps {
@@ -105,6 +106,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.services) {
     registerRateLimit(app, clock)
     void app.register(apiPlugin, { prefix: '/api/v1', config, clock, services: deps.services })
+    void app.register(mcpPlugin, { config, clock, services: deps.services })
   }
 
   // --- Statik ön yüz (§11.4, A-6): imajın içinde, Fastify sunar ---

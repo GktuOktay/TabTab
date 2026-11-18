@@ -1,0 +1,138 @@
+import { BlockList, isIP } from 'node:net'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { Principal } from '@tabtab/domain'
+import { parseBearer } from '../agents/token.js'
+import { COOKIE_NAME } from '../auth/sessions.js'
+import type { Clock } from '../clock.js'
+import type { Config } from '../config.js'
+import { AppError, errorHandler, problemBody, sendProblem } from '../http/problem.js'
+import { rateLimiters } from '../http/rate-limit.js'
+import type { Services } from '../services.js'
+import { createMcpServer } from './server.js'
+
+// `/mcp` (spec-0001 §9.1, ADR-0003, T-23): durumsuz Streamable HTTP. Her istekte Bearer yeniden doğrulanır (iptal/süre/duraklatma → 401),
+// kaynak adres BEARER_SOURCES ile sınırlıdır, Origin/Host DNS-rebinding için denetlenir. Fastify gövdeyi ayrıştırır, yanıtı SDK taşıması
+// `reply.hijack()` + ham akışla yazar. Oturum yok: `Mcp-Session-Id` verilmez, GET/DELETE `405`.
+
+export interface McpDeps {
+  config: Config
+  clock: Clock
+  services: Services
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** `/mcp` onRequest kancası doldurur; istek gövdesinden gelmez. */
+    mcpPrincipal: Principal | null
+  }
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** `Host` başlığından ad (port ve köşeli IPv6 işlenir). */
+export function hostName(h: string): string {
+  const v6 = /^(\[[^\]]+\])(?::\d+)?$/.exec(h)
+  if (v6) return v6[1]!.toLowerCase()
+  return h.replace(/:\d+$/, '').toLowerCase()
+}
+
+function sourceCheck(list: readonly string[]): (ip: string) => boolean {
+  const bl = new BlockList()
+  for (const e of list) {
+    const [addr, prefix] = e.split('/') as [string, string | undefined]
+    const fam = isIP(addr) === 6 ? 'ipv6' : 'ipv4'
+    if (prefix === undefined) bl.addAddress(addr, fam)
+    else bl.addSubnet(addr, Number(prefix), fam)
+  }
+  return (ip) => {
+    const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
+    const addr = m ? m[1]! : ip
+    const fam = isIP(addr)
+    return fam !== 0 && bl.check(addr, fam === 6 ? 'ipv6' : 'ipv4')
+  }
+}
+
+const hasCookie = (request: FastifyRequest): boolean => {
+  const c = request.headers.cookie
+  return typeof c === 'string' && c.split(';').some((p) => p.trim().startsWith(`${COOKIE_NAME}=`))
+}
+
+export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<void> {
+  const { config, services } = deps
+  const allowedHosts = new Set([hostName(new URL(config.origin).host), ...LOOPBACK_HOSTS])
+  const sourceAllowed = sourceCheck(config.bearerSources)
+  const limit = rateLimiters(app)
+  const tokenLimit = limit.make({ name: 'token', max: 120, windowMs: 60_000 })
+  const tokenWriteLimit = limit.make({ name: 'token-write', max: 30, windowMs: 60_000 })
+  app.decorateRequest('mcpPrincipal', null)
+  app.setErrorHandler(errorHandler)
+
+  app.addHook('onRequest', async (request, reply) => {
+    request.mcpPrincipal = null
+    // DNS rebinding: önce Host, sonra Origin (kimlik doğrulamadan önce).
+    const host = request.headers.host
+    if (typeof host !== 'string' || !allowedHosts.has(hostName(host))) {
+      request.log.warn({ host: host ?? null }, 'mcp host rejected')
+      throw new AppError(421, 'bad_host', 'Misdirected request', 'The Host header is not allowed.')
+    }
+    const origin = request.headers.origin
+    if (origin !== undefined && origin !== config.origin) {
+      request.log.warn({ origin }, 'mcp origin rejected')
+      throw new AppError(403, 'origin', 'Origin rejected', 'The Origin header does not match.')
+    }
+
+    const bearer = parseBearer(request.headers.authorization)
+    if (bearer !== undefined && hasCookie(request)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+    // Çerez yok sayılır; Bearer yoksa 401.
+    if (bearer === undefined) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', {}, { 'www-authenticate': 'Bearer' })
+    const invalid = (): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', {}, { 'www-authenticate': 'Bearer error="invalid_token"' })
+    if (bearer === null) throw invalid()
+    if (!sourceAllowed(request.ip)) {
+      request.log.warn({ ip: request.ip }, 'mcp bearer rejected: source not allowed')
+      throw invalid()
+    }
+    // Her çağrıda yeniden doğrulama (durumsuz): iptal, süre, token/ajan duraklatması.
+    const r = services.agents.authenticateBearer(bearer, 'mcp')
+    if (!r.ok) {
+      request.log.warn({ reason: r.reason }, 'mcp bearer rejected')
+      throw invalid()
+    }
+    request.mcpPrincipal = r.principal
+    reply.header('cache-control', 'no-store')
+    if (r.principal.kind === 'agent') await tokenLimit(request, `tok:${r.principal.tokenId}`)
+  })
+
+  const notAllowed = async (_request: FastifyRequest, reply: FastifyReply) =>
+    sendProblem(reply.header('allow', 'POST'), problemBody(405, 'method_not_allowed', 'Method not allowed', 'This MCP endpoint is stateless; use POST.'))
+  app.get('/mcp', notAllowed)
+  app.delete('/mcp', notAllowed)
+
+  app.post('/mcp', async (request, reply) => {
+    const principal = request.mcpPrincipal!
+    const writeLimit = async (): Promise<void> => {
+      if (principal.kind === 'agent') await tokenWriteLimit(request, `tokw:${principal.tokenId}`)
+    }
+    const server = createMcpServer({ services, principal, requestId: request.id, checkWriteLimit: writeLimit, log: request.log }, config.version)
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    await server.connect(transport)
+    // SDK ham akışa yazar: Fastify yanıtı bırakılır, başlıklar elle konur.
+    reply.hijack()
+    reply.raw.setHeader('x-request-id', request.id)
+    reply.raw.setHeader('cache-control', 'no-store')
+    reply.raw.on('close', () => {
+      void transport.close()
+      void server.close()
+    })
+    try {
+      await transport.handleRequest(request.raw, reply.raw, request.body)
+    } catch (e) {
+      request.log.error({ err: e }, 'mcp transport failed')
+      if (!reply.raw.headersSent) {
+        reply.raw.statusCode = 500
+        reply.raw.setHeader('content-type', 'application/problem+json; charset=utf-8')
+        reply.raw.end(JSON.stringify(problemBody(500, 'internal_error', 'Internal error', 'Internal error.')))
+      } else reply.raw.end()
+    }
+  })
+}

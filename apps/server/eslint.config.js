@@ -16,4 +16,20 @@ export default [
       ],
     },
   },
+  // T-23 (§9.1, ADR-0003): MCP modülünün DB bağlantısı yoktur; yalnız servis katmanını (`Services`) çağırır.
+  // `no-restricted-imports` kuralı yinelenir: düz yapılandırmada sonraki blok öncekini ezer.
+  {
+    files: ['src/mcp/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...boundaries.server,
+            { group: ['drizzle-orm', 'drizzle-orm/*', 'better-sqlite3', '**/db/*', '**/db', '**/work/repo*', '**/audit/service*'], message: 'src/mcp veritabanına dokunamaz: servis katmanını (Services) kullanın (§9.1).' },
+          ],
+        },
+      ],
+    },
+  },
 ]
