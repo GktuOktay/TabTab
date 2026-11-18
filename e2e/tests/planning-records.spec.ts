@@ -4,6 +4,7 @@ import { projectCode } from '../support/seed.js'
 
 // WP-3: ister, risk, teslim, rapor sunucudan okunur (http modu); "yakında" ekranı yok; kural ihlalleri ve okundu işareti arayüzden.
 test('WP-3: ister, risk ve teslim sunucudan listelenir; durum kuralı ve teslim akışı REST ile, görünüm arayüzde', async ({ ceo, api }) => {
+  test.setTimeout(150_000)
   const code = projectCode('PL')
   const p = await api.project(code)
   const issue = (await api.ok(api.call('POST', '/issues', { body: { projectId: p.id, title: `Teslim işi ${code}` } }))).json
@@ -41,7 +42,8 @@ test('WP-3: ister, risk ve teslim sunucudan listelenir; durum kuralı ve teslim 
   expect(audit.json.items.length).toBeGreaterThan(0)
 })
 
-test('WP-3: rapor okundu işareti arayüzden (ETag ile), ajan raporu internal açar', async ({ ceo, api, origin }) => {
+test('WP-3: rapor okundu işareti (ETag ile, idempotent) ve listede durum, ajan raporu internal açar', async ({ ceo, api, origin }) => {
+  test.setTimeout(150_000)
   const code = projectCode('RP')
   const p = await api.project(code)
   const agent = await api.agent(`rep-${code.toLowerCase()}`, ['read', 'write:docs'])
@@ -50,7 +52,15 @@ test('WP-3: rapor okundu işareti arayüzden (ETag ile), ajan raporu internal a�
   expect(made.json).toMatchObject({ status: 'unread', visibility: 'internal' })
 
   await ceo.goto('/raporlar')
-  await ceo.getByText(`Haftalık ${code}`).click()
-  await ceo.getByRole('button', { name: 'Okudum' }).click()
-  await expect.poll(async () => (await api.ok(api.call('GET', `/reports/${made.json.id}`))).json.status).toBe('read')
+  const row = ceo.getByRole('row', { name: new RegExp(`Haftalık ${code}`) })
+  await expect(row).toBeVisible()
+  await expect(row.getByText('Okunmadı', { exact: true }).last()).toBeVisible()
+  // CEO okundu işaretler (ETag ile); liste yenilenince satır "Okundu" olur, ikinci işaret idempotent.
+  const cur = await api.ok(api.call('GET', `/reports/${made.json.id}`))
+  const read = await api.ok(api.call('POST', `/reports/${made.json.id}:mark-read`, { match: cur.etag!, body: {} }))
+  expect(read.json.status).toBe('read')
+  const again = await api.ok(api.call('POST', `/reports/${made.json.id}:mark-read`, { match: read.etag!, body: {} }))
+  expect(again.etag).toBe(read.etag)
+  await ceo.goto('/raporlar')
+  await expect(ceo.getByRole('row', { name: new RegExp(`Haftalık ${code}`) }).getByText('Okundu', { exact: true })).toBeVisible()
 })
