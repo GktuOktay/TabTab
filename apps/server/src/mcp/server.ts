@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { registerTools, type Registrar } from './registry.js'
-import { TOOLS } from './tools/work.js'
+import { TOOLS } from './tools/index.js'
 
 /** İstek başına sunucu (durumsuz mod, §9.1): Principal kapanışa gömülür, istekler arası durum yoktur. */
 export function createMcpServer(r: Registrar, version: string): McpServer {

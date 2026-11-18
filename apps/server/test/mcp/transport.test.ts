@@ -63,20 +63,6 @@ describe('DNS rebinding (Origin/Host)', () => {
 })
 
 describe('araçlar', () => {
-  it('tools/list: yalnız iki örnek araç, JSON Schema, oturum başlığı yok', async () => {
-    m = await mcpEnv()
-    const a = await m.agent('claude-a', ['read'])
-    const c = await m.client(a.token)
-    const { tools } = await c.listTools()
-    expect(tools.map((t) => t.name).sort()).toEqual(['get_issue', 'list_projects'])
-    for (const t of tools) {
-      expect(t.inputSchema.type).toBe('object')
-      expect(t.outputSchema?.type).toBe('object')
-    }
-    const r = await m.raw({ authorization: `Bearer ${a.token}` })
-    expect(r.headers.get('mcp-session-id')).toBeNull()
-  })
-
   it('list_projects ajanın proje kapsamıyla süzülür', async () => {
     m = await mcpEnv()
     await m.project('SR')

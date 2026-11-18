@@ -1,7 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { authorize, classifyDenial, type Deny, type GateName, type Principal } from '@tabtab/domain'
+import { authorize, canonicalJson, classifyDenial, sha256Hex, type Deny, type GateName, type Principal } from '@tabtab/domain'
 import type { z } from 'zod'
+import { principalKeyOf } from '../core/idempotency.js'
 import { errorToDeny } from '../core/errors.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { Services } from '../services.js'
@@ -41,6 +42,8 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject, O extends z.ZodObj
   write: boolean
   /** Girdiden hedef kayıt kimliği (denetim satırı için); yoksa `n/a`. */
   recordId?: (input: z.infer<I>) => string
+  /** Kapı kapsamı girdiden değil kayda bağlıysa (`close_finding`): ajan bu kapılardan en az birine sahip olmalı; kesin denetim servis geri çağrısında. */
+  authzAnyGate?: readonly GateName[]
   /** Kapı araçları: `authorize` bağlamı. */
   authzCtx?: (input: z.infer<I>) => { gate?: GateName; projectId?: string }
   handler: (ctx: ToolCtx, input: z.infer<I>) => ToolResult<z.infer<O>> | Promise<ToolResult<z.infer<O>>>
@@ -57,8 +60,8 @@ export interface ErrorPayload extends Record<string, unknown> {
 }
 
 function errorResult(e: AppError, auditId: string | null): CallToolResult {
-  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId }
-  return { isError: true, content: [{ type: 'text', text: `${e.code}: ${e.title}` }], structuredContent: payload }
+  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}) }
+  return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${e.title}` }], structuredContent: payload }
 }
 
 export interface Registrar {
@@ -104,24 +107,50 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
     return errorResult(err, auditDenied(r, def, rawInput, err))
   }
   const input = parsed.data
+  let idem: { pk: string; key: string } | null = null
   try {
-    const ctxBag = def.authzCtx?.(input) ?? {}
-    const a = authorize(r.principal, def.action, ctxBag)
+    const a = def.authzAnyGate ? authorizeAny(r.principal, def.action, def.authzAnyGate) : authorize(r.principal, def.action, def.authzCtx?.(input) ?? {})
     if (!a.ok) throw denyToError(a)
+    // Idempotency (§8.1, §9.1): yazma araçlarında `idempotencyKey` varsa ilk sonuç saklanır; aynı anahtar + aynı girdi ilk sonucu döner.
+    const key = (input as { idempotencyKey?: unknown }).idempotencyKey
+    if (def.write && typeof key === 'string') {
+      const { idempotencyKey: _k, ...rest } = input as Record<string, unknown>
+      void _k
+      const pk = principalKeyOf(r.principal)
+      const replay = r.services.idem.begin(pk, key, sha256Hex(canonicalJson({ tool: def.name, input: rest })))
+      if (replay) {
+        const saved = JSON.parse(replay.body) as { value: Record<string, unknown>; summary: string; auditId: string | null }
+        return { content: [{ type: 'text', text: saved.summary }], structuredContent: saved.value, _meta: { ...(saved.auditId ? { auditId: saved.auditId } : {}), replayed: true } }
+      }
+      idem = { pk, key }
+    }
     if (def.write) await r.checkWriteLimit()
     const ctx: ToolCtx = { principal: r.principal, services: r.services, requestId: r.requestId, checkWriteLimit: r.checkWriteLimit, lastAuditId: null }
     const res = await def.handler(ctx, input)
     const out = def.output.parse(res.value)
+    if (idem) r.services.idem.finish(idem.pk, idem.key, 200, {}, JSON.stringify({ value: out, summary: res.summary, auditId: res.auditId ?? null }))
     return {
       content: [{ type: 'text', text: res.summary }],
       structuredContent: out as Record<string, unknown>,
       ...(res.auditId ? { _meta: { auditId: res.auditId } } : {}),
     }
   } catch (e) {
+    // Başarısız deneme anahtar kaydını siler: istemci aynı anahtarla yeniden deneyebilir.
+    if (idem) r.services.idem.finish(idem.pk, idem.key, 500, {}, '')
     if (e instanceof AppError) return errorResult(e, e.status === 429 ? null : auditDenied(r, def, input, e))
     r.log.error({ err: e, tool: def.name }, 'mcp tool failed')
     return errorResult(new AppError(500, 'internal_error', 'Internal error'), null)
   }
+}
+
+function authorizeAny(p: Principal, action: string, gates: readonly GateName[]): ReturnType<typeof authorize> {
+  let last = authorize(p, action, {})
+  for (const gate of gates) {
+    const a = authorize(p, action, { gate })
+    if (a.ok) return a
+    last = a
+  }
+  return last
 }
 
 export function registerTools(server: McpServer, tools: readonly ToolDef[], r: Registrar): void {
