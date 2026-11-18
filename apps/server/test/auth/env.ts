@@ -20,7 +20,7 @@ export interface Session {
 }
 
 /** Fastify `inject` + gerçek SQLite + sahte saat + yazılım authenticator'ı. */
-export function identityEnv(configOver: Record<string, string> = {}, extra: Pick<ServicesDeps, 'gitReader' | 'gitExecutor'> = {}) {
+export function identityEnv(configOver: Record<string, string> = {}, extra: Pick<ServicesDeps, 'gitReader' | 'gitExecutor' | 'penpotFetch'> = {}) {
   const t = tempDb()
   const clock = fakeClock()
   const dclock = domainClock(clock)

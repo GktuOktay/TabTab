@@ -33,6 +33,7 @@ import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
 import { SetupService } from './setup/service.js'
+import { PenpotService } from './penpot/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -82,6 +83,8 @@ export interface Services {
   planeImporter: PlaneImportService
   /** İlk kurulum sihirbazı */
   setup: SetupService
+  /** WP-9 */
+  penpot: PenpotService
 }
 
 export interface ServicesDeps {
@@ -95,6 +98,8 @@ export interface ServicesDeps {
   /** Test/geliştirme: git okuyucu ve yürütücü (varsayılan: gerçek `git` CLI; `TABTAB_GIT_EXECUTOR=fake` ile sahte). */
   gitReader?: GitReader
   gitExecutor?: GitExecutor
+  /** Test: Penpot API çağrıları için sahte fetch (gerçek Penpot'a asla gidilmez). */
+  penpotFetch?: (input: string, init?: RequestInit) => Promise<Response>
 }
 
 export function createServices(d: ServicesDeps): Services {
@@ -154,5 +159,6 @@ export function createServices(d: ServicesDeps): Services {
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
+    penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
   }
 }

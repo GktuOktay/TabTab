@@ -63,9 +63,12 @@ const EXPECTED = [
   'list_risks',
   'list_work_packages',
   'read_report',
+  // WP-9 Penpot
+  'attach_penpot_link',
+  'list_penpot_links',
 ].sort()
 
-const WRITE = ['answer_pin', 'ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'reply_to_question', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question', 'create_delivery', 'create_report', 'create_requirement', 'create_risk']
+const WRITE = ['answer_pin', 'ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'post_message', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'reply_to_question', 'request_approval', 'request_git_action', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question', 'create_delivery', 'create_report', 'create_requirement', 'create_risk', 'attach_penpot_link']
 
 // CEO eylemleri ve bilerek olmayan araçlar (§9.2): hiçbir ad, ne tam ne de eylem kökü olarak, listede bulunmaz.
 const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'create_project', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']

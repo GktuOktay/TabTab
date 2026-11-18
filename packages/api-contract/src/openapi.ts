@@ -19,6 +19,7 @@ import * as dgx from './diagram-extra.js'
 import * as fil from './files.js'
 import * as sch from './search.js'
 import * as stp from './setup.js'
+import * as pnp from './penpot.js'
 import * as pln from './planning.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -300,6 +301,14 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/setup/steps/{id}:skip', tag: 'setup', summary: 'Kurulum adımını atla', auth: 'C', params: stepParam, body: stp.SetupSkipInput, ok: { 200: stp.SetupStatus }, errors: [409] })
   add({ method: 'put', path: '/setup/steps/{id}/data', tag: 'setup', summary: 'Adım verisini kaydet', auth: 'C', params: stepParam, body: stp.SetupStepData, ok: { 200: stp.SetupStatus } })
   add({ method: 'get', path: '/setup/agent-test', tag: 'setup', summary: 'Ajan bağlantı testi (SSE)', auth: 'C', query: z.object({ tokenId: Ulid }), ok: { 200: z.string().openapi({ type: 'string', description: 'text/event-stream: `connected` olayı' }) }, errors: [404] })
+
+  /* ---------- Penpot bağlantıları (WP-9) ---------- */
+  const pnpId = z.object({ id: Ulid })
+  add({ method: 'get', path: '/penpot/config', tag: 'penpot', summary: 'Penpot yapılandırması', auth: 'C', ok: { 200: pnp.PenpotConfig }, description: 'Adres ve belirteç tanımlı mı bilgisi; belirteç değeri asla dönmez.' })
+  add({ method: 'get', path: '/penpot/links', tag: 'penpot', summary: 'Penpot bağlantıları', auth: 'CA', query: pnp.ListPenpotLinksQuery, ok: { 200: pnp.PenpotLinkList }, errors: [404], description: 'Kayda ya da projeye göre. Müşteri görünümünde boş döner.' })
+  add({ method: 'post', path: '/penpot/links', tag: 'penpot', summary: 'Kayda Penpot bağlantısı ekle', auth: 'CA', body: pnp.AddPenpotLinkInput, idempotency: 'optional', ok: { 201: pnp.PenpotLink }, errors: [403, 404, 422], description: 'Adres sunucuda yapılandırılmış Penpot ile doğrulanır (başka ana makine 422); üst veri ve küçük resim sunucuda alınır ve önbelleğe yazılır.' })
+  add({ method: 'delete', path: '/penpot/links/{id}', tag: 'penpot', summary: 'Penpot bağlantısını kaldır', auth: 'CA', params: pnpId, ok: { 204: null }, errors: [403, 404] })
+  add({ method: 'get', path: '/penpot/links/{id}/thumbnail', tag: 'penpot', summary: 'Küçük resim', auth: 'C', params: pnpId, ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'Yalnız png/jpeg/webp; nosniff ve kısıtlı CSP ile.' })
 
   return r
 }

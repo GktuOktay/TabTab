@@ -1,3 +1,4 @@
+import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
@@ -336,6 +337,7 @@ export function QuestionDetailPage() {
         <Prose text={q.body} hideCode={customerView} />
         <h3 className="qa-h">Seçenekler: artılar ve eksiler</h3>
         <OptionsTable q={q} />
+        <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
         <FlowDiagram q={q} />
       </DetailLayout>
     </>
