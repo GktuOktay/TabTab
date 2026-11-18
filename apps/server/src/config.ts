@@ -77,6 +77,10 @@ const schema = z.object({
   TABTAB_JOBS: z.enum(['on', 'off']).default('on'),
   /** Derlenmiş ön yüz dizini; boşsa statik sunum kapalı (geliştirme: Vite kendi sunucusu). */
   TABTAB_WEB_DIR: z.string().min(1).optional(),
+  /** Git klonlarının kökü (salt okunur bağlanır); bağlantı yolları bunun altında olmalı. */
+  TABTAB_GIT_ROOT: z.string().min(1).optional(),
+  /** `fake`: yalnız geliştirme/test (üretimde reddedilir); eylemler yürütülmez, kayıt dosyasına yazılır. */
+  TABTAB_GIT_EXECUTOR: z.enum(['real', 'fake']).default('real'),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -100,6 +104,8 @@ export type Config = Readonly<{
   ageBin: string
   jobsEnabled: boolean
   webDir?: string
+  gitRoot: string
+  gitExecutor: 'real' | 'fake'
   version: string
   commit: string
 }>
@@ -125,6 +131,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(r.error.issues.map((i) => `${i.path.join('.') || '(kök)'}: ${i.message}`))
   }
   const v = r.data
+  if (v.TABTAB_GIT_EXECUTOR === 'fake' && v.NODE_ENV === 'production') throw new ConfigError(['TABTAB_GIT_EXECUTOR=fake üretimde yasak'])
   return {
     env: v.NODE_ENV,
     host: v.HOST,
@@ -143,6 +150,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ageBin: v.TABTAB_AGE_BIN,
     jobsEnabled: v.TABTAB_JOBS === 'on' && v.NODE_ENV !== 'test',
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
+    gitRoot: v.TABTAB_GIT_ROOT ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/repos`,
+    gitExecutor: v.TABTAB_GIT_EXECUTOR,
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }

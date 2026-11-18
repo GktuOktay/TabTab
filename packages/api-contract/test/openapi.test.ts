@@ -43,6 +43,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/expectations'], ['get', '/expectations/{id}'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
       ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
       ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
+      ['get', '/projects/{id}/git'], ['put', '/projects/{id}/git'], ['delete', '/projects/{id}/git'], ['post', '/projects/{id}/git/sync'], ['get', '/projects/{id}/git/commits'], ['get', '/projects/{id}/git/branches'],
+      ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
       ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)

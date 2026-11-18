@@ -1,0 +1,292 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, realpathSync } from 'node:fs'
+import { join, relative, isAbsolute, sep } from 'node:path'
+import type { z } from 'zod'
+import type { ConnectGitInput, RequestGitActionInput, GitWebhookPayload } from '@tabtab/api-contract'
+import { canonicalJson, type Principal } from '@tabtab/domain'
+import type { ApprovalService } from '../approvals/service.js'
+import type { CoreDeps } from '../core/deps.js'
+import { notFound, validation } from '../core/errors.js'
+import { Scope } from '../core/scope.js'
+import type { Written, WriteCtx } from '../core/tx.js'
+import { AppError } from '../http/problem.js'
+import { actorLabel, auditDiff, mustProject } from '../work/common.js'
+import type { ProjectRow } from '../work/rows.js'
+import type { GitExecutor, GitReader } from './ports.js'
+import { GitRepo, type ActionRow, type ConnectionRow } from './repo.js'
+
+// Git bağlantısı (spec-0004 §4). OKUMA: yerel klonu yoklar ya da webhook alır; commit'ler `[KOD-12]` ile aynı projenin işine bağlanır.
+// EYLEM (push/merge/tag/deploy): ajan yalnız `requestAction` çağırır (zarf onayı açar); yürütücüye YALNIZ `runApproved` ulaşır
+// ve yalnız WebAuthn assertion'lı, `approved` onay satırı doğrulandıktan sonra, kayıt başına en çok bir kez.
+
+export const ISSUE_KEY_RE = /\[([A-Z][A-Z0-9]{1,9}-\d{1,9})\]/g
+const SYNC_LIMIT = 500
+export const extractIssueKeys = (...texts: string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(ISSUE_KEY_RE)].map((m) => m[1]!)))]
+
+type Input<T extends z.ZodType> = z.infer<T>
+
+export interface GitDeps {
+  reader: GitReader
+  executor: GitExecutor
+}
+
+const noConnection = (): AppError => new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
+
+function describe(a: Input<typeof RequestGitActionInput>): { action: string; impact: string; reversible: boolean; params: Record<string, string>; type: 'push' | 'deploy' } {
+  switch (a.kind) {
+    case 'push':
+      return { action: `git push origin ${a.branch}`, impact: `${a.branch} dalı uzak depoya gönderilir; geri alınamaz.`, reversible: false, params: { branch: a.branch }, type: 'push' }
+    case 'merge':
+      return { action: `git merge ${a.from} -> ${a.into}`, impact: `${a.from}, ${a.into} dalına birleştirilir (yerel klon).`, reversible: false, params: { from: a.from, into: a.into }, type: 'push' }
+    case 'tag':
+      return { action: `git tag ${a.tag}${a.ref ? ` @ ${a.ref}` : ''}`, impact: 'Açıklamalı etiket oluşturulur; silinebilir.', reversible: true, params: { tag: a.tag, ...(a.ref ? { ref: a.ref } : {}) }, type: 'push' }
+    case 'deploy':
+      return { action: `deploy ${a.ref} -> ${a.target}`, impact: `${a.ref}, ${a.target} ortamına dağıtılır.`, reversible: false, params: { target: a.target, ref: a.ref }, type: 'deploy' }
+  }
+}
+
+export class GitService {
+  private readonly repo: GitRepo
+
+  constructor(
+    private readonly d: CoreDeps,
+    private readonly approvals: ApprovalService,
+    private readonly git: GitDeps,
+  ) {
+    this.repo = new GitRepo(d.db)
+    approvals.onEnvelopeDecided((id, decision) => this.onDecided(id, decision))
+  }
+
+  /* ===================== bağlantı ===================== */
+
+  private view(c: ConnectionRow, secret?: string) {
+    return {
+      id: c.id,
+      projectId: c.project_id,
+      repoPath: c.repo_path,
+      defaultBranch: c.default_branch,
+      mode: c.mode,
+      isProduct: c.is_product === 1,
+      lastSyncAt: c.last_sync_at,
+      lastError: c.last_error,
+      commitCount: this.repo.commitCount(c.project_id),
+      rowVersion: c.version,
+      ...(secret !== undefined ? { webhookSecret: secret } : {}),
+    }
+  }
+
+  private project(p: Principal, ref: string): ProjectRow {
+    return mustProject(this.d.repo, Scope.of(p), ref)
+  }
+
+  get(p: Principal, ref: string) {
+    const proj = this.project(p, ref)
+    const c = this.repo.connection(proj.id)
+    if (!c) throw notFound()
+    return this.view(c)
+  }
+
+  /** Yol `TABTAB_GIT_ROOT` altında gerçek (symlink çözülmüş) bir klon olmalı; aynı klon iki projeye bağlanamaz (ürün/proje depoları karışmaz). */
+  private resolveRepoPath(input: string): string {
+    let real: string
+    let root: string
+    try {
+      real = realpathSync(input)
+      root = realpathSync(this.d.config.gitRoot)
+    } catch {
+      throw validation({ path: 'repoPath', code: 'not_found' })
+    }
+    const rel = relative(root, real)
+    if (rel === '' || rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) throw validation({ path: 'repoPath', code: 'outside_git_root' })
+    if (!existsSync(join(real, '.git'))) throw validation({ path: 'repoPath', code: 'not_a_clone' })
+    return real
+  }
+
+  connect(ctx: WriteCtx, ref: string, input: Input<typeof ConnectGitInput>): Written<ReturnType<GitService['view']>> {
+    return this.d.uow.write(ctx, (tx) => {
+      const proj = this.project(ctx.principal, ref)
+      const path = this.resolveRepoPath(input.repoPath)
+      const other = this.repo.connectionByPath(path)
+      if (other && other.project_id !== proj.id) throw new AppError(409, 'rule_violation', 'Rule violation', 'This clone is already connected to another project.', { subcode: 'git_repo_in_use' })
+      const prev = this.repo.connection(proj.id)
+      const now = this.d.clock.nowIso()
+      const secret = input.mode === 'webhook' ? randomBytes(32).toString('hex') : null
+      this.repo.upsertConnection({ id: prev?.id ?? this.d.ids.next('gc'), project_id: proj.id, repo_path: path, default_branch: input.defaultBranch, mode: input.mode, webhook_secret: secret, is_product: input.isProduct ? 1 : 0, created_at: prev?.created_at ?? now, updated_at: now })
+      const cur = this.repo.connection(proj.id)!
+      tx.audit({ action: 'connectGit', recordType: 'project', recordId: proj.id, ...auditDiff(prev ? { mode: prev.mode, isProduct: prev.is_product } : null, { mode: cur.mode, isProduct: cur.is_product }), summary: `Git bağlantısı ${prev ? 'güncellendi' : 'kuruldu'}: ${proj.code} (${cur.mode})` })
+      return this.view(cur, secret ?? undefined)
+    })
+  }
+
+  disconnect(ctx: WriteCtx, ref: string): Written<null> {
+    return this.d.uow.write(ctx, (tx) => {
+      const proj = this.project(ctx.principal, ref)
+      if (!this.repo.deleteConnection(proj.id)) throw notFound()
+      tx.audit({ action: 'connectGit', recordType: 'project', recordId: proj.id, summary: `Git bağlantısı kaldırıldı: ${proj.code}` })
+      return null
+    })
+  }
+
+  /* ===================== eşitleme (salt okunur) ===================== */
+
+  /** İş yoklaması ve elle eşitleme: yalnız okur, ağa çıkmaz. Hata bağlantı satırına yazılır. */
+  async syncProject(projectId: string): Promise<{ commits: number; newCommits: number; linked: number; branches: number }> {
+    const c = this.repo.connection(projectId)
+    if (!c) throw noConnection()
+    const now = this.d.clock.nowIso()
+    try {
+      const [raw, branches] = await Promise.all([this.git.reader.log(c.repo_path, { limit: SYNC_LIMIT }), this.git.reader.branches(c.repo_path)])
+      const commits = raw.map((r) => ({ ...r, issueKeys: extractIssueKeys(r.subject, r.body) }))
+      const r = this.repo.applySync(projectId, now, () => this.d.ids.next('gm'), commits, branches)
+      this.repo.markSync(projectId, now, null)
+      return { commits: commits.length, newCommits: r.newCommits, linked: r.linked, branches: branches.length }
+    } catch (e) {
+      this.repo.markSync(projectId, now, (e as Error).message.slice(0, 300))
+      throw new AppError(409, 'rule_violation', 'Rule violation', 'The clone could not be read.', { subcode: 'git_read_failed' })
+    }
+  }
+
+  async syncByRef(ctx: WriteCtx, ref: string) {
+    const proj = this.project(ctx.principal, ref)
+    const r = await this.syncProject(proj.id)
+    const w = this.d.uow.write(ctx, (tx) => {
+      tx.audit({ action: 'syncGit', recordType: 'project', recordId: proj.id, summary: `Git eşitlendi: ${proj.code} (+${r.newCommits} commit)`, payload: r })
+      return r
+    })
+    return w
+  }
+
+  /** Zamanlanmış iş: tüm `poll` bağlantıları; biri başarısız olsa diğerleri sürer. */
+  async pollAll(): Promise<{ ok: number; failed: number }> {
+    let ok = 0
+    let failed = 0
+    for (const c of this.repo.pollable()) {
+      try {
+        await this.syncProject(c.project_id)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    return { ok, failed }
+  }
+
+  /** Webhook: HMAC doğrulaması (zamanlama güvenli) sonra PR olayı ya da `push` → eşitleme. Kaynak adresi rota katmanında denetlenir. */
+  async webhook(projectRef: string, rawBody: Buffer, signature: string | undefined, event: string | undefined): Promise<void> {
+    const proj = mustProject(this.d.repo, Scope.of({ kind: 'system', job: 'git-webhook' }), projectRef)
+    const c = this.repo.connection(proj.id)
+    if (!c || c.mode !== 'webhook' || !c.webhook_secret) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
+    const want = createHmac('sha256', c.webhook_secret).update(rawBody).digest('hex')
+    const got = (signature ?? '').replace(/^sha256=/, '')
+    const a = Buffer.from(want)
+    const b = Buffer.from(got)
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
+    if (event === 'pull_request') {
+      let parsed: Input<typeof GitWebhookPayload>
+      try {
+        parsed = JSON.parse(rawBody.toString('utf8')) as Input<typeof GitWebhookPayload>
+      } catch {
+        throw validation({ path: 'body', code: 'invalid_json' })
+      }
+      const pr = parsed.pull_request
+      if (!pr) throw validation({ path: 'pull_request', code: 'required' })
+      this.repo.upsertPull({ id: this.d.ids.next('gp'), project_id: proj.id, number: pr.number, title: pr.title, state: pr.state === 'open' ? 'open' : pr.merged ? 'merged' : 'closed', head_branch: pr.head.ref, base_branch: pr.base.ref, author: pr.user.login, url: pr.html_url ?? null, updated_at: this.d.clock.nowIso() })
+    } else if (event === 'push') {
+      await this.syncProject(proj.id).catch(() => undefined)
+    }
+  }
+
+  /* ===================== okuma ===================== */
+
+  commits(p: Principal, ref: string, q: { branch?: string | undefined; issue?: string | undefined; limit: number }) {
+    const proj = this.project(p, ref)
+    return this.repo.commits(proj.id, { branch: q.branch, issueKey: q.issue, limit: q.limit }).map((c) => ({ id: c.id, sha: c.sha, author: c.author, authoredAt: c.authored_at, subject: c.subject, branch: c.branch, issues: c.issues }))
+  }
+
+  branches(p: Principal, ref: string) {
+    return this.repo.branches(this.project(p, ref).id).map((b) => ({ name: b.name, headSha: b.head_sha, updatedAt: b.updated_at }))
+  }
+
+  pulls(p: Principal, ref: string) {
+    return this.repo.pulls(this.project(p, ref).id).map((r) => ({ number: r.number, title: r.title, state: r.state, headBranch: r.head_branch, baseBranch: r.base_branch, author: r.author, url: r.url, updatedAt: r.updated_at, issues: extractIssueKeys(r.title) }))
+  }
+
+  actions(p: Principal, ref: string) {
+    const proj = this.project(p, ref)
+    return this.repo.actions(proj.id).map((a) => ({
+      id: a.id,
+      projectId: a.project_id,
+      kind: a.kind,
+      params: JSON.parse(a.params_json) as Record<string, string>,
+      approvalId: a.approval_id,
+      approvalKey: a.approval_key,
+      status: a.status,
+      result: a.result,
+      requestedBy: a.requested_by,
+      createdAt: a.created_at,
+      finishedAt: a.finished_at,
+    }))
+  }
+
+  /* ===================== eylem isteği (ajan) ===================== */
+
+  /** Eylemi YÜRÜTMEZ: zarf onayı + `git_action` satırı tek işlemde doğar. Onay metni sunucuda parametrelerden üretilir. */
+  requestAction(ctx: WriteCtx, ref: string, input: Input<typeof RequestGitActionInput>): Written<{ actionId: string; approvalId: string; approvalKey: string }> {
+    const proj = this.project(ctx.principal, ref)
+    if (!this.repo.connection(proj.id)) throw noConnection()
+    const desc = describe(input)
+    const actionId = this.d.ids.next('ga')
+    const by = actorLabel(ctx.principal)
+    const w = this.approvals.create(
+      ctx,
+      { projectId: proj.id, type: desc.type, action: desc.action, impact: desc.impact, reversible: desc.reversible, evidence: [`git_action:${actionId}`, `repo:${proj.code}`, `params:${canonicalJson(desc.params)}`] },
+      (_tx, ap) => {
+        const now = this.d.clock.nowIso()
+        this.repo.insertAction({ id: actionId, project_id: proj.id, kind: input.kind, params_json: JSON.stringify(desc.params), approval_id: ap.id, status: 'requested', result: null, requested_by: by, created_at: now, updated_at: now, finished_at: null })
+      },
+    )
+    return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key } }
+  }
+
+  /* ===================== yürütme (yalnız onay sonrası) ===================== */
+
+  private async onDecided(approvalId: string, decision: 'approved' | 'rejected'): Promise<void> {
+    const a = this.repo.actionByApproval(approvalId)
+    if (!a) return
+    if (decision === 'rejected') {
+      this.repo.transition(a.id, 'requested', 'rejected', this.d.clock.nowIso())
+      return
+    }
+    await this.runApproved(a)
+  }
+
+  /**
+   * Yürütücünün TEK giriş noktası. Kapılar: (1) onay satırı `approved` ve WebAuthn assertion'ı kayıtlı, (2) onay türü eylemle uyumlu,
+   * (3) `requested → running` geçişi tek satır değiştirir (iki kez yürümez), (4) bağlantı hâlâ var.
+   */
+  private async runApproved(a: ActionRow): Promise<void> {
+    const { specs, clock } = this.d
+    const ap = specs.rawApproval(a.approval_id)
+    const fail = (msg: string): void => {
+      this.repo.transition(a.id, 'requested', 'failed', clock.nowIso(), msg)
+    }
+    if (!ap || ap.status !== 'approved' || ap.assertion_json === null || ap.decided_by !== 'ceo') return fail('not_approved')
+    if (ap.type !== (a.kind === 'deploy' ? 'deploy' : 'push')) return fail('type_mismatch')
+    const conn = this.repo.connection(a.project_id)
+    if (!conn) return fail('not_connected')
+    if (!this.repo.transition(a.id, 'requested', 'running', clock.nowIso())) return
+    let result: { ok: boolean; output: string }
+    try {
+      result = await this.git.executor.run({ actionId: a.id, kind: a.kind, params: JSON.parse(a.params_json) as Record<string, string>, repoPath: conn.repo_path })
+    } catch (e) {
+      result = { ok: false, output: `executor_error: ${(e as Error).message.slice(0, 500)}` }
+    }
+    const now = clock.nowIso()
+    this.repo.transition(a.id, 'running', result.ok ? 'succeeded' : 'failed', now, result.output.slice(0, 2000))
+    const sys: WriteCtx = { principal: { kind: 'system', job: 'git-action' }, requestId: null }
+    this.d.uow.write(sys, (tx) => {
+      tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi ${result.ok ? 'yürütüldü' : 'başarısız'}: ${a.kind}`, payload: { kind: a.kind, ok: result.ok } })
+      this.d.notifications.notify({ event: result.ok ? 'info' : 'job_failed', title: `Git ${a.kind} ${result.ok ? 'tamamlandı' : 'başarısız'}`, projectId: a.project_id, toPath: '/onaylar', record: null })
+    })
+  }
+}

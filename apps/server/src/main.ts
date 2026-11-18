@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     ids,
     logger,
     notifications,
-    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir }),
+    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git }),
   })
   if (config.jobsEnabled) runner.start()
   app.addHook('onClose', async () => {

@@ -1,4 +1,3 @@
-import { BlockList, isIP } from 'node:net'
 import fastifyCookie from '@fastify/cookie'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
@@ -8,6 +7,7 @@ import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
+import { registerGitRoutes } from '../git/routes.js'
 import { registerMiscRoutes } from '../misc/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
 import { registerSpecRoutes } from '../specs/routes.js'
@@ -18,6 +18,7 @@ import type { Services } from '../services.js'
 import { AppError, denyToError, errorHandler } from './problem.js'
 import { rateLimiters } from './rate-limit.js'
 import { isUnsafe } from './route-kit.js'
+import { bearerSources } from './sources.js'
 
 // `/api/v1` kimlik katmanı (spec-0001 §8.1, §8.3, §11, §20.5-20.6; T-9, T-10). Principal yalnız burada üretilir:
 // Bearer (ajan) ya da `__Host-` oturum çerezi (CEO), ikisi birlikte `400 ambiguous_auth`. Sıra: kimlik doğrulama (onRequest) →
@@ -49,22 +50,6 @@ export interface ApiDeps {
   config: Config
   clock: Clock
   services: Services
-}
-
-function bearerSources(list: readonly string[]): (ip: string) => boolean {
-  const bl = new BlockList()
-  for (const e of list) {
-    const [addr, prefix] = e.split('/') as [string, string | undefined]
-    const fam = isIP(addr) === 6 ? 'ipv6' : 'ipv4'
-    if (prefix === undefined) bl.addAddress(addr, fam)
-    else bl.addSubnet(addr, Number(prefix), fam)
-  }
-  return (ip) => {
-    const v4mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
-    const addr = v4mapped ? v4mapped[1]! : ip
-    const fam = isIP(addr)
-    return fam !== 0 && bl.check(addr, fam === 6 ? 'ipv6' : 'ipv4')
-  }
 }
 
 const unauthenticated = (detail = 'Authentication required.'): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', detail)
@@ -134,6 +119,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   /* ---------- hız sınırı + yetki ---------- */
   app.addHook('preHandler', async (request) => {
     const cfg = request.routeOptions.config
+    // Güncelleme sırasında (bakım kipi) yazma durur; oturum/giriş uçları hariç. Okuma çalışır.
+    if (isUnsafe(request.method) && !(request.routeOptions.url ?? '').startsWith('/api/v1/auth/')) s.updates.assertWritable()
     const mode: AuthMode = cfg.auth ?? 'ceo'
     if (mode === 'public') return
     const p = request.principal
@@ -197,5 +184,6 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerQuestionRoutes(app, deps)
   registerSpecRoutes(app, deps)
   registerApprovalRoutes(app, deps)
+  registerGitRoutes(app, deps)
   registerMiscRoutes(app, deps)
 }

@@ -120,6 +120,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   resumeAgentToken: C(),
   addCredential: C({ webauthn: true }),
   deleteCredential: C({ webauthn: true }),
+  // B4 (spec-0004): git bağlantısı CEO'ya aittir; ajan yalnız eylem İSTER (onay açar), yürütemez.
+  connectGit: C(),
+  syncGit: C(),
+  requestGitAction: A('write:approvals'),
+  viewUpdates: C({ mutating: false, audited: false }),
   /** `/sign/options`: imza/onay/token/passkey challenge'ı almak yazma sayılır (müşteri görünümünde yok). */
   signOptions: C({ audited: false }),
   listAgents: C({ mutating: false, audited: false }),

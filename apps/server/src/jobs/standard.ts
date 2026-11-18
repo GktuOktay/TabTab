@@ -2,6 +2,7 @@ import type { AuditService } from '../audit/service.js'
 import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handlers.js'
 import type { BackupService } from '../backup/service.js'
 import type { Clock } from '../clock.js'
+import type { GitService } from '../git/service.js'
 import type { JobDef } from './runner.js'
 import type { JobExecutor } from './worker.js'
 
@@ -18,6 +19,8 @@ export interface StandardJobsDeps {
   audit: AuditService
   backup: BackupService | null
   anchorsDir?: string | undefined
+  /** B4: `poll` kipindeki git bağlantılarını yoklar (yalnız yerel klon okuma). */
+  git?: GitService | undefined
 }
 
 export function standardJobs(d: StandardJobsDeps): JobDef[] {
@@ -71,6 +74,18 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
       },
     },
   ]
+  if (d.git) {
+    const git = d.git
+    jobs.push({
+      name: 'git-sync',
+      schedule: { kind: 'every', minutes: 5 },
+      run: async () => {
+        const r = await git.pollAll()
+        // Okunamayan klon bağlantı satırında görünür; tek tek iş alarmı üretmez (gürültü), tümü başarısızsa alarm.
+        return { ok: r.failed === 0 || r.ok > 0, detail: { ...r } }
+      },
+    })
+  }
   if (d.backup) {
     const backup = d.backup
     jobs.push({

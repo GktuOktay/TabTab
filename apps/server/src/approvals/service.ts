@@ -7,7 +7,7 @@ import { notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
-import type { Written, WriteCtx } from '../core/tx.js'
+import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ApprovalRow } from '../specs/repo.js'
@@ -24,7 +24,16 @@ const sys = Scope.of({ kind: 'system', job: 'approval' })
 
 const domainApproval = (a: ApprovalRow): DApproval => ({ id: a.id, title: a.title, status: a.status, type: a.type, specId: a.spec_id }) as unknown as DApproval
 
+/** Zarf kararı sonrası (işlem tamamlandıktan sonra) çağrılır; yürütme gibi yan etkiler burada, onay satırı kalıcı olduktan sonra çalışır. */
+export type EnvelopeDecidedHook = (approvalId: string, decision: 'approved' | 'rejected') => Promise<void>
+
 export class ApprovalService {
+  private readonly decidedHooks: EnvelopeDecidedHook[] = []
+
+  onEnvelopeDecided(h: EnvelopeDecidedHook): void {
+    this.decidedHooks.push(h)
+  }
+
   constructor(
     private readonly d: CoreDeps,
     private readonly specSvc: SpecService,
@@ -73,7 +82,8 @@ export class ApprovalService {
 
   /* ===================== açma (K-34) ===================== */
 
-  create(ctx: WriteCtx, input: z.infer<typeof CreateApprovalInput>): Written<{ row: ApprovalRow; body: ApprovalView }> {
+  /** `extra`: aynı işlemde ek satır yazmak için (örn. git eylemi onayla birlikte atomik doğar). */
+  create(ctx: WriteCtx, input: z.infer<typeof CreateApprovalInput>, extra?: (tx: Tx, row: ApprovalRow) => void): Written<{ row: ApprovalRow; body: ApprovalView }> {
     const { specs, repo, clock, ids, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
@@ -118,6 +128,7 @@ export class ApprovalService {
         assertion_json: null,
       }
       specs.insertApproval(row)
+      extra?.(tx, row)
       notifications.notify({ event: 'approval_opened', title: `Onay bekliyor: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'approval', id: row.id, visibility: 'internal' }, toPath: '/onaylar', internalTitle: true })
       tx.audit({ action: 'requestApproval', recordType: 'approval', recordId: row.id, ...auditDiff(null, { key: row.key, type: row.type, reversible: input.reversible, specId }), summary: `Onay istendi: ${row.key} (${row.type})` })
       return { row, body: mapApproval(row) }
@@ -155,7 +166,7 @@ export class ApprovalService {
     const assertion = parseAssertion(input.assertion)
     if (ctx.principal.kind !== 'ceo' || !ctx.principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     await this.d.identity.verifyBound({ sessionId: ctx.principal.sessionId, nonce: input.nonce, subjectType: 'approval', subjectId: cur.id, purpose: 'approve', recompute: (nonce) => this.challenge(cur, input.decision, nonce), assertion })
-    return this.d.uow.write(ctx, (tx) => {
+    const written = this.d.uow.write(ctx, (tx) => {
       const now = clock.nowIso()
       const again = specs.approvalByRef(scope, ref)
       if (!again) throw notFound()
@@ -170,5 +181,14 @@ export class ApprovalService {
       const row = fresh()
       return { row, body: mapApproval(row) }
     })
+    // Onay satırı kalıcı; şimdi (ve yalnız şimdi) yan etkiler. Hata kararı geri almaz, kendi kaydına yazılır.
+    for (const h of this.decidedHooks) {
+      try {
+        await h(cur.id, input.decision)
+      } catch (e) {
+        this.d.logger.error({ err: e, approval: cur.key }, 'envelope decided hook failed')
+      }
+    }
+    return written
   }
 }
