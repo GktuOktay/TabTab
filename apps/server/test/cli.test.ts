@@ -39,7 +39,7 @@ describe('cli.js', () => {
     expect(a.stderr).toMatch(/applied=4/)
     expect(run(['migrate'], env).stderr).toMatch(/applied=0/)
     const db = openDatabase(join(dir, 'x.db'), { readonly: true })
-    expect(db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='trigger'").get()).toEqual({ c: 3 })
+    expect(db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='trigger'").get()).toEqual({ c: 15 })
     db.close()
   })
 
