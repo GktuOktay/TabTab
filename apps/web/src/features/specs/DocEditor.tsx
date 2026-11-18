@@ -3,6 +3,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import { Bold, Code, GitBranch, Italic, Link2, List, ListChecks, MessageSquareText, Sparkles, Table2 } from 'lucide-react'
 import { Button, Input, Segmented, Tooltip } from '../../ui'
+import { WikiSuggest, type WikiItem } from '../b3/wikiSuggest'
 import { pushFlag } from '../../ui/flags'
 import { agentMention, baseExtensions, SlashCommand, type MenuBridge, type MentionItem, type SlashItem } from './extensions'
 import { docToMd, mdToHtml, wordCount, type PMNode } from './md'
@@ -10,7 +11,7 @@ import './specs.css'
 import { dyn, px } from '../../ui/dyn'
 
 interface MenuState {
-  kind: 'slash' | 'mention'
+  kind: 'slash' | 'mention' | 'wiki'
   items: Array<{ id: string; label: string; hint?: string; glyph?: string }>
   rect: { left: number; bottom: number } | null
   pick: (i: number) => void
@@ -21,7 +22,9 @@ class Hub {
   pin = ''
   slash: MenuBridge<SlashItem> | null = null
   mention: MenuBridge<MentionItem> | null = null
-  set(p: Partial<Pick<Hub, 'pin' | 'slash' | 'mention'>>) {
+  wiki: MenuBridge<WikiItem> | null = null
+  wikiSearch: ((q: string) => WikiItem[]) | null = null
+  set(p: Partial<Pick<Hub, 'pin' | 'slash' | 'mention' | 'wiki' | 'wikiSearch'>>) {
     Object.assign(this, p)
   }
 }
@@ -39,9 +42,15 @@ function slashItems(getPinKey: () => string): SlashItem[] {
     { id: 'bilgi', label: 'Bilgi kutusu', hint: 'Vurgulu not', run: (e) => e.chain().focus().insertContent({ type: 'callout', attrs: { tone: 'info' }, content: [{ type: 'paragraph' }] }).run() },
     { id: 'kod', label: 'Kod', hint: 'Sabit aralıklı blok', run: (e) => e.chain().focus().toggleCodeBlock().run() },
     { id: 'tablo', label: 'Tablo', hint: '2 × 2 tablo', run: (e) => insertTable(e) },
+    { id: 'mermaid', label: 'Mermaid diyagramı', hint: 'Akış, sequence, ER… (kod bloğu)', run: (e) => insertCode(e, 'mermaid', 'flowchart LR\n  A[Başla] --> B[Bitir]') },
+    { id: 'dot', label: 'Graphviz (dot)', hint: 'digraph (kod bloğu)', run: (e) => insertCode(e, 'dot', 'digraph G {\n  A -> B\n}') },
     { id: 'diyagram', label: 'Diyagram', hint: 'Yer tutucu; canvas bağlanır', run: (e) => e.chain().focus().insertContent({ type: 'diagram' }).run() },
     { id: 'soru', label: 'Soru iğnele', hint: 'Açık soruyu bu satıra bağla', run: (e) => e.chain().focus().insertContent({ type: 'questionPin', attrs: { key: getPinKey() } }).run() },
   ]
+}
+
+function insertCode(e: Editor, language: string, text: string) {
+  e.chain().focus().insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text }] }).run()
 }
 
 function insertTable(e: Editor) {
@@ -55,10 +64,21 @@ export interface DocEditorProps {
   readOnly?: boolean
   /** Açık sorulardan iğnelenecek ilk anahtar. */
   pinKey: string
-  onSave: (md: string) => void
+  /** Yazma durdurulunca (600 ms) ya da bileşen kapanırken çağrılır. */
+  onSave?: (md: string) => void
+  /** Her değişiklikte hemen çağrılır (açık "kaydet" düğmesi olan ekranlar için). */
+  onChange?: (md: string) => void
+  /** Durum çubuğu metnini değiştirir (örn. "Taslak: henüz sürüm değil"). */
+  statusText?: string
+  /** `[[` ile bağ önerisi (belge/iş/spec). Verilmezse öneri kapalı. */
+  wikiSearch?: (query: string) => WikiItem[]
+  /** Blok modu bu belgeyi kayıpsız gösteremiyorsa (iç içe liste, görsel…) markdown modunda aç ve blok geçişini engelle. */
+  guardLossless?: boolean
 }
 
-export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEditorProps) {
+const flat = (md: string) => md.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n\n').trim()
+
+export function DocEditor({ initialMd, readOnly = false, pinKey, onSave, onChange, statusText, wikiSearch, guardLossless = false }: DocEditorProps) {
   const [mode, setMode] = useState<'blok' | 'md'>('blok')
   const [mdText, setMdText] = useState(initialMd)
   const [saved, setSaved] = useState<'saved' | 'saving'>('saved')
@@ -69,6 +89,8 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
   const [href, setHref] = useState('')
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [idx, setIdx] = useState(0)
+  const [notice, setNotice] = useState('')
+  const hasWiki = !!wikiSearch
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<MenuState | null>(null)
@@ -77,20 +99,24 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
   const timer = useRef<number | null>(null)
   const pending = useRef<string | null>(null)
   const onSaveRef = useRef(onSave)
+  const onChangeRef = useRef(onChange)
 
   useEffect(() => {
     menuRef.current = menu
     idxRef.current = idx
     hub.set({ pin: pinKey })
     onSaveRef.current = onSave
+    onChangeRef.current = onChange
+    hub.set({ wikiSearch: wikiSearch ?? null })
   })
 
   const queueSave = (md: string) => {
     pending.current = md
+    onChangeRef.current?.(md)
     setSaved('saving')
     if (timer.current) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
-      onSaveRef.current(md)
+      onSaveRef.current?.(md)
       pending.current = null
       setSaved('saved')
     }, 600)
@@ -98,7 +124,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
   useEffect(
     () => () => {
       if (timer.current) window.clearTimeout(timer.current)
-      if (pending.current !== null) onSaveRef.current(pending.current)
+      if (pending.current !== null) onSaveRef.current?.(pending.current)
     },
     [],
   )
@@ -123,6 +149,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
     hub.set({
       slash: makeBridge<SlashItem>('slash', (t) => ({ id: t.id, label: t.label, hint: t.hint, glyph: t.label.slice(0, 1) })),
       mention: makeBridge<MentionItem>('mention', (t) => ({ id: t.id, label: `@${t.label}`, glyph: '@' })),
+      wiki: makeBridge<WikiItem>('wiki', (t) => ({ id: t.id, label: t.label, hint: `${t.hint} · ${t.key}`, glyph: t.hint.slice(0, 1) })),
     })
   })
 
@@ -134,12 +161,13 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
             items: slashItems(() => hub.pin),
             bridge: () => hub.slash ?? NOOP,
           }),
+          ...(hasWiki ? [WikiSuggest.configure({ search: (q: string) => hub.wikiSearch?.(q) ?? [], bridge: () => hub.wiki ?? NOOP })] : []),
         ],
         'Yazmaya başlayın ya da / ile blok ekleyin',
         agentMention(() => hub.mention ?? NOOP),
       ),
     ],
-    [hub],
+    [hub, hasWiki],
   )
 
   const editor = useEditor({
@@ -147,8 +175,15 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
     content: mdToHtml(initialMd),
     editable: !readOnly,
     injectCSS: false,
+    onCreate: ({ editor: e }) => {
+      if (guardLossless && flat(docToMd(e.getJSON() as PMNode)) !== flat(initialMd)) {
+        setMode('md')
+        setNotice('Bu belge blok modunda kayıpsız gösterilemiyor (örn. iç içe liste ya da görsel); markdown modunda düzenleyin.')
+      }
+    },
     editorProps: { attributes: { 'aria-label': 'Belge metni', 'aria-multiline': 'true', role: 'textbox' } },
-    onUpdate: ({ editor: e }) => {
+    onUpdate: ({ editor: e, transaction: tr }) => {
+      if (!tr.docChanged) return // adım yok: kullanıcı değişikliği değil (başlangıç ya da seçim)
       setWords(wordCount(e.getText()))
       queueSave(docToMd(e.getJSON() as PMNode))
     },
@@ -185,7 +220,12 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
     if (!editor || m === mode) return
     if (m === 'md') setMdText(docToMd(editor.getJSON() as PMNode))
     else {
-      editor.commands.setContent(mdToHtml(mdText))
+      editor.commands.setContent(mdToHtml(mdText), { emitUpdate: false })
+      if (guardLossless && flat(docToMd(editor.getJSON() as PMNode)) !== flat(mdText)) {
+        setNotice('Bu markdown blok modunda kayıpsız gösterilemiyor; markdown modunda kalındı.')
+        return
+      }
+      setNotice('')
       setWords(wordCount(editor.getText()))
       queueSave(mdText)
     }
@@ -228,9 +268,10 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
           {tb('Diyagram', <GitBranch {...ic} />, (e) => e.chain().focus().insertContent({ type: 'diagram' }).run())}
           {tb('Soru iğnele', <MessageSquareText {...ic} />, (e) => e.chain().focus().insertContent({ type: 'questionPin', attrs: { key: hub.pin } }).run())}
           <span className="grow" />
-          <span className="small" role="status" aria-live="polite">{saved === 'saving' ? 'Kaydediliyor…' : 'Kaydedildi · az önce'}</span>
+          <span className="small" role="status" aria-live="polite">{statusText ?? (saved === 'saving' ? 'Kaydediliyor…' : 'Kaydedildi · az önce')}</span>
         </div>
       )}
+      {notice && <p role="status" className="small">{notice}</p>}
       <div className="ed-canvas">
         <div className="sp-prose" hidden={mode === 'md'}>
           <EditorContent editor={editor} />
@@ -276,7 +317,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave }: DocEd
         {!readOnly && <span className="hide-m"><kbd>/</kbd> blok · <kbd>@</kbd> ajan bahset</span>}
       </div>
       {menu && menu.items.length > 0 && (
-        <div className="ed-slash dv-l dv-t" role="listbox" aria-label={menu.kind === 'slash' ? 'Blok menüsü' : 'Ajan bahsi'} ref={dyn({ '--dv-l': px(Math.min(menu.rect?.left ?? 24, window.innerWidth - 296)), '--dv-t': px((menu.rect?.bottom ?? 120) + 4) })} onMouseDown={(e) => e.preventDefault()}>
+        <div className="ed-slash dv-l dv-t" role="listbox" aria-label={menu.kind === 'slash' ? 'Blok menüsü' : menu.kind === 'wiki' ? 'Bağlantı önerisi' : 'Ajan bahsi'} ref={dyn({ '--dv-l': px(Math.min(menu.rect?.left ?? 24, window.innerWidth - 296)), '--dv-t': px((menu.rect?.bottom ?? 120) + 4) })} onMouseDown={(e) => e.preventDefault()}>
           {menu.items.map((it, i) => (
             <div key={it.id} role="option" aria-selected={i === idx} onClick={() => menu.pick(i)} onMouseEnter={() => setIdx(i)}>
               <span className="bi" aria-hidden="true">{it.glyph}</span>

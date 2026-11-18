@@ -353,6 +353,29 @@ export interface DocsRepo {
   update(id: string, patch: { title?: string; body?: string; summary?: string; status?: DocSummary['status'] }): Promise<Result<DocFull>>
   proposals(id: string): Promise<Result<ProposalInfo[]>>
   decide(id: string, proposalId: string, decision: 'accept' | 'reject'): Promise<Result<null>>
+  /** WP-5: bu belgeye `[[bağ]]` veren belgeler. */
+  backlinks(id: string): Promise<Result<DocBacklink[]>>
+  /** WP-5: sunucudaki belge şablonları. */
+  templates(): Promise<Result<DocTemplateInfo[]>>
+  /** WP-5: dot kaynağını sunucuda SVG'ye çevirir (süzülmüş). */
+  renderDot(source: string): Promise<Result<{ svg: string }>>
+}
+
+export interface DocBacklink {
+  id: string
+  key: string
+  title: string
+  kind: DocSummary['kind']
+  projectId: string
+  label: string
+}
+export interface DocTemplateInfo {
+  id: string
+  name: string
+  kind: DocSummary['kind']
+  description: string
+  title: string
+  body: string
 }
 
 export interface DiagramSummary {

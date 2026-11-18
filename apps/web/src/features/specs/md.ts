@@ -35,11 +35,12 @@ export function parseBlocks(md: string): Block[] {
       continue
     }
     if (/^```/.test(line)) {
+      const lang = /^```\s*([\w-]{1,20})/.exec(line)?.[1] ?? ''
       const body: string[] = []
       i++
       while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++])
       i++
-      out.push({ raw: '```\n' + body.join('\n') + '\n```', html: `<pre><code>${esc(body.join('\n'))}</code></pre>` })
+      out.push({ raw: '```' + lang + '\n' + body.join('\n') + '\n```', html: `<pre><code${lang ? ` class="language-${lang}"` : ''}>${esc(body.join('\n'))}</code></pre>` })
       continue
     }
     const h = /^(#{1,3})\s+(.*)$/.exec(line)
@@ -155,7 +156,7 @@ function blockMd(n: PMNode): string {
     case 'taskList':
       return kids.map((li) => `- [${li.attrs?.checked ? 'x' : ' '}] ${inl(li.content?.[0] ?? { type: 'paragraph' })}`).join('\n')
     case 'codeBlock':
-      return '```\n' + kids.map((k) => k.text ?? '').join('') + '\n```'
+      return '```' + (typeof n.attrs?.language === 'string' ? n.attrs.language : '') + '\n' + kids.map((k) => k.text ?? '').join('') + '\n```'
     case 'blockquote':
       return kids.map((p) => `> ${inl(p)}`).join('\n')
     case 'callout':

@@ -1,4 +1,4 @@
-import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z } from '@tabtab/api-contract'
+import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z, BacklinkList, DocTemplateList, RenderDotResponse } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
 import { fetchAll } from './http-modules'
 import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchHitInfo, type SearchRepo } from './types'
@@ -90,6 +90,18 @@ export function makeDocs(c: HttpClient): DocsRepo {
     },
     proposals: (id) => proposals(c, '/documents', id),
     decide: (id, pid, d) => decide(c, '/documents', id, pid, d),
+    async backlinks(id) {
+      const r = await c.request('GET', `/documents/${enc(id)}/backlinks`, { schema: BacklinkList })
+      return r.ok ? succeed(r.data) : r
+    },
+    async templates() {
+      const r = await c.request('GET', '/document-templates', { schema: DocTemplateList })
+      return r.ok ? succeed(r.data) : r
+    },
+    async renderDot(source) {
+      const r = await c.request('POST', '/render/dot', { body: { source }, schema: RenderDotResponse })
+      return r.ok ? succeed(r.data) : r
+    },
   }
 }
 

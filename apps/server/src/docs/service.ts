@@ -12,6 +12,8 @@ import { ContentError, markdownPlainText, sanitizeMarkdown, sanitizeTiptap } fro
 import { diffLines } from '../specs/diff.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
+import { normLink } from './links.js'
+import { DOC_TEMPLATES } from './templates.js'
 import { DocsRepo, type CommentRow, type DiagramRow, type DocumentRow, type Kind, type PinRow, type ProposalRow, type VersionRow } from './repo.js'
 
 // Belge ve diyagram servisi (spec-0003 S-1..S-4). Gövde sürümde durur ve değişmezdir; satır `version` (ETag) üst veriyle
@@ -231,6 +233,22 @@ export class DocsService {
     if (q.from !== undefined && !from) throw notFound()
     const lines = diffLines(from?.body ?? '', to.body)
     return { from: from?.n ?? null, to: to.n, lines, added: lines.filter((l) => l.op === 'add').length, removed: lines.filter((l) => l.op === 'del').length }
+  }
+
+  /** WP-5: bu belgeye `[[anahtar]]` ya da `[[başlık]]` ile bağlanan (görünür) belgeler. */
+  backlinks(p: Principal, ref: string) {
+    const row = this.mustDoc(p, ref)
+    const scope = this.scope(p)
+    const out: Array<{ id: string; key: string; title: string; kind: DocumentRow['kind']; projectId: string; label: string }> = []
+    for (const s of this.docs.linkSources([...new Set([normLink(row.key), normLink(row.title)])], row.id)) {
+      const src = this.docs.documentByRef(scope, s.document_id)
+      if (src) out.push({ id: src.id, key: src.key, title: src.title, kind: src.kind, projectId: src.project_id, label: s.label })
+    }
+    return out.sort((a, b) => a.key.localeCompare(b.key))
+  }
+
+  templates() {
+    return DOC_TEMPLATES.map((t) => ({ ...t }))
   }
 
   /* ===================== belge: yazma ===================== */

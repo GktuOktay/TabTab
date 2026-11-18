@@ -14,6 +14,7 @@ import * as upd from './updates.js'
 import * as cht from './chat.js'
 import * as cx from './chat-extra.js'
 import * as doc from './documents.js'
+import * as dx from './docs-extra.js'
 import * as dgm from './diagrams.js'
 import * as dgx from './diagram-extra.js'
 import * as fil from './files.js'
@@ -279,6 +280,9 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/documents:sync', tag: 'documents', summary: 'Repo senkronu (idempotent)', auth: 'C', body: doc.SyncDocumentsInput, ok: { 200: doc.SyncDocumentsResponse }, errors: [404], description: 'Aynı sourceSha ikinci kez gelirse yeni sürüm yok; CEO düzeltmesi ezilmez (conflict + öneri).' })
   add({ method: 'get', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belge yorumları', auth: 'CA', ok: { 200: doc.DocumentCommentList }, errors: [404] })
   add({ method: 'post', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belgeye yorum', auth: 'CA', body: doc.CreateDocumentCommentInput, ok: { 201: doc.DocumentComment }, errors: [404] })
+  add({ method: 'get', path: '/document-templates', tag: 'documents', summary: 'Belge şablonları', auth: 'CA', ok: { 200: dx.DocTemplateList } })
+  add({ method: 'get', path: '/documents/{id}/backlinks', tag: 'documents', summary: 'Geri bağlantılar (bu belgeye [[bağ]] veren belgeler)', auth: 'CA', ok: { 200: dx.BacklinkList }, errors: [404] })
+  add({ method: 'post', path: '/render/dot', tag: 'documents', summary: 'Graphviz dot kaynağını SVG\'ye çevir', auth: 'CA', body: dx.RenderDotInput, ok: { 200: dx.RenderDotResponse }, errors: [422], description: 'Sunucuda çizilir ve SVG süzülür (betik/dış kaynak yok). Kaynak en çok 8000 karakter.' })
   add({ method: 'get', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Diyagram iğneleri', auth: 'CA', ok: { 200: dgm.DiagramPinList }, errors: [404] })
   add({ method: 'post', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Düğüme/kenara soru iğnele', auth: 'CA', body: dgm.CreateDiagramPinInput, ok: { 201: dgm.DiagramPin }, errors: [403, 404] })
   add({ method: 'get', path: '/diagrams/{id}/pin-threads', tag: 'diagrams', summary: 'İğne konuşmaları (soru + mesajlar)', auth: 'CA', ok: { 200: dgx.DiagramPinThreadList }, errors: [404], description: 'CEO görünümü: iğneli soru ve CEO/ajan mesaj dizisi. Müşteri görünümünde boş.' })

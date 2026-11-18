@@ -6,7 +6,7 @@
  * `createScript`/`createScriptURL` TANIMLI DEĞİL: Function/eval/script URL bloklu kalır (kod yolu yok).
  */
 const TAGS = new Set(['body', 'p', 'br', 'hr', 'strong', 'b', 'em', 'i', 's', 'u', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'span', 'div', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'colgroup', 'col', 'mark', 'label', 'input'])
-const ATTRS = new Set(['href', 'data-type', 'data-id', 'data-label', 'data-key', 'data-tone', 'data-checked', 'colspan', 'rowspan', 'start', 'type', 'checked'])
+const ATTRS = new Set(['href', 'data-type', 'data-id', 'data-label', 'data-key', 'data-tone', 'data-checked', 'colspan', 'rowspan', 'start', 'type', 'checked', 'class'])
 const SAFE_HREF = /^(https?:|mailto:|[/#])/i
 
 const escAttr = (v: string) => v.replace(/&(?![a-zA-Z0-9#]+;)/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -35,6 +35,7 @@ export function sanitizeHtml(input: string): string {
       if (!ATTRS.has(k)) continue
       if (k === 'href' && !SAFE_HREF.test(v.trim())) continue
       if (k === 'type' && !(name === 'input' && v.toLowerCase() === 'checkbox')) continue
+      if (k === 'class' && !(name === 'code' && /^language-[\w-]{1,20}$/.test(v))) continue // kod bloğu dili (TipTap CodeBlock); başka sınıf yok
       attrs += ` ${k}="${escAttr(v)}"`
     }
     out += `<${name}${attrs}>`

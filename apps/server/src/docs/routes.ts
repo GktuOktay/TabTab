@@ -11,6 +11,7 @@ import {
   DocumentPatch,
   ListDiagramsQuery,
   ListDocumentsQuery,
+  RenderDotInput,
   SyncDocumentsInput,
 } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
@@ -18,6 +19,7 @@ import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
+import { renderDot } from './render.js'
 import type { Kind } from './repo.js'
 
 // Belgeler ve diyagramlar (spec-0003 §5). Yetki matrisi `domain/authz.ts`: ajan yeni kayıt açar ya da öneri yazar, var olanı
@@ -68,6 +70,11 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const q = query(request)
     return docs.documentDiff(principalOf(request), param(request), { from: num(q.from), to: num(q.to) })
   })
+
+  // WP-5: geri bağlantılar, şablonlar, sunucuda dot çizimi.
+  app.get(`/documents/:id(${KEY})/backlinks`, { config: READ('document') }, async (request) => docs.backlinks(principalOf(request), param(request)))
+  app.get('/document-templates', { config: READ('document') }, async () => docs.templates())
+  app.post('/render/dot', { config: READ('document') }, async (request) => ({ svg: await renderDot(parse(RenderDotInput, request.body).source) }))
 
   app.get(`/documents/:id(${KEY})/comments`, { config: READ('document') }, async (request) => docs.comments(principalOf(request), param(request)))
   app.post(`/documents/:id(${KEY})/comments`, { config: { action: 'addDocComment', recordType: 'document' } }, async (request, reply) => {

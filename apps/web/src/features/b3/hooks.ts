@@ -11,6 +11,8 @@ export const b3 = {
   docVersions: (id: string) => ['b3', 'doc', id, 'versions'] as const,
   docDiff: (id: string, from: number, to: number) => ['b3', 'doc', id, 'diff', from, to] as const,
   docProposals: (id: string) => ['b3', 'doc', id, 'proposals'] as const,
+  docBacklinks: (id: string) => ['b3', 'doc', id, 'backlinks'] as const,
+  docTemplates: ['b3', 'doc-templates'] as const,
   diagrams: ['b3', 'diagrams'] as const,
   diagram: (id: string) => ['b3', 'diagram', id] as const,
   diagramVersions: (id: string) => ['b3', 'diagram', id, 'versions'] as const,
@@ -26,6 +28,9 @@ export const useDocVersions = (id: string | undefined) => useQuery({ queryKey: b
 export const useDocDiff = (id: string | undefined, from: number | null, to: number | null) =>
   useQuery({ queryKey: b3.docDiff(id ?? '', from ?? 0, to ?? 0), enabled: !!id && from !== null && to !== null, queryFn: () => unwrap(repo.docs.diff(id!, from!, to!)) })
 export const useDocProposals = (id: string | undefined) => useQuery({ queryKey: b3.docProposals(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.docs.proposals(id!)) })
+
+export const useDocBacklinks = (id: string | undefined) => useQuery({ queryKey: b3.docBacklinks(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.docs.backlinks(id!)) })
+export const useDocTemplates = () => useQuery({ queryKey: b3.docTemplates, staleTime: 5 * 60_000, queryFn: () => unwrap(repo.docs.templates()) })
 
 export const useDiagramList = () => useQuery({ queryKey: b3.diagrams, queryFn: () => unwrap(repo.diagrams.list()) })
 export const useDiagram = (id: string | undefined) => useQuery({ queryKey: b3.diagram(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.get(id!)) })
