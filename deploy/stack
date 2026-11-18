@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# ./stack: TabTab yığınını Colima VM'inde yönetir (spec-0001 §11.5, §20.12, KA-26).
+# Bu dosya CEO kullanıcısına aittir ve ajan kullanıcısı için okunamaz (§11.4 dosya sahipliği).
+#
+#   ./stack up        cosign verify -> compose up (doğrulama başarısızsa BAŞLATMAZ)
+#   ./stack verify    yalnız imza doğrulaması
+#   ./stack down      yığını durdur (hacimler kalır)
+#   ./stack status    konteyner durumu
+#   ./stack logs [servis]
+#
+# `./stack up tabtab` ve `./stack tabtab up` biçimleri de kabul edilir (§11.5 örnekleri).
+# Doğrulamayı atlayan bir bayrak ya da ortam değişkeni YOKTUR; yok olması bilinçlidir.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="${HERE}/compose.yaml"
+RELEASE_ENV="${HERE}/release.env"
+ISSUER="https://token.actions.githubusercontent.com"
+
+# Colima soketi CEO kullanıcısına aittir; Docker Desktop kullanılmaz (§11.4).
+export DOCKER_HOST="${DOCKER_HOST:-unix://${HOME}/.colima/default/docker.sock}"
+
+die() { printf 'stack: %s\n' "$*" >&2; exit 1; }
+
+# Proje adı belirteci ("tabtab") yok sayılır.
+args=()
+for a in "$@"; do [[ "$a" == "tabtab" ]] || args+=("$a"); done
+cmd="${args[0]:-}"
+rest=("${args[@]:1}")
+
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 bulunamadı (brew install $2)"; }
+
+load_release() {
+  [[ -f "$RELEASE_ENV" ]] || die "release.env yok (örnek: release.env.example)"
+  # shellcheck disable=SC1090
+  set -a; . "$RELEASE_ENV"; set +a
+  : "${TABTAB_REPO:?release.env: TABTAB_REPO eksik}"
+  : "${TABTAB_IMAGE:?release.env: TABTAB_IMAGE eksik}"
+  [[ "$TABTAB_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "TABTAB_REPO 'sahip/repo' biçiminde olmalı"
+  [[ "$TABTAB_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || die "TABTAB_IMAGE digest ile sabit olmalı (@sha256:...), etiket kabul edilmez"
+}
+
+verify() {
+  need cosign cosign
+  load_release
+  # Kimlik: yalnız bu deponun release.yml iş akışı, yalnız v* etiketinden (korumalı etiket + environment: release).
+  local repo_re identity_re
+  repo_re="$(printf '%s' "$TABTAB_REPO" | sed 's/[.[\*^$()+?{|\\]/\\&/g')"
+  identity_re="^https://github\\.com/${repo_re}/\\.github/workflows/release\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?\$"
+  printf 'stack: cosign verify %s\n' "$TABTAB_IMAGE"
+  cosign verify "$TABTAB_IMAGE" \
+    --certificate-identity-regexp "$identity_re" \
+    --certificate-oidc-issuer "$ISSUER" >/dev/null \
+    || die "imza doğrulanamadı; yığın BAŞLATILMADI"
+  printf 'stack: imza doğrulandı\n'
+}
+
+compose() {
+  need docker "docker docker-compose"
+  docker compose --project-name tabtab --env-file "$RELEASE_ENV" -f "$COMPOSE_FILE" "$@"
+}
+
+case "$cmd" in
+  up)
+    verify
+    # Doğrulanan digest'in aynısı çekilir; etiket çözümlemesi yok.
+    compose pull tabtab
+    compose up -d --wait --remove-orphans
+    ;;
+  verify) verify ;;
+  down) load_release; compose down ;;
+  status) load_release; compose ps ;;
+  logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
+  *) die "kullanım: ./stack {up|verify|down|status|logs [servis]}" ;;
+esac

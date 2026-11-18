@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.github
+docs
+deploy
+**/*.local
+**/coverage
+.vite

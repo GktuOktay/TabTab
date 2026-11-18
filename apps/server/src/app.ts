@@ -1,0 +1,137 @@
+import { randomUUID } from 'node:crypto'
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify'
+import fastifyStatic from '@fastify/static'
+import type { Logger } from 'pino'
+import { systemClock, type Clock } from './clock.js'
+import type { Config } from './config.js'
+import { createLogger } from './logger.js'
+import { errorHandler, notFoundBody, problemBody, sendProblem } from './http/problem.js'
+import { runReadyChecks, type ReadyCheck } from './http/ready.js'
+
+export interface Principal {
+  kind: 'ceo' | 'agent'
+  id: string
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Kimlik katmanı (T-9/T-10) doldurur; iskelette hep null. */
+    principal: Principal | null
+  }
+}
+
+export interface AppDeps {
+  config: Config
+  clock?: Clock
+  logger?: Logger
+  readyChecks?: readonly ReadyCheck[]
+}
+
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/
+const BODY_LIMIT = 1024 * 1024
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+/** Bu önekler SPA geri dönüşüne düşmez; bilinmeyen yol problem+json 404 döner. */
+const API_PREFIXES = ['/api/', '/mcp', '/auth/', '/healthz', '/readyz', '/version']
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const { config } = deps
+  const clock = deps.clock ?? systemClock
+  const logger = deps.logger ?? createLogger(config.logLevel)
+
+  const app = Fastify({
+    loggerInstance: logger as FastifyBaseLogger,
+    // Varsayılan istek logları kapalı; tek satırlık yapılandırılmış log aşağıdaki onResponse'ta.
+    logController: new LogController({ disableRequestLogging: true, requestIdLogLabel: 'reqId' }),
+    // Yalnız Caddy konteyneri güvenilir; ayrıntı config.ts (§8.1, §20).
+    trustProxy: config.trustedProxy,
+    bodyLimit: BODY_LIMIT,
+    requestTimeout: 30_000,
+    forceCloseConnections: 'idle',
+    requestIdHeader: false,
+    genReqId: (req) => {
+      const h = req.headers['x-request-id']
+      const v = Array.isArray(h) ? h[0] : h
+      return v !== undefined && REQUEST_ID_RE.test(v) ? v : randomUUID()
+    },
+  })
+
+  // V13: yalnız application/json gövde kabul edilir; Fastify'ın varsayılan text/plain ayrıştırıcısı kaldırılır.
+  app.removeContentTypeParser('text/plain')
+  app.decorateRequest('principal', null)
+  app.setErrorHandler(errorHandler)
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id)
+  })
+
+  app.addHook('onResponse', async (request, reply) => {
+    const route = request.routeOptions?.url ?? '(none)'
+    const fields = {
+      principal: request.principal,
+      route,
+      status: reply.statusCode,
+      ms: Math.round(reply.elapsedTime * 10) / 10,
+      auditId: reply.getHeader('x-audit-id') ?? null,
+    }
+    // Docker healthcheck gürültüsü info'ya çıkmaz.
+    if (route === '/healthz') request.log.debug(fields, 'request')
+    else request.log.info(fields, 'request')
+  })
+
+  // --- Sağlık uçları (§13) ---
+  app.get('/healthz', async (_req, reply) => {
+    return reply.header('cache-control', 'no-store').type('text/plain; charset=utf-8').send('ok')
+  })
+
+  app.get('/readyz', async (request, reply) => {
+    const report = await runReadyChecks(deps.readyChecks ?? [])
+    const local = LOOPBACK.has(request.ip) ? report.local : {}
+    if (!report.ok) {
+      const failed = Object.entries(report.checks)
+        .filter(([, c]) => !c.ok)
+        .map(([n]) => n)
+      return sendProblem(
+        reply,
+        problemBody(503, 'not_ready', 'Not ready', `Failed checks: ${failed.join(', ')}.`, { checks: report.checks, ...local }),
+      )
+    }
+    return reply.header('cache-control', 'no-store').send({ status: 'ready', checks: report.checks, ...local })
+  })
+
+  app.get('/version', async (_req, reply) => {
+    return reply.header('cache-control', 'no-store').send({
+      name: 'tabtab',
+      version: config.version,
+      commit: config.commit,
+      node: process.version,
+      time: clock.now().toISOString(),
+    })
+  })
+
+  // --- Statik ön yüz (§11.4, A-6): imajın içinde, Fastify sunar ---
+  const webDir = config.webDir
+  if (webDir !== undefined) {
+    void app.register(fastifyStatic, {
+      root: webDir,
+      wildcard: false,
+      index: ['index.html'],
+      dotfiles: 'ignore',
+      cacheControl: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('/index.html')) res.header('cache-control', 'no-cache')
+        else if (filePath.includes('/assets/')) res.header('cache-control', 'public, max-age=31536000, immutable')
+        else res.header('cache-control', 'public, max-age=3600')
+      },
+    })
+  }
+
+  app.setNotFoundHandler((request, reply) => {
+    const isApi = API_PREFIXES.some((p) => request.url.startsWith(p))
+    if (webDir !== undefined && request.method === 'GET' && !isApi && !request.url.split('?')[0]!.includes('.')) {
+      return reply.header('cache-control', 'no-cache').sendFile('index.html')
+    }
+    return sendProblem(reply, notFoundBody())
+  })
+
+  return app
+}

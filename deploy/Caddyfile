@@ -1,0 +1,100 @@
+# Caddy: TLS, güvenlik başlıkları, Host doğrulama, yönlendirme (spec-0001 §11.2, §11.4).
+# CSP ve güvenlik başlıklarının TEK kaynağı burasıdır (uygulama başlık eklemez).
+# Dosya salt okunur bağlanır; CEO kullanıcısına aittir (§11.4 dosya sahipliği).
+{
+	# Yönetim API'si kapalı: Caddy'yi çalışma zamanında yeniden yapılandıran yüzey yok.
+	admin off
+	# Port 80 yok; yalnız 443.
+	auto_https disable_redirects
+	# SNI ile Host uyuşmazlığı reddedilir (B-15, 421).
+	servers {
+		strict_sni_host on
+		protocols h1 h2
+	}
+	# Not (B-12, T-12): spec ad kısıtlı ara CA ister (nameConstraints: permitted DNS tabtab.home.arpa);
+	# CEO ve telefon KÖK'ü değil bu ara CA'yı güvenilir yapar. Caddy'nin yerleşik yerel CA'sı ara sertifikaya
+	# nameConstraints ekleyemez. Bu yüzden T-12 kurulumu ara CA'yı (kök Caddy'de kalır) ayrıca üretir ve burada
+	# şu blokla verilir (T-12'de etkinleştirilir; dosyalar ~CEO/tabtab-deploy/pki salt okunur bağlanır):
+	#   pki {
+	#       ca local {
+	#           intermediate_cn "TabTab Name-Constrained Intermediate"
+	#           root         { cert /pki/root.crt         key /pki/root.key }
+	#           intermediate { cert /pki/intermediate.crt key /pki/intermediate.key }
+	#       }
+	#   }
+	# O zamana dek varsayılan yerel CA kullanılır ve ad kısıtı YOKTUR; telefona/anahtar zincirine kök
+	# güvenilir yapılmamalıdır (yalnız T-12 sonrası ara CA).
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+}
+
+# Tek geçerli ad: tabtab.home.arpa (RFC 8375, dondurulmuş; rp.id bu ada bağlı). İkinci ad yok.
+tabtab.home.arpa {
+	tls internal
+	import security_headers
+	encode zstd gzip
+
+	# İstek gövdesi sınırı (en büyük alan: spec gövdesi 200 000 karakter).
+	request_body {
+		max_size 1MB
+	}
+
+	# LAN kısıtları (B-8, §20): /mcp ve Authorization başlıklı istekler yalnız 127.0.0.1 kaynaktan.
+	# LAN'dan yalnız CEO oturumu (çerez) geçer.
+	@lan_mcp {
+		not remote_ip 127.0.0.1
+		path /mcp /mcp/*
+	}
+	@lan_bearer {
+		not remote_ip 127.0.0.1
+		header Authorization *
+	}
+	handle @lan_mcp {
+		respond "Forbidden" 403
+	}
+	handle @lan_bearer {
+		respond "Forbidden" 403
+	}
+
+	handle {
+		reverse_proxy tabtab:3000 {
+			# Gelen X-Forwarded-For silinir, Caddy'nin gördüğü uzak adres yazılır (§8.1, C-11).
+			header_up X-Forwarded-For {remote_host}
+			# SSE (B2): tamponlama yok.
+			flush_interval -1
+			health_uri /healthz
+			health_interval 15s
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	# Yukarı akış yok/yanıtsız (502/503/504): hata yanıtı da aynı güvenlik başlıklarıyla döner.
+	handle_errors {
+		import security_headers
+		respond "{err.status_code} {err.status_text}"
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# SNI tabtab.home.arpa ama Host başka: 421 (B-15). Başka SNI'da el sıkışma zaten sertifika vermez.
+:443 {
+	import security_headers
+	respond "Misdirected Request" 421
+}

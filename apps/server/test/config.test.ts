@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { ConfigError, DEFAULT_TRUSTED_PROXY, loadConfig } from '../src/config.js'
+
+describe('config', () => {
+  it('varsayılanlar: yalnız Caddy proxy, sabit origin', () => {
+    const c = loadConfig({})
+    expect(c.port).toBe(3000)
+    expect(c.origin).toBe('https://tabtab.home.arpa')
+    expect(c.trustedProxy).toEqual([DEFAULT_TRUSTED_PROXY])
+    expect(c.webDir).toBeUndefined()
+  })
+
+  it('boş dize ayarlanmamış sayılır', () => {
+    expect(loadConfig({ PORT: '', TABTAB_WEB_DIR: '' }).port).toBe(3000)
+  })
+
+  it('geçersiz değerde ConfigError (alan adıyla)', () => {
+    expect(() => loadConfig({ PORT: 'abc' })).toThrow(ConfigError)
+    expect(() => loadConfig({ TABTAB_LOG_LEVEL: 'loud' })).toThrow(/TABTAB_LOG_LEVEL/)
+    expect(() => loadConfig({ TABTAB_ORIGIN: 'https://tabtab.home.arpa/path' })).toThrow(ConfigError)
+  })
+
+  it.each(['true', '127.0.0.1', '0.0.0.0/0', '10.0.0.0/8', '172.30.0.0/16', '172.30.0.2/32,0.0.0.0/0', 'caddy'])(
+    'TABTAB_TRUSTED_PROXY=%s reddedilir',
+    (v) => {
+      expect(() => loadConfig({ TABTAB_TRUSTED_PROXY: v })).toThrow(/TABTAB_TRUSTED_PROXY/)
+    },
+  )
+
+  it('dar blok kabul edilir', () => {
+    expect(loadConfig({ TABTAB_TRUSTED_PROXY: '172.30.0.2/32, 172.30.0.3' }).trustedProxy).toEqual(['172.30.0.2/32', '172.30.0.3'])
+  })
+})
