@@ -51,7 +51,6 @@ describe('AppShell', () => {
     const customerOpen = useStore.getState().expectations.filter((e) => e.status === 'open' && e.visibility === 'customer').length
     expect(customerOpen).toBeLessThan(3)
     expect(within(bar).getByRole('button', { name: customerOpen > 0 ? `Beklenenler, ${customerOpen} açık` : 'Beklenenler' })).toBeTruthy()
-    expect(within(screen.getByRole('navigation', { name: 'Ana menü' })).getByRole('button', { name: /^Beklenenler/ })).toBeTruthy()
   })
 
   it('olmayan projede "Proje bulunamadı" gösterir', async () => {
@@ -102,6 +101,31 @@ describe('AppShell', () => {
     act(() => usePreferences.getState().setMotion('off'))
     expect(document.documentElement.getAttribute('data-motion')).toBe('off')
     expect(localStorage.getItem('tabtab-hareket')).toBe('off')
+  })
+
+  it('üst çubuk tema düğmesi açık → koyu → sistem döner, ipucu durumu söyler', () => {
+    usePreferences.setState({ theme: 'light' })
+    renderAt('/')
+    const bar = screen.getByRole('banner')
+    const btn = () => within(bar).getByRole('button', { name: /^Tema: / })
+    expect(btn().getAttribute('aria-label')).toContain('Açık')
+    fireEvent.click(btn())
+    expect(usePreferences.getState().theme).toBe('dark')
+    expect(btn().getAttribute('aria-label')).toContain('Koyu')
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    fireEvent.click(btn())
+    expect(usePreferences.getState().theme).toBe('system')
+    expect(btn().getAttribute('aria-label')).toContain('Sistem')
+    fireEvent.click(btn())
+    expect(usePreferences.getState().theme).toBe('light')
+  })
+
+  it('kullanıcı menüsünde tema/hareket yok, durum çubuğunda Hareket öğesi yok', () => {
+    renderAt('/')
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Hesap' }))
+    expect(screen.queryByText('Hareket')).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Koyu' })).toBeNull()
+    expect(screen.queryByText(/Hareket:/)).toBeNull()
   })
 
   it('müşteri görünümü anahtarı bandı gösterir', () => {

@@ -7,6 +7,8 @@ export const THEME_KEY = 'tabtab-tema'
 export const MOTION_KEY = 'tabtab-hareket'
 
 export const THEME_LABEL: Record<Theme, string> = { light: 'Açık', system: 'Sistem', dark: 'Koyu' }
+/** Üst çubuk düğmesinin döngüsü: açık → koyu → sistem → açık. */
+export const THEME_NEXT: Record<Theme, Theme> = { light: 'dark', dark: 'system', system: 'light' }
 export const MOTION_LABEL: Record<Motion, string> = { full: 'Tam', reduced: 'Azaltılmış', off: 'Kapalı' }
 
 function read(key: string): string | null {

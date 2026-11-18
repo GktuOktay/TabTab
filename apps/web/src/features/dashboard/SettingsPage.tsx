@@ -81,7 +81,7 @@ export function SettingsPage() {
               <h2 id="s-g" className="dash-card-h u-font-size-14">Görünüm</h2>
               <div className="dash-grid dash-2">
                 <div><b id="tema-l">Tema</b><div className="u-margin-top-8"><Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((v) => ({ value: v, label: THEME_LABEL[v] }))} /></div></div>
-                <div><b id="hareket-l">Hareket</b><div className="u-margin-top-8"><Segmented<Motion> aria-label="Hareket" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
+                <div><b id="hareket-l">Animasyonlar</b><p className="subtle small">Geçiş ve vurgu animasyonları. Azaltılmış: yalnız solma; Kapalı: animasyon yok.</p><div className="u-margin-top-8"><Segmented<Motion> aria-label="Animasyonlar" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((v) => ({ value: v, label: MOTION_LABEL[v] }))} /></div></div>
               </div>
             </Card>
             <ProductRepos />

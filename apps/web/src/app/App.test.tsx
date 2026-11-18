@@ -10,7 +10,7 @@ describe('AppTree (mock modu: giriş kapısı şeffaf)', () => {
         <AppTree />
       </MemoryRouter>,
     )
-    expect(await screen.findByRole('heading', { name: 'Sizi bekleyenler' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Pano' })).toBeTruthy()
   })
   it('/giris oturum açık sayıldığı için uygulamaya döner', async () => {
     render(
@@ -18,6 +18,6 @@ describe('AppTree (mock modu: giriş kapısı şeffaf)', () => {
         <AppTree />
       </MemoryRouter>,
     )
-    expect(await screen.findByRole('heading', { name: 'Sizi bekleyenler' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Pano' })).toBeTruthy()
   })
 })

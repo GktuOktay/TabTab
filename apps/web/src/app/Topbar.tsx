@@ -1,9 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { Avatar, Button, CountBadge, Menu, ScopePicker, Segmented, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
+import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, Monitor, Moon, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Sun, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Avatar, Button, CountBadge, Menu, ScopePicker, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
 import { useAllProjects, useCounts } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
-import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
+import { THEME_LABEL, THEME_NEXT, usePreferences, type Theme } from './preferences'
 import { useOverlays } from './overlays'
 import { TabTabMark } from './TabTabMark'
 
@@ -20,6 +20,23 @@ function CounterButton({ label, count, tone, icon: Icon, onClick, ring }: { labe
   )
 }
 
+const THEME_ICON: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: Monitor }
+
+/** Tema düğmesi: tıklayınca açık → koyu → sistem döner; ipucu mevcut durumu söyler. */
+function ThemeButton() {
+  const theme = usePreferences((s) => s.theme)
+  const setTheme = usePreferences((s) => s.setTheme)
+  const Icon = THEME_ICON[theme]
+  const label = `Tema: ${THEME_LABEL[theme]}. Değiştirmek için tıklayın`
+  return (
+    <Tooltip label={label}>
+      <button type="button" className="ibtn hide-m" aria-label={label} data-theme-value={theme} onClick={() => setTheme(THEME_NEXT[theme])}>
+        <Icon className="i" size={20} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </Tooltip>
+  )
+}
+
 export function Topbar() {
   const navigate = useNavigate()
   const counts = useCounts()
@@ -27,10 +44,6 @@ export function Topbar() {
   const scope = useScope()
   const scoped = useScopedTo()
   const { toggleSide, setPalette, openNotifications, openQuick, openProjectForm } = useOverlays()
-  const theme = usePreferences((s) => s.theme)
-  const motion = usePreferences((s) => s.motion)
-  const setTheme = usePreferences((s) => s.setTheme)
-  const setMotion = usePreferences((s) => s.setMotion)
   const ring = useFlagStore((s) => s.ringTick)
   const go = (p: string) => () => navigate(p)
 
@@ -53,18 +66,6 @@ export function Topbar() {
     ) },
     { type: 'separator', id: 's1' },
     { id: 'notif', label: 'Bildirim ayarları', icon: Bell, onSelect: go('/ayarlar') },
-    { type: 'header', id: 'th', label: 'Tema' },
-    { type: 'custom', id: 'theme', render: () => (
-      <div className="u-padding-0-12-8">
-        <Segmented<Theme> aria-label="Tema" value={theme} onChange={setTheme} options={(['light', 'system', 'dark'] as Theme[]).map((t) => ({ value: t, label: THEME_LABEL[t] }))} />
-      </div>
-    ) },
-    { type: 'header', id: 'mh', label: 'Hareket' },
-    { type: 'custom', id: 'motion', render: () => (
-      <div className="u-padding-0-12-8">
-        <Segmented<Motion> aria-label="Hareket seviyesi" value={motion} onChange={setMotion} options={(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ value: m, label: MOTION_LABEL[m] }))} />
-      </div>
-    ) },
     { type: 'separator', id: 's2' },
     { id: 'settings', label: 'Ayarlar', icon: Settings, onSelect: go('/ayarlar') },
   ]
@@ -109,6 +110,7 @@ export function Topbar() {
         <CounterButton label="Onaylar" count={counts.approvals} tone="w" icon={ShieldCheck} onClick={() => openNotifications('onay')} />
         <CounterButton label="Beklenenler" count={counts.expectations} tone="e" icon={ClipboardList} onClick={go(scoped('/'))} />
         <CounterButton label="Bildirimler" count={counts.notifications} tone="e" icon={Bell} onClick={() => openNotifications('bildirim')} ring={ring} />
+        <ThemeButton />
         <Menu
           label="Hesap"
           align="right"

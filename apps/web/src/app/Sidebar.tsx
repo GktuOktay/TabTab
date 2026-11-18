@@ -1,8 +1,8 @@
 import { useId } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, ClipboardList, Inbox, Settings, ShieldCheck } from 'lucide-react'
-import { CountBadge, CustomerViewToggle, ScopePicker, cx, type CountTone } from '../ui'
-import { useActions, useAllProjects, useCounts, useCustomerView, useQuestions, useSpecs } from '../data'
+import { NavLink } from 'react-router-dom'
+import { LayoutDashboard, Settings } from 'lucide-react'
+import { CountBadge, CustomerViewToggle, ScopePicker, cx } from '../ui'
+import { useActions, useAllProjects, useCustomerView, useQuestions, useSpecs } from '../data'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
@@ -17,20 +17,8 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function ActionItem({ label, icon: Icon, count, tone, onClick }: { label: string; icon: typeof Bell; count: number; tone: CountTone; onClick: () => void }) {
-  return (
-    <button type="button" className="nav" title={label} onClick={onClick}>
-      <Icon className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
-      <span className="txt">{label}</span>
-      <CountBadge value={count} tone={tone} />
-    </button>
-  )
-}
-
-/** Sol menü: kapsam seçici (üstte ayrı satır), "Sizi bekleyenler" kartı, Çalışma/Bilgi/Müşteri grupları (başlıklar sabit, girinti yok), altta tek "Projeler" bağlantısı, müşteri görünümü ve ayarlar. */
+/** Sol menü: kapsam seçici (üstte ayrı satır), "Pano" bağlantısı, Çalışma/Bilgi/Müşteri grupları (başlıklar sabit, girinti yok), altta tek "Projeler" bağlantısı, müşteri görünümü ve ayarlar. */
 export function Sidebar() {
-  const counts = useCounts()
-  const navigate = useNavigate()
   const scope = useScope()
   const scoped = useScopedTo()
   const projects = useAllProjects().data
@@ -40,11 +28,10 @@ export function Sidebar() {
   const awaitingSpecs = specs.filter((x) => scope.ids.includes(x.projectId) && x.status === 'awaiting_signature').length
   const customerView = useCustomerView()
   const { setCustomerView } = useActions()
-  const { openNotifications, closeMobSide, mobSideOpen } = useOverlays()
+  const { closeMobSide, mobSideOpen } = useOverlays()
 
   const projectsItem = NAV_GROUPS.find((g) => g.id === 'projeler')?.items[0]
   const itemCount: Record<string, { n: number }> = { questions: { n: openQuestions }, specs: { n: awaitingSpecs } }
-  const waiting = counts.questions + counts.approvals + counts.expectations
 
   return (
     <>
@@ -53,17 +40,10 @@ export function Sidebar() {
         <div className="side-scope">
           <ScopePicker className="scope-wrap" projects={projects} value={scope.scope} onChange={scope.setScope} />
         </div>
-        <section className="side-wait" aria-label="Sizi bekleyenler">
-          <NavLink to={scoped('/')} end className={({ isActive }) => cx('nav', 'nav-head', isActive && 'on')} title="Sizi bekleyenler">
-            <Inbox className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span className="txt">Sizi bekleyenler</span>
-            <CountBadge value={waiting} tone="n" />
-          </NavLink>
-          <ActionItem label="Sorular" icon={CircleHelp} count={counts.questions} tone="q" onClick={() => openNotifications('soru')} />
-          <ActionItem label="Onaylar" icon={ShieldCheck} count={counts.approvals} tone="w" onClick={() => openNotifications('onay')} />
-          <ActionItem label="Beklenenler" icon={ClipboardList} count={counts.expectations} tone="e" onClick={() => navigate(scoped('/'))} />
-          <ActionItem label="Bildirimler" icon={Bell} count={counts.notifications} tone="n" onClick={() => openNotifications('bildirim')} />
-        </section>
+        <NavLink to={scoped('/')} end className={({ isActive }) => cx('nav', isActive && 'on')} title="Pano">
+          <LayoutDashboard className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="txt">Pano</span>
+        </NavLink>
         {NAV_GROUPS.filter((g) => g.id !== 'projeler').map((g) => (
           <Group key={g.id} title={g.title}>
             {g.items.map(({ to, label, icon: Icon, count }) => (

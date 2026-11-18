@@ -1,21 +1,18 @@
 import { Link } from 'react-router-dom'
-import { Bot, Map, RefreshCw, Activity } from 'lucide-react'
-import { Menu, Popover, cx } from '../ui'
+import { Bot, Map, RefreshCw } from 'lucide-react'
+import { Popover, cx } from '../ui'
 import { useActiveProject, useAgentList, useB2Records } from '../data'
-import { MOTION_LABEL, usePreferences, type Motion } from './preferences'
 import { useOverlays } from './overlays'
 
 const VERSION = 'v0.1.0'
 const SYNC_TIME = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
 
-/** Durum çubuğu: bağlantı, çalışan ajanlar, faz, eşitleme, hareket seviyesi, sürüm. */
+/** Durum çubuğu: bağlantı, çalışan ajanlar, faz, eşitleme, sürüm. */
 export function StatusBar() {
   const agents = useAgentList()
   const project = useActiveProject()
   const phases = useB2Records('phases')
   const phase = phases.find((p) => p.id === project?.activePhaseId)
-  const motion = usePreferences((s) => s.motion)
-  const setMotion = usePreferences((s) => s.setMotion)
   const setPalette = useOverlays((s) => s.setPalette)
 
   const busy = agents.filter((a) => a.status === 'working' || a.status === 'stuck')
@@ -73,19 +70,6 @@ export function StatusBar() {
         <RefreshCw className="i" size={14} strokeWidth={1.75} aria-hidden="true" />
         Eşitlendi {SYNC_TIME}
       </span>
-      <Menu
-        placement="up"
-        align="right"
-        label="Hareket seviyesi"
-        width={180}
-        items={(['full', 'reduced', 'off'] as Motion[]).map((m) => ({ id: m, label: MOTION_LABEL[m], checked: m === motion, onSelect: () => setMotion(m) }))}
-        trigger={(p) => (
-          <button type="button" className="sb" {...p}>
-            <Activity className="i" size={14} strokeWidth={1.75} aria-hidden="true" />
-            Hareket: {MOTION_LABEL[motion]}
-          </button>
-        )}
-      />
       <button type="button" className="sb opt" onClick={() => setPalette(true)} aria-label="Komut paletini aç">
         <kbd>⌘K</kbd>
       </button>

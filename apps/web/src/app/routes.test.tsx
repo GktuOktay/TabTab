@@ -6,7 +6,7 @@ import { useStore } from '../mocks/store'
 
 /** Rota -> sayfanın kendi h1 başlığı. Yer tutucu olmayan ekranlar gerçek ekran açmalı. */
 const GLOBAL: Array<[string, string]> = [
-  ['/', 'Sizi bekleyenler'],
+  ['/', 'Pano'],
   ['/projeler', 'Projeler'],
   ['/projeler/sr', 'Özet'],
   ['/projeler/sr?t=amac', 'Amaç'],
@@ -107,7 +107,10 @@ describe('rotalar', () => {
   it('sol menü gruplu ve proje başına tekrar etmez', async () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: 'Ana menü' })
-    expect(within(nav).getByRole('region', { name: 'Sizi bekleyenler' })).toBeTruthy()
+    expect(within(nav).getAllByRole('link', { name: 'Pano' })).toHaveLength(1)
+    expect(within(nav).queryByRole('region', { name: 'Sizi bekleyenler' })).toBeNull()
+    for (const gone of ['Onaylar', 'Beklenenler', 'Bildirimler']) expect(within(nav).queryByRole('button', { name: new RegExp(`^${gone}`) })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: /^Sorular/ })).toBeNull()
     for (const g of ['Çalışma', 'Bilgi', 'Müşteri']) expect(within(nav).getByRole('group', { name: g })).toBeTruthy()
     expect(within(nav).getAllByRole('link', { name: /^Projeler/ })).toHaveLength(1)
     for (const l of ['İşler', 'Plan', 'Ajanlar', 'Sohbet', 'Sorular', 'Kararlar', "Spec'ler", 'Belgeler', 'Mimari', 'Raporlar', 'İsterler', 'Teslimler', 'Riskler']) {

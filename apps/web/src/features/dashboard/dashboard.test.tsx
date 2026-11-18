@@ -10,19 +10,49 @@ import { ProjectInfoCard } from './ProjectInfo'
 import { useProjectStats } from './mocks'
 
 const wrap = (ui: React.ReactNode, at = '/') => render(<MemoryRouter initialEntries={[at]}>{ui}</MemoryRouter>)
-const badge = (name: string) => screen.getByRole('heading', { name: new RegExp(`^${name}`) })
+const kpi = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}: `) })
+const kpiN = (name: string) => Number(kpi(name).getAttribute('aria-label')!.split(': ')[1])
 
 describe('dashboard', () => {
   beforeEach(() => act(() => useStore.getState().resetMock()))
 
-  it('pano sayaçları store ile aynı ve canlı güncellenir', () => {
+  it('pano KPI kartları store ile aynı ve canlı güncellenir', () => {
     wrap(<WaitingPage />)
     const c = selectCountsFor(useStore.getState())
-    expect(badge('Sorular').textContent).toContain(String(c.questions))
-    expect(badge('Onaylar').textContent).toContain(String(c.approvals))
+    expect(kpiN('Açık sorular')).toBe(c.questions)
+    expect(kpiN('İmza/onay bekleyen')).toBe(c.approvals)
+    expect(kpiN('Beklenenler')).toBe(c.expectations)
     const open = useStore.getState().questions.find((q) => q.status === 'open')!
     act(() => useStore.getState().answerQuestion(open.id, { optionId: null, custom: 'x' }))
-    expect(badge('Sorular').textContent).toContain(String(c.questions - 1))
+    expect(kpiN('Açık sorular')).toBe(c.questions - 1)
+  })
+
+  it('KPI kartları ilgili listeye gider', () => {
+    wrap(<WaitingPage />)
+    expect(kpi('Açık sorular').getAttribute('href')).toMatch(/^\/sorular/)
+    expect(kpi('İmza/onay bekleyen').getAttribute('href')).toMatch(/^\/onaylar/)
+    expect(kpi('Okunmamış bildirim').getAttribute('href')).toMatch(/^\/bildirimler/)
+    expect(kpi('Geciken işler').getAttribute('href')).toContain('/isler?qk=overdue')
+    expect(kpi('Engelli işler').getAttribute('href')).toContain('f.status=blocked')
+    expect(kpi('Beklenenler').getAttribute('href')).toContain('k=beklenen')
+  })
+
+  it('Sıradaki kararların soru ve onayı birleştirir; acil önce, satırdan Cevapla/İmzala', () => {
+    wrap(<WaitingPage />)
+    const list = screen.getByRole('list', { name: 'Sıradaki kararlar' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(within(list).getAllByRole('button', { name: /cevapla$/ }).length).toBeGreaterThan(0)
+    expect(within(rows[0]).getByText('Acil')).toBeTruthy()
+    const firstNonUrgent = rows.findIndex((r) => !within(r).queryByText('Acil'))
+    if (firstNonUrgent >= 0) rows.slice(firstNonUrgent).forEach((r) => expect(within(r).queryByText('Acil')).toBeNull())
+  })
+
+  it('proje sağlığı kartları ve aktif cycle ilerlemesi gösterilir', () => {
+    wrap(<WaitingPage />)
+    const health = screen.getByRole('list', { name: 'Proje sağlığı' })
+    expect(within(health).getAllByRole('progressbar').length).toBeGreaterThan(useStore.getState().projects.length - 1)
+    expect(within(health).getAllByRole('progressbar', { name: /Cycle/ }).length).toBeGreaterThan(0)
   })
 
   it('proje filtresi aramaya göre daraltır', () => {
@@ -41,7 +71,7 @@ describe('dashboard', () => {
     act(() => useStore.getState().setCustomerView(true))
     wrap(<WaitingPage />)
     const customerOpen = s.questions.filter((q) => q.status === 'open' && q.visibility === 'customer').length
-    expect(badge('Sorular').textContent).toContain(String(customerOpen))
+    expect(kpiN('Açık sorular')).toBe(customerOpen)
     expect(screen.getByText(/Müşteri görünümü/)).toBeTruthy()
   })
 })
@@ -63,6 +93,12 @@ describe('proje ve genel sayfalar', () => {
     wrap(<Routes><Route path="/projeler/:projectId" element={el} /><Route path="/riskler" element={el} /></Routes>, path === 'riskler' ? '/riskler' : '/projeler/sr')
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy()
   })
+  it('ayarlar görünümde Animasyonlar açıklamasını gösterir, Hareket yok', () => {
+    wrap(<SettingsPage />)
+    expect(screen.getByText('Animasyonlar')).toBeTruthy()
+    expect(screen.getByText(/Azaltılmış: yalnız solma; Kapalı: animasyon yok\./)).toBeTruthy()
+    expect(screen.queryByText('Hareket')).toBeNull()
+  })
   it('bildirimler ve ayarlar çizilir', () => {
     wrap(<NotificationsPage />)
     expect(screen.getByRole('table', { name: 'Bildirimler' })).toBeTruthy()
@@ -79,8 +115,8 @@ describe('kapsam ve sıralama', () => {
     const want = s.questions.filter((q) => q.status === 'open' && q.projectId === pid).length
     act(() => useStore.getState().setScope([pid]))
     wrap(<WaitingPage />)
-    expect(badge('Sorular').textContent).toContain(String(want))
-    expect(within(screen.getByRole('table', { name: 'Projelerin durumu' })).getAllByRole('row')).toHaveLength(2)
+    expect(kpiN('Açık sorular')).toBe(want)
+    expect(within(screen.getByRole('list', { name: 'Proje sağlığı' })).getAllByRole('listitem')).toHaveLength(1)
   })
   it('çoklu kapsamda riskler Proje sütunu gösterir, tek projede gizler', () => {
     wrap(<RisksPage />, '/riskler')
