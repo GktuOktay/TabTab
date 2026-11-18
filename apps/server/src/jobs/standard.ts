@@ -1,0 +1,86 @@
+import type { AuditService } from '../audit/service.js'
+import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handlers.js'
+import type { BackupService } from '../backup/service.js'
+import type { Clock } from '../clock.js'
+import type { JobDef } from './runner.js'
+import type { JobExecutor } from './worker.js'
+
+// Standart iş seti (spec-0001 §13): artımlı doğrulama saatlik, tam doğrulama Pazar 02:00, yedek 02:30, temizlik ve
+// WAL checkpoint saatlik, çapa saatlik. Saatler UTC.
+
+export const JOB_AUDIT_INCREMENTAL = 'audit-verify-incremental'
+export const JOB_AUDIT_FULL = 'audit-verify-full'
+
+export interface StandardJobsDeps {
+  dbPath: string
+  clock: Clock
+  exec: JobExecutor
+  audit: AuditService
+  backup: BackupService | null
+  anchorsDir?: string | undefined
+}
+
+export function standardJobs(d: StandardJobsDeps): JobDef[] {
+  const verify = (mode: 'incremental' | 'full'): JobDef['run'] => async (ctx) => {
+    const cp = mode === 'incremental' ? ctx.lastOk([JOB_AUDIT_INCREMENTAL, JOB_AUDIT_FULL]) : null
+    const seq = typeof cp?.detail.verifiedSeq === 'number' ? cp.detail.verifiedSeq : 0
+    const hash = typeof cp?.detail.verifiedHash === 'string' ? cp.detail.verifiedHash : ''
+    const r = await d.exec<VerifyJobResult>('audit-verify', d.dbPath, {
+      ...(seq > 0 && hash ? { checkpoint: { seq, hash } } : {}),
+      ...(d.anchorsDir ? { anchorsDir: d.anchorsDir } : {}),
+    })
+    const chainOk = r.chain.ok
+    const anchorsOk = r.anchors?.ok ?? true
+    const ok = chainOk && anchorsOk
+    // Başarısızlıkta kontrol noktası ilerletilmez: bir sonraki çalışma aynı yerden tekrar bakar ve alarm sürer.
+    const detail: Record<string, unknown> = {
+      mode,
+      ok,
+      verifiedSeq: r.chain.verifiedSeq,
+      verifiedHash: r.chain.verifiedHash,
+      count: r.chain.count,
+      ...(r.chain.ok ? {} : { brokenAtSeq: r.chain.brokenAtSeq, reason: r.chain.reason }),
+      ...(r.anchors ? { anchors: { ok: r.anchors.ok, checked: r.anchors.checked, lastAnchorSeq: r.anchors.lastAnchorSeq, lastAnchorAt: r.anchors.lastAnchorAt, mismatches: r.anchors.mismatches.slice(0, 20) } } : {}),
+    }
+    return {
+      ok,
+      detail,
+      alarm: 'audit_alarm',
+      alarmTitle: !chainOk ? `Denetim zinciri bozuk (seq ${(r.chain as { brokenAtSeq: number }).brokenAtSeq})` : 'Denetim çapası DB ile uyuşmuyor',
+    }
+  }
+
+  const jobs: JobDef[] = [
+    { name: 'audit-anchor', schedule: { kind: 'hourly' }, run: () => ({ ok: true, detail: { anchored: d.audit.periodicAnchor() } }) },
+    { name: JOB_AUDIT_INCREMENTAL, schedule: { kind: 'hourly' }, run: verify('incremental') },
+    { name: JOB_AUDIT_FULL, schedule: { kind: 'weekly', day: 0, hour: 2, minute: 0 }, run: verify('full') },
+    {
+      name: 'cleanup',
+      schedule: { kind: 'hourly' },
+      run: async () => {
+        const r = await d.exec<CleanupResult>('cleanup', d.dbPath, { nowIso: d.clock.now().toISOString() })
+        return { ok: true, detail: { ...r, burstSummaries: d.audit.flushBursts() } }
+      },
+    },
+    {
+      name: 'wal-checkpoint',
+      schedule: { kind: 'hourly' },
+      run: async () => {
+        const r = await d.exec<CheckpointResult>('wal-checkpoint', d.dbPath)
+        return { ok: r.busy === 0, detail: { ...r } }
+      },
+    },
+  ]
+  if (d.backup) {
+    const backup = d.backup
+    jobs.push({
+      name: 'backup',
+      schedule: { kind: 'daily', hour: 2, minute: 30 },
+      run: async () => {
+        const r = await backup.run()
+        return { ok: true, detail: { file: r.file, weeklyFile: r.weeklyFile, bytes: r.bytes, pruned: r.pruned } }
+      },
+    })
+  }
+  return jobs
+}

@@ -127,14 +127,15 @@ CREATE INDEX `audit_event_record_idx` ON `audit_event` (`record_type`, `record_i
 CREATE INDEX `audit_event_actor_idx` ON `audit_event` (`actor_id`, `at`);
 --> statement-breakpoint
 CREATE TABLE `audit_anchor` (
+	`event_id` text PRIMARY KEY NOT NULL,
 	`seq` integer NOT NULL,
 	`hash` text NOT NULL,
 	`at` text NOT NULL,
 	`kind` text NOT NULL CHECK (`kind` IN ('daily','sign')),
-	`event_id` text NOT NULL,
-	`spooled_at` text,
-	PRIMARY KEY (`seq`, `kind`)
+	`spooled_at` text
 );
+--> statement-breakpoint
+CREATE INDEX `audit_anchor_pending_idx` ON `audit_anchor` (`spooled_at`, `seq`);
 --> statement-breakpoint
 CREATE TABLE `project_counter` (
 	`project_id` text NOT NULL,

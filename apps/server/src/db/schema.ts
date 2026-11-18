@@ -138,14 +138,14 @@ export const auditEvent = sqliteTable(
 export const auditAnchor = sqliteTable(
   'audit_anchor',
   {
+    eventId: text('event_id').primaryKey(),
     seq: integer('seq').notNull(),
     hash: text('hash').notNull(),
     at: text('at').notNull(),
     kind: text('kind', { enum: ['daily', 'sign'] }).notNull(),
-    eventId: text('event_id').notNull(),
     spooledAt: text('spooled_at'),
   },
-  (t) => [primaryKey({ columns: [t.seq, t.kind] })],
+  (t) => [index('audit_anchor_pending_idx').on(t.spooledAt, t.seq)],
 )
 
 export const projectCounter = sqliteTable(

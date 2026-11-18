@@ -22,9 +22,8 @@ export function openDatabase(path: string, opts: OpenOptions = {}): Db {
     db.pragma('synchronous = FULL')
     db.pragma('wal_autocheckpoint = 1000')
     db.pragma('journal_size_limit = 67108864')
-  } else {
-    db.pragma('query_only = ON')
   }
+  // Salt okunur bağlantıda `readonly:true` yazmayı zaten engeller (`query_only` ayrıca konmaz: `VACUUM INTO` yedeği için gerekli).
   db.pragma('foreign_keys = ON')
   return db
 }
