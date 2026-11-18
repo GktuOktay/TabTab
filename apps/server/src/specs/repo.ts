@@ -123,6 +123,8 @@ export interface ApprovalRow {
   decided_at: string | null
   decision_note: string | null
   assertion_json: string | null
+  /** WP-14: açılırken geçerli onay politikası kipi (satır hep taşır; imza onayı `webauthn`). */
+  auth_mode?: 'webauthn' | 'session' | 'auto'
 }
 
 export interface IssueNodeRow {
@@ -335,10 +337,10 @@ export class SpecRepo {
   insertApproval(r: ApprovalRow): void {
     this.db
       .prepare(
-        `INSERT INTO approval (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, type, action, impact, reversible, evidence, requested_by, spec_id, version_n, decided_by, decided_at, decision_note, assertion_json)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @type, @action, @impact, @reversible, @evidence, @requested_by, @spec_id, @version_n, @decided_by, @decided_at, @decision_note, @assertion_json)`,
+        `INSERT INTO approval (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, type, action, impact, reversible, evidence, requested_by, spec_id, version_n, decided_by, decided_at, decision_note, assertion_json, auth_mode)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @type, @action, @impact, @reversible, @evidence, @requested_by, @spec_id, @version_n, @decided_by, @decided_at, @decision_note, @assertion_json, @auth_mode)`,
       )
-      .run(r)
+      .run({ ...r, auth_mode: r.auth_mode ?? 'webauthn' })
   }
 
   updateApproval(id: string, fields: Record<string, Val>, nowIso: string): void {

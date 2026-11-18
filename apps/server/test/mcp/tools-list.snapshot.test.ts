@@ -18,6 +18,7 @@ const EXPECTED = [
   'create_spec_from_decision',
   'get_answers_since',
   'get_approval',
+  'get_approval_policy',
   'get_context',
   'get_decision',
   'get_issue',

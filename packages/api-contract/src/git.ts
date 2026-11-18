@@ -108,7 +108,7 @@ export const GitAction = z
   })
   .openapi('GitAction')
 
-export const GitActionCreated = z.strictObject({ actionId: Ulid, approvalId: Ulid, approvalKey: z.string() }).openapi('GitActionCreated')
+export const GitActionCreated = z.strictObject({ actionId: Ulid, approvalId: Ulid, approvalKey: z.string(), authMode: z.enum(['webauthn', 'session', 'auto']).optional() }).openapi('GitActionCreated')
 
 /** Webhook gövdesi (GitHub biçimi alt kümesi). Başlık: `x-tabtab-signature: sha256=<hmac>`, `x-github-event`. */
 export const GitWebhookPayload = z

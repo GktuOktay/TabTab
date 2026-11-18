@@ -16,7 +16,7 @@ export interface Call {
   headers?: Record<string, string>
 }
 
-type Subject = { subjectType: 'spec' | 'approval' | 'decision' | 'credential' | 'token'; subjectId: string; versionN?: number; bind?: unknown }
+type Subject = { subjectType: 'spec' | 'approval' | 'decision' | 'credential' | 'token' | 'policy'; subjectId: string; versionN?: number; bind?: unknown }
 
 export class CeoApi {
   private csrf: string | null = null

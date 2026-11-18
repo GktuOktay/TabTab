@@ -14,9 +14,11 @@ export const Approval = z
     evidence: z.array(z.string()),
     requestedBy: Actor,
     specId: Ulid.nullable(),
-    decision: z.strictObject({ by: z.literal('ceo'), at: IsoDateTime, note: z.string() }).nullable(),
+    decision: z.strictObject({ by: z.enum(['ceo', 'policy']), at: IsoDateTime, note: z.string() }).nullable(),
     /** İmza onayında hangi spec sürümü için (sunucu). */
     versionN: z.number().int().min(1).nullable().optional(),
+    /** Açılırken geçerli onay politikası kipi (WP-14): `session` ise karar passkey istemez. */
+    authMode: z.enum(['webauthn', 'session', 'auto']).optional(),
   })
   .openapi('Approval')
 

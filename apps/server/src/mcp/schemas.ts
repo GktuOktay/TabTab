@@ -328,7 +328,7 @@ export const GetApprovalOutput = z
     id: S,
     key: S,
     status: S,
-    decision: z.object({ by: z.literal('ceo'), at: S }).strict().nullable(),
+    decision: z.object({ by: z.enum(['ceo', 'policy']), at: S }).strict().nullable(),
     untrusted: z.object({ note: S }).strict(),
   })
   .strict()
@@ -409,4 +409,4 @@ export const RequestGitActionToolInput = z
     ...ReqIdem,
   })
   .strict()
-export const RequestGitActionToolOutput = z.object({ actionId: S, approvalId: S, approvalKey: S, state: z.literal('requested') }).strict()
+export const RequestGitActionToolOutput = z.object({ actionId: S, approvalId: S, approvalKey: S, state: z.enum(['requested', 'approved']), authMode: z.enum(['webauthn', 'session', 'auto']) }).strict()

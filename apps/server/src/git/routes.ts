@@ -29,7 +29,7 @@ export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get(`${P}/pulls`, { config: G('git_pull') }, async (request) => ({ items: git.pulls(principalOf(request), param(request)) }))
   app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: git.actions(principalOf(request), param(request)) }))
   app.post(`${P}/actions`, { config: { action: 'requestGitAction', recordType: 'git_action', idem: 'create' } }, async (request, reply) => {
-    const out = audited(reply, git.requestAction(writeCtx(request), param(request), parse(RequestGitActionInput, request.body)))
+    const out = audited(reply, await git.requestAction(writeCtx(request), param(request), parse(RequestGitActionInput, request.body)))
     return reply.code(201).send(out)
   })
 

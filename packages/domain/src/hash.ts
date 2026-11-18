@@ -90,6 +90,11 @@ export function credChallenge(i: { action: 'add' | 'remove'; credentialId?: stri
   return challengeBytes('tabtab-cred-v1', [i.action, i.credentialId ?? '', i.nonce])
 }
 
+/** Onay politikası değişikliği (WP-14): kapsam (`*` ya da proje id), tür, yeni kip (`inherit` = geçersiz kılmayı kaldır). */
+export function policyChallenge(i: { scope: string; kind: string; mode: string; nonce: string }): Uint8Array {
+  return challengeBytes('tabtab-policy-v1', [i.scope, i.kind, i.mode, i.nonce])
+}
+
 /** Denetim zinciri: `sha256_hex(prev_hash ‖ canonical_json(olay))` (§6.1; birleştirme ayraçsız, ilk satırda prev = 64 sıfır). */
 export const GENESIS_HASH = '0'.repeat(64)
 export function auditHash(prevHash: string, event: unknown): string {
