@@ -67,6 +67,9 @@ test('B4: ajan MCP ile push ister → onay görünür → CEO passkey ile onayla
     await dialog.getByLabel('Not (gerekçe)').fill('Önce PR incelemesi.')
     await dialog.getByRole('button', { name: 'Reddet' }).click()
     await expect(dialog).toBeHidden()
+    // Pencere kararı beklemeden kapanır: karar sunucuda yazılana kadar (Karara bağlanan listesinde görünene dek) bekle.
+    await ceo.getByRole('radio', { name: 'Karara bağlanan' }).click()
+    await expect(ceo.getByRole('list', { name: 'Onay istekleri' }).getByText(ap2.title)).toBeVisible()
     const acts2 = (await api.ok(api.call('GET', `/projects/${p.id}/git/actions`))).json.items as Array<{ id: string; status: string }>
     expect(acts2.find((a) => a.id === reject.s.actionId)!.status).toBe('rejected')
     expect(calls().filter((x) => x.actionId === reject.s.actionId)).toHaveLength(0)
