@@ -1,0 +1,98 @@
+/** Soru ve karar kuralları: K-14..K-17, K-15a (spec-0001 §7.2, §20.13). */
+import { deny, ok, violation, type Result } from '../result.js'
+import type { Decision, Principal, Question } from '../types.js'
+
+const actorOf = (p: Principal): string => (p.kind === 'ceo' ? 'ceo' : p.kind === 'agent' ? p.agentId : `system:${p.job}`)
+
+export interface AnswerInput {
+  /** null = "Hiçbiri, şöyle olsun". */
+  optionId: string | null
+  custom?: string
+  comment?: string
+}
+
+/**
+ * K-14: soru yalnız CEO tarafından cevaplanır (oturum yeter, WebAuthn yok). Soru `open` olmalı (`question_closed`).
+ * Şık sorunun şıklarından biri olmalı; `null` ise özel metin gerekir.
+ */
+export function canAnswer(q: Pick<Question, 'key' | 'status' | 'options'> | undefined, input: AnswerInput, p: Principal): Result {
+  if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) soru cevaplayamaz.`)
+  if (!q) return deny('not_found', 'Soru bulunamadı.')
+  if (q.status !== 'open') return violation('question_closed', `${q.key} cevaplanmış ya da kapalı.`)
+  if (input.optionId !== null && !q.options.some((o) => o.id === input.optionId)) return deny('validation_failed', 'Şık bu soruya ait değil.', { fields: [{ path: 'optionId', code: 'unknown' }] })
+  if (input.optionId === null && !input.custom?.trim() && q.options.length) return deny('validation_failed', '"Hiçbiri" için özel cevap metni gerekir.', { fields: [{ path: 'custom', code: 'required' }] })
+  return ok()
+}
+
+/** K-15a: ajan yalnız kendi açtığı ve `open` soruyu geri çekebilir; CEO her açık soruyu. Gerekçe zorunlu. */
+export function canWithdraw(q: Pick<Question, 'key' | 'status' | 'askedBy'> | undefined, reason: string, p: Principal): Result {
+  if (!q) return deny('not_found', 'Soru bulunamadı.')
+  if (p.kind === 'system') return deny('agent_not_allowed', 'Sistem soru geri çekemez.')
+  if (p.kind === 'agent' && q.askedBy !== p.agentId) return deny('agent_not_allowed', `Ajan (${p.agentId}) yalnız kendi sorusunu geri çekebilir.`)
+  if (q.status !== 'open') return violation('question_closed', `${q.key} açık değil.`)
+  if (!reason.trim()) return deny('validation_failed', 'Geri çekme gerekçesi zorunlu.', { fields: [{ path: 'reason', code: 'required' }] })
+  return ok()
+}
+
+/** K-16: yalnız CEO; soru `answered` olmalı. Karar `proposed` doğar; ölçütler şık artı/eksilerinden; `answers` bağı. */
+export function buildDecisionFromQuestion(
+  q: Question,
+  p: Principal,
+  n: number,
+  at: string,
+): Result<{ decision: Decision }> {
+  if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) karar oluşturamaz.`)
+  if (q.status !== 'answered' || !q.answer) return violation('wrong_stage', `${q.key} cevaplanmadan karara dönüştürülemez.`)
+  let options = q.options.map((o) => ({ id: o.id, label: o.label, summary: `Artı: ${o.pros}. Eksi: ${o.cons}.` }))
+  let chosen = q.answer.optionId
+  if (chosen === null) {
+    options = [...options, { id: 'ozel', label: 'Özel karar', summary: q.answer.custom ?? '' }]
+    chosen = 'ozel'
+  }
+  const criteria = q.options.flatMap((o) => [`Artı · ${o.label}: ${o.pros}`, `Eksi · ${o.label}: ${o.cons}`])
+  return ok({
+    decision: {
+      id: `adr-${n}`,
+      key: `ADR-${n}`,
+      title: q.title,
+      status: 'proposed',
+      kind: 'karar',
+      projectId: q.projectId,
+      phaseId: q.phaseId,
+      visibility: q.visibility,
+      links: { from: [q.id], to: [] },
+      createdAt: at,
+      updatedAt: at,
+      context: q.body,
+      options,
+      criteria,
+      scores: {},
+      chosenOptionId: chosen,
+      rationale: [q.answer.custom, q.answer.comment].filter(Boolean).join(' · '),
+      consequences: '',
+      supersededBy: null,
+      sourceQuestionId: q.id,
+      comments: [],
+    },
+  })
+}
+
+/** K-17: kabul — karar `proposed`, seçenek kararın şıkkı (C+W). */
+export function canAcceptDecision(d: Pick<Decision, 'key' | 'status' | 'options'> | undefined, optionId: string, p: Principal, assertion: boolean): Result {
+  if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) karar kabul edemez.`)
+  if (!assertion) return deny('webauthn_required', 'Karar kabulü için passkey doğrulaması gerekir.')
+  if (!d) return deny('not_found', 'Karar bulunamadı.')
+  if (d.status !== 'proposed') return violation('wrong_stage', `${d.key} önerilmiş durumda değil.`)
+  if (!d.options.some((o) => o.id === optionId)) return deny('validation_failed', 'Seçenek bu kararın şıkkı değil.', { fields: [{ path: 'optionId', code: 'unknown' }] })
+  return ok()
+}
+
+/** K-17: yerini alma — eski karar `accepted` olmalı; başlık ve gerekçe zorunlu (C+W). */
+export function canSupersede(d: Pick<Decision, 'key' | 'status'> | undefined, input: { title: string; reason: string }, p: Principal, assertion: boolean): Result {
+  if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) kararın yerini alamaz.`)
+  if (!assertion) return deny('webauthn_required', 'Yerini alma için passkey doğrulaması gerekir.')
+  if (!d) return deny('not_found', 'Karar bulunamadı.')
+  if (d.status !== 'accepted') return violation('wrong_stage', `${d.key} kabul edilmiş değil; yalnız kabul edilmiş karar yerini bırakır.`)
+  if (!input.title.trim()) return deny('validation_failed', 'Başlık boş olamaz.', { fields: [{ path: 'title', code: 'required' }] })
+  return ok()
+}

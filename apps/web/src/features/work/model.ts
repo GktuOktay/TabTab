@@ -35,6 +35,7 @@ export const STAGES: Array<{ id: StageId; label: string }> = [
 ]
 
 const REQUIRED_GATES: Record<Spec['lane'], Spec['gates'][number]['name'][]> = {
+  0: [],
   1: [],
   2: ['spec-critic'],
   3: ['spec-critic', 'appsec', 'architecture-board'],

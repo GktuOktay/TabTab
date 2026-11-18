@@ -268,6 +268,9 @@ function build(d: Draft, i: number): Issue {
     sequence: Number(/(\d+)$/.exec(d.key)?.[1] ?? 0),
     workPackageId: d.workPackageId,
     specRef: d.specRef,
+    // Spec yüzünden engelli iş (§20.2): engel kaydı spec'i ve önceki durumu taşır; elle engellenenlerde yok.
+    blockedBySpecId: d.status === 'blocked' && d.specRef ? d.specRef.split(' ')[0] : null,
+    blockedPrevStatus: d.status === 'blocked' && d.specRef ? 'todo' : null,
   }
 }
 

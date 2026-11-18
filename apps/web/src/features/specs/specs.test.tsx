@@ -36,7 +36,7 @@ describe('spec detay: imza akışı', () => {
 
   it('İmzala → modal → passkey → imzalı ve kilitli, bağlı görev bilgisi', async () => {
     // Sayı store'un dönüş değerinden gelir: yalnız Engelli işler Yapılacak'a geçer (sri-43 devam ediyor, sayılmaz).
-    act(() => useStore.setState((s) => ({ issues: s.issues.map((t) => (t.id === 'sri-44' || t.id === 'sri-45' ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked` } : t)) })))
+    act(() => useStore.setState((s) => ({ issues: s.issues.map((t) => (t.id === 'sri-44' || t.id === 'sri-45' ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked`, blockedBySpecId: 'spec-0004', blockedPrevStatus: 'todo' as const } : t)) })))
     renderSpec()
     fireEvent.click(screen.getByRole('button', { name: 'İmzala' }))
     const dialog = screen.getByRole('dialog')

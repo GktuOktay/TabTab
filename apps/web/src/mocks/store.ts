@@ -87,9 +87,39 @@ import type {
   WorkPackage,
   WorkSettings,
 } from '@tabtab/domain'
+import {
+  AGENT_ACTIONS as DOMAIN_AGENT_ACTIONS,
+  authorize,
+  buildAuditRecord,
+  buildDecisionFromQuestion,
+  buildSpecFromDecision,
+  canAcceptDecision,
+  canAnswer,
+  canStart,
+  canSupersede,
+  canSign,
+  checkProject,
+  checkRange,
+  checkTitle,
+  firstDeny,
+  planCreateIssue,
+  planGate,
+  planReject,
+  planRelation,
+  planRequestChange,
+  planRevise,
+  planSetParent,
+  planSign,
+  planSubmit,
+  routeApproval,
+  toMockAuditEvent,
+  type AuthzContext,
+  type Clock,
+  type IdGen,
+  type Result,
+} from '@tabtab/domain'
 import { agents } from './seed/core'
 import { goals, phases, projects, workPackages } from './seed/core'
-import { hashBody } from './hash'
 import { CEO, actorOf, mockAgent } from './principal'
 import { PROJECT_COLORS, clearSavedProjects, isLogoDataUrl, loadSavedProjects, saveProjects, shortOf, slugify } from './projects'
 import { cycles, issueStates, issues, labels, modules } from './seed/issues'
@@ -217,6 +247,8 @@ export interface StoreActions {
    * 'failed' en az bir bulgu ister; 'passed' bulgu kabul etmez ve kapının eski bulgularını kapatır. Tüm kapılar geçince ve açık bulgu kalmayınca spec "İmza bekliyor"a geçer.
    */
   passGate: (id: string, gate: GateName, result: 'passed' | 'failed', findings?: Array<{ severity: SpecFinding['severity']; text: string }>, as?: Principal) => boolean
+  /** Taslağı gönderir (SP-8): kapı gerekmiyorsa doğrudan "İmza bekliyor", değilse "İnceleme". Ajan yalnız kendi spec'ini. */
+  submitSpec: (id: string, as?: Principal) => boolean
   /** Kabul edilen karardan spec taslağı açar (karar -> spec bağı). Yeni spec id'si. */
   createSpecFromDecision: (decisionId: string, input?: { title?: string; body?: string }, as?: Principal) => string | null
   /** Gerekçe zorunlu; imzalı olmayan spec'e uygulanır; bağlı onayı kapatır. Yalnız CEO. */
@@ -445,7 +477,6 @@ const messageLinkPatch = (s: MockData, messageId: string | undefined, kind: Conv
 
 const projectName = (s: MockData, id: string) => s.projects.find((p) => p.id === id)?.title ?? id
 
-const INVERSE: Record<RelationType, RelationType> = { blocks: 'blocked_by', blocked_by: 'blocks', relates: 'relates', duplicate: 'duplicate' }
 const PRIORITY_NAME: Record<Priority, string> = { urgent: 'Acil', high: 'Yüksek', medium: 'Orta', low: 'Düşük', none: 'Yok' }
 const FIELD_NAME: Record<string, string> = {
   title: 'Başlık',
@@ -502,6 +533,10 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
   }
   if (!activity.length) return null
   if (p.status) next.stateId = p.stateId as string
+  if (p.status && p.status !== 'blocked') {
+    next.blockedBySpecId = null // §20.2: engelden çıkışta engel kaydı temizlenir
+    next.blockedPrevStatus = null
+  }
   next.updatedAt = at
   next.activity = [...t.activity, ...activity]
   return next
@@ -511,44 +546,17 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
 
 export { CEO, actorOf }
 
-/** Ajanın yapabildiği eylemler. Listede olmayan her eylem (imza, onay/ret, cevap, karar, silme, ayar…) ajan için reddedilir. */
-export const AGENT_ACTIONS: ReadonlySet<string> = new Set([
-  'createQuestion',
-  'addComment',
-  'addIssueComment',
-  'createIssue',
-  'createTask',
-  'updateIssue',
-  'moveIssue',
-  'bulkUpdate',
-  'setTaskStatus',
-  'setTaskPaused',
-  'setIssueParent',
-  'addRelation',
-  'removeRelation',
-  'createDoc',
-  'addDoc',
-  'updateDoc',
-  'sendMessage',
-  'createDiagram',
-  'createDiagramPin',
-  'handleDiagramRequest',
-  'proposeDiagramChange',
-  'reviseSpec',
-  'createSpecFromDecision',
-  'createCycle',
-  'updateCycle',
-  'createModule',
-  'updateModule',
-  'createLabel',
-  'passGate',
-  'linkPullRequest',
-  'setCiStatus',
-])
+/** Ajanın yapabildiği eylemler: yetki matrisinden türetilir (`packages/domain/src/authz.ts`). Listede olmayan her eylem ajan için reddedilir. */
+export const AGENT_ACTIONS: ReadonlySet<string> = DOMAIN_AGENT_ACTIONS
 
-/** Denetim kaydına ekler (yalnız ekleme). */
+/** Domain portları: saat ve kimlik üretici. */
+const clock: Clock = { nowIso }
+const ids: IdGen = { next: (prefix = 'x') => nid(prefix) }
+
+/** Denetim kaydına ekler (yalnız ekleme). Olay domain'de üretilir (`buildAuditRecord`), arayüz biçimine çevrilir. */
 function log(p: Principal, action: string, recordType: string, recordId: string, result: AuditResult, summary: string, before: string | null = null, after: string | null = null) {
-  const e: AuditEvent = { id: nid('au'), at: nowIso(), actor: actorOf(p), action, recordType, recordId, summary, before, after, result }
+  const rec = buildAuditRecord({ principal: p, via: 'rest', action, recordType, recordId, result: result === 'başarılı' ? 'ok' : 'denied', reason: result === 'başarılı' ? null : summary, before, after, summary }, clock, ids)
+  const e: AuditEvent = toMockAuditEvent(rec)
   useStore.setState((s) => ({ audit: [...s.audit, e] }))
 }
 
@@ -561,11 +569,15 @@ function deny(p: Principal, action: string, recordType: string, recordId: string
   return false
 }
 
-/** Ajan yetkisini denetler: izin yoksa reddeder ve null döner. */
-function guard(as: Principal | undefined, action: string, recordType: string, recordId: string): Principal | null {
+/**
+ * K-1: yetkiyi domain matrisine sorar. İzin yoksa reddeder ve null döner.
+ * Mock'ta passkey doğrulaması simüle edilir (`assertion: true`); sunucuda gerçek WebAuthn assertion gerekir.
+ */
+function guard(as: Principal | undefined, action: string, recordType: string, recordId: string, ctx: AuthzContext = {}): Principal | null {
   const p = as ?? CEO
-  if (p.kind !== 'ceo' && !AGENT_ACTIONS.has(action)) {
-    deny(p, action, recordType, recordId, `Ajan (${actorOf(p)}) ${action} eylemini yapamaz.`)
+  const r = authorize(p, action, { assertion: true, ...ctx })
+  if (!r.ok) {
+    deny(p, action, recordType, recordId, r.reason)
     return null
   }
   return p
@@ -577,44 +589,30 @@ const bump = (version: string): string => {
   return Number.isFinite(last) ? [...parts.slice(0, -1), String(last + 1)].join('.') : `${version}.1`
 }
 
-const specGatesOk = (sp: Spec) => sp.gates.every((g) => g.status === 'passed' || g.status === 'na')
-const specOpenFindings = (sp: Spec) => sp.findings.filter((f) => f.open).length
-
-/** İş bu spec'e bağlı mı: spec.links.to, iş.specRef, iş.links.from ya da spec türünde ref. */
-export const isLinkedToSpec = (sp: Spec, t: Issue): boolean =>
-  sp.links.to.includes(t.id) || t.links.from.includes(sp.id) || t.specRef?.split(' ')[0] === sp.id || t.refs.some((r) => r.kind === 'spec' && r.id === sp.id)
-
-/** İşin bağlı olduğu, imzalı olmayan spec'ler. */
-export const unsignedSpecsOf = (specsList: Spec[], t: Issue): Spec[] => specsList.filter((sp) => sp.status !== 'signed' && isLinkedToSpec(sp, t))
-
-/** İmzasız spec varken bu durum gruplarına (Yapılacak, Devam, İnceleme, Tamam) geçilemez. Backlog, Engelli ve İptal serbesttir. */
-const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing', 'review', 'done'])
-
-/**
- * TEK KURAL: imzasız spec'e bağlı iş, mevcut durumu ne olursa olsun (backlog dahil) başlatılamaz.
- * `moveIssue`, `updateIssue`, `bulkUpdate` ve `createIssue` hepsi bunu kullanır; ajan için de geçerlidir.
- * Engellenirse gerekçeyi, serbestse null döner.
- */
-export function canStart(t: Issue, target: IssueStatus | undefined, s: Pick<MockData, 'specs'>): string | null {
-  if (!target || !START_STATUSES.has(target)) return null
-  const un = unsignedSpecsOf(s.specs, t)
-  return un.length ? `${t.key} imzasız spec'e bağlı (${un.map((x) => x.key).join(', ')}); imzadan önce "${target}" durumuna geçemez.` : null
-}
+/** Kural dünyası: domain kuralları yalnız bu dilimi okur. */
+const worldOf = (s: Pick<MockData, 'specs' | 'issues' | 'approvals'>) => ({ specs: s.specs, issues: s.issues, approvals: s.approvals })
 
 /** Yamadaki hedef durumu (status ya da stateId) çözer. */
 const patchTarget = (s: MockData, t: Issue, patch: IssuePatch): IssueStatus | undefined =>
   patch.status ?? (patch.stateId ? s.issueStates.find((x) => x.id === patch.stateId && x.projectId === t.projectId)?.slug : undefined)
 
-/** Oluşturma eylemleri için ortak doğrulama: proje var, ad/başlık dolu. Hata iletisi ya da null. */
-function invalidCreate(s: MockData, projectId: string, title: string | undefined, what = 'Başlık'): string | null {
-  if (!s.projects.some((x) => x.id === projectId)) return 'Proje bulunamadı.'
-  return title?.trim() ? null : `${what} boş olamaz.`
-}
-const invalidRange = (start: string, end: string): string | null =>
-  !/^\d{4}-\d{2}-\d{2}$/.test(start ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(end ?? '') ? 'Başlangıç ve bitiş tarihi (YYYY-AA-GG) zorunlu.' : end < start ? 'Bitiş, başlangıçtan önce olamaz.' : null
+const reasonOf = (r: Result): string | null => (r.ok ? null : r.reason)
+
+/** Oluşturma eylemleri için ortak doğrulama (K-13): proje var, ad/başlık dolu. Hata iletisi ya da null. */
+const invalidCreate = (s: MockData, projectId: string, title: string | undefined, what = 'Başlık'): string | null => reasonOf(firstDeny(checkProject(s.projects, projectId), checkTitle(title, what)))
+const invalidRange = (start: string, end: string): string | null => reasonOf(checkRange(start, end))
 function refuseCreate(p: Principal, action: string, recordType: string, recordId: string, reason: string): null {
   deny(p, action, recordType, recordId, reason)
   return null
+}
+
+/** Spec için bekleyen imza onayı açar (§20.1: `awaiting_signature`'a her girişte bir onay). */
+function signApproval(s: Pick<MockData, 'approvals'>, sp: Spec, version: string, at: string, requestedBy: string): Approval {
+  const n = Math.max(0, ...s.approvals.map((a) => keyNumber(a.key))) + 1
+  return {
+    id: `ap-${n}`, key: `ONY-${n}`, title: `${sp.key} v${version} imzanızı bekliyor`, status: 'pending', projectId: sp.projectId, phaseId: sp.phaseId, visibility: 'internal', links: { from: [sp.id], to: [] }, createdAt: at, updatedAt: at,
+    type: 'imza', action: `${sp.key} v${version} sürümünü imzala`, impact: 'Bağlı işler Yapılacak durumuna geçer.', reversible: true, evidence: [], requestedBy, specId: sp.id, decision: null,
+  }
 }
 
 const REPO_URL = /^(https:\/\/|ssh:\/\/|git@)\S+$/
@@ -639,7 +637,11 @@ export const useStore = create<MockStore>()((set, get) => ({
     const p = guard(as, 'answerQuestion', 'question', id)
     if (!p) return
     const q = get().questions.find((x) => x.id === id)
-    if (!q || q.status !== 'open') return
+    const chk = canAnswer(q, input, p)
+    if (!chk.ok || !q) {
+      deny(p, 'answerQuestion', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason) // SP-1: sessiz dönüş yok
+      return
+    }
     const at = nowIso()
     set((s) => ({
       questions: s.questions.map((x) =>
@@ -660,35 +662,34 @@ export const useStore = create<MockStore>()((set, get) => ({
       return { ok: false, reason }
     }
     const p = as ?? CEO
-    if (p.kind === 'agent') return refuse(p, `Ajan (${p.agentId}) imzalayamaz.`)
+    const az = authorize(p, 'signSpec', { assertion: true })
+    if (!az.ok) return refuse(p, az.reason)
     const sp = get().specs.find((x) => x.id === id)
     if (!sp) return refuse(p, 'Spec bulunamadı.')
-    if (sp.status === 'signed') return refuse(p, `${sp.key} zaten imzalı.`)
-    if (sp.status !== 'awaiting_signature') return refuse(p, `${sp.key} "İmza bekliyor" aşamasında değil.`)
-    if (!specGatesOk(sp)) return refuse(p, `${sp.key}: tüm kapılar geçmedi.`)
-    const open = specOpenFindings(sp)
-    if (open > 0) return refuse(p, `${sp.key}: ${open} açık bulgu var.`)
+    const chk = canSign(sp, p, { assertion: true })
+    if (!chk.ok) return refuse(p, chk.reason)
     const at = nowIso()
-    const unblockedIds: string[] = []
-    set((s) => {
-      // İmza, yalnız bu spec'i bekleyen Engelli işleri Yapılacak'a geçirir.
-      const unblocked = s.issues.filter((t) => !t.archived && t.status === 'blocked' && isLinkedToSpec(sp, t) && unsignedSpecsOf(s.specs, t).every((x) => x.id === id))
-      unblockedIds.push(...unblocked.map((t) => t.id))
-      return {
-        specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'signed', updatedAt: at, signature: { by: 'ceo', at, version: x.version, method: 'passkey', bodyHash: hashBody(x.body), body: x.body } } : x)),
-        approvals: s.approvals.map((a) => (a.specId === id && a.status === 'pending' ? { ...a, status: 'approved', updatedAt: at, decision: { by: 'ceo', at, note: '' } } : a)),
-        issues: s.issues.map((t) => (unblockedIds.includes(t.id) ? { ...t, status: 'todo', stateId: `${t.projectId}-todo`, updatedAt: at, activity: [...t.activity, stateActivity(s, t, 'todo', at, 'ceo')] } : t)),
-        expectations: closeExpectations(s.expectations, unblockedIds, `${sp.key} imzası engeli kaldırdı.`, at),
-        notifications: [
-          ...unblocked.map((t) => mk({ kind: 'bildirim', title: `${t.key} durumu değişti`, meta: `ceo · ${projectName(s, t.projectId)}`, projectId: t.projectId, to: `/isler/${t.id}`, recordId: t.id, tone: 'info' })),
-          mk({ kind: 'bildirim', title: `İmzalandı · ${sp.key} v${sp.version}`, meta: `ceo · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'success' }),
-          ...s.notifications.map((n) => (n.recordId && s.approvals.some((a) => a.id === n.recordId && a.specId === id) ? { ...n, read: true } : n)),
-        ],
-      }
-    })
-    ok(p, 'signSpec', 'spec', id, `${sp.key} v${sp.version} imzalandı; ${unblockedIds.length} iş açıldı`, 'awaiting_signature', 'signed')
-    pushFlag({ channel: 'basari', title: `İmzalandı · ${sp.key} v${sp.version}`, description: `${unblockedIds.length} görev başlatılabilir.` })
-    return { ok: true, unblocked: unblockedIds }
+    // K-5 + SP-9: yalnız bu spec yüzünden engelli işler önceki durumuna döner (plan domain'de).
+    const plan = planSign(sp, get(), at)
+    set((s) => ({
+      specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'signed', updatedAt: at, signature: plan.signature } : x)),
+      approvals: s.approvals.map((a) => (plan.approveApprovalIds.includes(a.id) ? { ...a, status: 'approved', updatedAt: at, decision: { by: 'ceo', at, note: '' } } : a)),
+      issues: s.issues.map((t) => {
+        const step = plan.issues.find((x) => x.id === t.id)
+        if (!step) return t
+        if (step.to === null) return { ...t, blockedBySpecId: step.blockedBySpecId, blockedPrevStatus: step.blockedPrevStatus, updatedAt: at }
+        return { ...t, status: step.to, stateId: `${t.projectId}-${step.to}`, blockedBySpecId: null, blockedPrevStatus: null, updatedAt: at, activity: [...t.activity, stateActivity(s, t, step.to, at, 'ceo')] }
+      }),
+      expectations: closeExpectations(s.expectations, plan.unblocked, `${sp.key} imzası engeli kaldırdı.`, at),
+      notifications: [
+        ...s.issues.filter((t) => plan.unblocked.includes(t.id)).map((t) => mk({ kind: 'bildirim', title: `${t.key} durumu değişti`, meta: `ceo · ${projectName(s, t.projectId)}`, projectId: t.projectId, to: `/isler/${t.id}`, recordId: t.id, tone: 'info' })),
+        mk({ kind: 'bildirim', title: `İmzalandı · ${sp.key} v${sp.version}`, meta: `ceo · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'success' }),
+        ...s.notifications.map((n) => (n.recordId && s.approvals.some((a) => a.id === n.recordId && a.specId === id) ? { ...n, read: true } : n)),
+      ],
+    }))
+    ok(p, 'signSpec', 'spec', id, `${sp.key} v${sp.version} imzalandı; ${plan.unblocked.length} iş açıldı`, 'awaiting_signature', 'signed')
+    pushFlag({ channel: 'basari', title: `İmzalandı · ${sp.key} v${sp.version}`, description: `${plan.unblocked.length} görev başlatılabilir.` })
+    return { ok: true, unblocked: plan.unblocked }
   },
 
   reviseSpec: (id, body, note, as) => {
@@ -696,84 +697,78 @@ export const useStore = create<MockStore>()((set, get) => ({
     if (!p) return false
     const sp = get().specs.find((x) => x.id === id)
     if (!sp) return deny(p, 'reviseSpec', 'spec', id, 'Spec bulunamadı.')
-    if (!body.trim()) return deny(p, 'reviseSpec', 'spec', id, 'Spec metni boş olamaz.')
-    if (!note.trim()) return deny(p, 'reviseSpec', 'spec', id, 'Sürüm notu zorunlu.')
-    if (body === sp.body) return deny(p, 'reviseSpec', 'spec', id, 'Metin değişmedi; yeni sürüm açılmadı.')
     const at = nowIso()
+    const plan = planRevise(sp, { body, note }, p, get(), at)
+    if (!plan.ok) return deny(p, 'reviseSpec', 'spec', id, plan.reason)
     const version = bump(sp.version)
-    const wasSigned = sp.signature !== null
+    const wasSigned = plan.signatureRevoked
     set((s) => {
-      const reblock = s.issues.filter((t) => !t.archived && isLinkedToSpec(sp, t) && ['backlog', 'todo', 'doing', 'review'].includes(t.status))
-      const reblockIds = reblock.map((t) => t.id)
-      const title = `${sp.key} v${version} imzanızı bekliyor`
-      const imza = s.approvals.filter((a) => a.specId === id && a.type === 'imza')
-      const pending = imza.find((a) => a.status === 'pending')
-      let approvals = s.approvals
-      if (pending) approvals = approvals.map((a) => (a.id === pending.id ? { ...a, title, updatedAt: at } : a))
-      else if (imza.length) {
-        const last = [...imza].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
-        approvals = approvals.map((a) => (a.id === last.id ? { ...a, status: 'pending', title, action: `${sp.key} v${version} sürümünü imzala`, decision: null, updatedAt: at } : a))
-      } else {
-        const n = Math.max(0, ...s.approvals.map((a) => keyNumber(a.key))) + 1
-        const created: Approval = {
-          id: `ap-${n}`, key: `ONY-${n}`, title, status: 'pending', projectId: sp.projectId, phaseId: sp.phaseId, visibility: 'internal', links: { from: [id], to: [] }, createdAt: at, updatedAt: at,
-          type: 'imza', action: `${sp.key} v${version} sürümünü imzala`, impact: 'Bağlı işler Yapılacak durumuna geçer.', reversible: true, evidence: [], requestedBy: actorOf(p), specId: id, decision: null,
-        }
-        approvals = [created, ...approvals]
-      }
+      const blockIds = plan.reblock.map((x) => x.id)
+      const closed = s.approvals.map((a) => (plan.closeApprovalIds.includes(a.id) ? { ...a, status: 'rejected' as const, updatedAt: at, decision: { by: 'ceo' as const, at, note: 'superseded_by_version' } } : a))
+      const approvals = plan.openApproval ? [signApproval(s, sp, version, at, actorOf(p)), ...closed] : closed
       return {
         specs: s.specs.map((x) =>
           x.id === id
             ? {
                 ...x,
-                body,
+                body: plan.body,
                 version,
-                // Yeni metni kapılar görmedi: sonuçlar sıfırlanır (na kalır), durum incelemeye döner; imza `passGate` ile açılır.
-                status: 'review',
-                gates: x.gates.map((g) => (g.status === 'na' ? g : { ...g, status: 'pending' })),
+                // Yeni metni kapılar görmedi: sonuçlar sıfırlanır (na kalır); imza kapılar geçince açılır.
+                status: plan.status,
+                gates: plan.gates,
                 updatedAt: at,
                 signature: null,
-                signatureHistory: x.signature ? [...x.signatureHistory, { ...x.signature, revokedAt: at, reason: note.trim() }] : x.signatureHistory,
-                versions: [{ version, at, summary: note.trim() }, ...x.versions],
+                signatureHistory: plan.revokedSignature ? [...x.signatureHistory, plan.revokedSignature] : x.signatureHistory,
+                versions: [{ version, at, summary: plan.note }, ...x.versions],
+                authorTokenId: plan.authorTokenId,
+                gateTokens: {},
               }
             : x,
         ),
-        issues: s.issues.map((t) => (reblockIds.includes(t.id) ? { ...t, status: 'blocked', stateId: `${t.projectId}-blocked`, updatedAt: at, activity: [...t.activity, stateActivity(s, t, 'blocked', at, actorOf(p))] } : t)),
+        issues: s.issues.map((t) => {
+          const b = plan.reblock.find((x) => x.id === t.id)
+          return b && blockIds.includes(t.id) ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked`, blockedBySpecId: id, blockedPrevStatus: b.prev, updatedAt: at, activity: [...t.activity, stateActivity(s, t, 'blocked', at, actorOf(p))] } : t
+        }),
         approvals,
         notifications: [mk({ kind: 'bildirim', title: `${sp.key} v${version} hazırlandı${wasSigned ? ' · imza düştü' : ''}`, meta: `${actorOf(p)} · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'warning' }), ...s.notifications],
       }
     })
-    ok(p, 'reviseSpec', 'spec', id, `${sp.key} v${version}: ${note.trim()}${wasSigned ? ' (imza düştü)' : ''}`, `v${sp.version} ${sp.status}`, `v${version} review`)
+    ok(p, 'reviseSpec', 'spec', id, `${sp.key} v${version}: ${plan.note}${wasSigned ? ' (imza düştü)' : ''}${plan.doneIssuesUnaffected.length ? ` · doneIssuesUnaffected: ${plan.doneIssuesUnaffected.join(',')}` : ''}`, `v${sp.version} ${sp.status}`, `v${version} ${plan.status}`)
     pushFlag({ channel: 'bildirim', title: `${sp.key} v${version}`, description: wasSigned ? 'İmza düştü; yeniden imza gerekiyor.' : 'Yeni sürüm hazır.' })
     return true
   },
 
-  passGate: (id, gate, result, findings = [], as) => {
-    const p = guard(as, 'passGate', 'spec', id)
+  submitSpec: (id, as) => {
+    const p = guard(as, 'submitSpec', 'spec', id)
     if (!p) return false
-    // Ajan yalnız kendi kapısını işleyebilir (spec-critic, appsec, architecture-board).
-    if (p.kind === 'agent' && p.agentId !== gate) return deny(p, 'passGate', 'spec', id, `Ajan (${p.agentId}) ${gate} kapısını işleyemez.`)
+    const sp = get().specs.find((x) => x.id === id)
+    if (!sp) return deny(p, 'submitSpec', 'spec', id, 'Spec bulunamadı.')
+    const plan = planSubmit(sp, p)
+    if (!plan.ok) return deny(p, 'submitSpec', 'spec', id, plan.reason)
+    const at = nowIso()
+    set((s) => ({
+      specs: s.specs.map((x) => (x.id === id ? { ...x, status: plan.status, updatedAt: at } : x)),
+      approvals: plan.openApproval ? [signApproval(s, sp, sp.version, at, actorOf(p)), ...s.approvals] : s.approvals,
+      notifications: [mk({ kind: 'bildirim', title: plan.openApproval ? `${sp.key} v${sp.version} imzanızı bekliyor` : `${sp.key} incelemede`, meta: `${actorOf(p)} · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'info' }), ...s.notifications],
+    }))
+    ok(p, 'submitSpec', 'spec', id, `${sp.key} gönderildi`, sp.status, plan.status)
+    return true
+  },
+
+  passGate: (id, gate, result, findings = [], as) => {
+    const p = guard(as, 'passGate', 'spec', id, { gate })
+    if (!p) return false
     const sp = get().specs.find((x) => x.id === id)
     if (!sp) return deny(p, 'passGate', 'spec', id, 'Spec bulunamadı.')
-    if (sp.status !== 'draft' && sp.status !== 'review') return deny(p, 'passGate', 'spec', id, `${sp.key} "${sp.status}" aşamasında; kapı yalnız taslak ya da incelemede işlenir.`)
-    const g = sp.gates.find((x) => x.name === gate)
-    if (!g) return deny(p, 'passGate', 'spec', id, `${sp.key}: ${gate} kapısı yok.`)
-    if (g.status === 'na') return deny(p, 'passGate', 'spec', id, `${sp.key}: ${gate} bu spec için gerekmiyor.`)
-    const clean = findings.filter((f) => f.text.trim())
-    if (result === 'passed' && clean.length) return deny(p, 'passGate', 'spec', id, 'Geçti sonucunda bulgu verilemez.')
-    if (result === 'failed' && !clean.length) return deny(p, 'passGate', 'spec', id, 'Kalan kapı için en az bir bulgu gerekir.')
+    const plan = planGate(sp, { gate, result, findings }, p, ids)
+    if (!plan.ok) return deny(p, 'passGate', 'spec', id, plan.reason)
     const at = nowIso()
-    const added: SpecFinding[] = clean.map((f) => ({ id: nid('f'), gate, severity: f.severity, text: f.text.trim(), open: true }))
-    // Kapının eski bulguları yeni sürümü görüşen aynı kapı tarafından kapanır; yenileri açık eklenir.
-    const nextGates = sp.gates.map((x) => (x.name === gate ? { ...x, status: result } : x))
-    const nextFindings = [...sp.findings.map((f) => (f.gate === gate ? { ...f, open: false } : f)), ...added]
-    const all = nextGates.every((x) => x.status === 'passed' || x.status === 'na') && nextFindings.every((f) => !f.open)
-    const status: Spec['status'] = all ? 'awaiting_signature' : sp.status
     set((s) => ({
-      specs: s.specs.map((x) => (x.id === id ? { ...x, gates: nextGates, findings: nextFindings, status, updatedAt: at } : x)),
-      notifications: all ? [mk({ kind: 'bildirim', title: `${sp.key} v${sp.version} imzanızı bekliyor`, meta: `${actorOf(p)} · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'info' }), ...s.notifications] : s.notifications,
+      specs: s.specs.map((x) => (x.id === id ? { ...x, gates: plan.gates, findings: plan.findings, status: plan.status, updatedAt: at, gateTokens: { ...x.gateTokens, ...(plan.gateToken ? { [gate]: plan.gateToken } : {}) } } : x)),
+      approvals: plan.complete ? [signApproval(s, sp, sp.version, at, actorOf(p)), ...s.approvals] : s.approvals,
+      notifications: plan.complete ? [mk({ kind: 'bildirim', title: `${sp.key} v${sp.version} imzanızı bekliyor`, meta: `${actorOf(p)} · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'info' }), ...s.notifications] : s.notifications,
     }))
-    ok(p, 'passGate', 'spec', id, `${sp.key} ${gate}: ${result}${all ? ' (tüm kapılar geçti, imza bekliyor)' : ''}`, g.status, result)
+    ok(p, 'passGate', 'spec', id, `${sp.key} ${gate}: ${result}${plan.complete ? ' (tüm kapılar geçti, imza bekliyor)' : ''}`, plan.previous, result)
     return true
   },
 
@@ -783,63 +778,40 @@ export const useStore = create<MockStore>()((set, get) => ({
     const s0 = get()
     const d = s0.decisions.find((x) => x.id === decisionId)
     if (!d) return null
-    if (d.status !== 'accepted') {
-      deny(p, 'createSpecFromDecision', 'decision', decisionId, `${d.key} kabul edilmeden spec açılamaz.`)
+    const at = nowIso()
+    const n = Math.max(0, ...s0.specs.map((x) => keyNumber(x.key))) + 1
+    const built = buildSpecFromDecision(d, input, p, n, at)
+    if (!built.ok) {
+      deny(p, 'createSpecFromDecision', 'decision', decisionId, built.reason)
       return null
     }
-    const n = Math.max(0, ...s0.specs.map((x) => keyNumber(x.key))) + 1
-    const key = `spec-${String(n).padStart(4, '0')}`
-    const at = nowIso()
-    const chosen = d.options.find((o) => o.id === d.chosenOptionId)
-    const title = input.title?.trim() || d.title
-    const spec: Spec = {
-      id: key,
-      key,
-      title,
-      status: 'draft',
-      phaseId: d.phaseId,
-      projectId: d.projectId,
-      visibility: 'internal',
-      links: { from: [d.id], to: [] },
-      createdAt: at,
-      updatedAt: at,
-      version: '0.1',
-      lane: 2,
-      gates: [{ name: 'spec-critic', status: 'pending' }, { name: 'appsec', status: 'pending' }, { name: 'architecture-board', status: 'na' }],
-      findings: [],
-      signature: null,
-      signatureHistory: [],
-      body: input.body ?? `## Amaç\n\n${title}.\n\n## Kapsam\n\n- Karar: ${d.key}${chosen ? ` (${chosen.label})` : ''}\n\n## Kabul ölçütleri\n\n1. AS-1: ${d.key} kararı uygulanır.`,
-      versions: [{ version: '0.1', at, summary: `${d.key} kararından oluşturuldu` }],
-      comments: [],
-    }
+    const spec = built.spec
     set((st) => ({
       specs: [spec, ...st.specs],
-      decisions: st.decisions.map((x) => (x.id === d.id ? { ...x, updatedAt: at, links: { ...x.links, to: [...x.links.to, key] } } : x)),
-      notifications: [mk({ kind: 'bildirim', title: `${key} taslağı açıldı`, meta: `${actorOf(p)} · ${d.key}`, projectId: d.projectId, to: `/p/${d.projectId}/specler/${key}`, recordId: key, tone: 'info' }), ...st.notifications],
+      decisions: st.decisions.map((x) => (x.id === d.id ? { ...x, updatedAt: at, links: { ...x.links, to: [...x.links.to, spec.key] } } : x)),
+      notifications: [mk({ kind: 'bildirim', title: `${spec.key} taslağı açıldı`, meta: `${actorOf(p)} · ${d.key}`, projectId: d.projectId, to: `/p/${d.projectId}/specler/${spec.key}`, recordId: spec.key, tone: 'info' }), ...st.notifications],
     }))
-    ok(p, 'createSpecFromDecision', 'spec', key, `${d.key} -> ${key}`, null, 'draft')
-    return key
+    ok(p, 'createSpecFromDecision', 'spec', spec.key, `${d.key} -> ${spec.key}`, null, 'draft')
+    return spec.key
   },
 
   requestSpecChange: (id, reason, as) => {
     const p = guard(as, 'requestSpecChange', 'spec', id)
     if (!p) return false
     const sp = get().specs.find((x) => x.id === id)
-    if (!sp) return false
-    if (!reason.trim()) return deny(p, 'requestSpecChange', 'spec', id, 'Değişiklik gerekçesi zorunlu.')
-    if (sp.status === 'signed' || sp.status === 'rejected') return deny(p, 'requestSpecChange', 'spec', id, `${sp.key} ${sp.status === 'signed' ? 'imzalı' : 'reddedilmiş'}; bu eylem uygulanamaz.`)
+    if (!sp) return deny(p, 'requestSpecChange', 'spec', id, 'Spec bulunamadı.') // SP-1: sessiz dönüş yok
+    const plan = planRequestChange(sp, reason, p, get().approvals)
+    if (!plan.ok) return deny(p, 'requestSpecChange', 'spec', id, plan.reason)
     const at = nowIso()
-    const note = reason.trim()
     set((s) => ({
-      specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'changes_requested', updatedAt: at, comments: [...x.comments, { id: nid('c'), author: 'ceo', text: note, at }] } : x)),
-      approvals: s.approvals.map((a) => (a.specId === id && a.status === 'pending' ? { ...a, status: 'rejected', updatedAt: at, decision: { by: 'ceo', at, note } } : a)),
+      specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'changes_requested', updatedAt: at, comments: [...x.comments, { id: nid('c'), author: 'ceo', text: plan.note, at }] } : x)),
+      approvals: s.approvals.map((a) => (plan.rejectApprovalIds.includes(a.id) ? { ...a, status: 'rejected', updatedAt: at, decision: { by: 'ceo', at, note: plan.note } } : a)),
       notifications: [
         mk({ kind: 'bildirim', title: `Değişiklik istendi · ${sp.key}`, meta: `ceo · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'warning' }),
         ...s.notifications.map((n) => (n.recordId && s.approvals.some((a) => a.id === n.recordId && a.specId === id) ? { ...n, read: true } : n)),
       ],
     }))
-    ok(p, 'requestSpecChange', 'spec', id, `${sp.key}: ${note}`, sp.status, 'changes_requested')
+    ok(p, 'requestSpecChange', 'spec', id, `${sp.key}: ${plan.note}`, sp.status, 'changes_requested')
     pushFlag({ channel: 'bildirim', title: `Değişiklik istendi · ${sp.key}`, description: 'business-analyst yeni sürümü hazırlayacak.' })
     return true
   },
@@ -848,20 +820,19 @@ export const useStore = create<MockStore>()((set, get) => ({
     const p = guard(as, 'rejectSpec', 'spec', id)
     if (!p) return false
     const sp = get().specs.find((x) => x.id === id)
-    if (!sp) return false
-    if (!reason.trim()) return deny(p, 'rejectSpec', 'spec', id, 'Ret gerekçesi zorunlu.')
-    if (sp.status === 'signed' || sp.status === 'rejected') return deny(p, 'rejectSpec', 'spec', id, `${sp.key} ${sp.status === 'signed' ? 'imzalı' : 'zaten reddedilmiş'}; bu eylem uygulanamaz.`)
+    if (!sp) return deny(p, 'rejectSpec', 'spec', id, 'Spec bulunamadı.')
+    const plan = planReject(sp, reason, p, get().approvals)
+    if (!plan.ok) return deny(p, 'rejectSpec', 'spec', id, plan.reason)
     const at = nowIso()
-    const note = reason.trim()
     set((s) => ({
-      specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'rejected', updatedAt: at, comments: [...x.comments, { id: nid('c'), author: 'ceo', text: note, at }] } : x)),
-      approvals: s.approvals.map((a) => (a.specId === id && a.status === 'pending' ? { ...a, status: 'rejected', updatedAt: at, decision: { by: 'ceo', at, note } } : a)),
+      specs: s.specs.map((x) => (x.id === id ? { ...x, status: 'rejected', updatedAt: at, comments: [...x.comments, { id: nid('c'), author: 'ceo', text: plan.note, at }] } : x)),
+      approvals: s.approvals.map((a) => (plan.rejectApprovalIds.includes(a.id) ? { ...a, status: 'rejected', updatedAt: at, decision: { by: 'ceo', at, note: plan.note } } : a)),
       notifications: [
         mk({ kind: 'bildirim', title: `Reddedildi · ${sp.key}`, meta: `ceo · ${projectName(s, sp.projectId)}`, projectId: sp.projectId, to: `/p/${sp.projectId}/specler/${sp.id}`, recordId: sp.id, tone: 'danger' }),
         ...s.notifications.map((n) => (n.recordId && s.approvals.some((a) => a.id === n.recordId && a.specId === id) ? { ...n, read: true } : n)),
       ],
     }))
-    ok(p, 'rejectSpec', 'spec', id, `${sp.key}: ${note}`, sp.status, 'rejected')
+    ok(p, 'rejectSpec', 'spec', id, `${sp.key}: ${plan.note}`, sp.status, 'rejected')
     pushFlag({ channel: 'bildirim', title: `Reddedildi · ${sp.key}` })
     return true
   },
@@ -870,18 +841,13 @@ export const useStore = create<MockStore>()((set, get) => ({
     const p = guard(as, 'decideApproval', 'approval', id)
     if (!p) return false
     const ap = get().approvals.find((x) => x.id === id)
-    if (!ap || ap.status !== 'pending') return false
-    const reason = note.trim()
-    if (decision === 'rejected' && !reason) return deny(p, 'decideApproval', 'approval', id, 'Ret gerekçesi zorunlu.')
-    // İmza onayı spec kurallarına bağlıdır: onay = signSpec ön koşulları, ret = rejectSpec.
-    if (ap.type === 'imza' && ap.specId) {
-      const sp = get().specs.find((x) => x.id === ap.specId)
-      if (!sp) return deny(p, 'decideApproval', 'approval', id, 'İmza onayının spec kaydı bulunamadı.')
-      if (sp.status === 'signed' || sp.status === 'rejected') return deny(p, 'decideApproval', 'approval', id, `${sp.key} ${sp.status === 'signed' ? 'zaten imzalı' : 'reddedilmiş'}; bu onay kararlanamaz.`)
-      if (decision === 'approved') return get().signSpec(ap.specId, p).ok
-      // Ret kalıcı değildir: spec "Değişiklik istendi" durumuna döner. Kalıcı ret ayrı eylemdir (`rejectSpec`).
-      return get().requestSpecChange(ap.specId, reason, p)
-    }
+    if (!ap) return deny(p, 'decideApproval', 'approval', id, 'Onay bulunamadı.')
+    const route = routeApproval(ap, get().specs.find((x) => x.id === ap.specId), decision, note, p, true)
+    if (!route.ok) return deny(p, 'decideApproval', 'approval', id, route.reason)
+    // İmza onayı spec kurallarına bağlıdır: onay = signSpec (K-4), ret = requestSpecChange (K-9; kalıcı ret ayrı eylemdir).
+    if (route.route === 'sign') return get().signSpec(route.spec.id, p).ok
+    if (route.route === 'request_change') return get().requestSpecChange(route.spec.id, route.reason, p)
+    const reason = route.reason
     const at = nowIso()
     set((s) => ({
       approvals: s.approvals.map((x) => (x.id === id ? { ...x, status: decision, updatedAt: at, decision: { by: 'ceo', at, note: reason } } : x)),
@@ -953,42 +919,16 @@ export const useStore = create<MockStore>()((set, get) => ({
     if (!p) return null
     const s = get()
     const q = s.questions.find((x) => x.id === questionId)
-    if (!q || q.status !== 'answered' || !q.answer) return null
+    if (!q) return null
     const n = Math.max(0, ...s.decisions.map((d) => keyNumber(d.key))) + 1
-    const id = `adr-${n}`
     const at = nowIso()
-    let options = q.options.map((o) => ({ id: o.id, label: o.label, summary: `Artı: ${o.pros}. Eksi: ${o.cons}.` }))
-    let chosen = q.answer.optionId
-    if (chosen === null) {
-      options = [...options, { id: 'ozel', label: 'Özel karar', summary: q.answer.custom ?? '' }]
-      chosen = 'ozel'
+    const built = buildDecisionFromQuestion(q, p, n, at)
+    if (!built.ok) {
+      deny(p, 'convertQuestionToDecision', 'question', questionId, built.reason)
+      return null
     }
-    // Ölçütler (F-44) cevaptaki şıkların artı ve eksilerinden gelir; puanlar kabulde doldurulur.
-    const criteria = q.options.flatMap((o) => [`Artı · ${o.label}: ${o.pros}`, `Eksi · ${o.label}: ${o.cons}`])
-    // Karar 'önerildi' doğar; seçilen şık cevaptan önerilir, kabul ayrı eylemdir (acceptDecision).
-    const d: Decision = {
-      id,
-      key: `ADR-${n}`,
-      title: q.title,
-      status: 'proposed',
-      kind: 'karar',
-      projectId: q.projectId,
-      phaseId: q.phaseId,
-      visibility: q.visibility,
-      links: { from: [q.id], to: [] },
-      createdAt: at,
-      updatedAt: at,
-      context: q.body,
-      options,
-      criteria,
-      scores: {},
-      chosenOptionId: chosen,
-      rationale: [q.answer.custom, q.answer.comment].filter(Boolean).join(' · '),
-      consequences: '',
-      supersededBy: null,
-      sourceQuestionId: q.id,
-      comments: [],
-    }
+    const d = built.decision
+    const id = d.id
     set((st) => ({
       decisions: [d, ...st.decisions],
       questions: st.questions.map((x) => (x.id === q.id ? { ...x, status: 'decided', decisionId: id, updatedAt: at, links: { ...x.links, to: [...x.links.to, id] } } : x)),
@@ -1003,7 +943,8 @@ export const useStore = create<MockStore>()((set, get) => ({
     const p = guard(as, 'acceptDecision', 'decision', decisionId)
     if (!p) return false
     const d = get().decisions.find((x) => x.id === decisionId)
-    if (!d || d.status !== 'proposed' || !d.options.some((o) => o.id === optionId)) return false
+    const chk = canAcceptDecision(d, optionId, p, true)
+    if (!chk.ok || !d) return deny(p, 'acceptDecision', 'decision', decisionId, chk.ok ? 'Karar bulunamadı.' : chk.reason) // SP-1
     const at = nowIso()
     set((st) => ({
       decisions: st.decisions.map((x) => (x.id === decisionId ? { ...x, status: 'accepted', chosenOptionId: optionId, updatedAt: at } : x)),
@@ -1020,7 +961,11 @@ export const useStore = create<MockStore>()((set, get) => ({
     const s = get()
     const old = s.decisions.find((x) => x.id === decisionId)
     const title = input.title.trim()
-    if (!old || old.status === 'superseded' || !title) return null
+    const chk = canSupersede(old, input, p, true)
+    if (!chk.ok || !old) {
+      deny(p, 'supersedeDecision', 'decision', decisionId, chk.ok ? 'Karar bulunamadı.' : chk.reason)
+      return null
+    }
     const n = Math.max(0, ...s.decisions.map((d) => keyNumber(d.key))) + 1
     const id = `adr-${n}`
     const at = nowIso()
@@ -1326,13 +1271,12 @@ export const useStore = create<MockStore>()((set, get) => ({
     const sp = input.specRef ? s.specs.find((x) => x.id === input.specRef) : undefined
     const bad = !proj
       ? 'Proje bulunamadı.'
-      : !input.title?.trim()
-        ? 'İş başlığı boş olamaz.'
-        : input.specRef && !sp
+      : (reasonOf(checkTitle(input.title, 'İş başlığı')) ??
+        (input.specRef && !sp
           ? `Bağlı spec bulunamadı (${input.specRef}).`
           : input.status && !s.issueStates.some((x) => x.projectId === input.projectId && x.slug === input.status)
             ? `Bilinmeyen durum (${input.status}).`
-            : null
+            : null))
     if (bad) {
       deny(p, 'createIssue', 'issue', input.projectId, bad)
       return null
@@ -1377,8 +1321,9 @@ export const useStore = create<MockStore>()((set, get) => ({
       createdAt: at,
       updatedAt: at,
     }
-    // Tek kural (`canStart`): imzasız spec'e bağlı iş başlayamaz; "Spec/imza bekliyor" doğar.
-    const t: Issue = canStart(t0, status, s) ? { ...t0, status: 'blocked', stateId: `${input.projectId}-blocked` } : t0
+    // K-2/K-3 (domain): imzasız spec'e bağlı iş başlayamaz; reddedilmez, "Spec/imza bekliyor" doğar ve engel kaydı yazılır.
+    const plan = planCreateIssue(t0, status, worldOf(s))
+    const t: Issue = { ...t0, status: plan.status, stateId: `${input.projectId}-${plan.status}`, blockedBySpecId: plan.blockedBySpecId, blockedPrevStatus: plan.blockedPrevStatus }
     set((st) => ({
       issues: [...st.issues, t],
       specs: sp ? st.specs.map((x) => (x.id === sp.id ? { ...x, updatedAt: at, links: { ...x.links, to: [...x.links.to, t.id] } } : x)) : st.specs,
@@ -1392,7 +1337,7 @@ export const useStore = create<MockStore>()((set, get) => ({
     if (!p) return false
     const t = get().issues.find((x) => x.id === id)
     if (!t) return false
-    const why = canStart(t, patchTarget(get(), t, patch), get())
+    const why = reasonOf(canStart(t, patchTarget(get(), t, patch), worldOf(get())))
     if (why) return deny(p, 'updateIssue', 'issue', id, why)
     const next = applyIssuePatch(get(), t, patch, actorOf(p), nowIso())
     if (!next) return false
@@ -1409,7 +1354,7 @@ export const useStore = create<MockStore>()((set, get) => ({
     const t = s.issues.find((x) => x.id === id)
     const target = s.issueStates.find((x) => x.projectId === t?.projectId && (x.id === state || x.slug === state))
     if (!t || !target || t.status === target.slug) return false
-    const why = canStart(t, target.slug, s)
+    const why = reasonOf(canStart(t, target.slug, worldOf(s)))
     if (why) return deny(p, 'moveIssue', 'issue', id, why)
     const at = nowIso()
     const next = applyIssuePatch(s, t, { status: target.slug }, actorOf(p), at)
@@ -1464,16 +1409,16 @@ export const useStore = create<MockStore>()((set, get) => ({
     const s = get()
     const t = s.issues.find((x) => x.id === id)
     if (!t || t.parentId === parentId) return false
-    if (parentId !== null) {
-      const parent = s.issues.find((x) => x.id === parentId)
-      if (!parent || parent.projectId !== t.projectId || parentId === id) return false
-      // Döngü: yeni üstün zincirinde bu iş olmamalı.
-      for (let cur: Issue | undefined = parent; cur; cur = s.issues.find((x) => x.id === cur?.parentId)) if (cur.id === id) return false
-    }
+    const plan = planSetParent(t, parentId, worldOf(s))
+    if (!plan.ok) return deny(p, 'setIssueParent', 'issue', id, plan.reason)
     const at = nowIso()
     const label = (pid: string | null) => (pid ? (s.issues.find((x) => x.id === pid)?.key ?? pid) : '—')
     set((st) => ({
-      issues: st.issues.map((x) => (x.id === id ? { ...x, parentId, updatedAt: at, activity: [...x.activity, { id: nid('a'), actor: actorOf(p), kind: 'updated' as const, field: 'Üst iş', from: label(t.parentId), to: label(parentId), at }] } : x)),
+      issues: st.issues.map((x) =>
+        x.id === id
+          ? { ...x, parentId, updatedAt: at, ...(plan.block ? { status: 'blocked' as const, stateId: `${x.projectId}-blocked`, ...plan.block } : {}), activity: [...x.activity, { id: nid('a'), actor: actorOf(p), kind: 'updated' as const, field: 'Üst iş', from: label(t.parentId), to: label(parentId), at }] }
+          : x,
+      ),
     }))
     ok(p, 'setIssueParent', 'issue', id, `${t.key} üst iş`, label(t.parentId), label(parentId))
     return true
@@ -1485,7 +1430,10 @@ export const useStore = create<MockStore>()((set, get) => ({
     const s = get()
     const a = s.issues.find((x) => x.id === id)
     const b = s.issues.find((x) => x.id === targetId)
-    if (!a || !b || id === targetId || a.relations.some((r) => r.issueId === targetId)) return false
+    if (!a) return false
+    const plan = planRelation(a, b, type)
+    if (!plan.ok || !b) return deny(p, 'addRelation', 'issue', id, plan.ok ? 'İlişkili iş bulunamadı.' : plan.reason)
+    const inverse = plan.inverse
     const at = nowIso()
     const actor = actorOf(p)
     const act = (to: Issue, ty: RelationType): IssueActivity => ({ id: nid('a'), actor, kind: 'relation', field: ty, to: to.key, at })
@@ -1494,7 +1442,7 @@ export const useStore = create<MockStore>()((set, get) => ({
         x.id === id
           ? { ...x, updatedAt: at, relations: [...x.relations, { type, issueId: targetId }], activity: [...x.activity, act(b, type)] }
           : x.id === targetId
-            ? { ...x, updatedAt: at, relations: [...x.relations, { type: INVERSE[type], issueId: id }], activity: [...x.activity, act(a, INVERSE[type])] }
+            ? { ...x, updatedAt: at, relations: [...x.relations, { type: inverse, issueId: id }], activity: [...x.activity, act(a, inverse)] }
             : x,
       ),
     }))

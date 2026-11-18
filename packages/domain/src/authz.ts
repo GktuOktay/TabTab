@@ -1,0 +1,151 @@
+/**
+ * Yetki matrisi (K-1, spec-0001 §7.2, §20). Tek tablo: `AGENT_ACTIONS` ondan türetilir.
+ * Saf: I/O yok. Principal yalnız kimlik doğrulama katmanında üretilir; burası onu yalnız okur.
+ *
+ * Gösterim: C = CEO oturumu, A = ajan token'ı, W = WebAuthn assertion (C+W).
+ */
+import type { GateName, Principal, Scope } from './types.js'
+import { deny, ok, type Result } from './result.js'
+
+export interface ActionDef {
+  /** Ajan yapabilir mi (CEO her zaman yapabilir; sistem principal'ı yalnız `system` işaretli eylemi). */
+  agent: boolean
+  /** Ajan için gereken token kapsamı. `'gate'`: `gate:<ctx.gate>`. */
+  scope?: Scope | 'gate'
+  /** CEO için WebAuthn assertion şart (C+W). */
+  webauthn?: boolean
+  /** Müşteri görünümünde (önizleme) yazma yasaktır; okuma/oturum eylemleri hariç tutulur. */
+  mutating: boolean
+  /** Denetime yazılır mı (oturum eylemleri K-30'da dışarıda). */
+  audited: boolean
+}
+
+const C = (o: Partial<ActionDef> = {}): ActionDef => ({ agent: false, mutating: true, audited: true, ...o })
+const A = (scope: Scope | 'gate', o: Partial<ActionDef> = {}): ActionDef => ({ agent: true, scope, mutating: true, audited: true, ...o })
+
+/**
+ * Eylem → kural. Mock store eylem adlarıyla ve sunucu denetim `action` değerleriyle aynıdır.
+ * Not: belge, diyagram ve sohbet eylemleri B2/B3'te kendi kapsamını alır; o zamana dek `write:comments`.
+ */
+export const ACTIONS: Readonly<Record<string, ActionDef>> = {
+  // sorular ve kararlar
+  createQuestion: A('write:questions'),
+  withdrawQuestion: A('write:questions'),
+  addComment: A('write:comments'),
+  addIssueComment: A('write:comments'),
+  answerQuestion: C(),
+  convertQuestionToDecision: C(),
+  acceptDecision: C({ webauthn: true }),
+  supersedeDecision: C({ webauthn: true }),
+  // spec ve onay
+  createSpecFromDecision: A('write:specs'),
+  submitSpec: A('write:specs'),
+  reviseSpec: A('write:specs'),
+  passGate: A('gate'),
+  closeFinding: A('gate'),
+  signSpec: C({ webauthn: true }),
+  requestSpecChange: C(),
+  rejectSpec: C(),
+  decideApproval: C(),
+  decideEnvelopeApproval: C({ webauthn: true }),
+  requestApproval: A('write:approvals'),
+  setLane: C(),
+  addGate: A('write:specs'),
+  // işler
+  createIssue: A('write:issues'),
+  createTask: A('write:issues'),
+  updateIssue: A('write:issues'),
+  moveIssue: A('write:issues'),
+  bulkUpdate: A('write:issues'),
+  setTaskStatus: A('write:issues'),
+  setTaskPaused: A('write:issues'),
+  setIssueParent: A('write:issues'),
+  addRelation: A('write:issues'),
+  removeRelation: A('write:issues'),
+  archiveIssue: C(),
+  createCycle: A('write:issues'),
+  updateCycle: A('write:issues'),
+  deleteCycle: C(),
+  createModule: A('write:issues'),
+  updateModule: A('write:issues'),
+  deleteModule: C(),
+  createLabel: A('write:issues'),
+  linkPullRequest: A('write:issues'),
+  setCiStatus: A('write:issues'),
+  // belge, diyagram, sohbet (B2/B3)
+  createDoc: A('write:comments'),
+  addDoc: A('write:comments'),
+  updateDoc: A('write:comments'),
+  sendMessage: A('write:comments'),
+  createDiagram: A('write:comments'),
+  createDiagramPin: A('write:comments'),
+  handleDiagramRequest: A('write:comments'),
+  proposeDiagramChange: A('write:comments'),
+  applyMermaid: C(),
+  createDiagramRequest: C(),
+  acceptProposal: C(),
+  rejectProposal: C(),
+  // yalnız CEO
+  createProject: C(),
+  updateProject: C(),
+  completeExpectation: C(),
+  setVisibility: C(),
+  linkDelivery: C(),
+  markReportRead: C(),
+  createQuickRequest: C(),
+  addRepository: C(),
+  setProductRepository: C(),
+  toggleAgentPause: C(),
+  toggleWorkPackagePause: C(),
+  setAutoIntake: C(),
+  setIntakeRule: C(),
+  setJobEnabled: C(),
+  setNotifPrefs: C(),
+  createAgentToken: C({ webauthn: true }),
+  revokeAgentToken: C(),
+}
+
+/** Ajanın yapabildiği eylemler: matristen türetilir (elle liste tutulmaz). */
+export const AGENT_ACTIONS: ReadonlySet<string> = new Set(Object.entries(ACTIONS).filter(([, d]) => d.agent).map(([k]) => k))
+
+export const hasScope = (p: Principal, scope: Scope): boolean => p.kind === 'agent' && p.scopes.includes(scope)
+
+/** Ajanın proje erişimi: `'*'` ya da listede. CEO ve sistem her projeyi görür. */
+export function canAccessProject(p: Principal, projectId: string | undefined): boolean {
+  if (p.kind !== 'agent' || projectId === undefined) return true
+  return p.projects === '*' || p.projects.includes(projectId)
+}
+
+export interface AuthzContext {
+  /** Eylemin dokunduğu proje (kapsam kontrolü için). */
+  projectId?: string
+  /** `passGate`/`closeFinding` için kapı. */
+  gate?: GateName
+  /** WebAuthn assertion doğrulandı mı (sunucu doğrular; mock simüle eder). `C+W` eylemler için gerekli. */
+  assertion?: boolean
+}
+
+/**
+ * K-1: eylem yetkisi. Sıra: bilinmeyen eylem → müşteri görünümü → principal türü → kapsam → proje → WebAuthn.
+ * Red kodları §20.6: `agent_not_allowed`, `scope_missing`, `not_found` (proje dışı), `webauthn_required`, `customer_view_readonly`, `forbidden`.
+ */
+export function authorize(p: Principal, action: string, ctx: AuthzContext = {}): Result {
+  const def = ACTIONS[action]
+  if (!def) return deny('forbidden', `Bilinmeyen eylem: ${action}.`)
+  if (p.kind === 'ceo') {
+    if (p.customerView && def.mutating) return deny('customer_view_readonly', 'Müşteri görünümü salt okunurdur.')
+    if (def.webauthn && !ctx.assertion) return deny('webauthn_required', `${action} için passkey doğrulaması gerekir.`)
+    return ok()
+  }
+  if (p.kind === 'system') return deny('agent_not_allowed', `Sistem (${p.job}) ${action} eylemini yapamaz.`)
+  // ajan
+  if (!def.agent) return deny('agent_not_allowed', `Ajan (${p.agentId}) ${action} eylemini yapamaz.`)
+  const need: Scope | undefined = def.scope === 'gate' ? (ctx.gate ? (`gate:${ctx.gate}` as Scope) : undefined) : def.scope
+  if (def.scope === 'gate' && !need) return deny('scope_missing', `${action} için kapı belirtilmedi.`)
+  if (need && !hasScope(p, need)) return deny('scope_missing', `Ajan (${p.agentId}) ${action} için ${need} kapsamına sahip değil.`)
+  if (!canAccessProject(p, ctx.projectId)) return deny('not_found', 'Kayıt bulunamadı.')
+  return ok()
+}
+
+/** Yetki sorgusu kısayolu (arayüz kolaylığı; asıl güvence servis katmanıdır). */
+export const can = (p: Principal, action: string, ctx: AuthzContext = {}): boolean => authorize(p, action, { assertion: true, ...ctx }).ok

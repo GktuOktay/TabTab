@@ -1,0 +1,159 @@
+/**
+ * İş kuralları: K-2, K-3, K-20..K-26 ve engel kaydı (§20.2). Saf: durum parametre olarak gelir, plan döner.
+ */
+import { deny, ok, violation, type Result } from '../result.js'
+import type { Issue, IssueStatus, RelationType, Spec } from '../types.js'
+
+/** İmzasız spec varken bu durum gruplarına geçilemez (K-2). Backlog, Engelli ve İptal serbesttir. */
+export const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing', 'review', 'done'])
+
+/** Devralma derinliği sınırı (§20.2). */
+export const MAX_PARENT_DEPTH = 8
+
+type SpecLinks = Pick<Spec, 'id' | 'key' | 'status' | 'links'>
+type IssueLinks = Pick<Issue, 'id' | 'parentId' | 'specRef' | 'refs' | 'links'>
+
+/** Spec bu işe doğrudan bağlı mı: spec.links.to, iş.specRef, iş.links.from ya da spec türünde ref (`implements`). */
+export const isDirectlyLinked = (sp: Pick<Spec, 'id' | 'links'>, t: Pick<Issue, 'id' | 'specRef' | 'refs' | 'links'>): boolean =>
+  sp.links.to.includes(t.id) || t.links.from.includes(sp.id) || t.specRef?.split(' ')[0] === sp.id || t.refs.some((r) => r.kind === 'spec' && r.id === sp.id)
+
+/** İşin ebeveyn zinciri (kendisi dahil, derinlik <= 8). Döngüde durur. */
+export function ancestorsOf<T extends IssueLinks>(issue: T, issues: ReadonlyArray<IssueLinks>): IssueLinks[] {
+  const chain: IssueLinks[] = [issue]
+  const seen = new Set([issue.id])
+  let cur: IssueLinks | undefined = issue
+  while (chain.length <= MAX_PARENT_DEPTH && cur?.parentId) {
+    cur = issues.find((x) => x.id === cur?.parentId)
+    if (!cur || seen.has(cur.id)) break
+    seen.add(cur.id)
+    chain.push(cur)
+  }
+  return chain
+}
+
+/** Bağlı spec kümesi: kendi bağları ∪ ebeveyn zincirindekilerin bağları (§20.2 tek kural). */
+export function boundSpecs<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>): S[] {
+  const chain = ancestorsOf(issue, issues)
+  return specs.filter((sp) => chain.some((t) => isDirectlyLinked(sp, t as Issue)))
+}
+
+/** Bağlı ve imzalı olmayan spec'ler. `signedIds`: bu işlemde imzalanmış sayılacak spec'ler (imza planı için). */
+export function unsignedBound<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>, signedIds: ReadonlyArray<string> = []): S[] {
+  return boundSpecs(issue, specs, issues).filter((sp) => sp.status !== 'signed' && !signedIds.includes(sp.id))
+}
+
+export interface IssueWorld {
+  specs: ReadonlyArray<SpecLinks>
+  issues: ReadonlyArray<IssueLinks>
+}
+
+/**
+ * K-2 TEK KURAL: imzasız spec'e bağlı iş, mevcut durumu ne olursa olsun (backlog dahil) `todo|doing|review|done`'a geçemez.
+ * `createIssue`, `updateIssue`, `moveIssue`, `bulkUpdate`, `setTaskStatus`, `setIssueParent` hepsi bunu çağırır; ajan için de geçerlidir.
+ * Ek (§20.2): `blockedBySpecId` dolu iş, o spec imzasızken `blocked`'tan başka duruma (iptal hariç) elle alınamaz.
+ */
+export function canStart(issue: Pick<Issue, 'id' | 'key' | 'status' | 'parentId' | 'specRef' | 'refs' | 'links' | 'blockedBySpecId'>, target: IssueStatus | undefined, w: IssueWorld): Result {
+  if (!target) return ok()
+  if (START_STATUSES.has(target)) {
+    const un = unsignedBound(issue, w.specs, w.issues)
+    if (un.length) return violation('spec_unsigned', `${issue.key} imzasız spec'e bağlı (${un.map((x) => x.key).join(', ')}); imzadan önce "${target}" durumuna geçemez.`)
+  }
+  if (issue.status === 'blocked' && target !== 'blocked' && target !== 'canceled' && issue.blockedBySpecId) {
+    const sp = w.specs.find((x) => x.id === issue.blockedBySpecId)
+    if (sp && sp.status !== 'signed') return violation('spec_unsigned', `${issue.key} ${sp.key} imzasız olduğu için engelli; elle açılamaz.`)
+  }
+  return ok()
+}
+
+/** Başlangıç durumuna alınmak istenen iş için engel kaydı: `{ blockedBySpecId, blockedPrevStatus }` ya da null. */
+export function blockRecord(issue: IssueLinks, wanted: IssueStatus, w: IssueWorld): { blockedBySpecId: string; blockedPrevStatus: IssueStatus } | null {
+  if (!START_STATUSES.has(wanted)) return null
+  const un = unsignedBound(issue, w.specs, w.issues)
+  return un.length ? { blockedBySpecId: un[0].id, blockedPrevStatus: wanted } : null
+}
+
+export interface CreateIssuePlan {
+  status: IssueStatus
+  blockedBySpecId: string | null
+  blockedPrevStatus: IssueStatus | null
+}
+
+/** K-3: imzasız spec'e bağlı iş reddedilmez, `blocked` doğar (önceki durum saklanır). */
+export function planCreateIssue(draft: IssueLinks & { key: string }, wanted: IssueStatus, w: IssueWorld): CreateIssuePlan {
+  const rec = blockRecord(draft, wanted, w)
+  return rec ? { status: 'blocked', blockedBySpecId: rec.blockedBySpecId, blockedPrevStatus: rec.blockedPrevStatus } : { status: wanted, blockedBySpecId: null, blockedPrevStatus: null }
+}
+
+/** Durumdan çıkışta engel kaydı temizlenir. */
+export const clearedBlock = (to: IssueStatus): { blockedBySpecId: null; blockedPrevStatus: null } | undefined => (to !== 'blocked' ? { blockedBySpecId: null, blockedPrevStatus: null } : undefined)
+
+/* ---------- K-22: ebeveyn ---------- */
+
+export interface ParentPlan {
+  /** Spec'li ebeveyne bağlanma ve iş başlangıç durumundaysa `blocked` olur (§20.2). */
+  block: { blockedBySpecId: string; blockedPrevStatus: IssueStatus } | null
+}
+
+/** Kendisi, döngü ve başka proje reddedilir; ebeveynden spec devralınıyorsa K-2. */
+export function planSetParent(issue: Issue, parentId: string | null, w: IssueWorld & { issues: ReadonlyArray<IssueLinks & { projectId?: string }> }): Result<ParentPlan> {
+  if (parentId === null) return ok({ block: null })
+  if (parentId === issue.id) return deny('validation_failed', 'İş kendi üstü olamaz.', { fields: [{ path: 'parentId', code: 'self' }] })
+  const parent = w.issues.find((x) => x.id === parentId) as (IssueLinks & { projectId?: string }) | undefined
+  if (!parent) return deny('not_found', 'Üst iş bulunamadı.')
+  if (parent.projectId !== undefined && parent.projectId !== issue.projectId) return deny('validation_failed', 'Üst iş başka projeden olamaz.', { fields: [{ path: 'parentId', code: 'other_project' }] })
+  for (const a of ancestorsOf(parent, w.issues)) if (a.id === issue.id) return violation('cycle_in_parent', 'Üst iş zinciri döngü oluşturur.')
+  // Devralma: bu iş yeni ebeveynle bağlanınca imzasız spec kümesi değişir.
+  const probe = { ...issue, parentId }
+  const rec = issue.archived ? null : blockRecord(probe, issue.status, { specs: w.specs, issues: w.issues.map((x) => (x.id === issue.id ? probe : x)) })
+  return ok({ block: rec && START_STATUSES.has(issue.status) ? rec : null })
+}
+
+/* ---------- K-23: ilişki ---------- */
+
+export const INVERSE_RELATION: Readonly<Record<RelationType, RelationType>> = { blocks: 'blocked_by', blocked_by: 'blocks', relates: 'relates', duplicate: 'duplicate' }
+
+/** Tekrar ve kendine ilişki reddedilir; ters tür karşı işe yazılır. */
+export function planRelation(a: Pick<Issue, 'id' | 'relations'>, b: Pick<Issue, 'id' | 'relations'> | undefined, type: RelationType): Result<{ inverse: RelationType }> {
+  if (!b) return deny('not_found', 'İlişkili iş bulunamadı.')
+  if (a.id === b.id) return deny('validation_failed', 'İş kendisiyle ilişkilendirilemez.', { fields: [{ path: 'targetId', code: 'self' }] })
+  if (a.relations.some((r) => r.issueId === b.id)) return deny('rule_violation', 'Bu ilişki zaten var.')
+  return ok({ inverse: INVERSE_RELATION[type] })
+}
+
+/* ---------- K-20, K-21 ---------- */
+
+/** K-20: gerçekten değişen alanlar. Boşsa no-op (`changed:false`, denetim yazılmaz). */
+export function changedFields<T extends object>(current: T, patch: Partial<T>): Array<keyof T> {
+  return (Object.keys(patch) as Array<keyof T>).filter((k) => patch[k] !== undefined && JSON.stringify(current[k]) !== JSON.stringify(patch[k]))
+}
+
+export interface BulkResult {
+  applied: string[]
+  skipped: Array<{ id: string; deny: Extract<Result, { ok: false }> }>
+}
+
+/** K-21: kayıt başına sonuç; K-2'ye takılan atlanır, diğerleri uygulanır. */
+export function planBulk(issues: ReadonlyArray<Issue>, ids: string[], target: IssueStatus | undefined, w: IssueWorld): BulkResult {
+  const out: BulkResult = { applied: [], skipped: [] }
+  for (const id of ids) {
+    const t = issues.find((x) => x.id === id)
+    if (!t) {
+      out.skipped.push({ id, deny: deny('not_found', 'İş bulunamadı.') })
+      continue
+    }
+    const r = canStart(t, target, w)
+    if (r.ok) out.applied.push(id)
+    else out.skipped.push({ id, deny: r })
+  }
+  return out
+}
+
+/* ---------- K-24, K-26 ---------- */
+
+/** K-24: arşivli iş tekrar arşivlenmez; silme yoktur. */
+export const canArchive = (t: Pick<Issue, 'archived'>): Result => (t.archived ? deny('rule_violation', 'İş zaten arşivli.') : ok())
+
+/** K-26: etiket adı proje içinde benzersiz (büyük/küçük harf duyarsız). */
+export function checkLabelName(labels: ReadonlyArray<{ projectId: string; name: string }>, projectId: string, name: string): Result {
+  return labels.some((l) => l.projectId === projectId && l.name.trim().toLowerCase() === name.trim().toLowerCase()) ? deny('rule_violation', `Etiket zaten var: ${name.trim()}.`) : ok()
+}

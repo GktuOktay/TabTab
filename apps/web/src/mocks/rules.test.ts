@@ -48,7 +48,7 @@ describe('1. signSpec ön koşulları', () => {
 
   it('koşullar tamamsa imzalar; dönüş değeri açılan işleri verir ve imza özeti taşır', () => {
     patchSpec('spec-0004', { status: 'awaiting_signature' })
-    useStore.setState((s) => ({ issues: s.issues.map((t) => (t.id === 'sri-44' || t.id === 'sri-45' ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked` } : t)) }))
+    useStore.setState((s) => ({ issues: s.issues.map((t) => (t.id === 'sri-44' || t.id === 'sri-45' ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked`, blockedBySpecId: 'spec-0004', blockedPrevStatus: 'todo' as const } : t)) }))
     const res = st().signSpec('spec-0004')
     expect(res).toEqual({ ok: true, unblocked: ['sri-44', 'sri-45'] })
     expect(spec('spec-0004').signature).toMatchObject({ by: 'ceo', version: '1.2', bodyHash: hashBody(spec('spec-0004').body), body: spec('spec-0004').body })
@@ -107,8 +107,10 @@ describe('3. reviseSpec', () => {
     expect(sp.signatureHistory[0]).toMatchObject({ version: '1.0', reason: 'AS-10 eklendi', bodyHash: before.signature!.bodyHash })
     expect(sp.versions[0]).toMatchObject({ version: '1.1', summary: 'AS-10 eklendi' })
     expect(issue('sri-46').status).toBe('blocked')
-    expect(st().approvals.find((a) => a.id === 'ap-1')).toMatchObject({ status: 'pending', decision: null })
-    expect(selectCountsFor(st()).approvals).toBe(pendingBefore + 1) // yeniden açılan ap-1
+    // §20.1: ap-1 imza onayıydı ve onaylıydı; revizyonda kapılar sıfırlandığı için yeni onay kapılar geçince açılır (eski: hemen yeniden açılırdı).
+    expect(st().approvals.find((a) => a.id === 'ap-1')).toMatchObject({ status: 'approved' })
+    expect(selectCountsFor(st()).approvals).toBe(pendingBefore)
+    expect(issue('sri-46')).toMatchObject({ blockedBySpecId: 'spec-0003', blockedPrevStatus: 'doing' })
     expect(lastAudit()).toMatchObject({ action: 'reviseSpec', result: 'başarılı' })
   })
 
@@ -128,7 +130,12 @@ describe('3. reviseSpec', () => {
     expect(st().reviseSpec('spec-0005', 'Yeni metin', 'Yeniden yazıldı')).toBe(true)
     expect(spec('spec-0005').version).toBe('0.4')
     expect(spec('spec-0005').status).toBe('review') // kapılar bekliyor
-    expect(st().approvals.some((a) => a.specId === 'spec-0005' && a.status === 'pending' && a.type === 'imza')).toBe(true)
+    // §20.1: onay yalnız awaiting_signature'a girişte açılır; kapılar bekliyorken yok (eski: hemen açılırdı).
+    expect(st().approvals.some((a) => a.specId === 'spec-0005' && a.status === 'pending' && a.type === 'imza')).toBe(false)
+    st().passGate('spec-0005', 'spec-critic', 'passed', [], mockAgent('spec-critic'))
+    st().passGate('spec-0005', 'appsec', 'passed', [], mockAgent('appsec'))
+    expect(spec('spec-0005').status).toBe('awaiting_signature')
+    expect(st().approvals.filter((a) => a.specId === 'spec-0005' && a.status === 'pending' && a.type === 'imza')).toHaveLength(1)
   })
 })
 

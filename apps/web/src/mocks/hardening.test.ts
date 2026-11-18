@@ -1,6 +1,7 @@
 import { mockAgent } from './principal'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { canStart, useStore } from './store'
+import { canStart } from '@tabtab/domain'
+import { useStore } from './store'
 import { useFlagStore } from '../ui/flags'
 import { isVisible } from './selectors'
 import type { Principal, Spec } from '@tabtab/domain'
@@ -51,10 +52,10 @@ describe('F-1: imzasız spec kapısı, her durumdan', () => {
 
   it('canStart tek kural: bağsız iş ve başlangıç dışı hedefler serbest', () => {
     const t = mkBacklog()
-    expect(canStart(t, 'doing', st())).toContain('imzasız')
-    expect(canStart(t, 'backlog', st())).toBeNull()
-    expect(canStart(t, undefined, st())).toBeNull()
-    expect(canStart(issue('ian-15'), 'doing', st())).toBeNull()
+    expect(canStart(t, 'doing', st())).toMatchObject({ ok: false, code: 'rule_violation', sub: 'spec_unsigned' })
+    expect(canStart(t, 'backlog', st()).ok).toBe(true)
+    expect(canStart(t, undefined, st()).ok).toBe(true)
+    expect(canStart(issue('ian-15'), 'doing', st()).ok).toBe(true)
   })
 
   it('reviseSpec backlog ve todo işlerini de engeller', () => {

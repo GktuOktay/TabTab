@@ -293,7 +293,7 @@ export interface RevokedSignature extends SpecSignature {
 export interface Spec extends BaseRecord {
   status: 'draft' | 'review' | 'awaiting_signature' | 'signed' | 'changes_requested' | 'rejected'
   version: string
-  lane: 1 | 2 | 3
+  lane: 0 | 1 | 2 | 3
   gates: Array<{ name: GateName; status: GateStatus }>
   findings: SpecFinding[]
   signature: SpecSignature | null
