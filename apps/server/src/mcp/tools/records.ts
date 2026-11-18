@@ -36,7 +36,8 @@ import { csv, wctx } from './work.js'
 export const askQuestion = defineTool({
   name: 'ask_question',
   title: 'Ask the CEO a question',
-  description: 'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options.',
+  description:
+    'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. With channelId (from list_channels) the question is also posted as an inline card in that chat channel (needs write:comments); the CEO can answer it right there.',
   input: AskQuestionInput,
   output: AskQuestionOutput,
   action: 'createQuestion',
@@ -44,11 +45,15 @@ export const askQuestion = defineTool({
   write: true,
   recordId: (i) => i.projectId,
   handler: (c, input) => {
-    const { idempotencyKey: _k, ...rest } = input
+    const { idempotencyKey: _k, channelId, ...rest } = input
     void _k
+    // Kanal ön denetimi kayıt açmadan önce: yetkisiz/uyumsuz kanalda soru da açılmaz.
+    if (channelId !== undefined) c.services.chat.assertPostable(c.principal, channelId, rest.projectId)
     const w = c.services.questions.create(wctx(c), rest)
     const { row, body } = w.value
-    return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version }, summary: `${body.key} opened`, auditId: w.auditId }
+    if (channelId === undefined) return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version }, summary: `${body.key} opened`, auditId: w.auditId }
+    const m = c.services.chat.postRecordCard(wctx(c), channelId, { type: 'question', id: body.id, key: body.key, title: row.title })
+    return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version, messageId: m.value.id, channelId }, summary: `${body.key} opened and posted to chat`, auditId: m.auditId ?? w.auditId }
   },
 })
 

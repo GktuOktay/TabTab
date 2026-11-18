@@ -47,7 +47,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
       ['get', '/goals'], ['get', '/requirements'], ['get', '/risks'], ['get', '/deliveries'], ['get', '/reports'],
       // spec-0002 (B2)
-      ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['get', '/events'],
+      ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['post', '/chat/messages/{id}:convert'], ['get', '/events'],
       ['get', '/schedules'], ['post', '/schedules'], ['patch', '/schedules/{id}'], ['delete', '/schedules/{id}'],
       // B3 (spec-0003 §5): belge, diyagram, dosya, arama
       ...['documents', 'diagrams'].flatMap((r) => [

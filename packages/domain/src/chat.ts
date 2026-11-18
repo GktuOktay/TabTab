@@ -39,7 +39,7 @@ export function extractMentions(text: string, known: ReadonlySet<string>): strin
 /** Kayıt anahtarı adayları: `SR-12`, `SR-S3`, `SR-D1`, `SR-B1`, `SR-ONY1`, `spec-0003` (ilk görünme sırasıyla, en çok 10). */
 export function extractKeyCandidates(text: string): string[] {
   const out: string[] = []
-  for (const m of text.matchAll(/(?<![A-Za-z0-9-])(?:[A-Z][A-Z0-9]{1,9}-(?:ONY|S|D|B)?\d+|spec-\d{4})(?![A-Za-z0-9-])/g)) {
+  for (const m of text.matchAll(/(?<![A-Za-z0-9-])(?:[A-Z][A-Z0-9]{1,9}-(?:ONY|DOK|S|D|B)?\d+|spec-\d{4})(?![A-Za-z0-9-])/g)) {
     if (!out.includes(m[0])) out.push(m[0])
     if (out.length >= 10) break
   }

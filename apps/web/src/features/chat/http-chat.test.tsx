@@ -20,7 +20,7 @@ afterEach(() => {
 
 const CH_P = uid(70)
 const CH_D = uid(71)
-type Msg = { id: string; seq: number; channelId: string; author: string; text: string; mentions: string[]; links: Array<{ type: string; id: string; key: string }>; createdAt: string }
+type Msg = { id: string; seq: number; channelId: string; author: string; text: string; mentions: string[]; links: Array<{ type: string; id: string; key: string }>; createdAt: string; attachments: unknown[]; previews: unknown[]; derived: unknown[] }
 let messages: Msg[] = []
 let unread = 2
 let customerView = false
@@ -41,8 +41,8 @@ beforeEach(() => {
   sent = []
   reads = []
   messages = [
-    { id: uid(80), seq: 1, channelId: CH_P, author: 'alpha', text: 'Rapor **hazır**: SR-1\n\n&lt;b>etiket değil&lt;/b>', mentions: [], links: [{ type: 'issue', id: uid(1), key: 'SR-1' }], createdAt: AT },
-    { id: uid(81), seq: 2, channelId: CH_P, author: 'ceo', text: 'Teşekkürler', mentions: [], links: [], createdAt: AT },
+    { id: uid(80), seq: 1, channelId: CH_P, author: 'alpha', text: 'Rapor **hazır**: SR-1\n\n&lt;b>etiket değil&lt;/b>', mentions: [], links: [{ type: 'issue', id: uid(1), key: 'SR-1' }], createdAt: AT, attachments: [], previews: [{ type: 'issue', id: uid(1), key: 'SR-1', title: 'Giriş ekranı', status: 'doing', projectId: P1 }], derived: [] },
+    { id: uid(81), seq: 2, channelId: CH_P, author: 'ceo', text: 'Teşekkürler', mentions: [], links: [], createdAt: AT, attachments: [], previews: [], derived: [] },
   ]
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
@@ -65,7 +65,7 @@ beforeEach(() => {
     http.post(`${B}/chat/channels/${CH_P}/messages`, async ({ request }) => {
       const b = (await request.json()) as { text: string }
       sent.push(b)
-      const m: Msg = { id: uid(82), seq: 3, channelId: CH_P, author: 'ceo', text: b.text, mentions: [], links: [], createdAt: AT }
+      const m: Msg = { id: uid(82), seq: 3, channelId: CH_P, author: 'ceo', text: b.text, mentions: [], links: [], createdAt: AT, attachments: [], previews: [], derived: [] }
       messages = [...messages, m]
       return HttpResponse.json(m, { status: 201 })
     }),
@@ -90,7 +90,7 @@ describe('http modu: Sohbet', () => {
     // sunucunun `&lt;` ile etkisizleştirdiği metin düz metin olarak görünür, öğe oluşmaz
     expect(log.querySelector('.msg-text b')).toBeNull()
     expect(log.textContent).toContain('<b>etiket değil</b>')
-    const chip = within(log).getByRole('link', { name: 'SR-1' })
+    const chip = within(log).getByRole('link', { name: 'SR-1: Giriş ekranı' })
     expect(chip.getAttribute('href')).toBe(`/isler/${uid(1)}`)
     const nav = screen.getByRole('navigation', { name: 'Kanallar' })
     expect(within(nav).getByText('Sunucu Projesi')).toBeTruthy()

@@ -16,7 +16,7 @@ describe('KA-43: post_message / read_messages / ack_messages / list_channels', (
     const a = await m.agent('alpha', ALL_SCOPES)
     const c = await m.client(a.token)
     const ch = await call(c, 'list_channels')
-    expect(ch.s.items.map((x: { kind: string }) => x.kind).sort()).toEqual(['dm', 'project'])
+    expect(ch.s.items.map((x: { kind: string }) => x.kind).sort()).toEqual(['dm', 'general', 'project'])
     const r1 = await call(c, 'post_message', { projectId: p.id, text: 'Rapor hazır <b>kalın</b>', idempotencyKey: idem() })
     expect(r1.isError, JSON.stringify(r1.s)).toBe(false)
     const r2 = await call(c, 'post_message', { text: 'DM mesajı', idempotencyKey: idem() })

@@ -101,3 +101,6 @@ html[data-motion="off"] .chat-dots i,html[data-motion="reduced"] .chat-dots i{an
   .cmp-row{flex-wrap:wrap}
   .msg-act{opacity:1}
 }
+
+.msg-img{display:block;max-width:240px;max-height:180px;border-radius:var(--r-lg);border:1px solid var(--border)}
+.chat-older{display:flex;justify-content:center;padding:4px 0}

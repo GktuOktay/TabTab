@@ -7117,13 +7117,13 @@
         ],
         "additionalProperties": false
       },
-      "ChatChannelList": {
+      "ChatChannelListX": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ChatChannel"
+              "$ref": "#/components/schemas/ChatChannelX"
             }
           },
           "totalUnread": {
@@ -7136,6 +7136,27 @@
           "totalUnread"
         ],
         "additionalProperties": false
+      },
+      "ChatChannelX": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ChatChannel"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "project",
+                  "dm",
+                  "general"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
       },
       "ChatChannel": {
         "type": "object",
@@ -7200,13 +7221,13 @@
         ],
         "additionalProperties": false
       },
-      "ChatMessagePage": {
+      "ChatMessagePageX": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ChatMessage"
+              "$ref": "#/components/schemas/ChatMessageX"
             }
           },
           "nextBefore": {
@@ -7224,6 +7245,151 @@
           "items",
           "nextBefore",
           "lastSeq"
+        ],
+        "additionalProperties": false
+      },
+      "ChatMessageX": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ChatMessage"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatAttachment"
+                }
+              },
+              "previews": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatRef"
+                }
+              },
+              "derived": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatRef"
+                }
+              }
+            },
+            "required": [
+              "attachments",
+              "previews",
+              "derived"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ChatLink": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "ChatAttachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp",
+              "application/pdf",
+              "image/svg+xml"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mime",
+          "size",
+          "sha256",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "ChatRef": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "question",
+              "decision",
+              "expectation",
+              "approval",
+              "spec",
+              "document"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key",
+          "title",
+          "status",
+          "projectId"
         ],
         "additionalProperties": false
       },
@@ -7283,25 +7449,203 @@
         ],
         "additionalProperties": false
       },
-      "ChatLink": {
+      "ConvertMessageResponse": {
         "type": "object",
         "properties": {
-          "type": {
-            "type": "string"
+          "message": {
+            "$ref": "#/components/schemas/ChatMessageX"
           },
-          "id": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
+          "record": {
+            "$ref": "#/components/schemas/ChatRef"
           }
         },
         "required": [
-          "type",
-          "id",
-          "key"
+          "message",
+          "record"
         ],
         "additionalProperties": false
+      },
+      "ConvertMessageInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "question"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "pros": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "cons": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 6
+              },
+              "recommendation": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "expectation"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "how": {
+                "type": "string",
+                "maxLength": 5000
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "approval"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "push",
+                  "deploy",
+                  "silme"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "impact": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "reversible": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "to",
+              "type",
+              "impact",
+              "reversible"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "issue"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "document"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "ChatUnread": {
         "type": "object",
@@ -19430,7 +19774,7 @@
           "chat"
         ],
         "summary": "Sohbet kanalları",
-        "description": "Proje kanalları + CEO↔ajan DM. Müşteri görünümünde 404.",
+        "description": "Proje kanalları + CEO↔ajan DM + genel (projesiz) kanal. Müşteri görünümünde 404.",
         "security": [
           {
             "cookieAuth": [],
@@ -19446,7 +19790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatChannelList"
+                  "$ref": "#/components/schemas/ChatChannelListX"
                 }
               }
             }
@@ -19480,6 +19824,7 @@
           "chat"
         ],
         "summary": "Mesajlar",
+        "description": "Eskiden yeniye; `before` imleciyle eskiye sayfalama. Her mesaj iç bağlantı önizlemesi, ek ve üretilen kayıtlarla gelir.",
         "security": [
           {
             "cookieAuth": [],
@@ -19540,7 +19885,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatMessagePage"
+                  "$ref": "#/components/schemas/ChatMessagePageX"
                 }
               }
             }
@@ -19592,7 +19937,7 @@
           "chat"
         ],
         "summary": "Mesaj gönder",
-        "description": "Metin sunucuda arındırılır (K-41).",
+        "description": "Metin sunucuda arındırılır (K-41). Ekler önce POST /files ile yüklenir (tür ve boyut dosya deposunda denetlenir).",
         "security": [
           {
             "cookieAuth": [],
@@ -19636,13 +19981,20 @@
                 "properties": {
                   "text": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 8000
+                    "maxLength": 8000,
+                    "default": ""
+                  },
+                  "attachmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                      "description": "ULID",
+                      "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                    },
+                    "maxItems": 5
                   }
                 },
-                "required": [
-                  "text"
-                ],
                 "additionalProperties": false
               }
             }
@@ -19654,7 +20006,132 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatMessage"
+                  "$ref": "#/components/schemas/ChatMessageX"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/messages/{id}:convert": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Mesajdan kayıt üret",
+        "description": "Soru, beklenen, onay isteği, iş ya da belge açar; mesaja geri bağlanır ve denetlenir. Hedef türün yetkisi çağıran için ayrıca denetlenir.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertMessageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertMessageResponse"
                 }
               }
             }

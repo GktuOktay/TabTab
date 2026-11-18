@@ -108,6 +108,7 @@ export function createServices(d: ServicesDeps): Services {
   const issues = new IssueService(work)
   const projects = new ProjectService(work)
   const docs = new DocsService(core, new DocsRepo(d.db))
+  const questions = new QuestionService(core)
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -122,7 +123,7 @@ export function createServices(d: ServicesDeps): Services {
     uow,
     projects,
     issues,
-    questions: new QuestionService(core),
+    questions,
     decisions: new DecisionService(core),
     comments: new CommentService(core),
     specs,
@@ -131,7 +132,7 @@ export function createServices(d: ServicesDeps): Services {
     git: new GitService(core, approvals, { reader: d.gitReader ?? new GitCliReader(), executor }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
-    chat: new ChatService(core),
+    chat: new ChatService(core, { questions, misc, approvals, issues, docs }),
     schedules: new ScheduleService(core, { misc, issues }),
     docs,
     files: new FileService(core),

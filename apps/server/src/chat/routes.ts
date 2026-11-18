@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { ChannelReadInput, ListMessagesQuery, SendMessageInput } from '@tabtab/api-contract'
+import { ChannelReadInput, ConvertMessageInput, ListMessagesQuery, SendMessageInputX } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, param, principalOf, query, writeCtx } from '../http/route-util.js'
@@ -21,9 +21,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
 
   app.post(`/chat/channels/:id(${ID})/messages`, { config: { action: 'sendMessage', recordType: 'channel', idem: 'create' } }, async (request, reply) => {
-    const body = parse(SendMessageInput, request.body)
-    const m = audited(reply, chat.send(writeCtx(request), { channelId: param(request) }, body.text))
+    const body = parse(SendMessageInputX, request.body)
+    const m = audited(reply, chat.send(writeCtx(request), { channelId: param(request) }, body.text, { attachmentIds: body.attachmentIds }))
     return reply.code(201).send(m)
+  })
+
+  // Mesajdan kayıt üretme (WP-7): hedef türün yetkisi serviste ayrıca denetlenir; müşteri görünümü sohbeti göremez (404).
+  app.post(`/chat/messages/:id(${ID})::convert`, { config: { action: 'sendMessage', recordType: 'message', idem: 'create' } }, async (request, reply) => {
+    const body = parse(ConvertMessageInput, request.body)
+    const r = audited(reply, chat.convert(writeCtx(request), param(request), body))
+    return reply.code(201).send(r)
   })
 
   app.post(`/chat/channels/:id(${ID})::read`, { config: { action: 'markChannelRead', recordType: 'channel' } }, async (request) => {

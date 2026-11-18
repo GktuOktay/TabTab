@@ -1,17 +1,24 @@
-import { extractKeyCandidates, extractMentions, validateChatText, type Principal } from '@tabtab/domain'
+import type { z } from 'zod'
+import type { ConvertMessageInput } from '@tabtab/api-contract'
+import { authorize, extractKeyCandidates, extractMentions, validateChatText, type Principal } from '@tabtab/domain'
+import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
-import { notFound } from '../core/errors.js'
+import { notFound, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import type { DocsService } from '../docs/service.js'
 import { AppError, denyToError } from '../http/problem.js'
-import { auditDiff } from '../work/common.js'
+import type { MiscService } from '../misc/service.js'
+import type { QuestionService } from '../questions/service.js'
+import { actorLabel, auditDiff } from '../work/common.js'
+import type { IssueService } from '../work/issues.js'
 
 // Sohbet (spec-0002 K-40..K-44). Kanal görünürlüğü her sorguda sunucuda uygulanır: müşteri görünümü hiçbir kanal görmez,
 // ajan yalnız token projelerinin kanallarını ve kendi DM'ini görür. SQL yalnız bu dosyada (Scope ile).
 
 export interface ChannelRow {
   id: string
-  kind: 'project' | 'dm'
+  kind: 'project' | 'dm' | 'general'
   project_id: string | null
   agent_id: string | null
   created_at: string
@@ -25,6 +32,7 @@ export interface MessageRow {
   body: string
   mentions: string
   links: string
+  attachments: string
   created_at: string
 }
 
@@ -32,6 +40,25 @@ export interface ChatLink {
   type: string
   id: string
   key: string
+}
+
+export interface ChatAttachmentView {
+  id: string
+  name: string
+  mime: string
+  size: number
+  sha256: string
+  url: string
+}
+
+/** İç kayıt önizlemesi (başlık ajan yazımı olabilir: istemci düz metin gösterir). */
+export interface ChatRefView {
+  type: string
+  id: string
+  key: string
+  title: string
+  status: string
+  projectId: string
 }
 
 export interface MessageView {
@@ -43,11 +70,16 @@ export interface MessageView {
   mentions: string[]
   links: ChatLink[]
   createdAt: string
+  attachments: ChatAttachmentView[]
+  previews: ChatRefView[]
+  derived: ChatRefView[]
 }
+
+type MessageBase = Omit<MessageView, 'previews' | 'derived'>
 
 export interface ChannelView {
   id: string
-  kind: 'project' | 'dm'
+  kind: 'project' | 'dm' | 'general'
   projectId: string | null
   agentId: string | null
   name: string
@@ -56,7 +88,17 @@ export interface ChannelView {
   lastSeq: number
 }
 
-export const mapMessage = (r: MessageRow): MessageView => ({ id: r.id, seq: r.seq, channelId: r.channel_id, author: r.author, text: r.body, mentions: JSON.parse(r.mentions) as string[], links: JSON.parse(r.links) as ChatLink[], createdAt: r.created_at })
+export const mapMessage = (r: MessageRow): MessageBase => ({
+  id: r.id,
+  seq: r.seq,
+  channelId: r.channel_id,
+  author: r.author,
+  text: r.body,
+  mentions: JSON.parse(r.mentions) as string[],
+  links: JSON.parse(r.links) as ChatLink[],
+  createdAt: r.created_at,
+  attachments: JSON.parse(r.attachments) as ChatAttachmentView[],
+})
 
 const readerOf = (p: Principal): string => (p.kind === 'agent' ? `agent:${p.agentId}` : 'ceo')
 const authorOf = (p: Principal): string => (p.kind === 'agent' ? p.agentId : 'ceo')
@@ -70,10 +112,30 @@ const LINK_TABLES: Array<{ type: string; table: string; match: RegExp }> = [
   { type: 'expectation', table: 'expectation', match: /^[A-Z][A-Z0-9]{1,9}-B\d+$/ },
   { type: 'approval', table: 'approval', match: /^[A-Z][A-Z0-9]{1,9}-ONY\d+$/ },
   { type: 'spec', table: 'spec', match: /^spec-\d{4}$/ },
+  { type: 'document', table: 'document', match: /^[A-Z][A-Z0-9]{1,9}-DOK\d+$/ },
 ]
 
+/** Önizleme/geri bağ tablo adları sabit listedir (kullanıcı girdisi SQL'e girmez). */
+const REF_TABLE: Record<string, string> = { issue: 'issue', question: 'question', decision: 'decision', expectation: 'expectation', approval: 'approval', spec: 'spec', document: 'document' }
+
+const MAX_ATTACHMENTS = 5
+const CONVERT_ACTION = { question: 'createQuestion', expectation: 'createExpectation', approval: 'requestApproval', issue: 'createIssue', document: 'createDoc' } as const
+type ConvertInput = z.infer<typeof ConvertMessageInput>
+
+/** Mesajdan kayıt üretmek için gereken servisler (services.ts bağlar). */
+export interface ChatConvertDeps {
+  questions: QuestionService
+  misc: MiscService
+  approvals: ApprovalService
+  issues: IssueService
+  docs: DocsService
+}
+
 export class ChatService {
-  constructor(private readonly d: CoreDeps) {}
+  constructor(
+    private readonly d: CoreDeps,
+    private readonly c?: ChatConvertDeps,
+  ) {}
 
   /* ---------- kapsam ---------- */
 
@@ -91,6 +153,8 @@ export class ChatService {
   private canSee(p: Principal, ch: ChannelRow): boolean {
     if (p.kind === 'ceo') return !p.customerView
     if (p.kind !== 'agent') return false
+    // Genel kanal projesizdir: yalnız tüm projelere token'ı olan ajan görür (kapsamlı ajan başka proje konuşmalarını okumasın).
+    if (ch.kind === 'general') return p.projects === '*' || p.projects.includes('*')
     if (ch.kind === 'dm') return ch.agent_id === p.agentId
     const proj = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string; visibility: string } | undefined
     return proj !== undefined && Scope.of(p).canSeeProject(proj)
@@ -112,6 +176,7 @@ export class ChatService {
     const projects = db.prepare(`SELECT p.id FROM project p WHERE ${w.sql} AND p.id NOT IN (SELECT project_id FROM chat_channel WHERE kind = 'project')`).all(...w.params) as Array<{ id: string }>
     const insP = db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'project', ?, NULL, ?)")
     for (const r of projects) insP.run(ids.next('ch'), r.id, now)
+    if (!db.prepare("SELECT 1 FROM chat_channel WHERE kind = 'general'").get()) db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'general', NULL, NULL, ?)").run(ids.next('ch'), now)
     const agents =
       p.kind === 'agent'
         ? [{ id: p.agentId }]
@@ -145,12 +210,14 @@ export class ChatService {
       if (!this.canSee(p, ch)) continue
       const last = db.prepare('SELECT seq, created_at FROM chat_message WHERE channel_id = ? ORDER BY seq DESC LIMIT 1').get(ch.id) as { seq: number; created_at: string } | undefined
       let name: string
-      if (ch.kind === 'project') name = (db.prepare('SELECT title FROM project WHERE id = ?').get(ch.project_id) as { title: string }).title
+      if (ch.kind === 'general') name = 'Genel'
+      else if (ch.kind === 'project') name = (db.prepare('SELECT title FROM project WHERE id = ?').get(ch.project_id) as { title: string }).title
       else name = p.kind === 'agent' ? 'CEO' : ((db.prepare('SELECT display_name FROM agent WHERE id = ?').get(ch.agent_id) as { display_name: string }).display_name)
       items.push({ id: ch.id, kind: ch.kind, projectId: ch.project_id, agentId: ch.agent_id, name, unread: this.unreadOf(p, ch.id), lastMessageAt: last?.created_at ?? null, lastSeq: last?.seq ?? 0 })
     }
-    // Projeler önce (ad sırası), sonra DM'ler; sohbet olan üstte değil, sabit düzen (liste titremez).
-    items.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'tr') : a.kind === 'project' ? -1 : 1))
+    // Genel kanal en üstte, sonra projeler (ad sırası), sonra DM'ler; sabit düzen (liste titremez).
+    const rank = { general: 0, project: 1, dm: 2 } as const
+    items.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'tr') : rank[a.kind] - rank[b.kind]))
     return { items, totalUnread: items.reduce((n, c) => n + c.unread, 0) }
   }
 
@@ -195,7 +262,7 @@ export class ChatService {
       }
       rows = desc.reverse()
     }
-    return { channelId: ch.id, items: rows.map(mapMessage), nextBefore, lastSeq: this.maxSeq(ch.id) }
+    return { channelId: ch.id, items: this.decorate(p, rows), nextBefore, lastSeq: this.maxSeq(ch.id) }
   }
 
   /** Ajan okuma özeti: saklı imleç `since` yoksa kullanılır; imleci İLERLETMEZ (en az bir kez teslim). */
@@ -221,40 +288,190 @@ export class ChatService {
 
   /* ---------- yazma (K-40, K-41, K-42) ---------- */
 
-  send(ctx: WriteCtx, ref: { channelId?: string | undefined; projectId?: string | undefined }, text: string): Written<MessageView> {
+  /** Mesaj satırlarını görünüm modeline çevirir: bağ önizlemeleri ve üretilen kayıtlar bakan principal'ın kapsamıyla çözülür. */
+  private decorate(p: Principal, rows: MessageRow[]): MessageView[] {
+    const bySrc = new Map<string, Array<{ record_type: string; record_id: string }>>()
+    if (rows.length) {
+      const src = this.d.db
+        .prepare(`SELECT message_id, record_type, record_id FROM chat_message_source WHERE message_id IN (${rows.map(() => '?').join(',')}) ORDER BY created_at, id`)
+        .all(...rows.map((r) => r.id)) as Array<{ message_id: string; record_type: string; record_id: string }>
+      for (const s of src) bySrc.set(s.message_id, [...(bySrc.get(s.message_id) ?? []), s])
+    }
+    const scope = Scope.of(p)
+    return rows.map((r) => {
+      const base = mapMessage(r)
+      const previews = base.links.map((l) => this.refOf(scope, l.type, l.id)).filter((x): x is ChatRefView => x !== null)
+      const derived = (bySrc.get(r.id) ?? []).map((s) => this.refOf(scope, s.record_type, s.record_id)).filter((x): x is ChatRefView => x !== null)
+      return { ...base, previews, derived }
+    })
+  }
+
+  /** İç kayıt özeti (yalnız sunucu kayıtları; dış adres çekilmez). Projesi kapsam dışıysa `null`. */
+  private refOf(scope: Scope, type: string, id: string): ChatRefView | null {
+    const table = REF_TABLE[type]
+    if (!table) return null
+    const row = this.d.db.prepare(`SELECT id, key, title, status, project_id FROM ${table} WHERE id = ?`).get(id) as { id: string; key: string; title: string; status: string; project_id: string } | undefined
+    if (!row) return null
+    const proj = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(row.project_id) as { id: string; code: string; visibility: string } | undefined
+    if (!proj || !scope.canSeeProject(proj)) return null
+    return { type, id: row.id, key: row.key, title: row.title, status: row.status, projectId: row.project_id }
+  }
+
+  /** Ekler: yazarın kendi yüklediği, bu kanalın projesine (DM/genelde projesiz) ait `attachment` dosyaları. */
+  private resolveAttachments(p: Principal, ch: ChannelRow, ids: readonly string[] | undefined): ChatAttachmentView[] {
+    const uniq = [...new Set(ids ?? [])]
+    if (uniq.length > MAX_ATTACHMENTS) throw validation({ path: 'attachmentIds', code: 'too_many' })
+    const out: ChatAttachmentView[] = []
+    for (const id of uniq) {
+      const f = this.d.db.prepare('SELECT * FROM file WHERE id = ?').get(id) as { id: string; sha256: string; name: string; mime: string; size: number; kind: string; project_id: string | null; created_by: string } | undefined
+      if (!f || f.kind !== 'attachment' || f.created_by !== actorLabel(p) || (f.project_id ?? null) !== (ch.project_id ?? null)) throw validation({ path: 'attachmentIds', code: 'attachment_invalid' })
+      out.push({ id: f.id, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, url: `/api/v1/files/${f.sha256}` })
+    }
+    return out
+  }
+
+  send(
+    ctx: WriteCtx,
+    ref: { channelId?: string | undefined; projectId?: string | undefined },
+    text: string,
+    opts: { attachmentIds?: readonly string[] | undefined; source?: { type: string; id: string; key: string } | undefined } = {},
+  ): Written<MessageView> {
     return this.d.uow.write(ctx, (tx) => {
       const p = ctx.principal
       const ch = this.resolveChannel(p, ref)
-      const v = validateChatText(text)
+      const attachments = this.resolveAttachments(p, ch, opts.attachmentIds)
+      // Yalnız ek varsa metin ek adlarından kurulur (gövde boş olamaz).
+      const raw = text.trim() ? text : `Ek: ${attachments.map((a) => a.name).join(', ')}`
+      const v = validateChatText(raw)
       if (!v.ok) throw denyToError(v)
       const { db, ids, clock } = this.d
       const known = new Set((db.prepare('SELECT id FROM agent').all() as Array<{ id: string }>).map((a) => a.id))
       const mentions = extractMentions(v.text, known)
-      const links = ch.kind === 'project' ? this.resolveLinks(ch.project_id!, v.text) : []
+      const links = ch.kind === 'project' ? this.resolveLinks(ch.project_id!, v.text) : ch.kind === 'general' ? this.resolveLinks(null, v.text) : []
       const id = ids.next('ms')
-      const info = db.prepare('INSERT INTO chat_message (id, channel_id, author, body, mentions, links, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, ch.id, authorOf(p), v.text, JSON.stringify(mentions), JSON.stringify(links), clock.nowIso())
+      const now = clock.nowIso()
+      const info = db.prepare('INSERT INTO chat_message (id, channel_id, author, body, mentions, links, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, ch.id, authorOf(p), v.text, JSON.stringify(mentions), JSON.stringify(links), JSON.stringify(attachments), now)
       const seq = Number(info.lastInsertRowid)
+      if (opts.source) this.insertSource(id, opts.source, actorLabel(p), now)
       tx.audit({
         action: 'sendMessage',
         recordType: 'message',
         recordId: id,
-        ...auditDiff(null, { channelId: ch.id, seq, chars: v.text.length, mentions }),
-        summary: ch.kind === 'dm' ? `DM mesajı (${ch.agent_id})` : 'Proje kanalına mesaj',
+        ...auditDiff(null, { channelId: ch.id, seq, chars: v.text.length, mentions, attachments: attachments.length, ...(opts.source ? { source: opts.source.key } : {}) }),
+        summary: ch.kind === 'dm' ? `DM mesajı (${ch.agent_id})` : ch.kind === 'general' ? 'Genel kanala mesaj' : 'Proje kanalına mesaj',
       })
       // Yazarın kendi imleci ilerler (kendi mesajı okunmamış sayılmaz zaten; imleç yalnız karşı mesajları kapsar).
       this.d.events.record({ type: 'message', projectId: ch.project_id, payload: { channelId: ch.id, projectId: ch.project_id, seq, author: authorOf(p) } })
-      return mapMessage(db.prepare('SELECT * FROM chat_message WHERE seq = ?').get(seq) as MessageRow)
+      return this.decorate(p, [db.prepare('SELECT * FROM chat_message WHERE seq = ?').get(seq) as MessageRow])[0]!
     })
   }
 
-  private resolveLinks(projectId: string, text: string): ChatLink[] {
+  private insertSource(messageId: string, rec: { type: string; id: string; key: string }, by: string, now: string): void {
+    this.d.db.prepare('INSERT INTO chat_message_source (id, message_id, record_type, record_id, record_key, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(this.d.ids.next('mg'), messageId, rec.type, rec.id, rec.key, by, now)
+  }
+
+  /**
+   * Zaten açılmış bir kaydı (soru) kanala kartıyla bildirir: ajan `ask_question` + `channelId`. Kanal erişimi ve `sendMessage`
+   * yetkisi çağıran tarafından `assertPostable` ile önceden denetlenir; mesaj metni kayıt başlığından kurulur (ajan yazımı, arındırılır).
+   */
+  postRecordCard(ctx: WriteCtx, channelId: string, rec: { type: 'question' | 'approval'; id: string; key: string; title: string }): Written<MessageView> {
+    const label = rec.type === 'question' ? 'Soru' : 'Onay'
+    return this.send(ctx, { channelId }, `${label} ${rec.key}: ${rec.title}`, { source: rec })
+  }
+
+  /** Kayıt açmadan önce ön denetim: `sendMessage` yetkisi, kanal görünürlüğü ve (proje kanalında) proje uyumu. */
+  assertPostable(p: Principal, channelId: string, projectRef: string): ChannelRow {
+    const r = authorize(p, 'sendMessage')
+    if (!r.ok) throw denyToError(r)
+    const ch = this.visibleChannel(p, channelId)
+    if (ch.kind === 'project') {
+      const proj = this.d.db.prepare('SELECT id, code FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string }
+      if (projectRef !== proj.id && projectRef !== proj.code) throw validation({ path: 'channelId', code: 'project_mismatch' })
+    }
+    return ch
+  }
+
+  /* ---------- mesajdan kayıt (WP-7, F-35) ---------- */
+
+  /**
+   * Mesajdan soru / beklenen / onay isteği / iş / belge üretir. Hedef türün yetkisi çağıran için ayrıca denetlenir (ajan kapsamı,
+   * proje kapsamı); kayıt kendi servisinin işleminde (denetimiyle) açılır, ardından geri bağ ve `createFromMessage` denetimi
+   * ikinci işlemde yazılır. Mesaj metni kayıt gövdesine veri olarak girer (zaten arındırılmış; ajan yazımı olabilir).
+   */
+  convert(ctx: WriteCtx, messageId: string, input: ConvertInput): Written<{ message: MessageView; record: ChatRefView }> {
+    const c = this.c
+    if (!c) throw new Error('chat convert deps missing')
+    const p = ctx.principal
+    this.assertChatVisible(p)
+    const msg = this.d.db.prepare('SELECT * FROM chat_message WHERE id = ?').get(messageId) as MessageRow | undefined
+    if (!msg) throw notFound()
+    const ch = this.visibleChannel(p, msg.channel_id)
+    const auth = authorize(p, CONVERT_ACTION[input.to])
+    if (!auth.ok) throw denyToError(auth)
+    let projectId: string
+    if (ch.kind === 'project') {
+      const proj = this.d.db.prepare('SELECT id, code FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string }
+      if (input.projectId !== undefined && input.projectId !== proj.id && input.projectId !== proj.code) throw validation({ path: 'projectId', code: 'project_mismatch' })
+      projectId = proj.id
+    } else {
+      if (!input.projectId) throw validation({ path: 'projectId', code: 'required' })
+      projectId = input.projectId
+    }
+    const firstLine = msg.body.split('\n').find((l) => l.trim().length > 0) ?? ''
+    const defTitle = firstLine.trim().slice(0, 120).trim() || 'Sohbetten'
+    const title = 'title' in input && input.title ? input.title : defTitle
+    const body = msg.body
+    const src = `chat:${msg.id}`
+    let rec: { type: 'question' | 'expectation' | 'approval' | 'issue' | 'document'; id: string; key: string }
+    switch (input.to) {
+      case 'question': {
+        const w = c.questions.create(ctx, { projectId, title, body, ...(input.options ? { options: input.options } : {}), ...(input.recommendation ? { recommendation: input.recommendation } : {}), source: src })
+        rec = { type: 'question', id: w.value.body.id, key: w.value.body.key }
+        break
+      }
+      case 'expectation': {
+        const w = c.misc.createExpectation(ctx, { projectId, title, description: body, ...(input.how ? { how: input.how } : {}) })
+        rec = { type: 'expectation', id: w.value.body.id, key: w.value.body.key }
+        break
+      }
+      case 'approval': {
+        const w = c.approvals.create(ctx, { projectId, type: input.type, action: input.action ?? title, impact: input.impact, reversible: input.reversible, evidence: [src] })
+        rec = { type: 'approval', id: w.value.row.id, key: w.value.row.key }
+        break
+      }
+      case 'issue': {
+        const w = c.issues.create(ctx, { projectId, title, body })
+        rec = { type: 'issue', id: w.value.body.id, key: w.value.body.key }
+        break
+      }
+      case 'document': {
+        const w = c.docs.createDocument(ctx, { projectId, title, body, kind: 'belge', book: '', format: 'markdown' })
+        rec = { type: 'document', id: w.value.row.id, key: w.value.row.key }
+        break
+      }
+    }
+    return this.d.uow.write(ctx, (tx) => {
+      const { db, clock } = this.d
+      this.insertSource(msg.id, rec, actorLabel(p), clock.nowIso())
+      if (rec.type === 'question') db.prepare('UPDATE question SET message_id = ? WHERE id = ?').run(msg.id, rec.id)
+      tx.audit({ action: 'createFromMessage', recordType: 'message', recordId: msg.id, ...auditDiff(null, { to: rec.type, recordId: rec.id, key: rec.key, channelId: ch.id }), summary: `Mesajdan ${rec.key} açıldı` })
+      this.d.events.record({ type: 'record.changed', projectId: ch.project_id, payload: { type: 'channel', id: ch.id } })
+      const message = this.decorate(p, [db.prepare('SELECT * FROM chat_message WHERE seq = ?').get(msg.seq) as MessageRow])[0]!
+      const record = this.refOf(Scope.of(p), rec.type, rec.id)!
+      return { message, record }
+    })
+  }
+
+  private resolveLinks(projectId: string | null, text: string): ChatLink[] {
     const out: ChatLink[] = []
     for (const key of extractKeyCandidates(text)) {
       const t = LINK_TABLES.find((x) => x.match.test(key))
       if (!t) continue
-      // Tablo adı sabit listeden gelir (kullanıcı girdisi değil); anahtar bağlı parametredir.
-      const sql = t.type === 'spec' ? `SELECT id, key FROM ${t.table} WHERE key = ?` : `SELECT id, key FROM ${t.table} WHERE key = ? AND project_id = ?`
-      const row = (this.d.db.prepare(sql).get(...(t.type === 'spec' ? [key] : [key, projectId])) as { id: string; key: string } | undefined) ?? undefined
+      // Tablo adı sabit listeden gelir (kullanıcı girdisi değil); anahtar bağlı parametredir. Genel kanalda (projesiz) anahtar her projede aranır;
+      // önizleme okuma anında bakanın kapsamıyla süzülür.
+      const global = t.type === 'spec' || projectId === null
+      const sql = global ? `SELECT id, key FROM ${t.table} WHERE key = ?` : `SELECT id, key FROM ${t.table} WHERE key = ? AND project_id = ?`
+      const row = (this.d.db.prepare(sql).get(...(global ? [key] : [key, projectId])) as { id: string; key: string } | undefined) ?? undefined
       if (row && !out.some((l) => l.id === row.id)) out.push({ type: t.type, id: row.id, key: row.key })
     }
     return out

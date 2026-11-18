@@ -12,7 +12,7 @@ const ProjectRef = z.string().trim().min(1).max(64).optional().describe('Project
 
 export const ListChannelsInput = z.object({}).strict()
 export const ListChannelsOutput = z
-  .object({ items: z.array(z.object({ id: S, kind: z.enum(['project', 'dm']), projectId: S.nullable(), unread: z.number().int(), lastSeq: z.number().int(), untrusted: z.object({ name: S }).strict() }).strict()) })
+  .object({ items: z.array(z.object({ id: S, kind: z.enum(['project', 'dm', 'general']), projectId: S.nullable(), unread: z.number().int(), lastSeq: z.number().int(), untrusted: z.object({ name: S }).strict() }).strict()) })
   .strict()
 
 export const PostMessageInput = z.object({ projectId: ProjectRef, text: z.string().min(1).max(8000), idempotencyKey: IdemKey }).strict()

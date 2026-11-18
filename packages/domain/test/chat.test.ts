@@ -30,5 +30,6 @@ describe('bahis ve bağ çıkarımı (K-42)', () => {
   it('anahtar adayları', () => {
     expect(extractKeyCandidates('SR-12 SR-S3 SR-D1, SR-B4; SR-ONY2 ve spec-0003. foo-1x SR-12')).toEqual(['SR-12', 'SR-S3', 'SR-D1', 'SR-B4', 'SR-ONY2', 'spec-0003'])
     expect(extractKeyCandidates('x-SR-12 ve a')).toEqual([])
+    expect(extractKeyCandidates('#SR-12 ve SR-DOK3, SR-D1')).toEqual(['SR-12', 'SR-DOK3', 'SR-D1'])
   })
 })
