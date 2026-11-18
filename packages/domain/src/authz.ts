@@ -25,7 +25,7 @@ const A = (scope: Scope | 'gate', o: Partial<ActionDef> = {}): ActionDef => ({ a
 
 /**
  * Eylem → kural. Mock store eylem adlarıyla ve sunucu denetim `action` değerleriyle aynıdır.
- * Not: belge, diyagram ve sohbet eylemleri B2/B3'te kendi kapsamını alır; o zamana dek `write:comments`.
+ * Not: belge ve diyagram eylemleri B3'te `write:docs` kapsamını aldı; sohbet eylemleri B2'ye dek `write:comments`.
  */
 export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // sorular ve kararlar
@@ -73,14 +73,21 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   linkPullRequest: A('write:issues'),
   setCiStatus: A('write:issues'),
   // belge, diyagram, sohbet (B2/B3)
-  createDoc: A('write:comments'),
-  addDoc: A('write:comments'),
-  updateDoc: A('write:comments'),
+  createDoc: A('write:docs'),
+  addDoc: A('write:docs'),
+  /** B3: var olan belgeyi/diyagramı yalnız CEO doğrudan yazar; ajan öneri açar (`proposeDocChange`, `proposeDiagramChange`). */
+  updateDoc: C(),
+  proposeDocChange: A('write:docs'),
+  addDocComment: A('write:comments'),
+  syncDocs: C(),
+  updateDiagram: C(),
   sendMessage: A('write:comments'),
-  createDiagram: A('write:comments'),
-  createDiagramPin: A('write:comments'),
+  createDiagram: A('write:docs'),
+  createDiagramPin: A('write:docs'),
   handleDiagramRequest: A('write:comments'),
-  proposeDiagramChange: A('write:comments'),
+  proposeDiagramChange: A('write:docs'),
+  uploadFile: A('write:docs'),
+  setProjectLogo: C(),
   applyMermaid: C(),
   createDiagramRequest: C(),
   acceptProposal: C(),

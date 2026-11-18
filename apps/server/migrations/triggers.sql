@@ -118,3 +118,102 @@ WHEN NEW.status IS NOT (SELECT slug FROM issue_state WHERE id = NEW.state_id)
 BEGIN
   SELECT RAISE(ABORT, 'state_mismatch');
 END;
+
+-- TR-B3-1: belge ve diyagram sürümü değişmez (spec-0003 §4).
+CREATE TRIGGER document_version_immutable_update BEFORE UPDATE ON document_version
+BEGIN
+  SELECT RAISE(ABORT, 'document_version_immutable');
+END;
+
+CREATE TRIGGER document_version_immutable_delete BEFORE DELETE ON document_version
+BEGIN
+  SELECT RAISE(ABORT, 'document_version_immutable');
+END;
+
+CREATE TRIGGER diagram_version_immutable_update BEFORE UPDATE ON diagram_version
+BEGIN
+  SELECT RAISE(ABORT, 'diagram_version_immutable');
+END;
+
+CREATE TRIGGER diagram_version_immutable_delete BEFORE DELETE ON diagram_version
+BEGIN
+  SELECT RAISE(ABORT, 'diagram_version_immutable');
+END;
+
+-- TR-B3-2: FTS5 bakımı (spec-0003 §4). Görünürlük ve kapsam indekste tutulmaz; sorgu anında kaynak tablodan süzülür.
+CREATE TRIGGER search_issue_ai AFTER INSERT ON issue
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'issue' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('issue', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'issue' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_issue_au AFTER UPDATE OF title, body ON issue
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'issue' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('issue', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'issue' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_question_ai AFTER INSERT ON question
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'question' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('question', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'question' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_question_au AFTER UPDATE OF title, body ON question
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'question' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('question', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'question' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_decision_ai AFTER INSERT ON decision
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'decision' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('decision', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.context, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'decision' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_decision_au AFTER UPDATE OF title, context ON decision
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'decision' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('decision', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.context, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'decision' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_spec_vi AFTER INSERT ON spec_version
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'spec' AND record_id = NEW.spec_id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('spec', NEW.spec_id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace((SELECT title FROM spec WHERE id = NEW.spec_id), 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.body, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'spec' AND record_id = NEW.spec_id;
+END;
+
+CREATE TRIGGER search_document_vi AFTER INSERT ON document_version
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'document' AND record_id = NEW.document_id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('document', NEW.document_id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace((SELECT title FROM document WHERE id = NEW.document_id), 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.search_text, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'document' AND record_id = NEW.document_id;
+END;
+
+CREATE TRIGGER search_document_tu AFTER UPDATE OF title ON document
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'document' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('document', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(COALESCE((SELECT search_text FROM document_version WHERE document_id = NEW.id AND n = NEW.current_version), ''), 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'document' AND record_id = NEW.id;
+END;
+
+CREATE TRIGGER search_diagram_vi AFTER INSERT ON diagram_version
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'diagram' AND record_id = NEW.diagram_id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('diagram', NEW.diagram_id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace((SELECT title FROM diagram WHERE id = NEW.diagram_id), 'ı', 'i'), 'İ', 'I'), replace(replace(NEW.search_text, 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'diagram' AND record_id = NEW.diagram_id;
+END;
+
+CREATE TRIGGER search_diagram_tu AFTER UPDATE OF title ON diagram
+BEGIN
+  DELETE FROM search_fts WHERE rowid = (SELECT id FROM search_doc WHERE type = 'diagram' AND record_id = NEW.id);
+  INSERT OR IGNORE INTO search_doc (type, record_id) VALUES ('diagram', NEW.id);
+  INSERT INTO search_fts (rowid, title, body) SELECT id, replace(replace(NEW.title, 'ı', 'i'), 'İ', 'I'), replace(replace(COALESCE((SELECT search_text FROM diagram_version WHERE diagram_id = NEW.id AND n = NEW.current_version), ''), 'ı', 'i'), 'İ', 'I') FROM search_doc WHERE type = 'diagram' AND record_id = NEW.id;
+END;

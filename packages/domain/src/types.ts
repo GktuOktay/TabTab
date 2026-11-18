@@ -625,7 +625,7 @@ export interface PullRequestRef {
 /* ---------- kimlik ve denetim ---------- */
 
 /** Ajan token kapsamı (spec-0001 §7.1, §9.2). `gate:<kapı>` kapı sonucu yazma yetkisidir. */
-export type Scope = 'read' | 'write:issues' | 'write:questions' | 'write:specs' | 'write:comments' | 'write:approvals' | `gate:${GateName}`
+export type Scope = 'read' | 'write:issues' | 'write:questions' | 'write:specs' | 'write:comments' | 'write:docs' | 'write:approvals' | `gate:${GateName}`
 
 /** Ajanın proje listesi: açık liste ya da tümü (`'*'`). */
 export type ProjectAccess = string[] | '*'

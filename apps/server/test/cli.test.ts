@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadConfig } from '../src/config.js'
 import { openDatabase } from '../src/db/connection.js'
+import { loadMigrationBundle } from '../src/db/migrate.js'
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 const dirs: string[] = []
@@ -36,10 +37,10 @@ describe('cli.js', () => {
     const env = { NODE_ENV: 'test', TABTAB_DB_FILE: join(dir, 'x.db') }
     const a = run(['migrate'], env)
     expect(a.status).toBe(0)
-    expect(a.stderr).toMatch(/applied=5/)
+    expect(a.stderr).toContain(`applied=${loadMigrationBundle().entries.length}`)
     expect(run(['migrate'], env).stderr).toMatch(/applied=0/)
     const db = openDatabase(join(dir, 'x.db'), { readonly: true })
-    expect(db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='trigger'").get()).toEqual({ c: 15 })
+    expect(db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='trigger'").get()).toEqual({ c: loadMigrationBundle().expectedTriggers.length })
     db.close()
   })
 

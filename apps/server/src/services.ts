@@ -17,6 +17,11 @@ import { Uow } from './core/tx.js'
 import type { CoreDeps } from './core/deps.js'
 import { ApprovalService } from './approvals/service.js'
 import { MiscService } from './misc/service.js'
+import { DocsRepo } from './docs/repo.js'
+import { DocsService } from './docs/service.js'
+import { FileService } from './files/service.js'
+import { ImportService } from './import/bookstack.js'
+import { SearchService } from './search/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -48,6 +53,11 @@ export interface Services {
   specs: SpecService
   approvals: ApprovalService
   misc: MiscService
+  /** B3 (spec-0003) */
+  docs: DocsService
+  files: FileService
+  search: SearchService
+  importer: ImportService
 }
 
 export interface ServicesDeps {
@@ -73,6 +83,8 @@ export function createServices(d: ServicesDeps): Services {
   const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
   const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign }
   const specs = new SpecService(core)
+  const projects = new ProjectService(work)
+  const docs = new DocsService(core, new DocsRepo(d.db))
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -85,7 +97,7 @@ export function createServices(d: ServicesDeps): Services {
     idempotency: new SecretIdempotency(d.db, d.clock),
     idem: new IdempotencyStore(d.db, d.clock),
     uow,
-    projects: new ProjectService(work),
+    projects,
     issues: new IssueService(work),
     questions: new QuestionService(core),
     decisions: new DecisionService(core),
@@ -93,5 +105,9 @@ export function createServices(d: ServicesDeps): Services {
     specs,
     approvals: new ApprovalService(core, specs),
     misc: new MiscService(core),
+    docs,
+    files: new FileService(core),
+    search: new SearchService(d.db, repo),
+    importer: new ImportService(core, projects, docs),
   }
 }

@@ -9,6 +9,10 @@ import * as iss from './issues.js'
 import * as qst from './questions.js'
 import * as spc from './specs.js'
 import * as apr from './approvals.js'
+import * as doc from './documents.js'
+import * as dgm from './diagrams.js'
+import * as fil from './files.js'
+import * as sch from './search.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -25,6 +29,8 @@ interface Route {
   params?: z.ZodObject
   query?: z.ZodObject
   body?: z.ZodType
+  /** `multipart/form-data` gövdesi (dosya yükleme). */
+  multipart?: z.ZodType
   ifMatch?: boolean
   idempotency?: Idem
   /** durum -> şema (null = gövdesiz). */
@@ -61,6 +67,7 @@ export function buildRegistry(): OpenAPIRegistry {
     else if (def.idempotency === 'optional') headers.push(IdempotencyHeader)
     if (headers.length > 0) request.headers = headers.reduce((a, b) => a.extend(b.shape)) as never
     if (def.body) request.body = { required: true, content: { 'application/json': { schema: def.body } } }
+    if (def.multipart) request.body = { required: true, content: { 'multipart/form-data': { schema: def.multipart } } }
 
     const responses: Record<string, object> = {}
     for (const [status, schema] of Object.entries(def.ok)) {
@@ -74,7 +81,7 @@ export function buildRegistry(): OpenAPIRegistry {
       errs.add(412)
       errs.add(428)
     }
-    if (def.body || def.query) errs.add(422)
+    if (def.body || def.query || def.multipart) errs.add(422)
     if (def.idempotency === 'required') errs.add(428)
     if (def.auth !== 'none') errs.add(429)
     for (const status of [...errs].sort()) {
@@ -201,6 +208,36 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/risks', tag: 'records', summary: 'Riskler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.RiskPage } })
   add({ method: 'get', path: '/deliveries', tag: 'records', summary: 'Teslimler', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.DeliveryPage } })
   add({ method: 'get', path: '/reports', tag: 'records', summary: 'Raporlar', auth: 'CA', query: apr.ListByProjectQuery, ok: { 200: apr.ReportPage } })
+
+  /* ---------- B3: belgeler, diyagramlar, dosyalar, arama (spec-0003 §5) ---------- */
+  const docRoutes = [
+    ['documents', 'Belge', doc.ListDocumentsQuery, doc.DocumentPage, doc.Document, doc.CreateDocumentInput, doc.DocumentPatch, doc.DocumentVersionList, doc.DocumentVersion, doc.DocumentDiff, doc.CreateProposalInput],
+    ['diagrams', 'Diyagram', dgm.ListDiagramsQuery, dgm.DiagramPage, dgm.Diagram, dgm.CreateDiagramInput, dgm.DiagramPatch, dgm.DiagramVersionList, dgm.DiagramVersion, dgm.DiagramDiff, dgm.CreateDiagramProposalInput],
+  ] as const
+  const vParams = z.object({ id: Ulid, n: z.coerce.number().int().min(1) })
+  const pParams = z.object({ id: Ulid, pid: Ulid })
+  for (const [res, label, listQ, page, one, create, patch, versions, version, diff, propose] of docRoutes) {
+    add({ method: 'get', path: `/${res}`, tag: res, summary: `${label} listesi`, auth: 'CA', query: listQ, ok: { 200: page }, errors: [400] })
+    add({ method: 'post', path: `/${res}`, tag: res, summary: `${label} oluştur`, auth: 'CA', body: create, idempotency: 'required', ok: { 201: one }, errors: [403, 404], description: 'Ajan yeni kayıt açabilir (her zaman internal); var olanı yalnız öneri ile değiştirir.' })
+    add({ method: 'get', path: `/${res}/{id}`, tag: res, summary: label, auth: 'CA', ok: { 200: one }, errors: [404] })
+    add({ method: 'patch', path: `/${res}/{id}`, tag: res, summary: `${label} güncelle (yeni sürüm)`, auth: 'C', ifMatch: true, body: patch, ok: { 200: one }, errors: [403, 404, 409] })
+    add({ method: 'get', path: `/${res}/{id}/versions`, tag: res, summary: `${label} sürümleri`, auth: 'CA', ok: { 200: versions }, errors: [404] })
+    add({ method: 'get', path: `/${res}/{id}/versions/{n}`, tag: res, summary: `${label} sürümü`, auth: 'CA', params: vParams, ok: { 200: version }, errors: [404] })
+    add({ method: 'get', path: `/${res}/{id}/diff`, tag: res, summary: `İki sürüm arası fark`, auth: 'CA', query: doc.DiffQuery, ok: { 200: diff }, errors: [404] })
+    add({ method: 'get', path: `/${res}/{id}/proposals`, tag: res, summary: 'Öneriler', auth: 'CA', ok: { 200: doc.ProposalList }, errors: [404] })
+    add({ method: 'post', path: `/${res}/{id}/proposals`, tag: res, summary: 'Değişiklik öner', auth: 'CA', body: propose, idempotency: 'optional', ok: { 201: doc.Proposal }, errors: [403, 404] })
+    add({ method: 'post', path: `/${res}/{id}/proposals/{pid}:accept`, tag: res, summary: 'Öneriyi kabul et (CEO)', auth: 'C', params: pParams, ifMatch: true, body: doc.DecideProposalInput, ok: { 200: one }, errors: [403, 404, 409] })
+    add({ method: 'post', path: `/${res}/{id}/proposals/{pid}:reject`, tag: res, summary: 'Öneriyi reddet (CEO)', auth: 'C', params: pParams, body: doc.DecideProposalInput, ok: { 200: doc.Proposal }, errors: [403, 404, 409] })
+  }
+  add({ method: 'post', path: '/documents:sync', tag: 'documents', summary: 'Repo senkronu (idempotent)', auth: 'C', body: doc.SyncDocumentsInput, ok: { 200: doc.SyncDocumentsResponse }, errors: [404], description: 'Aynı sourceSha ikinci kez gelirse yeni sürüm yok; CEO düzeltmesi ezilmez (conflict + öneri).' })
+  add({ method: 'get', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belge yorumları', auth: 'CA', ok: { 200: doc.DocumentCommentList }, errors: [404] })
+  add({ method: 'post', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belgeye yorum', auth: 'CA', body: doc.CreateDocumentCommentInput, ok: { 201: doc.DocumentComment }, errors: [404] })
+  add({ method: 'get', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Diyagram iğneleri', auth: 'CA', ok: { 200: dgm.DiagramPinList }, errors: [404] })
+  add({ method: 'post', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Düğüme/kenara soru iğnele', auth: 'CA', body: dgm.CreateDiagramPinInput, ok: { 201: dgm.DiagramPin }, errors: [403, 404] })
+  add({ method: 'post', path: '/files', tag: 'files', summary: 'Dosya yükle', auth: 'CA', multipart: fil.UploadFileForm, ok: { 201: fil.FileMeta }, errors: [403, 404], description: 'Tür içerikten doğrulanır; izinsiz tür ve boyut aşımı 422 validation_failed.' })
+  add({ method: 'get', path: '/files/{sha}', tag: 'files', summary: 'Dosya içeriği', auth: 'CA', params: z.object({ sha: z.string().regex(/^[0-9a-f]{64}$/) }), ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'İçerik türü sunucunun doğruladığı tür; nosniff ve sandbox CSP başlıklarıyla.' })
+  add({ method: 'post', path: '/projects/{id}/logo', tag: 'projects', summary: 'Proje logosu yükle', auth: 'C', multipart: fil.LogoForm, ok: { 200: fil.LogoResponse }, errors: [403, 404] })
+  add({ method: 'get', path: '/search', tag: 'search', summary: 'Arama (FTS5)', auth: 'CA', query: sch.SearchQuery, ok: { 200: sch.SearchResponse } })
 
   return r
 }

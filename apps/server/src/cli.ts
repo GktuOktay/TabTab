@@ -13,11 +13,12 @@ import { runInline } from './jobs/worker.js'
 import { AuditService } from './audit/service.js'
 import { EnrollCodeService, type CodePurpose } from './auth/enroll-codes.js'
 import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
+import { runDocsSync, runImportBookStack } from './cli/b3.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | demo-seed | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
@@ -85,6 +86,10 @@ async function main(argv: string[]): Promise<number> {
     case 'enroll-code':
     case 'recover':
       return issueCode(config, cmd === 'enroll-code' ? 'enroll' : 'recovery', logger)
+    case 'docs-sync':
+      return runDocsSync(config, logger, rest)
+    case 'import-bookstack':
+      return runImportBookStack(config, logger, rest)
     case 'demo-seed': {
       // §14.3: yalnız üretim dışında ve boş veritabanında; örnek imzalar geçersizdir.
       if (config.env === 'production') {

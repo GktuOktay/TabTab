@@ -13,8 +13,8 @@ export interface McpEnv extends RecEnv {
   raw(headers: Record<string, string>, body?: unknown): Promise<Response>
 }
 
-export async function mcpEnv(): Promise<McpEnv> {
-  const w = await recEnv()
+export async function mcpEnv(configOver: Record<string, string> = {}): Promise<McpEnv> {
+  const w = await recEnv(configOver)
   await w.env.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (w.env.app.server.address() as AddressInfo).port
   const url = `http://127.0.0.1:${port}/mcp`
@@ -56,7 +56,7 @@ export async function call(c: Client, name: string, args: Record<string, unknown
   return { isError: r.isError === true, s: r.structuredContent ?? {}, text: r.content?.[0]?.text ?? '', meta: r._meta ?? {} }
 }
 
-export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
 
 let n = 0
 /** Benzersiz Idempotency anahtarı (8-128 yazdırılabilir ASCII). */

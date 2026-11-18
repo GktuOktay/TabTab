@@ -51,6 +51,7 @@ export const Scope = z.enum([
   'write:questions',
   'write:specs',
   'write:comments',
+  'write:docs',
   'write:approvals',
   'gate:spec-critic',
   'gate:appsec',

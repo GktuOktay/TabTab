@@ -22,7 +22,7 @@ export function mapProject(p: ProjectRow, links: LinkRow[], scope: Scope) {
     status: p.status,
     short: p.code.slice(0, 2),
     color: p.color,
-    logo: null,
+    logo: p.logo_sha ? `/api/v1/files/${p.logo_sha}` : null,
     client: p.customer_name,
     description: p.description,
     startDate: p.start_date,

@@ -24,20 +24,27 @@ const EXPECTED = [
   'get_spec',
   'list_cycles_modules',
   'list_decisions',
+  'list_diagrams',
+  'list_documents',
   'list_expectations',
   'list_issues',
   'list_notifications',
   'list_projects',
   'move_issue',
+  'propose_diagram_change',
+  'propose_document_change',
+  'read_diagram',
+  'read_document',
   'record_gate_result',
   'request_approval',
   'revise_spec',
+  'search_records',
   'submit_spec',
   'update_issue',
   'withdraw_question',
 ]
 
-const WRITE = ['ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'record_gate_result', 'request_approval', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
+const WRITE = ['ask_question', 'close_finding', 'comment', 'create_issue', 'create_spec_from_decision', 'move_issue', 'propose_diagram_change', 'propose_document_change', 'record_gate_result', 'request_approval', 'revise_spec', 'submit_spec', 'update_issue', 'withdraw_question']
 
 // CEO eylemleri ve bilerek olmayan araçlar (§9.2): hiçbir ad, ne tam ne de eylem kökü olarak, listede bulunmaz.
 const FORBIDDEN_WORDS = ['answer_question', 'sign', 'approve', 'decide', 'accept', 'supersede', 'reject', 'request_change', 'complete_expectation', 'delete', 'create_project', 'update_project', 'token', 'mark_read', 'mark_notification', 'set_visibility', 'set_lane', 'convert', 'to_decision', 'archive']
@@ -61,7 +68,7 @@ describe('KA-12: tools/list', () => {
       expect(t.outputSchema?.type, t.name).toBe('object')
       expect(t.annotations?.readOnlyHint, t.name).toBe(!WRITE.includes(t.name))
     }
-    for (const n of ['get_issue', 'get_project', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_expectations', 'list_notifications', 'list_projects', 'list_issues', 'list_decisions', 'list_cycles_modules']) {
+    for (const n of ['get_issue', 'get_project', 'get_question', 'get_decision', 'get_spec', 'get_context', 'get_answers_since', 'list_documents', 'list_diagrams', 'read_document', 'read_diagram', 'search_records', 'list_expectations', 'list_notifications', 'list_projects', 'list_issues', 'list_decisions', 'list_cycles_modules']) {
       expect(tools.find((t) => t.name === n)!.description, n).toMatch(/untrusted/)
     }
   })
