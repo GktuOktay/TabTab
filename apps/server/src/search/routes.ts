@@ -9,6 +9,6 @@ export function registerSearchRoutes(app: FastifyInstance, deps: ApiDeps): void 
   app.get('/search', { config: READ('search') }, async (request, reply) => {
     reply.header('cache-control', 'no-store')
     const v = parse(SearchQuery, request.query)
-    return deps.services.search.search(principalOf(request), { q: v.q, project: v.project, type: v.type, limit: v.limit })
+    return deps.services.search.search(principalOf(request), { q: v.q, project: v.project, type: v.type, status: v.status, from: v.from, to: v.to, sort: v.sort, limit: v.limit, offset: v.offset })
   })
 }

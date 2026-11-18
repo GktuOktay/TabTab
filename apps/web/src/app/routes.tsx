@@ -37,6 +37,7 @@ const IssueDetailPage = lazyPage(() => import('../features/issues/IssueDetailPag
 const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((m) => ({ default: m.CyclesPage })))
 const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then((m) => ({ default: m.ModulesPage })))
 const HelpPage = lazyPage(() => import('../features/help/HelpPage').then((m) => ({ default: m.HelpPage })))
+const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((m) => ({ default: m.SearchPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 /**
@@ -110,6 +111,7 @@ export function AppRoutes() {
         <Route path="isterler" element={b2('İsterler', <RequirementsPage />)} />
         <Route path="teslimler" element={b2('Teslimler', <DeliveriesPage />)} />
         <Route path="riskler" element={b2('Riskler', <RisksPage />)} />
+        <Route path="ara" element={<SearchPage />} />
         <Route path="projeler" element={<ProjectsPage />} />
         <Route path="projeler/:projectId" element={<ProjectPage notFound={<NotFoundPage what="Proje" />} />} />
         <Route path="onaylar" element={<ApprovalsPage />} />

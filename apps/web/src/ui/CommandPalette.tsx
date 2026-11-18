@@ -23,6 +23,8 @@ export interface CommandPaletteProps {
   onQuickRequest?: (query: string) => void
   /** Sunucu araması (http modu, spec-0003 S-7): yazılan metinle, kısa beklemeden sonra çağrılır; sonuçlar yerel eşleşmelerin altına eklenir. */
   remote?: (query: string) => Promise<PaletteCommand[]>
+  /** Genel arama sayfasına git ("Tümünü gör"): yazılan metinle; ⌘/Ctrl+Enter ya da Shift+Enter de aynı işi yapar. */
+  onSeeAll?: (query: string) => void
 }
 
 const REMOTE_MIN_CHARS = 2
@@ -37,7 +39,7 @@ export function CommandPalette({ open, ...rest }: CommandPaletteProps) {
   return open ? <PaletteDialog {...rest} /> : null
 }
 
-function PaletteDialog({ onClose, commands, onQuickRequest, remote }: Omit<CommandPaletteProps, 'open'>) {
+function PaletteDialog({ onClose, commands, onQuickRequest, remote, onSeeAll }: Omit<CommandPaletteProps, 'open'>) {
   const [query, setQuery] = useState('')
   const [sel, setSel] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
@@ -69,8 +71,9 @@ function PaletteDialog({ onClose, commands, onQuickRequest, remote }: Omit<Comma
     const local = list.slice(0, MAX_RESULTS)
     // Sunucu sonuçları yalnız güncel sorguya aittir; yerelle aynı kimlik/etiket tekrarlanmaz.
     const extra = remoteHits.q === query.trim() ? remoteHits.items.filter((r) => !local.some((l) => l.id === r.id)) : []
-    return [...local, ...extra]
-  }, [commands, query, remoteHits])
+    const all = onSeeAll && query.trim() ? { id: 'see-all', label: 'Tümünü gör (tüm sonuçlar sayfası)', group: 'Ara', icon: Search, run: () => onSeeAll(query.trim()) } : null
+    return [...local, ...extra, ...(all ? [all] : [])]
+  }, [commands, query, remoteHits, onSeeAll])
 
   const run = (i: number) => {
     const c = results[i]
@@ -87,7 +90,10 @@ function PaletteDialog({ onClose, commands, onQuickRequest, remote }: Omit<Comma
       setSel((s) => Math.max(s - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      run(sel)
+      if (onSeeAll && query.trim() && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+        onClose()
+        onSeeAll(query.trim())
+      } else run(sel)
     } else if (e.key === 'Tab' && onQuickRequest && e.target === input.current) {
       e.preventDefault()
       const now = Date.now()
@@ -142,6 +148,7 @@ function PaletteDialog({ onClose, commands, onQuickRequest, remote }: Omit<Comma
         <div className="pf">
           <span><kbd>↑</kbd><kbd>↓</kbd> gez</span>
           <span><kbd>↵</kbd> aç</span>
+          {onSeeAll && <span><kbd>⇧</kbd><kbd>↵</kbd> tümünü gör</span>}
           {onQuickRequest && <span><kbd>Tab</kbd><kbd>Tab</kbd> hızlı istek</span>}
         </div>
       </div>

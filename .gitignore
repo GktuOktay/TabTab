@@ -6,3 +6,4 @@ release.env
 *.tsbuildinfo
 graphify-out/
 .claude/worktrees/
+e2e/reports/

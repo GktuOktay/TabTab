@@ -1,7 +1,7 @@
 import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
 import { fetchAll } from './http-modules'
-import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchRepo } from './types'
+import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchHitInfo, type SearchRepo } from './types'
 
 // B3 HttpRepo modülleri (spec-0003): belgeler, diyagramlar, arama. Yanıtlar api-contract şemasıyla doğrulanır.
 
@@ -141,10 +141,23 @@ export function makeDiagrams(c: HttpClient): DiagramsRepo {
 }
 
 export function makeSearch(c: HttpClient): SearchRepo {
+  const hit = (h: z.infer<typeof SearchResponse>['items'][number]): SearchHitInfo => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId, title: h.title, titleMarked: h.titleMarked, snippet: h.snippet, status: h.status, date: h.date, parentId: h.parentId })
   return {
     async query(q) {
       const r = await c.request('GET', `/search?q=${enc(q)}&limit=12`, { schema: SearchResponse })
-      return r.ok ? succeed(r.data.items.map((h) => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId, title: h.title, snippet: h.snippet }))) : r
+      return r.ok ? succeed(r.data.items.map(hit)) : r
+    },
+    async run(p) {
+      const qs = [`q=${enc(p.q)}`, `limit=${p.limit ?? 20}`]
+      if (p.offset) qs.push(`offset=${p.offset}`)
+      if (p.type?.length) qs.push(`type=${p.type.join(',')}`)
+      if (p.project?.length) qs.push(`project=${p.project.map(enc).join(',')}`)
+      if (p.status?.length) qs.push(`status=${p.status.join(',')}`)
+      if (p.from) qs.push(`from=${p.from}`)
+      if (p.to) qs.push(`to=${p.to}`)
+      if (p.sort && p.sort !== 'relevance') qs.push(`sort=${p.sort}`)
+      const r = await c.request('GET', `/search?${qs.join('&')}`, { schema: SearchResponse })
+      return r.ok ? succeed({ items: r.data.items.map(hit), total: r.data.total, counts: r.data.counts }) : r
     },
   }
 }

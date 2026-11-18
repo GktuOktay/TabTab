@@ -167,13 +167,13 @@ describe('diyagramlar ve arama', () => {
     server.use(
       http.get(`${B}/search`, ({ request }) => {
         url = request.url
-        return HttpResponse.json({ items: [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', snippet: 'a [[b]] c', rank: -1 }], total: 1 })
+        return HttpResponse.json({ items: [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', titleMarked: '[[Not]]', snippet: 'a [[b]] c', rank: -1, status: 'draft', date: AT, parentId: null }], total: 1, counts: { document: 1 } })
       }),
     )
     const repo = make()
     const r = await repo.search.query('şifre & politika')
     expect(new URL(url).searchParams.get('q')).toBe('şifre & politika')
-    expect(r.ok && r.data).toEqual([{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', snippet: 'a [[b]] c' }])
+    expect(r.ok && r.data).toEqual([{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', titleMarked: '[[Not]]', snippet: 'a [[b]] c', status: 'draft', date: AT, parentId: null }])
     server.use(http.get(`${B}/search`, () => HttpResponse.json(problem(429, 'rate_limited'), { status: 429 })))
     expect(await make().search.query('x')).toMatchObject({ ok: false })
   }, 20_000)

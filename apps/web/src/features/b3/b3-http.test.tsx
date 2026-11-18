@@ -78,7 +78,7 @@ beforeEach(() => {
     http.get(`${B}/diagrams/${G1}/proposals`, () => HttpResponse.json([prop('diagram', G1)])),
     http.get(`${B}/search`, ({ request }) => {
       const q = new URL(request.url).searchParams.get('q')
-      return HttpResponse.json({ items: q === 'zebra' ? [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Zebra belgesi', snippet: '[[zebra]]', rank: -1 }] : [], total: 1 })
+      return HttpResponse.json({ items: q === 'zebra' ? [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Zebra belgesi', titleMarked: '[[Zebra]] belgesi', snippet: '[[zebra]]', rank: -1, status: 'draft', date: AT, parentId: null }] : [], total: 1, counts: { document: q === 'zebra' ? 1 : 0 } })
     }),
   )
 })

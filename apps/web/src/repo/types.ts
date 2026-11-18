@@ -359,16 +359,44 @@ export interface DiagramsRepo {
   mark(id: string, nodeIds: string[], text: string): Promise<Result<MarkInfo>>
 }
 
+export type SearchHitType = 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram' | 'chat' | 'pin'
 export interface SearchHitInfo {
-  type: 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram'
+  type: SearchHitType
   id: string
   key: string
-  projectId: string
+  projectId: string | null
   title: string
+  /** Başlık; eşleşen sözcükler `[[ ]]` ile işaretli (özgün yazım). */
+  titleMarked: string
   snippet: string
+  status: string | null
+  date: string
+  /** Sohbette kanal, iğnede diyagram kimliği. */
+  parentId: string | null
+}
+/** Genel arama (`/ara`) sorgusu: sunucu `/search` süzgeçleri. */
+export interface SearchParams {
+  q: string
+  type?: SearchHitType[]
+  project?: string[]
+  status?: string[]
+  from?: string
+  to?: string
+  sort?: 'relevance' | 'recent'
+  limit?: number
+  offset?: number
+}
+export interface SearchPage {
+  items: SearchHitInfo[]
+  total: number
+  /** Tür süzgeci hariç diğer süzgeçlerle her türün sayısı. */
+  counts: Record<string, number>
 }
 export interface SearchRepo {
+  /** Palet: ilk sayfa, kısa liste. */
   query(q: string): Promise<Result<SearchHitInfo[]>>
+  /** Arama sayfası: süzgeç, sıralama, sayfalama. */
+  run(p: SearchParams): Promise<Result<SearchPage>>
 }
 
 /** Veri kaynağı arayüzü (spec-0001 §12.1). Sohbet, belge, diyagram ve git B2'de eklenir; mock'ta store'da kalır. */
