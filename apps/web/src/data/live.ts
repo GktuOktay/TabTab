@@ -147,7 +147,9 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
 }
 
 /** AppShell'de bir kez bağlanır (yalnız http modunda ve oturum açıkken render edilir). */
-export function useLiveEvents(): void {
+function useHttpLiveEvents(): void {
   const qc = useQueryClient()
-  useEffect(() => (DATA_SOURCE === 'http' ? connectLive(qc) : undefined), [qc])
+  useEffect(() => connectLive(qc), [qc])
 }
+/** Mock modunda QueryClientProvider yoktur ve olay akışı da yoktur: hiçbir şey yapmaz. */
+export const useLiveEvents: () => void = DATA_SOURCE === 'http' ? useHttpLiveEvents : () => undefined

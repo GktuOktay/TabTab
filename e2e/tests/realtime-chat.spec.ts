@@ -10,10 +10,11 @@ test('KA-44: MCP soru → rozet SSE ile ≤ 2 sn → CEO cevabı → ajan okur',
   const asker = await api.agent(`rt-asker-${code.toLowerCase()}-${Date.now() % 100000}`, ['read', 'write:questions', 'write:comments'])
   const c = await mcpClient(origin, asker.token)
   try {
-    await ceo.goto('/')
-    const before = (await api.call('GET', '/counters')).json.questions as number
     // Açık sayfa: SSE bağlı olmalı (olay gelmeden önce bağlantı kurulmuş olsun).
-    await expect.poll(async () => ceo.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.includes('/api/v1/events'))), { timeout: 5000 }).toBe(true)
+    const sse = ceo.waitForResponse((r) => r.url().includes('/api/v1/events') && r.status() === 200)
+    await ceo.goto('/')
+    await sse
+    const before = (await api.call('GET', '/counters')).json.questions as number
     const badge = (n: number) => ceo.getByRole('button', { name: `Sorular, ${n} açık` })
     if (before > 0) await expect(badge(before)).toBeVisible()
 
@@ -60,7 +61,7 @@ test('KA-44: sohbet CEO ↔ ajan, sayfa yenilenmeden', async ({ ceo, api, origin
     expect(await log.locator('.msg-text b').count()).toBe(0)
 
     // CEO yazar → ajan read_messages ile okur (metin untrusted altında), ack sonrası boş.
-    const box = ceo.getByLabel('Mesaj')
+    const box = ceo.getByRole('textbox', { name: 'Mesaj' })
     await box.fill(`Teşekkürler ${code}`)
     await box.press('Enter')
     await expect(log.getByText(`Teşekkürler ${code}`)).toBeVisible()
