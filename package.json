@@ -8,14 +8,16 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "e2e"
   ],
   "scripts": {
     "dev": "npm run dev -w apps/web --",
     "build": "tsc -b && npm run build --workspaces --if-present",
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "e2e": "npm run e2e -w e2e"
   },
   "devDependencies": {
     "typescript": "5.9.3"
