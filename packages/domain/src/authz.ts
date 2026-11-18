@@ -85,8 +85,12 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   createDiagramRequest: C(),
   acceptProposal: C(),
   rejectProposal: C(),
+  // okuma (ajan için `read` kapsamı); müşteri görünümünde de çalışır
+  readRecords: A('read', { mutating: false, audited: false }),
   // yalnız CEO
   createProject: C(),
+  addProjectLink: C(),
+  removeProjectLink: C(),
   updateProject: C(),
   completeExpectation: C(),
   setVisibility: C(),

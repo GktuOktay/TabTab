@@ -15,7 +15,8 @@ export const baseShape = {
 
 export const PROJECT_CODE_PATTERN = /^[A-Z]{2,5}$/
 export const ProjectCode = z.string().regex(PROJECT_CODE_PATTERN)
-const Url = z.url({ protocol: /^https?$/ }).max(2000)
+/** Yalnız https (§6.2 `project_link.url CHECK LIKE 'https://%'`). */
+const Url = z.url({ protocol: /^https$/ }).max(2000)
 
 export const ProjectLink = z.strictObject({ label: z.string().min(1).max(80), url: Url }).openapi('ProjectLink')
 
@@ -91,6 +92,8 @@ export const CreateProjectInput = z
     startDate: IsoDate,
     targetDate: IsoDate,
     customerName: text(200).optional(),
+    /** Yalnız CEO için kabul edilir (§20.7); ajan göndermez. */
+    visibility: Visibility.optional(),
   })
   .refine((v) => v.targetDate >= v.startDate, { message: 'targetDate >= startDate', path: ['targetDate'] })
   .openapi('CreateProjectInput')
@@ -131,7 +134,7 @@ export const CyclePatch = CycleBase.partial()
   .openapi('CyclePatch')
 
 export const CreateModuleInput = z
-  .strictObject({ projectId: Ulid, name: Title, start: IsoDate, end: IsoDate, description: text(20_000).optional(), phaseId: Ulid.optional(), lead: Actor.optional() })
+  .strictObject({ projectId: Ulid, name: Title, start: IsoDate, end: IsoDate, description: text(20_000).optional(), phaseId: Ulid.optional(), lead: Actor.optional(), visibility: Visibility.optional() })
   .refine(dateRange, { message: 'end >= start', path: ['end'] })
   .openapi('CreateModuleInput')
 export const ModulePatch = z

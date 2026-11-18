@@ -1,4 +1,4 @@
-import { z, Ulid, IsoDate, IsoDateTime, RowVersion, IssueStatus, Priority, RelationType, Title, Body, Actor, CommentText, Reason } from './common.js'
+import { z, Ulid, IsoDate, IsoDateTime, RowVersion, IssueStatus, Priority, RelationType, Title, Body, Actor, CommentText, Reason, Visibility } from './common.js'
 import { baseShape } from './projects.js'
 import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
 
@@ -85,6 +85,8 @@ export const CreateIssueInput = z
     specRef: z.string().min(1).max(64).optional(),
     due: IsoDate.optional(),
     estimate: issueFields.estimate.optional(),
+    /** Yalnız CEO için kabul edilir (§20.7). */
+    visibility: Visibility.optional(),
   })
   .openapi('CreateIssueInput')
 
@@ -132,7 +134,8 @@ export const BulkIssuesResponse = z
 
 export const SetParentInput = z.strictObject({ parentId: Ulid.nullable() }).openapi('SetParentInput')
 export const CreateRelationInput = z.strictObject({ type: RelationType, targetId: Ulid }).openapi('CreateRelationInput')
-export const CreateCommentInput = z.strictObject({ text: CommentText }).openapi('CreateCommentInput')
+/** `visibility:'internal'`: CEO müşteri-görünür kayda iç yorum yazabilir (§20.7); ajan yorumu her zaman iç. */
+export const CreateCommentInput = z.strictObject({ text: CommentText, visibility: z.literal('internal').optional() }).openapi('CreateCommentInput')
 export const ArchiveReason = z.strictObject({ reason: Reason.optional() })
 
 /* ---------- sorgu: ?project ?sort ?f.* ---------- */
