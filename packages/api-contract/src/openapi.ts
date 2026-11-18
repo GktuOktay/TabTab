@@ -7,6 +7,7 @@ import * as sys from './system.js'
 import * as prj from './projects.js'
 import * as iss from './issues.js'
 import * as qst from './questions.js'
+import * as qx from './questions-extra.js'
 import * as spc from './specs.js'
 import * as apr from './approvals.js'
 import * as git from './git.js'
@@ -179,6 +180,9 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/questions/{id}/answer', tag: 'questions', summary: 'Soruyu cevapla', auth: 'C', ifMatch: true, body: qst.AnswerQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
   add({ method: 'post', path: '/questions/{id}:clarify', tag: 'questions', summary: 'Netleştirme iste (CEO)', auth: 'C', ifMatch: true, body: qst.RequestClarificationInput, ok: { 200: qst.Question }, errors: [403, 409] })
   add({ method: 'post', path: '/questions/{id}:reply', tag: 'questions', summary: 'Netleştirmeyi yanıtla (ajan)', auth: 'A', body: qst.ReplyToQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
+  add({ method: 'post', path: '/questions/{id}:answer-typed', tag: 'questions', summary: 'Tipli cevap (çoklu seçim, evet/hayır, sıralama, sayı, tarih, metin)', auth: 'C', ifMatch: true, body: qx.TypedAnswerInput, ok: { 200: qst.Question }, errors: [403, 409, 422] })
+  add({ method: 'put', path: '/questions/{id}/draft', tag: 'questions', summary: 'Yarım cevabı taslak olarak kaydet (CEO)', auth: 'C', body: qx.SaveDraftInput, ok: { 200: qst.Question }, errors: [403, 409, 422] })
+  add({ method: 'post', path: '/questions/{id}/changes', tag: 'questions', summary: 'Cevaptan doğan değişikliği bildir ("cevabınla değiştirdim", ajan)', auth: 'A', body: qx.ReportChangeInput, idempotency: 'optional', ok: { 201: qx.ChangeReport }, errors: [403, 409, 422] })
   add({ method: 'post', path: '/questions/{id}:withdraw', tag: 'questions', summary: 'Soruyu geri çek', auth: 'CA', ifMatch: true, body: qst.WithdrawQuestionInput, ok: { 200: qst.Question }, errors: [403, 409] })
   add({ method: 'post', path: '/questions/{id}:to-decision', tag: 'questions', summary: 'Sorudan karar', auth: 'C', ifMatch: true, ok: { 201: qst.Decision }, errors: [403, 409] })
   add({ method: 'get', path: '/answers', tag: 'questions', summary: 'Cevaplar (imleçli)', auth: 'A', query: qst.AnswersQuery, ok: { 200: qst.AnswersResponse } })

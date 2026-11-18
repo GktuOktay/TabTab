@@ -1,9 +1,20 @@
 import type { z } from 'zod'
-import type { AcceptDecisionInput, AnswerQuestionInput, CreateCommentInput, CreateQuestionInput, ReplyToQuestionInput, RequestClarificationInput, SupersedeDecisionInput, WithdrawQuestionInput } from '@tabtab/api-contract'
+import type { AcceptDecisionInput, AnswerQuestionInput, CreateCommentInput, CreateQuestionInput, ReplyToQuestionInput, ReportChangeInput, RequestClarificationInput, SaveDraftInput, SupersedeDecisionInput, TypedAnswerInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import {
   buildDecisionFromQuestion,
   canAcceptDecision,
   canAnswer,
+  canAnswerTyped,
+  canReportChange,
+  canSaveDraft,
+  summarizeTyped,
+  validateQuestionDef,
+  validateTypedValue,
+  type DraftValue,
+  type QuestionKind,
+  type QuestionTypeSpec,
+  type RecommendedValue,
+  type TypedValue,
   canReplyToQuestion,
   canRequestClarification,
   canSupersede,
@@ -51,8 +62,10 @@ const ceoSession = (p: Principal): string => {
   return p.sessionId
 }
 
-const domainQuestion = (d: CoreDeps, r: QuestionRow): Pick<DQuestion, 'key' | 'status' | 'options' | 'askedBy'> => ({
+const domainQuestion = (d: CoreDeps, r: QuestionRow): Pick<DQuestion, 'key' | 'status' | 'options' | 'askedBy' | 'kind' | 'typeSpec'> => ({
   key: r.key,
+  kind: (r.kind ?? 'single') as QuestionKind,
+  typeSpec: r.spec_json ? (JSON.parse(r.spec_json) as QuestionTypeSpec) : undefined,
   status: effectiveStatus(r) as DQuestion['status'],
   askedBy: r.asked_by,
   options: d.questions.optionsOf(r.id).map((o) => ({ id: o.id, label: o.label, pros: o.pros ?? '', cons: o.cons ?? '' })),
@@ -90,6 +103,18 @@ export class QuestionService {
       const n = repo.nextCounter(project.id, 'question')
       const now = clock.nowIso()
       const by = actorLabel(ctx.principal)
+      // WP-12: tür, sınırlar, öneri, şık-diyagram bağı ve soru turu. Eksikse eski davranış (tek seçim) aynen.
+      const kind: QuestionKind = input.kind ?? 'single'
+      const opts = input.options ?? []
+      unwrap(validateQuestionDef(kind, opts.length, input.spec))
+      for (const o of opts) if (o.diagram && !questions.diagramInProject(o.diagram.diagramId, project.id)) throw validation({ path: 'options.diagram', code: 'unknown' })
+      const optionIds = opts.map(() => ids.next('qo'))
+      let recommended: RecommendedValue | null = null
+      if (input.recommended) {
+        recommended = this.recommendedOf(kind, optionIds, input.recommended)
+        if (recommended.kind !== 'single') unwrap(validateTypedValue(kind, input.spec, optionIds.map((x) => ({ id: x })), recommended))
+      }
+      if (input.roundId) questions.ensureRound(project.id, input.roundId, input.roundTitle ?? input.roundId, by, now)
       const row: QuestionRow = {
         id,
         key: keyFor.question(project.code, n),
@@ -110,12 +135,16 @@ export class QuestionService {
         message_id: null,
         withdrawn_reason: null,
         clarification: 0,
+        kind,
+        spec_json: input.spec && Object.keys(input.spec).length ? JSON.stringify(input.spec) : null,
+        recommended_json: recommended ? JSON.stringify(recommended) : null,
+        round_id: input.roundId ?? null,
       }
       questions.insertQuestion(row)
-      ;(input.options ?? []).forEach((o, i) => questions.insertOption(ids.next('qo'), id, o, i))
+      opts.forEach((o, i) => questions.insertOption(optionIds[i]!, id, o, i))
       // K-15: CEO'ya `soru` bildirimi (Sorular kutusu); ajan sorusu `urgent=0`.
       notifications.notify({ event: 'question_asked', title: `Yeni soru: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'question', id, visibility: row.visibility }, toPath: '/sorular', internalTitle: true })
-      tx.audit({ action: 'createQuestion', recordType: 'question', recordId: id, ...auditDiff(null, { key: row.key, title: row.title, askedBy: by, options: (input.options ?? []).length }), summary: `Soru açıldı: ${row.key}` })
+      tx.audit({ action: 'createQuestion', recordType: 'question', recordId: id, ...auditDiff(null, { key: row.key, title: row.title, askedBy: by, options: opts.length, kind, roundId: input.roundId ?? null }), summary: `Soru açıldı: ${row.key}` })
       return { row: questions.rawQuestion(id)!, body: { id, key: row.key } }
     })
   }
@@ -129,6 +158,7 @@ export class QuestionService {
       const cur = questions.questionByRef(scope, ref)
       if (!cur) throw notFound()
       assertMatch(match, cur)
+      if ((cur.kind ?? 'single') !== 'single') throw validation({ path: 'kind', code: 'use_typed_answer' })
       unwrap(canAnswer(domainQuestion(this.d, cur), { optionId: input.optionId ?? null, ...(input.custom !== undefined ? { custom: input.custom } : {}), ...(input.comment !== undefined ? { comment: input.comment } : {}) }, ctx.principal))
       const now = clock.nowIso()
       // Cevap sırası küresel sayaçtan, aynı işlemde (§20.9 C-3); cevap bir kez yazılır (TR-5 `question_answer_once`).
@@ -147,6 +177,110 @@ export class QuestionService {
       })
       return { row, body: mapQuestion(questions, repo, scope, row) }
     })
+  }
+
+  /**
+   * WP-12: tipli cevap (çoklu seçim, evet/hayır, sıralama, sayı, tarih, metin). `question_answer` satırı yine yazılır (sıra, "bir kez");
+   * değer `question_typed_answer`da, insan okur özeti `custom`dadır. CEO'nun taslağı silinir.
+   */
+  answerTyped(ctx: WriteCtx, ref: string, input: z.infer<typeof TypedAnswerInput>, match: IfMatch): Written<{ row: QuestionRow; body: QuestionView }> {
+    const { questions, repo, clock, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = questions.questionByRef(scope, ref)
+      if (!cur) throw notFound()
+      assertMatch(match, cur)
+      const dq = domainQuestion(this.d, cur)
+      unwrap(canAnswerTyped(dq, input.value as TypedValue, ctx.principal))
+      const now = clock.nowIso()
+      const seq = repo.nextCounter('*', 'answer')
+      const summary = summarizeTyped(input.value as TypedValue, dq.options, dq.typeSpec)
+      questions.insertAnswer({ questionId: cur.id, seq, optionId: null, custom: summary, comment: input.comment ?? null, at: now })
+      questions.insertAnswerValue(cur.id, JSON.stringify(input.value))
+      questions.deleteDraft(cur.id)
+      questions.update('question', cur.id, { status: 'answered', clarification: 0 }, now)
+      notifications.markRecordRead('question', cur.id, ['soru'])
+      notifications.notify({ event: 'info', title: `Cevaplandı: ${cur.title}`, meta: cur.key, projectId: cur.project_id, record: { type: 'question', id: cur.id, visibility: cur.visibility }, toPath: '/sorular', internalTitle: true })
+      const row = questions.rawQuestion(cur.id)!
+      tx.audit({
+        action: 'answerQuestion',
+        recordType: 'question',
+        recordId: cur.id,
+        ...auditDiff({ status: effectiveStatus(cur) }, { status: 'answered', kind: dq.kind ?? 'single', valueHash: sha256Hex(JSON.stringify(input.value)), answerSeq: seq }),
+        summary: `${cur.key} cevaplandı`,
+      })
+      return { row, body: mapQuestion(questions, repo, scope, row) }
+    })
+  }
+
+  /** CEO yarım cevabı (tur ortasında) taslak olarak saklar; ajan akışına girmez, soru değişmez (sürüm artmaz). */
+  saveDraft(ctx: WriteCtx, ref: string, input: z.infer<typeof SaveDraftInput>): Written<{ row: QuestionRow; body: QuestionView }> {
+    const { questions, repo, clock } = this.d
+    return this.d.uow.write(ctx, () => {
+      const scope = Scope.of(ctx.principal)
+      const cur = questions.questionByRef(scope, ref)
+      if (!cur) throw notFound()
+      unwrap(canSaveDraft(domainQuestion(this.d, cur), input.value as DraftValue | null, ctx.principal))
+      const comment = input.comment ?? ''
+      if (input.value === null && !comment.trim()) questions.deleteDraft(cur.id)
+      else questions.upsertDraft(cur.id, input.value === null ? null : JSON.stringify(input.value), comment, clock.nowIso())
+      return { row: cur, body: mapQuestion(questions, repo, scope, cur) }
+    })
+  }
+
+  /**
+   * "Cevabınla değiştirdim" (F-63): ajan, cevaplanmış soru için işlediği değişikliği ve bağlı kayıtların fark özetini yazar;
+   * CEO sorunun sayfasında cevabın altında görür, bildirim alır. Ajan cevabı değiştiremez.
+   */
+  reportChange(ctx: WriteCtx, ref: string, input: z.infer<typeof ReportChangeInput>): Written<{ row: QuestionRow; body: QuestionView; reportId: string }> {
+    const { questions, repo, clock, ids, notifications } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const cur = questions.questionByRef(scope, ref)
+      if (!cur) throw notFound()
+      unwrap(canReportChange({ key: cur.key, status: effectiveStatus(cur) as DQuestion['status'] }, input.summary, ctx.principal))
+      const now = clock.nowIso()
+      const reportId = ids.next('qc')
+      const by = actorLabel(ctx.principal)
+      questions.insertChange({ id: reportId, questionId: cur.id, by, summary: input.summary, changesJson: JSON.stringify(input.changes ?? []), at: now })
+      questions.update('question', cur.id, {}, now)
+      notifications.notify({ event: 'info', title: `Cevabınla değiştirdim: ${cur.title}`, meta: `${by} · ${cur.key}`, projectId: cur.project_id, record: { type: 'question', id: cur.id, visibility: cur.visibility }, toPath: '/sorular', internalTitle: true })
+      const row = questions.rawQuestion(cur.id)!
+      tx.audit({
+        action: 'reportChangeFromAnswer',
+        recordType: 'question',
+        recordId: cur.id,
+        ...auditDiff(null, { reportId, summaryHash: sha256Hex(input.summary), entries: (input.changes ?? []).map((c) => `${c.type}:${c.ref}`) }),
+        summary: `${cur.key} cevabından doğan değişiklik bildirildi`,
+      })
+      return { row, body: mapQuestion(questions, repo, scope, row), reportId }
+    })
+  }
+
+  /** Öneri girdisi (0 tabanlı şık sırası) -> tipli öneri değeri (şık kimlikleriyle). */
+  private recommendedOf(kind: QuestionKind, optionIds: string[], r: NonNullable<z.infer<typeof CreateQuestionInput>['recommended']>): RecommendedValue {
+    const mismatch = (): never => {
+      throw validation({ path: 'recommended', code: 'mismatch' })
+    }
+    const pick = (): string[] => (r.options ?? []).map((i) => optionIds[i] ?? mismatch())
+    switch (kind) {
+      case 'single': {
+        const ids = pick()
+        return ids.length === 1 ? { kind: 'single', optionId: ids[0]! } : mismatch()
+      }
+      case 'multi':
+        return r.options ? { kind: 'multi', optionIds: pick() } : mismatch()
+      case 'ranking':
+        return r.options ? { kind: 'ranking', optionIds: pick() } : mismatch()
+      case 'yesno':
+        return r.yes !== undefined ? { kind: 'yesno', value: r.yes } : mismatch()
+      case 'number':
+        return r.number !== undefined ? { kind: 'number', value: r.number } : mismatch()
+      case 'date':
+        return r.date !== undefined ? { kind: 'date', value: r.date } : mismatch()
+      case 'text':
+        return mismatch()
+    }
   }
 
   /* ===================== netleştirme (spec-0005) ===================== */
@@ -303,13 +437,13 @@ export class QuestionService {
   /* ===================== cevap imleci (§20.9 C-3) ===================== */
 
   /** `since` verilirse `seq > since` (imleç yazmaz); verilmezse `agent_cursor.last_seq`. */
-  answersSince(p: Principal, since: number | undefined): { items: Array<{ questionId: string; key: string; kind: 'answer' | 'clarification'; answer: { optionId: string | null; custom?: string; comment: string }; at: string; seq: number }>; cursor: number } {
+  answersSince(p: Principal, since: number | undefined): { items: Array<{ questionId: string; key: string; kind: 'answer' | 'clarification'; answer: { optionId: string | null; custom?: string; comment: string; value?: TypedValue }; at: string; seq: number }>; cursor: number } {
     const scope = Scope.of(p)
     const from = since ?? (p.kind === 'agent' ? this.d.questions.agentCursor(p.agentId) : 0)
     const rows = this.d.questions.answersSince(scope, from, 200)
     const cursor = rows.length ? rows[rows.length - 1]!.seq : from
     return {
-      items: rows.map((r) => ({ questionId: r.question_id, key: r.key, kind: r.kind, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '' }, at: r.at, seq: r.seq })),
+      items: rows.map((r) => ({ questionId: r.question_id, key: r.key, kind: r.kind, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '', ...(r.value_json ? { value: JSON.parse(r.value_json) as TypedValue } : {}) }, at: r.at, seq: r.seq })),
       cursor,
     }
   }

@@ -99,6 +99,16 @@ export function createMockRepo(): Repo {
         const q = st().questions.find((x) => x.id === id)
         return done && q ? succeed(q) : FORBIDDEN()
       },
+      answerTyped: async (id, input) => {
+        const done = st().answerTypedQuestion(id, input)
+        const q = st().questions.find((x) => x.id === id)
+        return done && q ? succeed(q) : FORBIDDEN()
+      },
+      saveDraft: async (id, input) => {
+        const done = st().saveQuestionDraft(id, input)
+        const q = st().questions.find((x) => x.id === id)
+        return done && q ? succeed(q) : FORBIDDEN()
+      },
       comment: async (id, text) => (st().addComment('question', id, text) ? succeed(null) : FORBIDDEN()),
       toDecision: async (id) => {
         const did = st().convertQuestionToDecision(id)

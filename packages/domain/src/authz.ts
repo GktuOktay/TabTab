@@ -37,6 +37,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   /** spec-0005: CEO netleştirme ister; ajan yalnız yorumla yanıtlar (`replyToQuestion`), cevap/kapatma CEO'dadır. */
   requestClarification: C(),
   replyToQuestion: A('write:questions'),
+  /** WP-12: CEO yarım turu taslak kaydeder; ajan CEO cevabından doğan değişikliği bildirir ("cevabınla değiştirdim"). */
+  saveQuestionDraft: C({ audited: false }),
+  reportChangeFromAnswer: A('write:questions'),
   convertQuestionToDecision: C(),
   acceptDecision: C({ webauthn: true }),
   supersedeDecision: C({ webauthn: true }),

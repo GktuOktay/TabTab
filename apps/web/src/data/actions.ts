@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { Approval, Decision, Delivery, Expectation, Issue, Project, Question, RelationType, Report, Spec, WorkPackage } from '@tabtab/domain'
+import type { Approval, Decision, Delivery, DraftValue, Expectation, Issue, Project, Question, RelationType, Report, Spec, TypedValue, WorkPackage } from '@tabtab/domain'
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type CreateIssueInput, type IssuePatch, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
@@ -24,6 +24,9 @@ export interface Actions {
   addIssueComment(id: string, text: string): Promise<Result<null>>
   answerQuestion(id: string, input: AnswerInput): Promise<Result<Question>>
   requestClarification(id: string, text: string): Promise<Result<Question>>
+  /** WP-12: tipli cevap ve yarım tur taslağı. */
+  answerTyped(id: string, input: { value: TypedValue; comment?: string }): Promise<Result<Question>>
+  saveQuestionDraft(id: string, input: { value: DraftValue | null; comment?: string }): Promise<Result<Question>>
   addQuestionComment(id: string, text: string): Promise<Result<null>>
   convertQuestionToDecision(id: string): Promise<Result<Decision>>
   acceptDecision(id: string, optionId: string): Promise<Result<Decision>>
@@ -73,6 +76,8 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     addIssueComment: w((id: string, text: string) => repo.issues.addComment(id, text)),
     answerQuestion: w((id: string, i: AnswerInput) => repo.questions.answer(id, i)),
     requestClarification: w((id: string, text: string) => repo.questions.clarify(id, text)),
+    answerTyped: w((id: string, i: { value: TypedValue; comment?: string }) => repo.questions.answerTyped(id, i)),
+    saveQuestionDraft: w((id: string, i: { value: DraftValue | null; comment?: string }) => repo.questions.saveDraft(id, i)),
     addQuestionComment: w((id: string, text: string) => repo.questions.comment(id, text)),
     convertQuestionToDecision: w((id: string) => repo.questions.toDecision(id)),
     acceptDecision: w((id: string, opt: string) => repo.decisions.accept(id, opt)),

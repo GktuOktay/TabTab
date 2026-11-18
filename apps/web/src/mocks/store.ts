@@ -83,6 +83,9 @@ import type {
   GateName,
   CiStatus,
   Question,
+  ChangeEntry,
+  DraftValue,
+  TypedValue,
   TaskStatus,
   WorkPackage,
   WorkSettings,
@@ -95,6 +98,10 @@ import {
   buildSpecFromDecision,
   canAcceptDecision,
   canAnswer,
+  canAnswerTyped,
+  canReportChange,
+  canSaveDraft,
+  summarizeTyped,
   canReplyToQuestion,
   canRequestClarification,
   canStart,
@@ -239,6 +246,12 @@ export interface StoreActions {
   setCustomerView: (on: boolean) => void
   /** Soruyu cevapla; kilitlenir, bildirim üretir, sayaçlar düşer. Yalnız CEO. */
   answerQuestion: (id: string, input: AnswerInput, as?: Principal) => void
+  /** WP-12: tipli cevap (çoklu seçim, evet/hayır, sıralama, sayı, tarih, metin). Yalnız CEO. */
+  answerTypedQuestion: (id: string, input: { value: TypedValue; comment?: string }, as?: Principal) => boolean
+  /** WP-12: yarım tur taslağı (CEO); soru değişmez. */
+  saveQuestionDraft: (id: string, input: { value: DraftValue | null; comment?: string }, as?: Principal) => boolean
+  /** WP-12: ajan, CEO cevabından doğan değişikliği bildirir ("cevabınla değiştirdim"). Yalnız ajan. */
+  reportQuestionChange: (id: string, summary: string, changes?: ChangeEntry[], as?: Principal) => boolean
   /** spec-0005: CEO netleştirme ister; soru açık kalır (`clarification_requested`), metin iç yorum olarak diziye girer. Yalnız CEO. */
   requestClarification: (id: string, text: string, as?: Principal) => boolean
   /** spec-0005: ajan netleştirmeyi yorumla yanıtlar (şık/öneri revizyonu isteğe bağlı); soru yeniden `open` olur ve CEO'ya bildirim gider. Yalnız ajan. */
@@ -679,6 +692,54 @@ export const useStore = create<MockStore>()((set, get) => ({
     }))
     ok(p, 'answerQuestion', 'question', id, `${q.key} cevaplandı`, q.status, 'answered')
     pushFlag({ channel: 'basari', title: `${q.key} cevaplandı`, description: `${q.askedBy} bilgilendirildi.` })
+  },
+
+  answerTypedQuestion: (id, input, as) => {
+    const p = guard(as, 'answerQuestion', 'question', id)
+    if (!p) return false
+    const q = get().questions.find((x) => x.id === id)
+    const chk = canAnswerTyped(q, input.value, p)
+    if (!chk.ok || !q) return deny(p, 'answerQuestion', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason)
+    const at = nowIso()
+    set((s) => ({
+      questions: s.questions.map((x) =>
+        x.id === id ? { ...x, status: 'answered', updatedAt: at, draft: null, answer: { optionId: null, custom: summarizeTyped(input.value, q.options, q.typeSpec), comment: input.comment ?? '', by: 'ceo', at, value: input.value } } : x,
+      ),
+      notifications: [
+        mk({ kind: 'bildirim', title: `${q.key} cevaplandı`, meta: `ceo · ${projectName(s, q.projectId)}`, projectId: q.projectId, to: `/p/${q.projectId}/sorular/${q.id}`, recordId: q.id, tone: 'success' }),
+        ...s.notifications.map((n) => (n.recordId === id && n.kind === 'soru' ? { ...n, read: true } : n)),
+      ],
+    }))
+    ok(p, 'answerQuestion', 'question', id, `${q.key} cevaplandı`, q.status, 'answered')
+    pushFlag({ channel: 'basari', title: `${q.key} cevaplandı`, description: `${q.askedBy} bilgilendirildi.` })
+    return true
+  },
+
+  saveQuestionDraft: (id, input, as) => {
+    const p = guard(as, 'saveQuestionDraft', 'question', id)
+    if (!p) return false
+    const q = get().questions.find((x) => x.id === id)
+    const chk = canSaveDraft(q, input.value, p)
+    if (!chk.ok || !q) return deny(p, 'saveQuestionDraft', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason)
+    const draft = input.value === null && !(input.comment ?? '').trim() ? null : { value: input.value, comment: input.comment ?? '', at: nowIso() }
+    set((s) => ({ questions: s.questions.map((x) => (x.id === id ? { ...x, draft } : x)) }))
+    return true
+  },
+
+  reportQuestionChange: (id, summary, changes, as) => {
+    const p = guard(as ?? mockAgent('business-analyst'), 'reportChangeFromAnswer', 'question', id)
+    if (!p) return false
+    const q = get().questions.find((x) => x.id === id)
+    const chk = canReportChange(q, summary, p)
+    if (!chk.ok || !q) return deny(p, 'reportChangeFromAnswer', 'question', id, chk.ok ? 'Soru bulunamadı.' : chk.reason)
+    const at = nowIso()
+    const report = { id: nid('qc'), by: actorOf(p), at, summary: summary.trim(), changes: changes ?? [] }
+    set((s) => ({
+      questions: s.questions.map((x) => (x.id === id ? { ...x, updatedAt: at, changeReports: [...(x.changeReports ?? []), report] } : x)),
+      notifications: [mk({ kind: 'bildirim', title: `${q.key} · cevabınla değiştirdim`, meta: `${actorOf(p)} · ${projectName(s, q.projectId)}`, projectId: q.projectId, to: `/p/${q.projectId}/sorular/${q.id}`, recordId: q.id, tone: 'teal' }), ...s.notifications],
+    }))
+    ok(p, 'reportChangeFromAnswer', 'question', id, `${q.key} cevabından doğan değişiklik bildirildi`)
+    return true
   },
 
   requestClarification: (id, text, as) => {

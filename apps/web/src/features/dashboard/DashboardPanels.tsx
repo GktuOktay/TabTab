@@ -4,7 +4,7 @@ import { Button, Checkbox, ConfirmDialog, Lozenge, ProjectBadge, RelativeTime, S
 import { usePreferences } from '../../app/preferences'
 import { useActions, usePlanRecords, useIssueMeta } from '../../data'
 import { useScope, useScopedTo } from '../../mocks/scope'
-import { recommendedOptionOf } from '../questions/recommend'
+import { recommendedAnswer } from '../questions/answerInput'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
 import type { DashData } from './mocks'
 import { buildProjectRows } from './projectRows'
@@ -21,7 +21,7 @@ export const resetTabConfirm = () => {
 export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; filter: QueueKind | 'all'; onFilter: (k: QueueKind | 'all') => void; onReject: (a: { id: string; title: string }) => void }) {
   const nav = useNavigate()
   const { multi } = useScope()
-  const { answerQuestion, decideApproval } = useActions()
+  const { answerQuestion, answerTyped, decideApproval } = useActions()
   const [shown, setShown] = useState(PAGE)
   const all = useMemo(() => buildQueue({ questions: d.openQuestions, approvals: d.pendingApprovals, expectations: d.waiting, notifications: d.notifications }), [d])
   const tab = usePreferences((p) => p.tab)
@@ -38,8 +38,13 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
     if (!id) return
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`)?.focus())
   }
+  /** Tab / "Öneriyi seç": öneri tek seçimde şık, diğer türlerde önerilen değer (çoklu seçim, sıra, evet/hayır, sayı, tarih). */
+  const answerRecommended = (q: NonNullable<QueueItem['question']>) => {
+    const rec = recommendedAnswer(q)
+    return rec && 'typed' in rec ? answerTyped(q.id, { value: rec.typed }) : answerQuestion(q.id, { optionId: rec?.optionId ?? null })
+  }
   const sendAnswer = async (q: NonNullable<QueueItem['question']>, next: string | null) => {
-    const r = await answerQuestion(q.id, { optionId: recommendedOptionOf(q)?.id ?? null })
+    const r = await answerRecommended(q)
     setNote(r.ok ? `${q.key} önerilen şıkla cevaplandı.` : `${q.key} cevaplanamadı.`)
     focusRow(next)
   }
@@ -48,7 +53,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
     if (x.question) {
       const q = x.question
       if (q.status !== 'open') setNote(`${x.key} netleştirme bekliyor; Tab ile cevaplanmaz.`)
-      else if (!recommendedOptionOf(q)) setNote(`${x.key} için öneri yok.`)
+      else if (!recommendedAnswer(q)) setNote(`${x.key} için öneri yok.`)
       else if (tab.skipConfirm || sessionConfirmed) void sendAnswer(q, next)
       else {
         setNever(false)
@@ -92,7 +97,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
       return (
         <>
           <Button size="sm" variant="primary" aria-label={`${x.key} cevapla`} onClick={() => nav(x.to)}>Cevapla</Button>
-          {recommendedOptionOf(q) && <Button size="sm" aria-label={`${x.key} için öneriyi seç`} onClick={() => void answerQuestion(q.id, { optionId: recommendedOptionOf(q)!.id })}>Öneriyi seç</Button>}
+          {recommendedAnswer(q) && <Button size="sm" aria-label={`${x.key} için öneriyi seç`} onClick={() => void answerRecommended(q)}>Öneriyi seç</Button>}
         </>
       )
     }
@@ -143,7 +148,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
         title="Tab ile cevap gönderilecek"
         description={pending && (
           <>
-            <p>{pending.q.key} önerilen şıkla cevaplanacak. Cevap geri alınamaz.</p>
+            <p>{pending.q.key} önerilen {pending.q.kind && pending.q.kind !== 'single' ? 'cevapla' : 'şıkla'} cevaplanacak. Cevap geri alınamaz.</p>
             <Checkbox label="Bir daha sorma" checked={never} onChange={(e) => setNever(e.target.checked)} />
           </>
         )}

@@ -2,12 +2,13 @@ import { z, Ulid, IsoDateTime, Title, Body, Reason, Actor } from './common.js'
 import { baseShape } from './projects.js'
 import { Cursor, PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
 import { Nonce } from './system.js'
+import { ChangeReport, CreateQuestionExtra, OptionExtra, QuestionDraft, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from './questions-extra.js'
 
 export const Comment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, visibility: z.enum(['internal', 'customer']).optional() }).openapi('Comment')
 
-export const QuestionOption = z.strictObject({ id: z.string(), label: z.string(), pros: z.string(), cons: z.string() }).openapi('QuestionOption')
+export const QuestionOption = z.strictObject({ id: z.string(), label: z.string(), pros: z.string(), cons: z.string(), ...OptionExtra }).openapi('QuestionOption')
 export const QuestionAnswer = z
-  .strictObject({ optionId: z.string().nullable(), custom: z.string().optional(), comment: z.string(), by: z.literal('ceo'), at: IsoDateTime })
+  .strictObject({ optionId: z.string().nullable(), custom: z.string().optional(), comment: z.string(), by: z.literal('ceo'), at: IsoDateTime, value: TypedValue.optional() })
   .openapi('QuestionAnswer')
 
 /** §20.9 C-20: soru durumu `open|answered|withdrawn|converted`; spec-0005: `clarification_requested` = CEO netleştirme istedi (soru açık, top ajanda). */
@@ -28,6 +29,13 @@ export const Question = z
     source: z.string().nullable().optional(),
     withdrawnReason: z.string().nullable().optional(),
     answerSeq: z.number().int().min(1).optional(),
+    /** WP-12: soru türü (eksikse `single`), sınırlar, önerilen değer, tur başlığı, CEO taslağı, "cevabınla değiştirdim" kayıtları. */
+    kind: QuestionKind.optional(),
+    typeSpec: QuestionTypeSpec.optional(),
+    recommendedValue: RecommendedValue.nullable().optional(),
+    roundTitle: z.string().nullable().optional(),
+    draft: QuestionDraft.nullable().optional(),
+    changeReports: z.array(ChangeReport).optional(),
   })
   .openapi('Question')
 
@@ -52,7 +60,7 @@ export const Decision = z
 
 /* ---------- istekler ---------- */
 
-const OptionInput = z.strictObject({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional() })
+const OptionInput = z.strictObject({ label: z.string().trim().min(1).max(200), pros: z.string().max(2000).optional(), cons: z.string().max(2000).optional(), ...OptionExtra })
 
 export const CreateQuestionInput = z
   .strictObject({
@@ -62,6 +70,7 @@ export const CreateQuestionInput = z
     options: z.array(OptionInput).max(6).optional(),
     recommendation: z.string().max(2000).optional(),
     source: z.string().max(200).optional(),
+    ...CreateQuestionExtra,
   })
   .openapi('CreateQuestionInput')
 export const CreateQuestionResponse = z.strictObject({ id: Ulid, key: z.string() }).openapi('CreateQuestionResponse')
@@ -85,7 +94,7 @@ export const AnswerItem = z
     key: z.string(),
     /** `clarification`: cevap değil, CEO'nun netleştirme isteği (metin `answer.comment`'ta). Eksikse `answer`. */
     kind: z.enum(['answer', 'clarification']).optional(),
-    answer: z.strictObject({ optionId: z.string().nullable().optional(), custom: z.string().optional(), comment: z.string() }),
+    answer: z.strictObject({ optionId: z.string().nullable().optional(), custom: z.string().optional(), comment: z.string(), value: TypedValue.optional() }),
     at: IsoDateTime,
     seq: z.number().int().min(1),
   })

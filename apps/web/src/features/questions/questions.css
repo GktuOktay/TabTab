@@ -69,3 +69,34 @@
 }
 .qa-projline{margin:0 0 6px}
 .qa-recnav{display:flex;align-items:center;gap:4px}
+
+/* WP-12: soru türleri, sıralama, soru turu, "cevabınla değiştirdim" */
+.qa-kind{margin:0;font-size:12px;font-weight:600;color:var(--text-subtle)}
+.qa-diag{margin:4px 0 0 24px;text-decoration:none;display:inline-flex;gap:4px;align-items:center}
+.qa-actions{display:grid;gap:8px;margin-top:8px}
+.qa-num{display:flex;align-items:flex-end;gap:8px}
+.qa-num .field{flex:1;min-width:0}
+.qa-unit{padding-bottom:8px;color:var(--text-subtle)}
+.qa-rank-wrap{display:grid;gap:8px}
+.qa-rank{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.qa-rank-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;background:var(--surface);cursor:grab}
+.qa-rank-item:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.qa-rank-item.grab{border-color:var(--brand);background:var(--bg-selected);box-shadow:0 2px 8px rgb(0 0 0 / .12)}
+.qa-rank-item.drag{opacity:.5}
+.qa-rank-item svg{color:var(--text-subtle);flex:none}
+.qa-rank-n{font-variant-numeric:tabular-nums;font-weight:600;min-width:1.4em;color:var(--text-subtle)}
+.qa-rank-label{flex:1;min-width:0}
+.qa-rank-btns{display:inline-flex;gap:2px}
+.qa-rank-done{margin:4px 0 0;padding-left:20px}
+.qa-round.big{margin-bottom:16px}
+.qa-round-cards{display:grid;gap:16px;max-width:760px}
+.qa-round-bar{position:sticky;bottom:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;background:var(--bg);border-top:1px solid var(--border);margin-top:16px}
+.qa-changes{border:1px solid var(--border);border-left:3px solid var(--brand);border-radius:var(--r);padding:10px 12px;background:var(--surface);display:grid;gap:8px}
+.qa-changes h4{margin:0;display:flex;align-items:center;gap:6px;font-size:13px}
+.qa-change p{margin:0 0 4px}
+.qa-change ul{margin:0 0 4px;padding-left:18px;display:grid;gap:4px}
+.qa-chg-type{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-subtle)}
+.qa-chg-ref{font-weight:600}
+.qa-chg-diff{font-size:12px}
+.qa-chg-diff del{color:var(--danger)}
+.qa-chg-diff ins{color:var(--success);text-decoration:none}

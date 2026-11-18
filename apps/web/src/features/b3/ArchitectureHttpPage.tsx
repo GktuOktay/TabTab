@@ -13,7 +13,7 @@ import './b3.css'
 // Mimari (http modu, spec-0003 S-10): diyagram listesi, salt okunur tuval (@xyflow), sürüm geçmişi + yapısal fark, ajan önerileri.
 // Etiketler düz metindir. Tuval düzenlenebilir (WP-6): yeni sürüm olarak kaydedilir, iğne/işaret/öneri katmanı/anlatım `DiagramCanvas`ta.
 
-function DiagramDetail({ d, readOnly }: { d: DiagramFull; readOnly: boolean }) {
+function DiagramDetail({ d, readOnly, focus }: { d: DiagramFull; readOnly: boolean; focus: string[] }) {
   const [tab, setTab] = useState('tuval')
   const versions = useDiagramVersions(d.id)
   const proposals = useDiagramProposals(d.id)
@@ -45,7 +45,7 @@ function DiagramDetail({ d, readOnly }: { d: DiagramFull; readOnly: boolean }) {
           { id: 'oneriler', label: 'Öneriler', count: proposals.data?.filter((p) => p.status === 'pending').length ?? 0 },
         ]}
       />
-      {tab === 'tuval' && <DiagramCanvas d={d} readOnly={readOnly} proposals={readOnly ? [] : (proposals.data ?? [])} pins={pins.data ?? []} marks={marks.data ?? []} />}
+      {tab === 'tuval' && <DiagramCanvas d={d} focusNodes={focus} readOnly={readOnly} proposals={readOnly ? [] : (proposals.data ?? [])} pins={pins.data ?? []} marks={marks.data ?? []} />}
       {tab === 'surumler' && (
         <div>
           <ul className="b3-list">
@@ -95,6 +95,7 @@ function DiagramDetail({ d, readOnly }: { d: DiagramFull; readOnly: boolean }) {
 export function ArchitectureHttpPage() {
   const [params, setParams] = useSearchParams()
   const id = params.get('d') ?? undefined
+  const focus = useMemo(() => (params.get('n') ?? '').split(',').filter(Boolean), [params])
   const { ids } = useScope()
   const list = useDiagramList()
   const one = useDiagram(id)
@@ -135,7 +136,7 @@ export function ArchitectureHttpPage() {
           ) : one.isError || !one.data ? (
             <EmptyState title="Diyagram bulunamadı" />
           ) : (
-            <DiagramDetail key={`${one.data.id}:${one.data.versionN}`} d={one.data} readOnly={customerView} />
+            <DiagramDetail key={`${one.data.id}:${one.data.versionN}`} d={one.data} readOnly={customerView} focus={focus} />
           )}
         </div>
       </div>

@@ -14,6 +14,9 @@ import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
 import { Prose } from './Prose'
 import { ghostOf } from './recommend'
+import { TypedForm } from './TypedForm'
+import { AnswerValue, ChangeReports, OptionDiagramLink } from './typed'
+import { isTyped } from './answerInput'
 import './questions.css'
 
 const NONE = 'none'
@@ -37,6 +40,7 @@ function OptionsTable({ q }: { q: Question }) {
             <tr key={o.id}>
               <th scope="row">
                 {o.label} {q.recommendedOptionId === o.id && <Lozenge tone="done">Önerilen</Lozenge>}
+                <OptionDiagramLink o={o} />
               </th>
               <td className="qa-pro">{o.pros}</td>
               <td className="qa-con">{o.cons}</td>
@@ -69,13 +73,12 @@ function FlowDiagram({ q }: { q: Question }) {
 function AnswerBand({ q }: { q: Question }) {
   const a = q.answer
   if (!a) return null
-  const opt = q.options.find((o) => o.id === a.optionId)
   return (
     <div className="qa-band" role="status">
       <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
       <div>
-        <strong>Cevaplandı</strong> · {opt ? opt.label : 'Hiçbiri, şöyle olsun'} · {fullDate(a.at)} {timeOfDay(a.at)}
-        {a.custom && <div className="qa-band-sub">{a.custom}</div>}
+        <strong>Cevaplandı</strong> · <AnswerValue q={q} /> · {fullDate(a.at)} {timeOfDay(a.at)}
+        {a.custom && !a.value && <div className="qa-band-sub">{a.custom}</div>}
         {a.comment && <div className="qa-band-sub">Yorum: {a.comment}</div>}
       </div>
     </div>
@@ -109,6 +112,9 @@ function RoundProgress({ q }: { q: Question }) {
         <span className="qa-muted">{answered} cevaplandı</span>
       </div>
       <progress max={round.length} value={answered} aria-label={`${answered} / ${round.length} cevaplandı`} />
+      <Link className="qa-muted" to={`/sorular/tur/${encodeURIComponent(q.roundId ?? '')}${search}`}>
+        Turdaki tüm soruları birlikte yanıtla
+      </Link>
       <div className="qa-round-nav">
         {prev ? (
           <Link className="btn subtle sm" to={to(prev)} rel="prev">
@@ -209,6 +215,7 @@ function AnswerPanel({ q }: { q: Question }) {
             <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> {q.status === 'withdrawn' ? 'Soru geri çekildi, panel kilitli.' : 'Cevap verildi, panel kilitli.'}
           </div>
           {q.status !== 'withdrawn' && <AnswerBand q={q} />}
+          {q.status !== 'withdrawn' && <ChangeReports q={q} />}
           {q.status === 'answered' && (
             <Button variant="primary" onClick={() => void convert()}>
               Karara dönüştür
@@ -220,6 +227,8 @@ function AnswerPanel({ q }: { q: Question }) {
             </Link>
           )}
         </>
+      ) : isTyped(q) ? (
+        <TypedForm key={q.id} q={q} waitingAgent={waitingAgent} />
       ) : (
         <form
           onSubmit={(e) => {
@@ -252,6 +261,7 @@ function AnswerPanel({ q }: { q: Question }) {
                   <span className="qa-pro">+ {o.pros}</span>
                   <span className="qa-con">− {o.cons}</span>
                 </div>
+                <OptionDiagramLink o={o} />
               </div>
             ))}
             <div className={choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
@@ -335,10 +345,14 @@ export function QuestionDetailPage() {
         comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} />}
       >
         <Prose text={q.body} hideCode={customerView} />
-        <h3 className="qa-h">Seçenekler: artılar ve eksiler</h3>
-        <OptionsTable q={q} />
+        {q.options.length > 0 && (
+          <>
+            <h3 className="qa-h">Seçenekler: artılar ve eksiler</h3>
+            <OptionsTable q={q} />
+          </>
+        )}
         <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
-        <FlowDiagram q={q} />
+        {!isTyped(q) && <FlowDiagram q={q} />}
       </DetailLayout>
     </>
   )

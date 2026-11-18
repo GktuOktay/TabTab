@@ -71,7 +71,7 @@ export function useResolvedLinks(ids: string[]): ResolvedLink[] {
     const out: ResolvedLink[] = []
     for (const id of ids) {
       for (const coll of Object.keys(KIND)) {
-        const rec = (colls[coll] ?? []).find((r) => r.id === id)
+        const rec = (colls[coll] ?? []).find((r) => r.id === id || r.key === id)
         if (!rec) continue
         if (customerView && rec.visibility !== 'customer') break
         const to = SEG[coll] ? `/${SEG[coll]}/${rec.id}` : coll === 'goals' ? `/projeler/${rec.projectId}?t=amac` : `/${PLAIN[coll]}?p=${rec.projectId}`

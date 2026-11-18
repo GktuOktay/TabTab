@@ -34,6 +34,11 @@ export interface QuestionRow {
   withdrawn_reason: string | null
   /** 1 = CEO netleştirme istedi (durum `open` kalır; API `clarification_requested` türetir, spec-0005). */
   clarification: 0 | 1
+  /** WP-12: soru türü, sınırlar (JSON), önerilen değer (JSON, şık kimlikleriyle), soru turu anahtarı. */
+  kind?: string
+  spec_json?: string | null
+  recommended_json?: string | null
+  round_id?: string | null
 }
 
 /** API durumu: `open` + netleştirme bekliyor = `clarification_requested`. */
@@ -45,6 +50,8 @@ export interface OptionRow {
   pros: string | null
   cons: string | null
   position: number
+  diagram_id: string | null
+  diagram_nodes: string | null
 }
 
 export interface AnswerRow {
@@ -66,6 +73,7 @@ export interface AnswerFeedRow {
   comment: string | null
   at: string
   kind: 'answer' | 'clarification'
+  value_json: string | null
 }
 
 export interface DecisionRow {
@@ -128,22 +136,24 @@ export class QuestionRepo {
   insertQuestion(r: QuestionRow): void {
     this.db
       .prepare(
-        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification)`,
+        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification, kind, spec_json, recommended_json, round_id)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification, @kind, @spec_json, @recommended_json, @round_id)`,
       )
-      .run(r)
+      .run({ kind: 'single', spec_json: null, recommended_json: null, round_id: null, ...r })
   }
 
-  insertOption(id: string, questionId: string, o: { label: string; pros?: string | undefined; cons?: string | undefined }, position: number): void {
-    this.db.prepare('INSERT INTO question_option (id, question_id, label, pros, cons, position) VALUES (?, ?, ?, ?, ?, ?)').run(id, questionId, o.label, o.pros ?? '', o.cons ?? '', position)
+  insertOption(id: string, questionId: string, o: { label: string; pros?: string | undefined; cons?: string | undefined; diagram?: { diagramId: string; nodeIds: string[] } | undefined }, position: number): void {
+    this.db
+      .prepare('INSERT INTO question_option (id, question_id, label, pros, cons, position, diagram_id, diagram_nodes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, questionId, o.label, o.pros ?? '', o.cons ?? '', position, o.diagram?.diagramId ?? null, o.diagram ? JSON.stringify(o.diagram.nodeIds) : null)
   }
 
   optionsOf(questionId: string): OptionRow[] {
-    return this.db.prepare('SELECT id, label, pros, cons, position FROM question_option WHERE question_id = ? ORDER BY position, id').all(questionId) as OptionRow[]
+    return this.db.prepare('SELECT id, label, pros, cons, position, diagram_id, diagram_nodes FROM question_option WHERE question_id = ? ORDER BY position, id').all(questionId) as OptionRow[]
   }
 
   /** Cevap yokken (netleştirme sürerken) şıkları ajanın revizyonuyla değiştirir. */
-  replaceOptions(questionId: string, next: Array<{ id: string; label: string; pros?: string | undefined; cons?: string | undefined }>): void {
+  replaceOptions(questionId: string, next: Array<{ id: string; label: string; pros?: string | undefined; cons?: string | undefined; diagram?: { diagramId: string; nodeIds: string[] } | undefined }>): void {
     this.db.prepare('DELETE FROM question_option WHERE question_id = ?').run(questionId)
     next.forEach((o, i) => this.insertOption(o.id, questionId, o, i))
   }
@@ -182,14 +192,59 @@ export class QuestionRepo {
     return this.db
       .prepare(
         `SELECT * FROM (
-           SELECT a.seq AS seq, a.question_id AS question_id, q.key AS key, a.option_id AS option_id, a.custom AS custom, a.comment AS comment, a.at AS at, 'answer' AS kind
-             FROM question_answer a JOIN question q ON q.id = a.question_id WHERE a.seq > ? AND ${w.sql}
+           SELECT a.seq AS seq, a.question_id AS question_id, q.key AS key, a.option_id AS option_id, a.custom AS custom, a.comment AS comment, a.at AS at, 'answer' AS kind, v.value_json AS value_json
+             FROM question_answer a JOIN question q ON q.id = a.question_id LEFT JOIN question_typed_answer v ON v.question_id = a.question_id WHERE a.seq > ? AND ${w.sql}
            UNION ALL
-           SELECT c.seq, c.question_id, q.key, NULL, NULL, m.text, c.at, 'clarification'
+           SELECT c.seq, c.question_id, q.key, NULL, NULL, m.text, c.at, 'clarification', NULL
              FROM question_clarification c JOIN question q ON q.id = c.question_id JOIN comment m ON m.id = c.comment_id WHERE c.seq > ? AND ${w.sql}
          ) ORDER BY seq LIMIT ?`,
       )
       .all(since, ...w.params, since, ...w.params, limit) as AnswerFeedRow[]
+  }
+
+  /* ---------- WP-12: tür, tur, tipli cevap, taslak, değişiklik özeti ---------- */
+
+  ensureRound(projectId: string, roundId: string, title: string, by: string, now: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO question_round (project_id, round_id, title, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(projectId, roundId, title, by, now)
+  }
+
+  roundTitle(projectId: string, roundId: string): string | null {
+    return (this.db.prepare('SELECT title FROM question_round WHERE project_id = ? AND round_id = ?').get(projectId, roundId) as { title: string } | undefined)?.title ?? null
+  }
+
+  answerValueOf(questionId: string): string | null {
+    return (this.db.prepare('SELECT value_json FROM question_typed_answer WHERE question_id = ?').get(questionId) as { value_json: string } | undefined)?.value_json ?? null
+  }
+
+  insertAnswerValue(questionId: string, valueJson: string): void {
+    this.db.prepare('INSERT INTO question_typed_answer (question_id, value_json) VALUES (?, ?)').run(questionId, valueJson)
+  }
+
+  draftOf(questionId: string): { value_json: string | null; comment: string; at: string } | null {
+    return (this.db.prepare('SELECT value_json, comment, at FROM question_draft WHERE question_id = ?').get(questionId) as { value_json: string | null; comment: string; at: string } | undefined) ?? null
+  }
+
+  upsertDraft(questionId: string, valueJson: string | null, comment: string, at: string): void {
+    this.db
+      .prepare('INSERT INTO question_draft (question_id, value_json, comment, at) VALUES (?, ?, ?, ?) ON CONFLICT (question_id) DO UPDATE SET value_json = excluded.value_json, comment = excluded.comment, at = excluded.at')
+      .run(questionId, valueJson, comment, at)
+  }
+
+  deleteDraft(questionId: string): void {
+    this.db.prepare('DELETE FROM question_draft WHERE question_id = ?').run(questionId)
+  }
+
+  insertChange(c: { id: string; questionId: string; by: string; summary: string; changesJson: string; at: string }): void {
+    this.db.prepare('INSERT INTO question_change (id, question_id, by, summary, changes_json, at) VALUES (?, ?, ?, ?, ?, ?)').run(c.id, c.questionId, c.by, c.summary, c.changesJson, c.at)
+  }
+
+  changesOf(questionId: string): Array<{ id: string; by: string; summary: string; changes_json: string; at: string }> {
+    return this.db.prepare('SELECT id, by, summary, changes_json, at FROM question_change WHERE question_id = ? ORDER BY at, id').all(questionId) as Array<{ id: string; by: string; summary: string; changes_json: string; at: string }>
+  }
+
+  /** Diyagram bu projeye ait mi (şık bağı doğrulaması). */
+  diagramInProject(diagramId: string, projectId: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM diagram WHERE id = ? AND project_id = ?').get(diagramId, projectId))
   }
 
   agentCursor(agentId: string): number {

@@ -250,6 +250,29 @@ describe('HttpRepo sorular ve kararlar', () => {
     expect(seen).toEqual([{ ifm: `W/"${ID.q1}:2"`, body: { text: 'Hangi sürüm?' } }])
   })
 
+  it('WP-12 answerTyped: :answer-typed If-Match ile tipli değer; saveDraft: PUT /draft (If-Match yok); tür ve cevap değeri ön yüze geçer', async () => {
+    const seen: unknown[] = []
+    const typed = { kind: 'ranking', optionIds: ['o2', 'o1'] }
+    server.use(
+      http.get(`${B}/questions/${ID.q1}`, () => HttpResponse.json(question(ID.q1), { headers: { ETag: `W/"${ID.q1}:2"` } })),
+      http.post(`${B}/questions/${ID.q1}\\:answer-typed`, async ({ request }) => {
+        seen.push({ ifm: request.headers.get('if-match'), body: await request.json() })
+        return HttpResponse.json(question(ID.q1, { status: 'answered', kind: 'ranking', answer: { optionId: null, custom: '1. B > 2. A', comment: '', by: 'ceo', at: AT, value: typed } }))
+      }),
+      http.put(`${B}/questions/${ID.q1}/draft`, async ({ request }) => {
+        seen.push({ put: await request.json() })
+        return HttpResponse.json(question(ID.q1, { kind: 'ranking', draft: { value: typed, comment: 'x', at: AT } }))
+      }),
+    )
+    const repo = make()
+    const a = await repo.questions.answerTyped(ID.q1, { value: { kind: 'ranking', optionIds: ['o2', 'o1'] }, comment: 'sıra bu' })
+    expect(a.ok ? a.data.kind : JSON.stringify(a)).toBe('ranking')
+    expect(a.ok && a.data.answer?.value).toEqual(typed)
+    const d = await repo.questions.saveDraft(ID.q1, { value: { kind: 'ranking', optionIds: ['o2', 'o1'] }, comment: 'x' })
+    expect(d.ok && d.data.draft?.comment).toBe('x')
+    expect(seen).toEqual([{ ifm: `W/"${ID.q1}:2"`, body: { value: typed, comment: 'sıra bu' } }, { put: { value: typed, comment: 'x' } }])
+  })
+
   it('karar kabulü: /sign/options (accept) -> passkey -> :accept nonce+assertion, Idempotency-Key yok', async () => {
     const seen: { body?: unknown } = {}
     let hdr: Headers | undefined
