@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { ACTIONS, AGENT_ACTIONS, authorize, can, canAccessProject, type Principal, type Scope } from '../src/index.js'
+
+const agent = (scopes: Scope[], projects: string[] | '*' = '*', agentId = 'business-analyst'): Principal => ({ kind: 'agent', agentId, tokenId: `t-${agentId}`, scopes, projects })
+const CEO: Principal = { kind: 'ceo' }
+const WRITE: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals']
+
+describe('K-1 yetki matrisi', () => {
+  it('AGENT_ACTIONS matristen türetilir; imza, onay, cevap, karar, silme, ret ajan için yok', () => {
+    for (const a of ['signSpec', 'decideApproval', 'rejectSpec', 'requestSpecChange', 'acceptDecision', 'supersedeDecision', 'deleteCycle', 'deleteModule', 'answerQuestion', 'convertQuestionToDecision', 'archiveIssue', 'completeExpectation', 'setVisibility', 'createProject', 'createAgentToken']) {
+      expect(AGENT_ACTIONS.has(a), a).toBe(false)
+    }
+    for (const a of ['createIssue', 'createQuestion', 'reviseSpec', 'passGate', 'addComment', 'submitSpec', 'withdrawQuestion', 'requestApproval']) expect(AGENT_ACTIONS.has(a), a).toBe(true)
+    expect([...AGENT_ACTIONS].every((a) => ACTIONS[a].agent)).toBe(true)
+  })
+
+  it('CEO matristeki her eylemi yapar (C+W için assertion şart)', () => {
+    for (const [name, def] of Object.entries(ACTIONS)) {
+      const r = authorize(CEO, name, { gate: 'appsec', assertion: true })
+      expect(r.ok, name).toBe(true)
+      if (def.webauthn) expect(authorize(CEO, name, { gate: 'appsec' })).toMatchObject({ ok: false, code: 'webauthn_required', status: 403 })
+    }
+  })
+
+  it('bilinmeyen eylem herkes için 403 forbidden', () => {
+    expect(authorize(CEO, 'yok')).toMatchObject({ ok: false, code: 'forbidden', status: 403 })
+    expect(authorize(agent(WRITE), 'yok')).toMatchObject({ ok: false, code: 'forbidden' })
+  })
+
+  it('ajan CEO-eylemi: 403 agent_not_allowed', () => {
+    expect(authorize(agent(WRITE), 'signSpec', { assertion: true })).toMatchObject({ ok: false, code: 'agent_not_allowed', status: 403 })
+  })
+
+  it('sistem principal\'ı kullanıcı eylemi yapamaz', () => {
+    expect(authorize({ kind: 'system', job: 'verify-audit' }, 'createIssue')).toMatchObject({ ok: false, code: 'agent_not_allowed' })
+  })
+
+  it('müşteri görünümü yazmayı reddeder', () => {
+    expect(authorize({ kind: 'ceo', customerView: true }, 'createIssue')).toMatchObject({ ok: false, code: 'customer_view_readonly' })
+    expect(authorize({ kind: 'ceo', customerView: false }, 'createIssue').ok).toBe(true)
+  })
+})
+
+describe('K-1 kapsam ve proje', () => {
+  it('read token ile yazma: 403 scope_missing', () => {
+    expect(authorize(agent(['read']), 'createIssue', { projectId: 'sr' })).toMatchObject({ ok: false, code: 'scope_missing', status: 403 })
+    expect(authorize(agent(['read', 'write:issues']), 'createIssue', { projectId: 'sr' }).ok).toBe(true)
+  })
+
+  it('kapsam eylem başına: write:issues ile soru açılamaz', () => {
+    expect(authorize(agent(['write:issues']), 'createQuestion')).toMatchObject({ code: 'scope_missing' })
+    expect(authorize(agent(['write:questions']), 'createQuestion').ok).toBe(true)
+  })
+
+  it('token projeleri dışı kayıt: 404 not_found (kapsam doğru olsa da)', () => {
+    const a = agent(WRITE, ['sr'])
+    expect(authorize(a, 'createIssue', { projectId: 'sr' }).ok).toBe(true)
+    expect(authorize(a, 'createIssue', { projectId: 'ia' })).toMatchObject({ ok: false, code: 'not_found', status: 404 })
+    expect(canAccessProject(agent(WRITE, '*'), 'ia')).toBe(true)
+    expect(canAccessProject(CEO, 'ia')).toBe(true)
+  })
+
+  it('kapı yazımı yalnız gate:<ad> kapsamıyla; ad eşleşmesi aranmaz (K-12)', () => {
+    expect(authorize(agent(WRITE), 'passGate', { gate: 'appsec' })).toMatchObject({ ok: false, code: 'scope_missing' })
+    expect(authorize(agent([...WRITE, 'gate:spec-critic'], '*', 'spec-critic-2'), 'passGate', { gate: 'spec-critic' }).ok).toBe(true)
+    expect(authorize(agent([...WRITE, 'gate:spec-critic'], '*', 'appsec'), 'passGate', { gate: 'appsec' })).toMatchObject({ code: 'scope_missing' })
+    expect(authorize(agent(WRITE), 'passGate')).toMatchObject({ code: 'scope_missing' })
+  })
+
+  it('can(): arayüz kolaylığı', () => {
+    expect(can(CEO, 'signSpec')).toBe(true)
+    expect(can(agent(WRITE), 'signSpec')).toBe(false)
+  })
+})
