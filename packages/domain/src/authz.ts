@@ -77,6 +77,12 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   addDoc: A('write:comments'),
   updateDoc: A('write:comments'),
   sendMessage: A('write:comments'),
+  // B2 (spec-0002): okuma imleci, olay akışı, zamanlanmış işler (CEO tanımlar; çalıştırmayı `system` yapar)
+  markChannelRead: C({ mutating: false, audited: false }),
+  streamEvents: C({ mutating: false, audited: false }),
+  createSchedule: C(),
+  updateSchedule: C(),
+  deleteSchedule: C(),
   createDiagram: A('write:comments'),
   createDiagramPin: A('write:comments'),
   handleDiagramRequest: A('write:comments'),
