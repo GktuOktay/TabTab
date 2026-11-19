@@ -69,6 +69,10 @@ async function mount() {
 }
 const card = async () => within(await screen.findByLabelText('Runner'))
 
+const typeDigits = (el: HTMLElement, digits: string) => {
+  for (const d of digits) fireEvent.change(el, { target: { value: (el as HTMLInputElement).value + d } })
+}
+
 describe('Runner kartı (http)', () => {
   it('varsayılan KAPALI; anahtar sunucuya yazılır (kill switch)', async () => {
     await mount()
@@ -99,11 +103,13 @@ describe('Runner kartı (http)', () => {
     const c = await card()
     fireEvent.change(c.getByLabelText('Debounce (dk)'), { target: { value: '5' } })
     fireEvent.change(c.getByLabelText('Günlük token sınırı'), { target: { value: '500000' } })
-    fireEvent.change(c.getByLabelText('Sessiz saat başlangıcı'), { target: { value: '23:00' } })
+    typeDigits(c.getByLabelText('Sessiz saat başlangıcı, saat'), '23')
+    typeDigits(c.getByLabelText('Sessiz saat başlangıcı, dakika'), '00')
     fireEvent.click(c.getByRole('button', { name: 'Runner ayarlarını kaydet' }))
     expect(await c.findByText('Sessiz saat için başlangıç ve bitişi birlikte girin.')).toBeTruthy()
     expect(patches).toEqual([])
-    fireEvent.change(c.getByLabelText('Sessiz saat bitişi'), { target: { value: '07:00' } })
+    typeDigits(c.getByLabelText('Sessiz saat bitişi, saat'), '07')
+    typeDigits(c.getByLabelText('Sessiz saat bitişi, dakika'), '00')
     fireEvent.click(c.getByRole('button', { name: 'Runner ayarlarını kaydet' }))
     await waitFor(() => expect(patches).toHaveLength(1))
     expect(patches[0]).toMatchObject({ debounceMinutes: 5, cacheTtlMinutes: 55, maxConcurrent: 1, dailyTokenCap: 500000, quietStart: '23:00', quietEnd: '07:00', workerModel: 'sonnet', triageModel: 'haiku' })

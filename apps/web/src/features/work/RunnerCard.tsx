@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAllProjects } from '../../data'
 import type { BaselineInputInfo, RunnerMetricsInfo, RunnerSettingsInfo } from '../../repo'
 import { dyn, pc } from '../../ui/dyn'
-import { Button, Card, Checkbox, Input, Lozenge, Skeleton, Textarea, Toggle, pushFlag } from '../../ui'
+import { Button, Card, Checkbox, Input, Lozenge, Skeleton, Textarea, TimeRange, Toggle, pushFlag } from '../../ui'
 import { useRunnerActions, useRunnerMetrics, useRunnerSettings } from './runnerHooks'
 import './work.css'
 
@@ -66,8 +66,7 @@ function SettingsPart({ s }: { s: RunnerSettingsInfo }) {
         <Input label="Önbellek TTL (dk)" type="number" min={1} value={f.ttl} onChange={(e) => set('ttl', e.target.value)} />
         <Input label="Eşzamanlı oturum" type="number" min={1} max={4} value={f.conc} onChange={(e) => set('conc', e.target.value)} />
         <Input label="Günlük token sınırı" type="number" min={10000} value={f.cap} onChange={(e) => set('cap', e.target.value)} />
-        <Input label="Sessiz saat başlangıcı" type="time" value={f.qs} onChange={(e) => set('qs', e.target.value)} />
-        <Input label="Sessiz saat bitişi" type="time" value={f.qe} onChange={(e) => set('qe', e.target.value)} />
+        <TimeRange label="Sessiz saatler" name="Sessiz saat" start={f.qs} end={f.qe} onStartChange={(v) => set('qs', v)} onEndChange={(v) => set('qe', v)} />
         <Input label="Çalışma modeli" value={f.worker} onChange={(e) => set('worker', e.target.value)} />
         <Input label="Triage modeli" value={f.triage} onChange={(e) => set('triage', e.target.value)} />
         <Toggle label="Triage açık (ucuz ön kontrol)" checked={s.triageEnabled} onChange={(v) => update.mutate({ triageEnabled: v }, { onError: fail })} />

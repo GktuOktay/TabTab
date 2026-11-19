@@ -1,0 +1,30 @@
+/* TimeField / TimeRange + yerel tarih girdisi */
+.popw.tf-wrap{display:block}
+.input.tf{gap:2px;padding:0 4px 0 10px;width:max-content;max-width:100%}
+.input.tf .tf-seg{flex:none;width:2.6ch;box-sizing:content-box;padding:7px 4px;text-align:center;border-radius:var(--r-sm);font-variant-numeric:tabular-nums;caret-color:transparent;cursor:text}
+.input.tf .tf-seg:focus{background:var(--bg-selected);color:var(--brand)}
+.input.tf .tf-seg::selection{background:transparent}
+.tf-colon{color:var(--text-subtlest);font:14px/20px Inter}
+.tf-btn{all:unset;box-sizing:border-box;display:grid;place-items:center;width:28px;height:28px;margin-left:6px;border-radius:var(--r);color:var(--text-subtle);cursor:pointer}
+.tf-btn:hover{background:var(--bg-hover);color:var(--text)}
+.tf-btn:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.tf-btn[disabled]{cursor:not-allowed;color:var(--text-disabled);background:none}
+.tf-pop{padding:12px;width:max-content;max-width:calc(100vw - 48px)}
+.tf-grids{display:flex;flex-direction:column;gap:12px}
+.tf-col{display:flex;flex-direction:column;gap:6px}
+.tf-cap{font:600 11px Inter,system-ui,sans-serif;color:var(--text-subtlest);text-transform:uppercase;letter-spacing:.04em}
+.tf-grid{display:grid;grid-template-columns:repeat(6,36px);gap:2px}
+.tf-cell{height:32px;border:0;border-radius:var(--r);background:none;color:var(--text);font:14px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.tf-cell:hover{background:var(--bg-hover)}
+.tf-cell[aria-pressed="true"]{background:var(--brand);color:var(--text-inverse);font-weight:600}
+.tf-cell:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.tr{display:flex;flex-direction:column;gap:4px;min-width:0}
+.tr-label{font:600 12px/16px Inter,system-ui,sans-serif;color:var(--text-subtle)}
+.tr-row{display:flex;align-items:center;gap:8px}
+.tr-dash{color:var(--text-subtlest)}
+.tr-hint{font-size:12px;line-height:16px}
+.input input[type="date"]{font-variant-numeric:tabular-nums;color-scheme:light}
+:root[data-theme="dark"] .input input[type="date"]{color-scheme:dark}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .input input[type="date"]{color-scheme:dark} }
+.input input[type="date"]::-webkit-calendar-picker-indicator{opacity:.7;cursor:pointer;border-radius:var(--r-sm)}
+.input input[type="date"]::-webkit-calendar-picker-indicator:hover{opacity:1;background-color:var(--bg-hover)}
