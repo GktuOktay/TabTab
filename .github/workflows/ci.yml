@@ -1,9 +1,11 @@
 name: ci
 
+# Dal akışı: develop (günlük, hızlı CI) -> test (tam CI) -> main (yalnız test'ten PR, tam CI).
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [develop, test]
   pull_request:
+    branches: [develop, test, main]
 
 permissions:
   contents: read
@@ -13,7 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Hızlı CI: develop'a push ve develop'a PR. E2E ve gitleaks yok.
+  quick:
+    if: github.ref == 'refs/heads/develop' || github.base_ref == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3
+      - run: npm run typecheck --workspaces --if-present
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  # Tam CI (ci, secrets, e2e): test'e push, test'e PR ve main'e PR.
   ci:
+    if: github.ref == 'refs/heads/test' || github.base_ref == 'test' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,6 +66,7 @@ jobs:
 
   # Gizli değer taraması (KA-23, S-1): gitleaks sabit sürüm + sağlama toplamı doğrulamalı ikili; tüm geçmiş taranır, yapılandırma .gitleaks.toml.
   secrets:
+    if: github.ref == 'refs/heads/test' || github.base_ref == 'test' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -62,6 +87,7 @@ jobs:
 
   # E2E (spec-0001 T-31): yalnız Chromium + sanal WebAuthn authenticator; geçici DB'li gerçek sunucu + http modunda ön yüz.
   e2e:
+    if: github.ref == 'refs/heads/test' || github.base_ref == 'test' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

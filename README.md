@@ -21,6 +21,10 @@ TabTab, bir CEO'nun yapay zeka ajanlarıyla yürüttüğü işleri tek yerden y�
 
 Kılavuzlar uygulamanın içinde de **Yardım** (`/yardim`) sayfasında, aramayla birlikte okunur.
 
+## Dal akışı
+
+`develop` (günlük iş, hızlı CI: typecheck, lint, test, build) -> `test` (tam CI: e2e, gizli değer taraması, audit) -> `main`. `main`'e yalnız `test`'ten PR açılır. Yerelde: `npm run verify:quick` / `npm run verify:full`.
+
 ## Geliştirme
 
 Node 24 gerekir.

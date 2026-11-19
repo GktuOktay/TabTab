@@ -3,7 +3,7 @@ import { baseShape } from './projects.js'
 import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
 
 export const IssueRelation = z.strictObject({ type: RelationType, issueId: Ulid }).openapi('IssueRelation')
-export const IssueComment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, edited: z.boolean().optional() }).openapi('IssueComment')
+export const IssueComment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, visibility: z.enum(['internal', 'customer']).optional(), edited: z.boolean().optional() }).openapi('IssueComment')
 export const IssueActivity = z
   .strictObject({
     id: Ulid,

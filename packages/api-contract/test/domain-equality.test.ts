@@ -39,7 +39,12 @@ describe('domain tip eşitliği', () => {
     expectTypeOf<I<typeof C.IssueAttachment>>().toEqualTypeOf<D.IssueAttachment>()
     expectTypeOf<I<typeof C.IssueActivity>>().toEqualTypeOf<D.IssueActivity>()
     expectTypeOf<I<typeof C.ProjectLink>>().toEqualTypeOf<D.ProjectLink>()
-    expectTypeOf<I<typeof C.AppNotification>>().toEqualTypeOf<D.AppNotification>()
+    // WP-13 alanları domain'de isteğe bağlı (mock modunda yok); sözleşmede zorunlu (sunucu her zaman döndürür).
+    type WP13 = 'channel' | 'recordType' | 'actions'
+    expectTypeOf<Sans<I<typeof C.AppNotification>, WP13>>().toEqualTypeOf<Sans<D.AppNotification, WP13>>()
+    expectTypeOf<I<typeof C.AppNotification>['channel']>().toEqualTypeOf<NonNullable<D.AppNotification['channel']>>()
+    expectTypeOf<I<typeof C.AppNotification>['recordType']>().toEqualTypeOf<NonNullable<D.AppNotification['recordType']> | null>()
+    expectTypeOf<I<typeof C.AppNotification>['actions']>().toEqualTypeOf<NonNullable<D.AppNotification['actions']>>()
   })
 
   // Yanıt kayıtları = domain - `links` + `rowVersion` (§20.9 C-30).
@@ -73,7 +78,9 @@ describe('domain tip eşitliği', () => {
     expectTypeOf<I<typeof C.Module>['status']>().toEqualTypeOf<'planned' | 'active' | 'paused' | 'done'>()
 
     expectTypeOf<Sans<I<typeof C.Question>, 'rowVersion' | 'status'>>().toEqualTypeOf<Sans<D.Question, 'links' | 'status'>>()
-    expectTypeOf<I<typeof C.Question>['status']>().toEqualTypeOf<'open' | 'answered' | 'withdrawn' | 'converted'>()
+    expectTypeOf<I<typeof C.Question>['status']>().toEqualTypeOf<'open' | 'clarification_requested' | 'answered' | 'withdrawn' | 'converted'>()
+    // Domain durumu = API durumu, `converted` -> `decided` (web: QUESTION_STATUS_FROM_API).
+    expectTypeOf<D.Question['status']>().toEqualTypeOf<Exclude<I<typeof C.Question>['status'], 'converted'> | 'decided'>()
   })
 
   // §20.9: spec `version` -> `versionN` + `versionLabel`; imza `version` -> `versionN` + doğrulama alanları.

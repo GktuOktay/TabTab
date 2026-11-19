@@ -17,6 +17,8 @@
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "verify:quick": "npm run typecheck --workspaces --if-present && npm run lint && npm test && npm run build",
+    "verify:full": "npm run verify:quick && npm run e2e && npm run secrets:scan && npm audit --omit=dev",
     "e2e": "npm run e2e -w e2e",
     "secrets:scan": "bash scripts/secrets-scan.sh"
   },

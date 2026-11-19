@@ -365,6 +365,8 @@ export interface Approval extends BaseRecord {
   decision: { by: 'ceo' | 'policy'; at: string; note: string } | null
   /** İmza onayında hangi spec sürümü için (sunucu). */
   versionN?: number | null
+  /** Açılırken geçerli onay politikası kipi (WP-14): `session` ise karar passkey istemez. */
+  authMode?: 'webauthn' | 'session' | 'auto'
 }
 
 /* ---------- diğer kayıt türleri ---------- */
