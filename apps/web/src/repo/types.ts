@@ -163,6 +163,26 @@ export interface NotificationsRepo {
   savePrefs(prefs: NotifyPrefsValue): Promise<Result<NotifyPrefsValue>>
 }
 
+/** WP-15: sunucuda kayıtlı görünüm (yalnız CEO). `query`: liste sayfasının query string'i. */
+export type SavedViewListKey = 'isler' | 'sorular' | 'kararlar' | 'isterler' | 'teslimler' | 'riskler'
+export interface SavedViewInfo {
+  id: string
+  list: SavedViewListKey
+  label: string
+  query: string
+  createdAt: string
+}
+export interface SavedViewDraft {
+  list: SavedViewListKey
+  label: string
+  query: string
+}
+export interface ViewsRepo {
+  list(list?: SavedViewListKey): Promise<Result<SavedViewInfo[]>>
+  create(draft: SavedViewDraft): Promise<Result<SavedViewInfo>>
+  remove(id: string): Promise<Result<null>>
+}
+
 export interface AuditRepo {
   list(): Promise<Result<AuditEvent[]>>
   verify(): Promise<Result<{ ok: boolean; checked: number; brokenAtSeq?: number }>>
@@ -707,6 +727,8 @@ export interface Repo {
   dashboard: DashboardRepo
   /** WP-8 */
   plans: PlansRepo
+  /** WP-15: kayıtlı görünümler (sunucu, yalnız CEO) */
+  views: ViewsRepo
 }
 
 export type { IssueStatus }

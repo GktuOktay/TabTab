@@ -62,6 +62,7 @@ function lazyHttpRepo(): Repo {
     runner: lazyModule('runner'),
     dashboard: lazyModule('dashboard'),
     plans: lazyPlans(),
+    views: lazyModule('views'),
   }
 }
 

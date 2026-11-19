@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
+import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FacetDef, type FilterSpec } from '../../ui'
+import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import type { Risk } from '@tabtab/domain'
 import { riskLevel } from './mocks'
 import './dashboard.css'
@@ -23,6 +24,16 @@ export function RisksPage() {
   const [open, setOpen] = useState<string | null>(null)
   const rows = useMemo(() => sortRows(applyFilter(all, filter, SPEC), sort, ACC), [all, filter, sort])
   const sel = all.find((r) => r.id === open) ?? null
+  const csvColumns: CsvColumn<Risk>[] = [
+    { header: 'No', value: (r) => r.key },
+    { header: 'Risk', value: (r) => r.title },
+    { header: 'Seviye', value: (r) => riskLevel(r) },
+    { header: 'Olasılık', value: (r) => r.probability },
+    { header: 'Etki', value: (r) => r.impact },
+    { header: 'Durum', value: (r) => STATUS[r.status] },
+    { header: 'Önlem', value: (r) => r.mitigation },
+    { header: 'Güncellenme', value: (r) => r.updatedAt },
+  ]
   const cols: Column<Risk>[] = [
     ...(multi ? [{ key: 'project', header: 'Proje', sortValue: (r: Risk) => r.projectId, render: (r: Risk) => <ProjectDot projectId={r.projectId} /> }] : []),
     { key: 'k', header: 'No', sortValue: (r) => r.key, render: (r) => r.key },
@@ -36,6 +47,10 @@ export function RisksPage() {
     <>
       <PageHeader title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} dateFilter searchLabel="Risklerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
+      <div className="list-tools">
+        <SavedViewsMenu list="riskler" />
+        <CsvExportButton filename="riskler" columns={csvColumns} rows={rows} />
+      </div>
       <div className="dash-grid dash-2 u-margin-top-12_grid-template-columns-minmax-0-3fr-minmax-0-2fr">
         <DataTable caption="Riskler" columns={cols} rows={rows} getRowId={(r) => r.id} totalCount={all.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="riskler" onRowClick={(r) => setOpen(r.id)} empty={<EmptyState title="Risk yok" description="Süzgeci temizleyin ya da kapsamdaki projelerde risk kaydı bulunmuyor (müşteri görünümünde riskler gizlidir)." />} />
         <div>

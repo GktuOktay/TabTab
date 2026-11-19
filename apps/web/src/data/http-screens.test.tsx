@@ -118,7 +118,7 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(await screen.findByText('Açık soru')).toBeTruthy()
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
     expect(screen.getAllByText('Geri çekildi').length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByRole('button', { name: /Görünüm/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Görünüm: / }))
     fireEvent.click(await screen.findByRole('menuitem', { name: /Geri çekilenler/ }))
     await waitFor(() => expect(screen.queryByText('Açık soru')).toBeNull())
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()

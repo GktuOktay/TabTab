@@ -35,7 +35,9 @@ import {
   SpecVersion,
   z,
 } from '@tabtab/api-contract'
+import { SavedView, SavedViewPage } from '@tabtab/api-contract'
 import type { Issue } from '@tabtab/domain'
+import type { ViewsRepo } from './types'
 import type { HttpClient, Schema } from './http-client'
 import { toApproval, toAudit, toCycle, toDecision, toExpectation, toIssue, toLabel, toModule, toNotification, toQuestion, toSpec, toState } from './http-map'
 import { fail, succeed, type AgentAccount, type AgentsRepo, type ApprovalsRepo, type AuditRepo, type CountersRepo, type DecisionsRepo, type ExpectationsRepo, type IssueMeta, type IssuePatch, type IssuesRepo, type NotificationsRepo, type QuestionsRepo, type Result, type SpecsRepo } from './types'
@@ -500,5 +502,17 @@ export function makeAgents(c: HttpClient): AgentsRepo {
     revokeToken: (agentId, tokenId, reason) => c.request('DELETE', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}`, { body: { reason } }),
     pauseToken: (agentId, tokenId, reason) => c.request('POST', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}:pause`, { body: { reason } }),
     resumeToken: (agentId, tokenId) => c.request('POST', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}:resume`),
+  }
+}
+
+/** WP-15: kayıtlı görünümler (yalnız CEO). Yazmalar `Idempotency-Key` ile gider (HttpClient). */
+export function makeViews(c: HttpClient): ViewsRepo {
+  return {
+    async list(list) {
+      const r = await c.request('GET', `/views${list ? `?list=${enc(list)}` : ''}`, { schema: SavedViewPage })
+      return r.ok ? succeed(r.data.items) : r
+    },
+    create: (draft) => c.request('POST', '/views', { body: draft, schema: SavedView }),
+    remove: (id) => c.request('DELETE', `/views/${enc(id)}`),
   }
 }

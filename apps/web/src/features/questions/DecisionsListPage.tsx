@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column } from '../../ui'
+import { CsvExportButton, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type CsvColumn } from '../../ui'
+import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
 import { useCustomerView, useQuestions } from '../../data'
 import type { Decision } from '@tabtab/domain'
@@ -23,6 +24,15 @@ export function DecisionsListPage() {
   const count = (f: (d: Decision) => string) => (v: string) => all.filter((d) => f(d) === v).length
   const byStatus = count((d) => d.status)
   const byKind = count((d) => d.kind)
+  const csvColumns: CsvColumn<Decision>[] = [
+    { header: 'No', value: (d) => d.key },
+    { header: 'Karar', value: (d) => d.title },
+    { header: 'Durum', value: (d) => DECISION_STATUS[d.status].label },
+    ...(customerView ? [] : [{ header: 'Tür', value: (d: Decision) => DECISION_KIND[d.kind] }]),
+    { header: 'Kaynak soru', value: (d: Decision) => questions.find((x) => x.id === d.sourceQuestionId)?.key ?? '' },
+    { header: 'Karar tarihi', value: (d: Decision) => d.createdAt },
+    { header: 'Güncellenme', value: (d: Decision) => d.updatedAt },
+  ]
 
   const columns: Column<Decision>[] = [
     {
@@ -140,6 +150,10 @@ export function DecisionsListPage() {
           { key: 'key', label: 'No' },
         ]}
       />
+      <div className="list-tools">
+        <SavedViewsMenu list="kararlar" />
+        <CsvExportButton filename="kararlar" columns={csvColumns} rows={rows} />
+      </div>
       <DataTable
         caption="Kararlar"
         columns={columns}

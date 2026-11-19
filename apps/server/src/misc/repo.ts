@@ -52,6 +52,15 @@ export type VisibilityType = keyof typeof VISIBILITY_TABLES
 const NODE_TABLES = { question: 'question', decision: 'decision', spec: 'spec', issue: 'issue' } as const
 export type NodeType = keyof typeof NODE_TABLES
 
+/** WP-15: kayıtlı görünüm satırı (yalnız CEO; `query` liste sayfasının query string'i). */
+export interface SavedViewRow {
+  id: string
+  list: string
+  label: string
+  query: string
+  created_at: string
+}
+
 export class MiscRepo {
   constructor(private readonly db: Db) {}
 
@@ -157,6 +166,30 @@ export class MiscRepo {
 
   linksOf(type: NodeType, id: string): Array<{ from_type: NodeType; from_id: string; to_type: NodeType; to_id: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }> {
     return this.db.prepare('SELECT from_type, from_id, to_type, to_id, kind FROM record_link WHERE (from_type = ? AND from_id = ?) OR (to_type = ? AND to_id = ?)').all(type, id, type, id) as never
+  }
+
+  /* ---------- kayıtlı görünümler (WP-15) ---------- */
+
+  savedViews(list?: string): SavedViewRow[] {
+    return list
+      ? (this.db.prepare('SELECT * FROM saved_view WHERE list = ? ORDER BY created_at, id').all(list) as SavedViewRow[])
+      : (this.db.prepare('SELECT * FROM saved_view ORDER BY list, created_at, id').all() as SavedViewRow[])
+  }
+
+  savedViewById(id: string): SavedViewRow | null {
+    return (this.db.prepare('SELECT * FROM saved_view WHERE id = ?').get(id) as SavedViewRow | undefined) ?? null
+  }
+
+  savedViewCount(list: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS c FROM saved_view WHERE list = ?').get(list) as { c: number }).c
+  }
+
+  savedViewInsert(row: SavedViewRow): void {
+    this.db.prepare('INSERT INTO saved_view (id, list, label, query, created_at) VALUES (?, ?, ?, ?, ?)').run(row.id, row.list, row.label, row.query, row.created_at)
+  }
+
+  savedViewDelete(id: string): number {
+    return this.db.prepare('DELETE FROM saved_view WHERE id = ?').run(id).changes
   }
 
   /* ---------- görünürlük ---------- */

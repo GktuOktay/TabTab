@@ -31,6 +31,7 @@ import * as cap from './capture.js'
 import * as gci from './git-ci.js'
 import * as pln8 from './plans.js'
 import * as dsh from './dashboard.js'
+import * as vws from './views.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -226,6 +227,10 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/notification-prefs', tag: 'notifications', summary: 'Bildirim tercihleri', auth: 'C', ok: { 200: npf.NotifyPrefs }, description: 'Kanal başına rozet/SSE/tarayıcı anahtarı, sessiz saatler (varsayılan Europe/Istanbul), acil onay istisnası, proje susturma.' })
   add({ method: 'put', path: '/notification-prefs', tag: 'notifications', summary: 'Bildirim tercihlerini kaydet', auth: 'C', body: npf.NotifyPrefs, ok: { 200: npf.NotifyPrefs }, errors: [400] })
   add({ method: 'get', path: '/dashboard/summary', tag: 'dashboard', summary: 'Pano özeti: sayaçlar (SQL COUNT), eski-önce karar kuyruğu, proje satırı istatistikleri, son teslimler', auth: 'C', query: dsh.DashboardSummaryQuery, ok: { 200: dsh.DashboardSummary }, description: 'Pano ilk yüklemesi tek istek. Kuyruk her türden en eski ' + dsh.DASHBOARD_QUEUE_LIMIT + ' açık kayıt; toplamlar `counts`.' })
+  /* ---------- WP-15: kayıtlı görünümler (yalnız CEO) ---------- */
+  add({ method: 'get', path: '/views', tag: 'views', summary: 'Kayıtlı görünümler', auth: 'C', query: vws.ListSavedViewsQuery, ok: { 200: vws.SavedViewPage } })
+  add({ method: 'post', path: '/views', tag: 'views', summary: 'Görünüm kaydet', auth: 'C', body: vws.SavedViewInput, idempotency: 'required', ok: { 201: vws.SavedView }, errors: [422] })
+  add({ method: 'delete', path: '/views/{id}', tag: 'views', summary: 'Kayıtlı görünümü sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
   add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })

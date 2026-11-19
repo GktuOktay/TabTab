@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { Button, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, applyFilter, filterFromParams, filterToParams, formatSort, sortRows, useUrlFilter, useUrlSort, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, applyFilter, filterFromParams, filterToParams, formatSort, sortRows, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { useActions, useCustomerView } from '../../data'
@@ -9,7 +9,7 @@ import type { Issue } from '@tabtab/domain'
 import { CreateIssueModal } from './CreateIssueModal'
 import { BoardView, ListView, type ViewProps } from './cards'
 import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
-import { GROUP_NAME, issueSpec, PRIORITIES, sortAccessors, subCounts, peopleOf } from './model'
+import { GROUP_NAME, PRIORITY_LABEL, issueSpec, PRIORITIES, sortAccessors, subCounts, peopleOf } from './model'
 import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
 import { CalendarView, TableView, TimelineView } from './views2'
@@ -117,6 +117,16 @@ export function IssuesPage() {
   const v: ViewProps = { issues: shown, ctx, display, selected: sel, onSelect: setSelected, onOpen: setPeek, subs, customer, onQuickAdd: quickAdd }
   const layout = display.layout
 
+  const csvColumns: CsvColumn<Issue>[] = [
+    { header: 'No', value: (i) => i.key },
+    { header: 'Başlık', value: (i) => i.title },
+    { header: 'Durum', value: (i) => ctx.states.find((s) => s.slug === i.status)?.name ?? i.status },
+    { header: 'Öncelik', value: (i) => PRIORITY_LABEL[i.priority] },
+    { header: 'Atanan', value: (i) => i.assignees[0] ?? '' },
+    { header: 'Bitiş tarihi', value: (i) => i.dueDate ?? '' },
+    { header: 'Güncellenme', value: (i) => i.updatedAt },
+  ]
+
   const header = (
     <PageHeader
       crumbs={[{ label: 'Çalışma' }, { label: 'İşler' }]}
@@ -165,6 +175,7 @@ export function IssuesPage() {
           sort={<SortMenu value={sort} onChange={(s) => setSort(s)} />}
         />
         <div className="is-toolbar-r">
+          <CsvExportButton filename="isler" columns={csvColumns} rows={shown} />
           <LayoutSwitch value={layout} onChange={(l) => display.set({ layout: l })} />
           <ViewMenu display={display} set={display.set} />
         </div>

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
-import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
+import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec } from '../../ui'
+import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { usePlanRecords } from '../../data'
 import type { Requirement } from '@tabtab/domain'
@@ -32,6 +33,15 @@ export function RequirementsPage() {
   )
   const rows = useMemo(() => applyFilter(all, filter, spec), [all, filter, spec])
   const open = all.find((r) => r.id === openId) ?? null
+  const csvColumns: CsvColumn<Requirement>[] = [
+    { header: 'No', value: (r) => r.key },
+    { header: 'İster', value: (r) => r.title },
+    { header: 'Durum', value: (r) => REQUIREMENT_STATUS[r.status].label },
+    { header: 'Hedef', value: (r) => goalOf(r)?.title ?? '' },
+    { header: 'Teslim', value: (r) => deliveryOf(r)?.key ?? '' },
+    { header: 'Oluşturma', value: (r) => r.createdAt },
+    { header: 'Güncellenme', value: (r) => r.updatedAt },
+  ]
 
   const columns: Column<Requirement>[] = [
     {
@@ -124,6 +134,10 @@ export function RequirementsPage() {
         ]}
         dateFilter
       />
+      <div className="list-tools">
+        <SavedViewsMenu list="isterler" />
+        <CsvExportButton filename="isterler" columns={csvColumns} rows={rows} />
+      </div>
       <DataTable
         caption="Müşteri isterleri"
         columns={columns}

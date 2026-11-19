@@ -13,10 +13,13 @@ import {
   useUrlFilter,
   useUrlSort,
   EmptyState,
+  CsvExportButton,
   type Column,
+  type CsvColumn,
   type SavedView,
   type FilterState,
 } from '../../ui'
+import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { usePlanRecords, useCustomerView } from '../../data'
 import type { Question } from '@tabtab/domain'
@@ -149,6 +152,16 @@ export function QuestionsListPage() {
     },
   ]
 
+  const csvColumns: CsvColumn<Question>[] = [
+    { header: 'No', value: (q) => q.key },
+    { header: 'Soru', value: (q) => q.title },
+    { header: 'Durum', value: (q) => QUESTION_STATUS[q.status].label },
+    { header: 'Faz', value: (q) => phaseName(q.phaseId) },
+    ...(customerView ? [] : [{ header: 'Soran', value: (q: Question) => q.askedBy }]),
+    { header: 'Soruldu', value: (q) => q.createdAt },
+    { header: 'Güncellenme', value: (q) => q.updatedAt },
+  ]
+
   const views = [...PINNED, ...saved]
   const counts = (key: (q: Question) => string) => {
     const m: Record<string, number> = {}
@@ -230,6 +243,10 @@ export function QuestionsListPage() {
         }}
         onSaveView={onSave}
       />
+      <div className="list-tools">
+        <SavedViewsMenu list="sorular" />
+        <CsvExportButton filename="sorular" columns={csvColumns} rows={rows} />
+      </div>
       <DataTable
         caption="Sorular"
         columns={columns}

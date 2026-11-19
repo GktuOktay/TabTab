@@ -147,6 +147,10 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // WP-13: bildirim tercihleri yalnız CEO
   readNotifyPrefs: C({ mutating: false, audited: false }),
   updateNotifyPrefs: C(),
+  // WP-15: kayıtlı görünümler yalnız CEO (ajan görmez, yazamaz)
+  readSavedViews: C({ mutating: false, audited: false }),
+  createSavedView: C(),
+  deleteSavedView: C(),
   setVisibility: C(),
   linkDelivery: C(),
   markReportRead: C(),

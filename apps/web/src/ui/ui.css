@@ -165,3 +165,9 @@
 /* Tab: hayalet öneri ipucu ve odak halkası */
 .ghost-hint{display:inline-block;margin:4px 0 0 8px;padding:0 6px;border:1px solid var(--border);border-radius:var(--radius-sm,4px);font:inherit;font-size:11px;line-height:18px;color:var(--text-subtle);background:var(--surface-sunken,transparent)}
 textarea.autota[data-ghost]::placeholder{opacity:.7;font-style:italic}
+
+/* WP-15: liste toolbar'ı (kayıtlı görünümler, CSV) ve kayıtlı görünüm menüsü */
+.list-tools{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin:8px 0}
+.sv-list{list-style:none;margin:0;padding:4px;min-width:240px;max-width:320px}
+.sv-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px}
+.sv-apply{background:none;border:0;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
