@@ -75,6 +75,8 @@ const EXPECTED = [
   'list_penpot_links',
   // WP-19 (F-85): sözlük
   'list_glossary',
+  // Ajan çalışma kılavuzu
+  'get_agent_guide',
   // WP-10 (F-29): proje isteği (onaylı), belge taslağı, beklenen
   'create_project',
   'create_document',
