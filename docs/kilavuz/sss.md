@@ -146,6 +146,10 @@ Host'ta `cd ~/tabtab-deploy && ./stack tabtab doctor` salt okunur bir denetim ya
 
 Sunucuya ulaşılamıyordur. Host'ta `./stack status` ve `curl --cacert ~/tabtab-ca-root.crt https://tabtab.home.arpa/healthz` (beklenen: `ok`) ile kontrol edin; sorun sürerse `./stack logs`.
 
+### Telefonuma ya da e-postama bildirim gelsin istiyorum. {#dis-bildirim}
+
+Sunucuda e-posta (SMTP) ve/veya ntfy ayarlanmışsa Ayarlar > Bildirimler'de kanal başına "e-posta" ve "ntfy" anahtarları çıkar (varsayılan kapalı); ayarlanmamışsa yalnız bir ipucu görürsünüz. Dışarı yalnız başlık ve bağlantı gider; e-posta en fazla 10 dakikada bir özet olarak gelir, sessiz saatler ve susturulan projeler geçerlidir. Kurulum ve "Test gönder": [Kurulum kılavuzu](/yardim/kurulum#dis-bildirim).
+
 ### Tarayıcı bildirimleri gelmiyor. {#bildirim-yok}
 
 Ayarlar > Genel > Tarayıcı bildirimleri anahtarı açık ve izin "verildi" olmalı. Bildirim yalnız sekme arka plandayken ve yaklaşık 30 saniye aralıkla gelir. İzin "Engellendi" ise tarayıcının site ayarlarından açın.

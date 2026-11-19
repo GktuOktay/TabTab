@@ -23,6 +23,8 @@ import {
   MarkReadResponse,
   Module as ModuleSchema,
   NotificationPage,
+  ExternalNotifyStatus,
+  ExternalNotifyTestResult,
   NotifyPrefs,
   PatchIssueResponse,
   SetVisibilityResponse,
@@ -446,6 +448,8 @@ export function makeNotifications(c: HttpClient): NotificationsRepo {
     },
     prefs: () => c.request('GET', '/notification-prefs', { schema: NotifyPrefs }),
     savePrefs: (prefs) => c.request('PUT', '/notification-prefs', { body: prefs, schema: NotifyPrefs }),
+    externalStatus: () => c.request('GET', '/notification-external', { schema: ExternalNotifyStatus }),
+    externalTest: () => c.request('POST', '/notification-external/test', { body: {}, schema: ExternalNotifyTestResult }),
   }
 }
 

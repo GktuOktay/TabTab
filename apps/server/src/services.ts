@@ -19,6 +19,7 @@ import { EventService } from './events/service.js'
 import { ChatService } from './chat/service.js'
 import { ScheduleService } from './schedules/service.js'
 import type { NotificationService } from './notifications/service.js'
+import { ExternalNotifier, type ExternalTransport } from './notifications/external.js'
 import { IdempotencyStore } from './core/idempotency.js'
 import { Uow } from './core/tx.js'
 import type { CoreDeps } from './core/deps.js'
@@ -56,6 +57,8 @@ import { WorkRepo } from './work/repo.js'
 export interface Services {
   audit: AuditService
   notifications: NotificationService
+  /** WP-13 ek: dış bildirim (e-posta/ntfy) */
+  external: ExternalNotifier
   sessions: SessionService
   challenges: ChallengeService
   codes: EnrollCodeService
@@ -126,6 +129,9 @@ export interface ServicesDeps {
   penpotFetch?: (input: string, init?: RequestInit) => Promise<Response>
   /** Test: uzak CI okuyucu (varsayılan: GitHub REST + belirteç dosyası). */
   gitCiFetcher?: CiFetcher
+  /** Test: dış bildirim aktarımı (e-posta/ntfy); varsayılan gerçek aktarım. Testler gerçek servise asla gitmez. */
+  externalTransport?: ExternalTransport
+  externalReadSecret?: (path: string) => string
 }
 
 export function createServices(d: ServicesDeps): Services {
@@ -139,9 +145,11 @@ export function createServices(d: ServicesDeps): Services {
   const repo = new WorkRepo(d.db)
   const events = new EventService(d.db, d.clock, d.ids)
   d.notifications.setEvents(events)
+  const external = new ExternalNotifier({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
+  d.notifications.setExternal(external)
   const uow = new Uow(d.db, d.audit, d.logger, events)
   const work = { repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
-  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign, events }
+  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, external, identity, sign, events }
   const specs = new SpecService(core)
   const policies = new PolicyService(core)
   const approvals = new ApprovalService(core, specs, policies)
@@ -159,6 +167,7 @@ export function createServices(d: ServicesDeps): Services {
   return {
     audit: d.audit,
     notifications: d.notifications,
+    external,
     sessions,
     challenges,
     codes,

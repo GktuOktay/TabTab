@@ -74,6 +74,8 @@ async function main(): Promise<void> {
     jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git, agentWork: services.agentWork }),
   })
   if (config.jobsEnabled) runner.start()
+  // Dış bildirim (e-posta özeti, ntfy): yalnız yapılandırılmışsa 30 sn'de bir dağıtılır.
+  if (config.jobsEnabled) services.external.start()
   // Zamanlanmış ajan işleri (spec-0002 K-47): 30 sn'de bir; ağır iş yok (kayıt üretimi), süreç içinde çalışır.
   const scheduleTimer = config.jobsEnabled
     ? setInterval(() => {
@@ -88,6 +90,7 @@ async function main(): Promise<void> {
   app.addHook('onClose', async () => {
     if (scheduleTimer) clearInterval(scheduleTimer)
     runner.stop()
+    services.external.stop()
     await runner.idle()
     readDb.close()
     db.close()

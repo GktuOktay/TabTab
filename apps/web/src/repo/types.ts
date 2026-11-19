@@ -161,6 +161,28 @@ export interface NotificationsRepo {
   /** WP-13: sunucu tarafı tercihler (kanal, sessiz saat, proje susturma). */
   prefs(): Promise<Result<NotifyPrefsValue>>
   savePrefs(prefs: NotifyPrefsValue): Promise<Result<NotifyPrefsValue>>
+  /** WP-13 ek: dış bildirim (e-posta/ntfy) durumu; yapılandırılmamışsa her ikisi `configured=false`. */
+  externalStatus(): Promise<Result<ExternalNotifyStatusView>>
+  /** "Test gönder" (CEO; dakikada bir). */
+  externalTest(): Promise<Result<{ results: Array<{ target: 'email' | 'ntfy'; ok: boolean; error: string | null }> }>>
+}
+
+export interface ExternalDeliveryView {
+  id: string
+  target: 'email' | 'ntfy'
+  kind: 'notification' | 'test'
+  title: string
+  state: 'pending' | 'sent' | 'failed'
+  attempts: number
+  lastError: string | null
+  createdAt: string
+  sentAt: string | null
+}
+
+export interface ExternalNotifyStatusView {
+  email: { configured: boolean; to: string[] }
+  ntfy: { configured: boolean }
+  deliveries: ExternalDeliveryView[]
 }
 
 export interface AuditRepo {

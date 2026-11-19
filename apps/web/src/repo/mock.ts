@@ -206,6 +206,9 @@ export function createMockRepo(): Repo {
         notifyPrefs = normalizePrefs(p)
         return succeed(notifyPrefs)
       },
+      // Mock'ta dış bildirim yapılandırılmamıştır (özellik görünmez).
+      externalStatus: async () => succeed({ email: { configured: false, to: [] }, ntfy: { configured: false }, deliveries: [] }),
+      externalTest: async () => succeed({ results: [] }),
     },
     audit: {
       list: async () =>

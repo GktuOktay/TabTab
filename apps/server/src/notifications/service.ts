@@ -3,6 +3,7 @@ import type { Db } from '../db/connection.js'
 import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
 import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
 import type { EventService } from '../events/service.js'
+import type { ExternalNotifier } from './external.js'
 
 // Bildirim servisi (spec-0001 §6.2, §20.7, §20.10; T-8c). Görünürlük ebeveyn kaydın görünürlüğüdür ve yazım anında
 // kopyalanır; `urgent` sabit kuraldır (çağıran belirleyemez); okuma tarafında principal'a göre varsayılan-red süzgeç.
@@ -135,6 +136,7 @@ export type CounterProvider = (principal: Principal, projectIds?: readonly strin
 export class NotificationService {
   private readonly counterProviders = new Map<'questions' | 'approvals' | 'expectations', CounterProvider>()
   private events: EventService | null = null
+  private external: ExternalNotifier | null = null
 
   constructor(
     private readonly db: Db,
@@ -145,6 +147,11 @@ export class NotificationService {
   /** Gerçek zamanlı olay dağıtıcısı (spec-0002): her bildirim `notification` olayı üretir (yük metin taşımaz). */
   setEvents(events: EventService): void {
     this.events = events
+  }
+
+  /** WP-13 ek: dış bildirim kuyruğu (e-posta/ntfy); yapılandırılmamışsa hiç kurulmaz ya da boş çalışır. */
+  setExternal(external: ExternalNotifier): void {
+    this.external = external
   }
 
   /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
@@ -165,6 +172,7 @@ export class NotificationService {
       .run(id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at, channel, dec.badge ? 1 : 0, dec.push ? 1 : 0, dec.browser ? 1 : 0)
     const row = this.get(id)!
     if (dec.push) this.events?.record({ type: 'notification', projectId: row.projectId, visibility: row.visibility, payload: { id, kind: row.kind, urgent: row.urgent, projectId: row.projectId, channel, browser: dec.browser } })
+    if (dec.email || dec.ntfy) this.external?.enqueue({ id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
     return row
   }
 

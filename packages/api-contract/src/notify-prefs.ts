@@ -9,6 +9,10 @@ export const NotifyChannel = z.enum(NOTIFY_CHANNELS)
 /** Bir kanalın üç teslim yolu: uygulama içi rozet sayacı, SSE itmesi, tarayıcı bildirimi. */
 export const ChannelDelivery = z.strictObject({ badge: z.boolean(), push: z.boolean(), browser: z.boolean() }).openapi('ChannelDelivery')
 
+/** Dış teslim (e-posta/ntfy) anahtarları; varsayılan kapalı. Sunucuda yapılandırılmamışsa etkisizdir. */
+export const ExternalDelivery = z.strictObject({ email: z.boolean(), ntfy: z.boolean() }).openapi('ExternalDelivery')
+const OFF = { email: false, ntfy: false }
+
 const Hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'SS:DD')
 
 function isTimeZone(tz: string): boolean {
@@ -41,6 +45,17 @@ export const NotifyPrefs = z
       bahsedilme: ChannelDelivery,
       ajan_raporu: ChannelDelivery,
     }),
+    /** Kanal başına e-posta/ntfy; eski istemci göndermezse kapalı varsayılır. */
+    external: z
+      .strictObject({
+        soru: ExternalDelivery,
+        onay: ExternalDelivery,
+        bildirim: ExternalDelivery,
+        sohbet: ExternalDelivery,
+        bahsedilme: ExternalDelivery,
+        ajan_raporu: ExternalDelivery,
+      })
+      .default({ soru: OFF, onay: OFF, bildirim: OFF, sohbet: OFF, bahsedilme: OFF, ajan_raporu: OFF }),
     quiet: QuietHours,
     /** Açıkken acil ve geri alınamaz onaylar (imza, push, deploy, silme) sessiz saatte ve proje susturmasında da bildirilir. */
     urgentBypass: z.boolean(),
@@ -57,3 +72,28 @@ export const NotificationAction = z
     z.strictObject({ type: z.literal('complete'), expectationId: Ulid }),
   ])
   .openapi('NotificationAction')
+
+/** Dış bildirim durumu (CEO): yapılandırma bayrakları ve teslim günlüğü. Sırlar ve tam adresler asla dönmez. */
+export const ExternalNotifyStatus = z
+  .strictObject({
+    email: z.strictObject({ configured: z.boolean(), to: z.array(z.string()) }),
+    ntfy: z.strictObject({ configured: z.boolean() }),
+    deliveries: z.array(
+      z.strictObject({
+        id: z.string(),
+        target: z.enum(['email', 'ntfy']),
+        kind: z.enum(['notification', 'test']),
+        title: z.string(),
+        state: z.enum(['pending', 'sent', 'failed']),
+        attempts: z.number().int(),
+        lastError: z.string().nullable(),
+        createdAt: z.string(),
+        sentAt: z.string().nullable(),
+      }),
+    ),
+  })
+  .openapi('ExternalNotifyStatus')
+
+export const ExternalNotifyTestResult = z
+  .strictObject({ results: z.array(z.strictObject({ target: z.enum(['email', 'ntfy']), ok: z.boolean(), error: z.string().nullable() })) })
+  .openapi('ExternalNotifyTestResult')

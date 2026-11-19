@@ -90,6 +90,19 @@ const schema = z.object({
   /** CI yoklaması (WP-11): GitHub REST kök adresi ve belirteç DOSYASI yolu (belirteç ortamda/günlükte değil, dosyada durur; `gh` aracı gerekmez). */
   TABTAB_GITHUB_API: z.url().default('https://api.github.com'),
   TABTAB_GITHUB_TOKEN_FILE: z.string().min(1).optional(),
+  /** WP-13 ek: dış bildirim (isteğe bağlı). E-posta: SMTP adresi (`smtps://` ya da STARTTLS'li `smtp://`; düz bağlantı yalnız localhost) ya da ana makine/port/kullanıcı; parola DOSYADAN okunur. */
+  TABTAB_SMTP_URL: z.url().optional(),
+  TABTAB_SMTP_HOST: z.string().min(1).optional(),
+  TABTAB_SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  TABTAB_SMTP_USER: z.string().min(1).optional(),
+  TABTAB_SMTP_PASS_FILE: z.string().min(1).optional(),
+  TABTAB_MAIL_FROM: z.string().min(3).optional(),
+  /** Virgülle ayrılmış alıcı adresleri. */
+  TABTAB_MAIL_TO: z.string().min(3).optional(),
+  /** ntfy: sunucu adresi (https; düz yalnız localhost), konu ve isteğe bağlı belirteç DOSYASI. */
+  TABTAB_NTFY_URL: z.url().optional(),
+  TABTAB_NTFY_TOPIC: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  TABTAB_NTFY_TOKEN_FILE: z.string().min(1).optional(),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -121,6 +134,19 @@ export type Config = Readonly<{
   penpotToken?: string
   githubApi: string
   githubTokenFile?: string
+  /** WP-13 ek: dış bildirim ham ayarları (çözümleme ve doğrulama `notifications/external.ts`'te). */
+  externalNotify: {
+    smtpUrl?: string
+    smtpHost?: string
+    smtpPort?: number
+    smtpUser?: string
+    smtpPassFile?: string
+    mailFrom?: string
+    mailTo: string[]
+    ntfyUrl?: string
+    ntfyTopic?: string
+    ntfyTokenFile?: string
+  }
   version: string
   commit: string
 }>
@@ -173,6 +199,18 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(v.TABTAB_PENPOT_TOKEN !== undefined ? { penpotToken: v.TABTAB_PENPOT_TOKEN } : {}),
     githubApi: v.TABTAB_GITHUB_API.replace(/\/+$/, ''),
     ...(v.TABTAB_GITHUB_TOKEN_FILE !== undefined ? { githubTokenFile: v.TABTAB_GITHUB_TOKEN_FILE } : {}),
+    externalNotify: {
+      ...(v.TABTAB_SMTP_URL !== undefined ? { smtpUrl: v.TABTAB_SMTP_URL } : {}),
+      ...(v.TABTAB_SMTP_HOST !== undefined ? { smtpHost: v.TABTAB_SMTP_HOST } : {}),
+      ...(v.TABTAB_SMTP_PORT !== undefined ? { smtpPort: v.TABTAB_SMTP_PORT } : {}),
+      ...(v.TABTAB_SMTP_USER !== undefined ? { smtpUser: v.TABTAB_SMTP_USER } : {}),
+      ...(v.TABTAB_SMTP_PASS_FILE !== undefined ? { smtpPassFile: v.TABTAB_SMTP_PASS_FILE } : {}),
+      ...(v.TABTAB_MAIL_FROM !== undefined ? { mailFrom: v.TABTAB_MAIL_FROM } : {}),
+      mailTo: (v.TABTAB_MAIL_TO ?? '').split(',').map((a) => a.trim()).filter(Boolean),
+      ...(v.TABTAB_NTFY_URL !== undefined ? { ntfyUrl: v.TABTAB_NTFY_URL } : {}),
+      ...(v.TABTAB_NTFY_TOPIC !== undefined ? { ntfyTopic: v.TABTAB_NTFY_TOPIC } : {}),
+      ...(v.TABTAB_NTFY_TOKEN_FILE !== undefined ? { ntfyTokenFile: v.TABTAB_NTFY_TOKEN_FILE } : {}),
+    },
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }

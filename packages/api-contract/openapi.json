@@ -6511,6 +6511,64 @@
             ],
             "additionalProperties": false
           },
+          "external": {
+            "type": "object",
+            "properties": {
+              "soru": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "onay": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "bildirim": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "sohbet": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "bahsedilme": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "ajan_raporu": {
+                "$ref": "#/components/schemas/ExternalDelivery"
+              }
+            },
+            "default": {
+              "soru": {
+                "email": false,
+                "ntfy": false
+              },
+              "onay": {
+                "email": false,
+                "ntfy": false
+              },
+              "bildirim": {
+                "email": false,
+                "ntfy": false
+              },
+              "sohbet": {
+                "email": false,
+                "ntfy": false
+              },
+              "bahsedilme": {
+                "email": false,
+                "ntfy": false
+              },
+              "ajan_raporu": {
+                "email": false,
+                "ntfy": false
+              }
+            },
+            "required": [
+              "soru",
+              "onay",
+              "bildirim",
+              "sohbet",
+              "bahsedilme",
+              "ajan_raporu"
+            ],
+            "additionalProperties": false
+          },
           "quiet": {
             "$ref": "#/components/schemas/QuietHours"
           },
@@ -6556,6 +6614,22 @@
         ],
         "additionalProperties": false
       },
+      "ExternalDelivery": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "ntfy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "ntfy"
+        ],
+        "additionalProperties": false
+      },
       "QuietHours": {
         "type": "object",
         "properties": {
@@ -6581,6 +6655,153 @@
           "start",
           "end",
           "timezone"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalNotifyStatus": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "object",
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "configured",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "ntfy": {
+            "type": "object",
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "configured"
+            ],
+            "additionalProperties": false
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "email",
+                    "ntfy"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "notification",
+                    "test"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "sent",
+                    "failed"
+                  ]
+                },
+                "attempts": {
+                  "type": "integer"
+                },
+                "lastError": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "sentAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "target",
+                "kind",
+                "title",
+                "state",
+                "attempts",
+                "lastError",
+                "createdAt",
+                "sentAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "email",
+          "ntfy",
+          "deliveries"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalNotifyTestResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "email",
+                    "ntfy"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "target",
+                "ok",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "results"
         ],
         "additionalProperties": false
       },
@@ -24988,6 +25209,110 @@
             }
           },
           "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notification-external": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Dış bildirim durumu (e-posta, ntfy)",
+        "description": "Yapılandırma bayrakları ve son teslimler; sır ve tam adres dönmez. Yapılandırılmamışsa her iki kanal configured=false.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalNotifyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notification-external/test": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Dış bildirim test gönder",
+        "description": "Yalnız yapılandırılmış kanallara minimal bir test iletisi; dakikada en fazla bir. Denetlenir.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalNotifyTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
