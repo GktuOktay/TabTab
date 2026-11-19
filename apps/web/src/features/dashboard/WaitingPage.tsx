@@ -15,7 +15,7 @@ type Tone = 'q' | 'w' | 'e' | 'n'
 
 function Kpi({ label, n, tone, to, icon: Icon }: { label: string; n: number; tone: Tone; to: string; icon: LucideIcon }) {
   return (
-    <Link className={cx('kpi', tone, n === 0 && 'zero')} to={to} aria-label={`${label}: ${n}`}>
+    <Link className={cx('kpi', tone, n === 0 && 'zero')} to={to}>
       <span className="kpi-n">{n}</span>
       <span className="kpi-l"><Icon size={14} strokeWidth={1.75} aria-hidden="true" />{label}</span>
     </Link>

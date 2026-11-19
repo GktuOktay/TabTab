@@ -10,8 +10,8 @@ import { ProjectInfoCard } from './ProjectInfo'
 import { useProjectStats } from './mocks'
 
 const wrap = (ui: React.ReactNode, at = '/') => render(<MemoryRouter initialEntries={[at]}>{ui}</MemoryRouter>)
-const kpi = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}: `) })
-const kpiN = (name: string) => Number(kpi(name).getAttribute('aria-label')!.split(': ')[1])
+const kpi = (name: string) => screen.getByRole('link', { name: new RegExp(`${name}$`) })
+const kpiN = (name: string) => Number(kpi(name).querySelector('.kpi-n')!.textContent)
 
 describe('dashboard', () => {
   beforeEach(() => act(() => useStore.getState().resetMock()))

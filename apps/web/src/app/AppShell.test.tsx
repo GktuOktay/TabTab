@@ -122,7 +122,7 @@ describe('AppShell', () => {
 
   it('kullanıcı menüsünde tema/hareket yok, durum çubuğunda Hareket öğesi yok', () => {
     renderAt('/')
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Hesap' }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Hesap CEO' }))
     expect(screen.queryByText('Hareket')).toBeNull()
     expect(screen.queryByRole('radio', { name: 'Koyu' })).toBeNull()
     expect(screen.queryByText(/Hareket:/)).toBeNull()
