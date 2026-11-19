@@ -1,8 +1,24 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { agentRest, CeoApi } from './ceo-api.js'
 
-let n = 0
-/** Her test kendi proje kodunu alır (A-Z, 2-4 harf): testler birbirinin kaydını görmez. */
-export const projectCode = (prefix: string): string => `${prefix}${String.fromCharCode(65 + (n++ % 26))}`
+const L = (i: number) => String.fromCharCode(65 + (i % 26))
+let local = 0
+/** Tek sunucu, tek veritabanı: sayaç işçi sürecine bağlı olursa işçi yeniden başlayınca (başarısız test, retry, --repeat-each) kodlar çakışır.
+ *  Bu yüzden sayaç sunucu dizininde dosyada tutulur (tek işçi: eşzamanlı yazma yok). */
+function nextSeq(): number {
+  const dir = process.env.E2E_DIR
+  if (!dir) return local++
+  const f = join(dir, 'project-code-seq')
+  const cur = existsSync(f) ? Number(readFileSync(f, 'utf8')) || 0 : 0
+  writeFileSync(f, String(cur + 1))
+  return cur
+}
+/** Her test kendi proje kodunu alır (2 harf önek + 2 harf sıra = 4 harf, A-Z): testler birbirinin kaydını görmez. */
+export const projectCode = (prefix: string): string => {
+  const i = nextSeq()
+  return `${prefix}${L(Math.floor(i / 26))}${L(i)}`
+}
 
 export const BODY_V1 = '## Amaç\n\nİmza akışı.\n\n## Kabul ölçütleri\n\n1. Birinci madde\n2. İkinci madde'
 export const BODY_V2 = '## Amaç\n\nİmza akışı.\n\n## Kabul ölçütleri\n\n1. Birinci madde\n2. İkinci madde değişti\n3. Üçüncü madde eklendi'

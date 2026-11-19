@@ -33,11 +33,16 @@ export function useSelectionTracking(): void {
   }, [])
 }
 
-/** Yakalama için seçili metin: şu an seçili olan, yoksa son 2 dakikadaki son seçim. Alındıktan sonra unutulur. */
-export function takeSelectedText(): string {
+/** Yakalama için seçili metin: şu an seçili olan, yoksa son 2 dakikadaki son seçim. Saf okuma: render sırasında çağrılabilir
+ *  (React atılan/yeniden başlayan render'da başlatıcıyı tekrar çalıştırır; burada unutmak seçimi ikinci çalıştırmada yitirirdi). */
+export function readSelectedText(): string {
   const s = document.getSelection()
   const now = s && !s.isCollapsed ? s.toString().trim() : ''
   const t = now || (Date.now() - last.at < KEEP_MS ? last.text : '')
-  last = { text: '', at: 0 }
   return t.slice(0, 4000)
+}
+
+/** Seçim yakalamaya alındıktan sonra (diyalog yerleşince) unutulur: sonraki yakalamaya sızmaz. */
+export function forgetSelectedText(): void {
+  last = { text: '', at: 0 }
 }

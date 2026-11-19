@@ -19,6 +19,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   try {
     const context = await browser.newContext({ baseURL: stack.origin })
     const page = await context.newPage()
+    // Kurulum istekleri de CEO kovasını (600/dk) tüketir: işçilerin bütçe hesabı bunları başlangıç damgası olarak alır (kısa koşularda pencere hâlâ açıktır).
+    const setupStamps: number[] = []
+    page.on('request', (r) => {
+      if (r.url().includes('/api/v1/')) setupStamps.push(Date.now())
+    })
     const auth = await addAuthenticator(context, page)
     await page.goto('/kurulum')
     await page.getByLabel('Kayıt kodu').fill(code)
@@ -35,6 +40,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const credentials = await auth.credentials()
     expect(credentials.length).toBe(1)
     writeFileSync(process.env.E2E_STATE, JSON.stringify({ credentials, storage: await context.storageState() }))
+    process.env.E2E_SETUP_STAMPS = JSON.stringify(setupStamps)
   } finally {
     await browser.close()
   }

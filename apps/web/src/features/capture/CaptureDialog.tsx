@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, Modal, Select, Textarea } from '../../ui'
 import { pushFlag } from '../../ui/flags'
@@ -6,7 +6,7 @@ import { useActiveProject, useAllProjects, useIssue } from '../../data'
 import { TabTabMark } from '../../app/TabTabMark'
 // `captureApi` api-contract (zod) ister: ana pakete girmez, çağrı anında yüklenir (CSP/Trusted Types, bkz. zodConfig.ts).
 import type { CaptureInput, CaptureKindT } from './captureApi'
-import { recordOfPath, takeSelectedText } from './pageContext'
+import { recordOfPath, readSelectedText, forgetSelectedText } from './pageContext'
 
 const KINDS: Array<{ value: CaptureKindT; label: string }> = [
   { value: 'issue', label: 'İş (ajan alır)' },
@@ -24,7 +24,8 @@ export function CaptureDialog({ initialText, onClose }: { initialText: string; o
   const rec = recordOfPath(loc.pathname)
   const issue = useIssue(rec?.recordType === 'issue' ? rec.recordRef : undefined).data
   // Bağlam diyalog açılırken alınır (palette odak değiştirir, seçim sonradan kaybolur).
-  const [selected] = useState(() => takeSelectedText())
+  const [selected] = useState(readSelectedText)
+  useEffect(() => { forgetSelectedText() }, [])
   const [route] = useState(loc.pathname)
   const [text, setText] = useState(initialText)
   const [kind, setKind] = useState<CaptureKindT>('issue')

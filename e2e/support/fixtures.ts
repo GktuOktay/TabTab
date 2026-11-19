@@ -10,7 +10,11 @@ interface State {
 export const readState = (): State => JSON.parse(readFileSync(process.env.E2E_STATE!, 'utf8')) as State
 
 // CEO kovası 600 istek/dk (sabit pencere; başlangıcı bilinmez, bu yüzden kayan pencereyle tahmin edilir ve pay geniş tutulur): bütçe düşükse sonraki test pencere açılana kadar bekler.
-const stamps: number[] = []
+// Sayaç `globalThis` üzerinde: Playwright her spec dosyası için bu modülü ayrı yükler; modül düzeyinde dizi olsaydı her dosya yalnız kendi
+// istek damgalarını görür, işçi sayfasının dinleyicisi ise ilk yüklenen kopyaya yazar ve bütçe hesabı gerçeğin çok altında kalırdı (429).
+// Kurulum (global-setup) istekleri de CEO kovasını tüketir: başlangıç damgası olarak alınır (kısa koşularda pencere hâlâ açıktır).
+const shared = globalThis as { __tabtabCeoStamps?: number[] }
+const stamps: number[] = (shared.__tabtabCeoStamps ??= JSON.parse(process.env.E2E_SETUP_STAMPS ?? '[]') as number[])
 export async function waitForBudget(need = 450): Promise<void> {
   // Kayan pencere sabit pencerenin üst sınırıdır (sabit pencere ≤ son 60 sn): önce bir kez beklemek yetmez (bekleme bitince eski pencere
   // dolmuş olsa da yeni pencere hâlâ yüksek olabilir), bu yüzden bütçe her saniye yeniden hesaplanır.
