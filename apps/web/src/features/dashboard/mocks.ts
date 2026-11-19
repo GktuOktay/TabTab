@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useAllProjects, useApprovals, usePlanRecords, useCustomerView, useDashSummary, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
+import { useProjectsSummary, useAllProjects, useApprovals, usePlanRecords, useCustomerView, useDashSummary, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
 import { DATA_SOURCE, type DashProjectStat, type DashSummary } from '../../repo'
 import { visibleRecords } from '../../mocks/selectors'
 import { useScope } from '../../mocks/scope'
@@ -123,7 +123,7 @@ export interface ProjectStats {
 }
 
 /** Proje kartı sayaçları (müşteri görünümüne uyar): aktif faz ilerlemesi, açık iş/soru, imza bekleyen spec, risk. */
-export function useProjectStats(projects: Project[]): Record<string, ProjectStats> {
+function useMockProjectStats(projects: Project[]): Record<string, ProjectStats> {
   const cv = useCustomerView()
   const phases = usePlanRecords('phases')
   const issues = useIssues().data
@@ -153,6 +153,33 @@ export function useProjectStats(projects: Project[]): Record<string, ProjectStat
     return out
   }, [projects, cv, phases, issues, questions, approvals, specs, risks])
 }
+
+const riskLabel = (maxRisk: number, count: number): ProjectStats['riskLabel'] => (maxRisk >= 15 ? 'Yüksek' : maxRisk >= 8 ? 'Orta' : count ? 'Düşük' : 'Yok')
+
+/** http: sayaçlar tek istekle sunucudan (`GET /projects/summary`, SQL toplamı); iş/soru/spec/onay/risk listeleri çekilmez. */
+function useHttpProjectStats(projects: Project[]): Record<string, ProjectStats> {
+  const sum = useProjectsSummary([]).data
+  return useMemo(() => {
+    const by = new Map(sum.map((s) => [s.projectId, s]))
+    const out: Record<string, ProjectStats> = {}
+    for (const p of projects) {
+      const s = by.get(p.id)
+      out[p.id] = {
+        phase: s?.phase ?? undefined,
+        progress: s?.phase?.progress ?? 0,
+        openIssues: s?.openIssues ?? 0,
+        questions: s?.questions ?? 0,
+        signatures: s?.signatures ?? 0,
+        approvals: s?.approvals ?? 0,
+        riskCount: s?.riskCount ?? 0,
+        maxRisk: s?.maxRisk ?? 0,
+        riskLabel: riskLabel(s?.maxRisk ?? 0, s?.riskCount ?? 0),
+      }
+    }
+    return out
+  }, [projects, sum])
+}
+export const useProjectStats: (projects: Project[]) => Record<string, ProjectStats> = DATA_SOURCE === 'http' ? useHttpProjectStats : useMockProjectStats
 
 /* ---------- Pano (WaitingPage): http'de tek istek ---------- */
 

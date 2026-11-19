@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { DiagramBody, TopoTypeT } from '@tabtab/api-contract'
 import { layoutTopology } from './topology-layout.js'
+import { FLOW_TEMPLATES } from './flow-templates.js'
 
 // Topoloji şablonları (sunucuda sabit): "TabTab topolojisi" (kendi sistemimiz) ve boş topoloji. Konumlar yerleşim algoritmasıyla üretilir.
 
@@ -104,7 +105,10 @@ export interface DiagramTemplateDef {
   body: () => Body
 }
 
-export const DIAGRAM_TEMPLATES: readonly DiagramTemplateDef[] = [
+export const TOPOLOGY_TEMPLATES: readonly DiagramTemplateDef[] = [
   { id: 'tabtab-topolojisi', name: 'TabTab topolojisi', description: 'Caddy, sunucu, SQLite hacmi, Colima VM, ajan kullanıcısı ve Runner, MCP, telefon, çapa ve yedek dizinleri.', title: 'TabTab topolojisi', body: tabtabTopology },
   { id: 'bos-topoloji', name: 'Boş topoloji', description: 'Tek sunucu düğümüyle başlayan sistem haritası.', title: 'Yeni topoloji', body: emptyTopology },
 ]
+
+/** Topoloji ve akış (C4, süreç) şablonları; sıra menü sırasıdır. */
+export const DIAGRAM_TEMPLATES: readonly DiagramTemplateDef[] = [...TOPOLOGY_TEMPLATES, ...FLOW_TEMPLATES]

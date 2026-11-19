@@ -42,7 +42,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['put', '/specs/{id}/versions/{n}/gates/{gate}'], ['post', '/specs/{id}/sign'], ['post', '/specs/{id}:request-change'], ['post', '/specs/{id}:reject'], ['get', '/specs/{id}/signatures'],
       ['get', '/approvals'], ['get', '/approvals/{id}'], ['post', '/approvals'], ['post', '/approvals/{id}/decide'],
       ['get', '/expectations'], ['get', '/expectations/{id}'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
-      ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/notification-prefs'], ['put', '/notification-prefs'], ['get', '/notification-external'], ['post', '/notification-external/test'], ['get', '/dashboard/summary'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
+      ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/notification-prefs'], ['put', '/notification-prefs'], ['get', '/notification-external'], ['post', '/notification-external/test'], ['get', '/dashboard/summary'], ['get', '/projects/summary'], ['get', '/projects/{id}/overview'], ['get', '/cycles/summary'], ['get', '/modules/summary'], ['get', '/plan/summary'], ['get', '/questions/{id}/neighbors'], ['get', '/decisions/{id}/neighbors'], ['get', '/refs'], ['get', '/deliveries/{id}/context'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
       ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects', 'requirements', 'risks', 'deliveries', 'reports', 'goals', 'work-packages'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
       ['get', '/projects/{id}/git'], ['put', '/projects/{id}/git'], ['delete', '/projects/{id}/git'], ['post', '/projects/{id}/git/sync'], ['get', '/projects/{id}/git/commits'], ['get', '/projects/{id}/git/branches'],
       ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
@@ -66,7 +66,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
-      ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
+      ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['post', '/agent/runner-runs/start'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
       // WP-10: hızlı yakalama, proje açılışı; WP-11: CI, PR geri bağı, sürüm notu
       ['post', '/captures'], ['post', '/projects:init'], ['get', '/issues/{id}/git'], ['put', '/projects/{id}/git/github'], ['post', '/projects/{id}/git/ci/poll'], ['post', '/projects/{id}/git/release-notes'],
       // WP-8
@@ -76,6 +76,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/views'], ['post', '/views'], ['delete', '/views/{id}'],
       // WP-9: Penpot bağlantıları
       ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],
+      // WP-19: karar zaman çizelgesi, ajan karnesi, sözlük, draw.io
+      ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
     ]

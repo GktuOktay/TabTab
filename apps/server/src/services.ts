@@ -5,6 +5,7 @@ import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
 import { PlansService } from './plans/service.js'
 import { DashboardService } from './dashboard/service.js'
+import { SummaryService } from './summary/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -46,6 +47,8 @@ import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
 import { SetupService } from './setup/service.js'
 import { PenpotService } from './penpot/service.js'
+import { InsightService } from './insight/service.js'
+import { GlossaryService } from './glossary/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -104,6 +107,9 @@ export interface Services {
   agentWork: AgentWorkService
   /** WP-9 */
   penpot: PenpotService
+  /** WP-19: karar zaman çizelgesi, ajan karnesi, sözlük */
+  insight: InsightService
+  glossary: GlossaryService
   /** spec-0007: TabTab Runner */
   runner: RunnerService
   /** WP-10: hızlı yakalama, proje açılışı, proje isteği */
@@ -115,6 +121,8 @@ export interface Services {
   plans: PlansService
   /** Pano özeti (tek istek) */
   dashboard: DashboardService
+  /** WP-18: özet sayfaları, komşular, bağ çözümü */
+  summary: SummaryService
 }
 
 export interface ServicesDeps {
@@ -193,6 +201,7 @@ export function createServices(d: ServicesDeps): Services {
     misc,
     planning,
     dashboard: new DashboardService(core, { questions, approvals, misc, planning }),
+    summary: new SummaryService(core),
     git: new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
@@ -207,6 +216,8 @@ export function createServices(d: ServicesDeps): Services {
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
+    insight: new InsightService(core),
+    glossary: new GlossaryService(core),
     runner: new RunnerService(core),
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals }),
     gitCi,

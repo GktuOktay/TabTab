@@ -6,6 +6,8 @@ import remarkGfm from 'remark-gfm'
 import { DiagramViewer } from '../../ui'
 import { renderDiagram, type DiagramKind } from './diagramRender'
 import { buildResolver, wikiToMarkdown, type WikiTarget } from './wiki'
+import type { GlossaryTermT } from '../glossary/glossaryApi'
+import { buildMatcher, highlightChildren } from '../glossary/glossaryLib'
 
 // WP-5: süzülmüş markdown görünümü. Ham HTML yorumlanmaz (rehype-raw yok), çıktı ayrıca rehype-sanitize'dan geçer; `[[bağ]]` uygulama bağına,
 // ```mermaid / ```dot blokları süzülmüş SVG görüntüsüne dönüşür.
@@ -69,12 +71,27 @@ const components: Components = {
   },
 }
 
-export function MarkdownView({ md, targets = [], testId }: { md: string; targets?: readonly WikiTarget[]; testId?: string }) {
+const MARKED = ['p', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'blockquote'] as const
+
+/** WP-19 (F-85): sözlük terimleri düz metin düğümlerinde vurgulanır (ipucu); kod ve bağlantılara dokunulmaz. */
+function withGlossary(terms: readonly GlossaryTermT[]): Components {
+  const matcher = buildMatcher(terms)
+  if (!matcher) return components
+  const extra: Record<string, (p: { children?: ReactNode }) => ReactElement> = {}
+  for (const tag of MARKED) {
+    const Tag = tag
+    extra[tag] = ({ children }) => <Tag>{highlightChildren(children, matcher)}</Tag>
+  }
+  return { ...components, ...extra } as Components
+}
+
+export function MarkdownView({ md, targets = [], testId, glossary = [] }: { md: string; targets?: readonly WikiTarget[]; testId?: string; glossary?: readonly GlossaryTermT[] }) {
   const resolve = useMemo(() => buildResolver(targets), [targets])
   const text = useMemo(() => wikiToMarkdown(md, resolve), [md, resolve])
+  const comps = useMemo(() => withGlossary(glossary), [glossary])
   return (
     <div className="b3-md" data-testid={testId}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]} components={comps}>
         {text}
       </ReactMarkdown>
     </div>

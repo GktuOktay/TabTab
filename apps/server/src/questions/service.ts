@@ -79,7 +79,7 @@ export class QuestionService {
 
   /* ===================== okuma ===================== */
 
-  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionView> {
+  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionView> {
     assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
     const scope = Scope.of(p)
     const { project, ...rest } = q

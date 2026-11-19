@@ -32,6 +32,10 @@ class FakeApi implements TabTabApi {
     this.runs.push(i)
     return { ...i, id: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', projectId: null, createdAt: T }
   }
+  starts: Array<{ itemKind: string; itemId: string }> = []
+  async runStarted(item: { itemKind: string; itemId: string }) {
+    this.starts.push(item)
+  }
 }
 
 class FakeClaude implements ClaudeRunner {

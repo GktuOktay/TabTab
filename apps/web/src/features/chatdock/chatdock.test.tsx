@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -170,6 +170,22 @@ describe('Sohbet kutuları', () => {
     await screen.findByRole('button', { name: /Kayıt sohbetleri/ })
     expect(screen.queryByTestId('chat-box')).toBeNull()
   })
+
+  it('"Claude yazıyor" göstergesi yalnız eşleşen kayıt kutusunda; olay bitince kalkar', async () => {
+    setWidth(1440)
+    localStorage.setItem(KEY, JSON.stringify({ boxes: [{ id: CH[0], min: false }, { id: CH[1], min: false }] }))
+    await mount()
+    await waitFor(() => expect(screen.getAllByTestId('chat-box')).toHaveLength(2))
+    const { useTyping } = await import('../../data/typing')
+    expect(screen.queryByTestId('chat-typing')).toBeNull()
+    act(() => useTyping.getState().start('issue', uid(10)))
+    const indicator = await screen.findByTestId('chat-typing')
+    expect(indicator.textContent).toContain('Claude yazıyor')
+    expect(screen.getByRole('dialog', { name: 'SR-1 sohbeti' }).contains(indicator)).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'SR-2 sohbeti' }).contains(indicator)).toBe(false)
+    act(() => useTyping.getState().finish('issue', uid(10)))
+    await waitFor(() => expect(screen.queryByTestId('chat-typing')).toBeNull())
+  }, 30_000)
 
   it('müşteri görünümünde çizilmez', async () => {
     server.use(http.get(`${B}/me`, () => HttpResponse.json({ kind: 'ceo', customerView: true, csrfToken: 'csrf-token-0123456789' })), http.get(`${B}/chat/channels`, () => problemResponse(404, 'not_found')))

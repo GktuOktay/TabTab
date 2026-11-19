@@ -25,6 +25,14 @@ function NewTopology({ onDone, onClose }: { onDone: (id: string) => void; onClos
   const [err, setErr] = useState('')
   const pid = projectId || projects[0]?.id || ''
   const tpl = templateId || templates.data?.[0]?.id || ''
+  const importFile = (f: File) => {
+    setErr('')
+    if (f.size > 900_000) return setErr('Dosya 900 KB sınırını aşıyor.')
+    void f.text().then(
+      (xml) => actions.fromDrawio.mutate({ projectId: pid, xml, title: f.name.replace(/\.(drawio|xml)$/i, '').slice(0, 200) || undefined }, cb),
+      () => setErr('Dosya okunamadı.'),
+    )
+  }
   const cb = { onSuccess: (g: { id: string }) => onDone(g.id), onError: (e: Error) => setErr(e.message) }
   return (
     <section className="b3-prop" aria-label="Yeni topoloji">
@@ -47,6 +55,10 @@ function NewTopology({ onDone, onClose }: { onDone: (id: string) => void; onClos
       <label>
         docker compose YAML metni (en çok 100 KB; yalnız metin işlenir, dosya okunmaz)
         <textarea aria-label="Compose YAML" rows={6} className="b3-edit" value={yaml} maxLength={100_000} onChange={(e) => setYaml(e.target.value)} />
+      </label>
+      <label>
+        draw.io dosyası (.drawio; en çok 900 KB; yalnız metin olarak okunur, DTD/varlık reddedilir)
+        <input type="file" aria-label="draw.io dosyası" accept=".drawio,.xml,application/xml,text/xml" disabled={!pid || actions.fromDrawio.isPending} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f) }} />
       </label>
       <div className="b3-row">
         <Button size="sm" disabled={!pid || !yaml.trim() || actions.fromCompose.isPending} onClick={() => { setErr(''); actions.fromCompose.mutate({ projectId: pid, yaml }, cb) }}>Compose'tan içe aktar</Button>

@@ -3,7 +3,9 @@ import { useLocation } from 'react-router-dom'
 import { applyFilter, sortRows, useUrlFilter, useUrlSort, type FilterSpec, type SortAccessors, type SortOption, type SortState } from '../../ui'
 import { keyNumber } from '../../mocks/format'
 import { useScope, useScopedRecords } from '../../mocks/scope'
-import { usePlanRecords, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
+import { DATA_SOURCE, type RefInfo } from '../../repo'
+import { useServerList } from '../../data/pages'
+import { useRefs, usePlanRecords, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
 import type { Decision, Project, Question, Visibility } from '@tabtab/domain'
 import { QUESTION_STATUS } from './labels'
 
@@ -53,7 +55,7 @@ type Rec = {
 }
 
 /** Neden zinciri bağlantılarını kayıt adına çevirir; müşteri görünümünde iç kayıtlar düşer. */
-export function useResolvedLinks(ids: string[]): ResolvedLink[] {
+function useMockResolvedLinks(ids: string[]): ResolvedLink[] {
   const customerView = useCustomerView()
   const questions = useQuestions().data
   const decisions = useDecisions().data
@@ -90,6 +92,38 @@ export function useResolvedLinks(ids: string[]): ResolvedLink[] {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, customerView, questions, decisions, specs, docs, issues, requirements, goals, deliveries, risks, reports])
 }
+
+const COLL_OF: Record<RefInfo['kind'], string> = { question: 'questions', decision: 'decisions', spec: 'specs', doc: 'docs', issue: 'issues', requirement: 'requirements', goal: 'goals', delivery: 'deliveries', risk: 'risks', report: 'reports' }
+
+/** http: bağlar tek istekle sunucuda çözülür (`GET /refs`, görünürlük sunucuda); tüm kayıt listeleri çekilmez (WP-18). */
+function useHttpResolvedLinks(ids: string[]): ResolvedLink[] {
+  const refs = useRefs(ids).data
+  const key = ids.join('|')
+  return useMemo(() => {
+    const out: ResolvedLink[] = []
+    for (const id of ids) {
+      const rec = refs.find((r) => r.id === id || r.key === id)
+      if (!rec) continue
+      const coll = COLL_OF[rec.kind]
+      const to = SEG[coll] ? `/${SEG[coll]}/${rec.id}` : coll === 'goals' ? `/projeler/${rec.projectId}?t=amac` : `/${PLAIN[coll]}?p=${rec.projectId}`
+      out.push({ id, key: rec.key, title: rec.title, kind: KIND[coll]!, to, visibility: rec.visibility })
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, refs])
+}
+export const useResolvedLinks: (ids: string[]) => ResolvedLink[] = DATA_SOURCE === 'http' ? useHttpResolvedLinks : useMockResolvedLinks
+
+function useMockRoundQuestions(roundId: string | undefined): Question[] {
+  const all = useQuestions().data
+  return useMemo(() => (roundId ? all.filter((x) => x.roundId === roundId) : []), [all, roundId])
+}
+/** http: yalnız turdaki sorular (`f.round`, sunucu süzgeci); tüm sorular çekilmez, turu olmayan soruda istek yok (WP-18). */
+function useHttpRoundQuestions(roundId: string | undefined): Question[] {
+  return useServerList('questions', { 'f.round': roundId, sort: 'key:asc' }, { enabled: !!roundId, pageSize: 200 }).rows
+}
+/** Bir soru turunun soruları (görünürlük çağıranda). */
+export const useRoundQuestions: (roundId: string | undefined) => Question[] = DATA_SOURCE === 'http' ? useHttpRoundQuestions : useMockRoundQuestions
 
 export function usePhaseName(phaseId: string | null): string {
   const phases = usePlanRecords('phases')
@@ -177,9 +211,9 @@ export interface RecordNav<T> {
 }
 
 /** Detaydaki önceki/sonraki: kapsam + adresteki süzgeç ve sıralamaya uyar (liste ile aynı sıra). */
-export function useRecordNav(type: 'questions', id: string | undefined): RecordNav<Question>
-export function useRecordNav(type: 'decisions', id: string | undefined): RecordNav<Decision>
-export function useRecordNav(type: 'questions' | 'decisions', id: string | undefined): RecordNav<Question | Decision> {
+export function useMockRecordNav(type: 'questions', id: string | undefined): RecordNav<Question>
+export function useMockRecordNav(type: 'decisions', id: string | undefined): RecordNav<Decision>
+export function useMockRecordNav(type: 'questions' | 'decisions', id: string | undefined): RecordNav<Question | Decision> {
   const all = useScopedRecords(type) as Array<Question | Decision>
   const [filter] = useUrlFilter()
   const [sort] = useUrlSort(undefined, SORT_KEYS)

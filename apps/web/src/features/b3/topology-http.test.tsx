@@ -40,9 +40,10 @@ const diagram = { id: G1, key: 'SR-DGM1', title: 'Sistem', projectId: P1, visibi
 let patched: { body: { body: { kind?: string; nodes: Array<{ id: string; label: string; topo?: { type: string; props?: Record<string, string> }; parentId?: string }>; edges: Array<{ id: string; label?: string; topo?: Record<string, unknown> }> } } } | undefined
 let fromTemplate: unknown
 let fromCompose: unknown
+let fromDrawio: unknown
 
 beforeEach(() => {
-  patched = fromTemplate = fromCompose = undefined
+  patched = fromTemplate = fromCompose = fromDrawio = undefined
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
   vi.resetModules()
@@ -72,6 +73,10 @@ beforeEach(() => {
     }),
     http.post(`${B}/diagrams\\:from-compose`, async ({ request }) => {
       fromCompose = await request.json()
+      return HttpResponse.json({ ...diagram, id: G2 }, { status: 201 })
+    }),
+    http.post(`${B}/diagrams\\:from-drawio`, async ({ request }) => {
+      fromDrawio = await request.json()
       return HttpResponse.json({ ...diagram, id: G2 }, { status: 201 })
     }),
     http.get(`${B}/diagrams/${G2}`, () => HttpResponse.json({ ...diagram, id: G2 })),
@@ -146,6 +151,34 @@ describe('topoloji tuvali (http)', () => {
     fireEvent.change(within(form2).getByRole('textbox', { name: 'Compose YAML' }), { target: { value: 'services:\n  caddy:\n    image: caddy\n' } })
     fireEvent.click(within(form2).getByRole('button', { name: "Compose'tan içe aktar" }))
     await waitFor(() => expect(fromCompose).toEqual({ projectId: P1, yaml: 'services:\n  caddy:\n    image: caddy\n' }))
+  })
+})
+
+describe('draw.io içe aktarma ve dışa aktarma (WP-19)', () => {
+  it('.drawio dosyası metin olarak sunucuya gider; dosya adı başlık olur', async () => {
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: /Yeni topoloji/ }))
+    const form = await screen.findByRole('region', { name: 'Yeni topoloji' })
+    const xml = '<mxfile><diagram><mxGraphModel><root/></mxGraphModel></diagram></mxfile>'
+    fireEvent.change(within(form).getByLabelText('draw.io dosyası'), { target: { files: [new File([xml], 'akis.drawio', { type: 'application/xml' })] } })
+    await waitFor(() => expect(fromDrawio).toEqual({ projectId: P1, xml, title: 'akis' }))
+  })
+
+  it('tuval araç çubuğunda SVG/PNG/JSON dışa aktarma düğmeleri var; SVG indirir', async () => {
+    await open()
+    const saved: Array<[string, string]> = []
+    const orig = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      saved.push([this.href.slice(0, 26), this.download])
+    }
+    try {
+      expect(screen.getByRole('button', { name: 'PNG dışa aktar' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'JSON dışa aktar' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'SVG dışa aktar' }))
+      await waitFor(() => expect(saved).toEqual([['data:image/svg+xml;base64,', 'sistem.svg']]))
+    } finally {
+      HTMLAnchorElement.prototype.click = orig
+    }
   })
 })
 

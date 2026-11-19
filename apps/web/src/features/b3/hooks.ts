@@ -54,6 +54,7 @@ export function useCanvasActions() {
     reply: useMutation({ mutationFn: (i: { id: string; pinId: string; text: string }) => unwrap(repo.diagrams.reply(i.id, i.pinId, i.text)), onSuccess: done }),
     mark: useMutation({ mutationFn: (i: { id: string; nodeIds: string[]; text: string }) => unwrap(repo.diagrams.mark(i.id, i.nodeIds, i.text)), onSuccess: done }),
     fromTemplate: useMutation({ mutationFn: (i: { projectId: string; templateId: string }) => unwrap(repo.diagrams.createFromTemplate(i.projectId, i.templateId)), onSuccess: done }),
+    fromDrawio: useMutation({ mutationFn: (i: { projectId: string; xml: string; title?: string }) => unwrap(repo.diagrams.importDrawio(i.projectId, i.xml, i.title)), onSuccess: done }),
     fromCompose: useMutation({ mutationFn: (i: { projectId: string; yaml: string; title?: string }) => unwrap(repo.diagrams.importCompose(i.projectId, i.yaml, i.title)), onSuccess: done }),
   }
 }

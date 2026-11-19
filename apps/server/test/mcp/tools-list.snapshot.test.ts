@@ -73,6 +73,8 @@ const EXPECTED = [
   // WP-9 Penpot
   'attach_penpot_link',
   'list_penpot_links',
+  // WP-19 (F-85): sözlük
+  'list_glossary',
   // WP-10 (F-29): proje isteği (onaylı), belge taslağı, beklenen
   'create_project',
   'create_document',

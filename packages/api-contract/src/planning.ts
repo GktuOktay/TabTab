@@ -1,7 +1,7 @@
 import { z, Ulid, IsoDate, Title, Visibility, Actor } from './common.js'
 import { baseShape, Phase, PhaseStatus } from './projects.js'
 import { Delivery, Goal, Report, Requirement, Risk } from './approvals.js'
-import { CsvList, PageQuery, ProjectFilter, pageOf, sortOf } from './pagination.js'
+import { CsvList, ListSearch, PageQuery, ProjectFilter, pageOf, sortOf } from './pagination.js'
 
 // WP-3: planlama kayıtları (faz, iş paketi, amaç, ister, risk, teslim, rapor). Görünüm şemaları domain tipleriyle eşittir
 // (`Goal`, `Requirement`, `Risk`, `Delivery`, `Report`: approvals.ts); liste/okuma yanıtları ek alan taşıyabilir.
@@ -21,6 +21,8 @@ const listQuery = <K extends readonly [string, ...string[]], S extends readonly 
   PageQuery.extend({
     project: ProjectFilter.optional(),
     'f.status': StatusFilter(statuses),
+    /** WP-18: başlık/anahtar (+ içerik) araması. */
+    'f.q': ListSearch['f.q'],
     sort: sortOf(sorts).optional(),
     /** `created_at` aralığı (tarih süzgeci, YYYY-MM-DD, uçlar dahil). */
     from: IsoDate.optional(),
@@ -94,7 +96,9 @@ export const RequirementPatch = z
 /* ---------- risk ---------- */
 
 export const RISK_STATUSES = ['open', 'mitigating', 'accepted', 'closed'] as const
-export const ListRisksQuery = listQuery(RISK_STATUSES, RISK_SORT_KEYS).openapi('ListRisksQuery')
+export const RISK_LEVELS = ['high', 'medium', 'low'] as const
+/** `f.level`: olasılık x etki puanı yüksek >= 15, orta >= 8, düşük < 8. */
+export const ListRisksQuery = listQuery(RISK_STATUSES, RISK_SORT_KEYS).extend({ 'f.level': StatusFilter(RISK_LEVELS) }).openapi('ListRisksQuery')
 export const RiskPage = pageOf(Risk).openapi('RiskPage')
 const Scale = z.number().int().min(1).max(5)
 export const CreateRiskInput = z

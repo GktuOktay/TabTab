@@ -34,7 +34,7 @@ export function AgentsHttpPage() {
   const customerView = useCustomerView()
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar işi kendisi alır: Yapılacak'taki uygun işe kilit koyar, bitince bırakır. Burası canlı izleme ve müdahale ekranıdır." />
+      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar işi kendisi alır: Yapılacak'taki uygun işe kilit koyar, bitince bırakır. Burası canlı izleme ve müdahale ekranıdır." actions={!customerView && <Link className="btn" to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası görünür." /> : <Content />}
     </>
   )

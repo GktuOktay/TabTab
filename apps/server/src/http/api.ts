@@ -16,6 +16,8 @@ import { registerFileRoutes } from '../files/routes.js'
 import { registerSearchRoutes } from '../search/routes.js'
 import { registerSetupRoutes } from '../setup/routes.js'
 import { registerPenpotRoutes } from '../penpot/routes.js'
+import { registerInsightRoutes } from '../insight/routes.js'
+import { registerGlossaryRoutes } from '../glossary/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
 import { registerSpecRoutes } from '../specs/routes.js'
 import { registerWorkRoutes } from '../work/routes.js'
@@ -27,6 +29,7 @@ import { registerRunnerRoutes } from '../runner/routes.js'
 import { registerCaptureRoutes } from '../capture/routes.js'
 import { registerPlanRoutes } from '../plans/routes.js'
 import { registerDashboardRoutes } from '../dashboard/routes.js'
+import { registerSummaryRoutes } from '../summary/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
@@ -211,10 +214,13 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerCaptureRoutes(app, deps)
   registerPlanRoutes(app, deps)
   registerDashboardRoutes(app, deps)
+  registerSummaryRoutes(app, deps)
   registerDocRoutes(app, deps)
   registerDiagramExtraRoutes(app, deps)
   await registerFileRoutes(app, deps)
   registerSearchRoutes(app, deps)
   registerSetupRoutes(app, deps)
   registerPenpotRoutes(app, deps)
+  registerInsightRoutes(app, deps)
+  registerGlossaryRoutes(app, deps)
 }

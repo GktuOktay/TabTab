@@ -1,0 +1,23 @@
+.ins-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font:400 13px/20px Inter}
+.ins-bar input{font:inherit}
+.ins-bar .btn[aria-pressed="true"]{background:var(--bg-selected,var(--bg-neutral));border-color:var(--brand)}
+.ins-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.ins-item{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}
+.ins-when{display:flex;flex-direction:column;color:var(--text-subtle);font:500 12px/16px Inter;padding-top:10px}
+.ins-card{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--teal);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.ins-item.superseded .ins-card{border-left-color:var(--border-bold,var(--border));opacity:.9}
+.ins-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ins-line{margin:0;font:400 13px/20px Inter;overflow-wrap:anywhere}
+.ins-k{color:var(--text-subtle)}
+.ins-links{margin:0;display:flex;gap:12px;flex-wrap:wrap;font:400 12px/16px Inter;color:var(--text-subtle)}
+.ins-scores{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.ins-score{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px;display:flex;flex-direction:column;gap:8px}
+.ins-stats{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.ins-stat dt{color:var(--text-subtle);font:400 12px/16px Inter}
+.ins-stat dd{margin:0;font:500 14px/20px Inter}
+@media (max-width:640px){.ins-item{grid-template-columns:1fr}.ins-when{flex-direction:row;gap:8px;padding-top:0}}
+.gl-term{text-decoration:underline dotted;text-underline-offset:3px;cursor:help;border:0;background:none;padding:0;font:inherit;color:inherit}
+.gl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.gl-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.gl-form{display:flex;flex-direction:column;gap:8px;max-width:640px;margin-bottom:16px}
+.gl-form input,.gl-form textarea{font:inherit;width:100%;box-sizing:border-box}

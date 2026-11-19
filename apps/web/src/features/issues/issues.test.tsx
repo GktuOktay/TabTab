@@ -101,7 +101,7 @@ describe('Liste', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'SRI-44 seç' }))
     const bar = screen.getByRole('region', { name: 'Toplu işlem' })
     expect(within(bar).getByText('2 seçili')).toBeTruthy()
-    fireEvent.click(within(bar).getByRole('button', { name: 'Toplu öncelik' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /Toplu öncelik$/ }))
     fireEvent.click(screen.getByRole('option', { name: 'Acil' }))
     expect(issue('SRI-48').priority).toBe('urgent')
     expect(issue('SRI-44').priority).toBe('urgent')
@@ -181,7 +181,7 @@ describe('Detay', () => {
     const [m1, m2] = useStore.getState().modules.filter((m) => m.projectId === 'sr')
     useStore.getState().updateIssue('sri-48', { moduleIds: [m1.id] })
     at('/isler/sri-48', <IssueDetailPage />, '/isler/:id')
-    fireEvent.click(screen.getByRole('button', { name: 'Modül' }))
+    fireEvent.click(screen.getByRole('button', { name: /Modül$/ }))
     const box1 = screen.getByRole('checkbox', { name: m1.name }) as HTMLInputElement
     const box2 = screen.getByRole('checkbox', { name: m2.name }) as HTMLInputElement
     expect(box1.checked).toBe(true)
@@ -191,7 +191,7 @@ describe('Detay', () => {
     expect(issue('SRI-48').moduleId).toBe(m1.id)
     fireEvent.click(screen.getByRole('checkbox', { name: m1.name }))
     expect(issue('SRI-48')).toMatchObject({ moduleId: m2.id, moduleIds: [m2.id] })
-    expect(within(screen.getByRole('button', { name: 'Modül' })).getByText(m2.name)).toBeTruthy()
+    expect(within(screen.getByRole('button', { name: /Modül$/ })).getByText(m2.name)).toBeTruthy()
   })
 
   it('olmayan iş bulunamadı gösterir', () => {

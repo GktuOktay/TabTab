@@ -1,5 +1,5 @@
 import { RunnerInbox, RunnerRun } from '@tabtab/api-contract'
-import { AuthError, type Inbox, type RunInput, type RunRecord, type TabTabApi } from './types.js'
+import { AuthError, type Inbox, type InboxEvent, type RunInput, type RunRecord, type TabTabApi } from './types.js'
 
 // TabTab REST istemcisi (Bearer). Token her istekte `readToken()` ile okunur (döndürme/yenileme sürerken yeniden başlatma gerekmez);
 // hata iletilerinde asla başlık ya da token bulunmaz.
@@ -32,5 +32,9 @@ export class HttpApi implements TabTabApi {
 
   async recordRun(input: RunInput): Promise<RunRecord> {
     return RunnerRun.parse(await this.call('POST', '/agent/runner-runs', { body: input, timeoutMs: 20_000 }))
+  }
+
+  async runStarted(item: { itemKind: InboxEvent['itemKind']; itemId: string }): Promise<void> {
+    await this.call('POST', '/agent/runner-runs/start', { body: item, timeoutMs: 10_000 })
   }
 }

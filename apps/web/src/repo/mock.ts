@@ -301,7 +301,7 @@ export function createMockRepo(): Repo {
       templates: UNSUPPORTED,
       renderDot: UNSUPPORTED,
     },
-    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED, save: UNSUPPORTED, pinThreads: UNSUPPORTED, pin: UNSUPPORTED, reply: UNSUPPORTED, marks: UNSUPPORTED, mark: UNSUPPORTED, templates: UNSUPPORTED, createFromTemplate: UNSUPPORTED, importCompose: UNSUPPORTED },
+    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED, save: UNSUPPORTED, pinThreads: UNSUPPORTED, pin: UNSUPPORTED, reply: UNSUPPORTED, marks: UNSUPPORTED, mark: UNSUPPORTED, templates: UNSUPPORTED, createFromTemplate: UNSUPPORTED, importCompose: UNSUPPORTED, importDrawio: UNSUPPORTED },
     search: { query: async () => succeed([]), run: async () => succeed({ items: [], total: 0, counts: {} }) },
     agentWork: {
       desk: async () => succeed([]),
@@ -312,6 +312,7 @@ export function createMockRepo(): Repo {
       setPaused: UNSUPPORTED,
     },
     dashboard: { summary: UNSUPPORTED },
+    summary: { projects: UNSUPPORTED, overview: UNSUPPORTED, cycles: UNSUPPORTED, modules: UNSUPPORTED, plan: UNSUPPORTED, neighbors: UNSUPPORTED, refs: UNSUPPORTED, deliveryContext: UNSUPPORTED },
     runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
     plans: { set: UNSUPPORTED, ensure: UNSUPPORTED, summary: UNSUPPORTED, createItem: UNSUPPORTED, patchItem: UNSUPPORTED, deleteItem: UNSUPPORTED, exportUrl: () => '' },
     views: {

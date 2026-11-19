@@ -140,6 +140,10 @@ export function makeDiagrams(c: HttpClient): DiagramsRepo {
       const r = await c.request('POST', '/diagrams:from-compose', { body: { projectId, yaml, ...(title ? { title } : {}) }, schema: Diagram })
       return r.ok ? succeed(toDiagram(r.data)) : r
     },
+    async importDrawio(projectId, xml, title) {
+      const r = await c.request('POST', '/diagrams:from-drawio', { body: { projectId, xml, ...(title ? { title } : {}) }, schema: Diagram })
+      return r.ok ? succeed(toDiagram(r.data)) : r
+    },
     async pinThreads(id) {
       const r = await c.request('GET', `/diagrams/${enc(id)}/pin-threads`, { schema: DiagramPinThreadList })
       return r.ok ? succeed(r.data) : r

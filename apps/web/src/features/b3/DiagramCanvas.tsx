@@ -1,3 +1,4 @@
+import { exportDiagram, type ExportFormat } from './exportDiagram'
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -53,6 +54,11 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
   const [reply, setReply] = useState<Record<string, string>>({})
   const [fsRef, fs] = useFullscreen<HTMLDivElement>()
   const rf = useReactFlow()
+  const [exportErr, setExportErr] = useState('')
+  const doExport = (f: ExportFormat) => {
+    setExportErr('')
+    exportDiagram(f, draft, d.title, d.kind).catch((e: unknown) => setExportErr(e instanceof Error ? e.message : 'Dışa aktarılamadı.'))
+  }
   const [mini, setMini] = useState(() => typeof window === 'undefined' || window.innerWidth >= 640)
   // Tam ekrana girerken/çıkarken tuvali yeniden sığdır (boyut değişince düğümler kadraj dışında kalmasın).
   useEffect(() => {
@@ -231,6 +237,10 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
           <MapIcon size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="dv-lbl">Mini harita</span>
         </Button>
+        <Button size="sm" title="Tuvalın o anki hâlini SVG olarak indir" onClick={() => doExport('svg')}>SVG dışa aktar</Button>
+        <Button size="sm" title="Tuvalın o anki hâlini PNG olarak indir" onClick={() => doExport('png')}>PNG dışa aktar</Button>
+        <Button size="sm" title="Gövdeyi JSON olarak indir" onClick={() => doExport('json')}>JSON dışa aktar</Button>
+        {exportErr && <span role="alert" className="small">{exportErr}</span>}
         {!readOnly && (
           <>
             <Button size="sm" disabled={!editable} onClick={() => add('dugum')}>Düğüm ekle</Button>

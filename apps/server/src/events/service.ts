@@ -5,7 +5,7 @@ import type { Db } from '../db/connection.js'
 // (geri alınırsa kaybolur) ve işlem COMMIT'inden SONRA abonelere dağıtılır (`flush`); işlem dışı çağrıda hemen.
 // Yük serbest metin taşımaz: kimlik, tür ve sayaç yeter, istemci ilgili sorguyu yeniden okur.
 
-export type EventType = 'counter' | 'notification' | 'message' | 'record.changed' | 'maintenance'
+export type EventType = 'counter' | 'notification' | 'message' | 'record.changed' | 'maintenance' | 'runner.started' | 'runner.finished'
 
 export interface LiveEvent {
   id: string

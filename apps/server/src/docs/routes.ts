@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import {
   ComposeImportInput,
+  DrawioImportInput,
   CreateDiagramFromTemplateInput,
   CreateDiagramInput,
   CreateDiagramPinInput,
@@ -107,6 +108,12 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
   app.post('/diagrams::from-compose', { config: { action: 'importDiagramCompose', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
     const { row, body } = audited(reply, docs.importCompose(writeCtx(request), parse(ComposeImportInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return reply.code(201).send(body)
+  })
+
+  app.post('/diagrams::from-drawio', { config: { action: 'importDiagramDrawio', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
+    const { row, body } = audited(reply, docs.importDrawio(writeCtx(request), parse(DrawioImportInput, request.body)))
     setEtag(reply, row.id, row.version)
     return reply.code(201).send(body)
   })

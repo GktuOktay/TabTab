@@ -120,7 +120,7 @@ export function DecisionsListPage() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Kararlar' }]} title="Kararlar" description="Karar Kaydı yalnız eklenir; yerini alan karar eskisine bağlanır, eskisi silinmez." />
+      <PageHeader crumbs={[{ label: 'Kararlar' }]} title="Kararlar" description="Karar Kaydı yalnız eklenir; yerini alan karar eskisine bağlanır, eskisi silinmez." actions={<Link className="btn" to="/kararlar/zaman">Zaman çizelgesi</Link>} />
       <FilterBar
         value={filter}
         onChange={setFilter}

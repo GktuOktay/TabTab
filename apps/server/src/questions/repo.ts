@@ -3,7 +3,7 @@ import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
-import { runPage, type Page } from '../core/paging.js'
+import { neighborIds, runPage, type NeighborIds, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
 
 // Soru ve karar SQL'i (T-18). Okumalar `Scope` ile (§20.7 varsayılan-red); yazma yöntemleri yetki + kapsam kontrolünden
@@ -115,7 +115,7 @@ export class QuestionRepo {
     return (this.db.prepare('SELECT * FROM question WHERE id = ?').get(id) as QuestionRow | undefined) ?? null
   }
 
-  listQuestions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionRow> {
+  private questionWhere(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined }): { sql: string; params: string[] } {
     const w = scope.where(QCOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -145,12 +145,31 @@ export class QuestionRepo {
       if (f.phase.includes('none')) parts.push('q.phase_id IS NULL')
       sql.push(`(${parts.join(' OR ')})`)
     }
+    if (f.round) {
+      sql.push('q.round_id = ?')
+      params.push(f.round)
+    }
     if (f.asker?.length) {
       sql.push(`q.asked_by IN (${f.asker.map(() => '?').join(',')})`)
       params.push(...f.asker)
     }
     addExtras(sql, params, f, { search: ['q.title', 'q.body', 'q.key'], date: 'q.created_at' })
-    return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, QSORT, [{ expr: 'q.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
+    return { sql: sql.join(' AND '), params: params as string[] }
+  }
+
+  listQuestions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionRow> {
+    return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: this.questionWhere(scope, f), keys: orderOf(f.sort, QSORT, [{ expr: 'q.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
+  }
+
+  /** WP-18: listedeki önceki/sonraki (aynı süzgeç ve sıralama). */
+  questionNeighbors(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined }, id: string): NeighborIds {
+    return neighborIds({ db: this.db, from: 'FROM question q', idExpr: 'q.id', where: this.questionWhere(scope, f), keys: orderOf(f.sort, QSORT, [{ expr: 'q.updated_at', dir: 'desc' }]) }, id)
+  }
+
+  /** Komşu başlığı için kimlik, anahtar, başlık (kapsam zaten uygulanmış kimlikler için). */
+  briefs(table: 'question' | 'decision', ids: readonly string[]): Array<{ id: string; key: string; title: string }> {
+    if (!ids.length) return []
+    return this.db.prepare(`SELECT id, key, title FROM ${table} WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: string; key: string; title: string }>
   }
 
   insertQuestion(r: QuestionRow): void {
@@ -295,7 +314,7 @@ export class QuestionRepo {
     return (this.db.prepare('SELECT * FROM decision WHERE id = ?').get(id) as DecisionRow | undefined) ?? null
   }
 
-  listDecisions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionRow> {
+  private decisionWhere(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined }): { sql: string; params: string[] } {
     const w = scope.where(DCOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -308,7 +327,15 @@ export class QuestionRepo {
       params.push(...f.status)
     }
     addExtras(sql, params, f, { search: ['d.title', 'd.context', 'd.key'], date: 'd.created_at' })
-    return runPage<DecisionRow>({ db: this.db, select: 'SELECT d.* FROM decision d', idExpr: 'd.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, DSORT, [{ expr: 'd.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as DecisionRow[] })
+    return { sql: sql.join(' AND '), params: params as string[] }
+  }
+
+  listDecisions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionRow> {
+    return runPage<DecisionRow>({ db: this.db, select: 'SELECT d.* FROM decision d', idExpr: 'd.id', where: this.decisionWhere(scope, f), keys: orderOf(f.sort, DSORT, [{ expr: 'd.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as DecisionRow[] })
+  }
+
+  decisionNeighbors(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined }, id: string): NeighborIds {
+    return neighborIds({ db: this.db, from: 'FROM decision d', idExpr: 'd.id', where: this.decisionWhere(scope, f), keys: orderOf(f.sort, DSORT, [{ expr: 'd.updated_at', dir: 'desc' }]) }, id)
   }
 
   insertDecision(r: DecisionRow): void {

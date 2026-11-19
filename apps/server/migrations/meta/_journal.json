@@ -202,7 +202,21 @@
       "idx": 2500,
       "version": "6",
       "when": 1763436000000,
-      "tag": "2500_password_auth",
+      "tag": "2500_summary_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2600,
+      "version": "6",
+      "when": 1763437000000,
+      "tag": "2600_glossary",
+      "breakpoints": true
+    },
+    {
+      "idx": 2700,
+      "version": "6",
+      "when": 1763437001000,
+      "tag": "2700_password_auth",
       "breakpoints": true
     }
   ]

@@ -107,6 +107,12 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   /** WP-9: Penpot bağlantısı; ajan yalnız düzenleyebildiği (kapsamdaki) kayda ekler, kaldırmayı yalnız CEO yapar. */
   addPenpotLink: A('write:docs'),
   removePenpotLink: C(),
+  /** WP-19 (F-85): proje sözlüğü; ajan terim ekler, düzenleme ve silme yalnız CEO. */
+  addGlossaryTerm: A('write:docs'),
+  updateGlossaryTerm: C(),
+  removeGlossaryTerm: C(),
+  /** WP-19 (F-59): draw.io içe aktarma (yalnız CEO). */
+  importDiagramDrawio: C(),
   handleDiagramRequest: A('write:comments'),
   proposeDiagramChange: A('write:docs'),
   uploadFile: A('write:docs'),
@@ -125,6 +131,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // TabTab Runner (spec-0007): ajan gelen kutusunu okur, ölçüm yazar, çalışma özeti saklar; CEO ayar/ölçüm yönetir. İmza/onay/cevap yok.
   readAgentInbox: A('read', { mutating: false, audited: false }),
   recordRunnerRun: A('read', { audited: false }),
+  recordRunnerStart: A('read', { audited: false }),
   saveWorkSummary: A('read'),
   readRunner: C({ mutating: false, audited: false }),
   setRunnerSettings: C(),

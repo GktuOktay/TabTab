@@ -81,7 +81,7 @@ export const mapDelivery = (r: DeliveryRow, issueIds: string[], customer: boolea
 })
 export const mapReport = (r: ReportRow) => ({ ...base(r), status: r.status, authorId: r.author_id, body: r.body, attachments: arr(r.attachments) })
 
-type Q = { project?: string[] | undefined; 'f.status'?: string[] | undefined; from?: string | undefined; to?: string | undefined; sort?: Array<{ key: string; dir: 'asc' | 'desc' }> | undefined; cursor?: string | undefined; limit?: number | undefined; 'f.orphan'?: boolean | undefined; 'f.ci'?: string[] | undefined; 'f.author'?: string[] | undefined }
+type Q = { project?: string[] | undefined; 'f.status'?: string[] | undefined; from?: string | undefined; to?: string | undefined; sort?: Array<{ key: string; dir: 'asc' | 'desc' }> | undefined; cursor?: string | undefined; limit?: number | undefined; 'f.orphan'?: boolean | undefined; 'f.ci'?: string[] | undefined; 'f.author'?: string[] | undefined; 'f.q'?: string | undefined; 'f.level'?: string[] | undefined }
 
 export type PlanView = ReturnType<typeof mapWorkPackage> | ReturnType<typeof mapGoal> | ReturnType<typeof mapRequirement> | ReturnType<typeof mapRisk> | ReturnType<typeof mapDelivery> | ReturnType<typeof mapReport> | ReturnType<typeof mapPhase>
 
@@ -119,7 +119,7 @@ export class PlanningService {
   list(kind: Kind, p: Principal, q: Q): Page<PlanView> {
     assertCursorShape(q.cursor)
     const scope = Scope.of(p)
-    const f: ListFilter = { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q['f.status'], from: q.from, to: q.to, sort: q.sort, orphan: q['f.orphan'], ci: q['f.ci'], author: q['f.author'], cursor: q.cursor, limit: q.limit }
+    const f: ListFilter = { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q['f.status'], from: q.from, to: q.to, sort: q.sort, orphan: q['f.orphan'], ci: q['f.ci'], author: q['f.author'], q: q['f.q'], level: q['f.level'], cursor: q.cursor, limit: q.limit }
     const page = this.repo.list(kind, scope, f)
     const links = kind === 'deliveries' ? this.repo.issueIdsOf(scope, page.items.map((r) => r.id)) : undefined
     return { ...page, items: page.items.map((r) => this.view(kind, r, scope, links)) }

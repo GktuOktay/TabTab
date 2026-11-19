@@ -8,6 +8,7 @@ import type { DiffLine, DocFull, DocSummary, ProposalInfo, VersionInfo } from '.
 import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
 import { DocEditor } from '../specs/DocEditor'
 import { MarkdownView } from './MarkdownView'
+import { useGlossaryTerms } from '../glossary/glossaryLib'
 import { filterTargets, KIND_NAME, type WikiTarget } from './wiki'
 import type { WikiItem } from './wikiSuggest'
 import { useDoc, useDocActions, useDocBacklinks, useDocDiff, useDocList, useDocProposals, useDocTemplates, useDocVersions } from './hooks'
@@ -80,6 +81,7 @@ export function VersionPicker({ versions, from, to, setFrom, setTo }: { versions
 
 function DocDetail({ doc, readOnly, targets }: { doc: DocFull; readOnly: boolean; targets: WikiTarget[] }) {
   const [tab, setTab] = useState('metin')
+  const glossary = useGlossaryTerms(doc.projectId, !readOnly).terms
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(doc.body)
   const [note, setNote] = useState('')
@@ -138,11 +140,11 @@ function DocDetail({ doc, readOnly, targets }: { doc: DocFull; readOnly: boolean
                 {markdown && <Button onClick={() => setPreview((v) => !v)} aria-pressed={preview}>{preview ? 'Önizlemeyi gizle' : 'Önizleme'}</Button>}
                 <Button onClick={() => { setEditing(false); setDraft(doc.body); setPreview(false) }}>Vazgeç</Button>
               </div>
-              {preview && markdown && <MarkdownView md={draft} targets={targets} testId="doc-preview" />}
+              {preview && markdown && <MarkdownView md={draft} targets={targets} glossary={glossary} testId="doc-preview" />}
             </div>
           ) : (
             <>
-              {markdown ? <MarkdownView md={doc.body || 'Boş belge.'} targets={targets} testId="doc-body" /> : <pre className="b3-body" data-testid="doc-body">{doc.body || 'Boş belge.'}</pre>}
+              {markdown ? <MarkdownView md={doc.body || 'Boş belge.'} targets={targets} glossary={glossary} testId="doc-body" /> : <pre className="b3-body" data-testid="doc-body">{doc.body || 'Boş belge.'}</pre>}
               {!readOnly && <div className="b3-row"><Button onClick={() => { setDraft(doc.body); setEditing(true) }}>Düzenle</Button></div>}
             </>
           )}

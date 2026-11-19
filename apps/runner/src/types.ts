@@ -58,6 +58,8 @@ export interface ClaudeRunner {
 export interface TabTabApi {
   inbox(o: { cursor: string | undefined; waitSec: number; signal?: AbortSignal | undefined }): Promise<Inbox>
   recordRun(input: RunInput): Promise<RunRecord>
+  /** Çalışma başladı (sohbet kutusundaki "yazıyor" göstergesi için). Yalnız olay; başarısızlık çalışmayı etkilemez. */
+  runStarted(item: { itemKind: InboxEvent['itemKind']; itemId: string }): Promise<void>
 }
 
 /** 401/403: token geçersiz ya da duraklatılmış. Runner uyur ve yeniden dener; token'ı hiçbir yere yazmaz. */

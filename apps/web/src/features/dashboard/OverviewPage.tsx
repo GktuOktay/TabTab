@@ -1,9 +1,8 @@
-import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, RelativeTime } from '../../ui'
-import { usePlanRecords, useCustomerView, useIssueMeta, useProject, useProjectRecords } from '../../data'
-import { visibleRecords } from '../../mocks/selectors'
-import { useDashData, GROUP_LABEL, KIND_LABEL, issueStats, isOverdue } from './mocks'
+import { useCustomerView, useProject } from '../../data'
+import { GROUP_LABEL, KIND_LABEL } from './mocks'
+import { useOverviewData } from './overviewData'
 import { ActivityFeed, Bar, Section } from './parts'
 import './dashboard.css'
 
@@ -13,42 +12,20 @@ const PHASE_TONE = { planned: 'def', active: 'prog', done: 'done' } as const
 export function OverviewPage() {
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
-  const d = useDashData()
   const cv = useCustomerView()
-  const phases = useProjectRecords('phases', projectId)
-  const wps = useProjectRecords('workPackages', projectId)
-  const tasks = useProjectRecords('issues', projectId)
-  const reqs = useProjectRecords('requirements', projectId)
-  const decisions = useProjectRecords('decisions', projectId)
-  const specs = useProjectRecords('specs', projectId)
-  const deliveries = useProjectRecords('deliveries', projectId)
-  const questions = useProjectRecords('questions', projectId)
-  const { states: issueStates, cycles } = useIssueMeta().data
-  const allGoals = usePlanRecords('goals')
-  const goals = useMemo(() => visibleRecords(allGoals.filter((g) => g.projectId === projectId), cv), [allGoals, projectId, cv])
-  const openQ = d.openQuestions.filter((q) => q.projectId === projectId)
-  const pend = d.pendingApprovals.filter((a) => a.projectId === projectId)
-  const wait = d.waiting.filter((w) => w.projectId === projectId)
-  const activity = d.notifications.filter((n) => n.projectId === projectId).slice(0, 6)
-  const stats = useMemo(() => {
-    const g = new Map(issueStates.map((x) => [x.id, x.group]))
-    return issueStats(tasks, (i) => g.get(i.stateId) ?? 'backlog')
-  }, [tasks, issueStates])
-  const cycle = cycles.find((c) => c.projectId === projectId && c.status === 'active')
-  const cycleIssues = cycle ? tasks.filter((t) => t.cycleId === cycle.id) : []
-  const cycleDone = cycleIssues.filter((t) => t.status === 'done').length
-  const cyclePct = cycleIssues.length ? Math.round((cycleDone / cycleIssues.length) * 100) : 0
+  const o = useOverviewData(projectId)
+  const { phases, openQ, pend, wait, activity, cycle } = o
   if (!project) return null
   const q = `?p=${projectId}`
 
   const chain = [
-    { label: 'Amaç', n: goals.length, to: `/projeler/${projectId}?t=amac` },
-    { label: 'İsterler', n: reqs.length, to: `/isterler${q}` },
-    { label: 'Sorular', n: questions.length, to: `/sorular${q}` },
-    { label: 'Kararlar', n: decisions.length, to: `/kararlar${q}` },
-    { label: "Spec'ler", n: specs.length, to: `/specler${q}` },
-    { label: 'İşler', n: tasks.length, to: `/isler${q}` },
-    { label: 'Teslimler', n: deliveries.length, to: `/teslimler${q}` },
+    { label: 'Amaç', n: o.chain.goals, to: `/projeler/${projectId}?t=amac` },
+    { label: 'İsterler', n: o.chain.requirements, to: `/isterler${q}` },
+    { label: 'Sorular', n: o.chain.questions, to: `/sorular${q}` },
+    { label: 'Kararlar', n: o.chain.decisions, to: `/kararlar${q}` },
+    { label: "Spec'ler", n: o.chain.specs, to: `/specler${q}` },
+    { label: 'İşler', n: o.chain.issues, to: `/isler${q}` },
+    { label: 'Teslimler', n: o.chain.deliveries, to: `/teslimler${q}` },
   ]
   return (
     <>
@@ -70,18 +47,12 @@ export function OverviewPage() {
           <Section id="o-t" title="Teknik plan" actions={<Link to={`/plan${q}`}>Plana git</Link>}>
             {phases.length === 0 ? <EmptyState title="Plan yok" /> : (
               <ul className="dash-list">
-                {phases.map((f) => {
-                  const fw = wps.filter((w) => w.phaseId === f.id)
-                  const ft = tasks.filter((t) => t.phaseId === f.id)
-                  const done = ft.filter((t) => t.status === 'done').length
-                  const late = ft.filter((t) => isOverdue(t)).length
-                  return (
-                    <li key={f.id}>
-                      <div className="t"><b>{f.key} · {f.title}</b><div className="m">{fw.length} iş paketi · {done}/{ft.length} görev bitti</div></div>
-                      {late > 0 ? <Lozenge tone="err">{late} gecikmiş</Lozenge> : <Lozenge tone="def">Zamanında</Lozenge>}
-                    </li>
-                  )
-                })}
+                {phases.map((f) => (
+                  <li key={f.id}>
+                    <div className="t"><b>{f.key} · {f.title}</b><div className="m">{f.workPackages} iş paketi · {f.done}/{f.total} görev bitti</div></div>
+                    {f.late > 0 ? <Lozenge tone="err">{f.late} gecikmiş</Lozenge> : <Lozenge tone="def">Zamanında</Lozenge>}
+                  </li>
+                ))}
               </ul>
             )}
           </Section>
@@ -92,16 +63,16 @@ export function OverviewPage() {
       <Card aria-label="İş istatistikleri">
         <ul className="dash-list" aria-label="Durum grubuna göre işler">
           {Object.entries(GROUP_LABEL).map(([k, label]) => (
-            <li key={k}><div className="t"><Link to={`/isler?p=${projectId}&f.group=${k}`}>{label}</Link></div><span className="dash-time">{stats.groups[k] ?? 0}</span></li>
+            <li key={k}><div className="t"><Link to={`/isler?p=${projectId}&f.group=${k}`}>{label}</Link></div><span className="dash-time">{o.groups[k] ?? 0}</span></li>
           ))}
         </ul>
         <p className="m subtle">
-          <Link to={`/isler?p=${projectId}&f.assignee=ceo`}>Bana atanmış {stats.mine}</Link> · <Link to={`/isler?p=${projectId}&f.status=blocked`}>Engelli {stats.blocked}</Link> · <Link to={`/isler?p=${projectId}&qk=overdue`}>Geciken {stats.overdue}</Link>
+          <Link to={`/isler?p=${projectId}&f.assignee=ceo`}>Bana atanmış {o.mine}</Link> · <Link to={`/isler?p=${projectId}&f.status=blocked`}>Engelli {o.blocked}</Link> · <Link to={`/isler?p=${projectId}&qk=overdue`}>Geciken {o.overdue}</Link>
         </p>
         {cycle ? (
           <div>
-            <div className="m subtle">Aktif cycle: <Link to={`/isler/cycle?p=${projectId}`}>{cycle.name}</Link> · {cycleDone}/{cycleIssues.length} iş · %{cyclePct} · bitiş <RelativeTime value={cycle.end} /></div>
-            <Bar value={cyclePct} label={`${cycle.name} ilerleme`} />
+            <div className="m subtle">Aktif cycle: <Link to={`/isler/cycle?p=${projectId}`}>{cycle.name}</Link> · {cycle.done}/{cycle.total} iş · %{cycle.pct} · bitiş <RelativeTime value={cycle.end} /></div>
+            <Bar value={cycle.pct} label={`${cycle.name} ilerleme`} />
           </div>
         ) : <p className="m subtle">Aktif cycle yok.</p>}
       </Card>

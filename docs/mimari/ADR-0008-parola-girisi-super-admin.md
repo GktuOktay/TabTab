@@ -30,4 +30,4 @@ Tek kullanıcılı, yerel çalışan bir web uygulaması için passkey zorunlulu
 Ayrı ajan token'ları/kullanıcıları; loopback bağlama (`127.0.0.1:3000`); yapılandırılabilir oturum süresi (varsayılan 12 sa); parola değiştirmede yeniden doğrulama ve oturum düşürme; denetimde `createSuperAdmin`, `login`, `loginLocked`, `changePassword`, `passwordReset`, `signSpec.method`; isteğe bağlı politika `webauthn` ve passkey; macOS'ta Colima + ayrı kullanıcı sertleştirmesi.
 
 ## Veri
-Migration `2500_password_auth`: `ceo_user` sütunları (username, password_hash, kilit alanları), `password_reset_code`, `signature.proof_kind` (korunan tabloda yalnız varsayılanlı sütun; API yöntemi `session` buradan türetilir; sentinel `credential_id='session'` iptalli satır), `setup_state` adımı `passkey` → `admin`.
+Migration `2700_password_auth`: `ceo_user` sütunları (username, password_hash, kilit alanları), `password_reset_code`, `signature.proof_kind` (korunan tabloda yalnız varsayılanlı sütun; API yöntemi `session` buradan türetilir; sentinel `credential_id='session'` iptalli satır), `setup_state` adımı `passkey` → `admin`.

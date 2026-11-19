@@ -16,7 +16,9 @@ for (const scheme of SCHEMES) {
           await ceo.waitForTimeout(20_000)
           await ceo.goto(path)
         }
-        await expect(ceo.getByRole('button', { name: 'Hesap' })).toBeVisible()
+        // Yardım, uygulama kabuğunun (üst çubuk "Hesap") dışında bağımsız rota: hazır olma işareti sayfa başlığıdır.
+        const ready = path === '/yardim' ? ceo.getByRole('heading', { name: 'Yardım' }).first() : ceo.getByRole('button', { name: 'Hesap' })
+        await expect(ready).toBeVisible()
         await ceo.waitForLoadState('networkidle')
 
         const results = await new AxeBuilder({ page: ceo }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()

@@ -1,6 +1,7 @@
 import { useRawProjects } from '../data/allProjects'
 import { cx } from './cx'
 import { dyn } from './dyn'
+import { readableTextOn } from './contrast'
 
 export interface ProjectBadgeProps {
   /** Kısa kod (SR, IA, TW, TT). */
@@ -24,7 +25,7 @@ export function ProjectBadge({ short, color, logo, size = 'md', name, title, cla
   const src = logo === undefined ? stored : logo
   const labelled = title && !name
   const badge = (
-    <span className={cx('pbadge', size === 'sm' && 'sm', src ? 'logo' : 'dv-bg')} ref={dyn({ '--dv-bg': src ? undefined : color })} role={labelled ? 'img' : undefined} aria-label={labelled ? title : undefined} aria-hidden={labelled ? undefined : true}>
+    <span className={cx('pbadge', size === 'sm' && 'sm', src ? 'logo' : 'dv-bg')} ref={dyn({ '--dv-bg': src ? undefined : color, '--dv-fg': src ? undefined : readableTextOn(color) })} role={labelled ? 'img' : undefined} aria-label={labelled ? title : undefined} aria-hidden={labelled ? undefined : true}>
       {src ? <img src={src} alt="" draggable={false} /> : short}
     </span>
   )
