@@ -7,3 +7,4 @@ release.env
 graphify-out/
 .claude/worktrees/
 e2e/reports/
+.dev-data/

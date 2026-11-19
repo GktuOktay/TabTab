@@ -278,6 +278,20 @@ export class SetupService {
     return def
   }
 
+  /**
+   * YALNIZ YEREL GELİŞTİRME (`TABTAB_DEV_LOGIN=1`): gerekli adımları passkey/yedek doğrulaması olmadan kapatır ki
+   * CEO önizlemesi sihirbaza düşmesin. Sihirbaz (/baslangic) ve Ayarlar'daki kurulum ekranı erişilebilir kalır.
+   * Üretimde ve development dışında hiçbir şey yazmaz.
+   */
+  markRequiredDoneForDevLogin(): void {
+    if (this.d.config.env !== 'development') return
+    const rows = this.rows()
+    for (const id of ['ortam', 'passkey', 'yedek'] as const) {
+      if (rows.get(id)?.status !== 'done') this.upsert(id, 'done', null)
+    }
+    if (!rows.get('proje') || rows.get('proje')?.status === 'pending') this.upsert('proje', 'skipped', null)
+  }
+
   /** Adımı sunucuda yeniden doğrular ve tamamlar (istemcinin "doğrulandı" demesi yetmez). */
   async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)

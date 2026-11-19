@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { GUIDES } from './guides'
 import { Markdown } from './markdown'
@@ -124,5 +124,23 @@ describe('HelpPage', () => {
     const results = await screen.findByRole('region', { name: 'Arama sonuçları' })
     fireEvent.click(within(results).getAllByRole('link')[0])
     expect(await screen.findByRole('article')).toBeTruthy()
+  })
+})
+
+describe('yardım kurulum kapısı dışında', () => {
+  it('/yardim/kurulum kurulum bitmeden de açılır (sihirbaza dönmez) ve Kuruluma dön bağlantısı gösterir', async () => {
+    const { AppTree } = await import('../../app/App')
+    const { SETUP_DONE_KEY } = await import('../setup/setupText')
+    localStorage.removeItem(SETUP_DONE_KEY)
+    const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+    render(
+      <MemoryRouter initialEntries={['/yardim/kurulum']}>
+        <AppTree />
+        <Where />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Yardım' })).toBeTruthy()
+    expect(screen.getByTestId('where').textContent).toBe('/yardim/kurulum')
+    expect(screen.getByRole('link', { name: 'Kuruluma dön' }).getAttribute('href')).toBe('/baslangic')
   })
 })

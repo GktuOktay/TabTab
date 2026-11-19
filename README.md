@@ -37,4 +37,16 @@ npm run build
 npm run e2e            # sunucu + ön yüz + sanal passkey ile uçtan uca testler
 ```
 
+### Yerel geliştirme
+
+| Komut | Ne çalışır |
+|---|---|
+| `npm run dev [-- --port N]` | Yalnız ön yüz, **mock veri** (sunucu yok). Sohbet kutusu, Runner, arama, planlama, diyagram tuvali gibi http moduna özgü özellikler görünmez. |
+| `npm run dev:http [-- --port N] [--dev-login]` | Gerçek sunucu (development) + ön yüz **http modunda**; Vite `/api`, `/dev`, `/healthz` isteklerini sunucuya vekiller. |
+
+`dev:http` veriyi `.dev-data/` altında tutar (git dışı; silmek sıfırlar). İlk çalıştırmada migrate + demo verisi (projeler, işler, sorular, kayıt sohbetleri) yüklenir. Sunucu yalnız `127.0.0.1`'de dinler, `RP_ID=localhost`, zamanlanmış işler kapalı, git yürütücüsü sahte.
+
+- **İlk passkey:** passkey kayıtlı değilse komut `/kurulum` adresini ve tek kullanımlık kayıt kodunu (10 dk) basar. Adresi aç, kodu gir, Touch ID ile passkey'i `localhost` için kaydet; passkey `.dev-data/` içinde kalır, sonraki çalıştırmalar aynı passkey ile girer. Süre dolarsa komutu yeniden çalıştır (yeni kod basılır). Chrome/Firefox localhost'ta `Secure` çerezi kabul eder; Safari etmez.
+- **Passkey'siz giriş (`--dev-login`, ya da `TABTAB_DEV_LOGIN=1`):** `http://localhost:<port>/dev/login` adresini açmak CEO oturumu başlatır (`POST /dev/login` aynı oturumu JSON döner). Yalnız `NODE_ENV=development` **ve** loopback dinleme adresinde geçerlidir; `production`/`test` ya da `0.0.0.0` gibi adreslerde yapılandırma doğrulaması süreci başlatmaz, bayrak yokken yol hiç kurulmaz. Gerçek veriyle ya da paylaşılan bir makinede kullanma.
+
 Dizinler: `apps/web` (React ön yüz), `apps/server` (Fastify + SQLite sunucu, MCP), `packages/domain` (kurallar), `packages/api-contract` (şemalar, `openapi.json`), `deploy` (Compose, Caddy, host kurulumu), `e2e`, `docs` (spec'ler, mimari kararlar, kılavuzlar).

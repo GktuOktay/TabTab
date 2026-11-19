@@ -5,6 +5,7 @@ import { AuthGate } from '../features/auth/AuthGate'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RecoveryPage, SetupPage } from '../features/auth/CodeFlowPage'
 import { SetupGate } from '../features/setup/SetupGate'
+import { HelpPage } from '../features/help/HelpPage'
 import { AppRoutes } from './routes'
 
 // Sihirbaz api-contract (zod) ister: ana pakete girmez (bkz. zodConfig.ts).
@@ -19,6 +20,9 @@ export function AppTree() {
         <Route path="kurulum" element={<SetupPage />} />
         <Route path="kurtarma" element={<RecoveryPage />} />
         <Route path="baslangic" element={<Suspense fallback={<p role="status">Yükleniyor…</p>}><SetupWizard /></Suspense>} />
+        {/* Yardım kurulum bitmeden ve oturumsuz (ilk passkey öncesi) da açık: sihirbazın Rehber bağlantıları buraya gider. */}
+        <Route path="yardim" element={<HelpPage />} />
+        <Route path="yardim/:slug" element={<HelpPage />} />
         <Route
           path="*"
           element={

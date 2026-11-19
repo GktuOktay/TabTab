@@ -43,6 +43,11 @@ const proxyList = z
     message: 'TABTAB_TRUSTED_PROXY: yalnız Caddy adresi (IPv4, /24..32); true, 127.0.0.1 ve geniş bloklar yasak',
   })
 
+/** Dinleme adresi yalnız bu makineden erişilebilir mi (joker adresler dahil değil). */
+export function isLoopbackHost(host: string): boolean {
+  return host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
   HOST: z.string().min(1).default('0.0.0.0'),
@@ -103,6 +108,8 @@ const schema = z.object({
   TABTAB_NTFY_URL: z.url().optional(),
   TABTAB_NTFY_TOPIC: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   TABTAB_NTFY_TOKEN_FILE: z.string().min(1).optional(),
+  /** Yalnız yerel geliştirme: `1` ise `/dev/login` (passkey'siz CEO oturumu). development + loopback dışında süreç başlamaz. */
+  TABTAB_DEV_LOGIN: z.enum(['1', '0']).default('0'),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -147,6 +154,8 @@ export type Config = Readonly<{
     ntfyTopic?: string
     ntfyTokenFile?: string
   }
+  /** `/dev/login` açık mı (yalnız development + loopback; `loadConfig` başka her durumda reddeder). */
+  devLogin: boolean
   version: string
   commit: string
 }>
@@ -173,6 +182,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   const v = r.data
   if (v.TABTAB_GIT_EXECUTOR === 'fake' && v.NODE_ENV === 'production') throw new ConfigError(['TABTAB_GIT_EXECUTOR=fake üretimde yasak'])
+  if (v.TABTAB_DEV_LOGIN === '1') {
+    if (v.NODE_ENV !== 'development') throw new ConfigError([`TABTAB_DEV_LOGIN=1 yalnız NODE_ENV=development ile geçerlidir (şimdi: ${v.NODE_ENV})`])
+    if (!isLoopbackHost(v.HOST)) throw new ConfigError(['TABTAB_DEV_LOGIN=1 yalnız loopback adreste (127.0.0.1, ::1, localhost) dinlerken geçerlidir'])
+  }
   return {
     env: v.NODE_ENV,
     host: v.HOST,
@@ -211,6 +224,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ...(v.TABTAB_NTFY_TOPIC !== undefined ? { ntfyTopic: v.TABTAB_NTFY_TOPIC } : {}),
       ...(v.TABTAB_NTFY_TOKEN_FILE !== undefined ? { ntfyTokenFile: v.TABTAB_NTFY_TOKEN_FILE } : {}),
     },
+    devLogin: v.TABTAB_DEV_LOGIN === '1',
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
   }

@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { EmptyState, Input, PageHeader, cx } from '../../ui'
+import { SETUP_DONE_KEY } from '../setup/setupText'
 import { DEFAULT_GUIDE } from './guideMeta'
 import { GUIDES } from './guides'
 import { Markdown } from './markdown'
 import { searchGuides } from './search'
 import './help.css'
+
+/** Kurulum tamamlanmadıysa (sihirbazdan gelinmiş olabilir) sihirbaza dönüş bağlantısı. */
+function setupPending(): boolean {
+  try {
+    return localStorage.getItem(SETUP_DONE_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
 
 /** /yardim ve /yardim/:slug[#çapa]: kılavuzları gösterir (sol içindekiler, kılavuz içinde arama, çapa bağlantıları). */
 export function HelpPage() {
@@ -34,6 +44,7 @@ export function HelpPage() {
   return (
     <>
       <PageHeader title="Yardım" description="Kullanım, kurulum, ajan bağlantısı ve sık sorulan sorular." />
+      {setupPending() && <p className="subtle"><Link to="/baslangic">Kuruluma dön</Link></p>}
       <div className="help">
         <nav className="help-toc" aria-label="Yardım içindekiler">
           <Input label="Yardımda ara" type="search" value={query} placeholder="ör. passkey, token, yedek" onChange={(e) => setQuery(e.target.value)} autoComplete="off" />

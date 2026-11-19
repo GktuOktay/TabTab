@@ -13,6 +13,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w apps/web --",
+    "dev:http": "node scripts/dev-http.mjs",
     "build": "tsc -b && npm run build --workspaces --if-present",
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
