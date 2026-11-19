@@ -34,6 +34,9 @@ import * as gci from './git-ci.js'
 import * as pln8 from './plans.js'
 import * as dsh from './dashboard.js'
 import * as vws from './views.js'
+import * as ins from './insight.js'
+import * as gls from './glossary.js'
+import * as dgi from './diagram-import.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -367,6 +370,15 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/setup/steps/{id}:skip', tag: 'setup', summary: 'Kurulum adımını atla', auth: 'C', params: stepParam, body: stp.SetupSkipInput, ok: { 200: stp.SetupStatus }, errors: [409] })
   add({ method: 'put', path: '/setup/steps/{id}/data', tag: 'setup', summary: 'Adım verisini kaydet', auth: 'C', params: stepParam, body: stp.SetupStepData, ok: { 200: stp.SetupStatus } })
   add({ method: 'get', path: '/setup/agent-test', tag: 'setup', summary: 'Ajan bağlantı testi (SSE)', auth: 'C', query: z.object({ tokenId: Ulid }), ok: { 200: z.string().openapi({ type: 'string', description: 'text/event-stream: `connected` olayı' }) }, errors: [404] })
+
+  /* ---------- Karar zaman çizelgesi, ajan karnesi, sözlük, draw.io (WP-19) ---------- */
+  add({ method: 'get', path: '/decisions/timeline', tag: 'decisions', summary: 'Karar zaman çizelgesi', auth: 'CA', query: ins.DecisionTimelineQuery, ok: { 200: ins.DecisionTimeline }, errors: [404], description: 'Kabul edilmiş ve yerine yenisi konmuş kararlar, kabul anına göre yeniden eskiye; neden, kaynak soru ve doğan spec bağlantılarıyla.' })
+  add({ method: 'get', path: '/agents/scorecards', tag: 'agents', summary: 'Ajan karneleri', auth: 'C', query: ins.AgentScorecardQuery, ok: { 200: ins.AgentScorecardList }, description: 'Denetim, iş alımı, soru, kapı ve Runner ölçümlerinden türetilir; salt okunur.' })
+  add({ method: 'get', path: '/glossary', tag: 'glossary', summary: 'Proje sözlüğü', auth: 'CA', query: gls.ListGlossaryQuery, ok: { 200: gls.GlossaryTermList }, errors: [404] })
+  add({ method: 'post', path: '/glossary', tag: 'glossary', summary: 'Sözlüğe terim ekle', auth: 'CA', body: gls.CreateGlossaryTermInput, idempotency: 'optional', ok: { 201: gls.GlossaryTerm }, errors: [403, 404, 422] })
+  add({ method: 'patch', path: '/glossary/{id}', tag: 'glossary', summary: 'Terimi güncelle', auth: 'C', body: gls.GlossaryTermPatch, ok: { 200: gls.GlossaryTerm }, errors: [404, 422] })
+  add({ method: 'delete', path: '/glossary/{id}', tag: 'glossary', summary: 'Terimi sil', auth: 'C', ok: { 204: null }, errors: [404] })
+  add({ method: 'post', path: '/diagrams:from-drawio', tag: 'diagrams', summary: 'draw.io dosyasından diyagram', auth: 'C', body: dgi.DrawioImportInput, idempotency: 'required', ok: { 201: dgm.Diagram }, errors: [403, 404, 422], description: 'Yalnız gönderilen XML işlenir (DTD/varlık reddedilir); sıkıştırılmış gövde açılır; düğüm ve kenar sınırları uygulanır.' })
 
   /* ---------- Penpot bağlantıları (WP-9) ---------- */
   const pnpId = z.object({ id: Ulid })

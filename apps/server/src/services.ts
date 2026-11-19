@@ -45,6 +45,8 @@ import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
 import { SetupService } from './setup/service.js'
 import { PenpotService } from './penpot/service.js'
+import { InsightService } from './insight/service.js'
+import { GlossaryService } from './glossary/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -101,6 +103,9 @@ export interface Services {
   agentWork: AgentWorkService
   /** WP-9 */
   penpot: PenpotService
+  /** WP-19: karar zaman çizelgesi, ajan karnesi, sözlük */
+  insight: InsightService
+  glossary: GlossaryService
   /** spec-0007: TabTab Runner */
   runner: RunnerService
   /** WP-10: hızlı yakalama, proje açılışı, proje isteği */
@@ -202,6 +207,8 @@ export function createServices(d: ServicesDeps): Services {
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
+    insight: new InsightService(core),
+    glossary: new GlossaryService(core),
     runner: new RunnerService(core),
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals }),
     gitCi,

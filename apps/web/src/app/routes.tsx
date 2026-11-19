@@ -40,6 +40,9 @@ const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((
 const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then((m) => ({ default: m.ModulesPage })))
 const HelpPage = lazyPage(() => import('../features/help/HelpPage').then((m) => ({ default: m.HelpPage })))
 const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((m) => ({ default: m.SearchPage })))
+const DecisionTimelinePage = lazyPage(() => import('../features/insight/TimelinePage').then((m) => ({ default: m.DecisionTimelinePage })))
+const AgentScorecardPage = lazyPage(() => import('../features/insight/ScorecardPage').then((m) => ({ default: m.AgentScorecardPage })))
+const GlossaryPage = lazyPage(() => import('../features/glossary/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
@@ -91,11 +94,13 @@ export function AppRoutes() {
         <Route path="isler/:id" element={<IssueDetailPage />} />
         <Route path="plan" element={<PlanPage />} />
         <Route path="ajanlar" element={DATA_SOURCE === 'http' ? <AgentsHttpPage /> : <AgentsPage />} />
+        <Route path="ajanlar/karne" element={<AgentScorecardPage />} />
         <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/tur/:roundId" element={<QuestionRoundPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />
         <Route path="kararlar" element={<DecisionsListPage />} />
+        <Route path="kararlar/zaman" element={<DecisionTimelinePage />} />
         <Route path="kararlar/:id" element={<DecisionDetailPage />} />
         <Route path="specler" element={<SpecsListPage />} />
         <Route path="specler/:id" element={<SpecDetailPage />} />
@@ -103,6 +108,7 @@ export function AppRoutes() {
         <Route path="belgeler/:id" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocDetailPage />} />
         <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
         <Route path="raporlar" element={<ReportsPage />} />
+        <Route path="sozluk" element={<GlossaryPage />} />
         <Route path="isterler" element={<RequirementsPage />} />
         <Route path="teslimler" element={<DeliveriesPage />} />
         <Route path="riskler" element={<RisksPage />} />

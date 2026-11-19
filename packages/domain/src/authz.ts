@@ -106,6 +106,12 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   /** WP-9: Penpot bağlantısı; ajan yalnız düzenleyebildiği (kapsamdaki) kayda ekler, kaldırmayı yalnız CEO yapar. */
   addPenpotLink: A('write:docs'),
   removePenpotLink: C(),
+  /** WP-19 (F-85): proje sözlüğü; ajan terim ekler, düzenleme ve silme yalnız CEO. */
+  addGlossaryTerm: A('write:docs'),
+  updateGlossaryTerm: C(),
+  removeGlossaryTerm: C(),
+  /** WP-19 (F-59): draw.io içe aktarma (yalnız CEO). */
+  importDiagramDrawio: C(),
   handleDiagramRequest: A('write:comments'),
   proposeDiagramChange: A('write:docs'),
   uploadFile: A('write:docs'),

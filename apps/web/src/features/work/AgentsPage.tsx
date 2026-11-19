@@ -15,7 +15,7 @@ export function AgentsPage() {
   const [tab, setTab] = useState('masa')
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." />
+      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className="btn" to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? (
         <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası ve aşama panosu görünür." />
       ) : (

@@ -16,6 +16,7 @@ import { normLink } from './links.js'
 import { DOC_TEMPLATES } from './templates.js'
 import { composeToTopology } from './compose-import.js'
 import { DIAGRAM_TEMPLATES } from './topology-templates.js'
+import { drawioToDiagram } from './drawio-import.js'
 import { DocsRepo, type CommentRow, type DiagramRow, type DocumentRow, type Kind, type PinRow, type ProposalRow, type VersionRow } from './repo.js'
 
 // Belge ve diyagram servisi (spec-0003 S-1..S-4). Gövde sürümde durur ve değişmezdir; satır `version` (ETag) üst veriyle
@@ -270,6 +271,12 @@ export class DocsService {
   importCompose(ctx: WriteCtx, input: z.infer<typeof ComposeImportInput>) {
     const body = composeToTopology(input.yaml)
     return this.createDiagram(ctx, { projectId: input.projectId, title: input.title ?? 'Compose topolojisi', body, ...(input.visibility ? { visibility: input.visibility } : {}), summary: 'docker compose içe aktarma' })
+  }
+
+  /** draw.io (.drawio) XML metninden akış diyagramı (yalnız CEO; DTD/varlık yok, boyut sınırlı). */
+  importDrawio(ctx: WriteCtx, input: { projectId: string; xml: string; title?: string | undefined; visibility?: 'customer' | 'internal' | undefined }) {
+    const body = drawioToDiagram(input.xml)
+    return this.createDiagram(ctx, { projectId: input.projectId, title: input.title ?? 'draw.io içe aktarma', body, ...(input.visibility ? { visibility: input.visibility } : {}), summary: 'draw.io içe aktarma' })
   }
 
   /* ===================== belge: yazma ===================== */
