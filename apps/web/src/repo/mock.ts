@@ -4,7 +4,7 @@ import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
 import { ulid } from './ulid'
-import { fail, succeed, type AgentAccount, type AgentToken, type Repo, type SpecView } from './types'
+import { fail, succeed, type AgentAccount, type AgentToken, type Repo, type SavedViewInfo, type SpecView } from './types'
 
 const FORBIDDEN = () => fail('forbidden', 'İşlem reddedildi.', 403)
 const UNSUPPORTED = async () => fail('unsupported', 'Mock modunda bu işlem yok.', 501)
@@ -23,6 +23,7 @@ export function createMockRepo(): Repo {
   const st = () => useStore.getState()
   const tokens = new Map<string, AgentToken[]>()
   let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
+  let savedViews: SavedViewInfo[] = []
 
   return {
     auth: {
@@ -300,5 +301,19 @@ export function createMockRepo(): Repo {
     dashboard: { summary: UNSUPPORTED },
     runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
     plans: { set: UNSUPPORTED, ensure: UNSUPPORTED, summary: UNSUPPORTED, createItem: UNSUPPORTED, patchItem: UNSUPPORTED, deleteItem: UNSUPPORTED, exportUrl: () => '' },
+    views: {
+      list: async (list) => succeed(savedViews.filter((v) => !list || v.list === list)),
+      create: async (d) => {
+        if (savedViews.filter((v) => v.list === d.list).length >= 50) return fail('validation_failed', 'Bu liste için en çok 50 görünüm.', 422)
+        const v: SavedViewInfo = { id: ulid(), list: d.list, label: d.label.trim(), query: d.query.replace(/^\?/, ''), createdAt: new Date().toISOString() }
+        savedViews = [...savedViews, v]
+        return succeed(v)
+      },
+      remove: async (id) => {
+        if (!savedViews.some((v) => v.id === id)) return NOT_FOUND('Görünüm')
+        savedViews = savedViews.filter((v) => v.id !== id)
+        return succeed(null)
+      },
+    },
   }
 }

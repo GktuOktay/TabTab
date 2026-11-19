@@ -1,5 +1,6 @@
 import type { z } from 'zod'
-import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, MarkReadInput } from '@tabtab/api-contract'
+import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput } from '@tabtab/api-contract'
+import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '@tabtab/domain'
 import { verifyAnchors, verifyChain } from '../audit/verify.js'
@@ -12,7 +13,7 @@ import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { NotificationRow } from '../notifications/service.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
-import { MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type VisibilityType } from './repo.js'
+import { MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type SavedViewRow, type VisibilityType } from './repo.js'
 
 // Beklenenler (K-28), bildirim listesi, sayaç, denetim, zincir, görünürlük ucu (K-33), salt okunur kayıtlar (T-21).
 
@@ -271,6 +272,32 @@ export class MiscService {
     return { nodes: [...nodes.values()], edges: [...edges.values()] }
   }
 
+  /* ===================== kayıtlı görünümler (WP-15, yalnız CEO) ===================== */
+
+  listSavedViews(input: z.infer<typeof ListSavedViewsQuery>): { items: SavedViewView[] } {
+    return { items: this.repo.savedViews(input.list).map(mapSavedView) }
+  }
+
+  createSavedView(ctx: WriteCtx, input: z.infer<typeof SavedViewInput>): Written<SavedViewView> {
+    const { clock, ids } = this.d
+    return this.d.uow.write(ctx, (tx) => {
+      if (this.repo.savedViewCount(input.list) >= SAVED_VIEW_LIMIT_PER_LIST) throw validation({ path: 'list', code: 'limit' })
+      const row: SavedViewRow = { id: ids.next('vw'), list: input.list, label: input.label, query: input.query.replace(/^\?/, ''), created_at: clock.nowIso() }
+      this.repo.savedViewInsert(row)
+      tx.audit({ action: 'createSavedView', recordType: 'saved_view', recordId: row.id, after: JSON.stringify({ list: row.list, label: row.label }), summary: `Görünüm kaydedildi: ${row.label}` })
+      return mapSavedView(row)
+    })
+  }
+
+  deleteSavedView(ctx: WriteCtx, id: string): Written<null> {
+    return this.d.uow.write(ctx, (tx) => {
+      const cur = this.repo.savedViewById(id)
+      if (!cur || this.repo.savedViewDelete(id) === 0) throw notFound()
+      tx.audit({ action: 'deleteSavedView', recordType: 'saved_view', recordId: id, before: JSON.stringify({ list: cur.list, label: cur.label }), summary: `Görünüm silindi: ${cur.label}` })
+      return null
+    })
+  }
+
   /* ===================== görünürlük (K-33) ===================== */
 
   setVisibility(ctx: WriteCtx, type: VisibilityType, ref: string, visibility: Visibility, match: IfMatch): Written<{ id: string; visibility: Visibility; rowVersion: number }> {
@@ -287,5 +314,8 @@ export class MiscService {
     })
   }
 }
+
+export type SavedViewView = { id: string; list: string; label: string; query: string; createdAt: string }
+export const mapSavedView = (r: SavedViewRow): SavedViewView => ({ id: r.id, list: r.list, label: r.label, query: r.query, createdAt: r.created_at })
 
 export const mapAudit = (a: AuditRow) => ({ seq: a.seq, at: a.at, actor: a.actor_id, action: a.action, recordType: a.record_type, recordId: a.record_id, summary: a.summary, result: a.result, reason: a.reason })

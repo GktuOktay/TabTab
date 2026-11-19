@@ -71,6 +71,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-8
       ['get', '/projects/{id}/plans'], ['post', '/projects/{id}/plans:ensure'], ['post', '/projects/{id}/plans/items'], ['patch', '/plans/items/{id}'], ['delete', '/plans/items/{id}'], ['get', '/projects/{id}/plans/customer-summary'], ['get', '/projects/{id}/plans/customer-export'],
       ['post', '/files'], ['get', '/files/{sha}'], ['post', '/projects/{id}/logo'], ['get', '/search'],
+      // WP-15: kayıtlı görünümler (yalnız CEO)
+      ['get', '/views'], ['post', '/views'], ['delete', '/views/{id}'],
       // WP-9: Penpot bağlantıları
       ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],
       // İlk kurulum sihirbazı (setup)

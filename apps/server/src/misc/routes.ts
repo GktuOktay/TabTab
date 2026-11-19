@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput, SetVisibilityInput } from '@tabtab/api-contract'
 import { normalizePrefs } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
@@ -63,6 +63,22 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
 
   app.post('/notification-external/test', { config: { action: 'testExternalNotify', recordType: 'notification' } }, async (request, reply) => audited(reply, await misc.sendExternalTest(writeCtx(request))))
+
+  /* ----- kayıtlı görünümler (WP-15): yalnız CEO ----- */
+  app.get('/views', { config: { action: 'readSavedViews', recordType: 'saved_view' } }, async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.listSavedViews(parse(ListSavedViewsQuery, request.query))
+  })
+
+  app.post('/views', { config: { action: 'createSavedView', recordType: 'saved_view', idem: 'create' } }, async (request, reply) => {
+    const body = audited(reply, misc.createSavedView(writeCtx(request), parse(SavedViewInput, request.body)))
+    return reply.code(201).send(body)
+  })
+
+  app.delete(`/views/:id(${KEY})`, { config: { action: 'deleteSavedView', recordType: 'saved_view' } }, async (request, reply) => {
+    audited(reply, misc.deleteSavedView(writeCtx(request), param(request)))
+    return reply.code(204).send()
+  })
 
   app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {
     reply.header('cache-control', 'no-store')

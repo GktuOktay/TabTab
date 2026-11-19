@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Paperclip } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption, type SortState } from '../../ui'
+import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec, type SortOption, type SortState } from '../../ui'
+import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useCustomerView, useGit, useIssues, useSource } from '../../data'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
@@ -36,6 +37,14 @@ export function DeliveriesPage() {
     () => sortRows(applyFilter(rows, filter, SPEC), sort, { due: (d) => d.updatedAt, created: (d) => d.createdAt, name: (d) => d.title }),
     [rows, filter, sort],
   )
+  const csvColumns: CsvColumn<Delivery>[] = [
+    { header: 'Teslim', value: (d) => `${d.key} · ${d.title}` },
+    { header: 'Sürüm', value: (d) => d.version },
+    { header: 'PR', value: (d) => d.pr ?? '' },
+    ...(customerView ? [] : [{ header: 'CI', value: (d: Delivery) => CI[d.ci] }]),
+    { header: 'Durum', value: (d: Delivery) => STATUS[d.status] },
+    { header: 'Teslim tarihi', value: (d: Delivery) => d.updatedAt },
+  ]
   const cols: Column<Delivery>[] = [
     ...(multi
       ? [{ key: 'project', header: 'Proje', width: 90, sortValue: (d: Delivery) => projects.find((p) => p.id === d.projectId)?.short ?? '', render: (d: Delivery) => { const p = projects.find((x) => x.id === d.projectId); return p ? <ProjectBadge short={p.short} color={p.color} /> : null } } satisfies Column<Delivery>]
@@ -61,6 +70,10 @@ export function DeliveriesPage() {
           ...(customerView ? [] : [{ key: 'ci', label: 'CI', options: (Object.keys(CI) as Delivery['ci'][]).map((v) => ({ value: v, label: CI[v] })) }]),
         ]}
       />
+      <div className="list-tools">
+        <SavedViewsMenu list="teslimler" />
+        <CsvExportButton filename="teslimler" columns={csvColumns} rows={filtered} />
+      </div>
       <DataTable caption="Teslimler" columns={cols} rows={filtered} totalCount={rows.length} getRowId={(d) => d.id} sort={sort} onSortChange={(x) => setSort(x)} pageSizeKey="teslimler" onRowClick={(d) => setOpen(d.id)} empty={<EmptyState title="Teslim bulunamadı" description="İşler tamamlanınca teslimler burada listelenir." />} />
       <DeliveryDrawer id={open} onClose={() => setOpen(null)} />
     </>

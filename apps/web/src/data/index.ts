@@ -32,5 +32,6 @@ export {
 } from './records'
 export { useGit } from './git'
 export { usePlanRecords, useQuickRequest, useNotifPrefs, type PlanKey } from './planning'
+export { useSavedViews } from './views'
 export { keys } from './keys'
 export type { Read } from './types'
