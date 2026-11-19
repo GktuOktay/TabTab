@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
 import { useFlagStore } from '../../ui/flags'
 import { ArchitecturePage } from './ArchitecturePage'
@@ -218,5 +218,59 @@ describe('ArchitecturePage', () => {
     useStore.getState().acceptProposal(prop.id)
     const after = useStore.getState().diagrams.find((x) => x.id === 'sr-dagitim')!
     expect(after.edges.some((e) => e.id === 'ajan-sock')).toBe(false)
+  })
+})
+
+/** matchMedia taklidi: verilen görünüm genişliğine göre (max-width:N) eşleşir. */
+function viewport(width: number) {
+  window.matchMedia = ((q: string) => {
+    const max = Number(/max-width:(\d+)px/.exec(q)?.[1] ?? Infinity)
+    return { matches: width <= max, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false }
+  }) as unknown as typeof window.matchMedia
+}
+
+describe('ChatPage yerleşimi', () => {
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia
+  })
+
+  it('geniş görünümde kanallar ve bağlam sütunu açık, düğmelerle kapanır', () => {
+    viewport(1600)
+    at(<ChatPage />, '/sohbet?p=sr', '/sohbet')
+    expect(screen.getByRole('navigation', { name: 'Kanallar' })).toBeTruthy()
+    expect(screen.getByLabelText('Bağlam paneli')).toBeTruthy()
+    expect(document.querySelector('.chat-pane.cdrawer')).toBeNull()
+    click(screen.getByRole('button', { name: 'Bağlam' }))
+    expect(screen.queryByLabelText('Bağlam paneli')).toBeNull()
+    click(screen.getByRole('button', { name: 'Kanallar' }))
+    expect(screen.queryByRole('navigation', { name: 'Kanallar' })).toBeNull()
+    expect(screen.getByLabelText('Mesaj')).toBeTruthy()
+  })
+
+  it('1200 px altında bağlam çekmeceye döner; Esc ve kapat düğmesiyle kapanır', () => {
+    viewport(1024)
+    at(<ChatPage />, '/sohbet?p=sr', '/sohbet')
+    expect(screen.queryByLabelText('Bağlam paneli')).toBeNull()
+    expect(screen.getByRole('navigation', { name: 'Kanallar' })).toBeTruthy()
+    click(screen.getByRole('button', { name: 'Bağlam' }))
+    expect(screen.getByLabelText('Bağlam paneli')).toBeTruthy()
+    expect(document.querySelector('.chat-pane-ctx.cdrawer')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByLabelText('Bağlam paneli')).toBeNull()
+    click(screen.getByRole('button', { name: 'Bağlam' }))
+    click(screen.getByRole('button', { name: 'Bağlamı kapat' }))
+    expect(screen.queryByLabelText('Bağlam paneli')).toBeNull()
+  })
+
+  it('860 px altında kanallar çekmece olur ve kanal seçince kapanır', () => {
+    viewport(375)
+    at(<ChatPage />, '/sohbet?p=sr', '/sohbet')
+    expect(screen.queryByRole('navigation', { name: 'Kanallar' })).toBeNull()
+    click(screen.getByRole('button', { name: 'Kanallar' }))
+    const nav = screen.getByRole('navigation', { name: 'Kanallar' })
+    expect(document.querySelector('.chat-pane-ch.cdrawer')).toBeTruthy()
+    click(within(nav).getByRole('button', { name: /Genel/ }))
+    expect(screen.queryByRole('navigation', { name: 'Kanallar' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Genel kanalı' })).toBeTruthy()
   })
 })
