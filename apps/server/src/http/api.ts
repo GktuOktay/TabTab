@@ -19,6 +19,7 @@ import { registerPenpotRoutes } from '../penpot/routes.js'
 import { registerInsightRoutes } from '../insight/routes.js'
 import { registerDigestRoutes } from '../digest/routes.js'
 import { registerGlossaryRoutes } from '../glossary/routes.js'
+import { registerAgentKitRoutes } from '../agentkit/routes.js'
 import { registerQuestionRoutes } from '../questions/routes.js'
 import { registerSpecRoutes } from '../specs/routes.js'
 import { registerWorkRoutes } from '../work/routes.js'
@@ -225,4 +226,5 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerInsightRoutes(app, deps)
   registerDigestRoutes(app, deps)
   registerGlossaryRoutes(app, deps)
+  registerAgentKitRoutes(app, deps)
 }
