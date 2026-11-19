@@ -1,31 +1,33 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Avatar, Card, EmptyState, Lozenge, PageHeader, ProjectBadge } from '../../ui'
-import { useScopedRecords } from '../../mocks/scope'
 import { useCustomerView } from '../../data'
-import type { Issue, Module } from '@tabtab/domain'
+import type { Module } from '@tabtab/domain'
 import { ListView } from './cards'
 import { useIssueCtx } from './hooks'
-import { moduleIdsOf, personOf, subCounts } from './model'
+import { personOf, subCounts } from './model'
 import { IssueTabs, PeekDrawer } from './shell'
-import { Distribution, Progress, rangeLabel } from './charts'
+import { DistributionCounts, Progress, rangeLabel } from './charts'
+import { useWindowData } from './windowData'
 import './issues.css'
 
 const STATUS: Record<Module['status'], { label: string; tone: 'prog' | 'def' | 'done' }> = { active: { label: 'Aktif', tone: 'prog' }, planned: { label: 'Planlı', tone: 'def' }, done: { label: 'Tamamlandı', tone: 'done' } }
 
 export function ModulesPage() {
   const ctx = useIssueCtx()
-  const issues = useScopedRecords('issues') as Issue[]
   const customer = useCustomerView()
   const [params, setParams] = useSearchParams()
   const [peek, setPeek] = useState<string | null>(null)
-  const subs = useMemo(() => subCounts(issues), [issues])
   const open = ctx.modules.find((m) => m.id === params.get('m'))
+  const win = useWindowData('module', ctx, open?.id ?? null)
+  const issues = win.issues
+  const subs = useMemo(() => subCounts(issues), [issues])
   const proj = (id: string) => ctx.projects.find((p) => p.id === id)
   const lead = (m: Module) => (m.lead ? personOf(ctx, m.lead) : null)
 
   if (open) {
-    const mine = issues.filter((i) => moduleIdsOf(i).includes(open.id))
+    const mine = issues
+    const so = win.stat(open.id)
     const l = lead(open)
     return (
       <>
@@ -38,11 +40,11 @@ export function ModulesPage() {
         <IssueTabs active="modules" />
         <Card>
           <h2 className="is-h3">İlerleme {l && !customer && <span className="is-lead"><Avatar size="sm" label={l.short} color={l.color} title={l.name} /> {l.name}</span>}</h2>
-          <Progress done={mine.filter((i) => i.status === 'done').length} total={mine.length} />
-          <Distribution issues={mine} ctx={ctx} />
+          <Progress done={so.done} total={so.total} />
+          <DistributionCounts counts={so.groups} />
         </Card>
-        <h2 className="is-h3">İşler ({mine.length})</h2>
-        {mine.length === 0 ? <EmptyState title="Bu modülde iş yok" /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
+        <h2 className="is-h3">İşler ({so.total})</h2>
+        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu modülde iş yok" /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
         {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
       </>
     )
@@ -54,7 +56,7 @@ export function ModulesPage() {
       {ctx.modules.length === 0 && <EmptyState title="Modül yok" />}
       <div className="is-cards-grid">
         {ctx.modules.map((m) => {
-          const mine = issues.filter((i) => moduleIdsOf(i).includes(m.id))
+          const sm = win.stat(m.id)
           const p = proj(m.projectId)
           const l = lead(m)
           return (
@@ -66,8 +68,8 @@ export function ModulesPage() {
               </div>
               <p className="subtle">{rangeLabel(m.start, m.end)}</p>
               {l && !customer && <p className="is-lead"><Avatar size="sm" label={l.short} color={l.color} title={l.name} /> {l.name}</p>}
-              <Progress done={mine.filter((i) => i.status === 'done').length} total={mine.length} />
-              <Distribution issues={mine} ctx={ctx} />
+              <Progress done={sm.done} total={sm.total} />
+              <DistributionCounts counts={sm.groups} />
             </Card>
           )
         })}

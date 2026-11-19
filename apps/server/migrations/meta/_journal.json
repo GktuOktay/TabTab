@@ -197,6 +197,13 @@
       "when": 1763432400000,
       "tag": "2400_record_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 2500,
+      "version": "6",
+      "when": 1763436000000,
+      "tag": "2500_summary_indexes",
+      "breakpoints": true
     }
   ]
 }

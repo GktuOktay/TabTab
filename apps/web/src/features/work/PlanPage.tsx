@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortState } from '../../ui'
-import { useCustomerView } from '../../data'
+import { useCustomerView, usePlanRows } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import { CustomerPlanHttp, TechnicalLinksHttp } from './CustomerPlanHttp'
 import { useScope, useScopedRecords } from '../../mocks/scope'
@@ -96,9 +96,11 @@ interface RoadRow {
   progress: number
   href: string
   late: boolean
+  /** Bağlı iş sayısı. */
+  items: number
 }
 
-function useRoadRows(): { rows: RoadRow[]; issues: Task[] } {
+function useMockRoadRows(): { rows: RoadRow[] } {
   const modules = useScopedRecords('modules') as Module[]
   const cycles = useScopedRecords('cycles') as Cycle[]
   const issues = useScopedRecords('issues') as Task[]
@@ -107,7 +109,7 @@ function useRoadRows(): { rows: RoadRow[]; issues: Task[] } {
   const rows = useMemo(() => {
     const mods: RoadRow[] = modules.map((m) => {
       const progress = completion(issues.filter((t) => moduleIdsOf(t).includes(m.id)), phases.find((p) => p.id === m.phaseId)?.progress ?? 0)
-      return { id: m.id, kind: 'faz', projectId: m.projectId, name: m.name, start: m.start, end: m.end, status: m.status, progress, href: moduleHref(m.projectId, m.id), late: isOverdue(m.end, m.status, today) }
+      return { id: m.id, kind: 'faz', projectId: m.projectId, name: m.name, start: m.start, end: m.end, status: m.status, progress, href: moduleHref(m.projectId, m.id), late: isOverdue(m.end, m.status, today), items: issues.filter((t) => moduleIdsOf(t).includes(m.id)).length }
     })
     const cys: RoadRow[] = cycles.map((c) => ({
       id: c.id,
@@ -120,11 +122,29 @@ function useRoadRows(): { rows: RoadRow[]; issues: Task[] } {
       progress: completion(issues.filter((t) => t.cycleId === c.id)),
       href: cycleHref(c.projectId, c.id),
       late: isOverdue(c.end, c.status, today),
+      items: issues.filter((t) => t.cycleId === c.id).length,
     }))
     return [...mods, ...cys]
   }, [modules, cycles, issues, phases, today])
-  return { rows, issues }
+  return { rows }
 }
+
+/** http: satırlar sunucu özetinden (`GET /plan/summary`, SQL toplamı); iş/faz/cycle/modül listeleri çekilmez. */
+function useHttpRoadRows(): { rows: RoadRow[] } {
+  const { scope } = useScope()
+  const sum = usePlanRows(scope).data
+  const today = todayIso()
+  const rows = useMemo(
+    () =>
+      sum.map((r): RoadRow => {
+        const progress = r.live === 0 ? (r.phaseProgress ?? 0) : Math.round((r.done / r.live) * 100)
+        return { id: r.id, kind: r.kind, projectId: r.projectId, name: r.name, start: r.start, end: r.end, status: r.status, progress, href: r.kind === 'faz' ? moduleHref(r.projectId, r.id) : cycleHref(r.projectId, r.id), late: isOverdue(r.end, r.status, today), items: r.total }
+      }),
+    [sum, today],
+  )
+  return { rows }
+}
+const useRoadRows: () => { rows: RoadRow[] } = DATA_SOURCE === 'http' ? useHttpRoadRows : useMockRoadRows
 
 const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const dayFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -258,7 +278,6 @@ function ListView() {
   const { projects, multi } = useScope()
   const { rows: all } = useRoadRows()
   const navigate = useNavigate()
-  const issues = useScopedRecords('issues') as Task[]
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(DEFAULT_PLAN_SORT)
   const spec: FilterSpec<RoadRow> = {
@@ -271,7 +290,7 @@ function ListView() {
     () => sortRows(applyFilter(all, filter, spec), sort, { name: (r) => r.name, due: (r) => r.end, created: (r) => r.start, updated: (r) => r.end }),
     [all, filter, sort], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const count = (r: RoadRow) => issues.filter((t) => (r.kind === 'faz' ? moduleIdsOf(t).includes(r.id) : t.cycleId === r.id)).length
+  const count = (r: RoadRow) => r.items
   const columns: Column<RoadRow>[] = [
     ...(multi
       ? [{ key: 'project', header: 'Proje', width: 90, sortValue: (r: RoadRow) => projectOf(r.projectId)?.short ?? '', render: (r: RoadRow) => { const p = projectOf(r.projectId); return p ? <ProjectBadge short={p.short} color={p.color} /> : null } } satisfies Column<RoadRow>]

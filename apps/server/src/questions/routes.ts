@@ -15,7 +15,7 @@ export function registerQuestionRoutes(app: FastifyInstance, deps: ApiDeps): voi
   app.get('/questions', { config: READ('question') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListQuestionsQuery, request.query)
-    return questions.list(principalOf(request), { project: v.project, status: v['f.status'], phase: v['f.phase'], asker: v['f.asker'], q: v['f.q'], from: v.from, to: v.to, sort: v.sort, cursor: v.cursor, limit: v.limit })
+    return questions.list(principalOf(request), { project: v.project, status: v['f.status'], phase: v['f.phase'], asker: v['f.asker'], round: v['f.round'], q: v['f.q'], from: v.from, to: v.to, sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   app.post('/questions', { config: { action: 'createQuestion', recordType: 'question', idem: 'create' } }, async (request, reply) => {

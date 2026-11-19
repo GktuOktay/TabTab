@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, ProjectBadge } from '../../ui'
-import { useScope, useScopedRecords } from '../../mocks/scope'
+import { useScope } from '../../mocks/scope'
 import { useCustomerView } from '../../data'
-import type { Cycle, Issue } from '@tabtab/domain'
+import type { Cycle } from '@tabtab/domain'
 import { ListView } from './cards'
 import { useCreateShortcut, useIssueCtx } from './hooks'
 import { diffDays, subCounts, todayStr } from './model'
 import { CreateIssueModal } from './CreateIssueModal'
 import { IssueTabs, PeekDrawer } from './shell'
-import { Burndown, Distribution, Progress, rangeLabel } from './charts'
+import { Burndown, DistributionCounts, Progress, rangeLabel } from './charts'
+import { useWindowData } from './windowData'
 import './issues.css'
 
 const STATUS: Record<Cycle['status'], { label: string; tone: 'prog' | 'def' | 'done' }> = { active: { label: 'Aktif', tone: 'prog' }, upcoming: { label: 'Yaklaşan', tone: 'def' }, completed: { label: 'Tamamlandı', tone: 'done' } }
@@ -23,20 +24,21 @@ const statusOf = (c: Cycle): Cycle['status'] => {
 export function CyclesPage() {
   const ctx = useIssueCtx()
   const scope = useScope()
-  const issues = useScopedRecords('issues') as Issue[]
   const customer = useCustomerView()
   const [params, setParams] = useSearchParams()
   const openId = params.get('c')
   const [peek, setPeek] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   useCreateShortcut(() => setCreating(true), !customer)
-  const subs = useMemo(() => subCounts(issues), [issues])
   const cycles = ctx.cycles
   const open = cycles.find((c) => c.id === openId)
+  const win = useWindowData('cycle', ctx, openId)
+  const issues = win.issues
+  const subs = useMemo(() => subCounts(issues), [issues])
   const proj = (id: string) => ctx.projects.find((p) => p.id === id)
 
   if (open) {
-    const mine = issues.filter((i) => i.cycleId === open.id)
+    const mine = issues
     const p = proj(open.projectId)
     return (
       <>
@@ -50,16 +52,16 @@ export function CyclesPage() {
         <div className="is-detailgrid">
           <Card>
             <h2 className="is-h3">İlerleme {p && ctx.multi && <ProjectBadge short={p.short} color={p.color} size="sm" />}</h2>
-            <Progress done={mine.filter((i) => i.status === 'done').length} total={mine.length} />
-            <Distribution issues={mine} ctx={ctx} />
+            <Progress done={win.stat(open.id).done} total={win.stat(open.id).total} />
+            <DistributionCounts counts={win.stat(open.id).groups} />
           </Card>
           <Card>
             <h2 className="is-h3">Burndown</h2>
             <Burndown cycle={open} issues={mine} />
           </Card>
         </div>
-        <h2 className="is-h3">İşler ({mine.length})</h2>
-        {mine.length === 0 ? <EmptyState title="Bu cycle'da iş yok" description="İş oluştururken ya da satırdan Cycle seçin." /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
+        <h2 className="is-h3">İşler ({win.stat(open.id).total})</h2>
+        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu cycle'da iş yok" description="İş oluştururken ya da satırdan Cycle seçin." /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
         {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
       </>
     )
@@ -79,8 +81,7 @@ export function CyclesPage() {
             <h2 className="is-h3">{label} <span className="is-count">{list.length}</span></h2>
             <div className="is-cards-grid">
               {list.map((c) => {
-                const mine = issues.filter((i) => i.cycleId === c.id)
-                const done = mine.filter((i) => i.status === 'done').length
+                const sc = win.stat(c.id)
                 const p = proj(c.projectId)
                 return (
                   <Card key={c.id} className="is-cycle">
@@ -90,8 +91,8 @@ export function CyclesPage() {
                       <Lozenge tone={STATUS[st].tone}>{STATUS[st].label}</Lozenge>
                     </div>
                     <p className="subtle">{rangeLabel(c.start, c.end)}{st === 'active' ? ` · ${Math.max(0, diffDays(todayStr(), c.end))} gün kaldı` : ''}</p>
-                    <Progress done={done} total={mine.length} />
-                    <Distribution issues={mine} ctx={ctx} />
+                    <Progress done={sc.done} total={sc.total} />
+                    <DistributionCounts counts={sc.groups} />
                   </Card>
                 )
               })}

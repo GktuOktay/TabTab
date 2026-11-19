@@ -307,6 +307,7 @@ export function createMockRepo(): Repo {
       setPaused: UNSUPPORTED,
     },
     dashboard: { summary: UNSUPPORTED },
+    summary: { projects: UNSUPPORTED, overview: UNSUPPORTED, cycles: UNSUPPORTED, modules: UNSUPPORTED, plan: UNSUPPORTED, neighbors: UNSUPPORTED, refs: UNSUPPORTED, deliveryContext: UNSUPPORTED },
     runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
     plans: { set: UNSUPPORTED, ensure: UNSUPPORTED, summary: UNSUPPORTED, createItem: UNSUPPORTED, patchItem: UNSUPPORTED, deleteItem: UNSUPPORTED, exportUrl: () => '' },
     views: {

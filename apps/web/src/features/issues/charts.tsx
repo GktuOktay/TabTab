@@ -30,6 +30,11 @@ export function Distribution({ issues, ctx }: { issues: Issue[]; ctx: Ctx }) {
     const g = ctx.states.find((s) => s.id === i.stateId)?.group ?? 'backlog'
     counts[g] = (counts[g] ?? 0) + 1
   }
+  return <DistributionCounts counts={counts} />
+}
+
+/** Aynı şerit, hazır grup sayılarından (http: sunucu toplamı). */
+export function DistributionCounts({ counts }: { counts: Record<string, number> }) {
   const order = ['backlog', 'unstarted', 'started', 'completed', 'canceled']
   return (
     <div className="is-dist">

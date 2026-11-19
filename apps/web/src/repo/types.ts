@@ -645,6 +645,81 @@ export interface DashboardRepo {
   summary(projects?: string[]): Promise<Result<DashSummary>>
 }
 
+/* ---------- WP-18 özet uçları ---------- */
+export interface ProjectStatInfo {
+  projectId: string
+  phase: { id: string; title: string; status: 'planned' | 'active' | 'done'; progress: number; end: string } | null
+  openIssues: number
+  questions: number
+  signatures: number
+  approvals: number
+  riskCount: number
+  maxRisk: number
+}
+export interface GroupCountsInfo {
+  backlog: number
+  unstarted: number
+  started: number
+  completed: number
+  canceled: number
+}
+export interface ProjectOverviewInfo {
+  projectId: string
+  phases: Array<{ id: string; key: string; title: string; status: 'planned' | 'active' | 'done'; progress: number; customerSummary: string; workPackages: number; issueTotal: number; issueDone: number; issueOverdue: number }>
+  chain: { goals: number; requirements: number; questions: number; decisions: number; specs: number; issues: number; deliveries: number }
+  issues: { groups: GroupCountsInfo; mine: number; blocked: number; overdue: number }
+  cycle: { id: string; name: string; end: string; done: number; total: number } | null
+}
+export interface WindowStatInfo {
+  id: string
+  total: number
+  done: number
+  groups: GroupCountsInfo
+}
+export interface PlanRowInfo {
+  id: string
+  kind: 'faz' | 'cycle'
+  projectId: string
+  name: string
+  start: string
+  end: string
+  status: string
+  total: number
+  live: number
+  done: number
+  phaseProgress: number | null
+}
+export interface NeighborInfo {
+  index: number
+  total: number
+  prev: { id: string; key: string; title: string } | null
+  next: { id: string; key: string; title: string } | null
+}
+export interface RefInfo {
+  id: string
+  key: string
+  title: string
+  kind: 'question' | 'decision' | 'spec' | 'doc' | 'issue' | 'requirement' | 'goal' | 'delivery' | 'risk' | 'report'
+  projectId: string
+  visibility: 'customer' | 'internal'
+}
+export interface DeliveryContextInfo {
+  issues: Array<{ id: string; key: string; title: string }>
+  requirements: string[]
+  evidence: string[]
+}
+export interface SummaryRepo {
+  projects(projects?: string[]): Promise<Result<ProjectStatInfo[]>>
+  overview(projectId: string): Promise<Result<ProjectOverviewInfo>>
+  cycles(projects?: string[]): Promise<Result<WindowStatInfo[]>>
+  modules(projects?: string[]): Promise<Result<WindowStatInfo[]>>
+  plan(projects?: string[]): Promise<Result<PlanRowInfo[]>>
+  /** `params`: liste ile aynı süzgeç/sıralama parametreleri (imleç ve limit hariç). */
+  neighbors(type: 'questions' | 'decisions', id: string, params: ListParams): Promise<Result<NeighborInfo>>
+  refs(ids: string[]): Promise<Result<RefInfo[]>>
+  deliveryContext(id: string): Promise<Result<DeliveryContextInfo>>
+}
+
 /* ---------- spec-0007: TabTab Runner ---------- */
 export interface RunnerSettingsInfo {
   enabled: boolean
@@ -784,6 +859,8 @@ export interface Repo {
   runner: RunnerRepo
   /** Pano özeti: tek istek */
   dashboard: DashboardRepo
+  /** WP-18: özet sayfaları, komşular, bağ çözümü */
+  summary: SummaryRepo
   /** WP-8 */
   plans: PlansRepo
   /** WP-15: kayıtlı görünümler (sunucu, yalnız CEO) */

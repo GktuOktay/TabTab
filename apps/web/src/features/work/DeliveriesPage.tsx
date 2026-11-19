@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Paperclip } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec, type SortOption, type SortState } from '../../ui'
+import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec, type SortOption, type SortState, type FilterState } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
-import { useCustomerView, useGit, useIssues, useSource } from '../../data'
+import { useCustomerView, useDeliveryContext, useGit, useIssues, useSource } from '../../data'
+import { useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
 import type { Delivery } from '@tabtab/domain'
@@ -26,17 +29,38 @@ const SPEC: FilterSpec<Delivery> = {
   date: (d) => d.updatedAt,
 }
 
+const DELIVERY_SERVER_SORT = ['due', 'created', 'name']
+
+export function deliveryParams(f: FilterState, sort: SortState | null, scope: readonly string[], customerView: boolean): Params | null {
+  const st = (f.facets.durum ?? []).filter((s) => s in STATUS)
+  const ci = customerView ? [] : (f.facets.ci ?? []).filter((s) => s in CI)
+  if (((f.facets.durum ?? []).length && !st.length) || (!customerView && (f.facets.ci ?? []).length && !ci.length)) return null
+  const projects = f.facets.project?.length ? f.facets.project : [...scope]
+  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.status': csv(st), 'f.ci': csv(ci), sort: sortParam(sort, { due: 'updated', created: 'created', name: 'title' }) }
+}
+
+function useMockDeliveryRows(f: FilterState, sort: SortState): PlanListRows<Delivery> {
+  const all = useScopedRecords('deliveries') as Delivery[]
+  const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC), sort, { due: (d) => d.updatedAt, created: (d) => d.createdAt, name: (d) => d.title }), [all, f, sort])
+  return { rows, total: rows.length, all, status: 'ready', fetching: false, hasMore: false, loadMore: () => undefined }
+}
+function useHttpDeliveryRows(f: FilterState, sort: SortState): PlanListRows<Delivery> {
+  const { scope } = useScope()
+  const cv = useCustomerView()
+  const params = useMemo(() => deliveryParams(f, sort, scope, cv), [f, sort, scope, cv])
+  return useHttpPlanRows('deliveries', params) as PlanListRows<Delivery>
+}
+const useDeliveryRows: (f: FilterState, sort: SortState) => PlanListRows<Delivery> = DATA_SOURCE === 'http' ? useHttpDeliveryRows : useMockDeliveryRows
+
 export function DeliveriesPage() {
   const { projects, multi } = useScope()
   const customerView = useCustomerView()
-  const rows = useScopedRecords('deliveries') as Delivery[]
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(DELIVERY_SORT, DELIVERY_SORT_OPTIONS.map((o) => o.key))
   const [open, setOpen] = useState<string | null>(null)
-  const filtered = useMemo(
-    () => sortRows(applyFilter(rows, filter, SPEC), sort, { due: (d) => d.updatedAt, created: (d) => d.createdAt, name: (d) => d.title }),
-    [rows, filter, sort],
-  )
+  const data = useDeliveryRows(filter, sort)
+  const filtered = data.rows
+  const http = DATA_SOURCE === 'http'
   const csvColumns: CsvColumn<Delivery>[] = [
     { header: 'Teslim', value: (d) => `${d.key} · ${d.title}` },
     { header: 'Sürüm', value: (d) => d.version },
@@ -74,8 +98,8 @@ export function DeliveriesPage() {
         <SavedViewsMenu list="teslimler" />
         <CsvExportButton filename="teslimler" columns={csvColumns} rows={filtered} />
       </div>
-      <DataTable caption="Teslimler" columns={cols} rows={filtered} totalCount={rows.length} getRowId={(d) => d.id} sort={sort} onSortChange={(x) => setSort(x)} pageSizeKey="teslimler" onRowClick={(d) => setOpen(d.id)} empty={<EmptyState title="Teslim bulunamadı" description="İşler tamamlanınca teslimler burada listelenir." />} />
-      <DeliveryDrawer id={open} onClose={() => setOpen(null)} />
+      <DataTable caption="Teslimler" columns={http ? onlySortable(cols, DELIVERY_SERVER_SORT) : cols} rows={filtered} totalCount={http ? data.total : (data.all ?? filtered).length} serverSort={http} loading={data.status === 'loading' && filtered.length === 0} error={data.status === 'error' ? data.error : undefined} fetching={data.fetching} hasMore={data.hasMore} onLoadMore={data.loadMore} getRowId={(d) => d.id} sort={sort} onSortChange={(x) => setSort(x)} pageSizeKey="teslimler" onRowClick={(d) => setOpen(d.id)} empty={<EmptyState title="Teslim bulunamadı" description="İşler tamamlanınca teslimler burada listelenir." />} />
+      <DeliveryDrawer d={filtered.find((x) => x.id === open) ?? null} onClose={() => setOpen(null)} />
     </>
   )
 }
@@ -94,21 +118,32 @@ function PrLink({ d }: { d: Delivery }) {
   )
 }
 
-function DeliveryDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const deliveries = useSource('deliveries')
-  const d = deliveries.find((x) => x.id === id)
+type DrawerData = { linked: Array<{ id: string; key: string; title: string }>; customerNotes: string[]; evidence: string[] }
+
+/** mock: tüm iş/ister/rapor listelerinden; http: tek istek (`GET /deliveries/{id}/context`, sunucuda süzülür). */
+function useMockDrawerData(d: Delivery | null): DrawerData {
   const reqs = useSource('requirements')
   const reports = useSource('reports')
   const customerView = useCustomerView()
   const issues = useIssues().data
-  const [kind, setKind] = useState<'musteri' | 'teknik'>('musteri')
-  if (!d) return null
-  const view = customerView ? 'musteri' : kind
+  if (!d) return { linked: [], customerNotes: [], evidence: [] }
   const vis = (t: { visibility: string; archived: boolean }) => !t.archived && (!customerView || t.visibility === 'customer')
   const explicit = issues.filter((t) => vis(t) && t.refs.some((r) => r.kind === 'delivery' && r.id === d.id) || d.links.from.includes(t.id) || d.links.to.includes(t.id))
   const linked = explicit.length ? explicit : issues.filter((t) => vis(t) && t.projectId === d.projectId && d.phaseId && t.phaseId === d.phaseId && t.status === 'done')
-  const customerNotes = reqs.filter((r) => r.deliveryId === d.id).map((r) => r.title)
-  const evidence = reports.filter((r) => r.projectId === d.projectId && r.phaseId === d.phaseId).flatMap((r) => r.attachments)
+  return { linked, customerNotes: reqs.filter((r) => r.deliveryId === d.id).map((r) => r.title), evidence: reports.filter((r) => r.projectId === d.projectId && r.phaseId === d.phaseId).flatMap((r) => r.attachments) }
+}
+function useHttpDrawerData(d: Delivery | null): DrawerData {
+  const c = useDeliveryContext(d?.id ?? null).data
+  return { linked: c?.issues ?? [], customerNotes: c?.requirements ?? [], evidence: c?.evidence ?? [] }
+}
+const useDrawerData: (d: Delivery | null) => DrawerData = DATA_SOURCE === 'http' ? useHttpDrawerData : useMockDrawerData
+
+function DeliveryDrawer({ d, onClose }: { d: Delivery | null; onClose: () => void }) {
+  const customerView = useCustomerView()
+  const { linked, customerNotes, evidence } = useDrawerData(d)
+  const [kind, setKind] = useState<'musteri' | 'teknik'>('musteri')
+  if (!d) return null
+  const view = customerView ? 'musteri' : kind
   return (
     <Drawer open onClose={onClose} title={`${d.key} · ${d.title}`} width={480}>
       <dl className="wk-dl">

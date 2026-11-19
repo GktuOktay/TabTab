@@ -131,6 +131,8 @@ export const ListQuestionsQuery = z
     /** WP-18: faz kimliği (`none` = fazsız), soran, metin arama, `created_at` aralığı, sıralama. */
     'f.phase': CsvList.optional(),
     'f.asker': CsvList.optional(),
+    /** Soru turu anahtarı (WP-12): turdaki sorular. */
+    'f.round': z.string().min(1).max(80).optional(),
     ...ListSearch,
     sort: sortOf(QUESTION_SORT_KEYS).optional(),
     cursor: Cursor.optional(),

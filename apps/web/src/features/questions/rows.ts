@@ -4,8 +4,9 @@ import { useServerList } from '../../data/pages'
 import { csv, dateBounds, sortParam, type Params } from '../../data/serverFilter'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { DATA_SOURCE } from '../../repo'
-import { applyFilter, sortRows, type FilterState, type SortState } from '../../ui'
-import { DECISION_SPEC, QUESTION_SPEC, recordAccessors } from './hooks'
+import { applyFilter, sortRows, useUrlFilter, useUrlSort, type FilterState, type SortState } from '../../ui'
+import { DECISION_SPEC, QUESTION_SPEC, SORT_KEYS, recordAccessors, useMockRecordNav, type RecordNav } from './hooks'
+import { useNeighbors } from '../../data/summary'
 
 // WP-18: Sorular ve Kararlar listeleri. mock: tüm kayıtlar istemcide süzülür/sıralanır (davranış değişmez);
 // http: süzgeç, sıralama ve toplam sunucuda, satırlar sayfa sayfa gelir.
@@ -90,3 +91,25 @@ function useHttpDecisionRows(f: FilterState, sort: SortState): ListRows<Decision
   return { rows: l.rows, total: l.total, status: l.status, ...(l.error ? { error: l.error } : {}), fetching: l.fetching, hasMore: l.hasMore, loadMore: l.loadMore }
 }
 export const useDecisionRows: (f: FilterState, sort: SortState) => ListRows<Decision> = DATA_SOURCE === 'http' ? useHttpDecisionRows : useMockDecisionRows
+
+/* ---------- detayda önceki/sonraki ---------- */
+
+type Nav = { id: string }
+const noNav: RecordNav<Nav> = { prev: null, next: null, index: -1, total: 0 }
+
+/**
+ * http: komşular sunucudan (`GET /{tür}/{id}/neighbors`), liste ile aynı süzgeç/sıralama parametreleriyle; tüm kayıtlar çekilmez.
+ * Sunucu sırası 1 tabanlıdır (0 = süzgeçte değil); ekran 0 tabanlı `index` bekler (-1 = gizle).
+ */
+function useHttpRecordNav(type: 'questions' | 'decisions', id: string | undefined): RecordNav<Nav> {
+  const { scope } = useScope()
+  const [filter] = useUrlFilter()
+  const [sort] = useUrlSort(undefined, SORT_KEYS)
+  const params = useMemo(() => (type === 'questions' ? questionParams(filter, sort, scope) : decisionParams(filter, sort, scope)), [type, filter, sort, scope])
+  const n = useNeighbors(type, id, (params ?? {}) as Record<string, string>, params !== null).data
+  return useMemo(() => (n ? { prev: n.prev, next: n.next, index: n.index - 1, total: n.total } : noNav), [n])
+}
+export const useRecordNav = (DATA_SOURCE === 'http' ? useHttpRecordNav : useMockRecordNav) as {
+  (type: 'questions', id: string | undefined): RecordNav<Nav>
+  (type: 'decisions', id: string | undefined): RecordNav<Nav>
+}

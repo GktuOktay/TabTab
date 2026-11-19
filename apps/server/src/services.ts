@@ -5,6 +5,7 @@ import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
 import { PlansService } from './plans/service.js'
 import { DashboardService } from './dashboard/service.js'
+import { SummaryService } from './summary/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -112,6 +113,8 @@ export interface Services {
   plans: PlansService
   /** Pano özeti (tek istek) */
   dashboard: DashboardService
+  /** WP-18: özet sayfaları, komşular, bağ çözümü */
+  summary: SummaryService
 }
 
 export interface ServicesDeps {
@@ -188,6 +191,7 @@ export function createServices(d: ServicesDeps): Services {
     misc,
     planning,
     dashboard: new DashboardService(core, { questions, approvals, misc, planning }),
+    summary: new SummaryService(core),
     git: new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
