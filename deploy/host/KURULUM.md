@@ -1,5 +1,7 @@
 # TabTab kurulumu (CEO için, adım adım)
 
+> **Not (ADR-0008):** Bu belge macOS'a özgü **isteğe bağlı sertleştirmedir** (Colima, ayrı ajan kullanıcısı, `pf`, çapa dizinleri, ad kısıtlı CA). TabTab bunlar olmadan da çalışır: her Docker makinesinde `TABTAB_LOCAL=1 ./stack up` (bkz. `deploy/README.md`). Giriş parolayladır; "ilk passkey" adımları isteğe bağlı passkey içindir ve süper admin sihirbazın ilk adımında parolayla oluşturulur.
+
 Spec: `docs/specs/spec-0001-backend-b0-b1.md` §11.4, §11.5, §11.6, §20.8, görev T-12. Bu belge Colima, ad kısıtlı CA, `pf`, çapa, ayrı ajan kullanıcısı ve sınır kanıtını kurar. Betikleri **siz** çalıştırırsınız; geliştirici/ajan çalıştırmaz.
 
 Her betikte: `--dry-run` (hiçbir şeyi değiştirmeden ne yapacağını yazar), çoğunda `--uninstall`/`--remove` (geri alma). Önce hep `--dry-run` ile bakın.

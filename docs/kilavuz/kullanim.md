@@ -69,7 +69,7 @@ Kabul edilen bir karardan **spec** doğar (ajan ya da siz açarsınız). Spec'in
 
 Kapılar, bağımsız çalışan inceleme ajanlarıdır; geçmeden spec "imza bekliyor" olmaz. Spec metni değişirse (yeni sürüm) eski imza düşer ve bağlı işler yeniden bloklanır.
 
-## Spec'i passkey ile imzalamak {#imza}
+## Spec'i imzalamak {#imza}
 
 "İmza bekliyor" durumundaki bir spec'i **Spec'ler** sayfasından ya da Pano / Onaylar'dan açın ve imza düğmesine basın. İmza penceresi şunları gösterir:
 
@@ -78,7 +78,7 @@ Kapılar, bağımsız çalışan inceleme ajanlarıdır; geçmeden spec "imza be
 - Önceki imzalı sürümle satır farkı.
 - İmzalanacak düz metin (sunucunun hash'lediği baytlar).
 
-Düğme, tüm kapılar geçip açık bulgu kalmadıkça pasif kalır. **Passkey ile imzala**'ya basınca tarayıcı passkey doğrulaması ister (Touch ID, telefon ya da güvenlik anahtarı). İmza o sürüme bağlanır ve spec kilitlenir; bağlı işler "Yapılacak" durumuna geçer. İptal ederseniz ya da doğrulama başarısız olursa hiçbir şey kaydolmaz, "Yeniden dene" diyebilirsiniz.
+Düğme, tüm kapılar geçip açık bulgu kalmadıkça pasif kalır. **İmzala**'ya basınca açılan pencere imzalanacak metnin tamamını (SHA-256 özetiyle) ve önceki imzalı sürümle farkı gösterir; pencerede **İmzala** dersiniz. İmza oturumunuzla atılır (passkey gerekmez; yalnız onay politikasında `spec_sign` için "passkey ile onay" seçtiyseniz tarayıcı passkey doğrulaması da ister). İmza sürüme ve metin özetine bağlıdır: metin tek karakter değişirse imza geçersiz görünür. Ajan imzalayamaz.
 
 ## Onaylar {#onaylar}
 
@@ -190,7 +190,7 @@ Müşteri tarafı ve yol haritası kayıtları sunucudan okunur ve ajanlar da ka
 
 ## Kurulum sihirbazı {#sihirbaz}
 
-Taze kurulumda adres sizi **`/baslangic`** sihirbazına götürür. Sihirbaz sırayla: **Ortam kontrolü** (proxy, TLS adresi, passkey alan adı, veri/yedek/çapa dizinleri), **Passkey kaydı** (kayıt koduyla ilk passkey, ardından önerilen ikinci passkey), **Yedekleme** (yapılandırma kontrolü ve "Şimdi test yedeği al"), **İlk proje**, ardından isteğe bağlı **Ajan bağlantısı**, **Bildirimler**, **Veri aktarımı**, **Penpot** ve **Runner** adımlarıdır. İsteğe bağlı adımları "Şimdilik atla" ile geçebilirsiniz; Ayarlar > Genel'deki Kurulum kartından sürdürürsünüz.
+Taze kurulumda adres sizi **`/baslangic`** sihirbazına götürür. Sihirbaz sırayla: **Süper admin oluştur**, **Ortam kontrolü** (proxy, TLS adresi, passkey alan adı, veri/yedek/çapa dizinleri), **Passkey kaydı** (kayıt koduyla ilk passkey, ardından önerilen ikinci passkey), **Yedekleme** (yapılandırma kontrolü ve "Şimdi test yedeği al"), **İlk proje**, ardından isteğe bağlı **Ajan bağlantısı**, **Bildirimler**, **Veri aktarımı**, **Penpot** ve **Runner** adımlarıdır. İsteğe bağlı adımları "Şimdilik atla" ile geçebilirsiniz; Ayarlar > Genel'deki Kurulum kartından sürdürürsünüz.
 
 Her adım "ne yapar" ve "neden gerekli" açıklamasıyla gelir, doğrulanamayan şey için düzeltme ipucu verir. Host'ta kurulumun neresinde olduğunuzu görmek için `./stack tabtab doctor` salt okunur bir denetim yapar (araçlar, Colima, konteynerler, portlar, CA, ajan kullanıcısı) ve sıradaki adımları listeler; hiçbir şeyi değiştirmez. Veri aktarımı için [geçiş kılavuzuna](/yardim/gecis) bakın.
 
@@ -205,18 +205,16 @@ Her adım "ne yapar" ve "neden gerekli" açıklamasıyla gelir, doğrulanamayan 
 - **Güncelleme**: sürüm ve güncelleme durumu. Güncelleme yalnız host'tan yapılır, buradan başlatılamaz; bkz. [kurulum](/yardim/kurulum#guncelleme).
 - **Denetim**: değiştirilemez olay zinciri; kim, ne zaman, neyi yaptı. Reddedilen ajan istekleri de burada görünür.
 
-### Güvenlik: passkey'lerinizi yönetin {#guvenlik}
+### Güvenlik: parola ve isteğe bağlı passkey {#guvenlik}
 
-Ayarlar > **Güvenlik** sekmesi kayıtlı passkey'leri **ad, cihaz türü** (bu cihaz, telefon, güvenlik anahtarı), **eklenme** ve **son kullanım** tarihleriyle listeler.
+Ayarlar > **Güvenlik** sekmesi:
 
-- **Passkey ekle:** isteğe bağlı bir ad yazıp **Passkey ekle**'ye basın. Önce **mevcut bir passkey'inizle** onay verirsiniz (taze doğrulama), sonra yeni cihazı ya da güvenlik anahtarını kaydedersiniz. Telefon eklemek için bu sayfayı telefonda açıp aynı adımı orada yapın. Ekleme, **diğer cihazlardaki oturumları kapatır**; bu oturum açık kalır.
-- **Adı değiştir:** ad değişikliği passkey onayı istemez; denetime yazılır.
-- **İptal et:** passkey onayı gerekir ve diğer oturumları kapatır. **Son etkin passkey iptal edilemez**; düğme pasiftir. İptal edilen passkey ile bir daha girilemez ve imza atılamaz.
-- Yalnız bir passkey varsa sayfada uyarı çıkar: cihaz kaybında kurtarma koduna muhtaç kalırsınız. En az iki passkey (örneğin telefon ve bilgisayar) tutun.
-- Passkey sayacı geriler (olası klon) ya da kurtarma kodu kullanılırsa size bildirim gelir ve bu sayfaya yönlendirir. Sekme müşteri görünümünde gizlidir.
+- **Parolayı değiştir:** mevcut parola şart; başarıda diğer cihazlardaki oturumlar kapanır.
+- **Passkey (isteğe bağlı ek giriş yöntemi):** kayıtlı passkey'ler ad, cihaz türü, eklenme ve son kullanımla listelenir. **Passkey ekle** parolanızı yeniden doğrular; eklenince diğer oturumlar kapanır. **Adı değiştir** denetime yazılır. **İptal et** oturumla yapılır; son passkey de iptal edilebilir (parola kalır).
+- Passkey sayacı geriler (olası klon) ya da kurtarma kodu kullanılırsa bildirim gelir. Sekme müşteri görünümünde gizlidir.
 
-Onay politikaları değişmez kuraldır: main'e push, canlı dağıtım, kalıcı silme, herkese açık yayın, dış mesaj ve para her seferinde onayınızı ister; spec imzası passkey ister. Politikaları yalnız siz değiştirirsiniz.
+Onay politikaları (varsayılan **oturum onayı**; "passkey ile onay" ve "onay gerekmez" seçilebilir, alt sınırın altına inilemez): main'e push, canlı dağıtım, kalıcı silme, herkese açık yayın, dış mesaj ve para her seferinde onayınızı ister; spec imzası passkey ister. Politikaları yalnız siz değiştirirsiniz.
 
 ## Oturum {#oturum}
 
-Oturum, 12 saat hareketsizlikten sonra ya da en geç 7 gün sonra kapanır. Giriş sayfası `/giris`'tir ve passkey ile girilir; parola yoktur. İlk kurulum `/kurulum`, cihaz kaybında kurtarma `/kurtarma` sayfasındadır. Ayrıntı için [SSS](/yardim/sss).
+Oturum, 12 saat hareketsizlikten (`TABTAB_SESSION_IDLE_HOURS` ile değişir) sonra ya da en geç 7 gün sonra kapanır. Giriş sayfası `/giris`'tir: kullanıcı adı ve parola; passkey kayıtlıysa ek seçenek. Çıkış, sağ üstteki hesap menüsündedir. Parolayı unuttuysanız `/kurtarma` (host'ta `./stack tabtab reset-password` kodu).

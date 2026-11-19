@@ -6,18 +6,18 @@ TabTab'a iki tür kimlikle erişilir: sizin için **oturum çerezi**, ajanlar i�
 
 | Tür | Kimin | Nasıl alınır | Ne yapabilir |
 |---|---|---|---|
-| **Oturum çerezi** (`__Host-tt_sid`) | CEO | Passkey ile giriş (`/giris`) | Her şey: cevap, karar, imza, onay, ayarlar |
+| **Oturum çerezi** (`__Host-tt_sid`) | CEO | Parola ile giriş (`/giris`; passkey isteğe bağlı) | Her şey: cevap, karar, imza, onay, ayarlar |
 | **Ajan Bearer token'ı** (`tt_agent_…`) | Ajan | Ayarlar > Ajanlar > Token oluştur | Yalnız verilen kapsam ve projelerde; CEO eylemleri hiçbir zaman |
 
 Oturum çerezi `HttpOnly`'dir ve tarayıcıya aittir; betikler için tasarlanmamıştır. Yazma isteklerinde `X-CSRF-Token` ve tam eşit bir `Origin` başlığı gerekir. Betik ve ajan erişimi için Bearer token kullanılır. Bir istekte hem çerez hem Bearer gönderilirse `400 ambiguous_auth` döner. `/api/v1/auth/*` uçları Bearer kabul etmez.
 
 ## Token oluşturma {#olusturma}
 
-Token oluşturma yalnız arayüzden ve **passkey onayıyla** yapılır; `curl` ile oluşturulamaz.
+Token oluşturma yalnız arayüzden ve **CEO oturumuyla** yapılır (ajan token'ı başka token üretemez); `curl` ile oluşturulamaz.
 
 1. Ayarlar > Ajanlar'da ajanı açın (yoksa "Ajan ekle").
 2. **Token oluştur**: kapsamları, projeleri ve süreyi seçin (arayüz 7, 30 ve 90 gün sunar; varsayılan 7; sunucu üst sınırı da 90 gündür).
-3. Passkey ile onaylayın. Onay seçtiğiniz kapsam, proje ve süreye bağlanır; istek sonradan değiştirilirse doğrulama düşer.
+3. Oluştur'a basın (oturumunuz onay yerine geçer; politika/ek passkey seçtiyseniz tarayıcı passkey de ister).
 4. Düz token **yalnız o pencerede bir kez** gösterilir. Biçim: `tt_agent_<ULID>_<43 karakter>`. Belgelerde ve örneklerde hep `tt_agent_…` yazılır; gerçek bir değeri sohbete, issue'ya ya da repoya yapıştırmayın.
 
 Kapsam listesi için [MCP kılavuzundaki tabloya](/yardim/mcp-baglantisi#kapsamlar) bakın. Kapsam ve proje değiştirilemez; farklı yetki için yeni token oluşturulur.

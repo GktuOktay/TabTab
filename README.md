@@ -1,6 +1,6 @@
 # TabTab
 
-TabTab, bir CEO'nun yapay zeka ajanlarıyla yürüttüğü işleri tek yerden yönettiği, kendi Mac'inizde çalışan bir masadır. Ajanlar soru sorar, spec yazar, iş yapar; kararlar, spec imzaları (passkey ile) ve geri alınması zor eylemlerin onayı yalnız sizdedir. Veri makinenizden çıkmaz.
+TabTab, bir CEO'nun yapay zeka ajanlarıyla yürüttüğü işleri tek yerden yönettiği, kendi makinenizde (Docker çalıştıran Linux, macOS ya da Windows WSL) çalışan bir masadır. Ajanlar soru sorar, spec yazar, iş yapar; kararlar, spec imzaları (süper admin oturumunuzla) ve geri alınması zor eylemlerin onayı yalnız sizdedir. Veri makinenizden çıkmaz.
 
 - **Pano**: sizi bekleyen sorular, imzalar, onaylar ve takılan işler tek kuyrukta.
 - **Karar zinciri**: soru, karar, spec ve iş birbirine bağlıdır; imzasız spec'in işi başlamaz.
@@ -13,8 +13,8 @@ TabTab, bir CEO'nun yapay zeka ajanlarıyla yürüttüğü işleri tek yerden y�
 | Kılavuz | İçerik |
 |---|---|
 | [Kullanım](docs/kilavuz/kullanim.md) | Kavramlar, günlük akış, imza, onay, kısayollar, ayarlar |
-| [Kurulum](docs/kilavuz/kurulum.md) | Colima, ad kısıtlı CA, passkey, yedek, güncelleme ([ayrıntılı adımlar](deploy/host/KURULUM.md)) |
-| [Sık sorulan sorular](docs/kilavuz/sss.md) | Passkey kaybı, telefon, yedek, geçiş |
+| [Kurulum](docs/kilavuz/kurulum.md) | Docker, süper admin, yedek, güncelleme; macOS'ta isteğe bağlı sertleştirme ([ayrıntılı adımlar](deploy/host/KURULUM.md)) |
+| [Sık sorulan sorular](docs/kilavuz/sss.md) | Parola kaybı, isteğe bağlı passkey, yedek, geçiş |
 | [MCP bağlantısı](docs/kilavuz/mcp-baglantisi.md) | Ajan token'ı, kapsamlar, güvenli kayıt, hata kodları |
 | [API anahtarları](docs/kilavuz/api-anahtarlari.md) | Token türleri, saklama, webhook, REST ve OpenAPI |
 | [Penpot](docs/kilavuz/penpot.md) | Penpot kurulumu ve TabTab ile ilişkisi |
@@ -34,7 +34,7 @@ npm ci
 npm run dev            # ön yüz (mock veri)
 npm run typecheck && npm run lint && npm test
 npm run build
-npm run e2e            # sunucu + ön yüz + sanal passkey ile uçtan uca testler
+npm run e2e            # sunucu + ön yüz + uçtan uca testler (parola girişi; isteğe bağlı passkey için bir sanal authenticator testi)
 ```
 
 ### Yerel geliştirme
@@ -46,7 +46,7 @@ npm run e2e            # sunucu + ön yüz + sanal passkey ile uçtan uca testle
 
 `dev:http` veriyi `.dev-data/` altında tutar (git dışı; silmek sıfırlar). İlk çalıştırmada migrate + demo verisi (projeler, işler, sorular, kayıt sohbetleri) yüklenir. Sunucu yalnız `127.0.0.1`'de dinler, `RP_ID=localhost`, zamanlanmış işler kapalı, git yürütücüsü sahte.
 
-- **İlk passkey:** passkey kayıtlı değilse komut `/kurulum` adresini ve tek kullanımlık kayıt kodunu (10 dk) basar. Adresi aç, kodu gir, Touch ID ile passkey'i `localhost` için kaydet; passkey `.dev-data/` içinde kalır, sonraki çalıştırmalar aynı passkey ile girer. Süre dolarsa komutu yeniden çalıştır (yeni kod basılır). Chrome/Firefox localhost'ta `Secure` çerezi kabul eder; Safari etmez.
-- **Passkey'siz giriş (`--dev-login`, ya da `TABTAB_DEV_LOGIN=1`):** `http://localhost:<port>/dev/login` adresini açmak CEO oturumu başlatır (`POST /dev/login` aynı oturumu JSON döner). Yalnız `NODE_ENV=development` **ve** loopback dinleme adresinde geçerlidir; `production`/`test` ya da `0.0.0.0` gibi adreslerde yapılandırma doğrulaması süreci başlatmaz, bayrak yokken yol hiç kurulmaz. Gerçek veriyle ya da paylaşılan bir makinede kullanma.
+- **İlk giriş:** süper admin yoksa tarayıcıda adresi aç; kurulum sihirbazı kullanıcı adı + parola ister (loopback'ten kod gerekmez; oturum açılır). Sonraki çalıştırmalar `/giris` ile parolayla girer; passkey isteğe bağlıdır (Ayarlar > Güvenlik). Parola unutulursa: `cd apps/server && node dist/cli.js reset-password` (aynı `.dev-data` ortam değişkenleriyle).
+- **Parolasız giriş (`--dev-login`, ya da `TABTAB_DEV_LOGIN=1`):** `http://localhost:<port>/dev/login` adresini açmak CEO oturumu başlatır (`POST /dev/login` aynı oturumu JSON döner). Yalnız `NODE_ENV=development` **ve** loopback dinleme adresinde geçerlidir; `production`/`test` ya da `0.0.0.0` gibi adreslerde yapılandırma doğrulaması süreci başlatmaz, bayrak yokken yol hiç kurulmaz. Gerçek veriyle ya da paylaşılan bir makinede kullanma.
 
 Dizinler: `apps/web` (React ön yüz), `apps/server` (Fastify + SQLite sunucu, MCP), `packages/domain` (kurallar), `packages/api-contract` (şemalar, `openapi.json`), `deploy` (Compose, Caddy, host kurulumu), `e2e`, `docs` (spec'ler, mimari kararlar, kılavuzlar).

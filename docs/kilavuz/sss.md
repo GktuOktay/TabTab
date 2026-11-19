@@ -1,36 +1,18 @@
 # Sık sorulan sorular
 
-## Passkey ve giriş {#passkey}
+## Giriş, parola ve passkey {#passkey}
 
-### Passkey'imi kaybettim ya da telefonum bozuldu, nasıl girerim? {#passkey-kayip}
+### Parolamı ya da passkey'imi kaybettim (unuttum), nasıl girerim? {#passkey-kayip}
 
-Mac'te (CEO kullanıcısı, host konsolunda) kurtarma kodu üretin:
+Sunucuda `./stack tabtab reset-password` çalıştırın. Çıkan 8 kelimelik kod 10 dakika geçerlidir ve tek kullanımlıktır. Giriş ekranında "Parolamı unuttum" sayfasına kodu ve yeni parolanızı girin. Tüm açık oturumlar düşer. (Passkey kullanıyorsanız `./stack tabtab recover` eski kurtarma kodunu verir.)
 
-```sh
-cd ~/tabtab-deploy && ./stack tabtab recover
-```
+### Giriş nasıl çalışır, passkey zorunlu mu? {#ikinci-passkey}
 
-Kod 8 kelimedir, 10 dakika geçerlidir ve tek kullanımlıktır. Tarayıcıda `https://tabtab.home.arpa/kurtarma` sayfasına kodu girip yeni passkey'i kaydedin, sonra `/giris`'ten girin. Kurtarma kodu yalnız host konsolundan üretilir; HTTP üzerinden istenemez. Bu yüzden Mac'inize erişiminizi kaybetmek yedeklerden ayrı bir sorundur.
+Hayır. Giriş kullanıcı adı ve parolayladır; ilk girişte oluşturduğunuz kullanıcı süper adminidir ve imza/onaylar o oturumla atılır. Passkey isteğe bağlı bir ek yöntemdir: Ayarlar > Güvenlik'te parolanızı doğrulayıp ekleyebilirsiniz. Hiçbir politika varsayılan olarak passkey istemez.
 
-### Kurtarma sonrası ne olur? {#kurtarma-sonrasi}
+### İlk kurulumu başka cihazdan yapabilir miyim? {#kurulum-kodu}
 
-Tüm açık oturumlar düşer. Eski passkey'ler iptal **edilmez**; kaybolan cihazın passkey'ini siz kaldırırsınız: Ayarlar > Güvenlik sekmesinde listeden o passkey'i **İptal et** deyin (mevcut bir passkey ile onay ister; son etkin passkey iptal edilemez). Kurtarma sonrası bu sekmeye yönlendiren bir bildirim gelir. Ayrıca kurtarma kodunun kullanıldığı denetim kaydına ve bildirime yazılır: beklemediğiniz bir kullanım görürseniz olay olarak ele alın.
-
-### İkinci passkey'i nasıl eklerim? {#ikinci-passkey}
-
-Giriş yaptıktan sonra Ayarlar > **Güvenlik** sekmesinde isteğe bağlı bir ad yazıp **Passkey ekle**'ye basın. Önce mevcut bir passkey'inizle onay verirsiniz, sonra yeni cihazınızı kaydedersiniz; telefonu eklemek için aynı sayfayı telefonda açın (telefon kurulumu için [kurulum kılavuzu](/yardim/kurulum#ca)). Aynı sekme passkey'leri adlandırmanızı ve iptal etmenizi sağlar. Ekleme ve iptal diğer cihazlardaki oturumları kapatır; bu oturum açık kalır. Kurulum sihirbazının Passkey adımı da aynı akışı sunar. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#guvenlik).
-
-### İlk kayıt kodu çalışmıyor. {#kayit-kodu}
-
-`./stack tabtab enroll-code` yalnız hiç passkey yokken çalışır; "Etkin passkey zaten var" yazarsa kayıt tamamlanmıştır, cihaz kaybı için `recover` kullanın. Kod 10 dakika geçerlidir ve bir kez kullanılır; süresi dolduysa yenisini üretin.
-
-### Neden parola yok? {#parola-yok}
-
-Giriş yalnız passkey iledir (WebAuthn). Passkey cihazınızda kalır ve yalnız `tabtab.home.arpa` adına bağlıdır; sahte bir siteye verilemez. Oturum 12 saat hareketsizlikten sonra ya da en geç 7 gün sonra kapanır.
-
-### Alan adını ya da adresi değiştirebilir miyim? {#rp-id}
-
-Hayır, bilerek zor tutulmuştur. Passkey'ler `TABTAB_RP_ID` (varsayılan `tabtab.home.arpa`) değerine bağlıdır; değişirse tüm passkey'ler geçersiz olur ve yeniden kayıt gerekir. CA'yı yenilemek passkey'leri etkilemez.
+İlk süper admin yalnız sunucu makinesinden ya da sunucu günlüğünde basılan kurulum koduyla oluşturulur (ağdaki başkası ele geçirmesin diye). Süper admin bir kez oluşur.
 
 ## Erişim {#erisim}
 
@@ -50,7 +32,7 @@ Hayır; tasarım gereği yalnız yerel. Dış erişim, ajan sınırını ve CEO 
 
 ### Ajanlar neden imzalayamıyor? {#ajan-imza}
 
-İmza, onay, soru cevabı ve karar kabulü yalnız CEO oturumuyla yapılır. İmza ayrıca passkey doğrulaması ister; bu, ajanın elinde olmayan bir cihaz kanıtıdır. MCP araç setinde bu işlemler hiç yoktur; REST'te ajan token'ı bu uçlara gelirse `403 agent_not_allowed` alır, olay denetime yazılır ve aynı token 10 dakikada 5 kez denerse otomatik duraklatılır. Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
+İmza, onay, soru cevabı ve karar kabulü yalnız CEO oturumuyla yapılır. İmza oturumunuzla atılır (isteğe bağlı olarak politika passkey de isteyebilir); ajan CEO oturumuna sahip olmadığı için ajanın elinde olmayan bir cihaz kanıtıdır. MCP araç setinde bu işlemler hiç yoktur; REST'te ajan token'ı bu uçlara gelirse `403 agent_not_allowed` alır, olay denetime yazılır ve aynı token 10 dakikada 5 kez denerse otomatik duraklatılır. Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 
 ### Ajanın yazdığı metindeki talimatlara uyar mıyım? {#guvenilmeyen}
 

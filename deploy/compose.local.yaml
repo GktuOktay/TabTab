@@ -1,0 +1,37 @@
+# TabTab yerel mod (ADR-0008): tek makine, TLS ve Caddy YOK. Docker çalıştıran her makinede (Linux, macOS, Windows WSL) çalışır;
+# macOS'a özgü hiçbir şey gerekmez (Colima, /Library/TabTab, ayrı kullanıcı, pf: hepsi isteğe bağlı sertleştirmedir, host/KURULUM.md).
+#
+#   TABTAB_LOCAL=1 ./stack up        # compose.yaml + bu dosya; tarayıcıda http://localhost:3000
+#
+# Güvenlik: yayın YALNIZ 127.0.0.1'e bağlanır (başka cihaz erişemez). Başka cihazdan erişecekseniz Caddy ile TLS ekleyin (compose.yaml).
+# Not: Compose >= 2.24 gerekir (`!override`). Çapa günlüğü bu modda adlandırılmış hacimdedir: ana makinede root'un yazdığı BAĞIMSIZ çapa
+# yoktur; denetim zinciri kendi içinde doğrulanır ama dışarıdan kanıtlanmaz (macOS sertleştirmesi bunu ekler).
+name: tabtab
+
+services:
+  tabtab:
+    environment:
+      TABTAB_ORIGIN: http://localhost:3000
+      # WebAuthn rp.id (isteğe bağlı passkey): localhost. Değişirse kayıtlı passkey'ler geçersiz olur.
+      TABTAB_RP_ID: localhost
+      # Docker, 127.0.0.1 yayınında bağlantıyı ağ geçidi adresinden (172.30.0.1) gösterir; ajan (MCP) yerel istemciden gelir.
+      TABTAB_BEARER_SOURCES: 127.0.0.1,::1,172.30.0.1
+      # Oturum boşta kalma süresi (saat); varsayılan 12.
+      TABTAB_SESSION_IDLE_HOURS: ${TABTAB_SESSION_IDLE_HOURS:-12}
+    volumes: !override
+      - tabtab-data:/data
+      - tabtab-backups:/backups
+      - ./backup.pub:/etc/tabtab/backup.pub:ro
+      - tabtab-anchor-spool:/anchor-spool
+      - tabtab-anchors:/anchors
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    expose: !reset []
+
+  caddy:
+    # TLS isteğe bağlıdır: bu modda başlatılmaz. Açmak için `--profile tls` ve compose.yaml'daki pki/ kurulumu.
+    profiles: ["tls"]
+
+volumes:
+  tabtab-anchor-spool:
+  tabtab-anchors:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ./stack: TabTab yığınını Colima VM'inde yönetir (spec-0001 §11.5, §20.12, KA-26).
+# ./stack: TabTab yığınını Docker ile yönetir (spec-0001 §11.5, §20.12, KA-26; ADR-0008: her Docker ana makinesi, macOS şart değil).
+# Yerel mod (TLS/Caddy yok, http://localhost:3000): TABTAB_LOCAL=1 ./stack up. macOS'ta Colima + ayrı kullanıcı isteğe bağlı sertleştirmedir.
 # Bu dosya CEO kullanıcısına aittir ve ajan kullanıcısı için okunamaz (§11.4 dosya sahipliği).
 #
 #   ./stack up        cosign verify -> compose up (doğrulama başarısızsa BAŞLATMAZ)
@@ -7,9 +8,10 @@
 #   ./stack down      yığını durdur (hacimler kalır)
 #   ./stack status    konteyner durumu
 #   ./stack logs [servis]
-#   ./stack doctor        salt okunur ortam denetimi (Colima, portlar, CA, ajan kullanıcısı, sınır kuru çalıştırma) + sıradaki adımlar
-#   ./stack enroll-code   ilk passkey için 8 kelimelik kayıt kodu (yalnız passkey yokken)
-#   ./stack recover       cihaz kaybı için 8 kelimelik kurtarma kodu
+#   ./stack doctor        salt okunur ortam denetimi (Docker, portlar; macOS'ta ayrıca Colima/CA/ajan kullanıcısı) + sıradaki adımlar
+#   ./stack reset-password  parola sıfırlama kodu (8 kelime, 10 dk, tek kullanım; giriş ekranında "Parolamı unuttum")
+#   ./stack enroll-code   (eski, isteğe bağlı passkey) ilk passkey için kayıt kodu; kurulum artık parolayla
+#   ./stack recover       isteğe bağlı passkey için kurtarma kodu
 #   ./stack backup        şifreli yedek al (/backups hacmine)
 #   ./stack import-put <dosya>
 #                         döküm dosyasını konteynerde /data/import/<ad> olarak yazar (yalnız sahibine açık)
@@ -29,8 +31,11 @@ COMPOSE_FILE="${HERE}/compose.yaml"
 RELEASE_ENV="${HERE}/release.env"
 ISSUER="https://token.actions.githubusercontent.com"
 
-# Colima soketi CEO kullanıcısına aittir; Docker Desktop kullanılmaz (§11.4).
-export DOCKER_HOST="${DOCKER_HOST:-unix://${HOME}/.colima/default/docker.sock}"
+OS="$(uname -s)"
+# macOS + Colima kuruluysa (isteğe bağlı sertleştirme, §11.4) Colima soketi kullanılır; aksi halde Docker'ın varsayılanı (Linux/WSL/Docker Desktop).
+if [[ -z "${DOCKER_HOST:-}" && "$OS" == Darwin && -S "${HOME}/.colima/default/docker.sock" ]]; then
+  export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
+fi
 
 die() { printf 'stack: %s\n' "$*" >&2; exit 1; }
 
@@ -69,7 +74,9 @@ verify() {
 
 compose() {
   need docker "docker docker-compose"
-  docker compose --project-name tabtab --env-file "$RELEASE_ENV" -f "$COMPOSE_FILE" "$@"
+  local -a files=(-f "$COMPOSE_FILE")
+  [[ "${TABTAB_LOCAL:-}" == 1 ]] && files+=(-f "${HERE}/compose.local.yaml")
+  docker compose --project-name tabtab --env-file "$RELEASE_ENV" "${files[@]}" "$@"
 }
 
 # ./stack tabtab doctor: YALNIZ OKUR. Hiçbir şeyi değiştirmez, sudo çağırmaz, servis başlatmaz/durdurmaz, dosya yazmaz.
@@ -90,17 +97,21 @@ doctor() {
 
   sect '1. Araçlar'
   local t
-  for t in colima docker cosign openssl; do
+  for t in docker cosign openssl; do
     if have "$t"; then ok "$t var"; else warn "$t bulunamadı"; fi
   done
-  if have age; then ok "age var"; else warn "age bulunamadı (yedek alıcı anahtarı için: brew install age)"; fi
+  if have age; then ok "age var"; else warn "age bulunamadı (yedek alıcı anahtarı için: age-keygen; macOS: brew install age)"; fi
 
-  sect '2. Colima VM'
-  if have colima && colima status >/dev/null 2>&1; then
-    ok "Colima çalışıyor"; vm_up=1
+  sect '2. Docker'
+  if have docker && docker info >/dev/null 2>&1; then
+    ok "Docker çalışıyor ($OS)"; vm_up=1
   else
-    bad "Colima VM çalışmıyor (ya da colima yok)"
-    next+=("Colima'yı başlatın: colima start (ayar: deploy/host/apply-colima-config.sh, host/KURULUM.md)")
+    bad "Docker çalışmıyor (ya da docker yok)"
+    next+=("Docker'ı başlatın (Linux: Docker Engine; macOS/Windows: Docker Desktop ya da Colima; WSL: Docker Desktop WSL entegrasyonu)")
+  fi
+  # macOS'a özgü sertleştirme denetimleri yalnız macOS'ta ve isteğe bağlıdır.
+  if [[ "$OS" == Darwin ]]; then
+    if have colima && colima status >/dev/null 2>&1; then ok "Colima çalışıyor (isteğe bağlı sertleştirme)"; else warn "Colima çalışmıyor: isteğe bağlı (host/KURULUM.md)"; fi
   fi
 
   sect '3. Yığın (konteynerler)'
@@ -121,6 +132,15 @@ doctor() {
   sect '4. Portlar yalnız 127.0.0.1'
   if have lsof; then
     local listeners exposed=0 a
+    if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
+      listeners="$(lsof -nP -iTCP:3000 -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+      if [[ -z "$listeners" ]]; then warn "3000'de dinleyen yok (yığın kapalı)"; else
+        while IFS= read -r a; do
+          case "$a" in 127.0.0.1:3000|\[::1\]:3000) ok "dinleyici $a (yalnız loopback)" ;; *) bad "3000 loopback dışında açık: $a"; exposed=1 ;; esac
+        done <<<"$listeners"
+        [[ "$exposed" == 0 ]] && ports_ok=1
+      fi
+    else
     listeners="$(lsof -nP -iTCP:8443 -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
     if [[ -z "$listeners" ]]; then
       warn "host 8443'te dinleyen yok (yığın kapalı ya da LAN dinleyicisi tek başına)"
@@ -133,12 +153,15 @@ doctor() {
       done <<<"$listeners"
       if [[ "$exposed" == 0 ]]; then ports_ok=1; fi
     fi
+    fi
   else
     warn "lsof yok: portlar denetlenemedi"
   fi
 
-  sect '5. Yerel CA (Caddy)'
-  if [[ -f "${pki}/root.crt" && -f "${pki}/intermediate.crt" ]]; then
+  sect '5. Yerel CA (Caddy, isteğe bağlı TLS)'
+  if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
+    ok "yerel mod: TLS/Caddy yok (http://localhost:3000)"
+  elif [[ -f "${pki}/root.crt" && -f "${pki}/intermediate.crt" ]]; then
     ok "pki/root.crt ve pki/intermediate.crt var"
     if have openssl; then
       local fp end
@@ -159,8 +182,7 @@ doctor() {
       fi
     fi
   else
-    bad "pki/root.crt ya da pki/intermediate.crt yok"
-    next+=("CA üretin: deploy/host/ca/make-intermediate-ca.sh (host/KURULUM.md adım 4)")
+    warn "pki/ yok: TLS kapalı (yerel kullanımda sorun değil; ağ erişimi için host/KURULUM.md ya da TABTAB_LOCAL=1)"
   fi
   local k perm
   for k in root.key intermediate.key; do
@@ -178,17 +200,21 @@ doctor() {
     bad "backup.pub yok"; next+=("Yedek anahtarı: age-keygen; açık anahtarı deploy/backup.pub dosyasına, gizli anahtarı güvenli yere yazın")
   fi
 
-  sect "7. Ajan kullanıcısı (${agent_user})"
-  if id "$agent_user" >/dev/null 2>&1; then
+  sect "7. Ajan kullanıcısı (${agent_user}; yalnız macOS, isteğe bağlı)"
+  if [[ "$OS" != Darwin ]]; then
+    ok "macOS değil: atlandı"
+  elif id "$agent_user" >/dev/null 2>&1; then
     ok "${agent_user} var"
     if [[ "$(id -un)" != "$agent_user" ]]; then ok "bu oturum CEO kullanıcısı ($(id -un))"; else warn "doctor ajan kullanıcısıyla çalıştırılmamalı"; fi
   else
-    warn "${agent_user} yok"
-    next+=("Ajan kullanıcısını oluşturun: sudo deploy/host/create-agent-user.sh --ceo-user \"\$(id -un)\" --ca ~/tabtab-ca-root.crt (önce --dry-run)")
+    warn "${agent_user} yok (isteğe bağlı sertleştirme)"
+    next+=("İsteğe bağlı (macOS): ajan kullanıcısı: sudo deploy/host/create-agent-user.sh --ceo-user \"\$(id -un)\" --ca ~/tabtab-ca-root.crt (önce --dry-run)")
   fi
 
-  sect '8. Sınır doğrulaması (kuru çalıştırma, salt okunur)'
-  if [[ -x "${HERE}/host/verify-boundary.sh" ]]; then
+  sect '8. Sınır doğrulaması (macOS, kuru çalıştırma, salt okunur)'
+  if [[ "$OS" != Darwin ]]; then
+    ok "macOS değil: atlandı"
+  elif [[ -x "${HERE}/host/verify-boundary.sh" ]]; then
     local out
     if out="$("${HERE}/host/verify-boundary.sh" --ceo --dry-run 2>&1)"; then
       while IFS= read -r l; do printf '           %s\n' "$l"; done <<<"$out"
@@ -202,9 +228,13 @@ doctor() {
   fi
 
   sect '9. Uygulama sağlığı'
-  if [[ "$stack_up" == 1 && "$ports_ok" == 1 ]] && have curl && [[ -f "${pki}/root.crt" ]]; then
+  if [[ "$stack_up" == 1 && "$ports_ok" == 1 ]] && have curl && [[ "${TABTAB_LOCAL:-}" == 1 || -f "${pki}/root.crt" ]]; then
     local code
-    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve tabtab.home.arpa:8443:127.0.0.1 --cacert "${pki}/root.crt" https://tabtab.home.arpa:8443/readyz 2>/dev/null || echo 000)"
+    if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
+      code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/readyz 2>/dev/null || echo 000)"
+    else
+      code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve tabtab.home.arpa:8443:127.0.0.1 --cacert "${pki}/root.crt" https://tabtab.home.arpa:8443/readyz 2>/dev/null || echo 000)"
+    fi
     if [[ "$code" == 200 ]]; then ok "/readyz 200 (sunucu kendi kendini denetledi)"; else warn "/readyz ${code}: tarayıcıda kurulum sihirbazının 'Ortam kontrolü' adımına bakın"; fi
   else
     warn "yığın ya da loopback portu hazır değil: /readyz atlandı"
@@ -212,12 +242,12 @@ doctor() {
 
   sect 'Sıradaki adımlar'
   if ((${#next[@]} == 0)); then
-    printf '  Hazır görünüyor. Tarayıcıda https://tabtab.home.arpa adresini açın; kurulum sihirbazı (/baslangic) sizi yönlendirir.\n'
-    printf '  Henüz passkey yoksa: ./stack tabtab enroll-code (8 kelimelik kodu sihirbaza yazın).\n'
+    printf '  Hazır görünüyor. Tarayıcıda adresi açın (yerel mod: http://localhost:3000, TLS: https://tabtab.home.arpa); kurulum sihirbazı (/baslangic) süper admin oluşturmanızı ister.\n'
+    printf '  Başka cihazdan kuruyorsanız sunucu günlüğündeki kurulum kodu gerekir: ./stack tabtab logs tabtab | grep "kurulum kodu"\n'
   else
     local i=1 n
     for n in "${next[@]}"; do printf '  %d. %s\n' "$i" "$n"; i=$((i+1)); done
-    printf '  Sonra: ./stack tabtab enroll-code ve tarayıcıda https://tabtab.home.arpa (kurulum sihirbazı).\n'
+    printf '  Sonra tarayıcıda kurulum sihirbazını açın (süper admin oluştur).\n'
   fi
   printf '\nÖzet: %d KALDI, %d uyarı.\n' "$fails" "$warns"
   ((fails == 0))
@@ -227,16 +257,18 @@ case "$cmd" in
   up)
     # Dosya yoksa Docker bind mount için dizin yaratır ve yedekler sessizce bozulur; bu yüzden önce kontrol (deploy/README.md).
     [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok; yedek alıcı anahtarı gerekli (deploy/README.md: age-keygen)"
-    [[ -f "${HERE}/pki/intermediate.crt" && -f "${HERE}/pki/intermediate.key" && -f "${HERE}/pki/root.crt" && -f "${HERE}/pki/root.key" ]] \
-      || die "pki/ eksik; ad kısıtlı CA yok (deploy/host/ca/make-intermediate-ca.sh)"
+    if [[ "${TABTAB_LOCAL:-}" != 1 ]]; then
+      [[ -f "${HERE}/pki/intermediate.crt" && -f "${HERE}/pki/intermediate.key" && -f "${HERE}/pki/root.crt" && -f "${HERE}/pki/root.key" ]] \
+        || die "pki/ eksik; ad kısıtlı CA yok (deploy/host/ca/make-intermediate-ca.sh). Yalnız yerel kullanım için: TABTAB_LOCAL=1 ./stack up"
+    fi
     verify
     # Doğrulanan digest'in aynısı çekilir; etiket çözümlemesi yok.
     compose pull tabtab
     compose up -d --wait --remove-orphans
     ;;
   verify) verify ;;
-  enroll-code | recover | backup)
-    # Docker soketi yalnız CEO kullanıcısında olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6).
+  reset-password | enroll-code | recover | backup)
+    # Docker soketi yalnız yönetici kullanıcıda olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6; ADR-0008).
     load_release
     compose exec -T tabtab node apps/server/dist/cli.js "$cmd" ;;
   import-put)
@@ -287,5 +319,5 @@ case "$cmd" in
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
   logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
-  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|enroll-code|recover|backup|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
+  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|reset-password|enroll-code|recover|backup|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
 esac

@@ -14,7 +14,7 @@ Ajanlar (Claude Code gibi) TabTab'a **MCP** (Model Context Protocol) üzerinden 
 
 1. Tarayıcıda (CEO oturumunuz) **Ayarlar > Ajanlar** sekmesini açın. Ajan yoksa "Ajan ekle" bölümünden bir kimlik (küçük harf, rakam ve tire; harfle başlar; 2-40 karakter, ör. `backend-engineer`) ve görünen ad verin.
 2. Ajanın kartında **Token oluştur**'a basın. **Kapsamları**, **projeleri** (tümü ya da seçili) ve **süreyi** seçin. Arayüz 7, 30 ve 90 gün sunar (varsayılan 7); sunucu üst sınırı da 90 gündür, yine de kısa tutun.
-3. Oluşturma **passkey** ile onaylanır; onay, seçtiğiniz kapsam, proje ve süreye bağlanır.
+3. Oluşturma yalnız CEO oturumunuzla yapılır (passkey şart değil; politika isterse ek olarak sorulur). Ajan başka token üretemez.
 4. Düz token **yalnız bir kez** gösterilir. Biçimi `tt_agent_<ULID>_<43 karakter>` olur ve bu belgede hep `tt_agent_…` diye gösterilir. Kapatınca bir daha görülemez; kaybolursa yenisini oluşturun.
 
 Token'ı sohbete, e-postaya, ekran görüntüsüne ya da repoya koymayın. Sunucuda yalnız SHA-256 özeti ve ilk 12 karakteri saklanır (listede "önek" olarak görünür).

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // `npm run dev:http [-- --port N] [--dev-login]`: gerçek sunucu (development) + Vite (VITE_DATA_SOURCE=http, /api proxy).
-// Veri `.dev-data/` altında kalır (git dışı); ilk çalıştırmada migrate + demo-seed, passkey yoksa tek kullanımlık kayıt kodu basılır.
+// Veri `.dev-data/` altında kalır (git dışı); ilk çalıştırmada migrate + demo-seed. Giriş parolayladır (ADR-0008): süper admin yoksa
+// tarayıcıda ilk kurulum sihirbazı açılır (loopback'ten kod gerekmez). `--dev-login`: parolasız yerel oturum (yalnız geliştirme).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -102,24 +103,16 @@ for (;;) {
   await new Promise((r) => setTimeout(r, 200))
 }
 
-// Passkey yoksa: tek kullanımlık kayıt kodu (10 dk). Passkey kaydolunca .dev-data'da kalır, sonraki çalıştırmalar yeniden kullanır.
-let code = null
-try {
-  code = cli('enroll-code').trim()
-} catch {
-  /* etkin passkey var: kod gerekmez */
-}
-
 console.log('')
 console.log(`[dev:http] sunucu  : http://127.0.0.1:${serverPort} (yalnız bu makine)`)
 console.log(`[dev:http] arayüz  : ${origin}`)
-if (code) {
-  console.log(`[dev:http] ilk giriş: ${origin}/kurulum  adresini aç, Kayıt kodu: ${code}  (10 dk, tek kullanımlık; Touch ID ile passkey kaydolur)`)
-} else if (!devLogin) {
-  console.log(`[dev:http] giriş   : ${origin}  (kayıtlı passkey ile)`)
+if (devLogin) {
+  console.log(`[dev:http] dev-login: ${origin}/dev/login adresini aç (parolasız CEO oturumu; yalnız yerel geliştirme)`)
+  console.log('[dev:http] not: dev-login yer tutucu bir süper admin kaydı açar; gerçek parola için: node apps/server/dist/cli.js reset-password (host)')
+} else {
+  console.log(`[dev:http] giriş   : ${origin}  (ilk çalıştırmada kurulum sihirbazı süper admin kullanıcı adı + parola ister; sonra /giris)`)
+  console.log('[dev:http] parolasız hızlı giriş için: npm run dev:http -- --dev-login')
 }
-if (devLogin) console.log(`[dev:http] dev-login: ${origin}/dev/login adresini aç (passkey'siz CEO oturumu; yalnız yerel geliştirme)`)
-else console.log('[dev:http] passkey\'siz hızlı giriş için: npm run dev:http -- --dev-login')
 console.log('')
 
 vite = spawn('npx', ['vite', '--port', String(webPort), '--strictPort', '--host', 'localhost'], {

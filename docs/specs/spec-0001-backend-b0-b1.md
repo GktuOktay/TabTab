@@ -1,4 +1,6 @@
 Status: İmzalandı — CEO, 2026-11-18 (sohbette "İmzalıyorum"), sürüm R2. R2.2 değişiklikleri CEO ön onayı ile uygulandı (2026-11-18, sohbet)
+
+> **Güncelleme (R3, 2026-11-19):** ADR-0008 ile giriş parola + süper admin oldu; passkey/WebAuthn zorunlu değil, isteğe bağlı ek yöntemdir ve imza `method: session | passkey | demo` taşır. Bu belgedeki "passkey zorunlu / en az iki kimlik bilgisi / `webauthn` alt sınırı" ifadeleri ADR-0008 ile geçersizdir; ajan sınırı ve diğer kurallar aynıdır.
 Lane: 3
 
 # spec-0001 · Backend B0 (iskelet + kimlik) ve B1 (çekirdek kaynaklar + REST + MCP)

@@ -1,6 +1,6 @@
 # TabTab dağıtımı (Compose + Caddy)
 
-Bu dizin Colima VM'inde çalışan yığını tanımlar (`compose.yaml`, `Caddyfile`, `stack`). `./stack` CEO kullanıcısına aittir; ajan kullanıcısı çalıştıramaz.
+Bu dizin Docker yığınını tanımlar (`compose.yaml`, `compose.local.yaml`, `Caddyfile`, `stack`). Her Docker ana makinesinde çalışır (Linux, macOS, Windows WSL; ADR-0008). **Yerel mod:** `TABTAB_LOCAL=1 ./stack up` → `http://localhost:3000` (TLS/Caddy yok, yalnız 127.0.0.1). `compose.yaml` ise macOS sertleştirmeli yığındır (Colima, Caddy + ad kısıtlı CA, `/Library/TabTab` çapa dizinleri); `./stack` komutları ikisinde de aynıdır.
 
 Host kurulumu (Colima, ad kısıtlı CA, `pf`, çapa, ajan kullanıcısı, sınır kanıtı): [`host/KURULUM.md`](host/KURULUM.md).
 
@@ -21,10 +21,10 @@ chmod 600 ~/tabtab-backup.key
 ```sh
 cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TABTAB_VERSION, TABTAB_COMMIT
 ./stack up                              # cosign verify -> compose up
-./stack enroll-code                     # 8 kelimelik kod, 10 dk, tek kullanım; yalnız passkey yokken
-# tarayıcıda https://tabtab.home.arpa  (kurulum sihirbazı /baslangic sizi adım adım yönlendirir)
-./stack doctor                          # salt okunur ortam denetimi (Colima, portlar, CA, ajan kullanıcısı) + sıradaki adımlar
-./stack recover                         # cihaz kaybı: kurtarma kodu (tüm oturumlar düşer)
+# tarayıcıda http://localhost:3000 (yerel) ya da https://tabtab.home.arpa; sihirbaz /baslangic süper admin oluşturmanızı ister
+./stack doctor                          # salt okunur ortam denetimi (Docker, portlar; macOS'ta Colima/CA/ajan kullanıcısı da) + sıradaki adımlar
+./stack reset-password                  # parola unutuldu: tek kullanımlık kod (10 dk); giriş ekranında "Parolamı unuttum"
+./stack recover                         # isteğe bağlı passkey için kurtarma kodu
 ./stack backup                          # şifreli yedek -> /backups hacmi
 ./stack update --image <ref@sha256:…> --version <x.y.z>   # doğrula -> yedek -> migration -> sağlık; hatada otomatik geri dönüş
 ./stack restore <daily-….db.age> --identity <anahtar>     # şifreli yedekten geri yükle
@@ -39,7 +39,8 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 | `NODE_ENV` | `production` | `development`/`test` çapa, yedek dizinlerini kapatır |
 | `HOST`, `PORT` | `0.0.0.0`, `3000` | Dinleme adresi (yalnız Compose ağında yayınlanır) |
 | `TABTAB_ORIGIN` | `https://tabtab.home.arpa` | WebAuthn ve CSRF `Origin` karşılaştırması; yol içermez |
-| `TABTAB_RP_ID` | `tabtab.home.arpa` | WebAuthn rp.id; boşsa `TABTAB_ORIGIN` ana makine adı. Dondurulmuş: değişirse tüm passkey'ler geçersiz olur |
+| `TABTAB_SESSION_IDLE_HOURS` | `12` | Oturum boşta kalma süresi (saat, kayan); mutlak süre 7 gün |
+| `TABTAB_RP_ID` | `tabtab.home.arpa` (yerel modda `localhost`) | İsteğe bağlı passkey için WebAuthn rp.id; boşsa `TABTAB_ORIGIN` ana makine adı. Dondurulmuş: değişirse tüm passkey'ler geçersiz olur |
 | `TABTAB_TRUSTED_PROXY` | `172.30.0.2/32` | Yalnız Caddy'nin Compose ağı adresi; `true`/loopback/geniş blok reddedilir |
 
 Güvenilir proxy denetimi (appsec N-3): `NODE_ENV=production` iken sunucu açılışta şunları doğrular, biri tutmazsa 78 koduyla başlamaz (geliştirmede yalnız uyarır): `TABTAB_TRUSTED_PROXY` tek ve tam bir IPv4 adresi olmalı (liste, `/24` gibi blok, `0.0.0.0`, `true` yasak); adres compose'taki Caddy adresiyle (`172.30.0.2`) eşleşmeli; sunucu herkese açık bir arayüzde dinlememeli (`HOST=0.0.0.0` yalnız tüm arayüzler özel/loopback ise geçer). `/readyz` aynı sonucu `proxy_trust` kontrolü olarak yalnız kodla bildirir (`proxy_not_exact_ip`, `proxy_mismatch`, `public_listen`); ayar değeri sızmaz. Üretimde ayrıca güvenilir proxy dışından gelen `X-Forwarded-For` taşıyan istek 400 ile reddedilir ve olay dakikada en fazla bir kez günlüğe yazılır. Caddy adresini ya da alt ağı değiştirirseniz `compose.yaml` ile `apps/server/src/config.ts` `DEFAULT_TRUSTED_PROXY` birlikte güncellenmelidir.
