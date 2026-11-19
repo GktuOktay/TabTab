@@ -41,7 +41,7 @@ function decode(s: string, lenient = false): string {
 /** Küçük, katı XML ayrıştırıcı (yalnız öğe/öznitelik/metin). */
 function parseXml(src: string): El {
   if (/<!DOCTYPE|<!ENTITY|<!ELEMENT|<!ATTLIST/i.test(src)) fail('dtd_not_allowed')
-  const text = src.replace(/^﻿/, '')
+  const text = src.replace(/^\uFEFF/, '')
   const root: El = { name: '#root', attrs: {}, kids: [], text: '' }
   const stack: El[] = [root]
   const tag = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?([\s\S]*?)\?>|<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/g

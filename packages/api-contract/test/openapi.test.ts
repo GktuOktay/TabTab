@@ -75,6 +75,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/views'], ['post', '/views'], ['delete', '/views/{id}'],
       // WP-9: Penpot bağlantıları
       ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],
+      // WP-19: karar zaman çizelgesi, ajan karnesi, sözlük, draw.io
+      ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
     ]
