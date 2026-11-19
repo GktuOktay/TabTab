@@ -541,6 +541,31 @@ export interface AgentWorkRepo {
   setPaused(agentId: string, paused: boolean): Promise<Result<null>>
 }
 
+/* ---------- Pano özeti (GET /dashboard/summary) ---------- */
+export interface DashProjectStat {
+  projectId: string
+  phaseTitle: string | null
+  cycle: { name: string; done: number; total: number } | null
+  questions: number
+  signatures: number
+  approvals: number
+  overdue: number
+  blocked: number
+}
+export interface DashSummary {
+  counts: { openQuestions: number; pendingApprovals: number; openExpectations: number; unreadNotifications: number; overdue: number; blocked: number }
+  /** Kuyruk her türden en eski ≤50 açık kayıt; toplamlar `counts`'ta. */
+  questions: Question[]
+  approvals: Approval[]
+  expectations: Expectation[]
+  notifications: AppNotification[]
+  delivered: Delivery[]
+  projects: DashProjectStat[]
+}
+export interface DashboardRepo {
+  summary(projects?: string[]): Promise<Result<DashSummary>>
+}
+
 /* ---------- spec-0007: TabTab Runner ---------- */
 export interface RunnerSettingsInfo {
   enabled: boolean
@@ -678,6 +703,8 @@ export interface Repo {
   agentWork: AgentWorkRepo
   /** spec-0007 */
   runner: RunnerRepo
+  /** Pano özeti: tek istek */
+  dashboard: DashboardRepo
   /** WP-8 */
   plans: PlansRepo
 }

@@ -24,9 +24,7 @@ const BUDGET_MS = 1_000
 const MAX_LOAD = 1.5 // çekirdek başına 1 dk yük ortalaması bunu aşarsa ölçüm geçersiz sayılır
 
 test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)', async ({ ceo, api }) => {
-  test.setTimeout(260_000)
-  // Bu proje ayrı işçide koşar (istek sayacı sıfır) ama sunucunun CEO istek penceresi (600/dk) önceki projeyle ortaktır: pencere dolmuşsa Pano "Çok fazla deneme" verir. Pencerenin boşalmasını bekle.
-  await new Promise((r) => setTimeout(r, 65_000))
+  test.setTimeout(180_000)
   const pa = await api.project('PFA', 'Perf A')
   const pb = await api.project('PFB', 'Perf B')
   const db = new Database(process.env.E2E_DB!)
@@ -81,8 +79,19 @@ test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)'
     const t = r.timing()
     if (r.url().includes('/api/v1/')) slow.push({ url: r.url().replace(/^.*\/api\/v1/, ''), ms: Math.round(t.responseEnd) })
   })
+  // Her yüklemede API isteği sayısı ve durumları (hangi uçlar kaç kez, 429 var mı).
+  let calls: Array<{ path: string; status: number }> = []
+  ceo.on('response', (r) => {
+    if (r.url().includes('/api/v1/')) calls.push({ path: r.url().replace(/^.*\/api\/v1/, '').replace(/\?.*$/, ''), status: r.status() })
+  })
+  const summarize = () => {
+    const by = new Map<string, number>()
+    for (const c of calls) by.set(`${c.path} ${c.status}`, (by.get(`${c.path} ${c.status}`) ?? 0) + 1)
+    return { total: calls.length, limited: calls.filter((c) => c.status === 429).length, top: [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12) }
+  }
   const load = async (): Promise<number> => {
     slow.length = 0
+    calls = []
     await ceo.goto('about:blank')
     await ceo.goto('/', { waitUntil: 'commit' })
     const kpi = ceo.getByRole('link', { name: /^Açık sorular: [1-9]\d*$/ })
@@ -91,6 +100,11 @@ test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)'
   }
   const loadPerCpu = loadavg()[0]! / cpus().length
   await load() // ısınma
+  const warm = summarize()
+  console.warn('[perf] ısınma istekleri:', JSON.stringify(warm))
+  // Pano ilk yüklemesi sunucu özetiyle (GET /dashboard/summary) tek istek: tüm kayıtlar sayfa sayfa çekilmez.
+  expect(warm.limited).toBe(0)
+  expect(warm.total).toBeLessThanOrEqual(10)
   const warmSlow = [...slow].sort((a, b) => b.ms - a.ms).slice(0, 6)
   const runs: number[] = []
   for (let i = 0; i < 3; i++) runs.push(await load())

@@ -98,16 +98,20 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
       void invalidateData(qc)
       return
     }
-    if (type === 'counter') queue(keys.counters)
-    else if (type === 'notification') {
+    if (type === 'counter') {
+      queue(keys.counters)
+      queue(['dashboard'])
+    } else if (type === 'notification') {
       queue(keys.list('notifications'))
       queue(keys.counters)
+      queue(['dashboard'])
     } else if (type === 'message') {
       queue(chatKeys.channels)
       if (typeof data.channelId === 'string') queue(chatKeys.messages(data.channelId))
     } else if (type === 'record.changed') {
       const t = String(data.type ?? '')
       const id = String(data.id ?? '')
+      queue(['dashboard']) // Pano özeti kayıt değişikliklerinden (soru, onay, beklenen, iş, teslim...) etkilenir
       if (t === 'channel') queue(chatKeys.channels)
       // WP-4: iş kilidi/ajan değişince Ajanlar masası ve iş satırı rozetleri yenilenir.
       if (t === 'issue_claim' || t === 'agent' || t === 'agent_work_setting' || t === 'issue') queue(['agentwork'])

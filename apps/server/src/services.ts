@@ -4,6 +4,7 @@ import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
 import { PlansService } from './plans/service.js'
+import { DashboardService } from './dashboard/service.js'
 import type { AuditService } from './audit/service.js'
 import { ChallengeService } from './auth/challenges.js'
 import { EnrollCodeService } from './auth/enroll-codes.js'
@@ -106,6 +107,8 @@ export interface Services {
   releaseNotes: ReleaseNotesService
   /** WP-8: müşteri planı / teknik plan, müşteri özeti, dışa aktarma */
   plans: PlansService
+  /** Pano özeti (tek istek) */
+  dashboard: DashboardService
 }
 
 export interface ServicesDeps {
@@ -144,6 +147,7 @@ export function createServices(d: ServicesDeps): Services {
   const approvals = new ApprovalService(core, specs, policies)
   const executor = d.gitExecutor ?? (d.config.gitExecutor === 'fake' ? new FakeGitExecutor(fakeLogPath(d.config.dataDir)) : new GitCliExecutor())
   const misc = new MiscService(core)
+  const planning = new PlanningService(core)
   const issues = new IssueService(work)
   const projects = new ProjectService(work)
   const docsRepo = new DocsRepo(d.db)
@@ -173,7 +177,8 @@ export function createServices(d: ServicesDeps): Services {
     approvals,
     policies,
     misc,
-    planning: new PlanningService(core),
+    planning,
+    dashboard: new DashboardService(core, { questions, approvals, misc, planning }),
     git: new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi }),
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,

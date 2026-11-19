@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bell, CircleHelp, ClipboardList, OctagonAlert, ShieldCheck, TimerOff, type LucideIcon } from 'lucide-react'
 import { EmptyState, PageHeader, RelativeTime, Skeleton, cx } from '../../ui'
-import { useActions, useAllProjects, useApprovals, useExpectations, useIssues, useNotifications, useQuestions } from '../../data'
+import { useActions } from '../../data'
 import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
-import { isOverdue, useDashData } from './mocks'
+import { isOverdue, usePanoData, usePanoStatus } from './mocks'
 import { ActivityFeed, ProjectDot, Section } from './parts'
 import { DecisionQueue, ProjectList } from './DashboardPanels'
 import type { QueueKind } from './queueLib'
@@ -26,15 +26,13 @@ const KINDS: Array<QueueKind | 'all'> = ['all', 'soru', 'onay', 'beklenen']
 
 /** "/": Pano. KPI kartları, karar kuyruğu, projeler, ajan etkinliği, son teslimler. Kapsam ve müşteri görünümüne uyar. */
 export function WaitingPage() {
-  const d = useDashData()
+  const d = usePanoData()
   const { multi } = useScope()
   const to = useScopedTo()
   const { decideApproval } = useActions()
   const [params, setParams] = useSearchParams()
   const [rejectFor, setRejectFor] = useState<{ id: string; title: string } | null>(null)
-  const reads = [useAllProjects(), useQuestions(), useApprovals(), useExpectations(), useIssues(), useNotifications()]
-  const failed = reads.find((r) => r.status === 'error')
-  const loading = reads.some((r) => r.status === 'loading')
+  const { failed, loading } = usePanoStatus()
 
   const raw = params.get('k')
   const filter = (KINDS as string[]).includes(raw ?? '') ? (raw as QueueKind | 'all') : 'all'
@@ -46,25 +44,30 @@ export function WaitingPage() {
       return p
     }, { replace: true })
 
-  const unread = d.notifications.filter((n) => !n.read)
-  const blocked = d.issues.filter((i) => i.status === 'blocked').length
-  const overdue = d.issues.filter((i) => isOverdue(i)).length
+  // http: sayılar sunucudan (SQL COUNT); mock: istemcide hesaplanır.
+  const t = d.totals
+  const unread = t ? t.unreadNotifications : d.notifications.filter((n) => !n.read).length
+  const blocked = t ? t.blocked : d.issues.filter((i) => i.status === 'blocked').length
+  const overdue = t ? t.overdue : d.issues.filter((i) => isOverdue(i)).length
+  const openQuestions = t ? t.openQuestions : d.openQuestions.length
+  const pendingApprovals = t ? t.pendingApprovals : d.pendingApprovals.length
+  const waiting = t ? t.openExpectations : d.waiting.length
   const delivered = [...d.deliveries].filter((x) => x.status === 'delivered').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5)
   const description = d.customerView ? 'Müşteri görünümü: yalnız müşteriye açık kayıtlar.' : 'Karar, onay ve iş bekleyen her şey; canlı güncellenir.'
 
   let body: React.ReactNode
-  if (failed) {
-    body = <div role="alert"><EmptyState icon={OctagonAlert} title="Pano yüklenemedi" description={failed.error ?? 'Sunucuya ulaşılamadı. Biraz sonra yeniden deneyin.'} /></div>
+  if (failed !== undefined) {
+    body = <div role="alert"><EmptyState icon={OctagonAlert} title="Pano yüklenemedi" description={failed || 'Sunucuya ulaşılamadı. Biraz sonra yeniden deneyin.'} /></div>
   } else if (loading && d.projects.length === 0) {
     body = <div className="dash-skel"><Skeleton height={72} /><Skeleton lines={6} /></div>
   } else {
     body = (
       <>
         <div className="kpi-grid" role="group" aria-label="Özet sayaçları">
-          <Kpi label="Açık sorular" n={d.openQuestions.length} tone="q" to={to('/sorular')} icon={CircleHelp} />
-          <Kpi label="İmza/onay bekleyen" n={d.pendingApprovals.length} tone="w" to={to('/onaylar')} icon={ShieldCheck} />
-          <Kpi label="Beklenenler" n={d.waiting.length} tone="e" to={to('/?k=beklenen')} icon={ClipboardList} />
-          <Kpi label="Okunmamış bildirim" n={unread.length} tone="n" to={to('/bildirimler')} icon={Bell} />
+          <Kpi label="Açık sorular" n={openQuestions} tone="q" to={to('/sorular')} icon={CircleHelp} />
+          <Kpi label="İmza/onay bekleyen" n={pendingApprovals} tone="w" to={to('/onaylar')} icon={ShieldCheck} />
+          <Kpi label="Beklenenler" n={waiting} tone="e" to={to('/?k=beklenen')} icon={ClipboardList} />
+          <Kpi label="Okunmamış bildirim" n={unread} tone="n" to={to('/bildirimler')} icon={Bell} />
           <Kpi label="Geciken işler" n={overdue} tone="e" to={to('/isler?qk=overdue')} icon={TimerOff} />
           <Kpi label="Engelli işler" n={blocked} tone="w" to={to('/isler?f.status=blocked')} icon={OctagonAlert} />
         </div>

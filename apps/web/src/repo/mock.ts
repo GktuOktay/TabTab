@@ -294,6 +294,7 @@ export function createMockRepo(): Repo {
       updateSettings: UNSUPPORTED,
       setPaused: UNSUPPORTED,
     },
+    dashboard: { summary: UNSUPPORTED },
     runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
     plans: { set: UNSUPPORTED, ensure: UNSUPPORTED, summary: UNSUPPORTED, createItem: UNSUPPORTED, patchItem: UNSUPPORTED, deleteItem: UNSUPPORTED, exportUrl: () => '' },
   }

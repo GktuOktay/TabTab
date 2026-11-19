@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { NotificationCenter, pushFlag, type NotificationAction, type NotificationEntry } from '../ui'
-import { useActions, useActiveProject, useApprovals, useCustomerView, useNotifications, useRawProjects, useSpecs } from '../data'
+import { useActions, useActiveProject, useCustomerView, useRawProjects, useRecords } from '../data'
 import { SignModal } from '../features/specs/SignModal'
 import { useScope } from '../mocks/scope'
 import { isVisible } from '../mocks/selectors'
@@ -12,9 +12,10 @@ import { useOverlays } from './overlays'
 export function NotificationHost() {
   const navigate = useNavigate()
   const { ncOpen, ncTab, closeNotifications, setNcTab } = useOverlays()
-  const notifications = useNotifications().data
-  const approvals = useApprovals().data
-  const specs = useSpecs().data
+  // Listeler yalnız bildirim merkezi açıkken çekilir (rozet sayaçtan gelir).
+  const notifications = useRecords('notifications', ncOpen).data
+  const approvals = useRecords('approvals', ncOpen).data
+  const specs = useRecords('specs', ncOpen).data
   const active = useActiveProject()
   const activeId = active?.id
   const customerView = useCustomerView()

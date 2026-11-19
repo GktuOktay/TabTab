@@ -2,7 +2,8 @@ import { useId } from 'react'
 import { NavLink } from 'react-router-dom'
 import { CircleHelp, LayoutDashboard, Settings } from 'lucide-react'
 import { CountBadge, CustomerViewToggle, ScopePicker, cx } from '../ui'
-import { useActions, useAllProjects, useCustomerView, useQuestions, useSpecs } from '../data'
+import { useActions, useAllProjects, useCounts, useCustomerView, useQuestions, useSpecs } from '../data'
+import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
@@ -17,14 +18,24 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
+/** Soru rozeti: http'de sunucu sayacı (`/counters`, tüm soruları çekmez); mock'ta store'dan. */
+function useQuestionBadgeHttp(): number {
+  return useCounts().questions
+}
+function useQuestionBadgeMock(): number {
+  const scope = useScope()
+  const questions = useQuestions().data
+  return questions.filter((q) => scope.ids.includes(q.projectId) && q.status === 'open').length
+}
+const useQuestionBadge: () => number = DATA_SOURCE === 'http' ? useQuestionBadgeHttp : useQuestionBadgeMock
+
 /** Sol menü: kapsam seçici (üstte ayrı satır), "Pano" bağlantısı, Çalışma/Bilgi/Müşteri grupları (başlıklar sabit, girinti yok), altta tek "Projeler" bağlantısı, müşteri görünümü ve ayarlar. */
 export function Sidebar() {
   const scope = useScope()
   const scoped = useScopedTo()
   const projects = useAllProjects().data
-  const questions = useQuestions().data
+  const openQuestions = useQuestionBadge()
   const specs = useSpecs().data
-  const openQuestions = questions.filter((q) => scope.ids.includes(q.projectId) && q.status === 'open').length
   const awaitingSpecs = specs.filter((x) => scope.ids.includes(x.projectId) && x.status === 'awaiting_signature').length
   const customerView = useCustomerView()
   const { setCustomerView } = useActions()

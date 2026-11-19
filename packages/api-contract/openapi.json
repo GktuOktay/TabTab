@@ -6584,6 +6584,302 @@
         ],
         "additionalProperties": false
       },
+      "DashboardSummary": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/DashboardCounts"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            }
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approval"
+            }
+          },
+          "expectations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Expectation"
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "delivered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryView"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardProjectStat"
+            }
+          }
+        },
+        "required": [
+          "counts",
+          "questions",
+          "approvals",
+          "expectations",
+          "notifications",
+          "delivered",
+          "projects"
+        ],
+        "additionalProperties": false
+      },
+      "DashboardCounts": {
+        "type": "object",
+        "properties": {
+          "openQuestions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingApprovals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "openExpectations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unreadNotifications": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "overdue": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "openQuestions",
+          "pendingApprovals",
+          "openExpectations",
+          "unreadNotifications",
+          "overdue",
+          "blocked"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Delivery"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "issueIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                }
+              }
+            },
+            "required": [
+              "issueIds"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "phaseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "internal"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "rowVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Satır sürümü (ETag). Spec içerik sürümü versionN ile karıştırılmaz."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "in_review",
+              "delivered",
+              "failed"
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "pr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ci": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "running",
+              "none"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "releaseNotes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "phaseId",
+          "projectId",
+          "visibility",
+          "createdAt",
+          "updatedAt",
+          "rowVersion",
+          "status",
+          "repo",
+          "pr",
+          "ci",
+          "version",
+          "releaseNotes"
+        ],
+        "additionalProperties": false
+      },
+      "DashboardProjectStat": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "phaseTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cycle": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "done",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "questions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "signatures": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approvals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "overdue": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "projectId",
+          "phaseTitle",
+          "cycle",
+          "questions",
+          "signatures",
+          "approvals",
+          "overdue",
+          "blocked"
+        ],
+        "additionalProperties": false
+      },
       "Counters": {
         "type": "object",
         "properties": {
@@ -7868,137 +8164,6 @@
           "items",
           "nextCursor",
           "total"
-        ],
-        "additionalProperties": false
-      },
-      "DeliveryView": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Delivery"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "issueIds": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-                  "description": "ULID",
-                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
-                }
-              }
-            },
-            "required": [
-              "issueIds"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "Delivery": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "ULID",
-            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
-          },
-          "key": {
-            "type": "string",
-            "minLength": 1
-          },
-          "title": {
-            "type": "string"
-          },
-          "phaseId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "ULID",
-            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
-          },
-          "projectId": {
-            "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "ULID",
-            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
-          },
-          "visibility": {
-            "type": "string",
-            "enum": [
-              "customer",
-              "internal"
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "ISO 8601 UTC"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "ISO 8601 UTC"
-          },
-          "rowVersion": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Satır sürümü (ETag). Spec içerik sürümü versionN ile karıştırılmaz."
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "planned",
-              "in_review",
-              "delivered",
-              "failed"
-            ]
-          },
-          "repo": {
-            "type": "string"
-          },
-          "pr": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "ci": {
-            "type": "string",
-            "enum": [
-              "passed",
-              "failed",
-              "running",
-              "none"
-            ]
-          },
-          "version": {
-            "type": "string"
-          },
-          "releaseNotes": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "title",
-          "phaseId",
-          "projectId",
-          "visibility",
-          "createdAt",
-          "updatedAt",
-          "rowVersion",
-          "status",
-          "repo",
-          "pr",
-          "ci",
-          "version",
-          "releaseNotes"
         ],
         "additionalProperties": false
       },
@@ -24808,6 +24973,77 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboard/summary": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Pano özeti: sayaçlar (SQL COUNT), eski-önce karar kuyruğu, proje satırı istatistikleri, son teslimler",
+        "description": "Pano ilk yüklemesi tek istek. Kuyruk her türden en eski 50 açık kayıt; toplamlar `counts`.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Proje kodu ya da id, virgüllü."
+            },
+            "required": false,
+            "description": "Proje kodu ya da id, virgüllü.",
+            "name": "project",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummary"
                 }
               }
             }

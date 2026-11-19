@@ -123,7 +123,8 @@ function useMockOne<K extends 'issues' | 'questions' | 'decisions' | 'specs'>(ke
 type One = 'issues' | 'questions' | 'decisions' | 'specs'
 const useRecordHttp = <K extends One>(key: K, idOrKey: string | undefined) => {
   // Anahtar (SRI-42) ile açılan işler önce listeden id'ye çözülür.
-  const list = useHttpRecords('issues', key === 'issues')
+  // Liste yalnız anahtarla (SRI-42) açılan işte gerekir; kimliksiz ya da ULID ile açılışta (örn. her sayfadaki ekmek kırıntısı) hiç çekilmez.
+  const list = useHttpRecords('issues', key === 'issues' && !!idOrKey && !ULID.test(idOrKey))
   const id = idOrKey && !ULID.test(idOrKey) && key === 'issues' ? list.data.find((x) => x.key.toLowerCase() === idOrKey.toLowerCase())?.id : idOrKey
   const one = useHttpOne(key, id)
   if (idOrKey && !id && list.status === 'loading') return { data: undefined, status: 'loading' as const }

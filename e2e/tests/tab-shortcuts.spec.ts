@@ -51,7 +51,12 @@ test('Tab: Pano kuyruğunda Tab soruyu önerilen şıkla cevaplar ve sonraki sat
   const list = ceo.getByRole('list', { name: 'Sıradaki kararlar' })
   // Kuyruk sayfalıdır (8): satır görünene dek "Daha fazla göster".
   const reveal = async (row: Locator) => {
-    for (let i = 0; i < 20 && (await row.count()) === 0; i++) await ceo.getByRole('button', { name: /Daha fazla göster/ }).click()
+    await expect(list).toBeVisible() // kuyruk yüklenene dek bekle (yüklenmemişken satır sayısı 0'dır)
+    for (let i = 0; i < 20 && (await row.count()) === 0; i++) {
+      const more = ceo.getByRole('button', { name: /Daha fazla göster/ })
+      if ((await more.count()) === 0) break // tümü gösteriliyor
+      await more.click()
+    }
     await expect(row).toBeVisible()
   }
   await ceo.goto('/')

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { useAllProjects, useApprovals, usePlanRecords, useCustomerView, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
+import { useAllProjects, useApprovals, usePlanRecords, useCustomerView, useDashSummary, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
+import { DATA_SOURCE, type DashProjectStat, type DashSummary } from '../../repo'
 import { visibleRecords } from '../../mocks/selectors'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '@tabtab/domain'
@@ -20,6 +21,12 @@ export interface DashData {
   issues: Issue[]
   /** Kapsamdaki proje id'leri. */
   ids: string[]
+}
+
+/** Pano verisi: mock'ta `DashData` (hepsi istemcide), http'de sunucu özeti (`totals` SQL sayıları, `projectStats` proje başına, `issues` boş). */
+export interface PanoData extends DashData {
+  totals?: DashSummary['counts']
+  projectStats?: Map<string, DashProjectStat>
 }
 
 /** Müşteri görünümü ve global kapsam uygulanmış pano verisi (store değişince yeniden hesaplanır). */
@@ -146,3 +153,55 @@ export function useProjectStats(projects: Project[]): Record<string, ProjectStat
     return out
   }, [projects, cv, phases, issues, questions, approvals, specs, risks])
 }
+
+/* ---------- Pano (WaitingPage): http'de tek istek ---------- */
+
+function usePanoHttp(): PanoData {
+  const { scope, ids } = useScope()
+  const cv = useCustomerView()
+  const projects = useAllProjects().data
+  const sum = useDashSummary(scope)
+  return useMemo(() => {
+    const inScope = new Set(ids)
+    const d = sum.data
+    return {
+      customerView: cv,
+      projects: visibleRecords(projects, cv).filter((p) => inScope.has(p.id)),
+      openQuestions: d.questions,
+      pendingApprovals: d.approvals,
+      waiting: d.expectations,
+      risks: [],
+      notifications: d.notifications,
+      deliveries: d.delivered,
+      issues: [],
+      ids,
+      totals: d.counts,
+      projectStats: new Map(d.projects.map((x) => [x.projectId, x])),
+    }
+  }, [sum.data, projects, ids, cv])
+}
+
+function usePanoMock(): PanoData {
+  return useDashData()
+}
+
+export const usePanoData: () => PanoData = DATA_SOURCE === 'http' ? usePanoHttp : usePanoMock
+
+/** Pano yükleme durumu: http'de özet + proje listesi, mock'ta altı liste. */
+export interface PanoStatus {
+  failed: string | undefined
+  loading: boolean
+}
+function usePanoStatusHttp(): PanoStatus {
+  const { scope } = useScope()
+  const sum = useDashSummary(scope)
+  const prj = useAllProjects()
+  const failed = [sum, prj].find((r) => r.status === 'error')
+  return { failed: failed ? (failed.error ?? '') : undefined, loading: sum.status === 'loading' || prj.status === 'loading' }
+}
+function usePanoStatusMock(): PanoStatus {
+  const reads = [useAllProjects(), useQuestions(), useApprovals(), useExpectations(), useIssues(), useNotifications()]
+  const failed = reads.find((r) => r.status === 'error')
+  return { failed: failed ? (failed.error ?? '') : undefined, loading: reads.some((r) => r.status === 'loading') }
+}
+export const usePanoStatus: () => PanoStatus = DATA_SOURCE === 'http' ? usePanoStatusHttp : usePanoStatusMock

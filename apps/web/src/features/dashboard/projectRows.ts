@@ -1,5 +1,8 @@
+import { useMemo } from 'react'
 import type { Cycle, Issue, Project } from '@tabtab/domain'
-import { isOverdue, type DashData } from './mocks'
+import { usePlanRecords, useIssueMeta } from '../../data'
+import { DATA_SOURCE } from '../../repo'
+import { isOverdue, type DashData, type PanoData } from './mocks'
 
 export interface ProjectRow {
   project: Project
@@ -40,3 +43,39 @@ export function buildProjectRows(d: DashData, cycles: Cycle[], phases: Array<{ i
   })
   return rows.sort((a, b) => b.needs - a.needs || b.overdue + b.blocked - (a.overdue + a.blocked) || a.project.title.localeCompare(b.project.title, 'tr'))
 }
+
+const sortRows = (rows: ProjectRow[]): ProjectRow[] => rows.sort((a, b) => b.needs - a.needs || b.overdue + b.blocked - (a.overdue + a.blocked) || a.project.title.localeCompare(b.project.title, 'tr'))
+
+/** http: satırlar sunucunun proje başına istatistiklerinden (`/dashboard/summary`); iş/cycle/faz listeleri çekilmez. */
+export function buildStatRows(d: PanoData): ProjectRow[] {
+  return sortRows(
+    d.projects.map((project): ProjectRow => {
+      const s = d.projectStats?.get(project.id)
+      const questions = s?.questions ?? 0
+      const signatures = s?.signatures ?? 0
+      const approvals = s?.approvals ?? 0
+      const c = s?.cycle
+      return {
+        project,
+        phase: s?.phaseTitle ?? null,
+        cycle: c ? { name: c.name, done: c.done, total: c.total, pct: c.total ? Math.round((c.done / c.total) * 100) : 0 } : null,
+        questions,
+        signatures,
+        approvals,
+        needs: questions + signatures + approvals,
+        overdue: s?.overdue ?? 0,
+        blocked: s?.blocked ?? 0,
+      }
+    }),
+  )
+}
+
+function useStatRows(d: PanoData): ProjectRow[] {
+  return useMemo(() => buildStatRows(d), [d])
+}
+function useLocalRows(d: PanoData): ProjectRow[] {
+  const cycles = useIssueMeta().data.cycles
+  const phases = usePlanRecords('phases')
+  return useMemo(() => buildProjectRows(d, cycles, phases), [d, cycles, phases])
+}
+export const useProjectRows: (d: PanoData) => ProjectRow[] = DATA_SOURCE === 'http' ? useStatRows : useLocalRows

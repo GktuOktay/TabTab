@@ -2,12 +2,12 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, Checkbox, ConfirmDialog, Lozenge, ProjectBadge, RelativeTime, Segmented, cx } from '../../ui'
 import { usePreferences } from '../../app/preferences'
-import { useActions, usePlanRecords, useIssueMeta } from '../../data'
+import { useActions } from '../../data'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { recommendedAnswer } from '../questions/answerInput'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
-import type { DashData } from './mocks'
-import { buildProjectRows } from './projectRows'
+import type { PanoData } from './mocks'
+import { useProjectRows } from './projectRows'
 import { Bar, DoneButton, ProjectDot, Section } from './parts'
 
 const PAGE = 8
@@ -18,7 +18,7 @@ export const resetTabConfirm = () => {
   sessionConfirmed = false
 }
 
-export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; filter: QueueKind | 'all'; onFilter: (k: QueueKind | 'all') => void; onReject: (a: { id: string; title: string }) => void }) {
+export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; filter: QueueKind | 'all'; onFilter: (k: QueueKind | 'all') => void; onReject: (a: { id: string; title: string }) => void }) {
   const nav = useNavigate()
   const { multi } = useScope()
   const { answerQuestion, answerTyped, decideApproval } = useActions()
@@ -31,7 +31,11 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
   const [pending, setPending] = useState<{ q: NonNullable<QueueItem['question']>; next: string | null } | null>(null)
   const [never, setNever] = useState(false)
   const items = filter === 'all' ? all : all.filter((x) => x.kind === filter)
-  const options: Array<{ value: QueueKind | 'all'; label: string }> = [{ value: 'all', label: `Hepsi ${all.length}` }, ...(['soru', 'onay', 'beklenen'] as QueueKind[]).map((k) => ({ value: k, label: `${QUEUE_KIND_LABEL[k]} ${all.filter((x) => x.kind === k).length}` }))]
+  // http: toplamlar sunucudan (kuyrukta her türden en eski 50 kayıt yüklenir); mock: kuyruk tamdır.
+  const totalOf = (k: QueueKind): number => (d.totals ? { soru: d.totals.openQuestions, onay: d.totals.pendingApprovals, beklenen: d.totals.openExpectations }[k] : all.filter((x) => x.kind === k).length)
+  const grand = totalOf('soru') + totalOf('onay') + totalOf('beklenen')
+  const options: Array<{ value: QueueKind | 'all'; label: string }> = [{ value: 'all', label: `Hepsi ${grand}` }, ...(['soru', 'onay', 'beklenen'] as QueueKind[]).map((k) => ({ value: k, label: `${QUEUE_KIND_LABEL[k]} ${totalOf(k)}` }))]
+  const truncated = !!d.totals && grand > all.length
 
   const visibleItems = items.slice(0, shown)
   const focusRow = (id: string | null) => {
@@ -120,7 +124,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
   }
 
   return (
-    <Section id="q-list" title="Sıradaki kararların" count={all.length} tone="n">
+    <Section id="q-list" title="Sıradaki kararların" count={grand} tone="n">
       <div className="dash-q-h">
         <Segmented<QueueKind | 'all'> aria-label="Karar türü" value={filter} onChange={onFilter} options={options} />
       </div>
@@ -141,6 +145,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
           ))}
         </ul>
       )}
+      {truncated && items.length <= shown && <p className="subtle small" role="note">Her türden en eski kayıtlar listelendi; kalanlar Sorular ve Onaylar sayfalarında.</p>}
       {items.length > shown && <div className="dash-more"><Button size="sm" variant="subtle" onClick={() => setShown(shown + PAGE)}>Daha fazla göster ({items.length - shown})</Button></div>}
       <ConfirmDialog
         open={!!pending}
@@ -166,11 +171,9 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: DashData; 
   )
 }
 
-export function ProjectList({ d }: { d: DashData }) {
+export function ProjectList({ d }: { d: PanoData }) {
   const to = useScopedTo()
-  const cycles = useIssueMeta().data.cycles
-  const phases = usePlanRecords('phases')
-  const rows = useMemo(() => buildProjectRows(d, cycles, phases), [d, cycles, phases])
+  const rows = useProjectRows(d)
   return (
     <Section id="h-list" title="Projeler" actions={<Link to={to('/projeler')}>Tümü</Link>}>
       {rows.length === 0 ? <p className="subtle">Kapsamda proje yok.</p> : (

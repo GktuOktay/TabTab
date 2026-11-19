@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, FolderKanban, Hash, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
 import { useScope } from '../mocks/scope'
-import { useActions, useAllProjects, useCustomerView, useDecisions, useIssues, useQuestions, useSpecs } from '../data'
+import { useActions, useAllProjects, useCustomerView, useRecords } from '../data'
 import { isVisible } from '../mocks/selectors'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
 import { useOverlays } from './overlays'
@@ -15,10 +15,11 @@ export function CommandHost() {
   const navigate = useNavigate()
   const { paletteOpen, setPalette, openNotifications, openQuick, openProjectForm, toggleSide } = useOverlays()
   const projects = useAllProjects().data
-  const questions = useQuestions().data
-  const specs = useSpecs().data
-  const decisions = useDecisions().data
-  const tasks = useIssues().data
+  // Kayıt listeleri yalnız palet açıkken çekilir (http'de her sayfada tüm işleri/soruları çekmek yüzlerce istek eder; yazınca sunucu araması zaten var).
+  const questions = useRecords('questions', paletteOpen).data
+  const specs = useRecords('specs', paletteOpen).data
+  const decisions = useRecords('decisions', paletteOpen).data
+  const tasks = useRecords('issues', paletteOpen).data
   const customerView = useCustomerView()
   const { scope, setScope } = useScope()
   const { setCustomerView } = useActions()

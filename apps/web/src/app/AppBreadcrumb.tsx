@@ -78,7 +78,7 @@ export function AppBreadcrumb() {
   const question = useQuestion(section === 'sorular' ? idOf : undefined).data
   const decision = useDecision(section === 'kararlar' ? idOf : undefined).data
   const spec = useSpec(section === 'specler' ? idOf : undefined).data
-  const docs = usePlanRecords('docs')
+  const docs = usePlanRecords('docs', section === 'belgeler' && !!idOf) // yalnız belge sayfasında (her sayfada belge listesi çekilmez)
   const recordKey =
     section === 'isler' ? issue?.key
     : section === 'sorular' ? question?.key

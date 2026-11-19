@@ -60,6 +60,7 @@ function lazyHttpRepo(): Repo {
     search: lazyModule('search'),
     agentWork: lazyModule('agentWork'),
     runner: lazyModule('runner'),
+    dashboard: lazyModule('dashboard'),
     plans: lazyPlans(),
   }
 }

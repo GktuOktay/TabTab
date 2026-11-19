@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { useApprovals, useQuestions, useRawProjects } from '../data'
+import { useRawProjects, useRecords } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { keys } from '../data/keys'
 import { onLiveEvent, useLiveStatus } from '../data/live'
@@ -184,8 +184,9 @@ function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => vo
 export function useBrowserNotify() {
   const navigate = useNavigate()
   const { browserNotify } = usePreferences()
-  const questions = useQuestions()
-  const approvals = useApprovals()
+  // Tarayıcı bildirimi kapalıyken tüm soru/onay listelerini çekmeyiz (http: her sayfada yüzlerce istek); açılınca ilk okuma yalnız tohumlar.
+  const questions = useRecords('questions', browserNotify.enabled)
+  const approvals = useRecords('approvals', browserNotify.enabled)
   const projects = useRawProjects().data
   const memory = useRef(new Set<string>())
   const seeded = useRef(false)
