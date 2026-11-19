@@ -41,7 +41,7 @@ test('KA-23: Bağlanma sekmesi 6 madde ve MCP istemcisi bağlanır', async ({ ce
 
 test('KA-23: deploy/colima/README.md (+ KURULUM.md) §9.3 adımları, düz token yok', async () => {
   const readme = resolve(ROOT, 'deploy/colima/README.md')
-  test.fixme(!existsSync(readme), 'deploy/colima/README.md yok (T-29 çıktısı)')
+  expect(existsSync(readme), 'deploy/colima/README.md bulunmalı').toBe(true)
   // README yönlendirir; adımlar deploy/host/KURULUM.md'dedir.
   const kurulum = resolve(ROOT, 'deploy/host/KURULUM.md')
   const text = readFileSync(readme, 'utf8') + (existsSync(kurulum) ? readFileSync(kurulum, 'utf8') : '')

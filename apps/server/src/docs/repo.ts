@@ -1,4 +1,4 @@
-import { ULID_PATTERN } from '@tabtab/api-contract'
+import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { runPage, type Page } from '../core/paging.js'
@@ -9,7 +9,6 @@ import { extractWikiLinks } from './links.js'
 // Belge, diyagram, sürüm, öneri, yorum SQL'i (spec-0003 §4). Okumalar `Scope` ile (§20.7). Sürümler değişmezdir (tetikleyici).
 
 type Val = string | number | null
-const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 const DCOLS = { project: 'd.project_id', visibility: 'd.visibility' }
 const GCOLS = { project: 'g.project_id', visibility: 'g.visibility' }
 

@@ -1,4 +1,4 @@
-import { ULID_PATTERN } from '@tabtab/api-contract'
+import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
@@ -10,7 +10,6 @@ import type { PhaseRow } from '../work/rows.js'
 // Planlama kayıtları SQL'i (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Okumalar `Scope` ile (§20.7);
 // tablo adları sabit beyaz liste, sütun adları satır nesnesinin anahtarlarıdır (kullanıcı girdisi değil).
 
-const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 
 export const KINDS = ['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries', 'reports'] as const
 export type Kind = (typeof KINDS)[number]

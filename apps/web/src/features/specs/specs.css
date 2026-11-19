@@ -119,7 +119,6 @@
 .rp-unread{font-weight:600}
 
 .sp-folder{display:inline-flex;gap:6px;align-items:center}
-.sp-lockbar{display:flex;gap:8px;align-items:center}
 
 /* imza ekranı: düz metin ve fark */
 .sp-h3{font-size:12px;line-height:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtlest);margin:0 0 8px}

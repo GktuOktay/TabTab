@@ -1,4 +1,4 @@
-import { ULID_PATTERN } from '@tabtab/api-contract'
+import { isUlid } from '@tabtab/api-contract'
 import type { Db } from '../db/connection.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
@@ -11,7 +11,6 @@ import type { ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, Pr
 
 type Val = string | number | null
 
-const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 const placeholders = (n: number): string => Array.from({ length: n }, () => '?').join(',')
 
 const PROJECT_COLS = { project: 'p.id', code: 'p.code', visibility: 'p.visibility' }

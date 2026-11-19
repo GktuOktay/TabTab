@@ -1,4 +1,4 @@
-import { ULID_PATTERN } from '@tabtab/api-contract'
+import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
@@ -10,7 +10,6 @@ import type { Scope } from '../core/scope.js'
 // kontrolünden sonra, bulunan kaydın kimliğiyle çağrılır.
 
 type Val = string | number | null
-const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 const SCOLS = { project: 's.project_id', visibility: 's.visibility' }
 const ACOLS = { project: 'a.project_id', visibility: 'a.visibility' }
 
