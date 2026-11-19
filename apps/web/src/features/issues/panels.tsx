@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, Link2, Pause, Play, SlidersHorizontal } from 'lucide-react'
+import { Archive, CalendarDays, ChartGantt, Kanban, Link2, List, Pause, Play, SlidersHorizontal, Table2, type LucideIcon } from 'lucide-react'
 import { Button, Popover, Segmented, Select, Toggle, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useActions, useIssue, useIssueChoices, useRecords } from '../../data'
@@ -121,6 +121,7 @@ export function ViewMenu({ display, set }: { display: DisplayLike; set: (p: Part
         <Select aria-label="Gruplama" label="Gruplama" value={display.group} onChange={(e) => set({ group: NONE_OK(e.target.value) as DisplayLike['group'] })} options={GROUP_OPTIONS.filter((o) => o.value !== 'none' || display.layout === 'list')} />
         <Select aria-label="Alt gruplama" label="Alt gruplama" value={display.subGroup} onChange={(e) => set({ subGroup: e.target.value as DisplayLike['subGroup'] })} options={GROUP_OPTIONS.filter((o) => o.value !== display.group)} />
         <Toggle label="Alt işleri göster" checked={display.showSub} onChange={(on) => set({ showSub: on })} />
+        {display.layout === 'kanban' && <p className="subtle small">Kanban: sütun içi sıra elle belirlenir (kartı sürükleyin). Yüzme şeridi için Alt gruplama: Atanan ya da Modül.</p>}
         <fieldset className="is-fs">
           <legend>Görünen özellikler</legend>
           <div className="is-propgrid">
@@ -136,8 +137,20 @@ export function ViewMenu({ display, set }: { display: DisplayLike; set: (p: Part
   )
 }
 
+const LAYOUT_ICON: Record<DisplayLike['layout'], LucideIcon> = { list: List, kanban: Kanban, table: Table2, calendar: CalendarDays, timeline: ChartGantt }
+
+/** Görünüm anahtarı: yalnız simge (adı ekran okuyucuya ve ipucuna yazılır). */
 export const LayoutSwitch = ({ value, onChange }: { value: DisplayLike['layout']; onChange: (v: DisplayLike['layout']) => void }) => (
-  <Segmented<DisplayLike['layout']> aria-label="Düzen" value={value} onChange={onChange} options={LAYOUTS} />
+  <Segmented<DisplayLike['layout']>
+    aria-label="Düzen"
+    className="is-layouts"
+    value={value}
+    onChange={onChange}
+    options={LAYOUTS.map((l) => {
+      const I = LAYOUT_ICON[l.value]
+      return { value: l.value, label: <span title={l.label}><I size={16} strokeWidth={1.75} aria-hidden="true" /><span className="sr-only">{l.label}</span></span> }
+    })}
+  />
 )
 
 /* ---------- toplu seçim çubuğu ---------- */

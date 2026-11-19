@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { useAgentList, useIssueMeta, useProject } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { FilterState } from '../../ui'
-import { DEFAULT_PROPS, type Ctx, type DisplayLike } from './model'
+import { DEFAULT_PROPS, normalizeLayout, type Ctx, type DisplayLike } from './model'
 
 /** Kapsama göre durum, etiket, cycle, modül, ajan listeleri. */
 export function useIssueCtx(): Ctx {
@@ -42,7 +42,9 @@ export const DISPLAY_DEFAULT: DisplayState = { layout: 'list', group: 'state', s
 function loadDisplay(): DisplayState {
   try {
     const raw = localStorage.getItem(DISPLAY_KEY)
-    return raw ? { ...DISPLAY_DEFAULT, ...(JSON.parse(raw) as Partial<DisplayState>) } : DISPLAY_DEFAULT
+    if (!raw) return DISPLAY_DEFAULT
+    const v = { ...DISPLAY_DEFAULT, ...(JSON.parse(raw) as Partial<DisplayState>) }
+    return { ...v, layout: normalizeLayout(v.layout) }
   } catch {
     return DISPLAY_DEFAULT
   }
@@ -81,7 +83,7 @@ interface ViewsStore {
 function loadViews(): SavedIssueView[] {
   try {
     const raw = localStorage.getItem(VIEWS_KEY)
-    return raw ? (JSON.parse(raw) as SavedIssueView[]) : []
+    return raw ? (JSON.parse(raw) as SavedIssueView[]).map((v) => ({ ...v, display: { ...v.display, layout: normalizeLayout(v.display.layout) } })) : []
   } catch {
     return []
   }

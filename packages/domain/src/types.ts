@@ -206,6 +206,8 @@ export interface Issue extends BaseRecord {
   blockedBySpecId?: string | null
   /** §20.2: engellenmeden önceki durum; imzada bu duruma dönülür. */
   blockedPrevStatus?: IssueStatus | null
+  /** Kanban elle sıra anahtarı (kesirli dizin; sözlük sırası). Sunucu doldurur. */
+  sortKey?: string
 }
 
 /** Geçiş takma adı: eski kodda `Task` yazılan her yer `Issue`dur. */

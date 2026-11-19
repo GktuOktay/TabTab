@@ -218,6 +218,13 @@
       "when": 1763437001000,
       "tag": "2700_password_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 2800,
+      "version": "6",
+      "when": 1763437002000,
+      "tag": "2800_issue_sort_key",
+      "breakpoints": true
     }
   ]
 }

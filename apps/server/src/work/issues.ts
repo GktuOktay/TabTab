@@ -7,6 +7,7 @@ import {
   checkLink,
   classifyDenial,
   keyFor,
+  midKey,
   planCreateIssue,
   planRelation,
   planSetParent,
@@ -53,6 +54,7 @@ interface Fields {
   paused: boolean
   specRef: string | null
   stateId: string
+  sortKey: string
 }
 
 const sorted = (a: readonly string[]): string[] => [...new Set(a)].sort()
@@ -155,6 +157,7 @@ export class IssueService {
         paused: 0,
         blocked_by_spec_id: plan.blockedBySpecId,
         blocked_prev_status: plan.blockedPrevStatus,
+        sort_key: midKey(repo.maxSortKey(project.id, state.id), ''),
       }
       repo.insertIssue(row)
       repo.setIssueLabels(id, refs.labels)
@@ -223,7 +226,7 @@ export class IssueService {
 
     const curLabels = repo.labelIdsOf([cur.id]).get(cur.id) ?? []
     const curModules = repo.moduleIdsOf([cur.id]).get(cur.id) ?? []
-    const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id }
+    const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id, sortKey: cur.sort_key }
     const wanted: Partial<Fields> = {}
     if (input.title !== undefined) wanted.title = input.title
     if (input.body !== undefined) wanted.body = input.body
@@ -239,6 +242,20 @@ export class IssueService {
     if (input.paused !== undefined) wanted.paused = input.paused
     if (input.specRef !== undefined) wanted.specRef = refs.spec?.id ?? null
     if (input.stateId !== undefined) wanted.stateId = input.stateId
+    if (input.position !== undefined) {
+      // Kanban yerleşimi: komşuların anahtarları arasında yeni anahtar. Komşu aynı projede olmalı (K-13).
+      const nb = (id: string | null, path: string): string | null => {
+        if (id === null) return ''
+        const r = repo.issueByRef(scope, id)
+        if (!r) errs.push({ path, code: 'not_found' })
+        else if (r.project_id !== cur.project_id) errs.push({ path, code: 'other_project' })
+        return r ? r.sort_key : null
+      }
+      const a = nb(input.position.after, 'position.after')
+      const b = nb(input.position.before, 'position.before')
+      if (errs.length) throw validation(...errs)
+      wanted.sortKey = a !== null && b !== null && (b === '' || a < b) ? midKey(a, b) : midKey(a ?? '', '')
+    }
     const changed = changedFields(current, wanted) as Array<keyof Fields>
     if (!changed.length) return { row: cur, body: mapper.detail(cur), changed: [] }
 
@@ -264,6 +281,7 @@ export class IssueService {
       else if (k === 'due') f.due = wanted.due ?? null
       else if (k === 'paused') f.paused = wanted.paused ? 1 : 0
       else if (k === 'specRef') f.spec_ref = nextSpecRef
+      else if (k === 'sortKey') f.sort_key = wanted.sortKey!
     }
     if (statusChanged) {
       f.state_id = targetState!.id
@@ -289,6 +307,7 @@ export class IssueService {
       const [from, to] = [current[k], wanted[k]]
       const field = k === 'stateId' ? 'status' : k
       names.push(k)
+      if (k === 'sortKey') continue // sıra anahtarı etkinlik akışını doldurmaz
       if (k === 'body') {
         before.bodyHash = sha256Hex(current.body)
         after.bodyHash = sha256Hex(wanted.body!)

@@ -7,6 +7,7 @@ export const THEME_KEY = 'tabtab-tema'
 export const MOTION_KEY = 'tabtab-hareket'
 export const BROWSER_NOTIFY_KEY = 'tabtab-tarayici-bildirim'
 export const TAB_KEY = 'tabtab-tab-kisayollari'
+export const ISSUES_VIEW_KEY = 'tabtab-isler-son-gorunum'
 
 export interface TabPrefs {
   /** Tab kısayolları (hayalet öneri, kuyruk triyajı). */
@@ -96,6 +97,9 @@ interface PreferenceState {
   setBrowserNotify: (patch: Partial<BrowserNotifyPrefs>) => void
   tab: TabPrefs
   setTab: (patch: Partial<TabPrefs>) => void
+  /** İşler sayfasında son seçilen düzen (list/kanban/table/calendar/timeline); hiç seçilmediyse null. */
+  issuesView: string | null
+  setIssuesView: (v: string) => void
 }
 
 export const usePreferences = create<PreferenceState>((set, get) => ({
@@ -103,6 +107,11 @@ export const usePreferences = create<PreferenceState>((set, get) => ({
   motion: initialMotion(),
   browserNotify: initialBrowserNotify(),
   tab: initialTab(),
+  issuesView: read(ISSUES_VIEW_KEY),
+  setIssuesView: (v) => {
+    write(ISSUES_VIEW_KEY, v)
+    set({ issuesView: v })
+  },
   setTab: (patch) => {
     const next = { ...get().tab, ...patch }
     write(TAB_KEY, JSON.stringify(next))

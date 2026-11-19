@@ -51,6 +51,8 @@ export interface FilterBarProps {
   sort?: ReactNode
   searchLabel?: string
   className?: string
+  /** Tek satır: arama + "Filtreler" açılırı (tüm süzgeç kontrolleri içinde) + uygulanan süzgeçlerin kısa özeti. */
+  compact?: boolean
 }
 
 const DATE_PRESETS = [
@@ -142,7 +144,7 @@ function AdvancedPanel({ fields, initial, onApply }: { fields: Array<{ key: stri
  * Her listede aynı süzgeç çubuğu: arama, çoklu seçim açılırları, tarih, hızlı çipler, gelişmiş koşullar,
  * kayıtlı görünümler ve uygulanan süzgeçlerin çipleri. Durumu `useUrlFilter` ile adreste tutun.
  */
-export function FilterBar({ value, onChange, facets: facetsProp = [], quick = [], dateFilter, advancedFields, views, activeViewId, onViewChange, onSaveView, projects, sort, searchLabel = 'Bu listede ara', className }: FilterBarProps) {
+export function FilterBar({ value, onChange, facets: facetsProp = [], quick = [], dateFilter, advancedFields, views, activeViewId, onViewChange, onSaveView, projects, sort, searchLabel = 'Bu listede ara', className, compact = false }: FilterBarProps) {
   const [advOpen, setAdvOpen] = useState(false)
   let facets = facetsProp
   const set = (p: Partial<FilterState>) => onChange({ ...value, ...p })
@@ -169,10 +171,8 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
     }),
   )
 
-  return (
-    <div className={className} role="search" aria-label="Liste süzgeçleri">
-      <div className="fbar">
-        <Input aria-label={searchLabel} placeholder={searchLabel} type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} icon={<Search className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} boxClassName="u-width-220" />
+  const controls = (
+    <>
         {facets.map((f) => (
           <FacetChip key={f.key} def={f} selected={value.facets[f.key] ?? []} onChange={(v) => set({ facets: { ...value.facets, [f.key]: v } })} />
         ))}
@@ -224,6 +224,44 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
             Gelişmiş
           </Button>
         )}
+    </>
+  )
+  const activeCount = applied.length
+
+  return (
+    <div className={className} role="search" aria-label="Liste süzgeçleri">
+      <div className="fbar">
+        <Input aria-label={searchLabel} placeholder={searchLabel} type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} icon={<Search className="i" size={16} strokeWidth={1.75} aria-hidden="true" />} boxClassName="u-width-220" />
+        {compact && (
+          <Popover
+            label="Filtreler"
+            panelClassName="fpop fbar-pop"
+            trigger={(p) => (
+              <Button size="sm" {...p}>
+                <Filter size={16} strokeWidth={1.75} aria-hidden="true" />
+                Filtreler{activeCount > 0 && <span className="fbar-n">{activeCount}</span>}
+              </Button>
+            )}
+          >
+            <div className="fbar fbar-pop-in">{controls}</div>
+            {advOpen && advancedFields && <AdvancedPanel fields={advancedFields} initial={value.conditions} onApply={(conditions) => set({ conditions })} />}
+          </Popover>
+        )}
+        {compact && applied.length > 0 && (
+          <span className="fbar-sum" role="group" aria-label="Uygulanan süzgeçler">
+            {applied.slice(0, 3).map((a) => (
+              <span key={a.id} className="chip on">
+                {a.label}
+                <button type="button" className="x" aria-label={`${a.label} süzgecini kaldır`} onClick={a.remove}>
+                  <X size={12} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            {applied.length > 3 && <span className="chip">+{applied.length - 3}</span>}
+            <Button size="sm" variant="subtle" onClick={() => onChange(emptyFilter())}>Temizle</Button>
+          </span>
+        )}
+        {!compact && controls}
         {(sort || views) && (
           <div className="fbar-right">
             {sort}
@@ -251,8 +289,8 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
           </div>
         )}
       </div>
-      {advOpen && advancedFields && <AdvancedPanel fields={advancedFields} initial={value.conditions} onApply={(conditions) => set({ conditions })} />}
-      {applied.length > 0 && (
+      {!compact && advOpen && advancedFields && <AdvancedPanel fields={advancedFields} initial={value.conditions} onApply={(conditions) => set({ conditions })} />}
+      {!compact && applied.length > 0 && (
         <div className="fbar u-margin-top-10" aria-label="Uygulanan süzgeçler" role="group">
           {applied.map((a) => (
             <span key={a.id} className="chip on">
@@ -267,7 +305,7 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
           </Button>
         </div>
       )}
-      {!applied.length && isFilterActive(value) && (
+      {!compact && !applied.length && isFilterActive(value) && (
         <div className="fbar u-margin-top-10">
           <Button size="sm" variant="subtle" onClick={() => onChange(emptyFilter())}>
             Tümünü temizle
