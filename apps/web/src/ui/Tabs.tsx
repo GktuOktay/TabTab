@@ -49,7 +49,6 @@ export function Tabs({ items, value, onChange, idPrefix, className, ...rest }: T
             type="button"
             role="tab"
             aria-selected={on}
-            aria-controls={ids.panel}
             tabIndex={on ? 0 : -1}
             className={on ? 'on' : undefined}
             onClick={() => onChange(t.id)}

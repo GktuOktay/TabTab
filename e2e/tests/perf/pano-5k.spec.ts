@@ -94,7 +94,7 @@ test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)'
     calls = []
     await ceo.goto('about:blank')
     await ceo.goto('/', { waitUntil: 'commit' })
-    const kpi = ceo.getByRole('link', { name: /^Açık sorular: [1-9]\d*$/ })
+    const kpi = ceo.getByRole('link', { name: /^[1-9]\d* Açık sorular$/ })
     await expect(kpi).toBeVisible({ timeout: 60_000 })
     return ceo.evaluate(() => performance.now())
   }

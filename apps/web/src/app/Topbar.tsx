@@ -86,7 +86,7 @@ export function Topbar() {
       <div className="tb-scope">
         <ScopePicker compact projects={projects} value={scope.scope} onChange={scope.setScope} />
       </div>
-      <button type="button" className="gsearch" onClick={() => setPalette(true)} aria-label="Komut paleti: ara, git ya da komut çalıştır" aria-keyshortcuts="Meta+K Control+K">
+      <button type="button" className="gsearch" onClick={() => setPalette(true)} aria-label="Ara, git ya da komut çalıştır… ⌘K" aria-keyshortcuts="Meta+K Control+K">
         <Search className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="txt">Ara, git ya da komut çalıştır…</span>
         <span className="k" aria-hidden="true">
@@ -117,7 +117,7 @@ export function Topbar() {
           width={260}
           items={accountItems}
           trigger={(p) => (
-            <button type="button" className="ibtn" aria-label="Hesap" {...p}>
+            <button type="button" className="ibtn" aria-label="Hesap CEO" {...p}>
               <Avatar label="CEO" color="#0C66E4" />
             </button>
           )}

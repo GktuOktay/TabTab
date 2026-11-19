@@ -158,7 +158,7 @@ describe('/ara (http)', () => {
 
   it('palet: "Tümünü gör" satırı ve Shift+Enter /ara?q= adresine götürür', async () => {
     await mount('/')
-    await screen.findByRole('button', { name: 'Hesap' })
+    await screen.findByRole('button', { name: 'Hesap CEO' })
     fireEvent.keyDown(document, { key: 'k', metaKey: true })
     const input = await screen.findByRole('combobox', { name: 'Komut ara' })
     fireEvent.change(input, { target: { value: 'zebra' } })

@@ -195,7 +195,7 @@ describe('Mimari (http)', () => {
 describe('Genel arama (komut paleti, http)', () => {
   it('yazılan metin sunucu aramasına gider; sonuç palette görünür ve belgeye götürür', async () => {
     await mount('/')
-    await screen.findByRole('button', { name: 'Hesap' }) // kabuk (kısayol dinleyicisi) açılmadan tuş gönderilmez
+    await screen.findByRole('button', { name: 'Hesap CEO' }) // kabuk (kısayol dinleyicisi) açılmadan tuş gönderilmez
     fireEvent.keyDown(document, { key: 'k', metaKey: true })
     const input = await screen.findByRole('combobox', { name: 'Komut ara' })
     fireEvent.change(input, { target: { value: 'zebra' } })

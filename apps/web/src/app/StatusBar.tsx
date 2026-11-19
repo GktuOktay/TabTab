@@ -70,7 +70,7 @@ export function StatusBar() {
         <RefreshCw className="i" size={14} strokeWidth={1.75} aria-hidden="true" />
         Eşitlendi {SYNC_TIME}
       </span>
-      <button type="button" className="sb opt" onClick={() => setPalette(true)} aria-label="Komut paletini aç">
+      <button type="button" className="sb opt" onClick={() => setPalette(true)} aria-label="Komut paletini aç ⌘K">
         <kbd>⌘K</kbd>
       </button>
       <span className="sb opt subtlest">{VERSION}</span>
