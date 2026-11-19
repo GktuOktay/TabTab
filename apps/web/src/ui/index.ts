@@ -1,5 +1,8 @@
 import './ui.css'
 import './timefield.css'
+import './viewer.css'
+export { DiagramViewer, type DiagramViewerProps } from './DiagramViewer'
+export { useFullscreen, isTypingTarget, type FullscreenMode } from './fullscreen'
 
 export { cx } from './cx'
 export { useFocusTrap, useEscape, useOutsideClick } from './hooks'

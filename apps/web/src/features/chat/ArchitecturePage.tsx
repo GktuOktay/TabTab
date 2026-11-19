@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Check, ChevronLeft, ChevronRight, Flag, GitBranch, PanelRightClose, PanelRightOpen, Play, Sparkles, X } from 'lucide-react'
-import { Button, CountBadge, EmptyState, Input, Lozenge, PageHeader, ProjectBadge, SortMenu, Tabs, TabPanel, Textarea, Toggle, cx, SORT_OPTIONS, pushFlag, sortRows, useEscape, useOutsideClick, useUrlSort } from '../../ui'
+import { Check, ChevronLeft, Maximize2, Minimize2, ChevronRight, Flag, GitBranch, PanelRightClose, PanelRightOpen, Play, Sparkles, X } from 'lucide-react'
+import { Button, CountBadge, EmptyState, Input, Lozenge, PageHeader, ProjectBadge, SortMenu, Tabs, TabPanel, Textarea, Toggle, cx, SORT_OPTIONS, isTypingTarget, pushFlag, useFullscreen, sortRows, useEscape, useOutsideClick, useUrlSort } from '../../ui'
 import { useDyn, px } from '../../ui/dyn'
 import { useStore } from '../../mocks/store'
 import { QuestionForm } from './QuestionForm'
@@ -109,6 +109,7 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
   const [sentNote, setSentNote] = useState<string | null>(null)
   const [side, setSide] = useState(true)
   const wrap = useRef<HTMLDivElement>(null)
+  const [fsRef, fs] = useFullscreen<HTMLDivElement>()
   const pop = useRef<HTMLDivElement>(null)
 
   const graph = useMemo(() => effectiveGraph(diagram, proposal, showLayer), [diagram, proposal, showLayer])
@@ -209,6 +210,10 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
       cancelAnimationFrame(id)
     }
   }, [cur, tab, fit])
+  useEffect(() => {
+    const t = setTimeout(() => fit(), 60)
+    return () => clearTimeout(t)
+  }, [fs.mode, fit])
 
   const closePin = () => setPinOpen(null)
   useEscape(!!pinOpen, closePin)
@@ -317,8 +322,23 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
       </TabPanel>
 
       <TabPanel idPrefix="arch" id="gorsel" value={tab}>
-        <div className={cx('arch-body', !side && 'side-off')}>
+        <div
+          ref={fsRef}
+          className={cx('arch-body dv-panel', !side && 'side-off', fs.active && 'dv-fs')}
+          data-fullscreen={fs.mode}
+          data-testid="canvas-panel"
+          aria-keyshortcuts="F"
+          onKeyDown={(e) => {
+            if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target) && (e.key === 'f' || e.key === 'F')) {
+              e.preventDefault()
+              fs.toggle()
+            }
+          }}
+        >
           <div className="arch-canvas" ref={wrap}>
+            <Button icon size="sm" className="arch-fs" aria-label={fs.active ? 'Tam ekrandan çık' : 'Tam ekran'} title={`${fs.active ? 'Tam ekrandan çık' : 'Tam ekran'} (F)`} onClick={fs.toggle}>
+              {fs.active ? <Minimize2 size={14} strokeWidth={1.75} aria-hidden="true" /> : <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+            </Button>
             <ReactFlow<BoxNode, Edge>
               nodes={nodes}
               edges={edges}

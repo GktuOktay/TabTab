@@ -37,5 +37,8 @@
 .b3-md table { border-collapse: collapse; }
 .b3-md th, .b3-md td { border: 1px solid var(--border); padding: 4px 8px; }
 .b3-md a.b3-wiki { text-decoration: underline dotted; }
-.b3-diagram { margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; background: #fff; }
-.b3-diagram img { max-width: 100%; height: auto; display: block; }
+.b3-diagram { margin: 8px 0; }
+.b3-diagram > p, .b3-diagram > pre { margin: 0; }
+/* Tuval tam ekran (useFullscreen): kaplama kipinde de çalışır; etiketler dar ekranda gizlenir. */
+.b3-canvas-main.dv-fs .b3-flow-edit { height: auto; }
+@media (max-width: 520px) { .dv-lbl { display: none; } }

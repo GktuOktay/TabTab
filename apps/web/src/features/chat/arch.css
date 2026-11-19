@@ -102,3 +102,5 @@
 .arch-code-in textarea{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;white-space:pre}
 .arch-code .field{margin-bottom:12px}
 .arch-pinform{margin-top:12px}
+.arch-fs{position:absolute;top:8px;right:8px;z-index:5;background:var(--bg)}
+.arch-body.dv-fs .arch-canvas{height:auto}
