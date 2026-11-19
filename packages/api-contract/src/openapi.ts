@@ -38,6 +38,7 @@ import * as vws from './views.js'
 import * as ins from './insight.js'
 import * as gls from './glossary.js'
 import * as dgi from './diagram-import.js'
+import * as dig from './digest.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -396,6 +397,11 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'patch', path: '/glossary/{id}', tag: 'glossary', summary: 'Terimi güncelle', auth: 'C', body: gls.GlossaryTermPatch, ok: { 200: gls.GlossaryTerm }, errors: [404, 422] })
   add({ method: 'delete', path: '/glossary/{id}', tag: 'glossary', summary: 'Terimi sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'post', path: '/diagrams:from-drawio', tag: 'diagrams', summary: 'draw.io dosyasından diyagram', auth: 'C', body: dgi.DrawioImportInput, idempotency: 'required', ok: { 201: dgm.Diagram }, errors: [403, 404, 422], description: 'Yalnız gönderilen XML işlenir (DTD/varlık reddedilir); sıkıştırılmış gövde açılır; düğüm ve kenar sınırları uygulanır.' })
+
+  /* ---------- Haftalık CEO özeti ---------- */
+  add({ method: 'post', path: '/digests:generate', tag: 'reports', summary: 'Haftalık özet oluştur', auth: 'C', body: dig.GenerateDigestInput, idempotency: 'optional', ok: { 200: dig.GenerateDigestResult, 201: dig.GenerateDigestResult }, errors: [409, 422], description: 'Yalnız CEO. ISO hafta başına tek `report` kaydı (tür `haftalik_ozet`); aynı hafta için varsa mevcut döner (200), `refresh` ile yeniden hesaplanır.' })
+  add({ method: 'get', path: '/digests/this-week', tag: 'reports', summary: 'Bu hafta (canlı) ve son özet', auth: 'C', ok: { 200: dig.DigestThisWeek }, description: 'Pano kartı için: hafta başından bugüne canlı sayılar ve son haftalık özet bağlantısı.' })
+  add({ method: 'get', path: '/digests/{id}', tag: 'reports', summary: 'Haftalık özet (yapısal)', auth: 'C', ok: { 200: dig.DigestView }, errors: [404] })
 
   /* ---------- Penpot bağlantıları (WP-9) ---------- */
   const pnpId = z.object({ id: Ulid })

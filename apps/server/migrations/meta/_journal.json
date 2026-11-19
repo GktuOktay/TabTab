@@ -218,6 +218,13 @@
       "when": 1763437001000,
       "tag": "2700_password_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 2900,
+      "version": "6",
+      "when": 1763438000000,
+      "tag": "2900_weekly_digest",
+      "breakpoints": true
     }
   ]
 }

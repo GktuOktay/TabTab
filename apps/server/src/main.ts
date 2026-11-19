@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     ids,
     logger,
     notifications,
-    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git, agentWork: services.agentWork }),
+    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git, agentWork: services.agentWork, ...(config.digest.enabled ? { digest: { service: services.digest, ...config.digest } } : {}) }),
   })
   if (config.jobsEnabled) runner.start()
   // Dış bildirim (e-posta özeti, ntfy): yalnız yapılandırılmışsa 30 sn'de bir dağıtılır.

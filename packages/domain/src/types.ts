@@ -432,6 +432,10 @@ export interface Report extends BaseRecord {
   authorId: string
   body: string
   attachments: string[]
+  /** `haftalik_ozet`: sunucunun ürettiği haftalık CEO özeti. Yoksa düz rapor. */
+  kind?: 'rapor' | 'haftalik_ozet'
+  /** Haftalık özet için ISO hafta anahtarı (`2026-W47`). */
+  period?: string | null
 }
 
 export interface Doc extends BaseRecord {
@@ -510,7 +514,7 @@ export interface AppNotification {
   recordId: string | null
   createdAt: string
   /** WP-13: tercih kanalı, kayıt türü ve bildirimden doğrudan eylemler (http modunda sunucudan). */
-  channel?: 'soru' | 'onay' | 'bildirim' | 'sohbet' | 'bahsedilme' | 'ajan_raporu'
+  channel?: 'soru' | 'onay' | 'bildirim' | 'sohbet' | 'bahsedilme' | 'ajan_raporu' | 'rapor'
   recordType?: string | null
   actions?: NotificationAction[]
 }

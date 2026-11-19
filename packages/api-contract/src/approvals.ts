@@ -179,7 +179,17 @@ export const Delivery = z
   })
   .openapi('Delivery')
 export const Report = z
-  .strictObject({ ...baseShape, status: z.enum(['unread', 'read']), authorId: Actor, body: z.string(), attachments: z.array(z.string()) })
+  .strictObject({
+    ...baseShape,
+    status: z.enum(['unread', 'read']),
+    authorId: Actor,
+    body: z.string(),
+    attachments: z.array(z.string()),
+    /** `haftalik_ozet`: sunucunun ürettiği haftalık CEO özeti (dahili); diğerleri ajan/CEO raporudur. */
+    kind: z.enum(['rapor', 'haftalik_ozet']),
+    /** Haftalık özet için ISO hafta anahtarı (`2026-W47`), değilse null. */
+    period: z.string().nullable(),
+  })
   .openapi('Report')
 
 export const ListByProjectQuery = PageQuery.extend({ project: ProjectFilter.optional() })

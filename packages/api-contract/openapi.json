@@ -6421,7 +6421,8 @@
               "bildirim",
               "sohbet",
               "bahsedilme",
-              "ajan_raporu"
+              "ajan_raporu",
+              "rapor"
             ]
           },
           "recordType": {
@@ -6630,6 +6631,9 @@
               },
               "ajan_raporu": {
                 "$ref": "#/components/schemas/ChannelDelivery"
+              },
+              "rapor": {
+                "$ref": "#/components/schemas/ChannelDelivery"
               }
             },
             "required": [
@@ -6662,6 +6666,9 @@
               },
               "ajan_raporu": {
                 "$ref": "#/components/schemas/ExternalDelivery"
+              },
+              "rapor": {
+                "$ref": "#/components/schemas/ExternalDelivery"
               }
             },
             "default": {
@@ -6686,6 +6693,10 @@
                 "ntfy": false
               },
               "ajan_raporu": {
+                "email": false,
+                "ntfy": false
+              },
+              "rapor": {
                 "email": false,
                 "ntfy": false
               }
@@ -9478,6 +9489,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "rapor",
+              "haftalik_ozet"
+            ]
+          },
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9493,7 +9517,9 @@
           "status",
           "authorId",
           "body",
-          "attachments"
+          "attachments",
+          "kind",
+          "period"
         ],
         "additionalProperties": false
       },
@@ -16458,6 +16484,778 @@
         "required": [
           "projectId",
           "xml"
+        ],
+        "additionalProperties": false
+      },
+      "GenerateDigestResult": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "refreshed": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report"
+          }
+        },
+        "required": [
+          "created",
+          "refreshed",
+          "report"
+        ],
+        "additionalProperties": false
+      },
+      "GenerateDigestInput": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "$ref": "#/components/schemas/WeekKey"
+          },
+          "refresh": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "WeekKey": {
+        "type": "string",
+        "pattern": "^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$"
+      },
+      "DigestThisWeek": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "$ref": "#/components/schemas/WeekKey"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "signedSpecs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deliveries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "completed",
+              "decisions",
+              "signedSpecs",
+              "deliveries",
+              "waiting"
+            ],
+            "additionalProperties": false
+          },
+          "latest": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              },
+              "key": {
+                "type": "string"
+              },
+              "week": {
+                "$ref": "#/components/schemas/WeekKey"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "week",
+              "createdAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "week",
+          "from",
+          "to",
+          "counts",
+          "latest"
+        ],
+        "additionalProperties": false
+      },
+      "DigestView": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/Report"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WeeklyDigestData"
+          }
+        },
+        "required": [
+          "report",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "WeeklyDigestData": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "week": {
+            "$ref": "#/components/schemas/WeekKey"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DigestProject"
+            }
+          },
+          "completed": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DigestCompletedGroup"
+                }
+              }
+            },
+            "required": [
+              "total",
+              "groups"
+            ],
+            "additionalProperties": false
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "deliveredAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 UTC"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "projectId",
+                "version",
+                "deliveredAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "decidedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 UTC"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "projectId",
+                "decidedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "signedSpecs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "signedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 UTC"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "projectId",
+                "signedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "waiting": {
+            "type": "object",
+            "properties": {
+              "questions": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "oldest": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                        "description": "ULID",
+                        "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "string",
+                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                        "description": "ULID",
+                        "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "ISO 8601 UTC"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "key",
+                      "title",
+                      "projectId",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "count",
+                  "oldest"
+                ],
+                "additionalProperties": false
+              },
+              "approvals": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "signatures": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "oldest": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                        "description": "ULID",
+                        "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "string",
+                        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                        "description": "ULID",
+                        "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "ISO 8601 UTC"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "key",
+                      "title",
+                      "projectId",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "count",
+                  "signatures",
+                  "oldest"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "questions",
+              "approvals"
+            ],
+            "additionalProperties": false
+          },
+          "stuck": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "blocked",
+                    "stale"
+                  ]
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 UTC"
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "projectId",
+                "reason",
+                "since",
+                "days"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "changed"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "projectId",
+                "change",
+                "status",
+                "score",
+                "level"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "questionsAsked": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "inputTokens": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "outputTokens": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "runs",
+                    "inputTokens",
+                    "outputTokens"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "agentId",
+                "displayName",
+                "completed",
+                "questionsAsked",
+                "tokens"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextWeek": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 UTC"
+              },
+              "overdue": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                      "description": "ULID",
+                      "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                      "description": "ULID",
+                      "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                    },
+                    "due": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "title",
+                    "projectId",
+                    "due"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "overdue",
+              "issues"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "version",
+          "week",
+          "timezone",
+          "from",
+          "to",
+          "generatedAt",
+          "partial",
+          "projects",
+          "completed",
+          "deliveries",
+          "decisions",
+          "signedSpecs",
+          "waiting",
+          "stuck",
+          "risks",
+          "agents",
+          "nextWeek"
+        ],
+        "additionalProperties": false
+      },
+      "DigestProject": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "DigestCompletedGroup": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                  "description": "ULID",
+                  "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "doneAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 UTC"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "title",
+                "doneAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "count",
+          "items"
         ],
         "additionalProperties": false
       },
@@ -32063,6 +32861,16 @@
             "required": false,
             "name": "f.author",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "required": false,
+            "name": "f.kind",
+            "in": "query"
           }
         ],
         "responses": {
@@ -41724,6 +42532,223 @@
             }
           },
           "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/digests:generate": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Haftalık özet oluştur",
+        "description": "Yalnız CEO. ISO hafta başına tek `report` kaydı (tür `haftalik_ozet`); aynı hafta için varsa mevcut döner (200), `refresh` ile yeniden hesaplanır.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            },
+            "required": false,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateDigestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateDigestResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateDigestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/digests/this-week": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Bu hafta (canlı) ve son özet",
+        "description": "Pano kartı için: hafta başından bugüne canlı sayılar ve son haftalık özet bağlantısı.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestThisWeek"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/digests/{id}": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Haftalık özet (yapısal)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

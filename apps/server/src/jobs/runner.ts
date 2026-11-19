@@ -3,11 +3,12 @@ import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Clock } from '../clock.js'
 import type { Db } from '../db/connection.js'
 import type { NotificationEvent, NotificationService } from '../notifications/service.js'
+import { addDays, zonedParts, zonedToUtc } from '../digest/tz.js'
 
 // İş çalıştırıcı (spec-0001 §13, A-10, T-8b). Zamanlama UTC'dir. Her çalıştırma `job_run` satırı yazar; başarısızlıkta
 // error log + CEO'ya `urgent` bildirim (KA-16). Çalıştırıcı kendi `tick()`'ini çağırır; testler sahte saatle tick sürer.
 
-export type Schedule = { kind: 'hourly' } | { kind: 'every'; minutes: number } | { kind: 'daily'; hour: number; minute: number } | { kind: 'weekly'; day: number; hour: number; minute: number }
+export type Schedule = { kind: 'hourly' } | { kind: 'every'; minutes: number } | { kind: 'daily'; hour: number; minute: number } | { kind: 'weekly'; day: number; hour: number; minute: number; /** IANA saat dilimi: verilirse gün/saat yerel duvar saatidir (varsayılan UTC). */ tz?: string }
 
 export interface JobOutcome {
   ok: boolean
@@ -40,6 +41,15 @@ export interface JobRunRecord {
 /** `now` itibarıyla programın en son geçmiş çalışma anı (UTC). Saatlikte null: son çalışmadan 1 saat sonra. */
 export function latestScheduledAt(s: Schedule, now: Date): Date | null {
   if (s.kind === 'hourly' || s.kind === 'every') return null
+  if (s.kind === 'weekly' && s.tz) {
+    const z = zonedParts(now, s.tz)
+    const at = (back: number): Date => {
+      const [y, m, d] = addDays(`${z.y}-${String(z.m).padStart(2, '0')}-${String(z.d).padStart(2, '0')}`, -back).split('-').map(Number) as [number, number, number]
+      return zonedToUtc(y, m, d, s.hour, s.minute, s.tz!)
+    }
+    const back = (z.wd - s.day + 7) % 7
+    return at(back).getTime() > now.getTime() ? at(back + 7) : at(back)
+  }
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), s.hour, s.minute))
   if (s.kind === 'daily') {
     if (d.getTime() > now.getTime()) d.setUTCDate(d.getUTCDate() - 1)
