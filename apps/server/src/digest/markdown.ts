@@ -3,7 +3,7 @@ import type { DigestData } from './aggregate.js'
 // Özetin markdown dökümü (rapor gövdesi). Başlıklar ve bağlantılar yalnız site içi yollardır; kayıt başlıkları düz metne indirilir
 // (köşeli parantez, satır sonu ve `<`/`>` kaldırılır), böylece döküm kayıt metniyle bağlantı ya da HTML enjekte edemez.
 
-const plain = (s: string): string => s.replace(/[\[\]<>\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
+const plain = (s: string): string => s.replace(/[[\]<>\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
 const day = (iso: string, tz: string): string => new Intl.DateTimeFormat('tr-TR', { timeZone: tz, day: 'numeric', month: 'long' }).format(new Date(iso))
 const link = (label: string, to: string): string => `[${plain(label)}](${to})`
 

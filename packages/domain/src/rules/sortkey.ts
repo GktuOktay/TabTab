@@ -11,7 +11,7 @@ const digit = (s: string, i: number): number => (i < s.length ? ALPHA.indexOf(s[
 export function midKey(a: string, b: string): string {
   if (b !== '' && a >= b) throw new Error('midKey: a < b olmalı')
   let out = ''
-  let lowTight = true
+  const lowTight = true
   let highTight = b !== ''
   for (let i = 0; ; i++) {
     const lo = lowTight ? digit(a, i) : 0

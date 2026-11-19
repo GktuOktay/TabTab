@@ -94,9 +94,11 @@ export function KanbanView(v: ViewProps) {
   }, [v.issues, ctx, display.group, display.subGroup, swim, opt])
 
   // Sunucu verisi (yeni satırlar) gelince iyimser yerleşim bırakılır; gelmezse zaman aşımı.
-  useEffect(() => {
-    setOpt(null)
-  }, [v.issues])
+  const [seenIssues, setSeenIssues] = useState(v.issues)
+  if (seenIssues !== v.issues) {
+    setSeenIssues(v.issues)
+    if (opt) setOpt(null)
+  }
   useEffect(() => {
     if (!opt) return
     const t = window.setTimeout(() => setOpt(null), 4000)
