@@ -238,3 +238,37 @@ describe('POST /agent/runner-runs ve metrikler', () => {
     expect(body(await m.ceo('GET', '/runner/settings'))).toMatchObject({ enabled: false, quietStart: '23:00', quietEnd: '07:00', projects: [] })
   })
 })
+
+describe('runner.started / runner.finished olayları', () => {
+  it('başlangıç ve bitiş kayıt türü+kimliğiyle yayılır; kapsam dışı 404; eşlemesi olmayan çalışma olay üretmez', async () => {
+    m = await mcpEnv()
+    m.env.clock.set(T0)
+    const sr = await m.project('SR')
+    const tt = await m.project('TT')
+    const a = await m.agent('narrow', ['read'], ['SR'])
+    const issue = await m.issue(sr.id, { title: 'x', status: 'todo' })
+    const other = await m.issue(tt.id, { title: 'y', status: 'todo' })
+    const got: Array<{ type: string; payload: Record<string, unknown>; visibility: string }> = []
+    m.env.services.events.subscribe((e) => got.push(e))
+    const runs = () => got.filter((e) => e.type.startsWith('runner.'))
+
+    const start = await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'issue', itemId: issue.id } })
+    expect(start.statusCode, start.body).toBe(204)
+    expect(runs()).toMatchObject([{ type: 'runner.started', payload: { recordType: 'issue', recordId: issue.id }, visibility: 'internal' }])
+
+    expect((await a.req('POST', '/agent/runner-runs', { body: run({ itemId: issue.id, itemKey: issue.key }) })).statusCode).toBe(201)
+    expect(runs().at(-1)).toMatchObject({ type: 'runner.finished', payload: { recordType: 'issue', recordId: issue.id }, visibility: 'internal' })
+
+    // kapsam dışı iş: olay yok, 404
+    expect((await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'issue', itemId: other.id } })).statusCode).toBe(404)
+    expect(runs()).toHaveLength(2)
+
+    // sohbet kanalı yoksa (eşleme yok) olay yok
+    expect((await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'chat', itemId: 'chan-missing' } })).statusCode).toBe(204)
+    expect((await a.req('POST', '/agent/runner-runs', { body: run({ itemKind: 'chat', itemId: 'chan-missing', itemKey: 'CH' }) })).statusCode).toBe(201)
+    expect(runs()).toHaveLength(2)
+
+    // CEO bu uçları çağıramaz
+    expect((await m.ceo('POST', '/agent/runner-runs/start', { body: { itemKind: 'issue', itemId: issue.id } })).statusCode).toBe(403)
+  })
+})

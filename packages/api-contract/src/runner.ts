@@ -100,6 +100,9 @@ export const RunnerRunInput = z
   })
   .openapi('RunnerRunInput')
 
+/** Çalışma başlangıcı bildirimi (yalnız olay: `runner.started`); kayıt yazmaz. */
+export const RunnerStartInput = z.strictObject({ itemKind: RunnerItemKind, itemId: z.string().min(1).max(64) }).openapi('RunnerStartInput')
+
 export const RunnerRun = RunnerRunInput.extend({ id: Ulid, projectId: Ulid.nullable(), createdAt: IsoDateTime }).openapi('RunnerRun')
 
 export const BaselineInput = z

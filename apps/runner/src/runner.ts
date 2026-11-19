@@ -142,6 +142,8 @@ export class Runner {
   }
 
   private async handle(b: Batch, settings: Settings): Promise<void> {
+    // Gösterge için best-effort: başarısızlık ya da yavaşlık çalışmayı geciktirmez.
+    this.d.api.runStarted({ itemKind: b.itemKind, itemId: b.itemId }).catch(() => undefined)
     try {
       let tri: TriageAnswer | null = null
       if (batchNeedsTriage(b, settings)) {

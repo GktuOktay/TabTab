@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react
 import { Send } from 'lucide-react'
 import { AutoTextarea, Button, pushFlag } from '../../ui'
 import { useChatMessages, useMarkChannelRead, useSendChatMessage } from '../../data/chat'
+import { typingKey, useTyping } from '../../data/typing'
 import { dayLabel, timeOfDay } from '../../mocks/format'
 import { Prose } from '../questions/Prose'
 import { MessageExtras } from '../chat/HttpChatParts'
@@ -35,6 +36,9 @@ export function RecordThread({ channel, ensure, active, focusOnMount, onFocused,
   const logRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
   useMarkChannelRead(channel?.id, msgs.lastSeq, channel?.unread ?? 0, active && !document.hidden)
+  // Runner bu kaydın sohbetine çalışıyorsa "Claude yazıyor…" (sunucu olayı; yalnız eşleşen kutu).
+  const recKey = channel?.record ? typingKey(channel.record.type, channel.record.id) : null
+  const typing = useTyping((s) => (recKey !== null && s.keys.has(recKey)))
 
   const last = msgs.data.at(-1)?.id
   useEffect(() => {
@@ -100,6 +104,11 @@ export function RecordThread({ channel, ensure, active, focusOnMount, onFocused,
           </Fragment>
         ))}
       </div>
+      {typing && (
+        <p className="cd-typing" role="status" data-testid="chat-typing">
+          Claude yazıyor<span aria-hidden="true" className="cd-dots">…</span>
+        </p>
+      )}
       <div className="cd-cmp">
         <AutoTextarea
           ref={taRef}
