@@ -138,6 +138,7 @@ export class IssueMapper {
       specRef,
       blockedBySpecId: blockedBy,
       blockedPrevStatus: (blockedBy ? r.blocked_prev_status : null) as IssueStatus | null,
+      sortKey: r.sort_key,
     }
   }
 }

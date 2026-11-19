@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { issueSortKey } from '@tabtab/domain'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useStore } from '../../mocks/store'
 import { useFlagStore } from '../../ui/flags'
@@ -8,6 +9,7 @@ import { IssueDetailPage } from './IssueDetailPage'
 import { CyclesPage } from './CyclesPage'
 import { ModulesPage } from './ModulesPage'
 import { DISPLAY_DEFAULT, useDisplay } from './hooks'
+import { dropPatch } from './model'
 
 function at(path: string, el: React.ReactElement, route = '/isler') {
   return render(
@@ -26,38 +28,106 @@ beforeEach(() => {
   useDisplay.setState({ ...DISPLAY_DEFAULT })
 })
 
-describe('Pano', () => {
-  it('sürükle-bırak ile durum değişir', () => {
-    useDisplay.setState({ layout: 'board' })
-    at('/isler', <IssuesPage />)
-    const t = issue('SRI-48')
-    expect(t.status).toBe('doing')
-    const card = document.querySelector(`[data-issue="${t.id}"]`)!
-    const data: Record<string, string> = {}
-    const dataTransfer = { setData: (k: string, v: string) => (data[k] = v), getData: (k: string) => data[k], effectAllowed: '' }
-    fireEvent.dragStart(card, { dataTransfer })
-    fireEvent.drop(screen.getByRole('region', { name: 'İncelemede' }), { dataTransfer })
-    expect(issue('SRI-48').status).toBe('review')
-  })
+describe('Kanban', () => {
+  const card = (key: string) => document.querySelector<HTMLElement>(`[data-kb-card="${issue(key).id}"]`)!
+  const col = (name: string) => screen.getByRole('region', { name })
 
-  it('klavye alternatifi: Taşı menüsü durumu değiştirir', () => {
-    useDisplay.setState({ layout: 'board' })
+  it('Taşı menüsü (klavye alternatifi) durumu değiştirir', () => {
+    useDisplay.setState({ layout: 'kanban' })
     at('/isler', <IssuesPage />)
     fireEvent.click(screen.getByRole('button', { name: 'SRI-48 taşı' }))
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Tamam' }))
     expect(issue('SRI-48').status).toBe('done')
   })
 
-  it('başka projeye taşıma reddedilir', () => {
-    useDisplay.setState({ layout: 'board', group: 'project' })
+  it('klavye sürükle-bırak: Boşluk kaldırır, sağ ok sütun değiştirir, Boşluk bırakır; duyuru yapılır', async () => {
+    useDisplay.setState({ layout: 'kanban' })
     at('/isler', <IssuesPage />)
+    expect(issue('SRI-48').status).toBe('doing')
+    const c = card('SRI-48')
+    c.focus()
+    fireEvent.keyDown(c, { key: ' ' })
+    expect(screen.getByTestId('kb-live').textContent).toContain('kaldırıldı')
+    fireEvent.keyDown(c, { key: 'ArrowRight' })
+    expect(screen.getByTestId('kb-live').textContent).toContain('İncelemede')
+    fireEvent.keyDown(c, { key: ' ' })
+    await waitFor(() => expect(issue('SRI-48').status).toBe('review'))
+    await waitFor(() => expect(screen.getByTestId('kb-live').textContent).toContain('taşındı'))
+  })
+
+  it('klavye: Esc taşımayı iptal eder, durum değişmez', () => {
+    useDisplay.setState({ layout: 'kanban' })
+    at('/isler', <IssuesPage />)
+    const c = card('SRI-48')
+    fireEvent.keyDown(c, { key: ' ' })
+    fireEvent.keyDown(c, { key: 'ArrowRight' })
+    fireEvent.keyDown(c, { key: 'Escape' })
+    expect(issue('SRI-48').status).toBe('doing')
+    expect(screen.getByTestId('kb-live').textContent).toContain('iptal')
+  })
+
+  it('klavye ile sütun içi sıralama sortKey yazar', async () => {
+    useDisplay.setState({ layout: 'kanban' })
+    at('/isler', <IssuesPage />)
+    const inCol = useStore.getState().issues.filter((i) => i.status === 'doing' && !i.archived)
+    expect(inCol.length).toBeGreaterThan(1)
+    const sorted = [...inCol].sort((a, b) => issueSortKey(a).localeCompare(issueSortKey(b)))
+    const last = sorted[sorted.length - 1]!
+    const c = document.querySelector<HTMLElement>(`[data-kb-card="${last.id}"]`)!
+    fireEvent.keyDown(c, { key: ' ' })
+    fireEvent.keyDown(c, { key: 'ArrowUp' })
+    fireEvent.keyDown(c, { key: 'ArrowUp' })
+    fireEvent.keyDown(c, { key: ' ' })
+    await waitFor(() => expect(useStore.getState().issues.find((i) => i.id === last.id)!.sortKey).toBeTruthy())
+    const after = [...useStore.getState().issues.filter((i) => i.status === 'doing' && !i.archived)].sort((a, b) => issueSortKey(a).localeCompare(issueSortKey(b)))
+    expect(after.findIndex((i) => i.id === last.id)).toBe(Math.max(0, sorted.length - 3))
+  })
+
+  it('sütundaki + ile hızlı ekleme o sütunun durumunda iş oluşturur', async () => {
+    useDisplay.setState({ layout: 'kanban' })
+    at('/isler', <IssuesPage />)
+    const before = useStore.getState().issues.length
+    fireEvent.click(within(col('İncelemede')).getByRole('button', { name: /sütununa yeni iş/ }))
+    const input = within(col('İncelemede')).getByLabelText('Yeni iş başlığı')
+    fireEvent.change(input, { target: { value: 'Hızlı kart' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(useStore.getState().issues.length).toBe(before + 1))
+    expect(useStore.getState().issues.find((i) => i.title === 'Hızlı kart')!.status).toBe('review')
+  })
+
+  it('WIP sınırı aşılınca sütun kırmızı uyarı verir', () => {
+    useDisplay.setState({ layout: 'kanban' })
+    at('/isler', <IssuesPage />)
+    fireEvent.click(within(col('Devam ediyor')).getByRole('button', { name: /sütun menüsü/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'WIP sınırı belirle' }))
+    const f = within(col('Devam ediyor')).getByLabelText('WIP sınırı')
+    fireEvent.change(f, { target: { value: '1' } })
+    fireEvent.submit(f.closest('form')!)
+    expect(within(col('Devam ediyor')).getByRole('status').textContent).toContain('WIP sınırı aşıldı')
+    expect(col('Devam ediyor').className).toContain('wip-over')
+  })
+
+  it('karta tıklayınca yan panel açılır ve Esc kapatır', () => {
+    useDisplay.setState({ layout: 'kanban' })
+    at('/isler', <IssuesPage />)
+    fireEvent.click(card('SRI-48').querySelector('.kb-card-title')!)
+    expect(screen.getByRole('dialog', { name: 'SRI-48' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'SRI-48' })).toBeNull()
+  })
+
+  it('başka projeye taşıma reddedilir (dropPatch), kart yerinde kalır', () => {
     const t = issue('SRI-48')
-    const card = document.querySelector(`[data-issue="${t.id}"]`)!
-    const data: Record<string, string> = {}
-    const dataTransfer = { setData: (k: string, v: string) => (data[k] = v), getData: (k: string) => data[k], effectAllowed: '' }
-    fireEvent.dragStart(card, { dataTransfer })
-    fireEvent.drop(screen.getByRole('region', { name: 'InstaAnalytic' }), { dataTransfer })
+    const other = useStore.getState().projects.find((p) => p.id !== t.projectId)!
+    const ctx = { states: useStore.getState().issueStates, labels: [], cycles: [], modules: [], agents: [], projects: useStore.getState().projects, multi: true }
+    const d = dropPatch('project', other.id, t, ctx)
+    expect(d.ok).toBe(false)
     expect(issue('SRI-48').projectId).toBe(t.projectId)
+  })
+
+  it('adres ?v=pano eski bağlantısı Kanban açar', () => {
+    at('/isler?v=pano', <IssuesPage />)
+    expect(document.querySelector('.kb')).toBeTruthy()
   })
 })
 
@@ -173,7 +243,7 @@ describe('Detay', () => {
     fireEvent.change(screen.getByLabelText('Yorum yaz'), { target: { value: 'deneme yorumu' } })
     fireEvent.click(screen.getByRole('button', { name: 'Yorum ekle' }))
     expect(issue('SRI-48').comments.some((c) => c.text === 'deneme yorumu')).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: 'Etkinlik' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Geçmiş' }))
     expect(screen.queryByText('deneme yorumu')).toBeNull()
   })
 

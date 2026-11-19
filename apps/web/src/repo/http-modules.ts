@@ -130,6 +130,7 @@ interface IssuePatchBody {
   paused?: boolean
   stateId?: string
   specRef?: string | null
+  position?: { after: string | null; before: string | null }
 }
 
 /**
@@ -158,6 +159,7 @@ export function toIssuePatch(p: IssuePatch): { body: IssuePatchBody; status?: Is
   if (p.dueDate !== undefined) body.due = p.dueDate
   if (p.paused !== undefined) body.paused = p.paused
   if (p.stateId !== undefined) body.stateId = p.stateId
+  if (p.position !== undefined) body.position = p.position
   return { body, status: p.stateId === undefined ? p.status : undefined, visibility: p.visibility }
 }
 

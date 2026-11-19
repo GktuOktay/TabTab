@@ -6,6 +6,7 @@ import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '.
 import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag } from '../../ui'
 import { fullDate } from '../../mocks/format'
+import { AgentKitCard } from './AgentKitCard'
 import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenState } from './agentsLib'
 import './dashboard.css'
 
@@ -63,6 +64,7 @@ export function AgentsTab() {
           <div><Button type="submit">Ajan ekle</Button></div>
         </form>
       </Card>
+      <AgentKitCard />
       {makeFor && <TokenModal agent={makeFor} onClose={() => setMakeFor(null)} />}
     </div>
   )

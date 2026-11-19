@@ -39,7 +39,7 @@ export interface IssueFilter {
   limit?: number | undefined
 }
 
-export type IssueSortKey = 'updated' | 'created' | 'priority' | 'due' | 'sequence' | 'name'
+export type IssueSortKey = 'updated' | 'created' | 'priority' | 'due' | 'sequence' | 'name' | 'manual'
 
 const ISSUE_SORT: Record<IssueSortKey, string> = {
   updated: 'i.updated_at',
@@ -48,6 +48,7 @@ const ISSUE_SORT: Record<IssueSortKey, string> = {
   due: "COALESCE(i.due, '9999-12-31')",
   sequence: 'i.sequence',
   name: 'i.title COLLATE NOCASE',
+  manual: 'i.sort_key',
 }
 
 export const DEFAULT_ISSUE_SORT: ReadonlyArray<{ key: IssueSortKey; dir: 'asc' | 'desc' }> = [{ key: 'updated', dir: 'desc' }]
@@ -351,11 +352,17 @@ export class WorkRepo {
     })
   }
 
+  /** Bir durum sütunundaki en büyük sıra anahtarı (yeni iş sona eklenir). */
+  maxSortKey(projectId: string, stateId: string): string {
+    const r = this.db.prepare('SELECT MAX(sort_key) AS k FROM issue WHERE project_id = ? AND state_id = ? AND archived_at IS NULL').get(projectId, stateId) as { k: string | null }
+    return r.k ?? ''
+  }
+
   insertIssue(r: IssueRow): void {
     this.db
       .prepare(
-        `INSERT INTO issue (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, sequence, body, state_id, priority, assignee, cycle_id, parent_id, spec_ref, start_date, due, estimate, paused, blocked_by_spec_id, blocked_prev_status)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @sequence, @body, @state_id, @priority, @assignee, @cycle_id, @parent_id, @spec_ref, @start_date, @due, @estimate, @paused, @blocked_by_spec_id, @blocked_prev_status)`,
+        `INSERT INTO issue (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, sequence, body, state_id, priority, assignee, cycle_id, parent_id, spec_ref, start_date, due, estimate, paused, blocked_by_spec_id, blocked_prev_status, sort_key)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @sequence, @body, @state_id, @priority, @assignee, @cycle_id, @parent_id, @spec_ref, @start_date, @due, @estimate, @paused, @blocked_by_spec_id, @blocked_prev_status, @sort_key)`,
       )
       .run(r)
   }

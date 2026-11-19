@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tabtab": {
+      "type": "http",
+      "url": "{{MCP_URL}}",
+      "headersHelper": "~/.config/tabtab/headers.sh"
+    }
+  }
+}

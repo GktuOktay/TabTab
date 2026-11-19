@@ -84,6 +84,15 @@ stat -f '%Lp' ~/.claude.json ~/.config/tabtab/*.token
 
 **Yedek yol** yalnız `headersHelper` Claude Code sürümünüzde çalışmıyorsa: `claude mcp add --transport http tabtab https://tabtab.home.arpa/mcp --header 'Authorization: Bearer <token>' --scope user`, ardından `chmod 600 ~/.claude.json`. Bu yolda token `~/.claude.json` içine düz yazılır ve komut satırında görünür; bu yüzden kullandıktan sonra token'ı iptal edip yenisini oluşturun. Dosya yalnız `tabtab-agent` ev dizininde, 600 izinle durmalı; yedeklere ya da git'e girmemelidir.
 
+## Ajan kiti {#ajan-kiti}
+
+Ajanın TabTab'ı doğru ve ucuz kullanması için hazır bir **çalışma kılavuzu paketi** vardır: projeye göre doldurulmuş `CLAUDE.md`, `mcp.json.example`, `headers.sh.example` ve `ajan-kontrol-listesi.md`. Kılavuz Türkçe ve kısadır: oturumu `get_context` ile başlatma, `list_available_work` + `claim_issue`, CEO'ya her zaman seçenek + öneri + gerekçeyle soru sorma, netleştirmeleri yanıtlama, kararı ADR olarak yazma, oturum sonunda `save_work_summary`, güvenilmeyen metin kuralı, token hijyeni (graphify, yalnız gereken satırlar) ve git (özellik dalı, `develop`; `main` yok).
+
+- **İndirme:** Ayarlar > Ajanlar ve Ayarlar > Bağlanma sekmelerinde her proje için **Ajan kitini indir** (zip) ve **CLAUDE.md önizle**. Kurulum sihirbazının "Ajan bağlantısı" adımı buraya bağlar. Zip içindeki dosyaları ajanın çalıştığı reponun köküne koyun. Kitte token yoktur; token yalnız dosyadan okunur (`headers.sh.example`).
+- **API:** `GET /projects/{id}/agent-kit` (yalnız CEO; JSON + ETag) ve `GET /projects/{id}/agent-kit.zip`. İsteğe bağlı `?scopes=read,write:issues` ile kılavuzdaki araç listesi o kapsama göre hesaplanır.
+- **Ajan tarafı:** `get_agent_guide {projectId}` aracı aynı kılavuz metnini döner (kapsamlar token'dan, proje başlığı yerine kod). Önceki `etag` `ifNoneMatch` olarak verilirse değişmemiş kılavuz metin olmadan `notModified: true` döner: oturum başında ucuz.
+- **Runner:** TabTab Runner uzun kural listesi yerine ajana yalnız "önce `get_agent_guide` çağır" der; böylece her çalıştırmada token harcanmaz.
+
 ## Bağlanma ekranı {#baglanma-ekrani}
 
 Ayarlar > **Bağlanma** sekmesi yukarıdaki altı adımı sizin seçtiğiniz ajan kimliğiyle doldurulmuş komutlar olarak gösterir (1. Token oluşturun, 2. CA, 3. Token dosyası, 4. MCP kaydı, 5. Doğrulama, 6. İptal) ve her komutta bir "Kopyala" düğmesi vardır. Ekranda hiçbir yerde gerçek token yoktur. Altta **kapı ajanı brief şablonu** bulunur: kapı ajanına vereceğiniz görev metnini, güvenilmeyen içerik kuralıyla birlikte üretir.
@@ -108,7 +117,7 @@ Ajan `tools/list` ile aracları görür. Başlıcalar:
 | Soru ve karar | `ask_question`, `get_question`, `get_answers_since`, `ack_answers`, `withdraw_question`, `reply_to_question`, `list_decisions`, `get_decision` |
 | Spec ve kapılar | `create_spec_from_decision`, `get_spec`, `revise_spec`, `submit_spec`, `record_gate_result`, `close_finding` |
 | Onay ve beklenen | `request_approval`, `get_approval`, `list_expectations`, `request_git_action`, `list_commits` |
-| Bağlam | `get_context`, `list_notifications`, `get_my_audit`, `comment` |
+| Bağlam | `get_context`, `get_agent_guide`, `list_notifications`, `get_my_audit`, `comment` |
 | Sohbet | `list_channels`, `post_message`, `read_messages`, `ack_messages` |
 | Belge ve diyagram | `list_documents`, `read_document`, `propose_document_change`, `list_diagrams`, `read_diagram`, `propose_diagram_change`, `answer_pin`, `search_records` |
 | İş alımı (kilit) | `list_available_work`, `claim_issue`, `renew_claim`, `release_claim` |

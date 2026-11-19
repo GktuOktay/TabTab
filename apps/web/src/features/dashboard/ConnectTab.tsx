@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Copy } from 'lucide-react'
 import { useAgentAccounts } from '../../data'
 import { Button, Card, Input, Select, pushFlag } from '../../ui'
+import { AgentKitCard } from './AgentKitCard'
 import { copyText } from './agentsLib'
 import { GATES, connectSteps, gateBrief, type Gate } from './connectLib'
 import './dashboard.css'
@@ -86,6 +87,7 @@ export function ConnectTab() {
         <h2 id="cn-6" className="dash-card-h u-font-size-14">6. İptal</h2>
         <p className="subtle">Ayarlar &gt; Ajanlar sekmesinden token'ı iptal edin; ajanın bir sonraki araç çağrısı <code>401</code> alır.</p>
       </Card>
+      <AgentKitCard />
       <Card aria-labelledby="cn-b">
         <h2 id="cn-b" className="dash-card-h u-font-size-14">Kapı ajanı brief şablonu</h2>
         <p className="subtle">Kapı ajanına (spec-critic, appsec, architecture-board) verilecek görev metni. Güvenilmeyen içerik kuralı zorunludur.</p>

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CheckCheck, FileBarChart, HelpCircle, ListPlus } from 'lucide-react'
-import { useActions, useAgentList, useQuickRequest } from '../../data'
+import { useActions, useAgentList, useCustomerView, useQuickRequest } from '../../data'
+import { GenerateDigestButton } from '../digest/GenerateDigestButton'
 import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
 import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
@@ -22,22 +23,22 @@ const SPEC: FilterSpec<Report> = {
 
 const REPORT_SERVER_SORT = ['updated', 'created', 'name']
 
-export function reportParams(f: FilterState, sort: SortState | null, scope: readonly string[], unreadOnly: boolean): Params {
+export function reportParams(f: FilterState, sort: SortState | null, scope: readonly string[], unreadOnly: boolean, digestOnly = false): Params {
   const projects = f.facets.project?.length ? f.facets.project : [...scope]
-  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.author': csv(f.facets.yazar), 'f.status': unreadOnly ? 'unread' : undefined, ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title' }) }
+  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.author': csv(f.facets.yazar), 'f.status': unreadOnly ? 'unread' : undefined, 'f.kind': digestOnly ? 'haftalik_ozet' : undefined, ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title' }) }
 }
 
-function useMockReportRows(f: FilterState, sort: SortState, unreadOnly: boolean): PlanListRows<Report> {
+function useMockReportRows(f: FilterState, sort: SortState, unreadOnly: boolean, digestOnly: boolean): PlanListRows<Report> {
   const all = useScopedRecords('reports')
-  const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC).filter((r) => !unreadOnly || r.status !== 'read'), sort, reportAccessors), [all, f, unreadOnly, sort])
+  const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC).filter((r) => (!unreadOnly || r.status !== 'read') && (!digestOnly || r.kind === 'haftalik_ozet')), sort, reportAccessors), [all, f, unreadOnly, digestOnly, sort])
   return { rows, total: rows.length, all, status: 'ready', fetching: false, hasMore: false, loadMore: () => undefined }
 }
-function useHttpReportRows(f: FilterState, sort: SortState, unreadOnly: boolean): PlanListRows<Report> {
+function useHttpReportRows(f: FilterState, sort: SortState, unreadOnly: boolean, digestOnly: boolean): PlanListRows<Report> {
   const { scope } = useScope()
-  const params = useMemo(() => reportParams(f, sort, scope, unreadOnly), [f, sort, scope, unreadOnly])
+  const params = useMemo(() => reportParams(f, sort, scope, unreadOnly, digestOnly), [f, sort, scope, unreadOnly, digestOnly])
   return useHttpPlanRows('reports', params) as PlanListRows<Report>
 }
-const useReportRows: (f: FilterState, sort: SortState, unreadOnly: boolean) => PlanListRows<Report> = DATA_SOURCE === 'http' ? useHttpReportRows : useMockReportRows
+const useReportRows: (f: FilterState, sort: SortState, unreadOnly: boolean, digestOnly: boolean) => PlanListRows<Report> = DATA_SOURCE === 'http' ? useHttpReportRows : useMockReportRows
 
 export function ReportsPage() {
   const [params, setParams] = useSearchParams()
@@ -47,9 +48,20 @@ export function ReportsPage() {
   const createQuick = useQuickRequest()
   const [filter, setFilter] = useUrlFilter()
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const navigate = useNavigate()
+  const customerView = useCustomerView()
+  // Haftalık özet süzgeci adreste durur (Pano kartı ve bildirim bağlantısı `?k=haftalik` ile gelir).
+  const digestOnly = params.get('k') === 'haftalik'
+  const setDigestOnly = (on: boolean) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p)
+      if (on) n.set('k', 'haftalik')
+      else n.delete('k')
+      return n
+    })
 
   const isRead = (r: Report) => r.status === 'read'
-  const data = useReportRows(filter, sort, unreadOnly)
+  const data = useReportRows(filter, sort, unreadOnly, digestOnly)
   const rows = data.rows
   const http = DATA_SOURCE === 'http'
   const agents = useAgentList()
@@ -93,7 +105,8 @@ export function ReportsPage() {
     <>
       <PageHeader
         title="Raporlar"
-        description="Ajanların düzenli ve olay raporları. Okuyunca işaretleyin; gerekirse bundan soru ya da iş açın."
+        description="Ajanların düzenli ve olay raporları, haftalık CEO özeti. Okuyunca işaretleyin; gerekirse bundan soru ya da iş açın."
+        actions={http && !customerView ? <GenerateDigestButton /> : undefined}
       />
       <FilterBar
         value={filter}
@@ -106,6 +119,7 @@ export function ReportsPage() {
       />
       <div className="u-margin-12-0">
         <Button size="sm" selected={unreadOnly} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>Yalnız okunmamışlar</Button>
+        <Button size="sm" selected={digestOnly} aria-pressed={digestOnly} onClick={() => setDigestOnly(!digestOnly)}>Haftalık özet</Button>
       </div>
       <DataTable
         caption="Raporlar"
@@ -122,7 +136,7 @@ export function ReportsPage() {
         sort={sort}
         onSortChange={setSort}
         pageSizeKey="raporlar"
-        onRowClick={(r) => setOpen(r.id)}
+        onRowClick={(r) => (r.kind === 'haftalik_ozet' ? navigate(`/raporlar/haftalik/${r.id}`) : setOpen(r.id))}
         empty={<EmptyState icon={FileBarChart} title="Rapor yok" description="Ajanlar rapor yazınca burada görünür." />}
       />
       <Drawer

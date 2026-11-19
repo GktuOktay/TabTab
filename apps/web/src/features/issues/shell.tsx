@@ -5,6 +5,7 @@ import { useScopedTo } from '../../mocks/scope'
 import { useActions, useIssue } from '../../data'
 import { mdToHtml } from './IssueEditor'
 import { PropertyPanel, KeyLine } from './panels'
+import { Activity } from './IssueDetailPage'
 import { useCtxForProject } from './hooks'
 import { useState } from 'react'
 
@@ -67,6 +68,12 @@ export function PeekDrawer({ id, onClose, customer }: { id: string | null; onClo
         <PropertyPanel issue={issue} ctx={ctx} customer={customer} />
         <h3 className="is-h3">Açıklama</h3>
         {issue.description ? <div className="is-md" dangerouslySetInnerHTML={{ __html: mdToHtml(issue.description) }} /> : <p className="subtle">Açıklama yok.</p>}
+        {!customer && (
+          <>
+            <h3 className="is-h3">Etkinlik</h3>
+            <Activity issue={issue} ctx={ctx} />
+          </>
+        )}
       </div>
     </Drawer>
   )

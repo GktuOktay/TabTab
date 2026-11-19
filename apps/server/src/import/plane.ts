@@ -445,7 +445,7 @@ export class PlaneImportService {
     }
     const state = repo.stateBySlug(project.id, status)!
     const created = it.created_at ?? this.d.clock.nowIso()
-    const row: IssueRow = { id: ids.next('is'), key, project_id: project.id, phase_id: null, title: mapped.title, status, visibility: 'internal', created_at: created, updated_at: it.updated_at ?? created, version: 1, archived_at: null, created_by: `plane:${this.memberName(members, it.created_by)}`.slice(0, 120), sequence: it.sequence_id, body, state_id: state.id, priority, assignee, cycle_id: cycleId, parent_id: null, spec_ref: null, start_date: mapped.start_date, due: mapped.due, estimate: mapped.estimate, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null }
+    const row: IssueRow = { id: ids.next('is'), key, project_id: project.id, phase_id: null, title: mapped.title, status, visibility: 'internal', created_at: created, updated_at: it.updated_at ?? created, version: 1, archived_at: null, created_by: `plane:${this.memberName(members, it.created_by)}`.slice(0, 120), sequence: it.sequence_id, body, state_id: state.id, priority, assignee, cycle_id: cycleId, parent_id: null, spec_ref: null, start_date: mapped.start_date, due: mapped.due, estimate: mapped.estimate, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null, sort_key: `${String(it.sequence_id).padStart(8, '0')}5` }
     repo.insertIssue(row)
     repo.insertActivity({ id: ids.next('ac'), issue_id: row.id, at: created, actor: row.created_by, kind: 'created', field: null, from: null, to: null, text: null, visibility: 'internal' })
     this.mapSet('issue', it.id, 'issue', row.id, `${srcHash}:${rowHash(row)}`)

@@ -1,13 +1,13 @@
 import type { Agent, Cycle, Issue, IssueState, Label, Module, Priority, Project } from '@tabtab/domain'
 import { PRIORITY_RANK, type FilterSpec, type SortAccessors } from '../../ui'
 
-export type Layout = 'list' | 'board' | 'table' | 'calendar' | 'timeline'
+export type Layout = 'list' | 'kanban' | 'table' | 'calendar' | 'timeline'
 export type GroupKey = 'state' | 'priority' | 'assignee' | 'label' | 'project' | 'cycle' | 'module' | 'none'
-export type PropKey = 'key' | 'state' | 'priority' | 'assignee' | 'labels' | 'start' | 'due' | 'cycle' | 'module' | 'estimate'
+export type PropKey = 'key' | 'state' | 'priority' | 'assignee' | 'labels' | 'start' | 'due' | 'cycle' | 'module' | 'estimate' | 'sub'
 
 export const LAYOUTS: Array<{ value: Layout; label: string }> = [
   { value: 'list', label: 'Liste' },
-  { value: 'board', label: 'Pano' },
+  { value: 'kanban', label: 'Kanban' },
   { value: 'table', label: 'Tablo' },
   { value: 'calendar', label: 'Takvim' },
   { value: 'timeline', label: 'Zaman çizelgesi' },
@@ -35,8 +35,21 @@ export const PROP_OPTIONS: Array<{ value: PropKey; label: string }> = [
   { value: 'cycle', label: 'Cycle' },
   { value: 'module', label: 'Modül' },
   { value: 'estimate', label: 'Tahmin' },
+  { value: 'sub', label: 'Alt işler' },
 ]
-export const DEFAULT_PROPS: PropKey[] = ['key', 'state', 'priority', 'assignee', 'labels', 'due']
+export const DEFAULT_PROPS: PropKey[] = ['key', 'state', 'priority', 'assignee', 'labels', 'due', 'sub']
+
+/** URL `?v=` değeri <-> düzen. Eski `pano`/`board` adresleri Kanban'a gider. */
+export const LAYOUT_PARAM: Record<Layout, string> = { list: 'liste', kanban: 'kanban', table: 'tablo', calendar: 'takvim', timeline: 'zaman' }
+export function layoutFromParam(v: string | null): Layout | null {
+  if (!v) return null
+  const k = v.toLowerCase()
+  if (k === 'pano' || k === 'board') return 'kanban'
+  const hit = (Object.entries(LAYOUT_PARAM) as Array<[Layout, string]>).find(([l, p]) => p === k || l === k)
+  return hit ? hit[0] : null
+}
+/** Eski kayıtlı düzen adı (`board`) -> `kanban`. */
+export const normalizeLayout = (l: string | undefined): Layout => (l === 'board' ? 'kanban' : ((l as Layout | undefined) ?? 'list'))
 
 export const PRIORITIES: Array<{ value: Priority; label: string; color: string }> = [
   { value: 'urgent', label: 'Acil', color: 'var(--danger-bold)' },

@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { CircleHelp, LayoutDashboard, Settings } from 'lucide-react'
 import { CountBadge, CustomerViewToggle, ScopePicker, cx } from '../ui'
 import { useActions, useAllProjects, useCounts, useAwaitingSpecs, useCustomerView, useQuestions } from '../data'
@@ -39,6 +39,10 @@ export function Sidebar() {
   const customerView = useCustomerView()
   const { setCustomerView } = useActions()
   const { closeMobSide, mobSideOpen } = useOverlays()
+  const loc = useLocation()
+  // `/isler` ve `/isler?v=kanban` aynı yolu paylaşır: etkinlik görünüm anahtarına bakar.
+  const kanbanOn = new URLSearchParams(loc.search).get('v')?.toLowerCase() === 'kanban'
+  const navOn = (to: string, isActive: boolean) => (to === '/isler?v=kanban' ? isActive && kanbanOn : to === '/isler' ? isActive && !kanbanOn : isActive)
 
   const projectsItem = NAV_GROUPS.find((g) => g.id === 'projeler')?.items[0]
   const itemCount: Record<string, { n: number }> = { questions: { n: openQuestions }, specs: { n: awaitingSpecs } }
@@ -57,7 +61,7 @@ export function Sidebar() {
         {NAV_GROUPS.filter((g) => g.id !== 'projeler').map((g) => (
           <Group key={g.id} title={g.title}>
             {g.items.map(({ to, label, icon: Icon, count }) => (
-              <NavLink key={to} to={scoped(to)} className={({ isActive }) => cx('nav', isActive && 'on')} title={label}>
+              <NavLink key={to} to={scoped(to)} className={({ isActive }) => cx('nav', navOn(to, isActive) && 'on')} title={label}>
                 <Icon className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span className="txt">{label}</span>
                 {count && <CountBadge value={itemCount[count].n} tone="n" />}

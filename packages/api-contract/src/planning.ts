@@ -149,7 +149,7 @@ export const DeliveryPatch = z
 /* ---------- rapor ---------- */
 
 export const REPORT_STATUSES = ['unread', 'read'] as const
-export const ListReportsQuery = listQuery(REPORT_STATUSES, PLAN_SORT_KEYS).extend({ 'f.author': CsvList.optional() }).openapi('ListReportsQuery')
+export const ListReportsQuery = listQuery(REPORT_STATUSES, PLAN_SORT_KEYS).extend({ 'f.author': CsvList.optional(), 'f.kind': CsvList.pipe(z.array(z.enum(['rapor', 'haftalik_ozet']))).optional() }).openapi('ListReportsQuery')
 export const ReportPage = pageOf(Report).openapi('ReportPage')
 export const CreateReportInput = z
   .strictObject({ projectId: ProjectRef, title: Title, body: Text(100_000).default(''), attachments: Items(20, 300).default([]), visibility: Visibility.optional() })

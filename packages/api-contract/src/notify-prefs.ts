@@ -3,7 +3,7 @@ import { z, Ulid } from './common.js'
 // WP-13: sunucu tarafı bildirim tercihleri (F-119) ve bildirimden eylem (F-120). Tek CEO: `GET/PUT /notification-prefs`.
 // Saf teslim kuralı (`decideDelivery`, sessiz saat, varsayılanlar) `@tabtab/domain`'dedir (notify.ts); sunucu da tarayıcı da onu çağırır.
 
-export const NOTIFY_CHANNELS = ['soru', 'onay', 'bildirim', 'sohbet', 'bahsedilme', 'ajan_raporu'] as const
+export const NOTIFY_CHANNELS = ['soru', 'onay', 'bildirim', 'sohbet', 'bahsedilme', 'ajan_raporu', 'rapor'] as const
 export const NotifyChannel = z.enum(NOTIFY_CHANNELS)
 
 /** Bir kanalın üç teslim yolu: uygulama içi rozet sayacı, SSE itmesi, tarayıcı bildirimi. */
@@ -44,6 +44,8 @@ export const NotifyPrefs = z
       sohbet: ChannelDelivery,
       bahsedilme: ChannelDelivery,
       ajan_raporu: ChannelDelivery,
+      /** Haftalık CEO özeti; eski istemci göndermezse varsayılan. */
+      rapor: ChannelDelivery.default({ badge: true, push: true, browser: false }),
     }),
     /** Kanal başına e-posta/ntfy; eski istemci göndermezse kapalı varsayılır. */
     external: z
@@ -54,8 +56,9 @@ export const NotifyPrefs = z
         sohbet: ExternalDelivery,
         bahsedilme: ExternalDelivery,
         ajan_raporu: ExternalDelivery,
+        rapor: ExternalDelivery.default(OFF),
       })
-      .default({ soru: OFF, onay: OFF, bildirim: OFF, sohbet: OFF, bahsedilme: OFF, ajan_raporu: OFF }),
+      .default({ soru: OFF, onay: OFF, bildirim: OFF, sohbet: OFF, bahsedilme: OFF, ajan_raporu: OFF, rapor: OFF }),
     quiet: QuietHours,
     /** Açıkken acil ve geri alınamaz onaylar (imza, push, deploy, silme) sessiz saatte ve proje susturmasında da bildirilir. */
     urgentBypass: z.boolean(),

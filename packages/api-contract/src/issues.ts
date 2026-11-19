@@ -50,6 +50,8 @@ export const Issue = z
     specRef: z.string().nullable(),
     blockedBySpecId: Ulid.nullable().optional(),
     blockedPrevStatus: IssueStatus.nullable().optional(),
+    /** Kanban elle sıra anahtarı (kesirli dizin). */
+    sortKey: z.string().optional(),
   })
   .openapi('Issue')
 
@@ -115,6 +117,8 @@ export const IssuePatch = z
     paused: issueFields.paused,
     specRef: issueFields.specRef,
     stateId: z.string().min(1),
+    /** Kanban yerleşimi: kartın hemen üstündeki / altındaki komşu iş (null = ucu). Sunucu `sortKey`'i üretir. */
+    position: z.strictObject({ after: Ulid.nullable(), before: Ulid.nullable() }),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
@@ -149,7 +153,7 @@ export const ArchiveReason = z.strictObject({ reason: Reason.optional() })
 
 /* ---------- sorgu: ?project ?sort ?f.* ---------- */
 
-export const ISSUE_SORT_KEYS = ['updated', 'created', 'priority', 'due', 'sequence', 'name'] as const
+export const ISSUE_SORT_KEYS = ['updated', 'created', 'priority', 'due', 'sequence', 'name', 'manual'] as const
 export const IssueSort = sortOf(ISSUE_SORT_KEYS)
 
 /** Gelişmiş koşullar: JSON `[{"f":"title|key","o":"contains|notContains|equals|notEquals","v":"…"}]` (en çok 8). */

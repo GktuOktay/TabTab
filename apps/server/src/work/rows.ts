@@ -108,6 +108,7 @@ export interface IssueRow {
   paused: number
   blocked_by_spec_id: string | null
   blocked_prev_status: IssueStatus | null
+  sort_key: string
 }
 
 export interface ActivityRow {

@@ -347,6 +347,9 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
           </details>
         </li>
         <li>
+          <b>Ajan kiti.</b> Ajanın TabTab'ı doğru ve ucuz kullanması için projeye göre hazır <code>CLAUDE.md</code> ve kontrol listesi: <Link to="/ayarlar?t=baglanma">Ayarlar &gt; Bağlanma &gt; Ajan kiti</Link> (indir ve önizle).
+        </li>
+        <li>
           <b>Bağlantıyı test edin.</b> Ajan token'ıyla TabTab'a ilk istek gelince burada görünür (canlı, en çok 2 dakika beklenir).{' '}
           <Button size="sm" loading={watch === 'waiting'} disabled={!tokenId} onClick={startWatch}>Bağlantıyı test et</Button>
           <div role="status" className="sw-watch">

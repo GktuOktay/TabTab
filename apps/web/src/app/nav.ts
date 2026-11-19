@@ -1,4 +1,4 @@
-import { BookA, Bot, Box, ChartColumn, CircleDot, FileText, Folder, FolderKanban, MessageCircle, Network, Route, Scale, TriangleAlert, User, CircleHelp, type LucideIcon } from 'lucide-react'
+import { BookA, Bot, Kanban, Box, ChartColumn, CircleDot, FileText, Folder, FolderKanban, MessageCircle, Network, Route, Scale, TriangleAlert, User, CircleHelp, type LucideIcon } from 'lucide-react'
 
 export interface NavItem {
   /** Mutlak adres (kapsam `?p=` sidebar'da eklenir). */
@@ -22,6 +22,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Çalışma',
     items: [
       { to: '/isler', label: 'İşler', icon: CircleDot },
+      { to: '/isler?v=kanban', label: 'Kanban', icon: Kanban },
       { to: '/plan', label: 'Plan', icon: Route },
       { to: '/ajanlar', label: 'Ajanlar', icon: Bot },
       { to: '/sohbet', label: 'Sohbet', icon: MessageCircle },

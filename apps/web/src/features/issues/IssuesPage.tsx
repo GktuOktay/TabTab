@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
-import { useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChartColumn, Plus } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { Issue } from '@tabtab/domain'
-import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useScope } from '../../mocks/scope'
+import { useScope, useScopedTo } from '../../mocks/scope'
+import { usePreferences } from '../../app/preferences'
 import { useActions, useCustomerView } from '../../data'
 import { CreateIssueModal } from './CreateIssueModal'
-import { BoardView, ListView, type ViewProps } from './cards'
+import { ListView, type ViewProps } from './cards'
+import { KanbanView } from './kanban/KanbanView'
 import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
-import { GROUP_NAME, PRIORITY_LABEL, PRIORITIES, peopleOf } from './model'
+import { GROUP_NAME, GROUP_OPTIONS, LAYOUT_PARAM, PRIORITY_LABEL, PRIORITIES, layoutFromParam, normalizeLayout, peopleOf, type Layout } from './model'
 import { useIssueRows } from './rows'
 import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
@@ -39,6 +41,26 @@ export function IssuesPage() {
   const [activeView, setActiveView] = useState<string | undefined>()
   const saved = useSavedViews()
   const { createIssue } = useActions()
+  const to = useScopedTo()
+  const issuesView = usePreferences((p) => p.issuesView)
+  const setIssuesView = usePreferences((p) => p.setIssuesView)
+
+  // Düzen: adres (`?v=`, eski `pano` dahil) > kullanıcının son seçimi > tek proje kapsamında Kanban. Seçim hatırlanır.
+  const vParam = layoutFromParam(params.get('v'))
+  const single = scope.projects.length === 1
+  const booted = useRef(false)
+  useEffect(() => {
+    const first = !booted.current
+    booted.current = true
+    const target: Layout | null = vParam ?? (first ? (issuesView ? normalizeLayout(issuesView) : single ? 'kanban' : null) : null)
+    if (target && target !== display.layout) display.set({ layout: target })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vParam])
+  const chooseLayout = (l: Layout) => {
+    display.set({ layout: l })
+    setIssuesView(l)
+    setParams((prev) => { const p = new URLSearchParams(prev); p.set('v', LAYOUT_PARAM[l]); return p }, { replace: true })
+  }
 
   useCreateShortcut(useCallback(() => setCreating(true), []), tab === 'issues')
 
@@ -125,17 +147,21 @@ export function IssuesPage() {
 
   const header = (
     <PageHeader
-      crumbs={[{ label: 'Çalışma' }, { label: 'İşler' }]}
+      crumbs={[{ label: single ? scope.projects[0]!.title : 'Çalışma' }, { label: 'İşler' }]}
       title="İşler"
       description={data.unfiltered !== undefined ? `${shown.length} iş${data.unfiltered !== shown.length ? ` (toplam ${data.unfiltered})` : ''}` : `${data.total} iş${shown.length < data.total && !data.columns ? ` (${shown.length} yüklü)` : ''}`}
       actions={
-        !customer && (
-          <Button variant="primary" onClick={() => setCreating(true)} aria-keyshortcuts="C">
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-            İş oluştur
-            <kbd className="is-kbd">C</kbd>
-          </Button>
-        )
+        <>
+          <LayoutSwitch value={layout} onChange={chooseLayout} />
+          {!customer && <Link className="btn" to={to('/raporlar')}><ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />Analitik</Link>}
+          {!customer && (
+            <Button variant="primary" onClick={() => setCreating(true)} aria-keyshortcuts="C">
+              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+              İş oluştur
+              <kbd className="is-kbd">C</kbd>
+            </Button>
+          )}
+        </>
       }
     />
   )
@@ -154,8 +180,9 @@ export function IssuesPage() {
     <>
       {header}
       <IssueTabs active="issues" />
-      <div className="is-toolbar">
+      <div className={`is-toolbar${layout === 'kanban' ? ' compact' : ''}`}>
         <FilterBar
+          compact
           value={filter}
           onChange={(f) => { setFilter(f); setActiveView(undefined) }}
           projects={scope.projects}
@@ -168,16 +195,18 @@ export function IssuesPage() {
           onViewChange={(sv) => applyView(sv)}
           onSaveView={(st) => setSaving(st)}
           searchLabel="İşlerde ara"
-          sort={<SortMenu value={sort} onChange={(s) => setSort(s)} />}
+          sort={layout === 'kanban' ? undefined : <SortMenu value={sort} onChange={(s) => setSort(s)} />}
         />
         <div className="is-toolbar-r">
           <CsvExportButton filename="isler" columns={csvColumns} rows={shown} />
-          <LayoutSwitch value={layout} onChange={(l) => display.set({ layout: l })} />
+          {layout === 'kanban' && (
+            <Select aria-label="Grupla" label="Grupla" value={display.group} onChange={(e) => display.set({ group: e.target.value as typeof display.group })} options={GROUP_OPTIONS.filter((o) => o.value !== 'none')} boxClassName="is-grp" />
+          )}
           <ViewMenu display={display} set={display.set} />
         </div>
       </div>
       <BulkBar ids={sel} ctx={ctx} pool={shown} onClear={() => setSelected([])} />
-      <div className="is-body">
+      <div className={`is-body${layout === 'kanban' ? ' kb-body' : ''}`}>
         {data.status === 'error' ? (
           <EmptyState title="Liste yüklenemedi" description={data.error ?? 'Sunucuya ulaşılamadı.'} />
         ) : data.status === 'loading' && shown.length === 0 ? (
@@ -186,8 +215,8 @@ export function IssuesPage() {
           <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin ya da yeni bir iş oluşturun." action={!customer ? <Button variant="primary" onClick={() => setCreating(true)}>İş oluştur</Button> : undefined} />
         ) : layout === 'list' ? (
           <ListView {...v} />
-        ) : layout === 'board' ? (
-          <BoardView {...v} />
+        ) : layout === 'kanban' ? (
+          <KanbanView {...v} />
         ) : layout === 'table' ? (
           <TableView {...v} sort={sort} onSort={(s) => setSort(s)} />
         ) : layout === 'calendar' ? (

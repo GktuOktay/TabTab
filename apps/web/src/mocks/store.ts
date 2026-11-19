@@ -90,6 +90,7 @@ import type {
   WorkPackage,
   WorkSettings,
 } from '@tabtab/domain'
+import { issueSortKey, midKey } from '@tabtab/domain'
 import {
   AGENT_ACTIONS as DOMAIN_AGENT_ACTIONS,
   authorize,
@@ -212,7 +213,10 @@ export interface AnswerInput {
 }
 
 /** `updateIssue` ile değiştirilebilen alanlar. */
-export type IssuePatch = Partial<Pick<Issue, 'title' | 'description' | 'status' | 'stateId' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId' | 'moduleIds' | 'estimate' | 'startDate' | 'dueDate' | 'paused' | 'visibility' | 'refs'>>
+export type IssuePatch = Partial<Pick<Issue, 'title' | 'description' | 'status' | 'stateId' | 'priority' | 'assignees' | 'labelIds' | 'cycleId' | 'moduleId' | 'moduleIds' | 'estimate' | 'startDate' | 'dueDate' | 'paused' | 'visibility' | 'refs'>> & {
+  /** Kanban yerleşimi: yeni üst/alt komşu iş (null = ucu). `sortKey` üretir. */
+  position?: { after: string | null; before: string | null }
+}
 
 export interface CreateIssueInput {
   projectId: string
@@ -548,7 +552,16 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
 
 /** Bir yamayı işe uygular; değişen alanlar için etkinlik üretir. Değişiklik yoksa null. */
 function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string, at: string): Issue | null {
-  const p: IssuePatch = { ...patch }
+  const { position, ...rest } = patch
+  const p: IssuePatch = { ...rest }
+  let sortKey: string | undefined
+  if (position) {
+    const keyOf = (id: string | null) => (id === null ? '' : s.issues.find((x) => x.id === id && x.projectId === t.projectId) ? issueSortKey(s.issues.find((x) => x.id === id)!) : null)
+    const a = keyOf(position.after)
+    const b = keyOf(position.before)
+    if (a === null || b === null) return null
+    sortKey = b === '' || a < b ? midKey(a, b) : midKey(a, '')
+  }
   if (p.stateId && !p.status) p.status = s.issueStates.find((x) => x.id === p.stateId)?.slug
   if (p.status) p.stateId = `${t.projectId}-${p.status}`
   // Modül: küme sıralı, ilk öğe birincil (domain `planModuleSet`); yalnız `moduleId` kümeyi silmez.
@@ -561,7 +574,7 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
   }
   const activity: IssueActivity[] = []
   const next: Issue = { ...t }
-  for (const [field, value] of Object.entries(p) as Array<[keyof IssuePatch, unknown]>) {
+  for (const [field, value] of Object.entries(p) as Array<[Exclude<keyof IssuePatch, 'position'>, unknown]>) {
     if (value === undefined || field === 'stateId') continue
     const before = field === 'moduleIds' ? curModules : t[field]
     if (sameValue(before, value)) continue
@@ -569,7 +582,8 @@ function applyIssuePatch(s: MockData, t: Issue, patch: IssuePatch, actor: string
     if (field === 'moduleIds') next.moduleId = (value as string[])[0] ?? null
     activity.push({ id: nid('a'), actor, kind: 'updated', field: FIELD_NAME[field] ?? field, from: showValue(s, t, field, before), to: showValue(s, t, field, value), at })
   }
-  if (!activity.length) return null
+  if (!activity.length && (sortKey === undefined || sortKey === issueSortKey(t))) return null
+  if (sortKey !== undefined) next.sortKey = sortKey
   if (p.status) next.stateId = p.stateId as string
   if (p.status && p.status !== 'blocked') {
     next.blockedBySpecId = null // §20.2: engelden çıkışta engel kaydı temizlenir

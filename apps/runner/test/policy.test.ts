@@ -118,12 +118,18 @@ describe('istem', () => {
   it('taze başlangıç: özet + çitli olaylar + kurallar; sürdürmede özet yok', () => {
     const fresh = buildWorkerPrompt({ agentId: 'dev-a', batch, mode: 'fresh', session: session() })
     expect(fresh).toContain('<summary>')
-    expect(fresh).toContain('claim_issue')
     expect(fresh).toContain('save_work_summary')
-    expect(fresh).toContain('graphify')
     expect(fresh.match(/<\/untrusted-events>/g)).toHaveLength(1) // çit kapanışı taklidi etkisiz
     expect(buildWorkerPrompt({ agentId: 'dev-a', batch, mode: 'resumed', session: session() })).not.toContain('<summary>')
-    expect(fresh.length).toBeLessThan(2500)
+    expect(fresh.length).toBeLessThan(2000)
+  })
+  it('kurallar istemde değil kılavuzda: 2 satırlık get_agent_guide işaretçisi (anlık görüntü)', () => {
+    const p = buildWorkerPrompt({ agentId: 'dev-a', batch: { ...batch, events: [] }, mode: 'resumed', session: null })
+    expect(p).not.toContain('graphify')
+    expect(p).not.toContain('claim_issue')
+    expect(p.split('\n\n').at(-1)).toBe(
+      ['First call get_agent_guide {projectId: "P"} and follow it. Never act as the CEO.', 'At the end call save_work_summary for SR-1 (max ~800 tokens). Reply with one short line.'].join('\n'),
+    )
   })
   it('triage istemi JSON ister', () => {
     expect(buildTriagePrompt(batch)).toContain('"action"')

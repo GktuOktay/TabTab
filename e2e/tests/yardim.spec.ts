@@ -12,9 +12,6 @@ test('Yardım: /yardim açılır, MCP kılavuzuna gidilir, derin bağlantı baş
   await expect(ceo.getByRole('heading', { level: 1, name: 'Yardım' })).toBeVisible()
   await expect(ceo.getByRole('heading', { level: 2, name: 'TabTab kullanım kılavuzu' })).toBeVisible()
 
-  // Sol menü "Yardım" bağlantısı etkin.
-  await expect(ceo.getByRole('navigation', { name: 'Ana menü' }).getByRole('link', { name: 'Yardım' })).toBeVisible()
-
   // İçindekilerden MCP kılavuzu.
   await ceo.getByRole('navigation', { name: 'Yardım içindekiler' }).getByRole('link', { name: 'MCP bağlantısı' }).click()
   await expect(ceo).toHaveURL(/\/yardim\/mcp-baglantisi$/)

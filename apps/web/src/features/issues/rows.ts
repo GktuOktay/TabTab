@@ -22,7 +22,7 @@ export interface IssueRows {
   fetching: boolean
   hasMore: boolean
   loadMore: () => void
-  /** Pano sütunları (durum grubu + http): sütun kimliği (durum kısa adı) -> sunucudaki toplam, "daha fazla". */
+  /** Kanban sütunları (durum grubu + http): sütun kimliği (durum kısa adı) -> sunucudaki toplam, "daha fazla". */
   columns?: { totals: Record<string, number>; more: (id: string) => void }
 }
 
@@ -50,8 +50,12 @@ function useMockIssueRows({ filter, sort, ctx, display }: Input): IssueRows {
 
 function useHttpIssueRows({ filter, sort, ctx, display }: Input): IssueRows {
   const scope = useScope()
-  const params = useMemo(() => issueParams({ filter, sort, ctx, scope: scope.scope, showSub: display.showSub }), [filter, sort, ctx, scope.scope, display.showSub])
-  const boardByState = display.layout === 'board' && display.group === 'state'
+  const params = useMemo(() => {
+    const p = issueParams({ filter, sort, ctx, scope: scope.scope, showSub: display.showSub })
+    // Kanban: sütun içi sıra elle (sort_key) olur.
+    return p && display.layout === 'kanban' ? { ...p, sort: 'manual:asc' } : p
+  }, [filter, sort, ctx, scope.scope, display.showSub, display.layout])
+  const boardByState = display.layout === 'kanban' && display.group === 'state'
   const list = useServerList('issues', params ?? {}, { enabled: params !== null && !boardByState, pageSize: PAGE })
 
   const slugs = useMemo(() => [...new Set([...ctx.states].sort((a, b) => a.order - b.order).map((s) => s.slug))], [ctx.states])

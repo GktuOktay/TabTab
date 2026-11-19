@@ -31,6 +31,8 @@ export const NOTIFICATION_EVENTS = {
   chat_message: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'sohbet' },
   mention: { kind: 'bildirim', tone: 'teal', urgent: false, internalOnly: false, channel: 'bahsedilme' },
   agent_report: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'ajan_raporu' },
+  // Haftalık CEO özeti: dahili rapor, yalnız CEO'ya (kanal `rapor`).
+  weekly_digest: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: true, channel: 'rapor' },
 } as const satisfies Record<string, { kind: NotificationKind; tone: NotificationTone; urgent: boolean; internalOnly: boolean; channel?: NotifyChannelId }>
 
 const channelOfKind = (k: NotificationKind): NotifyChannelId => (k === 'beklenen' ? 'bildirim' : k)

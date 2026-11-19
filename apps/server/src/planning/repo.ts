@@ -69,6 +69,10 @@ export interface ReportRow extends Base {
   body: string
   attachments: string
   read_at: string | null
+  /** Haftalık özet alanları (2900); eski satırlarda varsayılan. */
+  kind?: 'rapor' | 'haftalik_ozet'
+  period_key?: string | null
+  data_json?: string | null
 }
 export interface RowByKind {
   phases: PhaseRow
@@ -98,6 +102,7 @@ export interface ListFilter {
   orphan?: boolean | undefined
   ci?: string[] | undefined
   author?: string[] | undefined
+  kind?: string[] | undefined
   q?: string | undefined
   level?: string[] | undefined
   cursor?: string | undefined
@@ -107,12 +112,15 @@ export interface ListFilter {
 export class PlanningRepo {
   constructor(private readonly db: Db) {}
 
-  private cols(scope: Scope) {
-    return scope.where({ project: 't.project_id', visibility: 't.visibility' })
+  private cols(scope: Scope, kind?: Kind) {
+    const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
+    // Haftalık özet çok projelidir ve dahilidir: ajana görünmez (ajan yalnız düz raporları görür).
+    if (kind === 'reports' && scope.principal.kind === 'agent') return { sql: `${w.sql} AND t.kind = 'rapor'`, params: w.params }
+    return w
   }
 
   byRef<K extends Kind>(kind: K, scope: Scope, ref: string): RowByKind[K] | null {
-    const w = this.cols(scope)
+    const w = this.cols(scope, kind)
     const col = isUlid(ref) ? 't.id' : 't.key'
     return (this.db.prepare(`SELECT t.* FROM ${TABLE[kind]} t WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as RowByKind[K] | undefined) ?? null
   }
@@ -123,12 +131,18 @@ export class PlanningRepo {
   }
 
   list<K extends Kind>(kind: K, scope: Scope, f: ListFilter): Page<RowByKind[K]> {
-    const w = this.cols(scope)
+    const w = this.cols(scope, kind)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
     if (f.projects) {
-      sql.push(f.projects.length ? `t.project_id IN (${placeholders(f.projects.length)})` : '0 = 1')
+      // Haftalık özet tüm projeleri kapsar: proje süzgeci onu elemez (CEO; ajana zaten görünmez).
+      const keep = kind === 'reports' ? " OR t.kind = 'haftalik_ozet'" : ''
+      sql.push(f.projects.length ? `(t.project_id IN (${placeholders(f.projects.length)})${keep})` : keep ? "(0 = 1 OR t.kind = 'haftalik_ozet')" : '0 = 1')
       params.push(...f.projects)
+    }
+    if (f.kind?.length && kind === 'reports') {
+      sql.push(`t.kind IN (${placeholders(f.kind.length)})`)
+      params.push(...f.kind)
     }
     if (f.status?.length) {
       sql.push(`t.status IN (${placeholders(f.status.length)})`)

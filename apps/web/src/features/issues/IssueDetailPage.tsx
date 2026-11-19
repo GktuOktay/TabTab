@@ -28,6 +28,13 @@ const PR_STATE = { open: 'Açık', merged: 'Birleşti', closed: 'Kapandı' } as 
 const CI_LABEL = { passed: 'Geçti', failed: 'Kaldı', running: 'Çalışıyor', none: 'Yok' } as const
 const CI_TONE = { passed: 'done', failed: 'err', running: 'prog', none: 'def' } as const
 
+/** Etkinlik cümlesi: "<kim> durumu Yapılacak → Devam ediyor yaptı". Alan adı hem mock (Türkçe) hem sunucu (İngilizce) biçiminde gelir. */
+const FIELD_TR: Record<string, string> = {
+  status: 'durumu', Durum: 'durumu', priority: 'önceliği', Öncelik: 'önceliği', assignee: 'atananı', Atanan: 'atananı', labels: 'etiketleri', Etiketler: 'etiketleri',
+  cycleId: "cycle'ı", Cycle: "cycle'ı", moduleIds: 'modülleri', Modül: 'modülü', estimate: 'tahmini', Tahmin: 'tahmini', startDate: 'başlangıcı', Başlangıç: 'başlangıcı',
+  due: 'bitişi', Bitiş: 'bitişi', title: 'başlığı', Başlık: 'başlığı', body: 'açıklamayı', Açıklama: 'açıklamayı', paused: 'duraklatmayı', Duraklat: 'duraklatmayı',
+}
+
 type Filter = 'all' | 'comments' | 'activity'
 interface Entry {
   id: string
@@ -49,7 +56,7 @@ function timeline(issue: Issue): Entry[] {
         a.kind === 'created' ? 'işi oluşturdu'
         : a.kind === 'archived' ? 'işi arşivledi'
         : a.kind === 'relation' ? `ilişki ekledi: ${REL_LABEL[a.field as RelationType] ?? a.field} ${a.to ?? ''}`
-        : `${a.field} alanını değiştirdi: ${a.from ?? '—'} → ${a.to ?? '—'}`,
+        : `${FIELD_TR[a.field ?? ''] ?? `${a.field} alanını`} ${a.from ?? '—'} → ${a.to ?? '—'} yaptı`,
     }))
   const cs: Entry[] = issue.comments.map((c) => ({ id: c.id, at: c.at, actor: c.author, kind: 'comment', text: c.text }))
   return [...acts, ...cs].sort((a, b) => a.at.localeCompare(b.at))
@@ -285,14 +292,14 @@ function RefList({ refs }: { refs: IssueRef[] }) {
   )
 }
 
-function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
+export function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
   const { addIssueComment: addComment } = useActions()
   const [f, setF] = useState<Filter>('all')
   const [text, setText] = useState('')
   const entries = useMemo(() => timeline(issue).filter((e) => f === 'all' || (f === 'comments' ? e.kind === 'comment' : e.kind === 'activity')), [issue, f])
   return (
     <div className="is-activity">
-      <Segmented<Filter> aria-label="Etkinlik süzgeci" value={f} onChange={setF} options={[{ value: 'all', label: 'Tümü' }, { value: 'comments', label: 'Yorumlar' }, { value: 'activity', label: 'Etkinlik' }]} />
+      <Segmented<Filter> aria-label="Etkinlik süzgeci" value={f} onChange={setF} options={[{ value: 'all', label: 'Tümü' }, { value: 'comments', label: 'Yorumlar' }, { value: 'activity', label: 'Geçmiş' }]} />
       <ol className="is-tl-feed">
         {entries.map((e) => {
           const p = personOf(ctx, e.actor)
