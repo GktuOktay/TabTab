@@ -8,7 +8,6 @@ import {
   ProjectBadge,
   RelativeTime,
   SortMenu,
-  applyFilter,
   emptyFilter,
   useUrlFilter,
   useUrlSort,
@@ -17,10 +16,13 @@ import {
   type SavedView,
   type FilterState,
 } from '../../ui'
-import { useScope, useScopedRecords } from '../../mocks/scope'
-import { usePlanRecords, useCustomerView } from '../../data'
+import { useScope } from '../../mocks/scope'
+import { usePlanRecords, useCustomerView, useAgentList } from '../../data'
+import { onlySortable } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
 import type { Question } from '@tabtab/domain'
-import { QUESTION_SORT, QUESTION_SPEC, SORT_KEYS, useCarrySearch } from './hooks'
+import { QUESTION_SORT, SORT_KEYS, useCarrySearch } from './hooks'
+import { RECORD_SERVER_SORT, useQuestionRows } from './rows'
 import { QUESTION_STATUS, keyNumber } from './labels'
 import './questions.css'
 
@@ -45,11 +47,12 @@ function loadViews(): SavedView[] {
   }
 }
 
+const NO_ROWS: Question[] = []
+
 export function QuestionsListPage() {
   const navigate = useNavigate()
   const search = useCarrySearch()
   const { projects, ids, multi } = useScope()
-  const all = useScopedRecords('questions') as Question[]
   const allPhases = usePlanRecords('phases')
   const phases = useMemo(() => allPhases.filter((p) => ids.includes(p.projectId)), [allPhases, ids])
   const customerView = useCustomerView()
@@ -61,16 +64,26 @@ export function QuestionsListPage() {
 
   const phaseName = (id: string | null) => phases.find((p) => p.id === id)?.title ?? '—'
   const phaseLabel = (p: (typeof phases)[number]) => (multi ? `${projectOf(p.projectId)?.short ?? ''} · ${p.title}` : p.title)
-  const askers = useMemo(() => [...new Set(all.map((q) => q.askedBy))].sort(), [all])
-  const rows = useMemo(() => applyFilter(all, filter, QUESTION_SPEC), [all, filter])
+  const data = useQuestionRows(filter, sort)
+  const rows = data.rows
+  const all = data.all ?? NO_ROWS
+  const http = DATA_SOURCE === 'http'
+  const agents = useAgentList()
+  // http: tüm sorular çekilmez; soran listesi ajan hesaplarından (+ CEO) gelir ve facet sayaçları gösterilmez.
+  const askers = useMemo(() => (http ? ['ceo', ...agents.map((a) => a.id)] : [...new Set(all.map((q) => q.askedBy))].sort()), [http, agents, all])
 
   // Yeni gelen soru satırı vurgulanır (liste açıldıktan sonra eklenenler).
   const known = useRef<Set<string> | null>(null)
+  const knownFor = useRef('')
   const [fresh, setFresh] = useState<string[]>([])
+  const sig = JSON.stringify([filter, sort])
   useEffect(() => {
-    const ids = all.map((q) => q.id)
-    if (known.current === null) {
+    // Yükleniyorken ve süzgeç/sıralama değişince (http: satırlar başka kümeden gelir) vurgu üretilmez; küme yeniden tohumlanır.
+    if (data.status === 'loading' || data.fetching) return
+    const ids = rows.map((q) => q.id)
+    if (known.current === null || knownFor.current !== sig) {
       known.current = new Set(ids)
+      knownFor.current = sig
       return
     }
     const added = ids.filter((i) => !known.current!.has(i))
@@ -78,7 +91,7 @@ export function QuestionsListPage() {
       added.forEach((i) => known.current!.add(i))
       setFresh((f) => [...f, ...added])
     }
-  }, [all])
+  }, [rows, data.status, data.fetching, sig])
 
   const columns: Column<Question>[] = [
     {
@@ -155,6 +168,7 @@ export function QuestionsListPage() {
     for (const q of all) m[key(q)] = (m[key(q)] ?? 0) + 1
     return m
   }
+  const count = (m: Record<string, number>, k: string) => (http ? undefined : (m[k] ?? 0))
   const sc = counts((q) => q.status)
   const pc = counts((q) => q.phaseId ?? '')
   const ac = counts((q) => q.askedBy)
@@ -194,7 +208,7 @@ export function QuestionsListPage() {
             options: (Object.keys(QUESTION_STATUS) as Question['status'][]).map((v) => ({
               value: v,
               label: QUESTION_STATUS[v].label,
-              count: sc[v] ?? 0,
+              count: count(sc, v),
             })),
           },
           {
@@ -203,7 +217,7 @@ export function QuestionsListPage() {
             options: phases.map((p) => ({
               value: p.id,
               label: phaseLabel(p),
-              count: pc[p.id] ?? 0,
+              count: count(pc, p.id),
             })),
           },
           ...(customerView
@@ -215,7 +229,7 @@ export function QuestionsListPage() {
                   options: askers.map((a) => ({
                     value: a,
                     label: a,
-                    count: ac[a] ?? 0,
+                    count: count(ac, a),
                   })),
                 },
               ]),
@@ -232,9 +246,15 @@ export function QuestionsListPage() {
       />
       <DataTable
         caption="Sorular"
-        columns={columns}
+        columns={http ? onlySortable(columns, RECORD_SERVER_SORT) : columns}
         rows={rows}
-        totalCount={all.length}
+        totalCount={http ? data.total : all.length}
+        serverSort={http}
+        loading={data.status === 'loading' && rows.length === 0}
+        error={data.status === 'error' ? data.error : undefined}
+        fetching={data.fetching}
+        hasMore={data.hasMore}
+        onLoadMore={data.loadMore}
         getRowId={(q) => q.id}
         sort={sort}
         onSortChange={setSort}

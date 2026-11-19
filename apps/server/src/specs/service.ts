@@ -27,6 +27,7 @@ import { parseAssertion } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
+import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -35,7 +36,7 @@ import { actorLabel, auditDiff } from '../work/common.js'
 import { diffLines, type DiffLine } from './diff.js'
 import { mapSpec, signatureView, type SignatureView, type SpecView } from './mappers.js'
 import { issueWorld, loadAgg, pendingSignApprovals, toDomain, type SpecAgg } from './model.js'
-import { SEVERITY_TO_DB, type ApprovalRow, type SpecRow } from './repo.js'
+import { SEVERITY_TO_DB, SSORT, type ApprovalRow, type SpecRow } from './repo.js'
 
 // Spec (T-19, T-20): durum makinesi §20.1, sürüm (değişmez `spec_version`), kapı sonucu (sürüme bağlı), bulgu, revize
 // (imza düşer, kapılar `pending`, bağlı işler engel kaydıyla `blocked`), değişiklik isteği, ret, lane, karardan spec, imza.
@@ -84,8 +85,8 @@ export class SpecService {
     return mapSpec(this.d.specs, this.d.repo, Scope.of(p), row)
   }
 
-  async list(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; sort?: ReadonlyArray<{ key: 'updated' | 'key'; dir: 'asc' | 'desc' }> | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
-    assertCursorShape(q.cursor, q.sort?.length ?? 1)
+  async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
+    assertCursorShape(q.cursor, orderLen(q.sort, SSORT))
     const scope = Scope.of(p)
     const page = this.d.specs.listSpecs(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
     return { ...page, items: await Promise.all(page.items.map((r) => this.view(p, r))) }

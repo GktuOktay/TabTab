@@ -16,7 +16,7 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApiDeps): voi
   app.get('/approvals', { config: READ('approval') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListApprovalsQuery, request.query)
-    return approvals.list(principalOf(request), { project: v.project, status: v['f.status'], cursor: v.cursor, limit: v.limit })
+    return approvals.list(principalOf(request), { project: v.project, status: v['f.status'], type: v['f.type'], q: v['f.q'], from: v.from, to: v.to, sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   // WP-14: onay politikaları. Okuma CEO + ajan (salt okunur); değişiklik yalnız CEO + passkey (yetki matrisi `setApprovalPolicy` C+W).

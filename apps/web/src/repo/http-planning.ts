@@ -1,7 +1,7 @@
 import { DeliveryPage, DeliveryView, GoalPage, Phase as PhaseSchema, PhasePage, Report as ReportSchema, ReportPage, RequirementPage, RiskPage, WorkPackage as WorkPackageSchema, WorkPackagePage, type z } from '@tabtab/api-contract'
 import type { Delivery, Goal, Phase, Report, Requirement, Risk, WorkPackage } from '@tabtab/domain'
 import type { HttpClient } from './http-client'
-import { fetchAll } from './http-modules'
+import { fetchAll, fetchPage } from './http-modules'
 import { succeed, type PlanRecordKey, type PlanningRepo } from './types'
 
 // WP-3 HttpRepo modülü: planlama kayıtları. Yanıtlar api-contract şemasıyla doğrulanır; `rowVersion` ETag önbelleğindedir,
@@ -42,8 +42,12 @@ export function makePlanning(c: HttpClient): PlanningRepo {
     deliveries: () => fetchAll(c, '/deliveries', DeliveryPage, toDelivery),
     reports: () => fetchAll(c, '/reports', ReportPage, toReport),
   } satisfies Record<PlanRecordKey, () => Promise<unknown>>
+  const paths = { phases: '/phases', workPackages: '/work-packages', goals: '/goals', requirements: '/requirements', risks: '/risks', deliveries: '/deliveries', reports: '/reports' } as const
+  const pageSchemas = { phases: PhasePage, workPackages: WorkPackagePage, goals: GoalPage, requirements: RequirementPage, risks: RiskPage, deliveries: DeliveryPage, reports: ReportPage } as const
+  const mappers = { phases: toPhase, workPackages: toWorkPackage, goals: toGoal, requirements: toRequirement, risks: toRisk, deliveries: toDelivery, reports: toReport } as const
   return {
     list: (key) => lists[key]() as never,
+    page: (key, params, cursor, limit) => fetchPage(c, paths[key], pageSchemas[key] as never, mappers[key] as never, params as Record<string, string>, cursor, limit) as never,
     async markReportRead(id) {
       const r = await c.request('POST', `/reports/${enc(id)}:mark-read`, { schema: ReportSchema, ifMatch: true, resource: `/reports/${enc(id)}` })
       return r.ok ? succeed(toReport(r.data)) : r

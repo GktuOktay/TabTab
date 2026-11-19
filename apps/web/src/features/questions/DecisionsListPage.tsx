@@ -1,26 +1,33 @@
-import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column } from '../../ui'
-import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
+import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, useUrlFilter, useUrlSort, type Column } from '../../ui'
+import { useScope, useScopedTo } from '../../mocks/scope'
 import { useCustomerView, useQuestions } from '../../data'
+import { onlySortable } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
 import type { Decision } from '@tabtab/domain'
-import { DECISION_SORT, DECISION_SPEC, SORT_KEYS, useCarrySearch } from './hooks'
+import { DECISION_SORT, SORT_KEYS, useCarrySearch } from './hooks'
+import { RECORD_SERVER_SORT, useDecisionRows } from './rows'
 import { DECISION_KIND, DECISION_STATUS, keyNumber } from './labels'
 import './questions.css'
+
+const NO_ROWS: Decision[] = []
 
 export function DecisionsListPage() {
   const navigate = useNavigate()
   const search = useCarrySearch()
   const scopedTo = useScopedTo()
   const { projects, multi } = useScope()
-  const all = useScopedRecords('decisions') as Decision[]
-  const questions = useQuestions().data
+  const http = DATA_SOURCE === 'http'
+  // http: kaynak soru anahtarı kararın kendisinden gelir (`sourceQuestionKey`); tüm sorular çekilmez.
+  const questions = useQuestions(!http).data
   const customerView = useCustomerView()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, SORT_KEYS)
   const projectOf = (id: string) => projects.find((p) => p.id === id)
-  const rows = useMemo(() => applyFilter(all, filter, DECISION_SPEC), [all, filter])
-  const count = (f: (d: Decision) => string) => (v: string) => all.filter((d) => f(d) === v).length
+  const data = useDecisionRows(filter, sort)
+  const rows = data.rows
+  const all = data.all ?? NO_ROWS
+  const count = (f: (d: Decision) => string) => (v: string) => (http ? undefined : all.filter((d) => f(d) === v).length)
   const byStatus = count((d) => d.status)
   const byKind = count((d) => d.kind)
 
@@ -58,7 +65,7 @@ export function DecisionsListPage() {
       sortValue: (d) => DECISION_STATUS[d.status].label,
       render: (d) => <Lozenge tone={DECISION_STATUS[d.status].tone}>{DECISION_STATUS[d.status].label}</Lozenge>,
     },
-    ...(customerView
+    ...(customerView || http
       ? []
       : [
           {
@@ -74,10 +81,10 @@ export function DecisionsListPage() {
       header: 'Kaynak soru',
       hideOnSmall: true,
       render: (d) => {
-        const q = questions.find((x) => x.id === d.sourceQuestionId)
-        return q ? (
-          <Link to={scopedTo(`/sorular/${q.id}`)} onClick={(e) => e.stopPropagation()}>
-            {q.key}
+        const qKey = d.sourceQuestionKey ?? questions.find((x) => x.id === d.sourceQuestionId)?.key
+        return d.sourceQuestionId && qKey ? (
+          <Link to={scopedTo(`/sorular/${d.sourceQuestionId}`)} onClick={(e) => e.stopPropagation()}>
+            {qKey}
           </Link>
         ) : (
           '—'
@@ -120,7 +127,7 @@ export function DecisionsListPage() {
               count: byStatus(v),
             })),
           },
-          ...(customerView
+          ...(customerView || http
             ? []
             : [
                 {
@@ -142,9 +149,15 @@ export function DecisionsListPage() {
       />
       <DataTable
         caption="Kararlar"
-        columns={columns}
+        columns={http ? onlySortable(columns, RECORD_SERVER_SORT) : columns}
         rows={rows}
-        totalCount={all.length}
+        totalCount={http ? data.total : all.length}
+        serverSort={http}
+        loading={data.status === 'loading' && rows.length === 0}
+        error={data.status === 'error' ? data.error : undefined}
+        fetching={data.fetching}
+        hasMore={data.hasMore}
+        onLoadMore={data.loadMore}
         getRowId={(d) => d.id}
         sort={sort}
         onSortChange={setSort}

@@ -30,6 +30,7 @@ import { assertionMissing, nonceMissing, parseAssertion } from '../core/assertio
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
+import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -37,7 +38,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject, visibilityFor } from '../work/common.js'
 import { mapComment } from '../work/mappers.js'
 import { CUSTOM_OPTION_LABEL, mapAnswer, mapDecision, mapQuestion } from './mappers.js'
-import { effectiveStatus, type DecisionRow, type QuestionRow } from './repo.js'
+import { DSORT, QSORT, effectiveStatus, type DecisionRow, type QuestionRow } from './repo.js'
 
 // Sorular, kararlar, yorumlar (T-18; K-14..K-17, K-15a, K-19, K-31). Kurallar domain'dedir (`canAnswer`, `canWithdraw`,
 // `buildDecisionFromQuestion`, `canAcceptDecision`, `canSupersede`); burası okur, çağırır, yazar ve denetler.
@@ -78,10 +79,11 @@ export class QuestionService {
 
   /* ===================== okuma ===================== */
 
-  list(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionView> {
-    assertCursorShape(q.cursor, 1)
+  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionView> {
+    assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
     const scope = Scope.of(p)
-    const page = this.d.questions.listQuestions(scope, { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q.status, cursor: q.cursor, limit: q.limit })
+    const { project, ...rest } = q
+    const page = this.d.questions.listQuestions(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
     return { ...page, items: page.items.map((r) => mapQuestion(this.d.questions, this.d.repo, scope, r)) }
   }
 
@@ -461,10 +463,11 @@ export class DecisionService {
     d.sign.register('decision', (req) => this.signSubject(req))
   }
 
-  list(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionView> {
-    assertCursorShape(q.cursor, 1)
+  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionView> {
+    assertCursorShape(q.cursor, orderLen(q.sort, DSORT))
     const scope = Scope.of(p)
-    const page = this.d.questions.listDecisions(scope, { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q.status, cursor: q.cursor, limit: q.limit })
+    const { project, ...rest } = q
+    const page = this.d.questions.listDecisions(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
     return { ...page, items: page.items.map((r) => mapDecision(this.d.questions, this.d.repo, scope, r)) }
   }
 

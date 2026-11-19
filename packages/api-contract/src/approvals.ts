@@ -1,7 +1,7 @@
 import { z, Ulid, IsoDateTime, ApprovalType, NotificationKind, Title, Reason, Actor, Visibility } from './common.js'
 import { NotifyChannel, NotificationAction } from './notify-prefs.js'
 import { baseShape } from './projects.js'
-import { PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
+import { PageQuery, ProjectFilter, CsvList, ListSearch, pageOf, sortOf } from './pagination.js'
 import { Nonce, AssertionResponse } from './system.js'
 
 export const Approval = z
@@ -183,8 +183,16 @@ export const Report = z
   .openapi('Report')
 
 export const ListByProjectQuery = PageQuery.extend({ project: ProjectFilter.optional() })
-export const ListExpectationsQuery = PageQuery.extend({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(z.enum(['open', 'done']))).optional() }).openapi('ListExpectationsQuery')
-export const ListApprovalsQuery = PageQuery.extend({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(z.enum(['pending', 'approved', 'rejected']))).optional() }).openapi('ListApprovalsQuery')
+export const RECORD_SORT_KEYS = ['updated', 'created', 'name', 'key'] as const
+export const ListExpectationsQuery = PageQuery.extend({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(z.enum(['open', 'done']))).optional(), ...ListSearch, sort: sortOf(RECORD_SORT_KEYS).optional() }).openapi('ListExpectationsQuery')
+export const ListApprovalsQuery = PageQuery.extend({
+  project: ProjectFilter.optional(),
+  'f.status': CsvList.pipe(z.array(z.enum(['pending', 'approved', 'rejected']))).optional(),
+  /** WP-18: onay türü, metin arama, `created_at` aralığı, sıralama. */
+  'f.type': CsvList.pipe(z.array(z.enum(['imza', 'push', 'deploy', 'silme']))).optional(),
+  ...ListSearch,
+  sort: sortOf(RECORD_SORT_KEYS).optional(),
+}).openapi('ListApprovalsQuery')
 
 export const ApprovalPage = pageOf(Approval).openapi('ApprovalPage')
 export const ExpectationPage = pageOf(Expectation).openapi('ExpectationPage')

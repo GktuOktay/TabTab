@@ -135,3 +135,12 @@ export function sortOf<const K extends readonly [string, ...string[]]>(keys: K) 
     })
     .openapi({ description: `sort=<alan>:<asc|desc>,… ; alanlar: ${keys.join(', ')}`, type: 'string' })
 }
+
+/** Tarih aralığı ucu: `YYYY-MM-DD` (gün başı/sonu, UTC) ya da `YYYY-MM-DDTHH:MM[:SS[.mmm]]Z`. */
+export const DateBound = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z)?$/)
+  .openapi({ description: 'YYYY-MM-DD ya da UTC ISO anı (uçlar dahil).' })
+
+/** Liste uçlarının ortak ek süzgeçleri (WP-18): metin arama ve tarih aralığı. */
+export const ListSearch = { 'f.q': z.string().trim().min(1).max(200).optional(), from: DateBound.optional(), to: DateBound.optional() }

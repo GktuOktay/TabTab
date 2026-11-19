@@ -79,12 +79,12 @@ function useMockRecords<K extends MigratedKey>(key: K): Read<Array<Migrated[K]>>
 /** Taşınan modüllerin liste kancası: http -> TanStack Query, mock -> store. Sunucu/mock görünürlüğü süzer (kapsam çağıranda). */
 export const useRecords: <K extends MigratedKey>(key: K, enabled?: boolean) => Read<Array<Migrated[K]>> = DATA_SOURCE === 'http' ? useHttpRecords : useMockRecords
 
-export const useIssues = () => useRecords('issues')
-export const useQuestions = () => useRecords('questions')
-export const useDecisions = () => useRecords('decisions')
-export const useSpecs = () => useRecords('specs')
-export const useApprovals = () => useRecords('approvals')
-export const useExpectations = () => useRecords('expectations')
+export const useIssues = (enabled = true) => useRecords('issues', enabled)
+export const useQuestions = (enabled = true) => useRecords('questions', enabled)
+export const useDecisions = (enabled = true) => useRecords('decisions', enabled)
+export const useSpecs = (enabled = true) => useRecords('specs', enabled)
+export const useApprovals = (enabled = true) => useRecords('approvals', enabled)
+export const useExpectations = (enabled = true) => useRecords('expectations', enabled)
 export const useNotifications = () => useRecords('notifications')
 export const useAudit = () => useRecords('audit')
 
@@ -121,15 +121,8 @@ function useMockOne<K extends 'issues' | 'questions' | 'decisions' | 'specs'>(ke
 }
 
 type One = 'issues' | 'questions' | 'decisions' | 'specs'
-const useRecordHttp = <K extends One>(key: K, idOrKey: string | undefined) => {
-  // Anahtar (SRI-42) ile açılan işler önce listeden id'ye çözülür.
-  // Liste yalnız anahtarla (SRI-42) açılan işte gerekir; kimliksiz ya da ULID ile açılışta (örn. her sayfadaki ekmek kırıntısı) hiç çekilmez.
-  const list = useHttpRecords('issues', key === 'issues' && !!idOrKey && !ULID.test(idOrKey))
-  const id = idOrKey && !ULID.test(idOrKey) && key === 'issues' ? list.data.find((x) => x.key.toLowerCase() === idOrKey.toLowerCase())?.id : idOrKey
-  const one = useHttpOne(key, id)
-  if (idOrKey && !id && list.status === 'loading') return { data: undefined, status: 'loading' as const }
-  return one
-}
+// Anahtar (SRI-42) ile açılan iş de doğrudan `GET /issues/{anahtar}` ile okunur (sunucu kimlik ya da anahtar çözer): tüm işler çekilmez (WP-18).
+const useRecordHttp = <K extends One>(key: K, idOrKey: string | undefined) => useHttpOne(key, key === 'issues' && idOrKey && !ULID.test(idOrKey) ? idOrKey.toUpperCase() : idOrKey)
 const useRecordOne: <K extends One>(key: K, id: string | undefined) => Read<Migrated[K] | undefined> = DATA_SOURCE === 'http' ? useRecordHttp : useMockOne
 
 export const useIssue = (id: string | undefined) => useRecordOne('issues', id)

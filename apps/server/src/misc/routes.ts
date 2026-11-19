@@ -19,7 +19,7 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/expectations', { config: READ('expectation') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListExpectationsQuery, request.query)
-    return misc.listExpectations(principalOf(request), { project: v.project, status: v['f.status'], cursor: v.cursor, limit: v.limit })
+    return misc.listExpectations(principalOf(request), { project: v.project, status: v['f.status'], q: v['f.q'], from: v.from, to: v.to, sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   app.get(`/expectations/:id(${KEY})`, { config: READ('expectation') }, async (request, reply) => {

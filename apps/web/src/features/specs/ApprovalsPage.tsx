@@ -1,33 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCheck } from 'lucide-react'
-import { useActions, useCustomerView, useSpecs } from '../../data'
-import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
+import { useActions, useCustomerView, useSpec } from '../../data'
+import { useScope, useScopedTo } from '../../mocks/scope'
 import type { Approval, ApprovalType } from '@tabtab/domain'
-import { applyFilter, Button, Card, ConfirmDialog, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, sortRows, SortMenu, useUrlFilter, useUrlSort, type FilterSpec } from '../../ui'
-import { APPROVAL_SORT, approvalAccessors, sortKeys } from './scoped'
+import { Button, Card, ConfirmDialog, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, useUrlFilter, useUrlSort } from '../../ui'
+import { APPROVAL_SORT, sortKeys } from './scoped'
+import { useApprovalRows } from './rows'
 import { ReasonModal, SignModal } from './parts'
 import './specs.css'
 
 const TYPE_LABEL: Record<ApprovalType, string> = { imza: 'İmza', push: 'Push', deploy: 'Dağıtım', silme: 'Silme' }
 const TYPE_TONE: Record<ApprovalType, 'warn' | 'prog' | 'q' | 'err'> = { imza: 'warn', push: 'prog', deploy: 'q', silme: 'err' }
 
-const FILTER: FilterSpec<Approval> = {
-  search: (a) => `${a.key} ${a.title} ${a.action} ${a.requestedBy}`,
-  facets: { project: (a) => a.projectId },
-  date: (a) => a.createdAt,
-}
-
 type TypeFilter = 'all' | ApprovalType
 type Mode = 'pending' | 'decided'
 
 export function ApprovalsPage() {
-  const approvals = useScopedRecords('approvals')
   const { projects, multi } = useScope()
   const to = useScopedTo()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, sortKeys(APPROVAL_SORT))
-  const specs = useSpecs().data
   const customerView = useCustomerView()
   const { decideApproval } = useActions()
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -42,25 +35,13 @@ export function ApprovalsPage() {
   }
   const [mode, setMode] = useState<Mode>('pending')
   const [type, setType] = useState<TypeFilter>('all')
+  const data = useApprovalRows({ filter, sort, mode, type })
+  const rows = data.rows
   const [signFor, setSignFor] = useState<string | null>(null)
   const [rejectFor, setRejectFor] = useState<Approval | null>(null)
   const [deleteFor, setDeleteFor] = useState<Approval | null>(null)
 
-  const pending = approvals.filter((a) => a.status === 'pending')
-  const rows = useMemo(
-    () =>
-      sortRows(
-        applyFilter(
-          approvals.filter((a) => (mode === 'pending' ? a.status === 'pending' : a.status !== 'pending')).filter((a) => type === 'all' || a.type === type),
-          filter,
-          FILTER,
-        ),
-        sort,
-        approvalAccessors,
-      ),
-    [approvals, mode, type, filter, sort],
-  )
-  const signSpec = specs.find((s) => s.id === signFor)
+  const signSpec = useSpec(signFor ?? undefined).data
 
   if (customerView) {
     return (
@@ -85,7 +66,7 @@ export function ApprovalsPage() {
           aria-label="Durum"
           value={mode}
           onChange={setMode}
-          options={[{ value: 'pending', label: `Bekleyen (${pending.length})` }, { value: 'decided', label: 'Karara bağlanan' }]}
+          options={[{ value: 'pending', label: `Bekleyen (${data.pending})` }, { value: 'decided', label: 'Karara bağlanan' }]}
         />
         <Segmented<TypeFilter>
           aria-label="Tür"
@@ -145,6 +126,12 @@ export function ApprovalsPage() {
           )
         })}
       </ul>
+      {data.hasMore && (
+        <div className="u-margin-top-12 u-display-flex_gap-12_flex-wrap-wrap_align-items-center">
+          <span className="subtle small" aria-live="polite">{rows.length} / {data.total} onay yüklendi</span>
+          <Button onClick={data.loadMore} disabled={data.fetching}>{data.fetching ? 'Yükleniyor…' : 'Daha fazla yükle'}</Button>
+        </div>
+      )}
       {signSpec && <SignModal spec={signSpec} open onClose={() => setSignFor(null)} />}
       <ReasonModal
         open={!!rejectFor}

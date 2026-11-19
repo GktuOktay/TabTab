@@ -6,12 +6,13 @@ import { verifyAnchors, verifyChain } from '../audit/verify.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
+import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { NotificationRow } from '../notifications/service.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
-import { MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type VisibilityType } from './repo.js'
+import { ESORT, MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type VisibilityType } from './repo.js'
 
 // Beklenenler (K-28), bildirim listesi, sayaç, denetim, zincir, görünürlük ucu (K-33), salt okunur kayıtlar (T-21).
 
@@ -76,10 +77,11 @@ export class MiscService {
 
   /* ===================== beklenen ===================== */
 
-  listExpectations(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationView> {
-    assertCursorShape(q.cursor, 1)
+  listExpectations(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationView> {
+    assertCursorShape(q.cursor, orderLen(q.sort, ESORT))
     const scope = Scope.of(p)
-    const page = this.repo.listExpectations(scope, { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q.status, cursor: q.cursor, limit: q.limit })
+    const { project, ...rest } = q
+    const page = this.repo.listExpectations(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
     return { ...page, items: page.items.map(mapExpectation) }
   }
 

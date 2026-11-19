@@ -1,19 +1,14 @@
-import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileSignature } from 'lucide-react'
 import type { Spec } from '@tabtab/domain'
-import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
-import { applyFilter, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
+import { useScope, useScopedTo } from '../../mocks/scope'
+import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, useUrlFilter, useUrlSort, type Column } from '../../ui'
+import { onlySortable } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
 import { SPEC_STATUS } from './mocks'
-import { projectColumn, SPEC_SORT, sortKeys, specAccessors } from './scoped'
+import { projectColumn, SPEC_SORT, sortKeys } from './scoped'
+import { SPEC_SERVER_SORT, useSpecRows } from './rows'
 import './specs.css'
-
-const SPEC: FilterSpec<Spec> = {
-  search: (s) => `${s.key} ${s.title}`,
-  facets: { durum: (s) => s.status, lane: (s) => String(s.lane), project: (s) => s.projectId },
-  date: (s) => s.updatedAt,
-  quick: { imza: (s) => s.status === 'awaiting_signature', bulgu: (s) => s.findings.some((f) => f.open) },
-}
 
 const gateSummary = (s: Spec) => {
   const need = s.gates.filter((g) => g.status !== 'na')
@@ -24,10 +19,12 @@ export function SpecsListPage() {
   const navigate = useNavigate()
   const to = useScopedTo()
   const { projects, multi } = useScope()
-  const all = useScopedRecords('specs')
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, sortKeys(SPEC_SORT, ['project', 'status', 'lane', 'open']))
-  const rows = useMemo(() => sortRows(applyFilter(all, filter, SPEC), sort, specAccessors), [all, filter, sort])
+  const data = useSpecRows(filter, sort)
+  const rows = data.rows
+  const all = data.all ?? []
+  const http = DATA_SOURCE === 'http'
   const href = (s: Spec) => to(`/specler/${s.id}`)
 
   const columns: Column<Spec>[] = [
@@ -66,15 +63,22 @@ export function SpecsListPage() {
         sort={<SortMenu value={sort} onChange={setSort} options={SPEC_SORT} />}
         quick={[{ key: 'imza', label: 'İmza bekleyen' }, { key: 'bulgu', label: 'Açık bulgulu' }]}
         facets={[
-          { key: 'durum', label: 'Durum', options: Object.entries(SPEC_STATUS).map(([value, v]) => ({ value, label: v.label, count: all.filter((s) => s.status === value).length })) },
-          { key: 'lane', label: 'Hat', options: ['1', '2', '3'].map((v) => ({ value: v, label: `Lane ${v}`, count: all.filter((s) => String(s.lane) === v).length })) },
+          { key: 'durum', label: 'Durum', options: Object.entries(SPEC_STATUS).map(([value, v]) => ({ value, label: v.label, count: http ? undefined : all.filter((s) => s.status === value).length })) },
+          { key: 'lane', label: 'Hat', options: ['1', '2', '3'].map((v) => ({ value: v, label: `Lane ${v}`, count: http ? undefined : all.filter((s) => String(s.lane) === v).length })) },
         ]}
       />
       <div className="u-margin-top-16">
         <DataTable
           caption="Spec'ler"
-          columns={columns}
+          columns={http ? onlySortable(columns, SPEC_SERVER_SORT) : columns}
           rows={rows}
+          totalCount={http ? data.total : undefined}
+          serverSort={http}
+          loading={data.status === 'loading' && rows.length === 0}
+          error={data.status === 'error' ? data.error : undefined}
+          fetching={data.fetching}
+          hasMore={data.hasMore}
+          onLoadMore={data.loadMore}
           getRowId={(s) => s.id}
           sort={sort}
           onSortChange={setSort}

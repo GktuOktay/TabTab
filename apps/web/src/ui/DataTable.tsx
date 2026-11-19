@@ -55,6 +55,13 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void
   /** Süzgeç öncesi toplam; verilirse "n / toplam sonuç" yazılır. */
   totalCount?: number
+  /** Sıralamayı sunucu yaptı (WP-18): satırlar gelen sırada gösterilir. */
+  serverSort?: boolean
+  /** Sunucuda daha fazla satır var: son sayfada "Sonraki" bunları ister. */
+  hasMore?: boolean
+  onLoadMore?: () => void
+  /** Sunucu isteği sürüyor (süzgeç değişimi ya da daha fazla): tablo soluk gösterilir. */
+  fetching?: boolean
 }
 
 const SKELETON_ROWS = 5
@@ -82,7 +89,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sort?.key)
-    if (!col?.sortValue || !sort) return rows
+    if (props.serverSort || !col?.sortValue || !sort) return rows
     const get = col.sortValue
     const sign = sort.dir === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
@@ -91,11 +98,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'tr', { numeric: true })
       return r * sign
     })
-  }, [rows, columns, sort])
+  }, [rows, columns, sort, props.serverSort])
 
   const pages = Math.max(1, Math.ceil(sorted.length / size))
   const current = Math.min(page, pages)
   const setPage = (p: number) => (props.onPageChange ? props.onPageChange(p) : setInnerPage(p))
+  const more = !!props.hasMore
   const visible = sorted.slice((current - 1) * size, current * size)
 
   const setSort = (s: SortState | null) => (props.onSortChange ? props.onSortChange(s) : setInnerSort(s))
@@ -119,7 +127,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const colSpan = columns.length + (selectable ? 1 : 0)
 
   return (
-    <div>
+    <div aria-busy={props.fetching || undefined} className={props.fetching ? 'dt-busy' : undefined}>
       <div className="dt-wrap">
         <table className="dt">
           <caption className="sr-only">{caption}</caption>
@@ -240,8 +248,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </Button>
             <span className="small">
               {current} / {pages}
+              {more ? '+' : ''}
             </span>
-            <Button size="sm" variant="subtle" icon aria-label="Sonraki sayfa" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+            <Button
+              size="sm"
+              variant="subtle"
+              icon
+              aria-label="Sonraki sayfa"
+              disabled={current >= pages && !more}
+              onClick={() => {
+                if (current >= pages && more) props.onLoadMore?.()
+                setPage(current + 1)
+              }}
+            >
               <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
             </Button>
           </div>

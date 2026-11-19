@@ -19,7 +19,7 @@ export function registerSpecRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/specs', { config: READ('spec') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListSpecsQuery, request.query)
-    return specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), sort: v.sort, cursor: v.cursor, limit: v.limit })
+    return specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), q: v['f.q'], from: v.from, to: v.to, openFindings: v['f.openFindings'], sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   app.get(`/specs/:id(${KEY})`, { config: READ('spec') }, async (request, reply) => {

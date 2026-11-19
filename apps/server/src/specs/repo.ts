@@ -2,6 +2,7 @@ import { ULID_PATTERN } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
+import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPage, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
 
@@ -143,6 +144,10 @@ export interface IssueNodeRow {
 export const SEVERITY_TO_DB = { high: 'blocker', medium: 'major', low: 'minor' } as const
 export const SEVERITY_FROM_DB = { blocker: 'high', major: 'medium', minor: 'low' } as const
 
+const SSORT = { updated: 's.updated_at', created: 's.created_at', name: 's.title COLLATE NOCASE', key: "printf('%03d', length(s.key)) || s.key" } as const
+const ASORT = { updated: 'a.updated_at', created: 'a.created_at', name: 'a.title COLLATE NOCASE', key: "printf('%03d', length(a.key)) || a.key" } as const
+export { SSORT, ASORT }
+
 export class SpecRepo {
   constructor(private readonly db: Db) {}
 
@@ -158,7 +163,7 @@ export class SpecRepo {
     return (this.db.prepare('SELECT * FROM spec WHERE id = ?').get(id) as SpecRow | undefined) ?? null
   }
 
-  listSpecs(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; sort?: ReadonlyArray<{ key: 'updated' | 'key'; dir: 'asc' | 'desc' }> | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<SpecRow> {
+  listSpecs(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<SpecRow> {
     const w = scope.where(SCOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -174,8 +179,9 @@ export class SpecRepo {
       sql.push(`s.lane IN (${placeholders(f.lane.length)})`)
       params.push(...f.lane)
     }
-    const expr = { updated: 's.updated_at', key: 's.key' } as const
-    const keys = (f.sort?.length ? f.sort : [{ key: 'updated' as const, dir: 'desc' as const }]).map((k) => ({ expr: expr[k.key], dir: k.dir }))
+    if (f.openFindings) sql.push('EXISTS (SELECT 1 FROM spec_finding sf WHERE sf.spec_id = s.id AND sf.open = 1)')
+    addExtras(sql, params, f, { search: ['s.title', 's.key'], date: 's.updated_at' })
+    const keys = orderOf(f.sort, SSORT, [{ expr: 's.updated_at', dir: 'desc' }])
     return runPage<SpecRow>({ db: this.db, select: 'SELECT s.* FROM spec s', idExpr: 's.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as SpecRow[] })
   }
 
@@ -315,7 +321,7 @@ export class SpecRepo {
     return (this.db.prepare('SELECT * FROM approval WHERE id = ?').get(id) as ApprovalRow | undefined) ?? null
   }
 
-  listApprovals(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; requestedBy?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalRow> {
+  listApprovals(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; requestedBy?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalRow> {
     const w = scope.where(ACOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -327,11 +333,16 @@ export class SpecRepo {
       sql.push(`a.status IN (${placeholders(f.status.length)})`)
       params.push(...f.status)
     }
+    if (f.type?.length) {
+      sql.push(`a.type IN (${placeholders(f.type.length)})`)
+      params.push(...f.type)
+    }
     if (f.requestedBy) {
       sql.push('a.requested_by = ?')
       params.push(f.requestedBy)
     }
-    return runPage<ApprovalRow>({ db: this.db, select: 'SELECT a.* FROM approval a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'a.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as ApprovalRow[] })
+    addExtras(sql, params, f, { search: ['a.title', 'a.key', 'a.action', 'a.requested_by'], date: 'a.created_at' })
+    return runPage<ApprovalRow>({ db: this.db, select: 'SELECT a.* FROM approval a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, ASORT, [{ expr: 'a.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as ApprovalRow[] })
   }
 
   insertApproval(r: ApprovalRow): void {

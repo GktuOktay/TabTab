@@ -5,12 +5,13 @@ import { assertionMissing, nonceMissing, parseAssertion } from '../core/assertio
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
+import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
-import type { ApprovalRow } from '../specs/repo.js'
+import { ASORT, type ApprovalRow } from '../specs/repo.js'
 import { loadAgg, toDomain } from '../specs/model.js'
 import type { SpecService } from '../specs/service.js'
 import { mapApproval } from './mappers.js'
@@ -69,10 +70,11 @@ export class ApprovalService {
 
   /* ===================== okuma ===================== */
 
-  list(p: Principal, q: { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalView> {
-    assertCursorShape(q.cursor, 1)
+  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalView> {
+    assertCursorShape(q.cursor, orderLen(q.sort, ASORT))
     const scope = Scope.of(p)
-    const page = this.d.specs.listApprovals(scope, { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q.status, requestedBy: p.kind === 'agent' ? p.agentId : undefined, cursor: q.cursor, limit: q.limit })
+    const { project, ...rest } = q
+    const page = this.d.specs.listApprovals(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
     return { ...page, items: page.items.map(mapApproval) }
   }
 

@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Input, Modal, Select, Textarea, Toggle, Avatar } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useActions, useIssues } from '../../data'
+import { useActions, useIssueChoices } from '../../data'
 import type { IssueStatus, Priority } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, personOf, type Ctx } from './model'
 import { DateValue, MultiPicker, SinglePicker, cycleOptions, labelOptions, moduleOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
@@ -35,7 +35,6 @@ export interface CreateIssueProps {
 
 export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssueProps) {
   const { createIssue: create, setIssueParent: setParent } = useActions()
-  const { data: all } = useIssues()
   const nav = useNavigate()
   const defaultProject = initial?.projectId ?? ctx.projects[0]?.id ?? ''
   const [f, setF] = useState<Form>(() => ({ ...blank(defaultProject), ...initial }))
@@ -54,7 +53,7 @@ export function CreateIssueModal({ open, onClose, ctx, initial }: CreateIssuePro
   }
 
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }))
-  const parents = useMemo(() => all.filter((x) => x.projectId === f.projectId && !x.archived), [all, f.projectId])
+  const parents = useIssueChoices(f.projectId, open)
   const submit = async () => {
     if (!f.title.trim()) {
       setErr('Başlık gerekli.')

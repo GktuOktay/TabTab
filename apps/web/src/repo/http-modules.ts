@@ -62,6 +62,16 @@ export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema
   return succeed(out)
 }
 
+/** Tek sayfa (WP-18): sunucu süzer, sıralar, sayar. `params` boş değerleri atlanır. */
+export async function fetchPage<T, U>(c: HttpClient, path: string, schema: Schema<{ items: T[]; nextCursor: string | null; total: number }>, map: (x: T) => U, params: Record<string, string>, cursor?: string, limit = 100): Promise<Result<{ items: U[]; nextCursor: string | null; total: number }>> {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v)
+  qs.set('limit', String(limit))
+  if (cursor) qs.set('cursor', cursor)
+  const r = await c.request('GET', `${path}?${qs.toString()}`, { schema })
+  return r.ok ? succeed({ items: r.data.items.map(map), nextCursor: r.data.nextCursor, total: r.data.total }) : r
+}
+
 /* ---------- WebAuthn imza yardımcıları ---------- */
 
 type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy' | 'credential'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
@@ -161,6 +171,7 @@ export function makeIssues(c: HttpClient): IssuesRepo {
   }
   return {
     list: () => fetchAll(c, '/issues', IssuePage, toIssue),
+    page: (params, cursor, limit) => fetchPage(c, '/issues', IssuePage, toIssue, params, cursor, limit),
     async get(id) {
       const r = await c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema })
       return r.ok ? succeed(toIssue(r.data)) : r
@@ -275,6 +286,7 @@ export function makeIssues(c: HttpClient): IssuesRepo {
 export function makeQuestions(c: HttpClient): QuestionsRepo {
   return {
     list: () => fetchAll(c, '/questions', QuestionPage, toQuestion),
+    page: (params, cursor, limit) => fetchPage(c, '/questions', QuestionPage, toQuestion, params, cursor, limit),
     async get(id) {
       const r = await c.request('GET', `/questions/${enc(id)}`, { schema: QuestionSchema })
       return r.ok ? succeed(toQuestion(r.data)) : r
@@ -311,6 +323,7 @@ export function makeDecisions(c: HttpClient): DecisionsRepo {
   const res = (id: string) => ({ resource: `/decisions/${enc(id)}` })
   return {
     list: () => fetchAll(c, '/decisions', DecisionPage, toDecision),
+    page: (params, cursor, limit) => fetchPage(c, '/decisions', DecisionPage, toDecision, params, cursor, limit),
     async get(id) {
       const r = await c.request('GET', `/decisions/${enc(id)}`, { schema: DecisionSchema })
       return r.ok ? succeed(toDecision(r.data)) : r
@@ -350,6 +363,7 @@ export function makeSpecs(c: HttpClient): SpecsRepo {
   const res = (id: string) => ({ resource: `/specs/${enc(id)}` })
   return {
     list: () => fetchAll(c, '/specs', SpecPage, toSpec),
+    page: (params, cursor, limit) => fetchPage(c, '/specs', SpecPage, toSpec, params, cursor, limit),
     async get(id) {
       const r = await c.request('GET', `/specs/${enc(id)}`, { schema: SpecSchema })
       return r.ok ? succeed(toSpec(r.data)) : r
@@ -392,6 +406,7 @@ export function makeSpecs(c: HttpClient): SpecsRepo {
 export function makeApprovals(c: HttpClient): ApprovalsRepo {
   return {
     list: () => fetchAll(c, '/approvals', ApprovalPage, toApproval),
+    page: (params, cursor, limit) => fetchPage(c, '/approvals', ApprovalPage, toApproval, params, cursor, limit),
     async decide(id, decision, note, shown) {
       const resource = `/approvals/${enc(id)}`
       const cur = await c.request('GET', resource, { schema: ApprovalSchema })
@@ -426,6 +441,7 @@ export function makeApprovals(c: HttpClient): ApprovalsRepo {
 export function makeExpectations(c: HttpClient): ExpectationsRepo {
   return {
     list: () => fetchAll(c, '/expectations', ExpectationPage, toExpectation),
+    page: (params, cursor, limit) => fetchPage(c, '/expectations', ExpectationPage, toExpectation, params, cursor, limit),
     async complete(id, note) {
       const r = await c.request('POST', `/expectations/${enc(id)}:complete`, { body: note ? { note } : {}, schema: ExpectationSchema, ifMatch: true, resource: `/expectations/${enc(id)}` })
       return r.ok ? succeed(toExpectation(r.data)) : r

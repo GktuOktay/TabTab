@@ -2,6 +2,7 @@ import { ULID_PATTERN } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow } from '../core/rowops.js'
+import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPage, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
 
@@ -95,6 +96,10 @@ export interface DecisionRow {
   question_id: string | null
 }
 
+const QSORT = { updated: 'q.updated_at', created: 'q.created_at', name: 'q.title COLLATE NOCASE', key: "printf('%03d', length(q.key)) || q.key" } as const
+const DSORT = { updated: 'd.updated_at', created: 'd.created_at', name: 'd.title COLLATE NOCASE', key: "printf('%03d', length(d.key)) || d.key" } as const
+export { QSORT, DSORT }
+
 export class QuestionRepo {
   constructor(private readonly db: Db) {}
 
@@ -110,7 +115,7 @@ export class QuestionRepo {
     return (this.db.prepare('SELECT * FROM question WHERE id = ?').get(id) as QuestionRow | undefined) ?? null
   }
 
-  listQuestions(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionRow> {
+  listQuestions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionRow> {
     const w = scope.where(QCOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -130,7 +135,22 @@ export class QuestionRepo {
       if (f.status.includes('clarification_requested')) parts.push("(q.status = 'open' AND q.clarification = 1)")
       sql.push(`(${parts.join(' OR ')})`)
     }
-    return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'q.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
+    if (f.phase?.length) {
+      const named = f.phase.filter((x) => x !== 'none')
+      const parts: string[] = []
+      if (named.length) {
+        parts.push(`q.phase_id IN (${named.map(() => '?').join(',')})`)
+        params.push(...named)
+      }
+      if (f.phase.includes('none')) parts.push('q.phase_id IS NULL')
+      sql.push(`(${parts.join(' OR ')})`)
+    }
+    if (f.asker?.length) {
+      sql.push(`q.asked_by IN (${f.asker.map(() => '?').join(',')})`)
+      params.push(...f.asker)
+    }
+    addExtras(sql, params, f, { search: ['q.title', 'q.body', 'q.key'], date: 'q.created_at' })
+    return runPage<QuestionRow>({ db: this.db, select: 'SELECT q.* FROM question q', idExpr: 'q.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, QSORT, [{ expr: 'q.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as QuestionRow[] })
   }
 
   insertQuestion(r: QuestionRow): void {
@@ -275,7 +295,7 @@ export class QuestionRepo {
     return (this.db.prepare('SELECT * FROM decision WHERE id = ?').get(id) as DecisionRow | undefined) ?? null
   }
 
-  listDecisions(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionRow> {
+  listDecisions(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionRow> {
     const w = scope.where(DCOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -287,7 +307,8 @@ export class QuestionRepo {
       sql.push(`d.status IN (${f.status.map(() => '?').join(',')})`)
       params.push(...f.status)
     }
-    return runPage<DecisionRow>({ db: this.db, select: 'SELECT d.* FROM decision d', idExpr: 'd.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'd.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as DecisionRow[] })
+    addExtras(sql, params, f, { search: ['d.title', 'd.context', 'd.key'], date: 'd.created_at' })
+    return runPage<DecisionRow>({ db: this.db, select: 'SELECT d.* FROM decision d', idExpr: 'd.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, DSORT, [{ expr: 'd.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as DecisionRow[] })
   }
 
   insertDecision(r: DecisionRow): void {

@@ -53,6 +53,7 @@ export function createMockRepo(): Repo {
       },
     },
     issues: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().issues),
       get: async (id) => {
         const i = st().issues.find((x) => x.id === id)
@@ -84,6 +85,7 @@ export function createMockRepo(): Repo {
       addComment: async (id, text) => (st().addIssueComment(id, text) ? succeed(null) : FORBIDDEN()),
     },
     questions: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().questions),
       get: async (id) => {
         const q = st().questions.find((x) => x.id === id)
@@ -117,6 +119,7 @@ export function createMockRepo(): Repo {
       },
     },
     decisions: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().decisions),
       get: async (id) => {
         const d = st().decisions.find((x) => x.id === id)
@@ -140,6 +143,7 @@ export function createMockRepo(): Repo {
       comment: async (id, text) => (st().addComment('decision', id, text) ? succeed(null) : FORBIDDEN()),
     },
     specs: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().specs.map(toSpecView)),
       get: async (id) => {
         const s = st().specs.find((x) => x.id === id)
@@ -176,6 +180,7 @@ export function createMockRepo(): Repo {
       },
     },
     approvals: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().approvals),
       decide: async (id, decision, note) => {
         const ok = st().decideApproval(id, decision, note)
@@ -184,6 +189,7 @@ export function createMockRepo(): Repo {
       },
     },
     expectations: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().expectations),
       complete: async (id, note) => {
         st().completeExpectation(id, note)
@@ -228,6 +234,7 @@ export function createMockRepo(): Repo {
       markRead: async () => succeed({ cursor: 0, unread: 0 }),
     },
     planning: {
+      page: UNSUPPORTED,
       list: async (key) => succeed(st()[key] as never),
       markReportRead: async (id) => {
         st().markReportRead(id)

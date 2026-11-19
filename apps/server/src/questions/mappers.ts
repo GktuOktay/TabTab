@@ -96,6 +96,7 @@ export function mapDecision(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
     consequences: '',
     supersededBy: r.superseded_by,
     sourceQuestionId: r.question_id,
+    sourceQuestionKey: q?.key ?? null,
     comments: work.commentsOf(scope, 'decision', r.id).map(mapComment),
   }
 }

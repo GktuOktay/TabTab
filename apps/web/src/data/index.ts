@@ -30,6 +30,9 @@ export {
   type Migrated,
   type MigratedKey,
 } from './records'
+export { useIssueChoices, useSubIssues } from './issueChoices'
+export { useServerList, usePlanServerList, type PagedList } from './pages'
+export { useAwaitingSpecs } from './specCount'
 export { useGit } from './git'
 export { usePlanRecords, useQuickRequest, useNotifPrefs, type PlanKey } from './planning'
 export { keys } from './keys'
