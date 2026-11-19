@@ -1,0 +1,25 @@
+/* DiagramViewer + tam ekran (useFullscreen): dönüşüm --dv-x/--dv-y/--dv-s değişkenleriyle (CSSOM), satır içi style yok. */
+.dv-viewer{position:relative;border:1px solid var(--border);border-radius:var(--r-lg,8px);background:var(--bg-sunken);overflow:hidden;outline:none}
+.dv-viewer:focus-visible{box-shadow:0 0 0 2px var(--brand,#2563eb)}
+.dv-viewer.dv-light .dv-stage{background:#fff}
+.dv-tools{position:absolute;top:6px;right:6px;z-index:2;display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:var(--r,6px);background:var(--bg);opacity:0;transition:opacity var(--d-fast,100ms)}
+.dv-viewer:hover .dv-tools,.dv-viewer:focus-within .dv-tools,.dv-fs .dv-tools{opacity:1}
+@media (hover:none){.dv-tools{opacity:1}}
+.dv-tools .btn.sm.icon{width:28px;height:28px;padding:0}
+.dv-tools .btn.sm{height:28px;padding:0 6px}
+@media (max-width:480px){.dv-tools{flex-wrap:wrap;max-width:calc(100% - 12px);justify-content:flex-end}}
+.dv-stage{position:relative;width:100%;aspect-ratio:var(--dv-ar,16/9);max-height:70vh;min-height:160px;overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.dv-stage.dv-grab{cursor:grab;touch-action:none}
+.dv-stage.dv-dragging{cursor:grabbing}
+.dv-img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:50% 50%;transform:translate(var(--dv-x,0px),var(--dv-y,0px)) scale(var(--dv-s,1));will-change:transform}
+.dv-err{margin:4px 8px}
+.dv-fs{background:var(--bg);color:var(--text)}
+.dv-viewer.dv-fs{display:flex;flex-direction:column;border:0;border-radius:0}
+.dv-viewer.dv-fs .dv-stage{flex:1;max-height:none;aspect-ratio:auto;min-height:0;touch-action:none}
+.dv-fs[data-fullscreen="overlay"]{position:fixed;inset:0;z-index:1000;width:100vw;height:100dvh;max-width:none;overflow:auto}
+/* Tuval paneli tam ekranda: araç çubuğu üstte, tuval kalan alanı doldurur. */
+.dv-panel.dv-fs{display:flex;flex-direction:column;padding:8px;gap:4px;overflow:auto}
+.dv-panel.dv-fs .b3-flow,.dv-panel.dv-fs .arch-canvas{flex:1;height:auto;min-height:240px}
+.dv-panel.dv-fs.arch-body{display:flex}
+.dv-panel.dv-fs .arch-side{width:280px;flex:none;overflow:auto}
+@media (max-width:760px){.dv-panel.dv-fs.arch-body{flex-direction:column}.dv-panel.dv-fs .arch-side{width:auto;max-height:40%}}

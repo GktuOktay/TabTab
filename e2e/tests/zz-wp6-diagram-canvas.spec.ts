@@ -139,6 +139,28 @@ test('WP-6: CEO tuvali düzenler ve yeni sürüm olarak kaydeder; iğne konuşma
     // Anlatım modu
     await ceo.getByRole('button', { name: 'Anlatım modu' }).click()
     await expect(ceo.getByTestId('narration-caption')).toHaveText('Önce form doldurulur')
+
+    // Tam ekran: araç çubuğu + anlatım dahil tüm panel; tuval yeniden sığar; mini harita düğmesi; Esc (kaplama yedeği) kapatır.
+    const panel = ceo.getByTestId('canvas-panel')
+    const flow = panel.locator('.b3-flow')
+    const before = (await flow.boundingBox())!
+    await panel.getByRole('button', { name: 'Tam ekran' }).click()
+    await expect(panel).not.toHaveAttribute('data-fullscreen', 'off')
+    await expect(panel.getByTestId('narration-caption')).toBeVisible()
+    await expect.poll(async () => (await flow.boundingBox())!.height).toBeGreaterThan(before.height)
+    await expect(panel.locator('.react-flow__node').first()).toBeVisible()
+    await expect(panel.locator('.react-flow__minimap')).toHaveCount(1)
+    await panel.getByRole('button', { name: 'Mini haritayı göster/gizle' }).click()
+    await expect(panel.locator('.react-flow__minimap')).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Tam ekrandan çık' }).click()
+    await expect(panel).toHaveAttribute('data-fullscreen', 'off')
+    await ceo.evaluate(() => {
+      HTMLElement.prototype.requestFullscreen = () => Promise.reject(new Error('reddedildi'))
+    })
+    await panel.getByRole('button', { name: 'Tam ekran' }).click()
+    await expect(panel).toHaveAttribute('data-fullscreen', 'overlay')
+    await ceo.keyboard.press('Escape')
+    await expect(panel).toHaveAttribute('data-fullscreen', 'off')
   } finally {
     await c.close()
   }

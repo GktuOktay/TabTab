@@ -78,6 +78,36 @@ test('WP-5: şablondan belge, [[bağ]] ve geri bağlantı, mermaid + dot — kat
     await ceo.getByRole('button', { name: 'Yeni sürüm olarak kaydet' }).click()
     await rendered('Graphviz diyagramı')
     await rendered('Mermaid diyagramı')
+
+    step = '3b diyagram görüntüleyici'
+    // 3b) Diyagram görüntüleyici (katı CSP altında): Tam ekran → yakınlaştır (tekerlek + düğme) → sığdır → çık; Esc kaplama yedeğinde de kapatır.
+    const viewer = ceo.getByTestId('doc-body').getByRole('group', { name: 'Mermaid diyagramı: görüntüleyici' })
+    const zoomOf = async () => Number(await viewer.getByRole('img').getAttribute('data-zoom'))
+    await viewer.hover()
+    await viewer.getByRole('button', { name: 'Tam ekran' }).click()
+    await expect(viewer).not.toHaveAttribute('data-fullscreen', 'off')
+    await expect(viewer.getByRole('button', { name: 'Tam ekrandan çık' })).toBeVisible()
+    const box = (await viewer.getByTestId('dv-stage').boundingBox())!
+    expect(box.height).toBeGreaterThan(300)
+    await ceo.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await ceo.mouse.wheel(0, -400)
+    await expect.poll(zoomOf).toBeGreaterThan(1)
+    await viewer.getByRole('button', { name: 'Yakınlaştır' }).click()
+    const z = await zoomOf()
+    await viewer.getByRole('button', { name: 'Sığdır' }).click()
+    await expect.poll(zoomOf).toBe(1)
+    expect(z).toBeGreaterThan(1)
+    await viewer.getByRole('button', { name: 'Tam ekrandan çık' }).click()
+    await expect(viewer).toHaveAttribute('data-fullscreen', 'off')
+    // Fullscreen API reddedilirse kaplama: Esc ile kapanır, odak geri gelir.
+    await ceo.evaluate(() => {
+      HTMLElement.prototype.requestFullscreen = () => Promise.reject(new Error('reddedildi'))
+    })
+    await viewer.getByRole('button', { name: 'Tam ekran' }).click()
+    await expect(viewer).toHaveAttribute('data-fullscreen', 'overlay')
+    await ceo.keyboard.press('Escape')
+    await expect(viewer).toHaveAttribute('data-fullscreen', 'off')
+
     expect(await ceo.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
     expect((await api.ok(api.call('GET', `/documents/${source.id}`))).json.versionN).toBe(3)
 

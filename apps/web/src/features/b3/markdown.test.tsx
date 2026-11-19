@@ -114,7 +114,7 @@ describe('MarkdownView', () => {
     expect(img.src.startsWith('data:image/svg+xml;base64,')).toBe(true)
     const svg = new TextDecoder().decode(Uint8Array.from(atob(img.src.split(',')[1]!), (c) => c.charCodeAt(0)))
     expect(svg).not.toMatch(/<script|onload|foreignObject|javascript:|evil\.test/i)
-    expect(screen.getByTestId('md').querySelector('svg, script')).toBeNull()
+    expect(screen.getByTestId('md').querySelector('svg:not([aria-hidden]), script')).toBeNull()
     expect(mermaid.initialize).toHaveBeenCalledWith(expect.objectContaining({ securityLevel: 'strict', htmlLabels: false }))
   })
 

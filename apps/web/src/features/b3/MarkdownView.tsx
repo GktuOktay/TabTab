@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
+import { DiagramViewer } from '../../ui'
 import { renderDiagram, type DiagramKind } from './diagramRender'
 import { buildResolver, wikiToMarkdown, type WikiTarget } from './wiki'
 
@@ -29,7 +30,7 @@ export function DiagramView({ kind, source }: { kind: DiagramKind; source: strin
   return (
     <figure className="b3-diagram" data-diagram={kind}>
       {cur?.url ? (
-        <img src={cur.url} alt={name} />
+        <DiagramViewer src={cur.url} alt={name} filename={kind === 'mermaid' ? 'mermaid' : 'graphviz'} />
       ) : cur?.error ? (
         <>
           <p role="alert" className="small">{cur.error}</p>

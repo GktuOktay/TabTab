@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
-import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
+import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import type { DiagramNode } from '@tabtab/domain'
 import type { DiagramFull, MarkInfo, PinThreadInfo, ProposalInfo } from '../../repo'
-import { Button, Lozenge, RelativeTime } from '../../ui'
+import { Maximize2, Minimize2, Map as MapIcon } from 'lucide-react'
+import { Button, Lozenge, RelativeTime, cx, isTypingTarget, useFullscreen } from '../../ui'
 import { addNode, addStep, connect, groupNodes, moveNode, moveStep, overlayView, parseProposal, patchNode, removeEdges, removeNodes, removeStep, sameDraft, ungroup, type Draft } from './canvasModel'
 import { useCanvasActions, useDocActions } from './hooks'
 import { PenpotLinks } from '../penpot/PenpotLinks'
@@ -47,6 +48,21 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
   const [markText, setMarkText] = useState('')
   const [pinTitle, setPinTitle] = useState('')
   const [reply, setReply] = useState<Record<string, string>>({})
+  const [fsRef, fs] = useFullscreen<HTMLDivElement>()
+  const rf = useReactFlow()
+  const [mini, setMini] = useState(() => typeof window === 'undefined' || window.innerWidth >= 640)
+  // Tam ekrana girerken/çıkarken tuvali yeniden sığdır (boyut değişince düğümler kadraj dışında kalmasın).
+  useEffect(() => {
+    const t = setTimeout(() => void rf.fitView({ padding: 0.12, duration: 0 }), 60)
+    return () => clearTimeout(t)
+  }, [fs.mode, rf])
+  const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return
+    if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault()
+      fs.toggle()
+    }
+  }
   const actions = useCanvasActions()
   const docActions = useDocActions()
 
@@ -190,8 +206,17 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
 
   return (
     <div className="b3-canvas">
+      <div ref={fsRef} className={cx('b3-canvas-main dv-panel', fs.active && 'dv-fs')} data-fullscreen={fs.mode} data-testid="canvas-panel" onKeyDown={onPanelKey} aria-keyshortcuts="F">
       {/* ---------- üst çubuk ---------- */}
       <div className="b3-row" role="toolbar" aria-label="Tuval araçları">
+        <Button size="sm" aria-label={fs.active ? 'Tam ekrandan çık' : 'Tam ekran'} title={`${fs.active ? 'Tam ekrandan çık' : 'Tam ekran'} (F)`} onClick={fs.toggle}>
+          {fs.active ? <Minimize2 size={14} strokeWidth={1.75} aria-hidden="true" /> : <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+          <span className="dv-lbl">{fs.active ? 'Tam ekrandan çık' : 'Tam ekran'}</span>
+        </Button>
+        <Button size="sm" aria-label="Mini haritayı göster/gizle" aria-pressed={mini} selected={mini} title="Mini haritayı göster/gizle" onClick={() => setMini((v) => !v)}>
+          <MapIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span className="dv-lbl">Mini harita</span>
+        </Button>
         {!readOnly && (
           <>
             <Button size="sm" disabled={!editable} onClick={() => add('dugum')}>Düğüm ekle</Button>
@@ -267,11 +292,12 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
         >
           <Background />
           <Controls showInteractive={false} />
-          <MiniMap pannable zoomable ariaLabel="Mini harita" />
+          {mini && <MiniMap pannable zoomable ariaLabel="Mini harita" />}
         </ReactFlow>
       </div>
 
       {msg && <p role="alert" className="small">{msg}</p>}
+      </div>
 
       {!readOnly && (
         <div className="b3-split b3-canvas-side">

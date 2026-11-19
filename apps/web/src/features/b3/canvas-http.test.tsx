@@ -215,6 +215,27 @@ describe('iğne, işaret, öneri katmanı, anlatım (http)', () => {
     expect(screen.queryByTestId('narration-caption')).toBeNull()
   })
 
+  it('tam ekran: tüm tuval paneli (araç çubuğu, anlatım) kaplamaya geçer; F ve Esc; mini harita düğmesi', async () => {
+    await open()
+    const panel = screen.getByTestId('canvas-panel')
+    expect(panel.getAttribute('data-fullscreen')).toBe('off')
+    fireEvent.click(await screen.findByRole('button', { name: 'Anlatım modu' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tam ekran' }))
+    expect(panel.getAttribute('data-fullscreen')).toBe('overlay')
+    expect(panel.contains(screen.getByTestId('narration-caption'))).toBe(true)
+    expect(panel.contains(screen.getByRole('toolbar', { name: 'Tuval araçları' }))).toBe(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(panel.getAttribute('data-fullscreen')).toBe('off')
+    fireEvent.keyDown(panel, { key: 'f' })
+    expect(panel.getAttribute('data-fullscreen')).toBe('overlay')
+    fireEvent.click(screen.getByRole('button', { name: 'Tam ekrandan çık' }))
+    expect(panel.getAttribute('data-fullscreen')).toBe('off')
+    const mini = screen.getByRole('button', { name: 'Mini haritayı göster/gizle' })
+    const was = mini.getAttribute('aria-pressed')
+    fireEvent.click(mini)
+    expect(mini.getAttribute('aria-pressed')).not.toBe(was)
+  })
+
   it('müşteri görünümü: düzenleme, iğne ve işaret yok; anlatım okunur', async () => {
     customerView = true
     await open()
