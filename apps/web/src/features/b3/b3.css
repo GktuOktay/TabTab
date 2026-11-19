@@ -42,3 +42,29 @@
 /* Tuval tam ekran (useFullscreen): kaplama kipinde de çalışır; etiketler dar ekranda gizlenir. */
 .b3-canvas-main.dv-fs .b3-flow-edit { height: auto; }
 @media (max-width: 520px) { .dv-lbl { display: none; } }
+
+/* Topoloji (sistem haritası): düğüm türleri simge + şekil, bölgeler (iç içe), kenar stili (şifreli düz / şifresiz kesik) */
+.b3-flow .react-flow__node.tn { display: flex; align-items: center; gap: 8px; min-width: 150px; padding: 8px 12px; border: 1px solid var(--border-bold); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; }
+.b3-flow .tn-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.b3-flow .tn-sub { color: var(--text-subtle); font-size: 11px; font-family: ui-monospace, monospace; }
+.b3-flow .tn-icon { flex: none; }
+.b3-flow .tn-server, .b3-flow .tn-vm { border-radius: 4px; border-width: 2px; }
+.b3-flow .tn-container { border-radius: 10px; border-color: var(--info-bold); }
+.b3-flow .tn-database { border-radius: 16px 16px 8px 8px; border-color: var(--success-bold); background: var(--success-soft); }
+.b3-flow .tn-volume { border-style: dashed; border-radius: 4px; background: var(--bg-sunken); }
+.b3-flow .tn-reverse_proxy { border-radius: 24px; border-color: var(--brand); background: var(--brand-soft); }
+.b3-flow .tn-external_service { border-style: dotted; border-width: 2px; border-radius: 14px; }
+.b3-flow .tn-user, .b3-flow .tn-device { border-radius: 24px; background: var(--teal-soft); border-color: var(--teal-bold); }
+.b3-flow .tn-agent { border-radius: 8px; border-color: #7c3aed; background: var(--bg-sunken); }
+.b3-flow .tn-queue { border-radius: 2px 14px 14px 2px; border-color: var(--warning-bold); background: var(--warning-soft); }
+.b3-flow .tn-network { border-radius: 40px; border-style: dashed; }
+.b3-flow .react-flow__node.tz { border-radius: 10px; padding: 0; }
+.b3-flow .tz-network_zone { border: 2px dashed var(--info-bold); background: color-mix(in srgb, var(--info-bold) 7%, transparent); }
+.b3-flow .tz-trust_boundary { border: 2px solid var(--danger-bold); background: color-mix(in srgb, var(--danger-bold) 5%, transparent); }
+.b3-flow .tz-environment { border: 2px dotted var(--border-bold); background: color-mix(in srgb, var(--text-subtle) 6%, transparent); }
+.b3-flow .tz-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text); }
+.b3-flow .tz-kind { font-weight: 400; color: var(--text-subtle); }
+.b3-flow .react-flow__edge.te-plain path { stroke-dasharray: 6 4; }
+.tp-legend-list { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+.tp-legend-list li { display: inline-flex; align-items: center; gap: 4px; }
+.tp-legend h3 { margin: 8px 0 4px; font-size: 13px; }

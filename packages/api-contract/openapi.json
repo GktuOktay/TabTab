@@ -12366,6 +12366,12 @@
       "DiagramBody": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "topology"
+            ]
+          },
           "nodes": {
             "type": "array",
             "items": {
@@ -12439,6 +12445,9 @@
                   "type": "number",
                   "minimum": 10,
                   "maximum": 5000
+                },
+                "topo": {
+                  "$ref": "#/components/schemas/TopoNode"
                 }
               },
               "required": [
@@ -12479,6 +12488,9 @@
                 "label": {
                   "type": "string",
                   "maxLength": 200
+                },
+                "topo": {
+                  "$ref": "#/components/schemas/TopoEdge"
                 }
               },
               "required": [
@@ -12539,6 +12551,105 @@
           "nodes",
           "edges"
         ],
+        "additionalProperties": false
+      },
+      "TopoNode": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/TopoType"
+          },
+          "props": {
+            "$ref": "#/components/schemas/TopoProps"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "TopoType": {
+        "type": "string",
+        "enum": [
+          "server",
+          "vm",
+          "container",
+          "database",
+          "volume",
+          "reverse_proxy",
+          "external_service",
+          "user",
+          "device",
+          "agent",
+          "queue",
+          "network",
+          "network_zone",
+          "trust_boundary",
+          "environment"
+        ]
+      },
+      "TopoProps": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "port": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "os": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "env": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "variant": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "TopoEdge": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "both",
+              "none"
+            ]
+          },
+          "encrypted": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "CreateDiagramInput": {
@@ -13098,6 +13209,95 @@
         },
         "required": [
           "source"
+        ],
+        "additionalProperties": false
+      },
+      "DiagramTemplateList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DiagramTemplate"
+        }
+      },
+      "DiagramTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDiagramFromTemplateInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "templateId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "internal"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "templateId"
+        ],
+        "additionalProperties": false
+      },
+      "ComposeImportInput": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "yaml": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "internal"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "yaml"
         ],
         "additionalProperties": false
       },
@@ -34957,6 +35157,277 @@
             }
           },
           "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagram-templates": {
+      "get": {
+        "tags": [
+          "diagrams"
+        ],
+        "summary": "Diyagram şablonları (topoloji)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagramTemplateList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagrams:from-template": {
+      "post": {
+        "tags": [
+          "diagrams"
+        ],
+        "summary": "Şablondan diyagram",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDiagramFromTemplateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Diagram"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagrams:from-compose": {
+      "post": {
+        "tags": [
+          "diagrams"
+        ],
+        "summary": "docker compose YAML metninden topoloji diyagramı (CEO)",
+        "description": "Gövde yalnız YAML metnidir (en çok 100 KB); dosya sistemi okunmaz. Çok fazla takma ad (anchor bombası), özel etiket ya da geçersiz YAML 422 verir. Servisler kapsayıcı, ağlar bölge, yayınlanan portlar ana makineden kenar, hacimler hacim düğümü olur.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComposeImportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Diagram"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

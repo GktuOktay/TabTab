@@ -406,6 +406,8 @@ export interface DiagramStepInfo {
   text: string
 }
 export interface DiagramFull extends DiagramSummary {
+  /** `topology`: sistem topolojisi diyagramı (yoksa akış diyagramı). */
+  kind?: 'topology'
   nodes: DiagramNode[]
   edges: DiagramEdge[]
   /** WP-6: anlatım adımları ve mermaid kaynağı (kaydederken korunur). */
@@ -447,13 +449,23 @@ export interface DiagramsRepo {
   proposals(id: string): Promise<Result<ProposalInfo[]>>
   decide(id: string, proposalId: string, decision: 'accept' | 'reject'): Promise<Result<null>>
   /** WP-6 (yalnız http): tuvali yeni sürüm olarak kaydeder (CEO, If-Match). */
-  save(id: string, body: { nodes: DiagramNode[]; edges: DiagramEdge[]; steps: DiagramStepInfo[]; mermaid?: string }, summary?: string): Promise<Result<DiagramFull>>
+  save(id: string, body: { kind?: 'topology'; nodes: DiagramNode[]; edges: DiagramEdge[]; steps: DiagramStepInfo[]; mermaid?: string }, summary?: string): Promise<Result<DiagramFull>>
   pinThreads(id: string): Promise<Result<PinThreadInfo[]>>
   /** Düğüm/kenara soru iğneler (soru açılır, iğne bağlanır). */
   pin(id: string, projectId: string, target: { nodeId?: string; edgeId?: string }, title: string): Promise<Result<null>>
   reply(id: string, pinId: string, text: string): Promise<Result<null>>
   marks(id: string): Promise<Result<MarkInfo[]>>
   mark(id: string, nodeIds: string[], text: string): Promise<Result<MarkInfo>>
+  /** Topoloji (yalnız http): şablonlar, şablondan oluşturma, docker compose YAML metninden içe aktarma (CEO). */
+  templates(): Promise<Result<DiagramTemplateInfo[]>>
+  createFromTemplate(projectId: string, templateId: string): Promise<Result<DiagramFull>>
+  importCompose(projectId: string, yaml: string, title?: string): Promise<Result<DiagramFull>>
+}
+export interface DiagramTemplateInfo {
+  id: string
+  name: string
+  description: string
+  title: string
 }
 
 export type SearchHitType = 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram' | 'chat' | 'pin'

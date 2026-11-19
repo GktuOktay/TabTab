@@ -101,6 +101,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   /** WP-6: iğne konuşması (CEO ve ajan) ve CEO'nun diyagram işareti. */
   answerDiagramPin: A('write:comments'),
   createDiagramMark: C(),
+  /** Topoloji: docker compose YAML metninden diyagram (yalnız CEO). */
+  importDiagramCompose: C(),
   /** WP-9: Penpot bağlantısı; ajan yalnız düzenleyebildiği (kapsamdaki) kayda ekler, kaldırmayı yalnız CEO yapar. */
   addPenpotLink: A('write:docs'),
   removePenpotLink: C(),
