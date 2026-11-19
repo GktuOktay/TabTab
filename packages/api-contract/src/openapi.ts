@@ -37,6 +37,7 @@ import * as sum from './summary.js'
 import * as vws from './views.js'
 import * as ins from './insight.js'
 import * as gls from './glossary.js'
+import * as akt from './agent-kit.js'
 import * as dgi from './diagram-import.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -144,6 +145,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/credentials', tag: 'auth', summary: 'Passkey listesi', auth: 'C', ok: { 200: z.array(sys.Credential) } })
   add({ method: 'patch', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey adını değiştir', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.RenameCredentialRequest, ok: { 200: sys.Credential }, errors: [404] })
   add({ method: 'delete', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey sil', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.DeleteCredentialRequest, ok: { 204: null }, errors: [403] })
+  add({ method: 'get', path: '/projects/{id}/agent-kit', tag: 'agents', summary: 'Ajan kiti: projeye göre doldurulmuş CLAUDE.md, mcp.json.example ve kontrol listesi', auth: 'C', params: z.object({ id: z.string().min(1) }), query: akt.AgentKitQuery, ok: { 200: akt.AgentKit }, errors: [404], description: 'ETag döner. `/projects/{id}/agent-kit.zip` aynı dosyaları zip olarak indirir. Token ya da gizli bilgi içermez.' })
   add({ method: 'get', path: '/agents', tag: 'agents', summary: 'Ajanlar ve token\'lar', auth: 'C', ok: { 200: z.array(sys.AgentView) } })
   add({ method: 'post', path: '/agents', tag: 'agents', summary: 'Ajan oluştur', auth: 'C', body: sys.CreateAgentRequest, ok: { 201: sys.AgentView }, errors: [409] })
   add({ method: 'post', path: '/agents/{id}/tokens', tag: 'agents', summary: 'Token oluştur', auth: 'CW', params: z.object({ id: sys.AgentId }), body: sys.CreateTokenRequest, ok: { 201: sys.CreateTokenResponse }, errors: [403, 409], description: 'Düz token yalnız bu yanıtta döner; gövde idempotency için saklanmaz.' })
