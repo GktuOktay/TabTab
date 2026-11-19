@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, expect } from '../support/fixtures.js'
+import { test, expect, waitForBudget } from '../support/fixtures.js'
 import { projectCode } from '../support/seed.js'
 
 // Sayfa başına /api isteği ölçümü (http modu). İki ölçü: "ilk yükleme" (tam sayfa yüklemesi: kabuk + sayfa sorguları) ve
@@ -28,7 +28,7 @@ const NO_FETCH_ALL = new Set([...LIST_PAGES, ...SUMMARY_PAGES, 'İşler', 'Döng
 const norm = (url: string) => new URL(url).pathname.replace('/api/v1', '').replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, ':id') + (new URL(url).search ? '?…' : '')
 
 test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(480_000)
   const code = projectCode('BG')
   const p = await api.project(code)
   const issue = (await api.ok(api.call('POST', '/issues', { body: { projectId: p.id, title: `Bütçe işi ${code}` } }))).json
@@ -57,6 +57,9 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
   }
   const rows: Array<{ name: string; path: string; first: string[]; spa: string[] }> = []
   for (const [name, path] of routes) {
+    // Bir rota turu (ilk yükleme + ara sayfa + SPA geçişi) en çok ~60 istek taşır; CEO bütçesi (600/dk) turlar arasında kayan pencereyle korunur
+    // (SSE yeniden bağlanmaları ve eşzamanlı sekmeler için pay bırakılır).
+    await waitForBudget(60 + 150)
     current = name
     bucket = []
     await ceo.goto(path)
