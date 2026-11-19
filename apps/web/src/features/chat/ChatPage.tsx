@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { FileUp, Hash, ListPlus, MoreHorizontal, PanelRightClose, PanelRightOpen, ScrollText, HelpCircle, Search } from 'lucide-react'
-import { Avatar, Button, CountBadge, EmptyState, Input, Lozenge, Menu, PageHeader, ProjectBadge, Segmented, pushFlag, type LozengeTone } from '../../ui'
+import { FileUp, Hash, ListPlus, MoreHorizontal, ScrollText, HelpCircle, Search } from 'lucide-react'
+import { Avatar, Button, CountBadge, EmptyState, Input, Lozenge, Menu, ProjectBadge, Segmented, pushFlag, type LozengeTone } from '../../ui'
 import { GENERAL, cancelAgentReplies, useStore, type ConvertKind } from '../../mocks/store'
 import { useUnread } from '../../mocks/selectors'
 import { dayLabel, timeOfDay } from '../../mocks/format'
 import type { Agent, Approval, ChatMessage, Question } from '@tabtab/domain'
 import { ApprovalCard, DiagramPreview, LinkPreview, QuestionCard, type Preview } from './ChatCards'
 import { Composer } from './Composer'
+import { ChatShell } from './ChatShell'
 import './chat.css'
 import { useScope } from '../../mocks/scope'
 
@@ -71,7 +72,6 @@ export function ChatPage() {
   const setChannel = (id: string) => setPicked({ scope: scopeKey, id })
   const [query, setQuery] = useState('')
   const [order, setOrder] = useState<'desc' | 'asc'>('desc')
-  const [ctxOpen, setCtxOpen] = useState(true)
   const logRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => cancelAgentReplies, [])
@@ -190,21 +190,15 @@ export function ChatPage() {
   })
 
   return (
-    <div className="chat">
-      <PageHeader
-        title="Sohbet"
-        description="CEO ile ajanlar arasında proje kanalları ve genel kanal."
-        actions={
-          <Button size="sm" variant="subtle" onClick={() => setCtxOpen((v) => !v)} aria-expanded={ctxOpen} aria-controls="chat-ctx">
-            {ctxOpen ? <PanelRightClose size={16} strokeWidth={1.75} aria-hidden="true" /> : <PanelRightOpen size={16} strokeWidth={1.75} aria-hidden="true" />}
-            Bağlam
-          </Button>
-        }
-      />
-      <div className={`chat-grid${ctxOpen ? ' ctx' : ''}`}>
+    <ChatShell
+      channelName={channelName}
+      channels={(done) => (
         <nav className="chat-channels" aria-label="Kanallar">
           {channels.map((c) => (
-            <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel ? 'true' : undefined} onClick={() => setChannel(c.id)}>
+            <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel ? 'true' : undefined} onClick={() => {
+                setChannel(c.id)
+                done()
+              }}>
               {c.short ? <ProjectBadge short={c.short} color={c.color} size="sm" /> : <Hash size={14} strokeWidth={1.75} aria-hidden="true" />}
               <span className="chat-ch-name">{c.name}</span>
               <CountBadge value={unread[c.id] ?? 0} tone="n" />
@@ -212,7 +206,54 @@ export function ChatPage() {
             </button>
           ))}
         </nav>
-
+      )}
+      context={
+          <aside className="chat-ctx" aria-label="Bağlam paneli">
+            <h2 className="chat-ctx-h">
+              Açık sorular <CountBadge value={openQuestions.length} tone="q" hideZero={false} />
+            </h2>
+            {openQuestions.length === 0 ? (
+              <p className="subtle">Açık soru yok.</p>
+            ) : (
+              <ul className="chat-ctx-list">
+                {openQuestions.map((q) => (
+                  <li key={q.id}>
+                    <Link to={`/sorular/${q.id}`}>
+                      <span className="cc-key">{q.key}</span> {q.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h2 className="chat-ctx-h">Son kararlar</h2>
+            {lastDecisions.length === 0 ? (
+              <p className="subtle">Henüz karar yok.</p>
+            ) : (
+              <ul className="chat-ctx-list">
+                {lastDecisions.map((d) => (
+                  <li key={d.id}>
+                    <Link to={`/kararlar/${d.id}`}>
+                      <span className="cc-key">{d.key}</span> {d.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {diagrams.length > 0 && (
+              <>
+                <h2 className="chat-ctx-h">Diyagramlar</h2>
+                <ul className="chat-ctx-list">
+                  {diagrams.map((d) => (
+                    <li key={d.id}>
+                      <Link to={`/mimari?d=${d.id}&p=${d.projectId}`}>{d.title}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </aside>
+      }
+    >
         <section className="chat-main" aria-label={`${channelName} kanalı`}>
           {customerView ? (
             <EmptyState title="İç sohbet gizli" description="Müşteri görünümünde ajan sohbeti gösterilmez. Kapatmak için üst çubuktaki anahtarı kullanın." />
@@ -342,54 +383,6 @@ export function ChatPage() {
             </>
           )}
         </section>
-
-        {ctxOpen && (
-          <aside id="chat-ctx" className="chat-ctx" aria-label="Bağlam paneli">
-            <h2 className="chat-ctx-h">
-              Açık sorular <CountBadge value={openQuestions.length} tone="q" hideZero={false} />
-            </h2>
-            {openQuestions.length === 0 ? (
-              <p className="subtle">Açık soru yok.</p>
-            ) : (
-              <ul className="chat-ctx-list">
-                {openQuestions.map((q) => (
-                  <li key={q.id}>
-                    <Link to={`/sorular/${q.id}`}>
-                      <span className="cc-key">{q.key}</span> {q.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <h2 className="chat-ctx-h">Son kararlar</h2>
-            {lastDecisions.length === 0 ? (
-              <p className="subtle">Henüz karar yok.</p>
-            ) : (
-              <ul className="chat-ctx-list">
-                {lastDecisions.map((d) => (
-                  <li key={d.id}>
-                    <Link to={`/kararlar/${d.id}`}>
-                      <span className="cc-key">{d.key}</span> {d.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {diagrams.length > 0 && (
-              <>
-                <h2 className="chat-ctx-h">Diyagramlar</h2>
-                <ul className="chat-ctx-list">
-                  {diagrams.map((d) => (
-                    <li key={d.id}>
-                      <Link to={`/mimari?d=${d.id}&p=${d.projectId}`}>{d.title}</Link>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </aside>
-        )}
-      </div>
-    </div>
+    </ChatShell>
   )
 }

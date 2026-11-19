@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Bell, CircleHelp, ClipboardList, OctagonAlert, ShieldCheck, TimerOff, type LucideIcon } from 'lucide-react'
 import { EmptyState, PageHeader, RelativeTime, Skeleton, cx } from '../../ui'
 import { useActions } from '../../data'
+import { TabTour } from '../../app/TabTour'
 import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { isOverdue, usePanoData, usePanoStatus } from './mocks'
@@ -94,6 +95,7 @@ export function WaitingPage() {
   return (
     <>
       <PageHeader title="Pano" description={description} />
+      <TabTour />
       {body}
       <ReasonModal
         open={!!rejectFor}

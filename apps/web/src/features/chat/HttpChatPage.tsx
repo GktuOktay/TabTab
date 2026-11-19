@@ -2,13 +2,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { useSearchParams } from 'react-router-dom'
 import { FILE_LIMITS } from '@tabtab/api-contract'
 import { Globe, Hash, MoreHorizontal, Paperclip, Send, User, X } from 'lucide-react'
-import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, Menu, PageHeader, pushFlag } from '../../ui'
+import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, Menu, pushFlag } from '../../ui'
 import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage, useUploadChatFile } from '../../data/chat'
 import { useCustomerView } from '../../data'
 import { dayLabel, timeOfDay } from '../../mocks/format'
 import { useScope } from '../../mocks/scope'
 import { Prose } from '../questions/Prose'
 import type { ChatAttachmentInfo, ChatChannelInfo, ChatMessageInfo } from '../../repo'
+import { ChatShell } from './ChatShell'
 import { CONVERT_LABEL, ConvertDialog, MessageExtras, type ConvertTo } from './HttpChatParts'
 import './chat.css'
 
@@ -133,15 +134,24 @@ export function HttpChatPage() {
   })
 
   return (
-    <div className="chat">
-      <PageHeader title="Sohbet" description="CEO ile ajanlar arasında proje kanalları ve doğrudan mesajlar." />
+    <>
       {customerView ? (
-        <EmptyState title="İç sohbet gizli" description="Müşteri görünümünde ajan sohbeti gösterilmez. Kapatmak için üst çubuktaki anahtarı kullanın." />
+        <div className="chat">
+          <header className="chat-head">
+            <h1 className="chat-title">Sohbet</h1>
+          </header>
+          <EmptyState title="İç sohbet gizli" description="Müşteri görünümünde ajan sohbeti gösterilmez. Kapatmak için üst çubuktaki anahtarı kullanın." />
+        </div>
       ) : (
-        <div className="chat-grid">
+        <ChatShell
+          channelName={channel?.name ?? ''}
+          channels={(done) => (
           <nav className="chat-channels" aria-label="Kanallar">
             {list.map((c) => (
-              <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel?.id ? 'true' : undefined} onClick={() => setPicked(c.id)}>
+              <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel?.id ? 'true' : undefined} onClick={() => {
+                  setPicked(c.id)
+                  done()
+                }}>
                 {c.kind === 'dm' ? <User size={14} strokeWidth={1.75} aria-hidden="true" /> : c.kind === 'general' ? <Globe size={14} strokeWidth={1.75} aria-hidden="true" /> : <Hash size={14} strokeWidth={1.75} aria-hidden="true" />}
                 <span className="chat-ch-name">{c.name}</span>
                 <CountBadge value={c.unread} tone="n" />
@@ -150,7 +160,8 @@ export function HttpChatPage() {
             ))}
             {channels.status === 'ready' && list.length === 0 && <p className="subtle m">Henüz kanal yok. Proje oluşturunca kanalı açılır.</p>}
           </nav>
-
+          )}
+        >
           <section className="chat-main" aria-label={`${channel?.name ?? ''} kanalı`}>
             {channels.status === 'error' && <EmptyState title="Sohbet yüklenemedi" description={channels.error ?? 'Sunucuya ulaşılamadı.'} />}
             {channel && (
@@ -219,22 +230,24 @@ export function HttpChatPage() {
                       ))}
                     </ul>
                   )}
+                  <AutoTextarea
+                    maxHeight="40vh"
+                    className="cmp-ta"
+                    aria-label="Mesaj"
+                    placeholder="Ajanlara yazın. @ajan-adı ile anın, Enter gönderir, Shift+Enter satır ekler."
+                    rows={2}
+                    maxLength={4000}
+                    value={text}
+                    disabled={send.isPending}
+                    onChange={(e) => setText(e.target.value)}
+                    onKeyDown={onKey}
+                  />
                   <div className="cmp-row">
                     <input ref={fileRef} type="file" className="sr-only" aria-label="Dosya seç" multiple accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,application/pdf" onChange={pick} tabIndex={-1} />
                     <Button icon variant="subtle" aria-label="Dosya ekle" disabled={upload.isPending || files.length >= 5} onClick={() => fileRef.current?.click()}>
                       <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
                     </Button>
-                    <AutoTextarea maxHeight="40vh"
-                      className="cmp-ta"
-                      aria-label="Mesaj"
-                      placeholder="Ajanlara yazın. @ajan-adı ile anın, Enter gönderir, Shift+Enter satır ekler."
-                      rows={2}
-                      maxLength={4000}
-                      value={text}
-                      disabled={send.isPending}
-                      onChange={(e) => setText(e.target.value)}
-                      onKeyDown={onKey}
-                    />
+                    <span className="cmp-grow" />
                     <Button variant="primary" onClick={submit} disabled={send.isPending || upload.isPending || (!text.trim() && files.length === 0)}>
                       <Send size={16} strokeWidth={1.75} aria-hidden="true" />
                       Gönder
@@ -244,9 +257,9 @@ export function HttpChatPage() {
               </>
             )}
           </section>
-        </div>
+        </ChatShell>
       )}
       {conv && channel && <ConvertDialog message={conv.m} to={conv.to} channel={channel} onClose={() => setConv(null)} />}
-    </div>
+    </>
   )
 }

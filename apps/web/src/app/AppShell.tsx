@@ -1,7 +1,6 @@
 import { Suspense } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Eye } from 'lucide-react'
-import { TabTour } from './TabTour'
 import { FlagHost, Skeleton, cx, useEscape } from '../ui'
 import { useCustomerView } from '../data'
 import { useScopeSync } from '../mocks/scope'
@@ -56,7 +55,6 @@ export function AppShell() {
       </div>
       <StatusBar />
       <FlagHost />
-      <TabTour />
       <CommandHost />
       <NotificationHost />
       <QuickRequestModal />

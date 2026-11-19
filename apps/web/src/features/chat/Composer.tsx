@@ -92,21 +92,21 @@ export function Composer({ onSend, disabled }: { onSend: (text: string) => void;
           ))}
         </ul>
       )}
+      <AutoTextarea maxHeight="40vh"
+        ref={ta}
+        className="cmp-ta"
+        aria-label="Mesaj"
+        placeholder="Ajanlara yazın. @ ile ajan anın, Enter gönderir, Shift+Enter satır ekler."
+        rows={2}
+        value={text}
+        disabled={disabled}
+        onChange={(e) => {
+          setText(e.target.value)
+          detect(e.target.value, e.target.selectionStart)
+        }}
+        onKeyDown={onKey}
+      />
       <div className="cmp-row">
-        <AutoTextarea maxHeight="40vh"
-          ref={ta}
-          className="cmp-ta"
-          aria-label="Mesaj"
-          placeholder="Ajanlara yazın. @ ile ajan anın, Enter gönderir, Shift+Enter satır ekler."
-          rows={2}
-          value={text}
-          disabled={disabled}
-          onChange={(e) => {
-            setText(e.target.value)
-            detect(e.target.value, e.target.selectionStart)
-          }}
-          onKeyDown={onKey}
-        />
         <input
           ref={fileRef}
           type="file"
@@ -124,13 +124,13 @@ export function Composer({ onSend, disabled }: { onSend: (text: string) => void;
             <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
           </Button>
         </Tooltip>
+        <span className="cmp-hint subtle">
+          <kbd>Tab</kbd> <kbd>Tab</kbd> ile hızlı istek
+        </span>
         <Button variant="primary" onClick={send} disabled={disabled || (!text.trim() && files.length === 0)}>
           <Send size={16} strokeWidth={1.75} aria-hidden="true" />
           Gönder
         </Button>
-      </div>
-      <div className="cmp-hint subtle">
-        <kbd>Tab</kbd> <kbd>Tab</kbd> ile hızlı istek
       </div>
     </div>
   )
