@@ -25,7 +25,12 @@ export const SECTION_LABEL: Record<string, string> = {
   ayarlar: 'Ayarlar',
   yardim: 'Yardım',
 }
-const SUB_LABEL: Record<string, string> = { cycle: "Cycle'lar", moduller: 'Modüller' }
+/** Kayıt kimliği olmayan alt sayfalar (bölüm → alt yol → etiket); kayıt çözümü yapılmaz. */
+const SUB_LABELS: Record<string, Record<string, string>> = {
+  isler: { cycle: "Cycle'lar", moduller: 'Modüller' },
+  kararlar: { zaman: 'Zaman çizelgesi' },
+  ajanlar: { karne: 'Karne' },
+}
 const PROJECT_TAB: Record<string, string> = { amac: 'Amaç', ayarlar: 'Ayarlar' }
 
 /** Adres + kapsam (`?p=`) → sayfa yolu öğeleri. Saf işlev; adı çözülemeyen kayıt için kimlik gösterilir. */
@@ -57,7 +62,7 @@ export function crumbItems(opts: {
   const home = scoped(`/${section}`)
   if (section === 'yardim') return second ? [{ label, to: '/yardim' }, { label: guideTitle(second) ?? second }] : [{ label }]
   if (!second) return [...prefix, { label }]
-  const sub = section === 'isler' ? SUB_LABEL[second] : undefined
+  const sub = SUB_LABELS[section]?.[second]
   if (sub) return [...prefix, { label, to: home }, { label: sub }]
   return [...prefix, { label, to: home }, { label: recordKey ?? second }]
 }
@@ -72,7 +77,7 @@ export function AppBreadcrumb() {
   const [section, second] = segments
   const projectId = section === 'projeler' ? second : undefined
   const routeProject = useProject(projectId)
-  const hasId = !!second && !(section === 'isler' && second in SUB_LABEL)
+  const hasId = !!second && !(second in (SUB_LABELS[section ?? ''] ?? {}))
   const idOf = hasId ? second : undefined
   const issue = useIssue(section === 'isler' ? idOf : undefined).data
   const question = useQuestion(section === 'sorular' ? idOf : undefined).data
