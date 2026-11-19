@@ -5,6 +5,7 @@ import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '
 import { verifyAnchors, verifyChain } from '../audit/verify.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
+import { AppError } from '../http/problem.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
@@ -181,6 +182,24 @@ export class MiscService {
       this.d.notifications.savePrefs(prefs)
       tx.audit({ action: 'updateNotifyPrefs', recordType: 'notification', recordId: 'prefs', ...auditDiff({ quiet: before.quiet, urgentBypass: before.urgentBypass, muted: before.mutedProjects.length }, { quiet: prefs.quiet, urgentBypass: prefs.urgentBypass, muted: prefs.mutedProjects.length }), summary: 'Bildirim tercihleri güncellendi' })
       return prefs
+    })
+  }
+
+  /** Dış bildirim durumu (yapılandırma bayrakları + teslim günlüğü). Sır ve tam adres dönmez. */
+  externalStatus() {
+    return this.d.external.status()
+  }
+
+  /** "Test gönder": yalnız yapılandırılmış kanallara; dakikada en fazla bir; denetlenir. Ağ çağrısı işlem DIŞINDA. */
+  async sendExternalTest(ctx: WriteCtx) {
+    const ext = this.d.external
+    if (!ext.anyConfigured()) throw new AppError(409, 'not_configured', 'Not configured', 'External notifications are not configured.')
+    const wait = ext.testRetryAfter()
+    if (wait > 0) throw new AppError(429, 'rate_limited', 'Too many requests', 'A test was sent recently; retry later.', {}, { 'retry-after': String(wait) })
+    const results = await ext.runTest()
+    return this.d.uow.write(ctx, (tx) => {
+      tx.audit({ action: 'testExternalNotify', recordType: 'notification', recordId: 'external', after: { results: results.map((r) => ({ target: r.target, ok: r.ok })) }, summary: 'Dış bildirim testi gönderildi' })
+      return { results }
     })
   }
 

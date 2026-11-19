@@ -88,6 +88,39 @@ Geri yükleme:
 
 Olay çapası yedekten ilerideyse komut önce uyarır ve hiçbir şeyi değiştirmez; kaybı bilerek kabul ediyorsanız `--accept-loss` ekleyin.
 
+## Dış bildirim: e-posta ve ntfy (isteğe bağlı) {#dis-bildirim}
+
+Varsayılan olarak bildirimler yalnız uygulama içinde ve tarayıcıda gelir. Dışarıya (e-posta ya da ntfy) bildirim yalnız sunucuda yapılandırırsanız çalışır; yapılandırmazsanız Ayarlar > Bildirimler'de yalnız bir ipucu görünür, anahtarlar çıkmaz.
+
+Ayarlar host'taki ortam dosyasında (`~/tabtab-deploy/.env`, Compose bunu okur) durur; **parola ve belirteç değer olarak değil, dosya yolu olarak verilir**:
+
+```sh
+# E-posta (SMTP). TLS zorunludur: smtps:// ya da STARTTLS'li 587. Düz bağlantı yalnız localhost için kabul edilir.
+TABTAB_SMTP_HOST=smtp.example.com
+TABTAB_SMTP_PORT=587
+TABTAB_SMTP_USER=tabtab@example.com
+TABTAB_SMTP_PASS_FILE=/run/secrets/tabtab/smtp-pass   # tek satır, yalnız parola
+TABTAB_MAIL_FROM=tabtab@example.com
+TABTAB_MAIL_TO=ben@example.com                        # virgülle birden çok alıcı
+# (ya da tek satırda: TABTAB_SMTP_URL=smtps://kullanici@smtp.example.com:465)
+
+# ntfy. Adres https olmalı (düz http yalnız localhost).
+TABTAB_NTFY_URL=https://ntfy.example.com
+TABTAB_NTFY_TOPIC=tabtab-gizli-konu
+TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token  # isteğe bağlı
+```
+
+Sır dosyalarını konteynere salt okunur bağlamak için `compose.override.yaml` içine `tabtab` servisi altında `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ekleyin (`chmod 600`). Sonra `./stack up`.
+
+Nasıl çalışır:
+
+- Ayarlar > Bildirimler'de kanal başına (Sorular, Onaylar, Sohbet vb.) **e-posta** ve **ntfy** anahtarı çıkar; ikisi de varsayılan **kapalı**dır.
+- **Sessiz saatler** ve **susturulan proje** dış bildirimi de keser; "acil onaylar aşsın" anahtarı açıksa acil geri alınamaz onaylar yine gelir.
+- İçerik asgaridir: yalnız bildirim başlığı ve bağlantısı. Ajanların yazdığı serbest metin, ek ve gizli bilgi dışarı çıkmaz.
+- E-posta **özet** olarak gelir: en fazla 10 dakikada bir tek e-posta, içinde biriken başlıklar. ntfy her bildirim için ayrı gider.
+- Gönderim hatasında 1 dk ve 5 dk sonra yeniden denenir (toplam 3 deneme); sonra "başarısız" kalır. Son teslimler aynı ekranda görünür.
+- **Test gönder** düğmesi yapılandırılmış kanallara tek bir deneme iletisi yollar (dakikada en fazla bir; denetim kaydına yazılır).
+
 ## Sınırı doğrulama {#verify-boundary}
 
 ```sh

@@ -3,6 +3,7 @@ import { CHANNEL_LABEL, NOTIFY_CHANNELS, type ChannelDelivery, type NotifyChanne
 import { Toggle, TimeRange } from '../../ui'
 import { useAllProjects } from '../../data'
 import { prefsOrDefault, useServerNotifyPrefs } from '../../app/notifyPrefs'
+import { ExternalNotifyPrefs } from './ExternalNotifyPrefs'
 import './dashboard.css'
 
 const WAYS: Array<[keyof ChannelDelivery, string]> = [
@@ -93,6 +94,7 @@ export function ServerNotifyPrefs() {
           <span className="subtle m">Susturulan projeden rozet, canlı itme ve tarayıcı bildirimi gelmez; liste kaydı kalır.</span>
         </div>
       </div>
+      <ExternalNotifyPrefs prefs={p} onChange={put} />
       {error && <p role="alert" className="subtle m">Tercihler kaydedilemedi: {error}</p>}
     </section>
   )

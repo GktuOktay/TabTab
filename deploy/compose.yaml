@@ -30,6 +30,17 @@ services:
       # Şifreli yedekler (§14.2): hacim /backups, alıcı açık anahtar /etc/tabtab/backup.pub (aşağıda salt okur).
       TABTAB_BACKUP_DIR: /backups
       TABTAB_BACKUP_RECIPIENTS: /etc/tabtab/backup.pub
+      # Dış bildirim (isteğe bağlı; boşsa özellik kapalı ve arayüzde görünmez). Parola/belirteç DOSYADAN okunur (docs/kilavuz/kurulum.md#dis-bildirim).
+      TABTAB_SMTP_URL: ${TABTAB_SMTP_URL:-}
+      TABTAB_SMTP_HOST: ${TABTAB_SMTP_HOST:-}
+      TABTAB_SMTP_PORT: ${TABTAB_SMTP_PORT:-}
+      TABTAB_SMTP_USER: ${TABTAB_SMTP_USER:-}
+      TABTAB_SMTP_PASS_FILE: ${TABTAB_SMTP_PASS_FILE:-}
+      TABTAB_MAIL_FROM: ${TABTAB_MAIL_FROM:-}
+      TABTAB_MAIL_TO: ${TABTAB_MAIL_TO:-}
+      TABTAB_NTFY_URL: ${TABTAB_NTFY_URL:-}
+      TABTAB_NTFY_TOPIC: ${TABTAB_NTFY_TOPIC:-}
+      TABTAB_NTFY_TOKEN_FILE: ${TABTAB_NTFY_TOKEN_FILE:-}
       TABTAB_VERSION: ${TABTAB_VERSION:-unknown}
       TABTAB_COMMIT: ${TABTAB_COMMIT:-unknown}
     volumes:

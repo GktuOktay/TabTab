@@ -6,6 +6,7 @@ import type { SignRegistry } from '../auth/sign.js'
 import type { Config } from '../config.js'
 import type { Db } from '../db/connection.js'
 import type { EventService } from '../events/service.js'
+import type { ExternalNotifier } from '../notifications/external.js'
 import type { NotificationService } from '../notifications/service.js'
 import type { QuestionRepo } from '../questions/repo.js'
 import type { SpecRepo } from '../specs/repo.js'
@@ -25,6 +26,8 @@ export interface CoreDeps {
   logger: Logger
   audit: AuditService
   notifications: NotificationService
+  /** WP-13 ek: dış bildirim (e-posta/ntfy). */
+  external: ExternalNotifier
   identity: IdentityService
   sign: SignRegistry
   /** B2 (spec-0002): olay dağıtıcısı. */

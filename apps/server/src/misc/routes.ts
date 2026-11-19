@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, MarkReadInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { normalizePrefs } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { ApiDeps } from '../http/api.js'
@@ -54,7 +55,14 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return misc.getNotifyPrefs()
   })
 
-  app.put('/notification-prefs', { config: { action: 'updateNotifyPrefs', recordType: 'notification' } }, async (request, reply) => audited(reply, misc.setNotifyPrefs(writeCtx(request), parse(NotifyPrefs, request.body))))
+  app.put('/notification-prefs', { config: { action: 'updateNotifyPrefs', recordType: 'notification' } }, async (request, reply) => audited(reply, misc.setNotifyPrefs(writeCtx(request), normalizePrefs(parse(NotifyPrefs, request.body)))))
+
+  app.get('/notification-external', { config: { action: 'readExternalNotify', recordType: 'notification' } }, async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.externalStatus()
+  })
+
+  app.post('/notification-external/test', { config: { action: 'testExternalNotify', recordType: 'notification' } }, async (request, reply) => audited(reply, await misc.sendExternalTest(writeCtx(request))))
 
   app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {
     reply.header('cache-control', 'no-store')
