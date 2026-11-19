@@ -65,7 +65,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
-      ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
+      ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['post', '/agent/runner-runs/start'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
       // WP-10: hızlı yakalama, proje açılışı; WP-11: CI, PR geri bağı, sürüm notu
       ['post', '/captures'], ['post', '/projects:init'], ['get', '/issues/{id}/git'], ['put', '/projects/{id}/git/github'], ['post', '/projects/{id}/git/ci/poll'], ['post', '/projects/{id}/git/release-notes'],
       // WP-8

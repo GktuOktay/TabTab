@@ -54,6 +54,10 @@ a.cd-chip-key:hover{color:var(--link);text-decoration:underline}
 .cd-x .cc,.cd-x .cc-link{min-width:0;width:100%}
 
 .cd-cmp{display:flex;align-items:flex-end;gap:6px;padding:8px;border-top:1px solid var(--border);background:var(--surface)}
+.cd-typing{margin:0;padding:4px 12px;font:500 12px/1.4 Inter,system-ui,sans-serif;color:var(--text-subtle,var(--text-muted));border-top:1px solid var(--border)}
+.cd-dots{display:inline-block;animation:cd-blink 1.2s steps(2,start) infinite}
+@keyframes cd-blink{to{visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.cd-dots{animation:none}}
 .cd-ta{flex:1;min-width:0;resize:none}
 
 /* Sayfaya gömülü bölüm */

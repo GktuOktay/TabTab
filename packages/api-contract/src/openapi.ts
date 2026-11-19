@@ -302,6 +302,7 @@ export function buildRegistry(): OpenAPIRegistry {
   /* ---------- Runner (spec-0007) ---------- */
   add({ method: 'get', path: '/agent/inbox', tag: 'runner', summary: 'Ajan gelen kutusu (long-poll): yalnız bu ajanın yapılabilir olayları', auth: 'A', query: rnr.RunnerInboxQuery, ok: { 200: rnr.RunnerInbox }, errors: [403], description: '`wait` en çok 60 sn bekler; kill switch kapalıysa ya da proje listede değilse olay dönmez. Okuma ve "Yaptım" gibi eyleme dönüşmeyen olaylar süzülür.' })
   add({ method: 'post', path: '/agent/runner-runs', tag: 'runner', summary: 'Runner çalışma ölçümü (token kullanımı)', auth: 'A', body: rnr.RunnerRunInput, ok: { 201: rnr.RunnerRun }, errors: [403] })
+  add({ method: 'post', path: '/agent/runner-runs/start', tag: 'runner', summary: 'Çalışma başladı bildirimi (sohbet kutusunda "yazıyor" göstergesi)', auth: 'A', body: rnr.RunnerStartInput, ok: { 204: z.null() }, errors: [403, 404] })
   add({ method: 'get', path: '/runner/settings', tag: 'runner', summary: 'Runner ayarları', auth: 'C', ok: { 200: rnr.RunnerSettings } })
   add({ method: 'patch', path: '/runner/settings', tag: 'runner', summary: 'Runner ayarlarını güncelle (denetlenir)', auth: 'C', body: rnr.RunnerSettingsPatch, ok: { 200: rnr.RunnerSettings } })
   add({ method: 'get', path: '/runner/metrics', tag: 'runner', summary: 'Runner token metrikleri ve elle temel ölçümle karşılaştırma', auth: 'C', query: rnr.RunnerMetricsQuery, ok: { 200: rnr.RunnerMetrics } })

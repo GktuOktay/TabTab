@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { BaselineInput, RunnerInboxQuery, RunnerMetricsQuery, RunnerRunInput, RunnerSettingsPatch } from '@tabtab/api-contract'
+import { BaselineInput, RunnerInboxQuery, RunnerMetricsQuery, RunnerRunInput, RunnerSettingsPatch, RunnerStartInput } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { ceoOf, parse } from '../http/route-kit.js'
@@ -25,6 +25,12 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: ApiDeps): void 
     agentOnly(request)
     const input = parse(RunnerRunInput, request.body)
     return reply.code(201).send(runner.recordRun(request.principal!, input))
+  })
+
+  app.post('/agent/runner-runs/start', { config: { action: 'recordRunnerStart', recordType: 'runner_run' } }, async (request, reply) => {
+    agentOnly(request)
+    runner.runStarted(request.principal!, parse(RunnerStartInput, request.body))
+    return reply.code(204).send()
   })
 
   app.get('/runner/settings', { config: { action: 'readRunner', recordType: 'runner_setting', ...hidden } }, async (request) => {
