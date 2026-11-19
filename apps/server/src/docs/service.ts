@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { CreateDiagramInput, CreateDocumentInput, DiagramBody, DiagramPatch, DocumentPatch, SyncDocumentsInput } from '@tabtab/api-contract'
+import type { ComposeImportInput, CreateDiagramFromTemplateInput, CreateDiagramInput, CreateDocumentInput, DiagramBody, DiagramPatch, DocumentPatch, SyncDocumentsInput } from '@tabtab/api-contract'
 import { canonicalJson, findHidden, hashBody, type Principal, type Visibility } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
@@ -14,6 +14,8 @@ import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
 import { normLink } from './links.js'
 import { DOC_TEMPLATES } from './templates.js'
+import { composeToTopology } from './compose-import.js'
+import { DIAGRAM_TEMPLATES } from './topology-templates.js'
 import { DocsRepo, type CommentRow, type DiagramRow, type DocumentRow, type Kind, type PinRow, type ProposalRow, type VersionRow } from './repo.js'
 
 // Belge ve diyagram servisi (spec-0003 S-1..S-4). Gövde sürümde durur ve değişmezdir; satır `version` (ETag) üst veriyle
@@ -114,6 +116,8 @@ function validateDiagramBody(b: DiagramBodyT): { json: string; searchText: strin
   for (const n of b.nodes) noHidden('body.nodes', n.label)
   for (const e of b.edges) noHidden('body.edges', e.label ?? '')
   for (const s of b.steps) noHidden('body.steps', s.text)
+  for (const n of b.nodes) for (const v of Object.values(n.topo?.props ?? {})) noHidden('body.nodes', v)
+  for (const e of b.edges) noHidden('body.edges', e.topo?.protocol ?? '')
   noHidden('body.mermaid', b.mermaid ?? '')
   return { json: canonicalJson(b), searchText: diagramSearchText(b) }
 }
@@ -249,6 +253,23 @@ export class DocsService {
 
   templates() {
     return DOC_TEMPLATES.map((t) => ({ ...t }))
+  }
+
+  diagramTemplates() {
+    return DIAGRAM_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description, title: t.title }))
+  }
+
+  /** Şablondan diyagram (ajan da açabilir: iç kayıt, yeni diyagram). */
+  createDiagramFromTemplate(ctx: WriteCtx, input: z.infer<typeof CreateDiagramFromTemplateInput>) {
+    const t = DIAGRAM_TEMPLATES.find((x) => x.id === input.templateId)
+    if (!t) throw validation({ path: 'templateId', code: 'unknown_template' })
+    return this.createDiagram(ctx, { projectId: input.projectId, title: t.title, body: t.body(), ...(input.visibility ? { visibility: input.visibility } : {}), summary: `Şablon: ${t.name}` })
+  }
+
+  /** docker compose YAML metninden topoloji diyagramı (yalnız CEO; dosya sistemi erişimi yok). */
+  importCompose(ctx: WriteCtx, input: z.infer<typeof ComposeImportInput>) {
+    const body = composeToTopology(input.yaml)
+    return this.createDiagram(ctx, { projectId: input.projectId, title: input.title ?? 'Compose topolojisi', body, ...(input.visibility ? { visibility: input.visibility } : {}), summary: 'docker compose içe aktarma' })
   }
 
   /* ===================== belge: yazma ===================== */

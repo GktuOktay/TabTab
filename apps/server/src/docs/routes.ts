@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  ComposeImportInput,
+  CreateDiagramFromTemplateInput,
   CreateDiagramInput,
   CreateDiagramPinInput,
   CreateDiagramProposalInput,
@@ -92,6 +94,19 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.post('/diagrams', { config: { action: 'createDiagram', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
     const { row, body } = audited(reply, docs.createDiagram(writeCtx(request), parse(CreateDiagramInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return reply.code(201).send(body)
+  })
+
+  // Topoloji: şablonlar ve docker compose içe aktarma (CEO).
+  app.get('/diagram-templates', { config: READ('diagram') }, async () => docs.diagramTemplates())
+  app.post('/diagrams::from-template', { config: { action: 'createDiagram', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
+    const { row, body } = audited(reply, docs.createDiagramFromTemplate(writeCtx(request), parse(CreateDiagramFromTemplateInput, request.body)))
+    setEtag(reply, row.id, row.version)
+    return reply.code(201).send(body)
+  })
+  app.post('/diagrams::from-compose', { config: { action: 'importDiagramCompose', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
+    const { row, body } = audited(reply, docs.importCompose(writeCtx(request), parse(ComposeImportInput, request.body)))
     setEtag(reply, row.id, row.version)
     return reply.code(201).send(body)
   })

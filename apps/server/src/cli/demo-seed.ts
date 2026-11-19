@@ -11,6 +11,7 @@ import { createServices, type Services } from '../services.js'
 import type { WriteCtx } from '../core/tx.js'
 import type { AnchorSpool } from '../audit/anchor-spool.js'
 import { verifyChain } from '../audit/verify.js'
+import { tabtabTopology } from '../docs/topology-templates.js'
 
 // `cli.js demo-seed` (spec-0001 §14.3, T-30): web mock verisine denk demo verisi. Her kayıt servis katmanından geçer
 // (kurallar, K-2 engelleri, denetim zinciri). Üretimde çalışmaz; boş veritabanı ister. WebAuthn taklidi yoktur: imza
@@ -326,6 +327,10 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   at(0.1, 16)
   s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never)
   s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never)
+
+  // Topoloji: TabTab'ın kendi sistem haritası (Mimari ekranında "TabTab topolojisi").
+  at(0.05, 17)
+  s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' })
 
   const count = (sql: string): number => (d.db.prepare(sql).get() as { c: number }).c
   const chain = verifyChain(d.db)

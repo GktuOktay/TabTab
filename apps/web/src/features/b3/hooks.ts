@@ -14,6 +14,7 @@ export const b3 = {
   docBacklinks: (id: string) => ['b3', 'doc', id, 'backlinks'] as const,
   docTemplates: ['b3', 'doc-templates'] as const,
   diagrams: ['b3', 'diagrams'] as const,
+  diagramTemplates: ['b3', 'diagram-templates'] as const,
   diagram: (id: string) => ['b3', 'diagram', id] as const,
   diagramVersions: (id: string) => ['b3', 'diagram', id, 'versions'] as const,
   diagramDiff: (id: string, from: number, to: number) => ['b3', 'diagram', id, 'diff', from, to] as const,
@@ -33,6 +34,7 @@ export const useDocBacklinks = (id: string | undefined) => useQuery({ queryKey: 
 export const useDocTemplates = () => useQuery({ queryKey: b3.docTemplates, staleTime: 5 * 60_000, queryFn: () => unwrap(repo.docs.templates()) })
 
 export const useDiagramList = () => useQuery({ queryKey: b3.diagrams, queryFn: () => unwrap(repo.diagrams.list()) })
+export const useDiagramTemplates = () => useQuery({ queryKey: b3.diagramTemplates, staleTime: 5 * 60_000, queryFn: () => unwrap(repo.diagrams.templates()) })
 export const useDiagram = (id: string | undefined) => useQuery({ queryKey: b3.diagram(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.get(id!)) })
 export const useDiagramVersions = (id: string | undefined) => useQuery({ queryKey: b3.diagramVersions(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.diagrams.versions(id!)) })
 export const useDiagramDiff = (id: string | undefined, from: number | null, to: number | null) =>
@@ -47,10 +49,12 @@ export function useCanvasActions() {
   const qc = useQueryClient()
   const done = () => qc.invalidateQueries({ queryKey: b3.all })
   return {
-    save: useMutation({ mutationFn: (i: { id: string; body: Pick<DiagramFull, 'nodes' | 'edges' | 'steps' | 'mermaid'>; summary?: string }) => unwrap(repo.diagrams.save(i.id, i.body, i.summary)), onSuccess: done }),
+    save: useMutation({ mutationFn: (i: { id: string; body: Pick<DiagramFull, 'kind' | 'nodes' | 'edges' | 'steps' | 'mermaid'>; summary?: string }) => unwrap(repo.diagrams.save(i.id, i.body, i.summary)), onSuccess: done }),
     pin: useMutation({ mutationFn: (i: { id: string; projectId: string; target: { nodeId?: string; edgeId?: string }; title: string }) => unwrap(repo.diagrams.pin(i.id, i.projectId, i.target, i.title)), onSuccess: done }),
     reply: useMutation({ mutationFn: (i: { id: string; pinId: string; text: string }) => unwrap(repo.diagrams.reply(i.id, i.pinId, i.text)), onSuccess: done }),
     mark: useMutation({ mutationFn: (i: { id: string; nodeIds: string[]; text: string }) => unwrap(repo.diagrams.mark(i.id, i.nodeIds, i.text)), onSuccess: done }),
+    fromTemplate: useMutation({ mutationFn: (i: { projectId: string; templateId: string }) => unwrap(repo.diagrams.createFromTemplate(i.projectId, i.templateId)), onSuccess: done }),
+    fromCompose: useMutation({ mutationFn: (i: { projectId: string; yaml: string; title?: string }) => unwrap(repo.diagrams.importCompose(i.projectId, i.yaml, i.title)), onSuccess: done }),
   }
 }
 

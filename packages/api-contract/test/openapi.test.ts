@@ -60,7 +60,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-14: onay politikaları
       ['get', '/approval-policies'], ['put', '/approval-policies/{kind}'],
       // WP-6: iğne konuşması ve CEO işareti
-      ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
+      ['get', '/diagram-templates'], ['post', '/diagrams:from-template'], ['post', '/diagrams:from-compose'], ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       // WP-5: belge editörü
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri

@@ -546,12 +546,26 @@ export interface DiagramNode {
   parentId?: string
   w?: number
   h?: number
+  /** Topoloji: düğüm türü ve tipli özellikler (bölge türleri `grup` biçimindedir). */
+  topo?: TopoNodeInfo
+}
+export type TopoType = 'server' | 'vm' | 'container' | 'database' | 'volume' | 'reverse_proxy' | 'external_service' | 'user' | 'device' | 'agent' | 'queue' | 'network' | 'network_zone' | 'trust_boundary' | 'environment'
+export interface TopoNodeInfo {
+  type: TopoType
+  props?: Partial<Record<'host' | 'port' | 'image' | 'os' | 'path' | 'env' | 'variant' | 'note', string>>
+}
+export interface TopoEdgeInfo {
+  protocol?: string
+  port?: number
+  direction?: 'forward' | 'both' | 'none'
+  encrypted?: boolean
 }
 export interface DiagramEdge {
   id: string
   source: string
   target: string
   label?: string
+  topo?: TopoEdgeInfo
 }
 /** Anlatım modu adımı. */
 export interface DiagramStep {

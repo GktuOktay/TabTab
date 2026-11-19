@@ -8,6 +8,9 @@ import { Button, Lozenge, RelativeTime, cx, isTypingTarget, useFullscreen } from
 import { addNode, addStep, connect, groupNodes, moveNode, moveStep, overlayView, parseProposal, patchNode, removeEdges, removeNodes, removeStep, sameDraft, ungroup, type Draft } from './canvasModel'
 import { useCanvasActions, useDocActions } from './hooks'
 import { PenpotLinks } from '../penpot/PenpotLinks'
+import { edgeVisual, TOPO_NODE_VIEWS, TopoEdgeInspector, TopoLegend, TopoNodeInspector, TopoPalette } from './TopoParts'
+import { addTopoNode, autoEdgeLabel, isTopologyDraft, isZoneType } from './topoModel'
+import type { TopoType } from '@tabtab/domain'
 
 // Düzenlenebilir iki yönlü diyagram tuvali (WP-6, F-48/F-51..F-54, F-60). Metinler düz metindir (JSX metin düğümü).
 // Fare/dokunma dışında her işlem klavyeyle erişilebilir düğmelerle de yapılır (öğe listesi, "bağla", "sil", "grupla").
@@ -66,6 +69,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
   const actions = useCanvasActions()
   const docActions = useDocActions()
 
+  const topoMode = useMemo(() => isTopologyDraft(draft, d.kind), [draft, d.kind])
   const dirty = !sameDraft(draft, initial)
   const pending = useMemo(() => proposals.filter((p) => p.status === 'pending'), [proposals])
   const overlayProposal = pending.find((p) => p.id === overlayId) ?? null
@@ -95,7 +99,8 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
       const pinCount = (pinsByTarget.get(n.id) ?? []).reduce((a, p) => a + p.messages.length + 1, 0)
       const ov = kinds?.nodes[n.id]
       const nar = step ? (step.nodes.includes(n.id) ? 'nar-on' : 'nar-dim') : ''
-      const cls = ['b3n', n.shape === 'not' ? 'b3n-not' : '', n.shape === 'grup' ? 'b3n-grup' : '', n.status ? `b3n-${n.status}` : '', ov ? `ov-${ov}` : '', nar, markedNodes.has(n.id) ? 'b3n-marked' : ''].filter(Boolean).join(' ')
+      const tp = n.topo
+      const cls = [tp ? (isZoneType(tp.type) ? `tz tz-${tp.type}` : `tn tn-${tp.type}`) : 'b3n', n.shape === 'not' ? 'b3n-not' : '', n.shape === 'grup' && !tp ? 'b3n-grup' : '', n.status ? `b3n-${n.status}` : '', ov ? `ov-${ov}` : '', nar, markedNodes.has(n.id) ? 'b3n-marked' : ''].filter(Boolean).join(' ')
       const label = (
         <span>
           {n.label}
@@ -107,10 +112,10 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
       )
       return {
         id: n.id,
-        type: n.shape === 'grup' ? 'group' : 'default',
+        type: tp ? (isZoneType(tp.type) ? 'topoZone' : 'topo') : n.shape === 'grup' ? 'group' : 'default',
         position: parent ? { x: n.x - parent.x, y: n.y - parent.y } : { x: n.x, y: n.y },
         ...(parent ? { parentId: parent.id } : {}),
-        data: { label },
+        data: tp ? { label, topo: tp } : { label },
         className: cls,
         selected: selN.includes(n.id),
         draggable: editable,
@@ -128,15 +133,16 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
         id: e.id,
         source: e.source,
         target: e.target,
-        label: `${e.label ?? ''}${pinCount && !overlay ? ` [İğne ${pinCount}]` : ''}` || undefined,
-        className: [ov ? `ov-${ov}` : '', nar].filter(Boolean).join(' '),
+        label: `${e.label ?? (topoMode ? autoEdgeLabel(e.topo) : '')}${pinCount && !overlay ? ` [İğne ${pinCount}]` : ''}` || undefined,
+        ...(topoMode ? edgeVisual(e.topo) : {}),
+        className: [topoMode ? edgeVisual(e.topo).className : '', ov ? `ov-${ov}` : '', nar].filter(Boolean).join(' '),
         selected: selE.includes(e.id),
         selectable: !readOnly && narr === null,
         animated: step ? step.edges.includes(e.id) : false,
       }
     })
     return { nodes, edges }
-  }, [shown, overlay, pinsByTarget, markedNodes, selN, selE, editable, readOnly, narr, step])
+  }, [shown, overlay, pinsByTarget, markedNodes, selN, selE, editable, readOnly, narr, step, topoMode])
 
   const onNodesChange: OnNodesChange = (changes) => {
     for (const c of changes) {
@@ -169,6 +175,14 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
     setSelN([id])
     setSelE([])
   }
+  const addTopo = (t: TopoType) => {
+    const zone = selN.length === 1 ? draft.nodes.find((n) => n.id === selN[0] && n.shape === 'grup') : undefined
+    const n = draft.nodes.length
+    const { draft: nd, id } = addTopoNode(draft, t, { x: 40 + (n % 6) * 30, y: 40 + (n % 6) * 30 }, zone)
+    setDraft(nd)
+    setSelN([id])
+    setSelE([])
+  }
   const sel1 = selN.length === 1 && selE.length === 0 ? draft.nodes.find((n) => n.id === selN[0]) : undefined
   const selEdge = selE.length === 1 && selN.length === 0 ? draft.edges.find((e) => e.id === selE[0]) : undefined
   const target = sel1 ? { nodeId: sel1.id } : selEdge ? { edgeId: selEdge.id } : null
@@ -177,7 +191,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
 
   const save = () => {
     setMsg('')
-    actions.save.mutate({ id: d.id, body: { nodes: draft.nodes, edges: draft.edges, steps: draft.steps, ...(d.mermaid ? { mermaid: d.mermaid } : {}) }, ...(summary.trim() ? { summary: summary.trim() } : {}) }, { onSuccess: () => setSummary(''), onError: fail })
+    actions.save.mutate({ id: d.id, body: { nodes: draft.nodes, edges: draft.edges, steps: draft.steps, ...(d.kind ? { kind: d.kind } : {}), ...(d.mermaid ? { mermaid: d.mermaid } : {}) }, ...(summary.trim() ? { summary: summary.trim() } : {}) }, { onSuccess: () => setSummary(''), onError: fail })
   }
   const sendMark = () => {
     setMsg('')
@@ -243,6 +257,8 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
         )}
       </div>
 
+      {topoMode && !readOnly && <TopoPalette disabled={!editable} onAdd={addTopo} />}
+
       {/* ---------- öneri katmanı açıklaması ---------- */}
       {overlayProposal && (
         <div className="b3-prop" role="group" aria-label="Öneri katmanı">
@@ -282,6 +298,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          nodeTypes={TOPO_NODE_VIEWS}
           fitView
           nodesDraggable={editable}
           nodesConnectable={editable}
@@ -296,6 +313,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
         </ReactFlow>
       </div>
 
+      {topoMode && <TopoLegend />}
       {msg && <p role="alert" className="small">{msg}</p>}
       </div>
 
@@ -334,7 +352,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
                     Etiket{' '}
                     <input aria-label="Düğüm etiketi" value={sel1.label} maxLength={200} onChange={(e) => setDraft(patchNode(draft, sel1.id, { label: e.target.value }))} />
                   </label>
-                  {!sel1.shape && (
+                  {!sel1.shape && !sel1.topo && (
                     <>
                       <label>
                         Tür{' '}
@@ -352,6 +370,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
                     </>
                   )}
                 </div>
+                {sel1.topo && <TopoNodeInspector draft={draft} node={sel1} setDraft={setDraft} />}
               </section>
             )}
             {sel1 && savedIds.has(sel1.id) && <PenpotLinks recordType="diagram" recordId={d.id} anchor={`node:${sel1.id}`} heading="Düğümün Penpot ekranı" />}
@@ -362,6 +381,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
                   Etiket{' '}
                   <input aria-label="Kenar etiketi" value={selEdge.label ?? ''} maxLength={200} onChange={(e) => { const { label: _l, ...rest } = selEdge; void _l; const v = e.target.value; setDraft({ ...draft, edges: draft.edges.map((x) => (x.id === selEdge.id ? (v ? { ...rest, label: v } : rest) : x)) }) }} />
                 </label>
+                {topoMode && <TopoEdgeInspector draft={draft} edge={selEdge} setDraft={setDraft} />}
               </section>
             )}
 

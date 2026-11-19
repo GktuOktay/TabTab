@@ -1,4 +1,4 @@
-import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z, BacklinkList, DocTemplateList, RenderDotResponse } from '@tabtab/api-contract'
+import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z, BacklinkList, DocTemplateList, RenderDotResponse, DiagramTemplateList } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
 import { fetchAll } from './http-modules'
 import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchHitInfo, type SearchRepo } from './types'
@@ -39,8 +39,9 @@ const toDiagram = (d: DiagramRaw): DiagramFull => ({
   nodeCount: d.nodeCount,
   pendingProposals: d.pendingProposals,
   updatedAt: d.updatedAt,
-  nodes: d.body.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, status: n.status, x: n.x, y: n.y, ...(n.issueKey ? { issueKey: n.issueKey } : {}), ...(n.shape ? { shape: n.shape } : {}), ...(n.parentId ? { parentId: n.parentId } : {}), ...(n.w !== undefined ? { w: n.w } : {}), ...(n.h !== undefined ? { h: n.h } : {}) })),
-  edges: d.body.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.label ? { label: e.label } : {}) })),
+  ...(d.body.kind ? { kind: d.body.kind } : {}),
+  nodes: d.body.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, status: n.status, x: n.x, y: n.y, ...(n.issueKey ? { issueKey: n.issueKey } : {}), ...(n.shape ? { shape: n.shape } : {}), ...(n.parentId ? { parentId: n.parentId } : {}), ...(n.w !== undefined ? { w: n.w } : {}), ...(n.h !== undefined ? { h: n.h } : {}), ...(n.topo ? { topo: n.topo } : {}) })),
+  edges: d.body.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, ...(e.label ? { label: e.label } : {}), ...(e.topo ? { topo: e.topo } : {}) })),
   steps: d.body.steps.map((s) => ({ nodes: s.nodes, edges: s.edges, text: s.text })),
   ...(d.body.mermaid ? { mermaid: d.body.mermaid } : {}),
 })
@@ -125,6 +126,18 @@ export function makeDiagrams(c: HttpClient): DiagramsRepo {
     decide: (id, pid, d) => decide(c, '/diagrams', id, pid, d),
     async save(id, body, summary) {
       const r = await c.request('PATCH', `/diagrams/${enc(id)}`, { body: { body, ...(summary ? { summary } : {}) }, schema: Diagram, ifMatch: true })
+      return r.ok ? succeed(toDiagram(r.data)) : r
+    },
+    async templates() {
+      const r = await c.request('GET', '/diagram-templates', { schema: DiagramTemplateList })
+      return r.ok ? succeed(r.data) : r
+    },
+    async createFromTemplate(projectId, templateId) {
+      const r = await c.request('POST', '/diagrams:from-template', { body: { projectId, templateId }, schema: Diagram })
+      return r.ok ? succeed(toDiagram(r.data)) : r
+    },
+    async importCompose(projectId, yaml, title) {
+      const r = await c.request('POST', '/diagrams:from-compose', { body: { projectId, yaml, ...(title ? { title } : {}) }, schema: Diagram })
       return r.ok ? succeed(toDiagram(r.data)) : r
     },
     async pinThreads(id) {

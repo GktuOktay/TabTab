@@ -1,17 +1,59 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Network } from 'lucide-react'
-import { useCustomerView } from '../../data'
+import { Network, Plus } from 'lucide-react'
+import { useAllProjects, useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiagramFull } from '../../repo'
-import { EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
+import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
 import { ProposalList, VersionPicker } from './DocsHttpPage'
 import { DiagramCanvas } from './DiagramCanvas'
-import { useDiagram, useDiagramDiff, useDiagramList, useDiagramMarks, useDiagramPins, useDiagramProposals, useDiagramVersions, useDocActions } from './hooks'
+import { useCanvasActions, useDiagram, useDiagramDiff, useDiagramList, useDiagramMarks, useDiagramPins, useDiagramProposals, useDiagramTemplates, useDiagramVersions, useDocActions } from './hooks'
 import './b3.css'
 
 // Mimari (http modu, spec-0003 S-10): diyagram listesi, salt okunur tuval (@xyflow), sürüm geçmişi + yapısal fark, ajan önerileri.
 // Etiketler düz metindir. Tuval düzenlenebilir (WP-6): yeni sürüm olarak kaydedilir, iğne/işaret/öneri katmanı/anlatım `DiagramCanvas`ta.
+
+/** Yeni topoloji: şablondan (TabTab topolojisi) ya da docker compose YAML metninden (CEO). */
+function NewTopology({ onDone, onClose }: { onDone: (id: string) => void; onClose: () => void }) {
+  const projects = useAllProjects().data
+  const templates = useDiagramTemplates()
+  const actions = useCanvasActions()
+  const [projectId, setProjectId] = useState('')
+  const [templateId, setTemplateId] = useState('')
+  const [yaml, setYaml] = useState('')
+  const [err, setErr] = useState('')
+  const pid = projectId || projects[0]?.id || ''
+  const tpl = templateId || templates.data?.[0]?.id || ''
+  const cb = { onSuccess: (g: { id: string }) => onDone(g.id), onError: (e: Error) => setErr(e.message) }
+  return (
+    <section className="b3-prop" aria-label="Yeni topoloji">
+      <div className="b3-row">
+        <label>
+          Proje{' '}
+          <select aria-label="Proje" value={pid} onChange={(e) => setProjectId(e.target.value)}>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+        </label>
+        <label>
+          Şablon{' '}
+          <select aria-label="Topoloji şablonu" value={tpl} onChange={(e) => setTemplateId(e.target.value)}>
+            {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <Button variant="primary" size="sm" disabled={!pid || !tpl || actions.fromTemplate.isPending} onClick={() => { setErr(''); actions.fromTemplate.mutate({ projectId: pid, templateId: tpl }, cb) }}>Şablondan oluştur</Button>
+        <Button size="sm" onClick={onClose}>Kapat</Button>
+      </div>
+      <label>
+        docker compose YAML metni (en çok 100 KB; yalnız metin işlenir, dosya okunmaz)
+        <textarea aria-label="Compose YAML" rows={6} className="b3-edit" value={yaml} maxLength={100_000} onChange={(e) => setYaml(e.target.value)} />
+      </label>
+      <div className="b3-row">
+        <Button size="sm" disabled={!pid || !yaml.trim() || actions.fromCompose.isPending} onClick={() => { setErr(''); actions.fromCompose.mutate({ projectId: pid, yaml }, cb) }}>Compose'tan içe aktar</Button>
+        {err && <span role="alert" className="small">{err}</span>}
+      </div>
+    </section>
+  )
+}
 
 function DiagramDetail({ d, readOnly, focus }: { d: DiagramFull; readOnly: boolean; focus: string[] }) {
   const [tab, setTab] = useState('tuval')
@@ -100,10 +142,12 @@ export function ArchitectureHttpPage() {
   const list = useDiagramList()
   const one = useDiagram(id)
   const customerView = useCustomerView()
+  const [creating, setCreating] = useState(false)
   const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   return (
     <>
-      <PageHeader title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir." />
+      <PageHeader title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir." actions={!customerView && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> Yeni topoloji</Button>} />
+      {creating && !customerView && <NewTopology onClose={() => setCreating(false)} onDone={(did) => { setCreating(false); setParams({ d: did }) }} />}
       <div className="b3-split">
         <nav aria-label="Diyagram listesi">
           {list.isPending ? (

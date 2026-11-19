@@ -2,6 +2,7 @@ import { z, Ulid, IsoDateTime, RowVersion, Visibility, Title, Actor } from './co
 import { PageQuery, ProjectFilter, pageOf } from './pagination.js'
 import { BodyHash } from './specs.js'
 import { VersionSource } from './documents.js'
+import { TopoEdge, TopoNode, isTopoZone } from './topology.js'
 
 // B3 diyagram sürümleri (spec-0003 §4-§6). Gövde `@xyflow` düğüm/kenar JSON'u; etiketler düz metindir.
 
@@ -28,12 +29,16 @@ export const DiagramNode = z.strictObject({
   parentId: Id.optional(),
   w: z.number().min(10).max(5000).optional(),
   h: z.number().min(10).max(5000).optional(),
+  /** Topoloji: düğüm türü ve tipli özellikler; bölge türleri `grup` biçimindedir. */
+  topo: TopoNode.optional(),
 })
-export const DiagramEdge = z.strictObject({ id: Id, source: Id, target: Id, label: Label.optional() })
+export const DiagramEdge = z.strictObject({ id: Id, source: Id, target: Id, label: Label.optional(), topo: TopoEdge.optional() })
 export const DiagramStep = z.strictObject({ nodes: z.array(Id).max(DIAGRAM_LIMITS.nodes), edges: z.array(Id).max(DIAGRAM_LIMITS.edges), text: z.string().max(1000) })
 
 export const DiagramBody = z
   .strictObject({
+    /** `topology`: sistem topolojisi diyagramı (yoksa akış diyagramı). */
+    kind: z.literal('topology').optional(),
     nodes: z.array(DiagramNode).max(DIAGRAM_LIMITS.nodes),
     edges: z.array(DiagramEdge).max(DIAGRAM_LIMITS.edges),
     mermaid: z.string().max(DIAGRAM_LIMITS.mermaid).optional(),
@@ -45,6 +50,7 @@ export const DiagramBody = z
       if (ids.has(n.id)) ctx.addIssue({ code: 'custom', message: 'duplicate_node', path: ['nodes'] })
       ids.add(n.id)
     }
+    for (const n of b.nodes) if (n.topo && isTopoZone(n.topo.type) !== (n.shape === 'grup')) ctx.addIssue({ code: 'custom', message: 'zone_must_be_group', path: ['nodes'] })
     const shapes = new Map(b.nodes.map((n) => [n.id, n.shape]))
     for (const n of b.nodes) if (n.parentId !== undefined && (n.parentId === n.id || shapes.get(n.parentId) !== 'grup')) ctx.addIssue({ code: 'custom', message: 'bad_parent', path: ['nodes'] })
     const eids = new Set<string>()

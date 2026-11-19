@@ -19,6 +19,7 @@ import * as doc from './documents.js'
 import * as dx from './docs-extra.js'
 import * as dgm from './diagrams.js'
 import * as dgx from './diagram-extra.js'
+import * as topo from './topology.js'
 import * as fil from './files.js'
 import * as sch from './search.js'
 import * as stp from './setup.js'
@@ -323,6 +324,9 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/document-templates', tag: 'documents', summary: 'Belge şablonları', auth: 'CA', ok: { 200: dx.DocTemplateList } })
   add({ method: 'get', path: '/documents/{id}/backlinks', tag: 'documents', summary: 'Geri bağlantılar (bu belgeye [[bağ]] veren belgeler)', auth: 'CA', ok: { 200: dx.BacklinkList }, errors: [404] })
   add({ method: 'post', path: '/render/dot', tag: 'documents', summary: 'Graphviz dot kaynağını SVG\'ye çevir', auth: 'CA', body: dx.RenderDotInput, ok: { 200: dx.RenderDotResponse }, errors: [422], description: 'Sunucuda çizilir ve SVG süzülür (betik/dış kaynak yok). Kaynak en çok 8000 karakter.' })
+  add({ method: 'get', path: '/diagram-templates', tag: 'diagrams', summary: 'Diyagram şablonları (topoloji)', auth: 'CA', ok: { 200: topo.DiagramTemplateList } })
+  add({ method: 'post', path: '/diagrams:from-template', tag: 'diagrams', summary: 'Şablondan diyagram', auth: 'CA', body: topo.CreateDiagramFromTemplateInput, idempotency: 'required', ok: { 201: dgm.Diagram }, errors: [403, 404, 422] })
+  add({ method: 'post', path: '/diagrams:from-compose', tag: 'diagrams', summary: 'docker compose YAML metninden topoloji diyagramı (CEO)', auth: 'C', body: topo.ComposeImportInput, idempotency: 'required', ok: { 201: dgm.Diagram }, errors: [403, 404, 422], description: 'Gövde yalnız YAML metnidir (en çok 100 KB); dosya sistemi okunmaz. Çok fazla takma ad (anchor bombası), özel etiket ya da geçersiz YAML 422 verir. Servisler kapsayıcı, ağlar bölge, yayınlanan portlar ana makineden kenar, hacimler hacim düğümü olur.' })
   add({ method: 'get', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Diyagram iğneleri', auth: 'CA', ok: { 200: dgm.DiagramPinList }, errors: [404] })
   add({ method: 'post', path: '/diagrams/{id}/pins', tag: 'diagrams', summary: 'Düğüme/kenara soru iğnele', auth: 'CA', body: dgm.CreateDiagramPinInput, ok: { 201: dgm.DiagramPin }, errors: [403, 404] })
   add({ method: 'get', path: '/diagrams/{id}/pin-threads', tag: 'diagrams', summary: 'İğne konuşmaları (soru + mesajlar)', auth: 'CA', ok: { 200: dgx.DiagramPinThreadList }, errors: [404], description: 'CEO görünümü: iğneli soru ve CEO/ajan mesaj dizisi. Müşteri görünümünde boş.' })
