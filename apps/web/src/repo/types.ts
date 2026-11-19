@@ -527,6 +527,8 @@ export interface DiagramsRepo {
   templates(): Promise<Result<DiagramTemplateInfo[]>>
   createFromTemplate(projectId: string, templateId: string): Promise<Result<DiagramFull>>
   importCompose(projectId: string, yaml: string, title?: string): Promise<Result<DiagramFull>>
+  /** WP-19 (F-59): draw.io (.drawio) XML metninden akış diyagramı. */
+  importDrawio(projectId: string, xml: string, title?: string): Promise<Result<DiagramFull>>
 }
 export interface DiagramTemplateInfo {
   id: string

@@ -61,6 +61,14 @@ export const DOC_TEMPLATES: readonly DocTemplateDef[] = [
     body: '# Durum raporu\n\n## Özet\n\n## Bitenler\n\n- \n\n## Devam edenler\n\n- \n\n## Engeller\n\n- \n',
   },
   {
+    id: 'sekans-diyagrami',
+    name: 'Sekans diyagramı',
+    kind: 'belge',
+    description: 'Katılımcılar arası mesaj akışı (mermaid sequenceDiagram).',
+    title: 'Sekans diyagramı',
+    body: '# Sekans diyagramı\n\n```mermaid\nsequenceDiagram\n  participant K as Kullanıcı\n  participant S as Sunucu\n  participant D as Veritabanı\n  K->>S: İstek\n  S->>D: Sorgu\n  D-->>S: Sonuç\n  S-->>K: Yanıt\n```\n\n## Notlar\n\n',
+  },
+  {
     id: 'surum-notu',
     name: 'Sürüm notu',
     kind: 'rapor',

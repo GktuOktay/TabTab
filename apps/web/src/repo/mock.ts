@@ -296,7 +296,7 @@ export function createMockRepo(): Repo {
       templates: UNSUPPORTED,
       renderDot: UNSUPPORTED,
     },
-    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED, save: UNSUPPORTED, pinThreads: UNSUPPORTED, pin: UNSUPPORTED, reply: UNSUPPORTED, marks: UNSUPPORTED, mark: UNSUPPORTED, templates: UNSUPPORTED, createFromTemplate: UNSUPPORTED, importCompose: UNSUPPORTED },
+    diagrams: { list: UNSUPPORTED, get: UNSUPPORTED, versions: UNSUPPORTED, diff: UNSUPPORTED, proposals: UNSUPPORTED, decide: UNSUPPORTED, save: UNSUPPORTED, pinThreads: UNSUPPORTED, pin: UNSUPPORTED, reply: UNSUPPORTED, marks: UNSUPPORTED, mark: UNSUPPORTED, templates: UNSUPPORTED, createFromTemplate: UNSUPPORTED, importCompose: UNSUPPORTED, importDrawio: UNSUPPORTED },
     search: { query: async () => succeed([]), run: async () => succeed({ items: [], total: 0, counts: {} }) },
     agentWork: {
       desk: async () => succeed([]),

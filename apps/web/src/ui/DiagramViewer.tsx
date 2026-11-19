@@ -4,6 +4,7 @@ import { Button } from './Button'
 import { cx } from './cx'
 import { useDyn } from './dyn'
 import { isTypingTarget, useFullscreen } from './fullscreen'
+import { imageToPngBlob, saveHref, savePng } from './exportImage'
 
 const MIN = 0.25
 const MAX = 12
@@ -157,41 +158,13 @@ export function DiagramViewer({ src, alt, filename = 'diyagram', className }: Di
   }
 
   /* ---------- indirme ---------- */
-  const save = (href: string, ext: string) => {
-    const a = document.createElement('a')
-    a.href = href
-    a.download = `${filename}.${ext}`
-    a.rel = 'noopener'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-  }
+  const save = (href: string, ext: string) => saveHref(href, filename, ext)
   const [dlError, setDlError] = useState('')
   const downloadPng = () => {
     const im = img.current
     setDlError('')
     if (!im) return
-    const w = im.naturalWidth || 1600
-    const h = im.naturalHeight || Math.round(w * 0.6)
-    const k = Math.min(3, Math.max(1, 2400 / Math.max(w, h)))
-    try {
-      const c = document.createElement('canvas')
-      c.width = Math.round(w * k)
-      c.height = Math.round(h * k)
-      const g = c.getContext('2d')
-      if (!g) throw new Error('canvas')
-      g.fillStyle = '#ffffff'
-      g.fillRect(0, 0, c.width, c.height)
-      g.drawImage(im, 0, 0, c.width, c.height)
-      c.toBlob((b) => {
-        if (!b) return setDlError('PNG üretilemedi.')
-        const url = URL.createObjectURL(b)
-        save(url, 'png')
-        setTimeout(() => URL.revokeObjectURL(url), 10_000)
-      }, 'image/png')
-    } catch {
-      setDlError('PNG üretilemedi.')
-    }
+    void imageToPngBlob(im).then((b) => (b ? savePng(b, filename) : setDlError('PNG üretilemedi.')))
   }
 
   const fsLabel = fs.active ? 'Tam ekrandan çık' : 'Tam ekran'

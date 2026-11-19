@@ -99,3 +99,18 @@ describe('sözlük', () => {
     expect(body<{ items: unknown[] }>(await m.ceo('GET', `/glossary?project=${p.key}`)).items).toHaveLength(2) // Runner + Karne
   })
 })
+
+describe('diyagram şablonları (F-56)', () => {
+  it('C4 bağlam/kapsayıcı ve süreç akışı şablonları listelenir ve geçerli diyagram üretir; sekans belge şablonu var', async () => {
+    w = await workEnv()
+    const p = await w.project('TP')
+    const list = body<Array<{ id: string }>>(await w.ceo('GET', '/diagram-templates')).map((t) => t.id)
+    expect(list).toEqual(expect.arrayContaining(['c4-baglam', 'c4-kapsayici', 'surec-akisi']))
+    for (const [i, templateId] of ['c4-baglam', 'c4-kapsayici', 'surec-akisi'].entries()) {
+      const r = await w.ceo('POST', '/diagrams:from-template', { body: { projectId: p.id, templateId }, headers: { 'idempotency-key': `tpl-key-000${i}` } })
+      expect(r.statusCode, r.body).toBe(201)
+      expect(body<{ nodeCount: number }>(r).nodeCount).toBeGreaterThan(3)
+    }
+    expect(body<Array<{ id: string }>>(await w.ceo('GET', '/document-templates')).map((t) => t.id)).toContain('sekans-diyagrami')
+  })
+})
