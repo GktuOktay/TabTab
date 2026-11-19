@@ -10,6 +10,7 @@ import { runReadyChecks, type ReadyCheck } from './http/ready.js'
 import { apiPlugin } from './http/api.js'
 import { registerForwardedForGuard } from './http/proxy-guard.js'
 import { registerRateLimit } from './http/rate-limit.js'
+import { devLoginPlugin } from './auth/dev-login.js'
 import { mcpPlugin } from './mcp/route.js'
 import type { Services } from './services.js'
 
@@ -26,7 +27,7 @@ const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/
 const BODY_LIMIT = 1024 * 1024
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 /** Bu önekler SPA geri dönüşüne düşmez; bilinmeyen yol problem+json 404 döner. */
-const API_PREFIXES = ['/api/', '/mcp', '/auth/', '/healthz', '/readyz', '/version']
+const API_PREFIXES = ['/api/', '/dev/', '/mcp', '/auth/', '/healthz', '/readyz', '/version']
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { config } = deps
@@ -109,6 +110,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.services) {
     registerRateLimit(app, clock)
     void app.register(apiPlugin, { prefix: '/api/v1', config, clock, services: deps.services })
+    // Yalnız yerel geliştirme (TABTAB_DEV_LOGIN=1, development + loopback); aksi halde yol hiç kurulmaz.
+    if (config.devLogin) void app.register(devLoginPlugin, { config, services: deps.services })
     void app.register(mcpPlugin, { config, clock, services: deps.services })
   }
 
