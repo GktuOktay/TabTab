@@ -24,7 +24,9 @@ const BUDGET_MS = 1_000
 const MAX_LOAD = 1.5 // çekirdek başına 1 dk yük ortalaması bunu aşarsa ölçüm geçersiz sayılır
 
 test('Q-1: 5 bin kayıtla Pano ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm)', async ({ ceo, api }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(260_000)
+  // Bu proje ayrı işçide koşar (istek sayacı sıfır) ama sunucunun CEO istek penceresi (600/dk) önceki projeyle ortaktır: pencere dolmuşsa Pano "Çok fazla deneme" verir. Pencerenin boşalmasını bekle.
+  await new Promise((r) => setTimeout(r, 65_000))
   const pa = await api.project('PFA', 'Perf A')
   const pb = await api.project('PFB', 'Perf B')
   const db = new Database(process.env.E2E_DB!)
