@@ -58,7 +58,10 @@ describe('domain tip eşitliği', () => {
     expectTypeOf<Sans<I<typeof C.Requirement>, 'rowVersion'>>().toEqualTypeOf<Sans<D.Requirement, 'links'>>()
     expectTypeOf<Sans<I<typeof C.Risk>, 'rowVersion'>>().toEqualTypeOf<Sans<D.Risk, 'links'>>()
     expectTypeOf<Sans<I<typeof C.Delivery>, 'rowVersion'>>().toEqualTypeOf<Sans<D.Delivery, 'links'>>()
-    expectTypeOf<Sans<I<typeof C.Report>, 'rowVersion'>>().toEqualTypeOf<Sans<D.Report, 'links'>>()
+    // Haftalık özet alanları: sözleşmede hep dolu, domain'de (mock) isteğe bağlı — bilinçli fark.
+    expectTypeOf<Sans<I<typeof C.Report>, 'rowVersion' | 'kind' | 'period'>>().toEqualTypeOf<Sans<D.Report, 'links' | 'kind' | 'period'>>()
+    expectTypeOf<I<typeof C.Report>['kind']>().toEqualTypeOf<NonNullable<D.Report['kind']>>()
+    expectTypeOf<I<typeof C.Report>['period']>().toEqualTypeOf<NonNullable<D.Report['period']> | null>()
     expectTypeOf<I<typeof C.Issue>['status']>().toEqualTypeOf<D.IssueStatus>()
     expectTypeOf<I<typeof C.Issue>['stateId']>().toEqualTypeOf<string>()
     // Ölçüt çalışıyor mu: gerçekten farklı tipler eşit sayılmamalı.
