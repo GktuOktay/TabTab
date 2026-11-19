@@ -13,6 +13,9 @@ export interface Opt {
   avatar?: { short: string; color: string }
 }
 
+/** Tetikleyicinin erişilebilir adı görünen metinle başlar; alan adı (ör. "Durum") sona eklenir. */
+const SrLabel = ({ label }: { label: string }) => <span className="sr-only">, {label}</span>
+
 const Dot = ({ color }: { color?: string }) => <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': color ?? 'var(--text-subtlest)' })} aria-hidden="true" />
 
 function OptLabel({ o }: { o: Opt }) {
@@ -42,8 +45,9 @@ export function SinglePicker({ label, options, value, onChange, children, disabl
         label={label}
         panelClassName="fpop is-pop"
         trigger={(p) => (
-          <button type="button" className={`is-chip ${className ?? ''}`} {...p} disabled={disabled} aria-label={label}>
+          <button type="button" className={`is-chip ${className ?? ''}`} {...p} disabled={disabled}>
             {children}
+            <SrLabel label={label} />
           </button>
         )}
       >
@@ -70,8 +74,9 @@ export function MultiPicker({ label, options, value, onChange, children, disable
         label={label}
         panelClassName="fpop is-pop"
         trigger={(p) => (
-          <button type="button" className={`is-chip ${className ?? ''}`} {...p} disabled={disabled} aria-label={label}>
+          <button type="button" className={`is-chip ${className ?? ''}`} {...p} disabled={disabled}>
             {children}
+            <SrLabel label={label} />
           </button>
         )}
       >
@@ -182,8 +187,9 @@ export function DateValue({ label, value, onChange, overdue }: { label: string; 
         label={label}
         panelClassName="fpop is-pop"
         trigger={(p) => (
-          <button type="button" className={`is-chip ${overdue ? 'late' : ''}`} {...p} aria-label={label}>
+          <button type="button" className={`is-chip ${overdue ? 'late' : ''}`} {...p}>
             {value ? <RelativeTime value={value} /> : <span className="subtle">{label}</span>}
+            <SrLabel label={label} />
           </button>
         )}
       >
