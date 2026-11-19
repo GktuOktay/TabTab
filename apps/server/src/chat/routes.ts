@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { ChannelReadInput, ConvertMessageInput, ListMessagesQuery, SendMessageInputX } from '@tabtab/api-contract'
+import { ChannelReadInput, ConvertMessageInput, ListMessagesQuery, RecordChannelInput, SendMessageInputX } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, param, principalOf, query, writeCtx } from '../http/route-util.js'
@@ -11,6 +11,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const { chat } = deps.services
 
   app.get('/chat/channels', { config: { action: 'readRecords', recordType: 'channel' } }, async (request) => chat.listChannels(principalOf(request)))
+
+  // Kayıt sohbeti: al-ya-da-oluştur (idempotent). Yetki `sendMessage`; kayıt kapsamı ve müşteri görünümü serviste (404).
+  app.post('/chat/record-channels', { config: { action: 'sendMessage', recordType: 'channel' } }, async (request) => chat.recordChannel(principalOf(request), parse(RecordChannelInput, request.body)))
 
   app.get('/chat/unread', { config: { action: 'markChannelRead', recordType: 'channel' } }, async (request) => chat.unread(principalOf(request)))
 

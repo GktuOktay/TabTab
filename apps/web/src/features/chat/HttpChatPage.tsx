@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FILE_LIMITS } from '@tabtab/api-contract'
-import { Globe, Hash, MoreHorizontal, Paperclip, Send, User, X } from 'lucide-react'
+import { Globe, Hash, MessageSquareText, MoreHorizontal, Paperclip, Send, User, X } from 'lucide-react'
 import { Avatar, AutoTextarea, Button, CountBadge, EmptyState, Menu, PageHeader, pushFlag } from '../../ui'
 import { useChatChannels, useChatMessages, useMarkChannelRead, useSendChatMessage, useUploadChatFile } from '../../data/chat'
 import { useCustomerView } from '../../data'
@@ -140,7 +140,7 @@ export function HttpChatPage() {
       ) : (
         <div className="chat-grid">
           <nav className="chat-channels" aria-label="Kanallar">
-            {list.map((c) => (
+            {list.filter((c) => c.kind !== 'record').map((c) => (
               <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel?.id ? 'true' : undefined} onClick={() => setPicked(c.id)}>
                 {c.kind === 'dm' ? <User size={14} strokeWidth={1.75} aria-hidden="true" /> : c.kind === 'general' ? <Globe size={14} strokeWidth={1.75} aria-hidden="true" /> : <Hash size={14} strokeWidth={1.75} aria-hidden="true" />}
                 <span className="chat-ch-name">{c.name}</span>
@@ -148,6 +148,21 @@ export function HttpChatPage() {
                 <span className="sr-only">{c.unread ? `${c.unread} okunmamış` : ''}</span>
               </button>
             ))}
+            {list.some((c) => c.kind === 'record') && (
+              <div role="group" aria-label="Kayıt sohbetleri" className="chat-grp">
+                <h2 className="chat-grp-h">Kayıt sohbetleri</h2>
+                {list
+                  .filter((c) => c.kind === 'record')
+                  .map((c) => (
+                  <button key={c.id} type="button" className="chat-ch" aria-current={c.id === channel?.id ? 'true' : undefined} onClick={() => setPicked(c.id)}>
+                    <MessageSquareText size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <span className="chat-ch-name">{c.name}</span>
+                    <CountBadge value={c.unread} tone="n" />
+                    <span className="sr-only">{c.unread ? `${c.unread} okunmamış` : ''}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {channels.status === 'ready' && list.length === 0 && <p className="subtle m">Henüz kanal yok. Proje oluşturunca kanalı açılır.</p>}
           </nav>
 

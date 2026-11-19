@@ -104,3 +104,4 @@ html[data-motion="off"] .chat-dots i,html[data-motion="reduced"] .chat-dots i{an
 
 .msg-img{display:block;max-width:240px;max-height:180px;border-radius:var(--r-lg);border:1px solid var(--border)}
 .chat-older{display:flex;justify-content:center;padding:4px 0}
+.chat-grp{display:flex;flex-direction:column;gap:2px;margin-top:8px}.chat-grp-h{margin:4px 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-subtlest)}

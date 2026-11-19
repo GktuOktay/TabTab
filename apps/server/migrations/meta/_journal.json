@@ -169,6 +169,13 @@
       "when": 1763426900000,
       "tag": "1900_capture_git_ci",
       "breakpoints": true
+    },
+    {
+      "idx": 2400,
+      "version": "6",
+      "when": 1763432400000,
+      "tag": "2400_record_chat",
+      "breakpoints": true
     }
   ]
 }

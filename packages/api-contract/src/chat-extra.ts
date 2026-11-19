@@ -1,5 +1,6 @@
 import { z, Ulid, Title } from './common.js'
 import { ChatChannel, ChatMessage, CHAT_TEXT_LIMIT } from './chat.js'
+import { ChatRecordRef } from './chat-record.js'
 import { ALLOWED_MIME } from './files.js'
 
 // WP-7 sohbet eklemleri: genel kanal, ek dosya, bağlantı önizleme, mesajdan kayıt üretme (kartlar). `chat.ts` değişmez;
@@ -7,9 +8,10 @@ import { ALLOWED_MIME } from './files.js'
 
 export const CHAT_MAX_ATTACHMENTS = 5
 
-export const ChatChannelKindX = z.enum(['project', 'dm', 'general'])
+export const ChatChannelKindX = z.enum(['project', 'dm', 'general', 'record'])
 
-export const ChatChannelX = ChatChannel.extend({ kind: ChatChannelKindX }).openapi('ChatChannelX')
+/** `record`: yalnız kayıt kanallarında (kind = 'record') bağlı kayıt; diğerlerinde `null`. */
+export const ChatChannelX = ChatChannel.extend({ kind: ChatChannelKindX, record: ChatRecordRef.nullable().optional() }).openapi('ChatChannelX')
 export const ChatChannelListX = z.strictObject({ items: z.array(ChatChannelX), totalUnread: z.number().int().min(0) }).openapi('ChatChannelListX')
 
 /** Mesaja eklenmiş dosya (B3 dosya deposundan; `url` içerik adreslidir). */

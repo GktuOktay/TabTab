@@ -9386,12 +9386,59 @@
                 "enum": [
                   "project",
                   "dm",
-                  "general"
+                  "general",
+                  "record"
                 ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ChatRecordRef"
               }
             },
             "additionalProperties": false
           }
+        ]
+      },
+      "ChatRecordRef": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ChatRecordType"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key",
+          "title",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ChatRecordType": {
+        "type": "string",
+        "enum": [
+          "issue",
+          "question",
+          "spec",
+          "diagram",
+          "approval",
+          "document",
+          "requirement"
         ]
       },
       "ChatChannel": {
@@ -9882,6 +9929,24 @@
             "additionalProperties": false
           }
         ]
+      },
+      "RecordChannelInput": {
+        "type": "object",
+        "properties": {
+          "recordType": {
+            "$ref": "#/components/schemas/ChatRecordType"
+          },
+          "recordId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId"
+        ],
+        "additionalProperties": false
       },
       "ChatUnread": {
         "type": "object",
@@ -30334,6 +30399,96 @@
             }
           },
           "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/record-channels": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Kayıt sohbeti al ya da oluştur",
+        "description": "Kayıt (iş, soru, spec, diyagram, onay, belge, ister) başına tek sohbet kanalı; yoksa oluşturulur (idempotent). Kayıt kapsam dışıysa 404; müşteri görünümünde 404.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordChannelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatChannelX"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

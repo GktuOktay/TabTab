@@ -15,6 +15,7 @@ import * as pol from './policies.js'
 import * as upd from './updates.js'
 import * as cht from './chat.js'
 import * as cx from './chat-extra.js'
+import * as crc from './chat-record.js'
 import * as doc from './documents.js'
 import * as dx from './docs-extra.js'
 import * as dgm from './diagrams.js'
@@ -271,6 +272,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/chat/channels/{id}/messages', tag: 'chat', summary: 'Mesaj gönder', auth: 'CA', body: cx.SendMessageInputX, idempotency: 'required', ok: { 201: cx.ChatMessageX }, errors: [403, 404, 422], description: 'Metin sunucuda arındırılır (K-41). Ekler önce POST /files ile yüklenir (tür ve boyut dosya deposunda denetlenir).' })
   add({ method: 'post', path: '/chat/messages/{id}:convert', tag: 'chat', summary: 'Mesajdan kayıt üret', auth: 'CA', body: cx.ConvertMessageInput, idempotency: 'required', ok: { 201: cx.ConvertMessageResponse }, errors: [403, 404, 422], description: 'Soru, beklenen, onay isteği, iş ya da belge açar; mesaja geri bağlanır ve denetlenir. Hedef türün yetkisi çağıran için ayrıca denetlenir.' })
   add({ method: 'post', path: '/chat/channels/{id}:read', tag: 'chat', summary: 'Okundu işaretle', auth: 'C', body: cht.ChannelReadInput, ok: { 200: cht.ChannelReadResponse }, errors: [404] })
+  add({ method: 'post', path: '/chat/record-channels', tag: 'chat', summary: 'Kayıt sohbeti al ya da oluştur', auth: 'CA', body: crc.RecordChannelInput, ok: { 200: cx.ChatChannelX }, errors: [403, 404, 422], description: 'Kayıt (iş, soru, spec, diyagram, onay, belge, ister) başına tek sohbet kanalı; yoksa oluşturulur (idempotent). Kayıt kapsam dışıysa 404; müşteri görünümünde 404.' })
   add({ method: 'get', path: '/chat/unread', tag: 'chat', summary: 'Okunmamış sayıları', auth: 'C', ok: { 200: cht.ChatUnread } })
   add({ method: 'get', path: '/events', tag: 'events', summary: 'Olay akışı (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [403], description: 'text/event-stream. `Last-Event-ID` ile yeniden oynatma; ajan token\'ı 403. Olay türleri: counter, notification, message, record.changed, maintenance; ayrıca ready ve reset.' })
   add({ method: 'get', path: '/agent-work/desk', tag: 'agent-work', summary: 'Ajan masası: durum, alınan iş, bekleyen, son etkinlik, token', auth: 'C', ok: { 200: awk.AgentDesk } })

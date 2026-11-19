@@ -4,6 +4,7 @@ import { CheckCheck } from 'lucide-react'
 import { useActions, useCustomerView, useSpecs } from '../../data'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
 import type { Approval, ApprovalType } from '@tabtab/domain'
+import { ChatWithClaudeButton } from '../chatdock/RecordChat'
 import { applyFilter, Button, Card, ConfirmDialog, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, sortRows, SortMenu, useUrlFilter, useUrlSort, type FilterSpec } from '../../ui'
 import { APPROVAL_SORT, approvalAccessors, sortKeys } from './scoped'
 import { ReasonModal, SignModal } from './parts'
@@ -112,6 +113,7 @@ export function ApprovalsPage() {
                   <Lozenge tone={TYPE_TONE[a.type]}>{TYPE_LABEL[a.type]}</Lozenge>
                   <h2>{a.title}</h2>
                   {a.status !== 'pending' && <Lozenge tone={a.status === 'approved' ? 'done' : 'err'}>{a.status === 'approved' ? 'Onaylandı' : 'Reddedildi'}</Lozenge>}
+                  <ChatWithClaudeButton size="sm" recordType="approval" recordId={a.id} />
                 </div>
                 <div className="ap-meta">
                   {p && (multi ? <ProjectBadge short={p.short} color={p.color} size="sm" name={p.title} /> : null)}
