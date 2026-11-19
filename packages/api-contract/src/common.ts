@@ -18,6 +18,7 @@ export const LIMITS = {
 } as const
 
 export const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/
+export const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 
 export const Ulid = z.string().regex(ULID_PATTERN).openapi({ description: 'ULID', example: '01J9Z3K8M6Q4W2T7V5X1B0C8DE' })
 export const IsoDateTime = z.iso.datetime().openapi({ description: 'ISO 8601 UTC' })

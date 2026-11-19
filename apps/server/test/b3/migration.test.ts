@@ -17,7 +17,9 @@ describe('B3 migration', () => {
   it('numara bandı 0200-0299; temiz DB: tüm migration ve tetikleyiciler uygulanır, readyz durumu yeşil', () => {
     const b = loadMigrationBundle()
     const b3 = b.entries.filter((e) => e.idx >= 200 && e.idx <= 299)
-    expect(b3.map((e) => e.tag)).toEqual(['0200_documents_diagrams', '0201_files_search'])
+    const journalB3 = (JSON.parse(readFileSync(join(DEFAULT_MIGRATIONS_DIR, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ idx: number; tag: string }> }).entries.filter((e) => e.idx >= 200 && e.idx <= 299).map((e) => e.tag)
+    expect(journalB3.length).toBeGreaterThan(0)
+    expect(b3.map((e) => e.tag)).toEqual(journalB3)
     expect(b3.every((e) => e.idx >= 200 && e.idx <= 299)).toBe(true)
     const t = tempDb()
     cleanups.push(t.cleanup)

@@ -1,4 +1,4 @@
-import { ULID_PATTERN } from '@tabtab/api-contract'
+import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
@@ -8,7 +8,6 @@ import type { Scope } from '../core/scope.js'
 
 // Beklenenler, denetim listesi, bağ zinciri, görünürlük (T-21). Okumalar `Scope` ile (§20.7).
 
-const isUlid = (s: string): boolean => ULID_PATTERN.test(s)
 const ECOLS = { project: 'e.project_id', visibility: 'e.visibility' }
 
 export interface ExpectationRow {

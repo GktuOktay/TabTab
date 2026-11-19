@@ -33,7 +33,6 @@
 .toggle.sm input{border-radius:var(--r-full)}
 .toggle.sm input::after{width:12px;height:12px}
 .toggle.sm input:checked::after{transform:translateX(16px)}
-.dz{border:2px dashed var(--border-bold);border-radius:var(--r-lg);padding:20px;text-align:center;color:var(--text-subtle)}
 
 /* filtre */
 .fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
