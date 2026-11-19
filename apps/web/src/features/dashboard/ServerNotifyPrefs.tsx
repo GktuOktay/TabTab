@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { CHANNEL_LABEL, NOTIFY_CHANNELS, type ChannelDelivery, type NotifyChannelId, type NotifyPrefsValue } from '@tabtab/domain'
-import { Toggle } from '../../ui'
+import { Toggle, TimeRange } from '../../ui'
 import { useAllProjects } from '../../data'
 import { prefsOrDefault, useServerNotifyPrefs } from '../../app/notifyPrefs'
 import './dashboard.css'
@@ -64,9 +64,7 @@ export function ServerNotifyPrefs() {
           <b>Sessiz saatler</b>
           <div className="u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap">
             <Toggle label="Sessiz saatler" checked={p.quiet.enabled} onChange={(v) => setQuiet({ enabled: v })} />
-            <input type="time" aria-label="Sessiz saat başlangıcı" value={p.quiet.start} disabled={!p.quiet.enabled} onChange={(e) => e.target.value && setQuiet({ start: e.target.value })} />
-            <span aria-hidden="true">–</span>
-            <input type="time" aria-label="Sessiz saat bitişi" value={p.quiet.end} disabled={!p.quiet.enabled} onChange={(e) => e.target.value && setQuiet({ end: e.target.value })} />
+            <TimeRange label="Sessiz saat aralığı" name="Sessiz saat" start={p.quiet.start} end={p.quiet.end} disabled={!p.quiet.enabled} onStartChange={(v) => setQuiet({ start: v })} onEndChange={(v) => setQuiet({ end: v })} />
           </div>
           <label className="u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap">
             <span>Saat dilimi</span>

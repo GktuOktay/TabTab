@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Bell, Plus, Settings, Trash2, User } from 'lucide-react'
 import {
   Avatar, Button, Card, Checkbox, ConfirmDialog, CountBadge, DataTable, DatePicker, DetailLayout, Drawer, EmptyState, FilterBar, Input, Lozenge, Menu, Modal,
-  PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, Toggle, Tooltip, applyFilter, emptyFilter, useFlags,
+  PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, TimeField, TimeRange, Toggle, Tooltip, applyFilter, emptyFilter, useFlags,
   type Column, type FilterSpec, type FilterState, type LozengeTone,
 } from '../ui'
 import { useOverlays } from '../app/overlays'
@@ -59,6 +59,9 @@ export function KitPage() {
   const { theme, setTheme, motion, setMotion } = usePreferences()
 
   const [tab, setTab] = useState('a')
+  const [qs, setQs] = useState('23:00')
+  const [qe, setQe] = useState('07:00')
+  const [tm, setTm] = useState('09:30')
   const [modal, setModal] = useState<'sm' | 'md' | 'sign' | 'danger' | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [filter, setFilter] = useState<FilterState>(emptyFilter())
@@ -169,6 +172,8 @@ export function KitPage() {
               <DatePicker label="Bitiş tarihi" defaultValue="2026-11-30" />
               <Input label="Tahmin (saat)" type="number" min={0} defaultValue={4} />
             </div>
+            <TimeField label="Hatırlatma saati" value={tm} onChange={setTm} />
+            <TimeRange label="Sessiz saatler" name="Sessiz saat" start={qs} end={qe} onStartChange={setQs} onEndChange={setQe} />
             <div className="field"><label id="kit-pri">Öncelik</label><Segmented aria-label="Öncelik" value={seg} onChange={setSeg} options={[{ value: 'low', label: 'Düşük' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'Yüksek' }, { value: 'urgent', label: 'Acil' }]} /></div>
             <div className="grid u-grid-template-columns-1fr-1fr_gap-4-12">
               <Checkbox label="Müşteriye açık" defaultChecked />

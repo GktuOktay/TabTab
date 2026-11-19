@@ -1,4 +1,5 @@
 import './ui.css'
+import './timefield.css'
 
 export { cx } from './cx'
 export { useFocusTrap, useEscape, useOutsideClick } from './hooks'
@@ -46,6 +47,7 @@ export {
   type SegmentedOption,
   type TagInputProps,
 } from './Form'
+export { TimeField, TimeRange, rangeHint, parseTime, type TimeFieldProps, type TimeRangeProps } from './TimeField'
 export { FilterBar, type FilterBarProps, type FacetDef, type FacetOption, type QuickDef, type SavedView } from './FilterBar'
 export {
   applyFilter,

@@ -68,6 +68,8 @@ Her girdi etiket, yardım, hata ve başarı mesajını kendisi çizer: ortak `Fi
 | `Textarea` | `FieldProps` + `<textarea>` props + `counter?` (maxLength ile "n / max") |
 | `Select` | `FieldProps` + `options: {value,label,disabled?}[]`, `placeholder?` + `<select>` props |
 | `DatePicker` | `Input` gibi, yerel `type="date"` (değer `YYYY-MM-DD`) |
+| `TimeField` | `FieldProps` + `value: "HH:MM"`, `onChange(value)`, `name?`, `disabled?`. Parçalı SS : DD (↑↓, rakam, ←→), saat simgesiyle ızgara. |
+| `TimeRange` | `start`, `end`, `onStartChange`, `onEndChange`, `label?`, `name?`, `disabled?`. Bitiş başlangıçtan önceyse "ertesi gün HH:MM'a kadar" ipucu. |
 | `Checkbox` | `label`, `indeterminate?` + `<input>` props |
 | `Radio` | `label` + `<input>` props (`name` verin) |
 | `Toggle` | `checked`, `onChange(checked)`, `label?` (yoksa `aria-label`), `size?: 'md'\|'sm'` |
