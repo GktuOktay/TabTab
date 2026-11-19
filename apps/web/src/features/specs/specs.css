@@ -4,7 +4,7 @@
 .sp-stepper li+li::before{content:"";width:20px;height:1px;background:var(--border-bold);margin-right:4px}
 .sp-stepper .dot{width:20px;height:20px;border-radius:var(--r-full);border:2px solid var(--border-bold);display:grid;place-items:center;font-size:11px;font-weight:600;flex:none}
 .sp-stepper li.done{color:var(--text)}
-.sp-stepper li.done .dot{background:var(--success-bold);border-color:var(--success-bold);color:var(--text-inverse)}
+.sp-stepper li.done .dot{background:var(--success);border-color:var(--success);color:var(--text-inverse)}
 .sp-stepper li.cur{color:var(--text);font-weight:600}
 .sp-stepper li.cur .dot{border-color:var(--brand);color:var(--brand)}
 @media (max-width:640px){.sp-stepper li+li::before{display:none}}

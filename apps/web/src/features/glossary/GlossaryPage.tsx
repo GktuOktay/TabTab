@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BookA } from 'lucide-react'
 import { useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
@@ -33,8 +33,11 @@ const EMPTY: Draft = { id: null, term: '', definition: '', aliases: '', linkLabe
 export function GlossaryPage({ api = glossaryApi() }: { api?: GlossaryApi }) {
   const customerView = useCustomerView()
   const { projects, single } = useScope()
+  // Derin bağlantı: ?p=<proje> o projenin sözlüğünü açar (yalnız görünür projelerden biriyse).
+  const [params] = useSearchParams()
+  const linked = params.get('p') ?? ''
   const [picked, setPicked] = useState('')
-  const project = single ?? (picked || projects[0]?.id || '')
+  const project = single ?? (picked || (projects.some((x) => x.id === linked) ? linked : '') || projects[0]?.id || '')
   const [q, setQ] = useState('')
   const [items, setItems] = useState<GlossaryTermT[] | undefined>(undefined)
   const [tick, setTick] = useState(0)
