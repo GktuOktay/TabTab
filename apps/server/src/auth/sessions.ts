@@ -7,7 +7,7 @@ import { b64url, safeEqual, sha256Hex } from './crypto.js'
 // Çerez değeri ham belirteçtir; `Principal.sessionId` DB'deki özettir (ham değer hiçbir yere yazılmaz).
 
 export const COOKIE_NAME = '__Host-tt_sid'
-export const IDLE_MS = 12 * 3600_000
+export const IDLE_MS = 12 * 3600_000 // varsayılan; `TABTAB_SESSION_IDLE_HOURS` ile değişir (SessionService ctor)
 export const ABSOLUTE_MS = 7 * 24 * 3600_000
 /** `last_seen_at` en çok bu aralıkla güncellenir (her istekte yazma yok). */
 const TOUCH_EVERY_MS = 60_000
@@ -31,6 +31,7 @@ export class SessionService {
   constructor(
     private readonly db: Db,
     private readonly clock: DomainClock,
+    private readonly idleMs: number = IDLE_MS,
   ) {}
 
   /** Her girişte yeni belirteç (V3.2.3). */
@@ -55,7 +56,7 @@ export class SessionService {
     if (!r || r.revoked_at !== null) return null
     const now = this.clock.nowIso()
     const nowMs = Date.parse(now)
-    if (r.expires_at <= now || nowMs - Date.parse(r.last_seen_at) >= IDLE_MS) return null
+    if (r.expires_at <= now || nowMs - Date.parse(r.last_seen_at) >= this.idleMs) return null
     if (nowMs - Date.parse(r.last_seen_at) >= TOUCH_EVERY_MS) this.db.prepare('UPDATE session SET last_seen_at = ? WHERE id_hash = ?').run(now, idHash)
     return { idHash, csrfHash: r.csrf_token_hash, customerView: r.customer_view === 1 }
   }

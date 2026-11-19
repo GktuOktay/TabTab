@@ -1,49 +1,50 @@
 /**
- * Onay politikası (WP-14, F-111). Saf: I/O yok. Hangi eylem türünün hangi onay kipini istediğini söyler:
- *   webauthn = zarf onayı (CEO oturumu + passkey assertion), session = CEO oturum onayı (passkey yok), auto = onay gerekmez.
- * Politikayı yalnız CEO değiştirir (passkey ile); ajan yalnız okur. Bazı türlerin ALT SINIRI (floor) vardır: gevşetilemez.
+ * Onay politikası (WP-14, F-111; ADR-0008). Saf: I/O yok. Hangi eylem türünün hangi onay kipini istediğini söyler:
+ *   session = CEO oturum onayı (varsayılan), webauthn = isteğe bağlı ek sıkılık (passkey assertion şart), auto = onay gerekmez.
+ * Politikayı yalnız CEO değiştirir; ajan yalnız okur. Bazı türlerin ALT SINIRI (floor) vardır: `session`'ın altına inemez
+ * (ajan asla imzalayamaz/onaylayamaz: yetki matrisi ayrıca korur). `webauthn` hiçbir yerde zorunlu değildir.
  */
 import { deny, ok, type Result } from '../result.js'
 
 export const POLICY_KINDS = ['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change'] as const
 export type PolicyKind = (typeof POLICY_KINDS)[number]
 
-/** Sıkıdan gevşeğe: webauthn > session > auto. */
+/** Sıkıdan gevşeğe: webauthn (isteğe bağlı) > session > auto. */
 export const POLICY_MODES = ['webauthn', 'session', 'auto'] as const
 export type PolicyMode = (typeof POLICY_MODES)[number]
 
 const STRICTNESS: Record<PolicyMode, number> = { auto: 0, session: 1, webauthn: 2 }
 export const strictness = (m: PolicyMode): number => STRICTNESS[m]
 
-/** Değiştirilemez alt sınır: politika bu kipten gevşek olamaz. `spec_sign`, `money`, `permanent_delete` her zaman passkey ister. */
+/** Değiştirilemez alt sınır: politika bu kipten gevşek olamaz. `spec_sign`, `money`, `permanent_delete` en az oturum onayı ister. */
 export const POLICY_FLOOR: Readonly<Record<PolicyKind, PolicyMode>> = {
   git_push: 'session',
   git_merge: 'session',
   git_tag: 'auto',
   deploy: 'session',
-  spec_sign: 'webauthn',
+  spec_sign: 'session',
   external_message: 'auto',
-  money: 'webauthn',
-  permanent_delete: 'webauthn',
+  money: 'session',
+  permanent_delete: 'session',
   dependency_add: 'auto',
   prod_config_change: 'session',
 }
 
-/** Kurulumdaki varsayılan: bugünkü davranış korunur (geri alınamaz eylemler passkey ister). */
+/** Kurulumdaki varsayılan: oturum onayı (ADR-0008); passkey isteğe bağlı olarak `webauthn` kipiyle eklenir. */
 export const POLICY_DEFAULT: Readonly<Record<PolicyKind, PolicyMode>> = {
-  git_push: 'webauthn',
-  git_merge: 'webauthn',
-  git_tag: 'webauthn',
-  deploy: 'webauthn',
-  spec_sign: 'webauthn',
-  external_message: 'webauthn',
-  money: 'webauthn',
-  permanent_delete: 'webauthn',
+  git_push: 'session',
+  git_merge: 'session',
+  git_tag: 'session',
+  deploy: 'session',
+  spec_sign: 'session',
+  external_message: 'session',
+  money: 'session',
+  permanent_delete: 'session',
   dependency_add: 'session',
-  prod_config_change: 'webauthn',
+  prod_config_change: 'session',
 }
 
-/** Alt sınırı en sıkı kip olan (hiç gevşetilemeyen) tür. */
+/** Alt sınırı en sıkı kip olan (hiç değiştirilemeyen) tür; `webauthn` isteğe bağlı olduğundan artık yok. */
 export const isImmutable = (k: PolicyKind): boolean => POLICY_FLOOR[k] === 'webauthn'
 
 export const isPolicyKind = (v: string): v is PolicyKind => (POLICY_KINDS as readonly string[]).includes(v)

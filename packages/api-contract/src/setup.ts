@@ -1,8 +1,8 @@
 import { z, IsoDateTime } from './common.js'
 
-// İlk kurulum sihirbazı (setup). `GET /setup` yalnız ilk passkey kaydedilene kadar kimliksiz; sonrasında yalnız CEO.
+// İlk kurulum sihirbazı (setup). `GET /setup` yalnız süper admin oluşturulana kadar kimliksiz; sonrasında yalnız CEO (ADR-0008).
 
-export const SETUP_STEP_IDS = ['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const
+export const SETUP_STEP_IDS = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const
 export const SetupStepId = z.enum(SETUP_STEP_IDS)
 export const SetupStepStatus = z.enum(['pending', 'done', 'skipped'])
 
@@ -23,8 +23,8 @@ export const SetupStep = z
 
 export const SetupStatus = z
   .strictObject({
-    /** `pre-passkey`: henüz passkey yok (kimliksiz erişim bu aşamada). */
-    phase: z.enum(['pre-passkey', 'ready']),
+    /** `pre-admin`: henüz süper admin yok (kimliksiz erişim bu aşamada). */
+    phase: z.enum(['pre-admin', 'ready']),
     /** Tüm gerekli adımlar bitti/atlandı. */
     complete: z.boolean(),
     /** Tamamlanan (atlanmayan) adımların oranı, 0-100. */
@@ -34,6 +34,7 @@ export const SetupStatus = z
     /** Aktarım yardımcıları sunucuda var mı (yoksa arayüz komut listesi gösterir). */
     importers: z.strictObject({ bookstack: z.boolean(), plane: z.boolean() }),
     runnerPresent: z.boolean(),
+    /** Kayıtlı (isteğe bağlı) passkey sayısı. */
     credentialCount: z.number().int().min(0),
   })
   .openapi('SetupStatus')

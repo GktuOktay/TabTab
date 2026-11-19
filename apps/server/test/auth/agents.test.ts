@@ -80,13 +80,15 @@ describe('token oluşturma (C+W, §10.4, B-4)', () => {
     expect(new Date(list[0]!.tokens[0]!.expiresAt as string).getTime() - env.clock.now().getTime()).toBe(14 * 86400_000)
   })
 
-  it('assertion yoksa 403 webauthn_required + denied; challenge değişen alanlara bağlı (kapsam değişirse 422)', async () => {
+  it('oturum yeter (ADR-0008): assertion yoksa token oluşur, denetimde authMethod yok; ajan oturumsuz 401/403; assertion gelirse challenge değişen alanlara bağlı (kapsam değişirse 422)', async () => {
     const c = await setup()
     await mkAgent(c)
-    const none = await env.req('POST', '/agents/spec-critic/tokens', { session: c.session, body: { ...GRANT, nonce: 'n'.repeat(22) } })
-    expect(none.statusCode).toBe(403)
-    expect(problem(none).code).toBe('webauthn_required')
-    expect(env.auditRows("result='denied' AND action='createAgentToken'")).toHaveLength(1)
+    const none = await env.req('POST', '/agents/spec-critic/tokens', { session: c.session, body: GRANT })
+    expect(none.statusCode, none.body).toBe(201)
+    expect(env.auditRows("action='agentTokenCreated' AND result='ok'")).toHaveLength(1)
+    env.db.prepare('DELETE FROM agent_token').run()
+    // oturumsuz istek: 401
+    expect((await env.req('POST', '/agents/spec-critic/tokens', { body: GRANT })).statusCode).toBe(401)
 
     const s = await env.signed(c.session, c.auth, { subjectType: 'token', subjectId: 'spec-critic', bind: GRANT })
     const widened = await env.req('POST', '/agents/spec-critic/tokens', { session: c.session, body: { ...GRANT, scopes: ['read', 'write:questions', 'write:specs'], ...s } })

@@ -4,6 +4,7 @@ import { mapComment } from '../work/mappers.js'
 import { gateIndependence } from '@tabtab/domain'
 import { loadAgg, type SpecAgg } from './model.js'
 import { SEVERITY_FROM_DB, type SignatureRow, type SpecRepo, type SpecRow } from './repo.js'
+import { sessionSignatureValid } from './session-proof.js'
 import { webauthnSignatureValid } from './verify.js'
 
 // Spec yanıtı (§20.9 C-30): domain `Spec` - `links` + `rowVersion`; `version` -> `versionN` + `versionLabel`; imza `version` -> `versionN`
@@ -13,18 +14,21 @@ export interface SignatureView {
   by: 'ceo'
   at: string
   versionN: number
-  method: 'passkey' | 'demo'
+  method: 'session' | 'passkey' | 'demo'
   bodyHash: string
   body: string
   signatureValid: boolean
   credentialRevoked: boolean
 }
 
+/** API yöntemi: oturum imzası `proof_kind`'dan türetilir (korunan tabloda `method` CHECK'i genişletilemez). */
+export const signatureMethod = (s: Pick<SignatureRow, 'method' | 'proof_kind'>): 'session' | 'passkey' | 'demo' => (s.proof_kind === 'session' ? 'session' : s.method)
+
 export async function signatureView(repo: SpecRepo, agg: SpecAgg, s: SignatureRow): Promise<SignatureView> {
   const ver = agg.row.current_version === s.version_n ? agg.ver : repo.versionOf(s.spec_id, s.version_n)
   // `signatureValid` = sürüm güncel && özet güncel gövdeyle eşit && WebAuthn kanıtı geçerli (§10.3).
   const fresh = s.revoked_at === null && s.version_n === agg.row.current_version && s.body_hash === agg.ver.body_hash
-  return { by: 'ceo', at: s.at, versionN: s.version_n, method: s.method, bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && s.method === 'passkey' && (await webauthnSignatureValid(repo, s)), credentialRevoked: s.credential_revoked_at !== null }
+  return { by: 'ceo', at: s.at, versionN: s.version_n, method: signatureMethod(s), bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (s.proof_kind === 'session' ? sessionSignatureValid(repo, s) : s.method === 'passkey' && (await webauthnSignatureValid(repo, s))), credentialRevoked: s.proof_kind === 'session' ? false : s.credential_revoked_at !== null }
 }
 
 /** KR-1 / KA-35 (B-1): kural domain'de (`gateIndependence`); burada yalnız satırlardan girdi kurulur. */

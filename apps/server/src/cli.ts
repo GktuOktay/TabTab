@@ -14,6 +14,8 @@ import { migrate } from './db/migrate.js'
 import { runInline } from './jobs/worker.js'
 import { AuditService } from './audit/service.js'
 import { EnrollCodeService, type CodePurpose } from './auth/enroll-codes.js'
+import { PasswordAuthService } from './auth/password-auth.js'
+import { SessionService } from './auth/sessions.js'
 import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
 import { backupSnapshotJob } from './jobs/handlers.js'
 import { NotificationService } from './notifications/service.js'
@@ -23,11 +25,11 @@ import { runDocsSync, runImportBookStack, runImportPlane, runImportVerify } from
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
- * Kayıt (`enroll-code`) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4). Yalnız host konsolundan (`docker exec`):
- * HTTP yolu yoktur. Kod yalnız stdout'a yazılır (DB'de sha256); denetime kod değil olay yazılır (`via=cli`).
+ * Kayıt (`enroll-code`, eski) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4); ikisi de yalnız isteğe bağlı passkey içindir
+ * (ADR-0008: giriş parola iledir). Yalnız host konsolundan (`docker exec`): HTTP yolu yoktur. Kod yalnız stdout'a yazılır (DB'de sha256); denetime kod değil olay yazılır (`via=cli`).
  */
 function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, logger: ReturnType<typeof createLogger>): number {
   const db = openDatabase(config.dbFile)
@@ -54,6 +56,40 @@ function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, 
       .immediate()
     audit.flushAnchors()
     console.error(`Kod ${purpose === 'enroll' ? 'kayıt' : 'kurtarma'} içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın.`)
+    process.stdout.write(`${issued.code}\n`)
+    return 0
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Parola sıfırlama kodu (`reset-password`, ADR-0008). Yalnız host konsolundan: HTTP yolu yoktur. Kod yalnız stdout'a yazılır
+ * (DB'de sha256); `/giris` ekranındaki "Parolamı unuttum" akışına girilir (10 dk, tek kullanım). Denetime olay yazılır (`via=cli`).
+ */
+function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnType<typeof createLogger>): number {
+  const db = openDatabase(config.dbFile)
+  try {
+    migrate(db)
+    const dclock = domainClock(systemClock)
+    const ids = ulidIdGen(() => systemClock.now().getTime())
+    const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+    const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+    const notifications = new NotificationService(db, dclock, ids)
+    const svc = new PasswordAuthService({ db, clock: dclock, audit, notifications, sessions: new SessionService(db, dclock, config.sessionIdleMs) })
+    if (!svc.adminExists()) {
+      console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
+      return 1
+    }
+    const issued = db
+      .transaction(() => {
+        const r = svc.issueResetCode()
+        audit.append({ principal: { kind: 'ceo' }, via: 'cli', action: 'passwordResetCodeIssued', recordType: 'password_reset_code', recordId: 'cli', summary: 'Parola sıfırlama kodu üretildi (host konsolu)', payload: { expiresAt: r.expiresAt } })
+        return r
+      })
+      .immediate()
+    audit.flushAnchors()
+    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın.`)
     process.stdout.write(`${issued.code}\n`)
     return 0
   } finally {
@@ -133,6 +169,8 @@ async function main(argv: string[]): Promise<number> {
         db.close()
       }
     }
+    case 'reset-password':
+      return issueResetCode(config, logger)
     case 'enroll-code':
     case 'recover':
       return issueCode(config, cmd === 'enroll-code' ? 'enroll' : 'recovery', logger)

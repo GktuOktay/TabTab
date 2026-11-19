@@ -97,4 +97,34 @@ describe('cli.js', () => {
     expect(db2.prepare("SELECT COUNT(*) c FROM audit_event WHERE action = 'recoveryCodeIssued'").get()).toEqual({ c: 1 })
     db2.close()
   })
+
+  it('reset-password (ADR-0008): admin yokken reddeder; varken kod yalnız stdout\'a, DB\'de yalnız özet, denetim via=cli; ikinci üretim ilkini geçersiz kılar', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-cli-'))
+    dirs.push(dir)
+    const env = { NODE_ENV: 'test', TABTAB_DB_FILE: join(dir, 'x.db') }
+    const none = run(['reset-password'], env)
+    expect(none.status).toBe(1)
+    expect(none.stderr).toMatch(/Süper admin/)
+    const db = openDatabase(join(dir, 'x.db'))
+    try {
+      db.prepare("INSERT INTO ceo_user (id, display_name, created_at, username, password_hash) VALUES ('ceo','CEO','2026-11-18T00:00:00Z','ceo','scrypt$disabled')").run()
+    } finally {
+      db.close()
+    }
+    const r = run(['reset-password'], env)
+    expect(r.status, r.stderr).toBe(0)
+    const code = r.stdout.trim()
+    expect(code.split('-')).toHaveLength(8)
+    expect(r.stderr).not.toContain(code)
+    expect(run(['reset-password'], env).status).toBe(0)
+    const db2 = openDatabase(join(dir, 'x.db'), { readonly: true })
+    try {
+      expect(JSON.stringify(db2.prepare('SELECT * FROM password_reset_code').all())).not.toContain(code)
+      expect(db2.prepare('SELECT COUNT(*) c FROM password_reset_code WHERE used_at IS NULL').get()).toEqual({ c: 1 })
+      expect(db2.prepare("SELECT via, actor_kind FROM audit_event WHERE action = 'passwordResetCodeIssued' LIMIT 1").get()).toEqual({ via: 'cli', actor_kind: 'ceo' })
+      expect(JSON.stringify(db2.prepare('SELECT * FROM audit_event').all())).not.toContain(code)
+    } finally {
+      db2.close()
+    }
+  })
 })

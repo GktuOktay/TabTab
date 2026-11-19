@@ -5,8 +5,8 @@ import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { ceoOf, parse } from '../http/route-kit.js'
 
-// İlk kurulum sihirbazı uçları. `GET /setup` ve `GET /setup/environment` YALNIZ ilk passkey kaydedilene kadar kimliksiz;
-// ilk passkeyden sonra yalnız CEO oturumu (aksi 401). `ortam` adımı da aynı pencerede kimliksiz tamamlanabilir (sistem principal'ı).
+// İlk kurulum sihirbazı uçları. `GET /setup` ve `GET /setup/environment` YALNIZ süper admin oluşturulana kadar kimliksiz;
+// admin oluşunca yalnız CEO oturumu (aksi 401, ADR-0008). Adımları tamamlamak her zaman oturum ister.
 
 const STEP = '[a-z]{3,10}'
 const SETUP_SYSTEM: Principal = { kind: 'system', job: 'setup' }
@@ -22,11 +22,13 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
   const unauthenticated = (): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
 
-  /** Kimliksiz pencere: yalnız passkey yokken. Sonrasında CEO oturumu şart (ajan Bearer'ı reddedilir). */
+  /** Kimliksiz pencere: yalnız admin yokken (okuma). Sonrasında CEO oturumu şart (ajan Bearer'ı reddedilir). */
   const gate = (request: FastifyRequest, action: string): Principal => {
-    if (setup.preCredential()) return request.principal ?? SETUP_SYSTEM
     const p = request.principal
-    if (!p) throw unauthenticated()
+    if (!p) {
+      if (setup.preAdmin()) return SETUP_SYSTEM
+      throw unauthenticated()
+    }
     const r = authorize(p, action)
     if (!r.ok) throw denyToError(r)
     return p
@@ -51,10 +53,9 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.post(`/setup/steps/:id(${STEP})::complete`, { config: { auth: 'public' } }, async (request, reply) => {
     const id = (request.params as { id: string }).id
-    // Kimliksiz yalnız `ortam`; öteki adımlar oturum ister.
-    const pre = setup.preCredential() && id === 'ortam'
-    const p = pre ? (request.principal ?? SETUP_SYSTEM) : gate(request, 'completeSetupStep')
-    if (!pre && setup.preCredential()) throw unauthenticated()
+    // Adım tamamlama her zaman oturum ister (kimliksiz pencere yalnız okuma).
+    if (!request.principal) throw unauthenticated()
+    const p = gate(request, 'completeSetupStep')
     return reply.header('cache-control', 'no-store').send(await setup.complete(p, id, request.id))
   })
 

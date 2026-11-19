@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import type { CreateApprovalInput, DecideApprovalInput } from '@tabtab/api-contract'
 import { approveChallenge, checkRequestApproval, keyFor, policyKindFor, routeApproval, sha256Hex, type Approval as DApproval, type PolicyKind, type Principal } from '@tabtab/domain'
-import { assertionMissing, nonceMissing, parseAssertion } from '../core/assertion.js'
+import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
@@ -19,7 +19,7 @@ import type { PolicyService } from './policy.js'
 
 // Onay ve zarf onayı (T-20; K-11, K-34): imza onayı spec durum makinesinden doğar; zarf onayı (`push`, `deploy`, `silme`)
 // ajan ya da CEO açar. Karar `POST /approvals/{id}/decide`: imza onayı = `SpecService.sign` (tek imza yolu), imza reddi = değişiklik
-// isteği (WebAuthn yok), zarf onayı ve reddi = WebAuthn assertion + `tabtab-approve-v1` challenge'ı + olay çapası.
+// isteği (WebAuthn yok), zarf onayı ve reddi = CEO oturumu (ADR-0008) ya da isteğe bağlı passkey assertion + `tabtab-approve-v1` challenge'ı + olay çapası.
 
 type ApprovalView = ReturnType<typeof mapApproval>
 const sys = Scope.of({ kind: 'system', job: 'approval' })
@@ -143,7 +143,7 @@ export class ApprovalService {
     })
   }
 
-  /** Politikası `auto` olan onay açılışında: yan etkileri (örn. git yürütmesi) satır kalıcı olduktan sonra tetikler. `webauthn`/`session` onaylarda no-op. */
+  /** Politikası `auto` olan onay açılışında: yan etkileri (örn. git yürütmesi) satır kalıcı olduktan sonra tetikler. `session`/`webauthn` onaylarda no-op. */
   async settleAuto(approvalId: string): Promise<void> {
     const ap = this.d.specs.rawApproval(approvalId)
     if (!ap || ap.auth_mode !== 'auto' || ap.status !== 'approved' || ap.decided_by !== 'policy') return
@@ -170,15 +170,13 @@ export class ApprovalService {
     assertMatch(match, cur)
     const spec = cur.spec_id ? specs.rawSpec(cur.spec_id) : null
     const dspec = spec ? toDomain(loadAgg(specs, spec)) : undefined
-    // `session` politikasında passkey aranmaz (CEO oturumu yeter); `webauthn`ta assertion şart (domain bunu `webauthn_required` ile reddeder).
-    const sessionOk = cur.auth_mode === 'session' && cur.type !== 'imza'
-    const route = unwrap(routeApproval(domainApproval(cur), dspec, input.decision, input.note ?? '', ctx.principal, input.assertion !== undefined || sessionOk))
+    // ADR-0008: CEO oturumu yeter (`session`); passkey yalnız politika kipi `webauthn` ise şart (domain `webauthn_required` ile reddeder).
+    const needPasskey = cur.auth_mode === 'webauthn'
+    const route = unwrap(routeApproval(domainApproval(cur), dspec, input.decision, input.note ?? '', ctx.principal, input.assertion !== undefined || !needPasskey))
     const fresh = (): ApprovalRow => specs.rawApproval(cur.id)!
     if (route.route === 'sign') {
-      if (input.assertion === undefined) throw assertionMissing()
-      if (input.nonce === undefined) throw nonceMissing()
       if (input.versionN === undefined || input.bodyHash === undefined) throw validation({ path: input.versionN === undefined ? 'versionN' : 'bodyHash', code: 'required' })
-      const w = await this.specSvc.sign(ctx, spec!.id, null, { versionN: input.versionN, bodyHash: input.bodyHash, nonce: input.nonce, assertion: input.assertion }, input.note)
+      const w = await this.specSvc.sign(ctx, spec!.id, null, { versionN: input.versionN, bodyHash: input.bodyHash, ...(input.nonce !== undefined ? { nonce: input.nonce } : {}), ...(input.assertion !== undefined ? { assertion: input.assertion } : {}) }, input.note)
       const row = fresh()
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }
@@ -187,26 +185,26 @@ export class ApprovalService {
       const row = fresh()
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }
-    // Zarf (push, deploy, silme): `webauthn` kipinde onay ve ret passkey ister (challenge karar yönünü de bağlar); `session` kipinde CEO oturumu yeter.
+    // Zarf (push, deploy, silme): CEO oturumu yeter; `webauthn` kipinde onay ve ret passkey ister (challenge karar yönünü de bağlar).
     if (ctx.principal.kind !== 'ceo' || !ctx.principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
-    let credentialId: string | null = null
-    if (!sessionOk) {
-      if (input.assertion === undefined) throw assertionMissing()
-      if (input.nonce === undefined) throw nonceMissing()
-      const assertion = parseAssertion(input.assertion)
-      await this.d.identity.verifyBound({ sessionId: ctx.principal.sessionId, nonce: input.nonce, subjectType: 'approval', subjectId: cur.id, purpose: 'approve', recompute: (nonce) => this.challenge(cur, input.decision, nonce), assertion })
-      credentialId = assertion.id
-    }
+    const sessionId = ctx.principal.sessionId
+    const proof = await proveStep({
+      require: needPasskey,
+      assertion: input.assertion,
+      nonce: input.nonce,
+      verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'approval', subjectId: cur.id, purpose: 'approve', recompute: (n) => this.challenge(cur, input.decision, n), assertion }),
+    })
+    const credentialId = proof.method === 'passkey' ? proof.credentialId : null
     const written = this.d.uow.write(ctx, (tx) => {
       const now = clock.nowIso()
       const again = specs.approvalByRef(scope, ref)
       if (!again) throw notFound()
       assertMatch(match, again)
       if (again.status !== 'pending') throw ruleViolation('approval_stale', `${again.key} zaten karara bağlanmış.`)
-      specs.updateApproval(cur.id, { status: input.decision, decided_by: 'ceo', decided_at: now, decision_note: input.note ?? null, assertion_json: sessionOk ? null : JSON.stringify(input.assertion) }, now)
+      specs.updateApproval(cur.id, { status: input.decision, decided_by: 'ceo', decided_at: now, decision_note: input.note ?? null, assertion_json: proof.method === 'passkey' ? JSON.stringify(input.assertion) : null }, now)
       this.d.notifications.markRecordRead('approval', cur.id, ['onay'])
       tx.audit(
-        { action: 'decideApproval', recordType: 'approval', recordId: cur.id, ...auditDiff({ status: 'pending' }, { status: input.decision, noteHash: input.note ? sha256Hex(input.note) : null }), summary: `${cur.key} ${input.decision === 'approved' ? 'onaylandı' : 'reddedildi'} (${cur.type})`, payload: { type: cur.type, authMode: sessionOk ? 'session' : 'webauthn', credentialId } },
+        { action: 'decideApproval', recordType: 'approval', recordId: cur.id, ...auditDiff({ status: 'pending' }, { status: input.decision, noteHash: input.note ? sha256Hex(input.note) : null }), summary: `${cur.key} ${input.decision === 'approved' ? 'onaylandı' : 'reddedildi'} (${cur.type})`, payload: { type: cur.type, authMode: proof.method, credentialId } },
         { anchor: true },
       )
       const row = fresh()

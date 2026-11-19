@@ -35,7 +35,7 @@ export const statusAfterContent = (sp: Pick<Spec, 'gates'>): 'review' | 'awaitin
 /* ---------- K-4: canSign ---------- */
 
 export interface SignCheck {
-  /** Doğrulanmış WebAuthn assertion var mı (K-4b). */
+  /** Adım-yukarı kanıt tamam mı (K-4b): oturum yeterse servis true verir; passkey zorunluysa doğrulanmış assertion. */
   assertion: boolean
   /** İstemcinin imzaladığı sürüm ve özet (varsa güncelle karşılaştırılır; K-4f). */
   expectedVersion?: string
@@ -44,7 +44,7 @@ export interface SignCheck {
 
 export function canSign(sp: Spec, p: Principal, c: SignCheck): Result {
   if (p.kind !== 'ceo') return deny('agent_not_allowed', `Ajan (${actorOf(p)}) imzalayamaz.`)
-  if (!c.assertion) return deny('webauthn_required', 'İmza için passkey doğrulaması gerekir.')
+  if (!c.assertion) return deny('webauthn_required', 'İmza için passkey doğrulaması gerekir (politika: passkey).')
   if ((c.expectedVersion !== undefined && c.expectedVersion !== sp.version) || (c.expectedBodyHash !== undefined && c.expectedBodyHash !== hashBody(sp.body))) {
     return deny('version_conflict', `${sp.key}: imzalanan sürüm güncel değil.`)
   }
@@ -75,7 +75,7 @@ export interface SignPlan {
 }
 
 /** K-5 + SP-9. `canSign` geçtikten sonra çağrılır. Elle `blocked` yapılmış işler (`blockedBySpecId` yok) etkilenmez. */
-export function planSign(sp: Spec, w: { specs: ReadonlyArray<Spec>; issues: ReadonlyArray<Issue>; approvals: ReadonlyArray<Approval> }, at: string): SignPlan {
+export function planSign(sp: Spec, w: { specs: ReadonlyArray<Spec>; issues: ReadonlyArray<Issue>; approvals: ReadonlyArray<Approval> }, at: string, method: 'session' | 'passkey' = 'passkey'): SignPlan {
   const steps: UnblockStep[] = []
   const unblocked: string[] = []
   for (const t of w.issues) {
@@ -88,7 +88,7 @@ export function planSign(sp: Spec, w: { specs: ReadonlyArray<Spec>; issues: Read
     }
   }
   return {
-    signature: { by: 'ceo', at, version: sp.version, method: 'passkey', bodyHash: hashBody(sp.body), body: sp.body },
+    signature: { by: 'ceo', at, version: sp.version, method, bodyHash: hashBody(sp.body), body: sp.body },
     issues: steps,
     unblocked,
     approveApprovalIds: w.approvals.filter((a) => a.specId === sp.id && a.type === 'imza' && a.status === 'pending').map((a) => a.id),

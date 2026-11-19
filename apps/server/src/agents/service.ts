@@ -4,7 +4,7 @@ import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import type { IdentityService, RequestCtx } from '../auth/identity.js'
 import { sha256Hex } from '../auth/crypto.js'
-import type { AssertionInput } from '../auth/webauthn.js'
+import { proveStep } from '../core/assertion.js'
 import type { SignRegistry } from '../auth/sign.js'
 import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
@@ -213,25 +213,24 @@ export class AgentService {
   /* ---------- token ---------- */
 
   /**
-   * Token oluşturma (C+W, §10.4): assertion, `tabtab-token-v1` challenge'ına (agentId, kapsam+proje+süre özeti, nonce) bağlıdır;
+   * Token oluşturma (C+W, §10.4; ADR-0008: oturum yeter, assertion isteğe bağlı): assertion varsa `tabtab-token-v1` challenge'ına (agentId, kapsam+proje+süre özeti, nonce) bağlıdır;
    * istek değerleri challenge'ı değiştirirse doğrulama düşer. Düz token yalnız dönüş değeridir; hiçbir yere yazılmaz.
    */
   async createToken(
     agentId: string,
-    input: { scopes: string[]; projects: string[] | '*'; ttlDays: number; nonce: string; assertion: AssertionInput },
+    input: { scopes: string[]; projects: string[] | '*'; ttlDays: number; nonce?: string | undefined; assertion?: unknown },
     principal: Principal & { kind: 'ceo' },
     ctx: RequestCtx,
   ): Promise<{ tokenId: string; token: string }> {
     if (!principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     if (!this.exists(agentId)) throw notFound()
     const grant = normalizeGrant(input)
-    await this.d.identity.verifyBound({
-      sessionId: principal.sessionId,
-      nonce: input.nonce,
-      subjectType: 'token',
-      subjectId: agentId,
-      recompute: (nonce) => tokenChallenge({ agentId, ...grant, nonce }),
+    const sessionId = principal.sessionId
+    await proveStep({
+      require: false,
       assertion: input.assertion,
+      nonce: input.nonce,
+      verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'token', subjectId: agentId, recompute: (n) => tokenChallenge({ agentId, ...grant, nonce: n }), assertion }),
     })
     const tokenId = this.d.ids.next('tk')
     const token = generateToken(tokenId)

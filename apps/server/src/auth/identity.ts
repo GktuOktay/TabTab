@@ -4,6 +4,7 @@ import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
+import { proveStep } from '../core/assertion.js'
 import { ChallengeService, type ChallengePurpose } from './challenges.js'
 import { b64url } from './crypto.js'
 import { EnrollCodeService } from './enroll-codes.js'
@@ -11,8 +12,9 @@ import { SessionService, type CreatedSession } from './sessions.js'
 import { SignRegistry, type SignRequest } from './sign.js'
 import { AssertionError, WebAuthn, type AssertionInput, type AttestationInput, type StoredCredential } from './webauthn.js'
 
-// Kimlik akışları (spec-0001 §10.1-10.3, §20.4, §20.11): passkey kaydı (ilk kurulum, kurtarma, ek passkey), giriş,
-// çıkış, passkey listesi/silme ve imza/onay için bağlı assertion doğrulaması (`verifyBound`, T-20 da kullanır).
+// Passkey akışları (spec-0001 §10.1-10.3, §20.4, §20.11; ADR-0008: passkey İSTEĞE BAĞLI ek giriş/imza yöntemidir): kayıt (oturum +
+// parola yeniden doğrulaması, kurtarma, eski kayıt kodu), passkey ile giriş, liste/silme ve imza/onay için bağlı assertion
+// doğrulaması (`verifyBound`). Parola girişi `password-auth.ts`'tedir.
 // Tüm yazmalar tek işlemde ve denetimle birliktedir (§20.5); gizli değerler (kod, assertion, çerez) denetime girmez.
 
 export interface RequestCtx {
@@ -170,7 +172,7 @@ export class IdentityService {
   /* ---------- kayıt ---------- */
 
   /** `register/options`: üç yol birbirini dışlar (§20.4). Kodlar geçersizse hep aynı `401`. */
-  async registerOptions(input: { enrollCode: string } | { recoveryCode: string } | { assertion: AssertionInput; nonce: string }, principal: Principal | null) {
+  async registerOptions(input: { enrollCode: string } | { recoveryCode: string } | { sessionReauth: true } | { assertion: AssertionInput; nonce: string }, principal: Principal | null) {
     let subjectType: 'enroll' | 'recovery' | 'credential'
     let bind: Record<string, unknown> = {}
     let sessionId: string | undefined
@@ -185,6 +187,11 @@ export class IdentityService {
       if (!h) throw unauthenticated('Recovery code is not valid.')
       subjectType = 'recovery'
       bind = { codeHash: h }
+    } else if ('sessionReauth' in input) {
+      // Oturumlu süper admin, parolasını yeniden doğrulamış (rota): ek passkey kaydı (ADR-0008).
+      if (principal?.kind !== 'ceo' || !principal.sessionId) throw unauthenticated('A signed-in session is required.')
+      subjectType = 'credential'
+      sessionId = principal.sessionId
     } else {
       if (principal?.kind !== 'ceo' || !principal.sessionId) throw unauthenticated('A signed-in session is required.')
       await this.verifyBound({
@@ -309,7 +316,6 @@ export class IdentityService {
     const add = req.subjectId === 'add'
     if (!add) {
       if (!this.isKnownCredential(req.subjectId)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
-      if (this.activeCredentialCount() <= 1) throw new AppError(409, 'rule_violation', 'Last credential', 'The last active passkey cannot be removed.', { subcode: 'last_credential' })
     }
     const credentialId = add ? undefined : req.subjectId
     return {
@@ -318,22 +324,19 @@ export class IdentityService {
     }
   }
 
-  /** `DELETE /credentials/{id}` (C+W). Son etkin passkey silinemez; silme tüm diğer oturumları düşürür (V3.3.3). */
-  async deleteCredential(id: string, input: { nonce: string; assertion: AssertionInput }, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<void> {
+  /** `DELETE /credentials/{id}` (C+W). Oturum yeter, assertion isteğe bağlı; passkey isteğe bağlı olduğundan sonuncusu da silinebilir (parola kalır). Silme tüm diğer oturumları düşürür (V3.3.3). */
+  async deleteCredential(id: string, input: { nonce?: string | undefined; assertion?: unknown }, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<void> {
     if (!principal.sessionId) throw unauthenticated()
     const sessionId = principal.sessionId
-    await this.verifyBound({
-      sessionId,
-      nonce: input.nonce,
-      subjectType: 'credential',
-      subjectId: id,
-      recompute: (nonce) => credChallenge({ action: 'remove', credentialId: id, nonce }),
+    await proveStep({
+      require: false,
       assertion: input.assertion,
+      nonce: input.nonce,
+      verify: (assertion, nonce) => this.verifyBound({ sessionId, nonce, subjectType: 'credential', subjectId: id, recompute: (n) => credChallenge({ action: 'remove', credentialId: id, nonce: n }), assertion }),
     })
     this.d.db
       .transaction(() => {
         if (!this.isKnownCredential(id)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
-        if (this.activeCredentialCount() <= 1) throw new AppError(409, 'rule_violation', 'Last credential', 'The last active passkey cannot be removed.', { subcode: 'last_credential' })
         this.d.db.prepare('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?').run(this.d.clock.nowIso(), id)
         const dropped = this.d.sessions.revokeAll(sessionId)
         this.d.audit.append({ principal, action: 'deleteCredential', recordType: 'credential', recordId: id, summary: 'Passkey silindi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })

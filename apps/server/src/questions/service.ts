@@ -26,7 +26,7 @@ import {
   type Principal,
   type Question as DQuestion,
 } from '@tabtab/domain'
-import { assertionMissing, nonceMissing, parseAssertion } from '../core/assertion.js'
+import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
@@ -514,16 +514,12 @@ export class DecisionService {
       return cur
     }
     const pre = check()
-    if (input.assertion === undefined) throw assertionMissing()
-    if (input.nonce === undefined) throw nonceMissing()
-    const assertion = parseAssertion(input.assertion)
-    await this.d.identity.verifyBound({
-      sessionId,
+    await proveStep({
+      require: false,
+      assertion: input.assertion,
       nonce: input.nonce,
-      subjectType: 'decision',
-      subjectId: pre.id,
-      recompute: (nonce) => decideChallenge({ decisionId: pre.id, action: 'accept', optionId: input.optionId, nonce }),
-      assertion,
+      verify: (assertion, nonce) =>
+        this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'decision', subjectId: pre.id, recompute: (n) => decideChallenge({ decisionId: pre.id, action: 'accept', optionId: input.optionId, nonce: n }), assertion }),
     })
     return this.d.uow.write(ctx, (tx) => {
       const cur = check()
@@ -548,11 +544,13 @@ export class DecisionService {
       return cur
     }
     const pre = check()
-    if (input.assertion === undefined) throw assertionMissing()
-    if (input.nonce === undefined) throw nonceMissing()
-    const assertion = parseAssertion(input.assertion)
     const next = { title: input.title, context: input.context, options: input.options }
-    await this.d.identity.verifyBound({ sessionId, nonce: input.nonce, subjectType: 'decision', subjectId: pre.id, recompute: (nonce) => decideChallenge({ decisionId: pre.id, action: 'supersede', newDecision: next, nonce }), assertion })
+    await proveStep({
+      require: false,
+      assertion: input.assertion,
+      nonce: input.nonce,
+      verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'decision', subjectId: pre.id, recompute: (n) => decideChallenge({ decisionId: pre.id, action: 'supersede', newDecision: next, nonce: n }), assertion }),
+    })
     return this.d.uow.write(ctx, (tx) => {
       const cur = check()
       const project = repo.projectByRef(Scope.of({ kind: 'system', job: 'supersede' }), cur.project_id)!

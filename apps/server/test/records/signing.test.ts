@@ -123,7 +123,7 @@ describe('T-20 imza challenge\'ı (§10.3, KA-6)', () => {
     expect(ok.statusCode, ok.body).toBe(200)
   })
 
-  it('ön koşullar: assertion yok 403 webauthn_required; ETag yok 428, eski 412; ajan 403 agent_not_allowed + denied; yanlış sürüm/özet 409 version_conflict', async () => {
+  it('ön koşullar: ETag yok 428, eski 412; ajan 403 agent_not_allowed + denied; yanlış sürüm/özet 409 version_conflict', async () => {
     w = await recEnv()
     const p = await w.project()
     const spec = await ready(p.id)
@@ -134,8 +134,6 @@ describe('T-20 imza challenge\'ı (§10.3, KA-6)', () => {
     const agr = await ag.req('POST', `/specs/${spec.id}/sign`, { body: full, headers: { 'if-match': cur.etag } })
     expect([agr.statusCode, problem(agr).code]).toEqual([403, 'agent_not_allowed'])
     expect(w.env.auditRows("action='signSpec' AND result='denied'")[0]).toMatchObject({ actor_kind: 'agent', token_id: ag.tokenId })
-    const noW = await w.ceoMatch('POST', `/specs/${spec.id}/sign`, cur.etag, { versionN: 1, bodyHash: spec.bodyHash, nonce: sb.nonce })
-    expect([noW.statusCode, problem(noW).code]).toEqual([403, 'webauthn_required'])
     expect((await w.ceo('POST', `/specs/${spec.id}/sign`, { body: full })).statusCode).toBe(428)
     expect((await w.ceoMatch('POST', `/specs/${spec.id}/sign`, `W/"${spec.id}:9"`, full)).statusCode).toBe(412)
     const wrongHash = await w.ceoMatch('POST', `/specs/${spec.id}/sign`, cur.etag, { ...full, bodyHash: 'a'.repeat(64) })
@@ -218,8 +216,9 @@ describe('T-20 onaylar: imza onayı (K-11, KA-10) ve zarf onayı (K-34)', () => 
     const o = await w.ceo('POST', '/sign/options', { body: { subjectType: 'approval', subjectId: a.id } })
     expect(o.statusCode, o.body).toBe(200)
     expect(row('webauthn_challenge', 'nonce = ?', body(o).nonce)).toMatchObject({ subject_type: 'spec', subject_id: spec.id })
-    const noAssertion = await w.ceoMatch('POST', `/approvals/${a.id}/decide`, `W/"${a.id}:1"`, { decision: 'approved' })
-    expect([noAssertion.statusCode, problem(noAssertion).code]).toEqual([403, 'webauthn_required'])
+    // versionN/bodyHash olmadan imza onayı verilemez (özet bağlaması zorunlu; oturum kanıtı olsa da)
+    const noBind = await w.ceoMatch('POST', `/approvals/${a.id}/decide`, `W/"${a.id}:1"`, { decision: 'approved' })
+    expect([noBind.statusCode, problem(noBind).code]).toEqual([422, 'validation_failed'])
     const r = await w.ceoMatch('POST', `/approvals/${a.id}/decide`, `W/"${a.id}:1"`, { decision: 'approved', note: 'tamam', versionN: 1, bodyHash: spec.bodyHash, nonce: body(o).nonce, assertion: w.auth.assertion(body(o).challenge) })
     expect(r.statusCode, r.body).toBe(200)
     expect(body(r)).toMatchObject({ status: 'approved', decision: { by: 'ceo', note: 'tamam' } })
@@ -267,6 +266,8 @@ describe('T-20 onaylar: imza onayı (K-11, KA-10) ve zarf onayı (K-34)', () => 
     const p = await w.project()
     const a = await w.agent('devops', ['read', 'write:approvals'])
     const b = await w.agent('other-devops', ['read', 'write:approvals'])
+    // ADR-0008: varsayılan oturum onayı; passkey yolunu sınamak için politika `webauthn` (isteğe bağlı ek sıkılık)
+    expect((await w.ceo('PUT', '/approval-policies/git_push', { body: { mode: 'webauthn' } })).statusCode).toBe(200)
     const input = { projectId: p.id, type: 'push', action: 'main dalına push', impact: 'canlıya gider', reversible: false, evidence: ['test yeşil', 'PR #4'] }
     expect((await a.req('POST', '/approvals', { body: input })).statusCode).toBe(428)
     const created = await a.req('POST', '/approvals', { body: input, headers: { 'idempotency-key': idemKey() } })
@@ -278,7 +279,7 @@ describe('T-20 onaylar: imza onayı (K-11, KA-10) ve zarf onayı (K-34)', () => 
     expect(body(await b.req('GET', '/approvals')).total).toBe(0) // yalnız kendi istekleri
     expect((await b.req('GET', `/approvals/${ap.id}`)).statusCode).toBe(404)
     expect((await a.req('GET', `/approvals/${ap.id}`)).statusCode).toBe(200)
-    // WebAuthn şart: onay da ret de
+    // politika webauthn: onay da ret de passkey ister
     const etag = etagOf(created)
     const noW = await w.ceoMatch('POST', `/approvals/${ap.id}/decide`, etag, { decision: 'rejected', note: 'hayır' })
     expect([noW.statusCode, problem(noW).code]).toEqual([403, 'webauthn_required'])

@@ -160,9 +160,9 @@ export class CaptureService {
       set('rejected', null, null)
       return
     }
-    // Kapılar git eylemiyle aynı: onay satırı `approved`, WebAuthn assertion'ı kayıtlı ve karar CEO'dan.
+    // Kapılar git eylemiyle aynı: onay satırı `approved`, karar CEO'dan (oturum); `webauthn` kipinde assertion da kayıtlı olmalı.
     const ap = this.d.specs.rawApproval(approvalId)
-    if (!ap || ap.status !== 'approved' || ap.assertion_json === null || ap.decided_by !== 'ceo') {
+    if (!ap || ap.status !== 'approved' || (ap.auth_mode === 'webauthn' && ap.assertion_json === null) || ap.decided_by !== 'ceo') {
       set('failed', null, 'not_approved')
       return
     }

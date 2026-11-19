@@ -204,6 +204,126 @@
         ],
         "additionalProperties": false
       },
+      "AuthStatus": {
+        "type": "object",
+        "properties": {
+          "adminExists": {
+            "type": "boolean"
+          },
+          "setupCodeRequired": {
+            "type": "boolean"
+          },
+          "passkeyLogin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adminExists",
+          "setupCodeRequired",
+          "passkeyLogin"
+        ],
+        "additionalProperties": false
+      },
+      "LoginVerifyResponse": {
+        "type": "object",
+        "properties": {
+          "csrfToken": {
+            "type": "string",
+            "minLength": 16
+          }
+        },
+        "required": [
+          "csrfToken"
+        ],
+        "additionalProperties": false
+      },
+      "SetupAdminRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256
+          },
+          "setupCode": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "Username": {
+        "type": "string",
+        "pattern": "^[a-z0-9._-]{3,40}$"
+      },
+      "PasswordLoginRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "additionalProperties": false
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 256
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "code",
+          "newPassword"
+        ],
+        "additionalProperties": false
+      },
       "RegisterOptionsResponse": {
         "type": "object",
         "properties": {
@@ -229,6 +349,20 @@
       },
       "RegisterOptionsRequest": {
         "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "password"
+            ],
+            "additionalProperties": false
+          },
           {
             "type": "object",
             "properties": {
@@ -501,19 +635,6 @@
         "type": "object",
         "additionalProperties": {}
       },
-      "LoginVerifyResponse": {
-        "type": "object",
-        "properties": {
-          "csrfToken": {
-            "type": "string",
-            "minLength": 16
-          }
-        },
-        "required": [
-          "csrfToken"
-        ],
-        "additionalProperties": false
-      },
       "LoginVerifyRequest": {
         "type": "object",
         "properties": {
@@ -546,6 +667,9 @@
               },
               "customerView": {
                 "type": "boolean"
+              },
+              "username": {
+                "type": "string"
               },
               "recoveryReview": {
                 "type": "boolean"
@@ -713,10 +837,6 @@
             "pattern": "^[A-Za-z0-9_-]+$"
           }
         },
-        "required": [
-          "assertion",
-          "nonce"
-        ],
         "additionalProperties": false
       },
       "Agent": {
@@ -936,9 +1056,7 @@
         "required": [
           "scopes",
           "projects",
-          "ttlDays",
-          "assertion",
-          "nonce"
+          "ttlDays"
         ],
         "additionalProperties": false
       },
@@ -5187,6 +5305,7 @@
           "method": {
             "type": "string",
             "enum": [
+              "session",
               "passkey",
               "demo"
             ]
@@ -5578,9 +5697,7 @@
         },
         "required": [
           "versionN",
-          "bodyHash",
-          "nonce",
-          "assertion"
+          "bodyHash"
         ],
         "additionalProperties": false
       },
@@ -5638,6 +5755,7 @@
           "method": {
             "type": "string",
             "enum": [
+              "session",
               "passkey",
               "demo"
             ]
@@ -9496,9 +9614,7 @@
           }
         },
         "required": [
-          "mode",
-          "nonce",
-          "assertion"
+          "mode"
         ],
         "additionalProperties": false
       },
@@ -14802,7 +14918,7 @@
           "phase": {
             "type": "string",
             "enum": [
-              "pre-passkey",
+              "pre-admin",
               "ready"
             ]
           },
@@ -14820,8 +14936,8 @@
               "null"
             ],
             "enum": [
+              "admin",
               "ortam",
-              "passkey",
               "yedek",
               "proje",
               "ajan",
@@ -14881,8 +14997,8 @@
           "id": {
             "type": "string",
             "enum": [
+              "admin",
               "ortam",
-              "passkey",
               "yedek",
               "proje",
               "ajan",
@@ -15463,6 +15579,276 @@
         }
       }
     },
+    "/auth/status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Giriş durumu (admin var mı, kurulum kodu gerekir mi)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/setup-admin": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "İlk süper admini oluştur",
+        "description": "Yalnız süper admin yokken ve istek loopback adresten ya da sunucu günlüğündeki tek kullanımlık kurulum koduyla gelirse (aksi 403). Oturum açar: Set-Cookie + csrfToken. İkinci çağrı 409.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupAdminRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginVerifyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Kullanıcı adı + parola ile giriş",
+        "description": "Başarısız denemelerde artan bekleme (kilit, `429` + Retry-After). Set-Cookie: __Host-tt_sid; gövdede csrfToken.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginVerifyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Parolayı değiştir",
+        "description": "Mevcut parola şart (yeniden doğrulama). Diğer oturumlar düşer.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/password/reset": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Parolayı sıfırla (host CLI kodu)",
+        "description": "Kod host konsolunda `reset-password` ile üretilir (10 dk, tek kullanım). Tüm oturumlar düşer.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/register/options": {
       "post": {
         "tags": [
@@ -15994,16 +16380,6 @@
             }
           },
           "403": {
-            "description": "Problem",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
@@ -30637,7 +31013,7 @@
           "git"
         ],
         "summary": "Git eylemi iste (onay açar)",
-        "description": "Eylemi YÜRÜTMEZ: zarf onayı açar. CEO passkey ile onaylayınca yürür.",
+        "description": "Eylemi YÜRÜTMEZ: zarf onayı açar. CEO oturumuyla (politika `webauthn` ise passkey ile) onaylayınca yürür.",
         "security": [
           {
             "cookieAuth": [],
@@ -30915,7 +31291,7 @@
           "approvals"
         ],
         "summary": "Onay politikasını değiştir",
-        "description": "Yalnız CEO + passkey (`/sign/options` subjectType `policy`). Ajan 403. Alt sınırın altına inen kip 422 `validation_failed` (`mode: below_floor`). Denetlenir ve çapalanır.",
+        "description": "Yalnız CEO (oturum yeter; passkey isteğe bağlı: `/sign/options` subjectType `policy`). Ajan 403. Alt sınırın altına inen kip 422 `validation_failed` (`mode: below_floor`). Denetlenir ve çapalanır.",
         "security": [
           {
             "cookieAuth": [],
@@ -38055,7 +38431,7 @@
           "setup"
         ],
         "summary": "Kurulum durumu",
-        "description": "İlk passkey kaydedilene kadar kimliksiz; sonrasında yalnız CEO oturumu (401).",
+        "description": "Süper admin oluşturulana kadar kimliksiz; sonrasında yalnız CEO oturumu (401).",
         "security": [],
         "responses": {
           "200": {
@@ -38212,7 +38588,7 @@
           "setup"
         ],
         "summary": "Kurulum adımını tamamla",
-        "description": "`ortam` adımı yalnız ilk passkeyden önce kimliksiz tamamlanabilir. Sunucu adımı yeniden doğrular.",
+        "description": "Sunucu adımı yeniden doğrular (`admin` adımı süper admin oluşturulunca kendiliğinden tamamlanır).",
         "security": [
           {
             "cookieAuth": [],
@@ -38224,8 +38600,8 @@
             "schema": {
               "type": "string",
               "enum": [
+                "admin",
                 "ortam",
-                "passkey",
                 "yedek",
                 "proje",
                 "ajan",
@@ -38302,8 +38678,8 @@
             "schema": {
               "type": "string",
               "enum": [
+                "admin",
                 "ortam",
-                "passkey",
                 "yedek",
                 "proje",
                 "ajan",
@@ -38400,8 +38776,8 @@
             "schema": {
               "type": "string",
               "enum": [
+                "admin",
                 "ortam",
-                "passkey",
                 "yedek",
                 "proje",
                 "ajan",

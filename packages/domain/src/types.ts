@@ -306,8 +306,8 @@ export interface SpecSignature {
   by: 'ceo'
   at: string
   version: string
-  /** `demo`: demo-seed satırı; arayüz "örnek imza" etiketi gösterir, hiçbir zaman geçerli imza sayılmaz. */
-  method: 'passkey' | 'demo'
+  /** `session`: oturumlu süper admin imzası (ADR-0008); `passkey`: isteğe bağlı WebAuthn; `demo`: demo-seed satırı (örnek etiketi, geçerli sayılmaz). */
+  method: 'session' | 'passkey' | 'demo'
   /** İmzalanan gövdenin özeti (`mocks/hash.ts`): imzadan sonra metin değiştiyse uyuşmaz. */
   bodyHash: string
   /** İmza anındaki gövde: "imzadan sonra değişen paragraf" bununla karşılaştırılır. */

@@ -11,6 +11,7 @@ import { EnrollCodeService } from './auth/enroll-codes.js'
 import { IdentityService } from './auth/identity.js'
 import { SessionService } from './auth/sessions.js'
 import { SignRegistry } from './auth/sign.js'
+import { PasswordAuthService } from './auth/password-auth.js'
 import { WebAuthn } from './auth/webauthn.js'
 import type { Config } from './config.js'
 import type { Db } from './db/connection.js'
@@ -64,6 +65,8 @@ export interface Services {
   codes: EnrollCodeService
   sign: SignRegistry
   identity: IdentityService
+  /** ADR-0008: parola girişi, süper admin, kilit, parola değiştirme/sıfırlama. */
+  password: PasswordAuthService
   agents: AgentService
   idempotency: SecretIdempotency
   /** Genel Idempotency matrisi (T-15). */
@@ -135,12 +138,13 @@ export interface ServicesDeps {
 }
 
 export function createServices(d: ServicesDeps): Services {
-  const sessions = new SessionService(d.db, d.clock)
+  const sessions = new SessionService(d.db, d.clock, d.config.sessionIdleMs)
   const challenges = new ChallengeService(d.db, d.clock)
   const codes = new EnrollCodeService(d.db, d.clock)
   const sign = new SignRegistry()
   const webauthn = new WebAuthn({ rpId: d.config.rpId, origin: d.config.origin })
   const identity = new IdentityService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
+  const password = new PasswordAuthService({ db: d.db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions })
   const agents = new AgentService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(d.db)
   const events = new EventService(d.db, d.clock, d.ids)
@@ -173,6 +177,7 @@ export function createServices(d: ServicesDeps): Services {
     codes,
     sign,
     identity,
+    password,
     agents,
     idempotency: new SecretIdempotency(d.db, d.clock),
     idem: new IdempotencyStore(d.db, d.clock),

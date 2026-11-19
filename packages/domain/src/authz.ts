@@ -2,7 +2,8 @@
  * Yetki matrisi (K-1, spec-0001 §7.2, §20). Tek tablo: `AGENT_ACTIONS` ondan türetilir.
  * Saf: I/O yok. Principal yalnız kimlik doğrulama katmanında üretilir; burası onu yalnız okur.
  *
- * Gösterim: C = CEO oturumu, A = ajan token'ı, W = WebAuthn assertion (C+W).
+ * Gösterim: C = CEO oturumu, A = ajan token'ı, W = (isteğe bağlı) passkey ile ek kanıt (C+W). ADR-0008: oturum yeter; passkey
+ * yalnız politika kipi `webauthn` ise zorunludur (`ctx.requireAssertion`), hiçbir yerde varsayılan olarak zorlanmaz.
  */
 import type { GateName, Principal, Scope } from './types.js'
 import { deny, ok, type Result } from './result.js'
@@ -12,7 +13,7 @@ export interface ActionDef {
   agent: boolean
   /** Ajan için gereken token kapsamı. `'gate'`: `gate:<ctx.gate>`. */
   scope?: Scope | 'gate'
-  /** CEO için WebAuthn assertion şart (C+W). */
+  /** C+W: yüksek etkili eylem; CEO oturumu yeter, passkey assertion isteğe bağlıdır (politika `webauthn` kipinde şart). */
   webauthn?: boolean
   /** Müşteri görünümünde (önizleme) yazma yasaktır; okuma/oturum eylemleri hariç tutulur. */
   mutating: boolean
@@ -55,7 +56,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   decideApproval: C(),
   decideEnvelopeApproval: C({ webauthn: true }),
   requestApproval: A('write:approvals'),
-  /** WP-14: onay politikasını yalnız CEO ve passkey ile değiştirir; ajan yalnız okur (`readRecords`). */
+  /** WP-14: onay politikasını yalnız CEO değiştirir (oturum yeter, ADR-0008); ajan yalnız okur (`readRecords`). */
   setApprovalPolicy: C({ webauthn: true }),
   setLane: C(),
   addGate: A('write:specs'),
@@ -236,8 +237,10 @@ export interface AuthzContext {
   projectId?: string
   /** `passGate`/`closeFinding` için kapı. */
   gate?: GateName
-  /** WebAuthn assertion doğrulandı mı (sunucu doğrular; mock simüle eder). `C+W` eylemler için gerekli. */
+  /** WebAuthn assertion doğrulandı mı (sunucu doğrular; mock simüle eder). */
   assertion?: boolean
+  /** Politika passkey zorunlu kılıyorsa true (ADR-0008); `C+W` eylemde assertion yoksa `webauthn_required`. */
+  requireAssertion?: boolean
 }
 
 /**
@@ -249,7 +252,7 @@ export function authorize(p: Principal, action: string, ctx: AuthzContext = {}):
   if (!def) return deny('forbidden', `Bilinmeyen eylem: ${action}.`)
   if (p.kind === 'ceo') {
     if (p.customerView && def.mutating) return deny('customer_view_readonly', 'Müşteri görünümü salt okunurdur.')
-    if (def.webauthn && !ctx.assertion) return deny('webauthn_required', `${action} için passkey doğrulaması gerekir.`)
+    if (def.webauthn && ctx.requireAssertion && !ctx.assertion) return deny('webauthn_required', `${action} için passkey doğrulaması gerekir.`)
     return ok()
   }
   if (p.kind === 'system') return deny('agent_not_allowed', `Sistem (${p.job}) ${action} eylemini yapamaz.`)

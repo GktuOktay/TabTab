@@ -37,8 +37,8 @@ export const CreateApprovalInput = z
   .openapi('CreateApprovalInput')
 
 /**
- * İmza türünde `versionN` + `bodyHash` + `nonce` + `assertion` (onay = spec imzası, §20.11); ret WebAuthn istemez (K-9) —
- * zarf türlerinde (push/deploy/silme) hem onay hem ret assertion ister. Eksik assertion `403 webauthn_required`; servis denetler.
+ * İmza türünde `versionN` + `bodyHash` (onay = spec imzası, §20.11; oturum yeter, ADR-0008); `nonce` + `assertion` yalnız isteğe bağlı passkey
+ * için. Ret WebAuthn istemez (K-9). Zarf türlerinde politika `webauthn` ise assertion şart; eksikse `403 webauthn_required` (servis denetler).
  */
 export const DecideApprovalInput = z
   .strictObject({

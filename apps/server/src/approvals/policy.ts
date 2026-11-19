@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import type { SetApprovalPolicyInput } from '@tabtab/api-contract'
 import { checkPolicyChange, effectiveMode, isImmutable, isPolicyKind, policyChallenge, POLICY_DEFAULT, POLICY_FLOOR, POLICY_KINDS, type Principal, type PolicyKind, type PolicyMode } from '@tabtab/domain'
-import { parseAssertion } from '../core/assertion.js'
+import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
@@ -22,6 +22,12 @@ interface PolicyRow {
 
 const GLOBAL = '*'
 const sys = Scope.of({ kind: 'system', job: 'policy' })
+
+/** Bir proje (ya da genel) için etkin politika kipi; hem onay açılışı hem imza ucu (spec_sign) kullanır. */
+export function effectivePolicyMode(db: CoreDeps['db'], projectId: string | null, kind: PolicyKind): { mode: PolicyMode; source: 'default' | 'global' | 'project' } {
+  const get = (scope: string): PolicyMode | undefined => (db.prepare('SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?').get(scope, kind) as { mode: PolicyMode } | undefined)?.mode
+  return effectiveMode(kind, { global: get(GLOBAL), ...(projectId ? { project: get(projectId) } : {}) })
+}
 
 export interface PolicyView {
   kind: PolicyKind
@@ -56,8 +62,7 @@ export class PolicyService {
 
   /** Bir proje (ya da genel) için etkin kip. Onay açılırken ve ajan okumasında tek kaynak. */
   effective(projectId: string | null, kind: PolicyKind): { mode: PolicyMode; source: 'default' | 'global' | 'project' } {
-    const get = (scope: string): PolicyMode | undefined => (this.d.db.prepare('SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?').get(scope, kind) as { mode: PolicyMode } | undefined)?.mode
-    return effectiveMode(kind, { global: get(GLOBAL), ...(projectId ? { project: get(projectId) } : {}) })
+    return effectivePolicyMode(this.d.db, projectId, kind)
   }
 
   list(p: Principal, projectRef?: string): { projectId: string | null; items: PolicyView[] } {
@@ -73,7 +78,7 @@ export class PolicyService {
     return { projectId, items }
   }
 
-  /** Değişiklik: CEO + passkey. `mode: null` proje geçersiz kılmasını kaldırır. */
+  /** Değişiklik: CEO oturumu (passkey isteğe bağlı). `mode: null` proje geçersiz kılmasını kaldırır. */
   async set(ctx: WriteCtx, kindParam: string, input: z.infer<typeof SetApprovalPolicyInput>): Promise<Written<{ projectId: string | null; items: PolicyView[] }>> {
     if (!isPolicyKind(kindParam)) throw notFound()
     const kind: PolicyKind = kindParam
@@ -83,15 +88,20 @@ export class PolicyService {
     if (input.mode !== null) unwrap(checkPolicyChange(kind, input.mode))
     const scope = project ? project.id : GLOBAL
     const modeKey = input.mode ?? 'inherit'
-    const assertion = parseAssertion(input.assertion)
-    await this.d.identity.verifyBound({ sessionId: principal.sessionId, nonce: input.nonce, subjectType: 'policy', subjectId: `${input.project ?? GLOBAL}:${kind}`, recompute: (nonce) => policyChallenge({ scope: input.project ?? GLOBAL, kind, mode: modeKey, nonce }), assertion })
+    const sessionId = principal.sessionId
+    const proof = await proveStep({
+      require: false,
+      assertion: input.assertion,
+      nonce: input.nonce,
+      verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'policy', subjectId: `${input.project ?? GLOBAL}:${kind}`, recompute: (n) => policyChallenge({ scope: input.project ?? GLOBAL, kind, mode: modeKey, nonce: n }), assertion }),
+    })
     const w = this.d.uow.write(ctx, (tx) => {
       const now = this.d.clock.nowIso()
       const prev = (this.d.db.prepare('SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?').get(scope, kind) as { mode: PolicyMode } | undefined)?.mode ?? null
       if (input.mode === null) this.d.db.prepare('DELETE FROM approval_policy WHERE scope = ? AND kind = ?').run(scope, kind)
       else this.d.db.prepare('INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at').run(scope, kind, input.mode, now, 'ceo')
       tx.audit(
-        { action: 'setApprovalPolicy', recordType: 'approval_policy', recordId: `${scope}:${kind}`, ...auditDiff({ mode: prev }, { mode: input.mode }), summary: `Onay politikası: ${kind} ${project ? `(${project.code}) ` : ''}${prev ?? 'varsayılan'} → ${input.mode ?? 'devral'}`, payload: { kind, scope, mode: input.mode, credentialId: assertion.id } },
+        { action: 'setApprovalPolicy', recordType: 'approval_policy', recordId: `${scope}:${kind}`, ...auditDiff({ mode: prev }, { mode: input.mode }), summary: `Onay politikası: ${kind} ${project ? `(${project.code}) ` : ''}${prev ?? 'varsayılan'} → ${input.mode ?? 'devral'}`, payload: { kind, scope, mode: input.mode, authMethod: proof.method, ...(proof.method === 'passkey' ? { credentialId: proof.credentialId } : {}) } },
         { anchor: true },
       )
       return this.list(principal, project?.id)

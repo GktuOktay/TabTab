@@ -36,6 +36,7 @@ export const D1 = { startDate: '2026-01-01', targetDate: '2026-12-31' }
 
 export async function workEnv(configOver: Record<string, string> = {}, extra: Parameters<typeof identityEnv>[1] = {}): Promise<WorkEnv> {
   const env = identityEnv(configOver, extra)
+  await env.seedAdmin()
   const { auth, session } = await env.enroll()
   const ceo: WorkEnv['ceo'] = (method, path, o = {}) => env.req(method, path, { session, ...(o.body !== undefined ? { body: o.body } : {}), ...(o.headers ? { headers: o.headers } : {}) })
   const w: WorkEnv = {

@@ -9,9 +9,14 @@ import { createServices, type ServicesDeps } from '../../src/services.js'
 import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { fakeClock, memoryLogger, testConfig } from '../helpers.js'
 import { tempDb } from '../db/testdb.js'
+import { hashPassword } from '../../src/auth/password.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
 
 export const ORIGIN = 'https://tabtab.home.arpa'
+/** Test süper adminin kimlik bilgileri (parola girişi testleri). */
+export const ADMIN = { username: 'ceo', password: 'kirmizi-armut-12-gece' } as const
+// scrypt (N=2^15) pahalıdır: özet işçi başına bir kez üretilir, `seedAdmin` doğrudan DB'ye yazar.
+let adminHash: Promise<string> | undefined
 const P = '/api/v1'
 
 export interface Session {
@@ -49,6 +54,26 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
     return c.value
   }
 
+  /** Süper admini (parola) doğrudan DB'ye yazar (hızlı; HTTP akışı `setupAdmin` ile sınanır). Oturum açmaz. */
+  async function seedAdmin(): Promise<void> {
+    adminHash ??= hashPassword(ADMIN.password)
+    const now = clock.now().toISOString()
+    t.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
+    t.db.prepare("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(ADMIN.username, await adminHash, now)
+  }
+
+  /** `POST /auth/setup-admin` (HTTP yolu); oturum döner. */
+  async function setupAdmin(o: { username?: string; password?: string; setupCode?: string; remoteAddress?: string } = {}): Promise<{ res: LightMyRequestResponse; session?: Session }> {
+    const res = await req('POST', '/auth/setup-admin', { origin: ORIGIN, ...(o.remoteAddress ? { remoteAddress: o.remoteAddress } : {}), body: { username: o.username ?? ADMIN.username, password: o.password ?? ADMIN.password, ...(o.setupCode ? { setupCode: o.setupCode } : {}) } })
+    return res.statusCode === 200 ? { res, session: { cookie: cookieOf(res), csrf: (res.json() as { csrfToken: string }).csrfToken } } : { res }
+  }
+
+  /** `POST /auth/login` (parola). */
+  async function passwordLogin(o: { username?: string; password?: string; previous?: Session; remoteAddress?: string } = {}): Promise<{ res: LightMyRequestResponse; session?: Session }> {
+    const res = await req('POST', '/auth/login', { session: o.previous, ...(o.remoteAddress ? { remoteAddress: o.remoteAddress } : {}), body: { username: o.username ?? ADMIN.username, password: o.password ?? ADMIN.password } })
+    return res.statusCode === 200 ? { res, session: { cookie: cookieOf(res), csrf: (res.json() as { csrfToken: string }).csrfToken } } : { res }
+  }
+
   /** İlk kurulum: kod → seçenekler → attestation → doğrulama. */
   async function enroll(auth = new FakeAuthenticator()): Promise<{ auth: FakeAuthenticator; session: Session }> {
     const { code } = services.codes.issue('enroll')
@@ -78,7 +103,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   const auditRows = (where = '1=1', ...args: unknown[]) => t.db.prepare(`SELECT * FROM audit_event WHERE ${where} ORDER BY seq`).all(...args) as Array<Record<string, unknown> & { id: string; action: string; payload_json: string }>
 
-  return { ...t, clock, services, app, req, enroll, login, signed, cookieOf, audit, notifications, spool, auditRows, logs: mem, close: async () => { await app.close(); t.cleanup() } }
+  return { ...t, clock, services, app, req, enroll, seedAdmin, setupAdmin, passwordLogin, login, signed, cookieOf, audit, notifications, spool, auditRows, logs: mem, close: async () => { await app.close(); t.cleanup() } }
 }
 
 export type Env = ReturnType<typeof identityEnv>

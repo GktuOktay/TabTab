@@ -23,7 +23,8 @@ import {
   type Principal,
   type Spec as DSpec,
 } from '@tabtab/domain'
-import { parseAssertion } from '../core/assertion.js'
+import { effectivePolicyMode } from '../approvals/policy.js'
+import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
@@ -34,7 +35,8 @@ import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { actorLabel, auditDiff } from '../work/common.js'
 import { diffLines, type DiffLine } from './diff.js'
-import { mapSpec, signatureView, type SignatureView, type SpecView } from './mappers.js'
+import { mapSpec, signatureMethod, signatureView, type SignatureView, type SpecView } from './mappers.js'
+import { sessionClientData, sessionDigest } from './session-proof.js'
 import { issueWorld, loadAgg, pendingSignApprovals, toDomain, type SpecAgg } from './model.js'
 import { SEVERITY_TO_DB, SSORT, type ApprovalRow, type SpecRow } from './repo.js'
 
@@ -121,7 +123,7 @@ export class SpecService {
     return Promise.all(
       agg.sigs.map(async (s) => {
         const v = await signatureView(this.d.specs, agg, s)
-        return { versionN: s.version_n, bodyHash: s.body_hash, signedAt: s.at, method: s.method, rpId: s.rp_id, origin: s.origin, signatureValid: v.signatureValid, credentialRevoked: v.credentialRevoked, revokedAt: s.revoked_at, revokedReason: s.revoked_reason }
+        return { versionN: s.version_n, bodyHash: s.body_hash, signedAt: s.at, method: signatureMethod(s), rpId: s.rp_id, origin: s.origin, signatureValid: v.signatureValid, credentialRevoked: v.credentialRevoked, revokedAt: s.revoked_at, revokedReason: s.revoked_reason }
       }),
     )
   }
@@ -449,14 +451,20 @@ export class SpecService {
       return agg
     }
     const pre = check()
-    const assertion = parseAssertion(input.assertion)
-    await this.d.identity.verifyBound({
-      sessionId,
+    // ADR-0008: oturumlu süper admin imzalar; assertion gönderilmişse (isteğe bağlı passkey) doğrulanır. Politika `spec_sign = webauthn` ise assertion şart.
+    const proof = await proveStep({
+      require: effectivePolicyMode(this.d.db, pre.row.project_id, 'spec_sign').mode === 'webauthn',
+      assertion: input.assertion,
       nonce: input.nonce,
-      subjectType: 'spec',
-      subjectId: pre.row.id,
-      recompute: (nonce) => signChallenge({ specId: pre.row.id, versionN: pre.row.current_version, bodyHash: pre.ver.body_hash, nonce }),
-      assertion,
+      verify: (assertion, nonce) =>
+        this.d.identity.verifyBound({
+          sessionId,
+          nonce,
+          subjectType: 'spec',
+          subjectId: pre.row.id,
+          recompute: (n) => signChallenge({ specId: pre.row.id, versionN: pre.row.current_version, bodyHash: pre.ver.body_hash, nonce: n }),
+          assertion,
+        }),
     })
     const w = this.d.uow.write(ctx, (tx) => {
       const agg = check()
@@ -471,25 +479,48 @@ export class SpecService {
         for (const s of impl.get(i.id) ?? []) boundSpecIds.add(s)
       }
       const worldSpecs = repo.rawSpecs([...boundSpecIds]).map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : 'review', links: { from: [], to: [] } }) as unknown as DSpec)
-      const plan = planSign(dom, { specs: worldSpecs, issues, approvals: pendingSignApprovals(specs, cur.id) }, now)
+      const plan = planSign(dom, { specs: worldSpecs, issues, approvals: pendingSignApprovals(specs, cur.id) }, now, proof.method)
       const sigId = ids.next('sg')
       // İmza satırı önce (TR-6: `todo|doing|review|done`'a dönen işler imzalı spec ister).
-      specs.insertSignature({
-        id: sigId,
-        spec_id: cur.id,
-        version_n: cur.current_version,
-        body_hash: agg.ver.body_hash,
-        credential_id: assertion.id,
-        authenticator_data: Buffer.from(assertion.response.authenticatorData, 'base64url'),
-        client_data_json: Buffer.from(assertion.response.clientDataJSON, 'base64url'),
-        sig: Buffer.from(assertion.response.signature, 'base64url'),
-        nonce: input.nonce,
-        rp_id: config.rpId,
-        origin: config.origin,
-        at: now,
-        // `demo`: yalnız demo-seed (HTTP/MCP yolu bu parametreyi hiç geçmez); gerçek imza her zaman `passkey`.
-        method: opts.method ?? 'passkey',
-      })
+      if (proof.method === 'session') {
+        const sessionHash = sha256Hex(sessionId)
+        specs.ensureSessionCredential(now)
+        specs.insertSignature({
+          id: sigId,
+          spec_id: cur.id,
+          version_n: cur.current_version,
+          body_hash: agg.ver.body_hash,
+          credential_id: 'session',
+          authenticator_data: Buffer.alloc(0),
+          client_data_json: sessionClientData(sessionHash),
+          sig: sessionDigest({ sessionHash, specId: cur.id, versionN: cur.current_version, bodyHash: agg.ver.body_hash, at: now }),
+          nonce: sigId,
+          rp_id: config.rpId,
+          origin: config.origin,
+          at: now,
+          method: 'passkey',
+          proof_kind: 'session',
+        })
+      } else {
+        const assertion = proof.assertion
+        specs.insertSignature({
+          id: sigId,
+          spec_id: cur.id,
+          version_n: cur.current_version,
+          body_hash: agg.ver.body_hash,
+          credential_id: assertion.id,
+          authenticator_data: Buffer.from(assertion.response.authenticatorData, 'base64url'),
+          client_data_json: Buffer.from(assertion.response.clientDataJSON, 'base64url'),
+          sig: Buffer.from(assertion.response.signature, 'base64url'),
+          nonce: input.nonce!,
+          rp_id: config.rpId,
+          origin: config.origin,
+          at: now,
+          // `demo`: yalnız demo-seed (HTTP/MCP yolu bu parametreyi hiç geçmez); gerçek imza `passkey` ya da `session`.
+          method: opts.method ?? 'passkey',
+          proof_kind: 'webauthn',
+        })
+      }
       specs.update(cur.id, { status: 'signed' }, now)
       const keyOf = new Map(issues.map((i) => [i.id, i.key]))
       for (const s of plan.issues) {
@@ -517,7 +548,7 @@ export class SpecService {
           recordId: cur.id,
           ...auditDiff({ status: cur.status }, { status: 'signed', versionN: cur.current_version, bodyHash: agg.ver.body_hash }),
           summary: `${cur.key} v${cur.current_version} imzalandı`,
-          payload: { signatureId: sigId, credentialId: assertion.id, unblocked: plan.unblocked.map((i) => keyOf.get(i) ?? i) },
+          payload: { signatureId: sigId, method: proof.method === 'session' ? 'session' : (opts.method ?? 'passkey'), ...(proof.method === 'passkey' ? { credentialId: proof.credentialId } : {}), unblocked: plan.unblocked.map((i) => keyOf.get(i) ?? i) },
         },
         { anchor: true },
       )

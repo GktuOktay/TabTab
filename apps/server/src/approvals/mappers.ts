@@ -29,6 +29,6 @@ export function mapApproval(a: ApprovalRow) {
     specId: a.spec_id,
     decision: a.decided_at ? { by: a.decided_by === 'policy' ? ('policy' as const) : ('ceo' as const), at: a.decided_at, note: a.decision_note ?? '' } : null,
     versionN: a.version_n,
-    authMode: a.auth_mode ?? ('webauthn' as const),
+    authMode: a.auth_mode ?? ('session' as const),
   }
 }

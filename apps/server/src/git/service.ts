@@ -274,7 +274,7 @@ export class GitService {
     )
     // WP-14: politikası `auto` olan eylem onay beklemez; satır kalıcı olduktan sonra burada yürür (CEO kararı yok, `decided_by = policy`).
     await this.approvals.settleAuto(w.value.row.id)
-    return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key, authMode: w.value.row.auth_mode ?? 'webauthn' } }
+    return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key, authMode: w.value.row.auth_mode ?? 'session' } }
   }
 
   /* ===================== yürütme (yalnız onay sonrası) ===================== */
@@ -300,7 +300,7 @@ export class GitService {
       this.repo.transition(a.id, 'requested', 'failed', clock.nowIso(), msg)
     }
     // Kapı, onayın AÇILIRKEN kayda yazılan kipine göre: webauthn = CEO + assertion; session = CEO oturumu; auto = politika.
-    const mode = ap?.auth_mode ?? 'webauthn'
+    const mode = ap?.auth_mode ?? 'session'
     const decidedOk = ap !== null && ap.status === 'approved' && (mode === 'auto' ? ap.decided_by === 'policy' : ap.decided_by === 'ceo' && (mode === 'session' || ap.assertion_json !== null))
     if (!ap || !decidedOk) return fail('not_approved')
     if (ap.type !== (a.kind === 'deploy' ? 'deploy' : 'push')) return fail('type_mismatch')

@@ -8,11 +8,11 @@ afterEach(async () => env?.close())
 
 const problem = (r: { json(): unknown }) => r.json() as { code: string; status: number; subcode?: string }
 
-describe('KA-1 passkey tek yol', () => {
-  it('parola ile giriş yolu yok; passkey/oturum yokken /me 401', async () => {
+describe('KA-1 kimlik: parola (ADR-0008) + isteğe bağlı passkey', () => {
+  it('oturum yokken /me 401; parola uçları gövde doğrular (eski "parola yok" kararı ADR-0008 ile değişti)', async () => {
     env = identityEnv()
-    expect((await env.req('POST', '/auth/login', { body: { password: 'x' } })).statusCode).toBe(404)
-    expect((await env.req('POST', '/auth/password', { body: { password: 'x' } })).statusCode).toBe(404)
+    expect((await env.req('POST', '/auth/login', { body: { password: 'x' } })).statusCode).toBe(422)
+    expect((await env.req('POST', '/auth/password', { body: { password: 'x' } })).statusCode).toBe(401)
     const me = await env.req('GET', '/me')
     expect(me.statusCode).toBe(401)
     expect(problem(me).code).toBe('unauthenticated')
@@ -304,9 +304,6 @@ describe('ek passkey, silme, oturum düşürme (KA-3, §20.4, V3.3.3)', () => {
   it('ek passkey: oturumsuz 401; başka konu için alınmış assertion 422', async () => {
     env = identityEnv()
     const { auth, session } = await env.enroll()
-    const wrong = await env.signed(session, auth, { subjectType: 'credential', subjectId: auth.id }).catch((e: Error) => e)
-    // tek passkey: silme challenge'ı alınamaz (409), bu yüzden add challenge'ını başka nonce ile yanlış kullan
-    expect(wrong).toBeInstanceOf(Error)
     const fine = await env.signed(session, auth, { subjectType: 'credential', subjectId: 'add' })
     const r = await env.req('POST', '/auth/register/options', { session, body: { assertion: fine.assertion, nonce: 'A'.repeat(22) } })
     expect(r.statusCode).toBe(422)
@@ -315,31 +312,28 @@ describe('ek passkey, silme, oturum düşürme (KA-3, §20.4, V3.3.3)', () => {
     expect(anon.statusCode).toBe(401)
   })
 
-  it('son etkin passkey silinemez (409 last_credential); iki varken silinir, diğer oturumlar düşer, kayıt iptal edilir ama silinmez', async () => {
+  it('passkey isteğe bağlı: sonuncusu da silinebilir (parola kalır); oturum yeter; diğer oturumlar düşer, kayıt iptal edilir ama silinmez', async () => {
     env = identityEnv()
     const { auth, session } = await env.enroll()
-    const last = await env.req('POST', '/sign/options', { session, body: { subjectType: 'credential', subjectId: auth.id } })
-    expect(last.statusCode).toBe(409)
-    expect(problem(last)).toMatchObject({ code: 'rule_violation', subcode: 'last_credential' })
-
     const a = await env.signed(session, auth, { subjectType: 'credential', subjectId: 'add' })
     const o = (await env.req('POST', '/auth/register/options', { session, body: a })).json() as OptionsBody
     const second = new FakeAuthenticator()
     await env.req('POST', '/auth/register/verify', { session, body: { nonce: o.nonce, attestation: second.attestation(o.options.challenge) } })
     const other = await env.login(second)
 
-    const del = await env.signed(session, auth, { subjectType: 'credential', subjectId: second.id })
-    const r = await env.req('DELETE', `/credentials/${second.id}`, { session, body: del })
-    expect(r.statusCode).toBe(204)
+    // oturum yeter (assertion'sız)
+    const r = await env.req('DELETE', `/credentials/${second.id}`, { session })
+    expect(r.statusCode, r.body).toBe(204)
     expect((await env.req('GET', '/me', { session: other })).statusCode).toBe(401)
     expect((await env.req('GET', '/credentials', { session })).json()).toHaveLength(1)
     expect(env.db.prepare('SELECT public_key IS NOT NULL AS pk, revoked_at IS NOT NULL AS rv FROM webauthn_credential WHERE id = ?').get(second.id)).toEqual({ pk: 1, rv: 1 })
     expect(env.auditRows("action='deleteCredential'")).toHaveLength(1)
-    // tek kalan artık silinemez
-    expect((await env.req('POST', '/sign/options', { session, body: { subjectType: 'credential', subjectId: auth.id } })).statusCode).toBe(409)
+    // tek kalan da silinebilir
+    expect((await env.req('DELETE', `/credentials/${auth.id}`, { session, body: {} })).statusCode).toBe(204)
+    expect((await env.req('GET', '/credentials', { session })).json()).toHaveLength(0)
   })
 
-  it('silme assertion\'sız 403 webauthn_required (denied satırı); başka credential için alınmış assertion 422', async () => {
+  it('silmede assertion gelirse doğrulanır: başka credential için alınmış assertion 422; oturumsuz 401', async () => {
     env = identityEnv()
     const { auth, session } = await env.enroll()
     const a = await env.signed(session, auth, { subjectType: 'credential', subjectId: 'add' })
@@ -347,11 +341,7 @@ describe('ek passkey, silme, oturum düşürme (KA-3, §20.4, V3.3.3)', () => {
     const second = new FakeAuthenticator()
     await env.req('POST', '/auth/register/verify', { session, body: { nonce: o.nonce, attestation: second.attestation(o.options.challenge) } })
 
-    const noAssertion = await env.req('DELETE', `/credentials/${second.id}`, { session, body: {} })
-    expect(noAssertion.statusCode).toBe(403)
-    expect(problem(noAssertion).code).toBe('webauthn_required')
-    expect(env.auditRows("result='denied' AND action='deleteCredential'")).toHaveLength(1)
-
+    expect((await env.req('DELETE', `/credentials/${second.id}`, { body: {} })).statusCode).toBe(401)
     const forOther = await env.signed(session, auth, { subjectType: 'credential', subjectId: auth.id })
     const r = await env.req('DELETE', `/credentials/${second.id}`, { session, body: forOther })
     expect(r.statusCode).toBe(422)

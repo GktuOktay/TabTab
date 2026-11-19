@@ -5,7 +5,8 @@ import { Nonce, AssertionResponse } from './system.js'
 import { Comment } from './questions.js'
 
 export const SpecStatus = z.enum(['draft', 'review', 'awaiting_signature', 'signed', 'changes_requested', 'rejected'])
-export const SignatureMethod = z.enum(['passkey', 'demo'])
+/** `session`: oturumlu süper admin imzası (ADR-0008); `passkey`: isteğe bağlı WebAuthn; `demo`: örnek (geçerli sayılmaz). */
+export const SignatureMethod = z.enum(['session', 'passkey', 'demo'])
 export const GateIndependence = z.enum(['independent', 'same_token', 'same_os_user'])
 export const Severity = z.enum(['low', 'medium', 'high'])
 export const BODY_HASH_PATTERN = /^[0-9a-f]{64}$/
@@ -92,7 +93,7 @@ export const SetVisibilityResponse = z.strictObject({ id: z.string(), visibility
 export const VISIBILITY_TYPES = ['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects', 'requirements', 'risks', 'deliveries', 'reports', 'goals', 'work-packages'] as const
 
 export const SignSpecInput = z
-  .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce, assertion: AssertionResponse })
+  .strictObject({ versionN: z.number().int().min(1), bodyHash: BodyHash, nonce: Nonce.optional(), assertion: AssertionResponse.optional() })
   .openapi('SignSpecInput')
 export const SignSpecResponse = z
   .strictObject({

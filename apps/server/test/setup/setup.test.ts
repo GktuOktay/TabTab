@@ -1,11 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { identityEnv } from '../auth/env.js'
 import { body, problem, workEnv } from '../work/env.js'
 
-// İlk kurulum sihirbazı: kimliksiz pencere yalnız ilk passkeyden önce, sunucu tarafı yeniden doğrulama, denetim, test yedeği, SSE.
+// İlk kurulum sihirbazı: kimliksiz pencere yalnız süper admin oluşana kadar (ADR-0008), sunucu tarafı yeniden doğrulama, denetim, test yedeği, SSE.
 
 const roots: string[] = []
 afterEach(() => {
@@ -30,34 +30,48 @@ function layout(withBackup = true) {
 }
 
 describe('setup: kimliksiz pencere', () => {
-  it('ilk passkeyden ÖNCE GET /setup ve ortam kontrolü kimliksiz; ortam adımı sistem principal ile tamamlanır ve denetlenir', async () => {
+  it('süper adminden ÖNCE GET /setup ve ortam kontrolü kimliksiz (okuma); adım tamamlama oturum ister', async () => {
     const L = layout()
     const e = identityEnv(L.cfg)
     try {
       const r = await e.req('GET', '/setup')
       expect(r.statusCode).toBe(200)
       const s = body<{ phase: string; complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; required: boolean; status: string }> }>(r)
-      expect([s.phase, s.complete, s.percent, s.nextStep]).toEqual(['pre-passkey', false, 0, 'ortam'])
-      expect(s.steps.map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'])
-      expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje'])
+      expect([s.phase, s.complete, s.percent, s.nextStep]).toEqual(['pre-admin', false, 0, 'admin'])
+      expect(s.steps.map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'])
+      expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje'])
 
       const env = body<{ ok: boolean; checks: Array<{ id: string; status: string; code: string }> }>(await e.req('GET', '/setup/environment'))
       expect(env.checks.map((c) => c.id)).toEqual(['proxy', 'tls', 'rpid', 'data', 'backups', 'anchors'])
       expect(env.checks.find((c) => c.id === 'data')).toMatchObject({ status: 'ok' })
       expect(JSON.stringify(env)).not.toContain(L.root) // yol sızmaz
 
-      // kimliksiz yalnız `ortam`
+      // kimliksiz hiçbir adım tamamlanamaz (ADR-0008: admin ilk adım)
       expect(problem(await e.req('POST', '/setup/steps/yedek:complete', { body: {} })).code).toBe('unauthenticated')
-      const done = await e.req('POST', '/setup/steps/ortam:complete', { body: {} })
-      expect(done.statusCode, done.body).toBe(200)
-      expect(body<{ steps: Array<{ id: string; status: string }> }>(done).steps[0]).toMatchObject({ id: 'ortam', status: 'done' })
-      expect(e.auditRows("action = 'completeSetupStep'")).toMatchObject([{ actor_id: 'system:setup', record_id: 'ortam' }])
+      expect(problem(await e.req('POST', '/setup/steps/ortam:complete', { body: {} })).code).toBe('unauthenticated')
+      // http://localhost yerel kullanımda uyarıdır (hata değil); rp.id uyuşmazlığı yalnız uyarıdır (passkey isteğe bağlı)
+      expect(env.checks.find((c) => c.id === 'tls')).toMatchObject({ status: expect.stringMatching(/ok|warn/) })
     } finally {
       await e.close()
     }
   })
 
-  it('ilk passkeyden SONRA kimliksiz GET /setup 401, ajan 403, CEO 200', async () => {
+  it('admin oluşturulunca (HTTP) admin adımı kendiliğinden done; admin varken kimliksiz GET /setup 401', async () => {
+    const L = layout()
+    const e = identityEnv(L.cfg)
+    try {
+      const { res, session } = await e.setupAdmin()
+      expect(res.statusCode, res.body).toBe(200)
+      const s = body<{ phase: string; nextStep: string; steps: Array<{ id: string; status: string; verified: boolean | null }> }>(await e.req('GET', '/setup', { session }))
+      expect([s.phase, s.nextStep]).toEqual(['ready', 'ortam'])
+      expect(s.steps[0]).toMatchObject({ id: 'admin', status: 'done', verified: true })
+      expect(problem(await e.req('GET', '/setup')).code).toBe('unauthenticated')
+    } finally {
+      await e.close()
+    }
+  })
+
+  it('admin oluştuktan SONRA kimliksiz GET /setup 401, ajan 403, CEO 200', async () => {
     const L = layout()
     const w = await workEnv(L.cfg)
     try {
@@ -84,14 +98,14 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       const st = async () => body<{ complete: boolean; percent: number; nextStep: string | null; steps: Array<{ id: string; status: string; verified: boolean | null }> }>(await w.ceo('GET', '/setup'))
       let s = await st()
       expect(s.complete).toBe(false)
-      expect(s.steps.find((x) => x.id === 'passkey')).toMatchObject({ verified: true })
+      expect(s.steps.find((x) => x.id === 'admin')).toMatchObject({ verified: true })
       // atlanamaz adım
-      expect(problem(await w.ceo('POST', '/setup/steps/passkey:skip', { body: {} })).code).toBe('step_not_skippable')
+      expect(problem(await w.ceo('POST', '/setup/steps/admin:skip', { body: {} })).code).toBe('step_not_skippable')
       // proje yok: tamamlanamaz, atlanabilir
       expect(problem(await w.ceo('POST', '/setup/steps/proje:complete', { body: {} })).code).toBe('step_not_verified')
-      // ortam ve passkey
+      // admin ve ortam
+      expect((await w.ceo('POST', '/setup/steps/admin:complete', { body: {} })).statusCode).toBe(200)
       expect((await w.ceo('POST', '/setup/steps/ortam:complete', { body: {} })).statusCode).toBe(200)
-      expect((await w.ceo('POST', '/setup/steps/passkey:complete', { body: {} })).statusCode).toBe(200)
       // yedek: yapılandırma var ama dizin henüz oluşmamış olabilir; doğrula
       const bk = body<{ ok: boolean; recipientPresent: boolean; ageAvailable: boolean; dirWritable: boolean }>(await w.ceo('GET', '/setup/backup'))
       expect(bk).toMatchObject({ ok: true, recipientPresent: true, ageAvailable: true, dirWritable: true })
@@ -106,7 +120,7 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       expect(s.nextStep).toBe('ajan')
       // bitti, gerekli adımlar bittiği için tamamlanabilir
       expect((await w.ceo('POST', '/setup/steps/bitti:complete', { body: {} })).statusCode).toBe(200)
-      expect(w.env.auditRows("action IN ('completeSetupStep','skipSetupStep') AND result = 'ok'").map((r) => `${r.action}:${r.record_id}`)).toEqual(['completeSetupStep:ortam', 'completeSetupStep:passkey', 'completeSetupStep:yedek', 'skipSetupStep:proje', 'completeSetupStep:bitti'])
+      expect(w.env.auditRows("action IN ('completeSetupStep','skipSetupStep') AND result = 'ok'").map((r) => `${r.action}:${r.record_id}`)).toEqual(['completeSetupStep:admin', 'completeSetupStep:ortam', 'completeSetupStep:yedek', 'skipSetupStep:proje', 'completeSetupStep:bitti'])
       expect(JSON.parse(w.env.auditRows("action = 'skipSetupStep' AND result = 'ok'")[0]!.payload_json)).toMatchObject({ reason: 'BookStack/Plane içe aktarılacak' })
     } finally {
       await w.close()
@@ -211,18 +225,15 @@ describe('setup: ajan bağlantı testi (SSE)', () => {
 })
 
 describe('setup: mevcut kurulum (yükseltme)', () => {
-  it('migration, passkey zaten varsa gerekli adımları tamam sayar; isteğe bağlılar beklemede kalır', async () => {
+  it('passkey var ama parolalı süper admin yoksa (eski kurulum): faz pre-admin, admin adımı beklemede ve doğrulanmamış; eski passkey satırı taşınmaz', async () => {
     const w = await workEnv(layout().cfg)
     try {
-      // Yeni kurulumda satır yok. Migration'ın seed ifadesini passkey VARKEN yeniden çalıştırıp yükseltme durumunu doğrula.
+      w.env.db.exec("UPDATE ceo_user SET password_hash = NULL, username = NULL")
       w.env.db.exec('DELETE FROM setup_state')
-      const sql = readFileSync(new URL('../../migrations/1100_setup_state.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')[1]!
-      w.env.db.exec(sql)
-      const s = body<{ complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; status: string; data: Record<string, unknown> }> }>(await w.ceo('GET', '/setup'))
-      expect(s.complete).toBe(true)
-      expect(s.steps.filter((x) => x.status === 'done').map((x) => x.id)).toEqual(['ortam', 'passkey', 'yedek', 'proje'])
-      expect(s.steps[0]!.data).toEqual({ legacy: true })
-      expect([s.percent, s.nextStep]).toEqual([40, 'ajan'])
+      const s = body<{ phase: string; complete: boolean; credentialCount: number; steps: Array<{ id: string; status: string; verified: boolean | null }> }>(await w.ceo('GET', '/setup'))
+      expect([s.phase, s.complete, s.credentialCount]).toEqual(['pre-admin', false, 1])
+      expect(s.steps[0]).toMatchObject({ id: 'admin', status: 'pending', verified: false })
+      expect(s.steps.some((x) => x.id === ('passkey' as string))).toBe(false)
     } finally {
       await w.close()
     }

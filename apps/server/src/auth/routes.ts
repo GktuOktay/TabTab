@@ -1,7 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import {
+  AuthStatus,
+  ChangePasswordRequest,
   DeleteCredentialRequest,
+  PasswordLoginRequest,
   RenameCredentialRequest,
+  ResetPasswordRequest,
+  SetupAdminRequest,
   LoginOptionsRequest,
   LoginVerifyRequest,
   CustomerViewRequest,
@@ -14,9 +19,10 @@ import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { RateLimiters } from '../http/rate-limit.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
+import { isLoopbackIp } from './password-auth.js'
 import { COOKIE_NAME, ABSOLUTE_MS } from './sessions.js'
 
-// Kimlik uçları (spec-0001 §8.2 "Sistem ve kimlik", §10, §20.4): /auth/*, /me, /credentials, /sign/options.
+// Kimlik uçları (spec-0001 §8.2 "Sistem ve kimlik", §10, §20.4; ADR-0008 parola girişi): /auth/*, /me, /credentials, /sign/options.
 
 const cookieOpts = { path: '/', httpOnly: true, secure: true, sameSite: 'strict' as const }
 
@@ -25,7 +31,7 @@ function setSessionCookie(reply: FastifyReply, id: string): void {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: RateLimiters): void {
-  const { identity, sign, sessions } = deps.services
+  const { identity, sign, sessions, password, setup } = deps.services
 
   // Kimliksiz uçlar (§8.3): IP başına 10/dk; verify uçları ayrıca 50/sa. Bilinen credentialId'li istek IP kovasına değil
   // kendi kovasına düşer (agent kullanıcısının IP seli CEO'yu kilitlemez, C-11).
@@ -37,10 +43,62 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     await verifyHourLimit(request, key)
   }
 
-  /* ----- kayıt ----- */
+  /* ----- parola girişi ve süper admin (ADR-0008) ----- */
+  app.get('/auth/status', { config: { auth: 'public' } }, async (request, reply) => {
+    await optionsLimit(request, `ip:${request.ip}`)
+    const adminExists = password.adminExists()
+    reply.header('cache-control', 'no-store')
+    return AuthStatus.parse({ adminExists, setupCodeRequired: !adminExists && !isLoopbackIp(request.ip), passkeyLogin: identity.activeCredentialCount() > 0 })
+  })
+
+  app.post('/auth/setup-admin', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
+    await verifyBuckets(request, `ip:${request.ip}`)
+    const body = parse(SetupAdminRequest, request.body)
+    // LAN ele geçirmeye karşı: loopback ya da sunucu günlüğündeki kurulum kodu. Hata gövdesi neden söylemez (kod oracle'ı yok).
+    const access = password.setupAccess(request.ip, body.setupCode)
+    if (access === 'admin_exists') throw new AppError(409, 'admin_exists', 'Admin exists', 'The super admin already exists.')
+    if (access !== 'ok') throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
+    const created = await password.createAdmin({ username: body.username, password: body.password }, ctxOf(request))
+    setup.markAdminDone()
+    setSessionCookie(reply, created.id)
+    return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
+  })
+
+  app.post('/auth/login', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
+    await verifyBuckets(request, `ip:${request.ip}`)
+    const body = parse(PasswordLoginRequest, request.body)
+    const created = await password.login(body, request.session?.idHash ?? null, ctxOf(request))
+    setSessionCookie(reply, created.id)
+    return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
+  })
+
+  /** Ayarlar > Güvenlik: mevcut parola şart (yeniden doğrulama); diğer oturumlar düşer. */
+  app.post('/auth/password', { config: { auth: 'any' } }, async (request, reply) => {
+    const p = ceoOf(request)
+    await verifyBuckets(request, `ip:${request.ip}`)
+    const body = parse(ChangePasswordRequest, request.body)
+    await password.changePassword(body, p, ctxOf(request))
+    return reply.code(204).send()
+  })
+
+  /** Host CLI `reset-password` kodu ile (oturum gerekmez): yeni parola, tüm oturumlar düşer. */
+  app.post('/auth/password/reset', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
+    await verifyBuckets(request, `ip:${request.ip}`)
+    const body = parse(ResetPasswordRequest, request.body)
+    await password.resetPassword(body, ctxOf(request))
+    return reply.code(204).send()
+  })
+
+  /* ----- passkey kaydı (isteğe bağlı) ----- */
   app.post('/auth/register/options', { config: { auth: 'public' } }, async (request) => {
     await optionsLimit(request, `ip:${request.ip}`)
     const body = parse(RegisterOptionsRequest, request.body)
+    if ('password' in body) {
+      // Ek passkey: oturumlu süper admin + parola yeniden doğrulaması (ADR-0008).
+      ceoOf(request)
+      await password.reauth(body.password, ctxOf(request))
+      return identity.registerOptions({ sessionReauth: true }, request.principal)
+    }
     if ('assertion' in body) {
       // Ek passkey: oturum + mevcut passkey assertion'ı (§20.4); yetki matrisi önce.
       const p = ceoOf(request)
@@ -96,7 +154,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     if (p.kind === 'agent') return { kind: 'agent', agentId: p.agentId, scopes: p.scopes, projects: p.projects }
     // Sayfa yenilemede ön yüz CSRF'yi kaybetmesin: her `GET /me` oturumun CSRF belirtecini yeniler ve yenisini döner.
     const csrfToken = p.kind === 'ceo' && p.sessionId ? sessions.rotateCsrf(p.sessionId) : undefined
-    return { kind: 'ceo', customerView: p.kind === 'ceo' && p.customerView === true, ...(identity.recoveryReviewPending() ? { recoveryReview: true } : {}), ...(csrfToken ? { csrfToken } : {}) }
+    const username = password.username()
+    return { kind: 'ceo', customerView: p.kind === 'ceo' && p.customerView === true, ...(username ? { username } : {}), ...(identity.recoveryReviewPending() ? { recoveryReview: true } : {}), ...(csrfToken ? { csrfToken } : {}) }
   })
 
   app.put('/me/customer-view', { config: { action: 'setCustomerView' } }, async (request) => {
@@ -131,7 +190,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
   app.delete('/credentials/:id', { config: { action: 'deleteCredential', hiddenInCustomerView: true, recordType: 'credential' } }, async (request, reply) => {
     const p = ceoOf(request)
     const { id } = request.params as { id: string }
-    const body = parse(DeleteCredentialRequest, request.body)
+    const body = parse(DeleteCredentialRequest, request.body ?? {})
     await identity.deleteCredential(id, body, p, ctxOf(request))
     return reply.code(204).send()
   })

@@ -28,8 +28,8 @@ interface StepDef {
 
 /** Sıra = sihirbaz sırası. `proje` gerekli ama atlanabilir (içe aktarılacaksa). */
 export const STEP_DEFS: readonly StepDef[] = [
+  { id: 'admin', required: true, skippable: false },
   { id: 'ortam', required: true, skippable: false },
-  { id: 'passkey', required: true, skippable: false },
   { id: 'yedek', required: true, skippable: false },
   { id: 'proje', required: true, skippable: true },
   { id: 'ajan', required: false, skippable: true },
@@ -89,13 +89,24 @@ export class SetupService {
     return this.d.config.backupDir
   }
 
+  /** Kayıtlı (isteğe bağlı) passkey sayısı. */
   credentialCount(): number {
     return (this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
   }
 
-  /** İlk passkey kaydedilmeden önce kimliksiz erişim (yalnız ortam kontrolü ve durum). */
-  preCredential(): boolean {
-    return this.credentialCount() === 0
+  /** Süper admin (parola kullanıcısı) oluşturuldu mu (ADR-0008). */
+  adminExists(): boolean {
+    return this.d.db.prepare("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL").get() !== undefined
+  }
+
+  /** Süper admin oluşturulmadan önce kimliksiz erişim (yalnız durum ve ortam kontrolü okuması). */
+  preAdmin(): boolean {
+    return !this.adminExists()
+  }
+
+  /** `POST /auth/setup-admin` başarıda `admin` adımını kapatır (denetim satırı admin oluşturma kaydıdır). */
+  markAdminDone(): void {
+    this.d.db.transaction(() => this.upsert('admin', 'done', null)).immediate()
   }
 
   /* ---------- ortam kontrolü ---------- */
@@ -108,10 +119,13 @@ export class SetupService {
     const proxy = evaluateProxyTrust(c)
     checks.push({ id: 'proxy', status: sev(proxy === 'ok', prod), code: proxy })
     const https = c.origin.startsWith('https://')
-    checks.push({ id: 'tls', status: sev(https, prod), code: https ? 'ok' : 'origin_not_https' })
     const host = new URL(c.origin).hostname
+    // ADR-0008: yalnız yerel kullanımda (localhost/127.x) düz http kabul edilir: uyarı, hata değil. LAN'da http hâlâ hata (üretimde).
+    const local = host === 'localhost' || host === '[::1]' || /^127\./.test(host)
+    checks.push({ id: 'tls', status: https ? 'ok' : local ? 'warn' : sev(false, prod), code: https ? 'ok' : local ? 'origin_local_http' : 'origin_not_https' })
+    // Passkey isteğe bağlı: rp.id uyuşmazlığı yalnız passkey'leri etkiler, uyarıdır.
     const rpOk = host === c.rpId || host.endsWith(`.${c.rpId}`)
-    checks.push({ id: 'rpid', status: rpOk ? 'ok' : 'fail', code: rpOk ? 'ok' : 'rpid_mismatch' })
+    checks.push({ id: 'rpid', status: rpOk ? 'ok' : 'warn', code: rpOk ? 'ok' : 'rpid_mismatch' })
     const probe = join(c.dataDir, `.setup-check-${process.pid}-${Date.now()}`)
     let dataOk = false
     try {
@@ -200,10 +214,10 @@ export class SetupService {
 
   private async verify(id: StepId, rows: Map<StepId, Row>): Promise<boolean | null> {
     switch (id) {
+      case 'admin':
+        return this.adminExists()
       case 'ortam':
         return this.environment().ok
-      case 'passkey':
-        return this.credentialCount() >= 1
       case 'yedek':
         return (await this.backup()).ok
       case 'proje':
@@ -237,7 +251,7 @@ export class SetupService {
     const doneCount = steps.filter((s) => s.status === 'done').length
     const credentialCount = this.credentialCount()
     return {
-      phase: credentialCount === 0 ? 'pre-passkey' : 'ready',
+      phase: this.adminExists() ? 'ready' : 'pre-admin',
       complete: steps.filter((s) => s.required).every((s) => s.status !== 'pending'),
       percent: Math.floor((doneCount * 100) / steps.length),
       nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
@@ -279,14 +293,23 @@ export class SetupService {
   }
 
   /**
-   * YALNIZ YEREL GELİŞTİRME (`TABTAB_DEV_LOGIN=1`): gerekli adımları passkey/yedek doğrulaması olmadan kapatır ki
+   * YALNIZ YEREL GELİŞTİRME (`TABTAB_DEV_LOGIN=1`): gerekli adımları admin/yedek doğrulaması olmadan kapatır ki
    * CEO önizlemesi sihirbaza düşmesin. Sihirbaz (/baslangic) ve Ayarlar'daki kurulum ekranı erişilebilir kalır.
    * Üretimde ve development dışında hiçbir şey yazmaz.
    */
   markRequiredDoneForDevLogin(): void {
     if (this.d.config.env !== 'development') return
+    // Dev-login oturumu da imza atabilsin (`signatureValid` süper admin kaydı ister): kullanılamaz parolalı yer tutucu admin.
+    // Parola girişi bu kayıtla çalışmaz (özet biçimi geçersiz); gerçek parola için host CLI `reset-password`.
+    if (!this.adminExists()) {
+      const now = this.d.clock.nowIso()
+      this.d.db.transaction(() => {
+        this.d.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
+        this.d.db.prepare("UPDATE ceo_user SET username = 'dev-login', password_hash = 'scrypt$disabled', password_changed_at = ? WHERE id = 'ceo'").run(now)
+      }).immediate()
+    }
     const rows = this.rows()
-    for (const id of ['ortam', 'passkey', 'yedek'] as const) {
+    for (const id of ['admin', 'ortam', 'yedek'] as const) {
       if (rows.get(id)?.status !== 'done') this.upsert(id, 'done', null)
     }
     if (!rows.get('proje') || rows.get('proje')?.status === 'pending') this.upsert('proje', 'skipped', null)

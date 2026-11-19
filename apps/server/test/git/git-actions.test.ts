@@ -25,6 +25,8 @@ async function setup() {
 describe('B4 git eylemleri: ajan ister, CEO WebAuthn ile onaylar, sunucu yürütür (spec-0004 §4.4)', () => {
   it('istek yürütmez: onay + git_action doğar, yürütücü çağrılmaz; ajan karar veremez', async () => {
     const { p, ag, request } = await setup()
+    // ADR-0008: varsayılan oturum onayıdır; passkey isteğe bağlı sıkılık olarak politikayla açılır
+    expect((await w.ceo('PUT', '/approval-policies/git_push', { body: { mode: 'webauthn' } })).statusCode).toBe(200)
     const r = await request({ kind: 'push', branch: 'main' })
     expect(r.statusCode, r.body).toBe(201)
     const { actionId, approvalId, approvalKey } = body(r)
@@ -38,7 +40,7 @@ describe('B4 git eylemleri: ajan ister, CEO WebAuthn ile onaylar, sunucu yürüt
     const dec = await ag.req('POST', `/approvals/${approvalId}/decide`, { body: { decision: 'approved' }, headers: { 'if-match': etagOf(await w.ceo('GET', `/approvals/${approvalId}`)) } })
     expect([dec.statusCode, problem(dec).code]).toEqual([403, 'agent_not_allowed'])
     expect(w.exec.calls).toHaveLength(0)
-    // CEO oturumu tek başına yetmez: assertion şart
+    // politika webauthn: CEO oturumu tek başına yetmez, assertion şart
     const noW = await w.ceoMatch('POST', `/approvals/${approvalId}/decide`, etagOf(await w.ceo('GET', `/approvals/${approvalId}`)), { decision: 'approved' })
     expect([noW.statusCode, problem(noW).code]).toEqual([403, 'webauthn_required'])
     expect(w.exec.calls).toHaveLength(0)

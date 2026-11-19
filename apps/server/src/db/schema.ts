@@ -8,6 +8,19 @@ export const ceoUser = sqliteTable('ceo_user', {
   displayName: text('display_name').notNull(),
   createdAt: text('created_at').notNull(),
   recoveryReviewAt: text('recovery_review_at'),
+  username: text('username'),
+  passwordHash: text('password_hash'),
+  passwordChangedAt: text('password_changed_at'),
+  failedLogins: integer('failed_logins').notNull().default(0),
+  lockedUntil: text('locked_until'),
+  lastFailedAt: text('last_failed_at'),
+})
+
+export const passwordResetCode = sqliteTable('password_reset_code', {
+  codeHash: text('code_hash').primaryKey(),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  usedAt: text('used_at'),
 })
 
 export const webauthnCredential = sqliteTable('webauthn_credential', {

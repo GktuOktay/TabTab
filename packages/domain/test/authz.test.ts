@@ -14,11 +14,12 @@ describe('K-1 yetki matrisi', () => {
     expect([...AGENT_ACTIONS].every((a) => ACTIONS[a].agent)).toBe(true)
   })
 
-  it('CEO matristeki her eylemi yapar (C+W için assertion şart)', () => {
+  it('CEO matristeki her eylemi yapar (C+W: oturum yeter; passkey yalnız politika isterse şart)', () => {
     for (const [name, def] of Object.entries(ACTIONS)) {
       const r = authorize(CEO, name, { gate: 'appsec', assertion: true })
       expect(r.ok, name).toBe(true)
-      if (def.webauthn) expect(authorize(CEO, name, { gate: 'appsec' })).toMatchObject({ ok: false, code: 'webauthn_required', status: 403 })
+      if (def.webauthn) expect(authorize(CEO, name, { gate: 'appsec' }).ok, name).toBe(true)
+      if (def.webauthn) expect(authorize(CEO, name, { gate: 'appsec', requireAssertion: true })).toMatchObject({ ok: false, code: 'webauthn_required', status: 403 })
     }
   })
 

@@ -213,7 +213,7 @@ describe('T-18 sorudan karar (K-16), cevap imleci, kabul (K-17)', () => {
     expect((await a.req('GET', '/answers?since=x')).statusCode).toBe(422)
   })
 
-  it('kabul (C+W): assertion yoksa 403 webauthn_required, ajan 403 agent_not_allowed (denied), başka challenge 422 assertion_invalid; başarıda accepted + olay çapası; ikinci kabul 409', async () => {
+  it('kabul (C+W; ADR-0008: oturum yeter, assertion isteğe bağlı): ajan 403 agent_not_allowed (denied), assertion gelirse başka challenge 422 assertion_invalid; başarıda accepted + olay çapası; ikinci kabul 409', async () => {
     w = await recEnv()
     const p = await w.project()
     const a = await w.agent('business-analyst', ['read', 'write:questions'])
@@ -223,11 +223,9 @@ describe('T-18 sorudan karar (K-16), cevap imleci, kabul (K-17)', () => {
     const d = body(dec)
     const [o1, o2] = [d.options[0].id, d.options[1].id]
     const acc = (b: unknown, etag = etagOf(dec)) => w.ceoMatch('POST', `/decisions/${d.id}:accept`, etag, b)
-    const noW = await acc({ optionId: o1 })
-    expect([noW.statusCode, problem(noW).code]).toEqual([403, 'webauthn_required'])
     const ag = await a.req('POST', `/decisions/${d.id}:accept`, { body: { optionId: o1 }, headers: { 'if-match': etagOf(dec) } })
     expect([ag.statusCode, problem(ag).code]).toEqual([403, 'agent_not_allowed'])
-    expect(w.env.auditRows("action='acceptDecision' AND result='denied'").map((r) => r.actor_kind)).toEqual(['ceo', 'agent'])
+    expect(w.env.auditRows("action='acceptDecision' AND result='denied'").map((r) => r.actor_kind)).toEqual(['agent'])
     // challenge o1 için alındı, istek o2 ile geliyor
     const s1 = await w.signedFor({ subjectType: 'decision', subjectId: d.id, bind: { action: 'accept', optionId: o1 } })
     const mismatch = await acc({ optionId: o2, ...s1 })

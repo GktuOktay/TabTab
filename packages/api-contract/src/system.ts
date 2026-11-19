@@ -52,14 +52,35 @@ export const AssertionResponse = z
 
 const Secret = z.string().min(8).max(256)
 
-/** Üç kayıt yolu birbirini dışlar (§20.4): ilk kurulum kodu, kurtarma kodu ya da oturumlu CEO + assertion. */
+/**
+ * Passkey kayıt yolları birbirini dışlar (§20.4; ADR-0008: passkey isteğe bağlı ek giriş yöntemidir): oturumlu süper admin +
+ * parola yeniden doğrulaması (`password`), oturumlu CEO + mevcut passkey assertion'ı, host CLI kurtarma kodu ya da (eski) kayıt kodu.
+ */
 export const RegisterOptionsRequest = z
   .union([
+    z.strictObject({ password: z.string().min(1).max(256) }),
     z.strictObject({ enrollCode: Secret }),
     z.strictObject({ recoveryCode: Secret }),
     z.strictObject({ assertion: AssertionResponse, nonce: Nonce }),
   ])
   .openapi('RegisterOptionsRequest')
+
+/* ---------- parola girişi / süper admin (ADR-0008) ---------- */
+export const Username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9._-]{3,40}$/)
+  .openapi('Username')
+/** Tek kaynak: alt sınır 12 karakter; ayrıntılı denetim (yaygın parola, kullanıcı adı) sunucuda. */
+export const NewPassword = z.string().min(12).max(256)
+/** İlk süper admin: yalnız admin yokken ve (loopback ya da sunucu günlüğündeki tek kullanımlık kurulum koduyla). */
+export const SetupAdminRequest = z.strictObject({ username: Username, password: NewPassword, setupCode: z.string().min(8).max(64).optional() }).openapi('SetupAdminRequest')
+export const PasswordLoginRequest = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(256) }).openapi('PasswordLoginRequest')
+export const ChangePasswordRequest = z.strictObject({ currentPassword: z.string().min(1).max(256), newPassword: NewPassword }).openapi('ChangePasswordRequest')
+export const ResetPasswordRequest = z.strictObject({ code: Secret, newPassword: NewPassword }).openapi('ResetPasswordRequest')
+/** Kimliksiz: giriş ekranı hangi formu göstereceğini bilir (admin var mı, kurulum kodu gerekir mi). */
+export const AuthStatus = z.strictObject({ adminExists: z.boolean(), setupCodeRequired: z.boolean(), passkeyLogin: z.boolean() }).openapi('AuthStatus')
 export const RegisterOptionsResponse = z.strictObject({ nonce: Nonce, options: CreationOptions }).openapi('RegisterOptionsResponse')
 export const RegisterVerifyRequest = z.strictObject({ nonce: Nonce, attestation: AttestationResponse }).openapi('RegisterVerifyRequest')
 /** `csrfToken` yalnız ilk kayıtta (oturum açılınca) döner; kurtarma kaydı oturum açmaz (§20.4). */
@@ -75,7 +96,7 @@ export const LoginVerifyResponse = z.strictObject({ csrfToken: z.string().min(16
 export const ProjectAccess = z.union([z.array(z.string()), z.literal('*')])
 export const Me = z
   .discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean(), recoveryReview: z.boolean().optional(), csrfToken: z.string().min(16).optional() }),
+    z.strictObject({ kind: z.literal('ceo'), customerView: z.boolean(), username: z.string().optional(), recoveryReview: z.boolean().optional(), csrfToken: z.string().min(16).optional() }),
     z.strictObject({ kind: z.literal('agent'), agentId: z.string(), scopes: z.array(Scope), projects: ProjectAccess }),
   ])
   .openapi('Me')
@@ -89,7 +110,8 @@ export const Credential = z
   .strictObject({ id: z.string(), label: z.string(), createdAt: IsoDateTime, lastUsedAt: IsoDateTime.nullable(), deviceType: CredentialDeviceType })
   .openapi('Credential')
 export const RenameCredentialRequest = z.strictObject({ label: z.string().trim().min(1).max(60) }).openapi('RenameCredentialRequest')
-export const DeleteCredentialRequest = z.strictObject({ assertion: AssertionResponse, nonce: Nonce }).openapi('DeleteCredentialRequest')
+/** ADR-0008: oturum yeter; assertion isteğe bağlıdır (gönderilirse doğrulanır). */
+export const DeleteCredentialRequest = z.strictObject({ assertion: AssertionResponse.optional(), nonce: Nonce.optional() }).openapi('DeleteCredentialRequest')
 
 /* ---------- ajan ve token ---------- */
 export const AGENT_ID_PATTERN = /^[a-z][a-z0-9-]{1,39}$/
@@ -113,8 +135,9 @@ export const CreateTokenRequest = z
     scopes: z.array(Scope).min(1).max(16),
     projects: ProjectAccess,
     ttlDays: z.number().int().min(1).max(90),
-    assertion: AssertionResponse,
-    nonce: Nonce,
+    /** ADR-0008: oturum yeter; assertion/nonce isteğe bağlıdır. */
+    assertion: AssertionResponse.optional(),
+    nonce: Nonce.optional(),
   })
   .openapi('CreateTokenRequest')
 /** Düz token yalnız bu yanıtta döner. */

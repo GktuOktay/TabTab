@@ -57,7 +57,7 @@ const schema = z.object({
     .url()
     .refine((u) => new URL(u).origin === u, { message: 'TABTAB_ORIGIN yol içermeyen bir origin olmalı' })
     .default('https://tabtab.home.arpa'),
-  /** WebAuthn rp.id (§11.4, KC-2); boşsa TABTAB_ORIGIN'in ana makine adı. Değişirse tüm passkey'ler geçersiz olur. */
+  /** WebAuthn rp.id (§11.4, KC-2); boşsa TABTAB_ORIGIN'in ana makine adı. Değişirse tüm (isteğe bağlı) passkey'ler geçersiz olur. Yerel kullanımda `localhost`. */
   TABTAB_RP_ID: z.string().min(1).optional(),
   TABTAB_TRUSTED_PROXY: proxyList.default([DEFAULT_TRUSTED_PROXY]),
   /** Bearer (ajan token'ı) yalnız bu kaynaklardan kabul edilir (B-8): IPv4/IPv6 adresi ya da CIDR listesi. */
@@ -110,6 +110,8 @@ const schema = z.object({
   TABTAB_NTFY_TOKEN_FILE: z.string().min(1).optional(),
   /** Yalnız yerel geliştirme: `1` ise `/dev/login` (passkey'siz CEO oturumu). development + loopback dışında süreç başlamaz. */
   TABTAB_DEV_LOGIN: z.enum(['1', '0']).default('0'),
+  /** Oturum boşta kalma süresi (saat, kayan); varsayılan 12. Mutlak süre 7 gündür (ADR-0008). */
+  TABTAB_SESSION_IDLE_HOURS: z.coerce.number().min(0.05).max(168).default(12),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
 })
@@ -154,6 +156,8 @@ export type Config = Readonly<{
     ntfyTopic?: string
     ntfyTokenFile?: string
   }
+  /** Oturum boşta kalma süresi (ms). */
+  sessionIdleMs: number
   /** `/dev/login` açık mı (yalnız development + loopback; `loadConfig` başka her durumda reddeder). */
   devLogin: boolean
   version: string
@@ -224,6 +228,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ...(v.TABTAB_NTFY_TOPIC !== undefined ? { ntfyTopic: v.TABTAB_NTFY_TOPIC } : {}),
       ...(v.TABTAB_NTFY_TOKEN_FILE !== undefined ? { ntfyTokenFile: v.TABTAB_NTFY_TOKEN_FILE } : {}),
     },
+    sessionIdleMs: Math.round(v.TABTAB_SESSION_IDLE_HOURS * 3_600_000),
     devLogin: v.TABTAB_DEV_LOGIN === '1',
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,

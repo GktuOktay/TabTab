@@ -94,6 +94,8 @@ export interface SignatureRow {
   at: string
   /** `demo`: demo-seed satırı (gerçek WebAuthn doğrulaması yok); arayüz "örnek imza" gösterir. */
   method: 'passkey' | 'demo'
+  /** `session`: oturumlu imza (ADR-0008); API yöntemi `session` olarak türetilir. */
+  proof_kind: 'webauthn' | 'session'
   revoked_at: string | null
   revoked_reason: string | null
   credential_revoked_at: string | null
@@ -124,7 +126,7 @@ export interface ApprovalRow {
   decided_at: string | null
   decision_note: string | null
   assertion_json: string | null
-  /** WP-14: açılırken geçerli onay politikası kipi (satır hep taşır; imza onayı `webauthn`). */
+  /** WP-14: açılırken geçerli onay politikası kipi (satır hep taşır; varsayılan `session`, ADR-0008). */
   auth_mode?: 'webauthn' | 'session' | 'auto'
 }
 
@@ -260,11 +262,21 @@ export class SpecRepo {
       .all(specId) as SignatureRow[]
   }
 
+  /** Süper admin (parola kullanıcısı) var mı: oturum imzasının "imzalayan geçerli" koşulu. */
+  adminExists(): boolean {
+    return this.db.prepare("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL").get() !== undefined
+  }
+
+  /** Oturum imzaları için sentinel credential satırı (iptalli: etkin passkey sayımına girmez; FK'yi sağlar). */
+  ensureSessionCredential(at: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', x'', 0, 'Oturum imzası', ?, ?)").run(at, at)
+  }
+
   insertSignature(s: Omit<SignatureRow, 'revoked_at' | 'revoked_reason' | 'credential_revoked_at'>): void {
     this.db
       .prepare(
-        `INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method)
-         VALUES (@id, @spec_id, @version_n, @body_hash, @credential_id, @authenticator_data, @client_data_json, @sig, @nonce, @rp_id, @origin, @at, @method)`,
+        `INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method, proof_kind)
+         VALUES (@id, @spec_id, @version_n, @body_hash, @credential_id, @authenticator_data, @client_data_json, @sig, @nonce, @rp_id, @origin, @at, @method, @proof_kind)`,
       )
       .run(s)
   }
@@ -351,7 +363,7 @@ export class SpecRepo {
         `INSERT INTO approval (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, type, action, impact, reversible, evidence, requested_by, spec_id, version_n, decided_by, decided_at, decision_note, assertion_json, auth_mode)
          VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @type, @action, @impact, @reversible, @evidence, @requested_by, @spec_id, @version_n, @decided_by, @decided_at, @decision_note, @assertion_json, @auth_mode)`,
       )
-      .run({ ...r, auth_mode: r.auth_mode ?? 'webauthn' })
+      .run({ ...r, auth_mode: r.auth_mode ?? 'session' })
   }
 
   updateApproval(id: string, fields: Record<string, Val>, nowIso: string): void {
