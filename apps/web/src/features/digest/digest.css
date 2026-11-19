@@ -1,0 +1,18 @@
+.dg-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px;margin-bottom:16px;display:flex;flex-direction:column;gap:8px}
+.dg-card-h{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.dg-card-h h2{margin:0;font:600 14px/20px Inter}
+.dg-week{color:var(--text-subtle);font:500 12px/16px Inter}
+.dg-stats{margin:0;display:flex;gap:24px;flex-wrap:wrap}
+.dg-stats dt{color:var(--text-subtle);font:400 12px/16px Inter}
+.dg-stats dd{margin:0;font:600 20px/28px Inter}
+.dg-link{margin:0;font:400 13px/20px Inter}
+.dg-meta{color:var(--text-subtle);font:400 13px/20px Inter;margin:0 0 12px}
+.dg-sections{display:flex;flex-direction:column;gap:16px}
+.dg-sec{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px}
+.dg-sec h2{margin:0 0 8px;font:600 15px/22px Inter;display:flex;gap:8px;align-items:center}
+.dg-sec h3{margin:12px 0 4px;font:600 13px/20px Inter}
+.dg-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font:400 13px/20px Inter}
+.dg-list li{overflow-wrap:anywhere}
+.dg-list .dg-k{font-weight:500;margin-right:6px}
+.dg-list .dg-m{color:var(--text-subtle)}
+.dg-empty{margin:0;color:var(--text-subtle);font:400 13px/20px Inter}

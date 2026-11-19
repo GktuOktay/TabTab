@@ -30,6 +30,7 @@ const SUB_LABELS: Record<string, Record<string, string>> = {
   isler: { cycle: "Cycle'lar", moduller: 'Modüller' },
   kararlar: { zaman: 'Zaman çizelgesi' },
   ajanlar: { karne: 'Karne' },
+  raporlar: { haftalik: 'Haftalık özet' },
 }
 const PROJECT_TAB: Record<string, string> = { amac: 'Amaç', ayarlar: 'Ayarlar' }
 

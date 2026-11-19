@@ -48,6 +48,7 @@ import { SearchService } from './search/service.js'
 import { SetupService } from './setup/service.js'
 import { PenpotService } from './penpot/service.js'
 import { InsightService } from './insight/service.js'
+import { DigestService } from './digest/service.js'
 import { GlossaryService } from './glossary/service.js'
 import { AgentKitService } from './agentkit/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
@@ -110,6 +111,8 @@ export interface Services {
   penpot: PenpotService
   /** WP-19: karar zaman çizelgesi, ajan karnesi, sözlük */
   insight: InsightService
+  /** Haftalık CEO özeti (report kaydı, tür haftalik_ozet) */
+  digest: DigestService
   glossary: GlossaryService
   agentKit: AgentKitService
   /** spec-0007: TabTab Runner */
@@ -219,6 +222,7 @@ export function createServices(d: ServicesDeps): Services {
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
     insight: new InsightService(core),
+    digest: new DigestService(core, planning, d.config.digest.timezone),
     glossary: new GlossaryService(core),
     agentKit: new AgentKitService(d.config, projects),
     runner: new RunnerService(core),

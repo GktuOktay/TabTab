@@ -169,6 +169,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   setVisibility: C(),
   linkDelivery: C(),
   markReportRead: C(),
+  // Haftalık CEO özeti: oluşturma ve okuma yalnız CEO (ajan görmez); üretimi `system` işi de yapar (denetim eylemi `generateDigest`).
+  generateDigest: C(),
+  readDigest: C({ mutating: false, audited: false }),
   // WP-3 (planlama kayıtları): faz, iş paketi, amaç yalnız CEO; ister, risk, teslim, rapor ajan da açar.
   createPhase: C(),
   updatePhase: C(),

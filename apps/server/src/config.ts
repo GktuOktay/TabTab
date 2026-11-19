@@ -82,6 +82,23 @@ const schema = z.object({
   TABTAB_AGE_BIN: z.string().min(1).default('age'),
   /** Zamanlanmış işler (zincir doğrulama, yedek, temizlik); testlerde ve CLI'da kapatılır. */
   TABTAB_JOBS: z.enum(['on', 'off']).default('on'),
+  /** Haftalık CEO özeti: zamanlanmış üretim (varsayılan pazartesi 08:00, Europe/Istanbul). Gün 0=pazar..6=cumartesi; saat `SS:DD` yerel. */
+  TABTAB_DIGEST: z.enum(['on', 'off']).default('on'),
+  TABTAB_DIGEST_DAY: z.coerce.number().int().min(0).max(6).default(1),
+  TABTAB_DIGEST_TIME: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('08:00'),
+  TABTAB_DIGEST_TZ: z
+    .string()
+    .min(1)
+    .max(64)
+    .default('Europe/Istanbul')
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz })
+        return true
+      } catch {
+        return false
+      }
+    }, 'TABTAB_DIGEST_TZ: geçersiz IANA saat dilimi'),
   /** Derlenmiş ön yüz dizini; boşsa statik sunum kapalı (geliştirme: Vite kendi sunucusu). */
   TABTAB_WEB_DIR: z.string().min(1).optional(),
   /** Git klonlarının kökü (salt okunur bağlanır); bağlantı yolları bunun altında olmalı. */
@@ -135,6 +152,7 @@ export type Config = Readonly<{
   backupRecipients: string
   ageBin: string
   jobsEnabled: boolean
+  digest: { enabled: boolean; day: number; hour: number; minute: number; timezone: string }
   webDir?: string
   gitRoot: string
   gitExecutor: 'real' | 'fake'
@@ -208,6 +226,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     backupRecipients: v.TABTAB_BACKUP_RECIPIENTS,
     ageBin: v.TABTAB_AGE_BIN,
     jobsEnabled: v.TABTAB_JOBS === 'on' && v.NODE_ENV !== 'test',
+    digest: { enabled: v.TABTAB_DIGEST === 'on', day: v.TABTAB_DIGEST_DAY, hour: Number(v.TABTAB_DIGEST_TIME.slice(0, 2)), minute: Number(v.TABTAB_DIGEST_TIME.slice(3, 5)), timezone: v.TABTAB_DIGEST_TZ },
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     gitRoot: v.TABTAB_GIT_ROOT ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/repos`,
     gitExecutor: v.TABTAB_GIT_EXECUTOR,
