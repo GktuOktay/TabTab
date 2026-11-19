@@ -1,10 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test as base, type BrowserContext, type Page } from '@playwright/test'
 import { CeoApi } from './ceo-api.js'
-import { addAuthenticator, type VirtualCredential } from './webauthn.js'
 
 interface State {
-  credentials: VirtualCredential[]
   storage: Awaited<ReturnType<BrowserContext['storageState']>>
 }
 export const readState = (): State => JSON.parse(readFileSync(process.env.E2E_STATE!, 'utf8')) as State
@@ -27,19 +25,19 @@ export async function waitForBudget(need = 450): Promise<void> {
 }
 
 export interface Fixtures {
-  /** CEO oturumlu sayfa (ekran eylemleri bunda yapılır). Tüm testlerde aynı sayfa: sanal authenticator sayfaya bağlıdır. */
+  /** CEO oturumlu sayfa (ekran eylemleri bunda yapılır). Tüm testlerde aynı sayfa ve oturum. */
   ceo: Page
 }
 export interface WorkerFixtures {
   origin: string
-  /** CEO oturumlu işçi sayfası + sanal authenticator (tek kopya). */
+  /** CEO oturumlu işçi sayfası (parola girişiyle açılmış oturum; tek kopya). */
   ceoPage: Page
   /** Aynı sayfada REST istemcisi (tohum veri ve doğrulama); ekranla aynı oturum: müşteri görünümü ikisinde de geçerlidir. */
   api: CeoApi
 }
 
-// Tek authenticator + tek sayfa + tek oturum: sanal authenticator CDP ile sayfaya bağlanır ve sunucu `signCount` gerilemesini
-// reddeder, bu yüzden passkey kopyalanmaz. İşçi kapanırken sayaç dosyaya geri yazılır (hata sonrası yeni işçi sürdürür).
+// Tek sayfa + tek oturum (ADR-0008: parola oturumu; imza/onay oturumla yapılır, WebAuthn yok). İşçi kapanırken oturum
+// dosyaya geri yazılır (hata sonrası yeni işçi sürdürür).
 export const test = base.extend<Fixtures, WorkerFixtures>({
   baseURL: async ({}, use) => use(process.env.E2E_ORIGIN!), // eslint-disable-line no-empty-pattern
   origin: [async ({}, use) => use(process.env.E2E_ORIGIN!), { scope: 'worker' }], // eslint-disable-line no-empty-pattern
@@ -48,14 +46,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       const s = readState()
       const context = await browser.newContext({ baseURL: origin, storageState: s.storage })
       const page = await context.newPage()
-      const auth = await addAuthenticator(context, page)
-      for (const c of s.credentials) await auth.add(c)
       page.on('request', (r) => {
         if (r.url().includes('/api/v1/')) stamps.push(Date.now())
       })
       await page.goto('/healthz')
       await use(page)
-      writeFileSync(process.env.E2E_STATE!, JSON.stringify({ ...s, credentials: await auth.credentials().catch(() => s.credentials), storage: await context.storageState().catch(() => s.storage) }))
+      writeFileSync(process.env.E2E_STATE!, JSON.stringify({ ...s, storage: await context.storageState().catch(() => s.storage) }))
       await context.close()
     },
     { scope: 'worker' },

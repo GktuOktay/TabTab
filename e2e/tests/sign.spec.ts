@@ -1,8 +1,8 @@
 import { test, expect } from '../support/fixtures.js'
 import { BODY_V1, BODY_V2, gateAgents, passGates, projectCode } from '../support/seed.js'
 
-// KA-6: imza ekranı düz metin + önceki imzalı sürümle fark gösterir; passkey ile imza; bağlı işler önceki durumlarına döner.
-test('KA-6: imza modalı düz metin ve fark gösterir, passkey ile imza işleri açar', async ({ ceo, api, origin }) => {
+// KA-6: imza ekranı düz metin + önceki imzalı sürümle fark gösterir; oturumla imza (ADR-0008); bağlı işler önceki durumlarına döner.
+test('KA-6: imza modalı düz metin ve fark gösterir, oturumla imza işleri açar', async ({ ceo, api, origin }) => {
   const code = projectCode('SG')
   const p = await api.project(code)
   const g = await gateAgents(api, `ka6${Date.now() % 100000}`)
@@ -31,16 +31,18 @@ test('KA-6: imza modalı düz metin ve fark gösterir, passkey ile imza işleri 
   const diff = dialog.getByRole('region', { name: 'Önceki imzalı sürümle satır farkı' })
   await expect(diff).toContainText('3. Üçüncü madde eklendi')
   await expect(dialog.getByText(/v\S+ imzası düştü; 3 satır farklı\./)).toBeVisible()
-  expect(await dialog.getByRole('heading', { name: 'Önceki imzalı sürümle fark' }).boundingBox().then((b) => b!.y)).toBeLessThan(await dialog.getByRole('button', { name: 'Passkey ile imzala' }).boundingBox().then((b) => b!.y))
+  expect(await dialog.getByRole('heading', { name: 'Önceki imzalı sürümle fark' }).boundingBox().then((b) => b!.y)).toBeLessThan(await dialog.getByRole('button', { name: 'İmzala', exact: true }).boundingBox().then((b) => b!.y))
 
-  // Passkey ile imza (sanal authenticator, UV).
-  await dialog.getByRole('button', { name: 'Passkey ile imzala' }).click()
+  // Oturumla imza (passkey yok): onay penceresi tam metni gösterir, "İmzala" ile atılır.
+  await dialog.getByRole('button', { name: 'İmzala', exact: true }).click()
   await expect(dialog.getByText(/İmza v\S+ sürümüne bağlandı ve spec kilitlendi\./)).toBeVisible()
   await expect(dialog.getByText('1 bağlı görev Yapılacak durumuna geçti.')).toBeVisible()
 
   const after = await api.getSpec(spec.id)
   expect(after.spec.status).toBe('signed')
   expect(after.spec.signature.versionN ?? after.spec.signature.version).toBe(2)
+  expect(after.spec.signature.method).toBe('session')
+  expect(after.spec.signature.signatureValid).toBe(true)
   expect((await api.ok(api.call('GET', `/issues/${issue.id}`))).json.status).toBe('todo')
   expect((await api.ok(api.call('GET', '/audit/verify'))).json).toMatchObject({ ok: true })
 })

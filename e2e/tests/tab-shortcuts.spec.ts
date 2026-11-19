@@ -64,10 +64,10 @@ test('Tab: Pano kuyruğunda Tab soruyu önerilen şıkla cevaplar ve sonraki sat
   const sig = list.locator(`li:has(a[href*="${spec.id}"])`)
   await reveal(sig)
 
-  // İmza: Tab yalnız passkey penceresini açar; imza atılmaz.
+  // İmza: Tab yalnız imza penceresini açar; imza atılmaz.
   await sig.focus()
   await ceo.keyboard.press('Tab')
-  await expect(ceo.getByRole('dialog').getByRole('button', { name: 'Passkey ile imzala' })).toBeVisible()
+  await expect(ceo.getByRole('dialog').getByRole('button', { name: 'İmzala', exact: true })).toBeVisible()
   expect((await api.getSpec(spec.id)).spec.status).toBe('awaiting_signature')
 
   // Soru: ilk kullanımda onay, sonra cevap ve sonraki satıra odak.

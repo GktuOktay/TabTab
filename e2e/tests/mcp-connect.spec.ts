@@ -9,7 +9,7 @@ import { ROOT } from '../support/stack.js'
 test('KA-23: Bağlanma sekmesi 6 madde ve MCP istemcisi bağlanır', async ({ ceo, api, origin }) => {
   await ceo.goto('/ayarlar?t=baglanma')
   const steps = [
-    { n: 1, title: 'Token oluşturun', has: /Ayarlar > Ajanlar|passkey onayı/ },
+    { n: 1, title: 'Token oluşturun', has: /Ayarlar > Ajanlar|oturum onayı/ },
     { n: 2, title: "TabTab ara CA'sını verin", has: /tabtab-ca\.crt|NODE_EXTRA_CA_CERTS/ },
     { n: 3, title: "Token'ı dosyaya yazın", has: /install -m 600|HIST_IGNORE_SPACE/ },
     { n: 4, title: 'MCP sunucusunu kaydedin', has: /headersHelper/ },

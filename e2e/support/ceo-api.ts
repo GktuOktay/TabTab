@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
-// CEO REST istemcisi: tarayıcı sayfası içinde `fetch` (aynı origin, çerez, Origin başlığı) + sanal authenticator ile imza.
-// Tohum veri ve doğrulama içindir; ekran eylemleri testlerde arayüzden yapılır.
+// CEO REST istemcisi: tarayıcı sayfası içinde `fetch` (aynı origin, çerez, Origin başlığı). İmza/onay oturumla yapılır (ADR-0008);
+// isteğe bağlı passkey kanıtı yalnız `passkey` testlerinde kullanılır. Tohum veri ve doğrulama içindir; ekran eylemleri testlerde arayüzden yapılır.
 
 export interface ApiResult<T = any> { // eslint-disable-line @typescript-eslint/no-explicit-any
   status: number
@@ -22,21 +22,15 @@ export class CeoApi {
   private csrf: string | null = null
   constructor(readonly page: Page) {}
 
-  /** Passkey ile giriş (oturum çerezi bu sayfanın bağlamına yazılır). */
-  async login(): Promise<void> {
-    const r = await this.page.evaluate(async () => {
-      const dec = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
-      const enc = (b: ArrayBuffer | null) => (b === null ? null : btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))
-      const post = (p: string, b: unknown) => fetch(`/api/v1${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
-      const o = (await (await post('/auth/login/options', {})).json()) as { nonce: string; options: { challenge: string; allowCredentials?: Array<{ id: string }>; rpId?: string } }
-      const cred = (await navigator.credentials.get({ publicKey: { challenge: dec(o.options.challenge), rpId: o.options.rpId, userVerification: 'required', allowCredentials: o.options.allowCredentials?.map((c) => ({ id: dec(c.id), type: 'public-key' as const })) } })) as PublicKeyCredential
-      const resp = cred.response as AuthenticatorAssertionResponse
-      const v = await post('/auth/login/verify', {
-        nonce: o.nonce,
-        assertion: { id: cred.id, rawId: enc(cred.rawId), type: 'public-key', response: { clientDataJSON: enc(resp.clientDataJSON), authenticatorData: enc(resp.authenticatorData), signature: enc(resp.signature), userHandle: enc(resp.userHandle) } },
-      })
-      return { status: v.status, text: await v.text() }
-    })
+  /** Parola ile giriş (oturum çerezi bu sayfanın bağlamına yazılır). */
+  async login(username = 'ceo', password = 'kirmizi-armut-12-gece'): Promise<void> {
+    const r = await this.page.evaluate(
+      async (b) => {
+        const v = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+        return { status: v.status, text: await v.text() }
+      },
+      { username, password },
+    )
     if (r.status !== 200) throw new Error(`login ${r.status}: ${r.text}`)
     this.csrf = null
   }
@@ -112,18 +106,12 @@ export class CeoApi {
     }
   }
 
-  /** `/sign/options` + sanal authenticator assertion'ı (UV). */
-  async signed(s: Subject): Promise<{ nonce: string; assertion: unknown }> {
-    const opt = await this.call<{ nonce: string; challenge: string; allowCredentials: Array<{ id: string }> }>('POST', '/sign/options', { body: s })
-    if (opt.status !== 200) throw new Error(`sign/options ${opt.status}: ${JSON.stringify(opt.json)}`)
-    const assertion = await this.page.evaluate(async (o) => {
-      const dec = (x: string) => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
-      const enc = (b: ArrayBuffer | null) => (b === null ? null : btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))
-      const cred = (await navigator.credentials.get({ publicKey: { challenge: dec(o.challenge), userVerification: 'required', allowCredentials: o.allowCredentials.map((c) => ({ id: dec(c.id), type: 'public-key' as const })) } })) as PublicKeyCredential
-      const r = cred.response as AuthenticatorAssertionResponse
-      return { id: cred.id, rawId: enc(cred.rawId), type: 'public-key', response: { clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.authenticatorData), signature: enc(r.signature), userHandle: enc(r.userHandle) } }
-    }, opt.json)
-    return { nonce: opt.json.nonce, assertion }
+  /**
+   * Adım-yukarı kanıtı (ADR-0008): oturum yeter, bu yüzden boş nesne döner (`...s` gövdeye bir şey eklemez). Eski çağrı yerleri
+   * değişmeden çalışır; passkey (isteğe bağlı) kanıtı gereken testler `/sign/options` ile kendi assertion'ını üretir.
+   */
+  async signed(_s: Subject): Promise<{ nonce?: string; assertion?: unknown }> { // eslint-disable-line @typescript-eslint/no-unused-vars
+    return {}
   }
 
   /* ---- tohum yardımcıları ---- */
@@ -138,7 +126,7 @@ export class CeoApi {
     return (await this.ok(this.call('POST', '/projects', { body: { code, title, startDate: '2026-01-01', targetDate: '2026-12-31' } }))).json
   }
 
-  /** Soru → cevap → karar → kabul (WebAuthn). */
+  /** Soru → cevap → karar → kabul (oturum). */
   async decision(projectId: string, title = 'Hangi veritabanı?') {
     const q = (await this.ok(this.call('POST', '/questions', { body: { projectId, title, body: 'Bağlam', options: [{ label: 'SQLite', pros: 'basit', cons: 'tek yazıcı' }, { label: 'PostgreSQL', pros: 'ölçek', cons: 'işletme' }] } }))).json
     const detail = await this.ok(this.call('GET', `/questions/${q.id}`))
@@ -179,7 +167,7 @@ export class CeoApi {
     return this.ok(this.call('PATCH', `/${type}/${id}/visibility`, { match: cur.etag!, body: { visibility } }))
   }
 
-  /** Ajan hesabı + token (passkey onaylı); düz token yalnız bellekte. */
+  /** Ajan hesabı + token (oturum onaylı); düz token yalnız bellekte. */
   async agent(id: string, scopes: string[], projects: string[] | '*' = '*') {
     await this.ok(this.call('POST', '/agents', { body: { id, displayName: id } }))
     const grant = { scopes, projects, ttlDays: 14 }
