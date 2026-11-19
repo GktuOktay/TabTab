@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, applyFilter, filterFromParams, filterToParams, formatSort, sortRows, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
-import { pushFlag } from '../../ui/flags'
-import { useScope, useScopedRecords } from '../../mocks/scope'
-import { useActions, useCustomerView } from '../../data'
 import type { Issue } from '@tabtab/domain'
+import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { pushFlag } from '../../ui/flags'
+import { useScope } from '../../mocks/scope'
+import { useActions, useCustomerView } from '../../data'
 import { CreateIssueModal } from './CreateIssueModal'
 import { BoardView, ListView, type ViewProps } from './cards'
 import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
-import { GROUP_NAME, PRIORITY_LABEL, issueSpec, PRIORITIES, sortAccessors, subCounts, peopleOf } from './model'
+import { GROUP_NAME, PRIORITY_LABEL, PRIORITIES, peopleOf } from './model'
+import { useIssueRows } from './rows'
 import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
 import { CalendarView, TableView, TimelineView } from './views2'
@@ -26,7 +27,6 @@ export function IssuesPage() {
   const tab = params.get('t') === 'gorunumler' ? 'views' : 'issues'
   const ctx = useIssueCtx()
   const scope = useScope()
-  const all = useScopedRecords('issues') as Issue[]
   const customer = useCustomerView()
   const display = useDisplay()
   const [filter, setFilter] = useUrlFilter()
@@ -60,13 +60,9 @@ export function IssuesPage() {
     )
   }, [mod, cyc, setParams])
 
-  const spec = useMemo(() => issueSpec(ctx), [ctx])
-  const subs = useMemo(() => subCounts(all), [all])
-  const shown = useMemo(() => {
-    let rows = applyFilter(all, filter, spec)
-    if (!display.showSub) rows = rows.filter((i) => !i.parentId)
-    return sortRows(rows, sort, sortAccessors)
-  }, [all, filter, spec, display.showSub, sort])
+  const data = useIssueRows({ filter, sort, ctx, display })
+  const shown = data.rows
+  const subs = data.subs
   const sel = useMemo(() => selected.filter((id) => shown.some((i) => i.id === id)), [selected, shown])
 
   const facets = useMemo<FacetDef[]>(() => {
@@ -114,7 +110,7 @@ export function IssuesPage() {
     pushFlag({ channel: 'basari', title: `${i.key} oluşturuldu`, description: i.title })
   }
 
-  const v: ViewProps = { issues: shown, ctx, display, selected: sel, onSelect: setSelected, onOpen: setPeek, subs, customer, onQuickAdd: quickAdd }
+  const v: ViewProps = { issues: shown, ctx, display, selected: sel, onSelect: setSelected, onOpen: setPeek, subs, customer, onQuickAdd: quickAdd, colTotals: data.columns?.totals, onMoreCol: data.columns?.more }
   const layout = display.layout
 
   const csvColumns: CsvColumn<Issue>[] = [
@@ -131,7 +127,7 @@ export function IssuesPage() {
     <PageHeader
       crumbs={[{ label: 'Çalışma' }, { label: 'İşler' }]}
       title="İşler"
-      description={`${shown.length} iş${all.length !== shown.length ? ` (toplam ${all.length})` : ''}`}
+      description={data.unfiltered !== undefined ? `${shown.length} iş${data.unfiltered !== shown.length ? ` (toplam ${data.unfiltered})` : ''}` : `${data.total} iş${shown.length < data.total && !data.columns ? ` (${shown.length} yüklü)` : ''}`}
       actions={
         !customer && (
           <Button variant="primary" onClick={() => setCreating(true)} aria-keyshortcuts="C">
@@ -180,9 +176,13 @@ export function IssuesPage() {
           <ViewMenu display={display} set={display.set} />
         </div>
       </div>
-      <BulkBar ids={sel} ctx={ctx} onClear={() => setSelected([])} />
+      <BulkBar ids={sel} ctx={ctx} pool={shown} onClear={() => setSelected([])} />
       <div className="is-body">
-        {shown.length === 0 ? (
+        {data.status === 'error' ? (
+          <EmptyState title="Liste yüklenemedi" description={data.error ?? 'Sunucuya ulaşılamadı.'} />
+        ) : data.status === 'loading' && shown.length === 0 ? (
+          <p className="subtle" role="status">İşler yükleniyor…</p>
+        ) : shown.length === 0 ? (
           <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin ya da yeni bir iş oluşturun." action={!customer ? <Button variant="primary" onClick={() => setCreating(true)}>İş oluştur</Button> : undefined} />
         ) : layout === 'list' ? (
           <ListView {...v} />
@@ -194,6 +194,12 @@ export function IssuesPage() {
           <CalendarView {...v} />
         ) : (
           <TimelineView {...v} />
+        )}
+        {data.hasMore && (
+          <div className="is-more">
+            <span className="subtle small" aria-live="polite">{shown.length} / {data.total} iş yüklendi</span>
+            <Button onClick={data.loadMore} disabled={data.fetching}>{data.fetching ? 'Yükleniyor…' : 'Daha fazla yükle'}</Button>
+          </div>
         )}
       </div>
       {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}

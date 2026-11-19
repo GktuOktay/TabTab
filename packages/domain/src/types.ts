@@ -284,6 +284,8 @@ export interface Decision extends BaseRecord {
   consequences: string
   supersededBy: string | null
   sourceQuestionId: string | null
+  /** Sunucu modunda kaynak sorunun anahtarı (liste bağlantısı için). */
+  sourceQuestionKey?: string | null
   comments: Comment[]
 }
 

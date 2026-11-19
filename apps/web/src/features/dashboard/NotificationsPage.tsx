@@ -5,6 +5,8 @@ import { useActions, useExpectations, useQuestions } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Expectation, NotificationAction, Question } from '@tabtab/domain'
 import { useDashData } from './mocks'
+import { useNotifications } from '../../data'
+import { DATA_SOURCE } from '../../repo'
 import { NotificationPrefs } from './settings'
 import { ProjectDot } from './parts'
 import './dashboard.css'
@@ -44,12 +46,25 @@ function NotificationActions({ n, actions }: { n: AppNotification; actions: Noti
   )
 }
 
+/** Bildirim listesi: mock tüm pano verisinden (müşteri görünümü kuralı kayıt kimlikleriyle); http yalnız bildirimlerden (sunucu görünürlüğü süzer). */
+function useMockNotificationData(): { notifications: AppNotification[] } {
+  return useDashData()
+}
+function useHttpNotificationData(): { notifications: AppNotification[] } {
+  const { ids } = useScope()
+  const all = useNotifications().data
+  return useMemo(() => ({ notifications: all.filter((n) => ids.includes(n.projectId)) }), [all, ids])
+}
+const useNotificationData: () => { notifications: AppNotification[] } = DATA_SOURCE === 'http' ? useHttpNotificationData : useMockNotificationData
+
 const ACC = { updated: (n: AppNotification) => n.createdAt, created: (n: AppNotification) => n.createdAt, due: () => undefined, priority: (n: AppNotification) => (n.urgent ? 1 : 0), name: (n: AppNotification) => n.title }
 
 export function NotificationsPage() {
-  const d = useDashData()
-  const questions = useQuestions().data
-  const expectations = useExpectations().data
+  const d = useNotificationData()
+  // Sunucu bildirimle birlikte `actions` gönderir: http'de tüm sorular/beklenenler çekilmez (WP-18). Mock türetir.
+  const http = DATA_SOURCE === 'http'
+  const questions = useQuestions(!http).data
+  const expectations = useExpectations(!http).data
   const nav = useNavigate()
   const { markNotificationRead: markRead, markAllNotificationsRead: markAll } = useActions()
   const { projects, multi } = useScope()

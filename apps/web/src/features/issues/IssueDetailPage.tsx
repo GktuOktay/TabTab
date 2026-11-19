@@ -7,7 +7,7 @@ import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, 
 import { pushFlag } from '../../ui/flags'
 import { useScopedTo } from '../../mocks/scope'
 import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/selectors'
-import { useActions, useCustomerView, useGit, useIssue, useIssues } from '../../data'
+import { useActions, useCustomerView, useGit, useIssue, useIssueChoices, useSubIssues } from '../../data'
 import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
 import { PenpotLinks } from '../penpot/PenpotLinks'
@@ -77,10 +77,9 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
   const ctx = useCtxForProject(issue.projectId)
   const to = useScopedTo()
   const { updateIssue: update, archiveIssue: archive } = useActions()
-  const { data: all } = useIssues()
   const [title, setTitle] = useState<string | null>(null)
-  const parent = all.find((x) => x.id === issue.parentId)
-  const subsAll = all.filter((x) => x.parentId === issue.id && !x.archived && (!customer || x.visibility === 'customer'))
+  const parent = useIssue(issue.parentId ?? undefined).data
+  const subsAll = useSubIssues(issue.id).filter((x) => !customer || x.visibility === 'customer')
   return (
     <DetailLayout
       header={{
@@ -163,34 +162,39 @@ function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue
   )
 }
 
+function RelationRow({ rel, onRemove }: { rel: Issue['relations'][number]; onRemove: () => void }) {
+  const t = useIssue(rel.issueId).data
+  return (
+    <li className="is-row">
+      <span className="loz def">{REL_LABEL[rel.type]}</span>
+      <span className="is-key">{t?.key}</span>
+      <Link className="is-title" to={`/isler/${rel.issueId}`}>{t?.title ?? rel.issueId}</Link>
+      <Button size="sm" variant="subtle" icon aria-label={`${t?.key ?? ''} ilişkisini kaldır`} onClick={onRemove}>
+        <X size={14} strokeWidth={1.75} aria-hidden="true" />
+      </Button>
+    </li>
+  )
+}
+
 function Relations({ issue }: { issue: Issue }) {
-  const { data: all } = useIssues()
+  const [armed, setArmed] = useState(false)
+  const choices = useIssueChoices(issue.projectId, armed)
   const { addRelation: add, removeRelation: remove } = useActions()
   const [type, setType] = useState<RelationType>('blocks')
   const [target, setTarget] = useState('')
-  const options = all.filter((x) => x.projectId === issue.projectId && x.id !== issue.id && !x.archived && !issue.relations.some((r) => r.issueId === x.id))
+  const options = choices.filter((x) => x.id !== issue.id && !issue.relations.some((r) => r.issueId === x.id))
   return (
     <section className="is-sec" aria-label="İlişkiler">
       <h2 className="is-h3">İlişkiler</h2>
       {issue.relations.length === 0 && <p className="subtle">İlişki yok.</p>}
       <ul className="is-rows">
-        {issue.relations.map((r) => {
-          const t = all.find((x) => x.id === r.issueId)
-          return (
-            <li key={r.issueId} className="is-row">
-              <span className="loz def">{REL_LABEL[r.type]}</span>
-              <span className="is-key">{t?.key}</span>
-              <Link className="is-title" to={`/isler/${r.issueId}`}>{t?.title ?? r.issueId}</Link>
-              <Button size="sm" variant="subtle" icon aria-label={`${t?.key ?? ''} ilişkisini kaldır`} onClick={() => void remove(issue.id, r.issueId)}>
-                <X size={14} strokeWidth={1.75} aria-hidden="true" />
-              </Button>
-            </li>
-          )
-        })}
+        {issue.relations.map((r) => (
+          <RelationRow key={r.issueId} rel={r} onRemove={() => void remove(issue.id, r.issueId)} />
+        ))}
       </ul>
       <div className="is-reladd">
         <Select aria-label="İlişki türü" value={type} onChange={(e) => setType(e.target.value as RelationType)} options={(Object.keys(REL_LABEL) as RelationType[]).map((k) => ({ value: k, label: REL_LABEL[k] }))} />
-        <Select aria-label="Hedef iş" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="İş seçin" options={options.map((o) => ({ value: o.id, label: `${o.key} · ${o.title}` }))} />
+        <Select aria-label="Hedef iş" onFocus={() => setArmed(true)} onMouseDown={() => setArmed(true)} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="İş seçin" options={options.map((o) => ({ value: o.id, label: `${o.key} · ${o.title}` }))} />
         <Button size="sm" disabled={!target} onClick={() => void add(issue.id, type, target).then((r) => r.ok && setTarget(''))}>İlişki ekle</Button>
       </div>
     </section>

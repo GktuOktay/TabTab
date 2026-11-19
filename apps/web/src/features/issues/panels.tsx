@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Archive, Link2, Pause, Play, SlidersHorizontal } from 'lucide-react'
 import { Button, Popover, Segmented, Select, Toggle, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useActions, useIssues } from '../../data'
+import { useActions, useIssue, useIssueChoices, useRecords } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { GROUP_OPTIONS, LAYOUTS, PROP_OPTIONS, type Ctx, type DisplayLike, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, MultiPicker, PriorityChip, SinglePicker, StateChip, labelOptions, peopleOptions, priorityOptions, stateOptions } from './pickers'
@@ -18,9 +18,12 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 /** Özellik paneli: peek çekmecesi ve detay sağ paneli ortak kullanır. */
 export function PropertyPanel({ issue, ctx, customer, full = false }: { issue: Issue; ctx: Ctx; customer: boolean; full?: boolean }) {
   const { updateIssue: update, setIssueParent: setParent } = useActions()
-  const { data: all } = useIssues()
   const [est, setEst] = useState(String(issue.estimate))
-  const candidates = all.filter((x) => x.projectId === issue.projectId && x.id !== issue.id && !x.archived && (!customer || x.visibility === 'customer'))
+  // Seçici adayları (projenin işleri) seçici açılınca çekilir; mevcut üst iş ayrı okunur (WP-18: sayfa yüklenince tüm işler gelmez).
+  const [armed, setArmed] = useState(false)
+  const choices = useIssueChoices(issue.projectId, armed)
+  const parent = useIssue(issue.parentId ?? undefined).data
+  const candidates = [...(parent && !choices.some((x) => x.id === parent.id) ? [parent] : []), ...choices].filter((x) => x.id !== issue.id && (!customer || x.visibility === 'customer'))
   return (
     <div className="is-props-panel">
       <Row label="Durum"><StateChip ctx={ctx} issue={issue} /></Row>
@@ -49,6 +52,8 @@ export function PropertyPanel({ issue, ctx, customer, full = false }: { issue: I
           <Select
             aria-label="Üst iş"
             value={issue.parentId ?? ''}
+            onFocus={() => setArmed(true)}
+            onMouseDown={() => setArmed(true)}
             onChange={(e) => {
               void setParent(issue.id, e.target.value || null).then((r) => {
                 if (!r.ok) pushFlag({ channel: 'hata', title: 'Üst iş atanamadı', description: 'Kendisi, kendi alt işi ya da başka proje olamaz.' })
@@ -137,9 +142,11 @@ export const LayoutSwitch = ({ value, onChange }: { value: DisplayLike['layout']
 
 /* ---------- toplu seçim çubuğu ---------- */
 
-export function BulkBar({ ids, ctx, onClear, onDone }: { ids: string[]; ctx: Ctx; onClear: () => void; onDone?: () => void }) {
+/** `pool`: seçilebilir (ekrandaki) işler; verilirse tüm işler çekilmez. */
+export function BulkBar({ ids, ctx, pool, onClear, onDone }: { ids: string[]; ctx: Ctx; pool?: Issue[]; onClear: () => void; onDone?: () => void }) {
   const { bulkUpdateIssues: bulk, updateIssue: update, archiveIssue: archive } = useActions()
-  const { data: issues } = useIssues()
+  const all = useRecords('issues', !pool && ids.length > 0).data
+  const issues = pool ?? all
   if (ids.length === 0) return null
   const label = (id: string) => ctx.labels.find((l) => l.id === id)
   const done = (n: number, what: string) => {

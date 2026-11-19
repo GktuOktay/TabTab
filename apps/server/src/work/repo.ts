@@ -1,5 +1,6 @@
 import { ULID_PATTERN } from '@tabtab/api-contract'
 import type { Db } from '../db/connection.js'
+import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
 import type { ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
@@ -24,13 +25,22 @@ export interface IssueFilter {
   cycle?: string[] | undefined
   module?: string[] | undefined
   q?: string | undefined
+  priority?: string[] | undefined
+  from?: string | undefined
+  to?: string | undefined
+  overdue?: boolean | undefined
+  /** Geciken eşiği (YYYY-MM-DD); verilmezse sunucu günü. */
+  today?: string | undefined
+  root?: boolean | undefined
+  parent?: string | undefined
+  cond?: ReadonlyArray<{ f: 'title' | 'key'; o: 'contains' | 'notContains' | 'equals' | 'notEquals'; v: string }> | undefined
   archived?: boolean | undefined
   sort?: ReadonlyArray<{ key: IssueSortKey; dir: 'asc' | 'desc' }> | undefined
   cursor?: string | undefined
   limit?: number | undefined
 }
 
-export type IssueSortKey = 'updated' | 'created' | 'priority' | 'due' | 'sequence'
+export type IssueSortKey = 'updated' | 'created' | 'priority' | 'due' | 'sequence' | 'name'
 
 const ISSUE_SORT: Record<IssueSortKey, string> = {
   updated: 'i.updated_at',
@@ -38,6 +48,7 @@ const ISSUE_SORT: Record<IssueSortKey, string> = {
   priority: "CASE i.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END",
   due: "COALESCE(i.due, '9999-12-31')",
   sequence: 'i.sequence',
+  name: 'i.title COLLATE NOCASE',
 }
 
 export const DEFAULT_ISSUE_SORT: ReadonlyArray<{ key: IssueSortKey; dir: 'asc' | 'desc' }> = [{ key: 'updated', dir: 'desc' }]
@@ -264,26 +275,71 @@ export class WorkRepo {
       params.push(...f.status)
     }
     if (f.assignee?.length) {
-      sql.push(`i.assignee IN (${placeholders(f.assignee.length)})`)
-      params.push(...f.assignee)
+      const named = f.assignee.filter((x) => x !== 'none')
+      const parts: string[] = []
+      if (named.length) {
+        parts.push(`i.assignee IN (${placeholders(named.length)})`)
+        params.push(...named)
+      }
+      if (f.assignee.includes('none')) parts.push('i.assignee IS NULL')
+      sql.push(`(${parts.join(' OR ')})`)
     }
     if (f.label?.length) {
-      sql.push(`EXISTS (SELECT 1 FROM issue_label il JOIN label l ON l.id = il.label_id WHERE il.issue_id = i.id AND (l.id IN (${placeholders(f.label.length)}) OR l.name IN (${placeholders(f.label.length)})))`)
-      params.push(...f.label, ...f.label)
+      const named = f.label.filter((x) => x !== 'none')
+      const parts: string[] = []
+      if (named.length) {
+        parts.push(`EXISTS (SELECT 1 FROM issue_label il JOIN label l ON l.id = il.label_id WHERE il.issue_id = i.id AND (l.id IN (${placeholders(named.length)}) OR l.name IN (${placeholders(named.length)})))`)
+        params.push(...named, ...named)
+      }
+      if (f.label.includes('none')) parts.push('NOT EXISTS (SELECT 1 FROM issue_label il WHERE il.issue_id = i.id)')
+      sql.push(`(${parts.join(' OR ')})`)
     }
     if (f.cycle?.length) {
-      sql.push(`i.cycle_id IN (${placeholders(f.cycle.length)})`)
-      params.push(...f.cycle)
+      const named = f.cycle.filter((x) => x !== 'none')
+      const parts: string[] = []
+      if (named.length) {
+        parts.push(`i.cycle_id IN (${placeholders(named.length)})`)
+        params.push(...named)
+      }
+      if (f.cycle.includes('none')) parts.push('i.cycle_id IS NULL')
+      sql.push(`(${parts.join(' OR ')})`)
     }
     if (f.module?.length) {
-      sql.push(`EXISTS (SELECT 1 FROM issue_module im WHERE im.issue_id = i.id AND im.module_id IN (${placeholders(f.module.length)}))`)
-      params.push(...f.module)
+      const named = f.module.filter((x) => x !== 'none')
+      const parts: string[] = []
+      if (named.length) {
+        parts.push(`EXISTS (SELECT 1 FROM issue_module im WHERE im.issue_id = i.id AND im.module_id IN (${placeholders(named.length)}))`)
+        params.push(...named)
+      }
+      if (f.module.includes('none')) parts.push('NOT EXISTS (SELECT 1 FROM issue_module im WHERE im.issue_id = i.id)')
+      sql.push(`(${parts.join(' OR ')})`)
+    }
+    if (f.priority?.length) {
+      sql.push(`i.priority IN (${placeholders(f.priority.length)})`)
+      params.push(...f.priority)
+    }
+    if (f.root) sql.push('i.parent_id IS NULL')
+    if (f.parent) {
+      sql.push('i.parent_id = ?')
+      params.push(f.parent)
+    }
+    if (f.overdue) {
+      sql.push("i.due IS NOT NULL AND i.due < ? AND i.status NOT IN ('done','canceled')")
+      params.push(f.today ?? new Date().toISOString().slice(0, 10))
+    }
+    for (const c of f.cond ?? []) {
+      const col = c.f === 'title' ? 'i.title' : 'i.key'
+      if (c.o === 'equals') sql.push(`${col} = ? COLLATE NOCASE`)
+      else if (c.o === 'notEquals') sql.push(`${col} <> ? COLLATE NOCASE`)
+      else sql.push(`${col} ${c.o === 'notContains' ? 'NOT ' : ''}LIKE ? ESCAPE '\\'`)
+      params.push(c.o === 'equals' || c.o === 'notEquals' ? c.v : `%${likeEsc(c.v)}%`)
     }
     if (f.q) {
       const like = `%${likeEsc(f.q)}%`
       sql.push("(i.title LIKE ? ESCAPE '\\' OR i.body LIKE ? ESCAPE '\\' OR i.key LIKE ? ESCAPE '\\')")
       params.push(like, like, like)
     }
+    addExtras(sql, params, { from: f.from, to: f.to }, { search: [], date: 'i.updated_at' })
     return runPage<IssueRow>({
       db: this.db,
       select: 'SELECT i.* FROM issue i',

@@ -26,7 +26,7 @@ import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, visibilityFor, mustProject, type WorkDeps } from './common.js'
 import { IssueMapper, mapComment } from './mappers.js'
-import type { IssueSortKey } from './repo.js'
+import type { IssueFilter, IssueSortKey } from './repo.js'
 import type { IssueRow, SpecInfo, StateRow } from './rows.js'
 import { loadWorld, nodeOf, type Node } from './world.js'
 
@@ -73,6 +73,13 @@ export class IssueService {
     cycle?: string[] | undefined
     module?: string[] | undefined
     q?: string | undefined
+    priority?: string[] | undefined
+    from?: string | undefined
+    to?: string | undefined
+    overdue?: boolean | undefined
+    root?: boolean | undefined
+    parent?: string | undefined
+    cond?: IssueFilter['cond']
     sort?: Array<{ key: IssueSortKey; dir: 'asc' | 'desc' }> | undefined
     archived?: boolean | undefined
     cursor?: string | undefined

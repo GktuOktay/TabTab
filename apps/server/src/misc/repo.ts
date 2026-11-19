@@ -2,6 +2,7 @@ import { ULID_PATTERN } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
+import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPage, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
 
@@ -60,6 +61,7 @@ export interface SavedViewRow {
   query: string
   created_at: string
 }
+export const ESORT = { updated: 'e.updated_at', created: 'e.created_at', name: 'e.title COLLATE NOCASE', key: "printf('%03d', length(e.key)) || e.key" } as const
 
 export class MiscRepo {
   constructor(private readonly db: Db) {}
@@ -76,7 +78,7 @@ export class MiscRepo {
     return (this.db.prepare('SELECT * FROM expectation WHERE id = ?').get(id) as ExpectationRow | undefined) ?? null
   }
 
-  listExpectations(scope: Scope, f: { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationRow> {
+  listExpectations(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationRow> {
     const w = scope.where(ECOLS)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -88,7 +90,8 @@ export class MiscRepo {
       sql.push(`e.status IN (${placeholders(f.status.length)})`)
       params.push(...f.status)
     }
-    return runPage<ExpectationRow>({ db: this.db, select: 'SELECT e.* FROM expectation e', idExpr: 'e.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'e.updated_at', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as ExpectationRow[] })
+    addExtras(sql, params, f, { search: ['e.title', 'e.description', 'e.key'], date: 'e.created_at' })
+    return runPage<ExpectationRow>({ db: this.db, select: 'SELECT e.* FROM expectation e', idExpr: 'e.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, ESORT, [{ expr: 'e.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as ExpectationRow[] })
   }
 
   insertExpectation(r: ExpectationRow): void {

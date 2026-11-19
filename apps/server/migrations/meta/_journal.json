@@ -185,6 +185,13 @@
       "breakpoints": true
     },
     {
+      "idx": 2300,
+      "version": "6",
+      "when": 1763427000000,
+      "tag": "2300_list_indexes",
+      "breakpoints": true
+    },
+    {
       "idx": 2400,
       "version": "6",
       "when": 1763432400000,

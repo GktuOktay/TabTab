@@ -70,7 +70,19 @@ export interface IssueMeta {
   modules: Module[]
 }
 
+/** WP-18: sunucu sayfası; `total` sunucunun süzgeçli sayısıdır. */
+export interface ListPage<T> {
+  items: T[]
+  nextCursor: string | null
+  total: number
+}
+/** Sunucu sorgu parametreleri (`project`, `f.*`, `sort`, `from`, `to`); değeri olmayan anahtar gönderilmez. */
+export type ListParams = Readonly<Record<string, string>>
+export type PageFn<T> = (params: ListParams, cursor?: string, limit?: number) => Promise<Result<ListPage<T>>>
+
 export interface IssuesRepo {
+  /** WP-18: süzgeçli/sıralı sayfa (yalnız http). */
+  page: PageFn<Issue>
   /** Liste satırları (http: `IssueSummary`; açıklama, yorum, etkinlik, ilişki boştur). Detay için `get`. */
   list(): Promise<Result<Issue[]>>
   get(id: string): Promise<Result<Issue>>
@@ -87,6 +99,7 @@ export interface IssuesRepo {
 }
 
 export interface QuestionsRepo {
+  page: PageFn<Question>
   list(): Promise<Result<Question[]>>
   get(id: string): Promise<Result<Question>>
   answer(id: string, input: AnswerInput): Promise<Result<Question>>
@@ -102,6 +115,7 @@ export interface QuestionsRepo {
 }
 
 export interface DecisionsRepo {
+  page: PageFn<Decision>
   list(): Promise<Result<Decision[]>>
   get(id: string): Promise<Result<Decision>>
   /** WebAuthn gerekir (http: `/sign/options` bind accept -> assertion). */
@@ -132,6 +146,7 @@ export interface SignOutcome {
 }
 
 export interface SpecsRepo {
+  page: PageFn<SpecView>
   list(): Promise<Result<SpecView[]>>
   get(id: string): Promise<Result<SpecView>>
   /** Sürümün gövdesi (fark sekmesi); `n` = versionN. */
@@ -144,12 +159,14 @@ export interface SpecsRepo {
 }
 
 export interface ApprovalsRepo {
+  page: PageFn<Approval>
   list(): Promise<Result<Approval[]>>
   /** İmza türü onay = spec imzası (assertion); zarf onayı ve reddi assertion ister; imza reddi yalnız not. */
   decide(id: string, decision: 'approved' | 'rejected', note?: string, shown?: SignShown): Promise<Result<Approval>>
 }
 
 export interface ExpectationsRepo {
+  page: PageFn<Expectation>
   list(): Promise<Result<Expectation[]>>
   complete(id: string, note: string): Promise<Result<Expectation>>
 }
@@ -337,6 +354,8 @@ export interface PlanRecords {
 export type PlanRecordKey = keyof PlanRecords
 
 export interface PlanningRepo {
+  /** WP-18: süzgeçli/sıralı sayfa (yalnız http). */
+  page<K extends PlanRecordKey>(key: K, params: ListParams, cursor?: string, limit?: number): Promise<Result<ListPage<PlanRecords[K]>>>
   /** Tüm sayfalar toplanır; sunucu görünürlük ve kapsamla süzer. */
   list<K extends PlanRecordKey>(key: K): Promise<Result<Array<PlanRecords[K]>>>
   markReportRead(id: string): Promise<Result<Report>>

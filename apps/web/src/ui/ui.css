@@ -48,6 +48,7 @@
 
 /* tablo */
 .dt-wrap{overflow:auto}
+.dt-busy .dt-wrap{cursor:progress}
 .dt th.sortable{cursor:pointer;user-select:none}
 .dt th.sortable button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .dt th.sortable button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

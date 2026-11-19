@@ -1,6 +1,6 @@
 import { z, Ulid, IsoDateTime, GateName, GateStatus, Lane, Reason, Actor, LIMITS, Visibility, RowVersion } from './common.js'
 import { baseShape } from './projects.js'
-import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
+import { PageQuery, ProjectFilter, CsvList, ListSearch, pageOf, sortOf } from './pagination.js'
 import { Nonce, AssertionResponse } from './system.js'
 import { Comment } from './questions.js'
 
@@ -119,11 +119,14 @@ export const SignatureHistoryItem = z
   .openapi('SignatureHistoryItem')
 
 /* ---------- sorgu ---------- */
-export const SPEC_SORT_KEYS = ['updated', 'key'] as const
+export const SPEC_SORT_KEYS = ['updated', 'created', 'name', 'key'] as const
 export const ListSpecsQuery = PageQuery.extend({
   project: ProjectFilter.optional(),
   'f.status': CsvList.pipe(z.array(SpecStatus)).optional(),
   'f.lane': CsvList.pipe(z.array(z.enum(['0', '1', '2', '3']))).optional(),
+  /** WP-18: metin arama, `updated_at` aralığı, yalnız açık bulgusu olanlar. */
+  ...ListSearch,
+  'f.openFindings': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   sort: sortOf(SPEC_SORT_KEYS).optional(),
 }).openapi('ListSpecsQuery')
 export const SpecPage = pageOf(Spec).openapi('SpecPage')

@@ -1,6 +1,6 @@
 import { z, Ulid, IsoDateTime, Title, Body, Reason, Actor } from './common.js'
 import { baseShape } from './projects.js'
-import { Cursor, PageQuery, ProjectFilter, CsvList, pageOf } from './pagination.js'
+import { Cursor, PageQuery, ProjectFilter, CsvList, ListSearch, pageOf, sortOf } from './pagination.js'
 import { Nonce } from './system.js'
 import { ChangeReport, CreateQuestionExtra, OptionExtra, QuestionDraft, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from './questions-extra.js'
 
@@ -54,6 +54,8 @@ export const Decision = z
     consequences: z.string(),
     supersededBy: Ulid.nullable(),
     sourceQuestionId: Ulid.nullable(),
+    /** WP-18: kaynak sorunun anahtarı (liste "Kaynak soru" bağlantısı tüm soruları çekmesin). */
+    sourceQuestionKey: z.string().nullable().optional(),
     comments: z.array(Comment),
   })
   .openapi('Decision')
@@ -121,10 +123,23 @@ export const CreateSpecFromDecisionInput = z
 export const CommentableType = z.enum(['questions', 'decisions', 'specs'])
 
 /* ---------- sorgular ---------- */
+export const QUESTION_SORT_KEYS = ['updated', 'created', 'name', 'key'] as const
 export const ListQuestionsQuery = z
-  .strictObject({ project: ProjectFilter.optional(), 'f.status': CsvList.pipe(z.array(QuestionStatus)).optional(), cursor: Cursor.optional(), limit: PageQuery.shape.limit })
+  .strictObject({
+    project: ProjectFilter.optional(),
+    'f.status': CsvList.pipe(z.array(QuestionStatus)).optional(),
+    /** WP-18: faz kimliği (`none` = fazsız), soran, metin arama, `created_at` aralığı, sıralama. */
+    'f.phase': CsvList.optional(),
+    'f.asker': CsvList.optional(),
+    ...ListSearch,
+    sort: sortOf(QUESTION_SORT_KEYS).optional(),
+    cursor: Cursor.optional(),
+    limit: PageQuery.shape.limit,
+  })
   .openapi('ListQuestionsQuery')
 export const ListDecisionsQuery = PageQuery.extend({
+  ...ListSearch,
+  sort: sortOf(QUESTION_SORT_KEYS).optional(),
   project: ProjectFilter.optional(),
   'f.status': CsvList.pipe(z.array(z.enum(['proposed', 'accepted', 'superseded']))).optional(),
 }).openapi('ListDecisionsQuery')

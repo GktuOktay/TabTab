@@ -534,6 +534,45 @@ describe('T-17 liste süzgeçleri', () => {
   })
 })
 
+describe('WP-18 sunucu tarafı süzgeçler', () => {
+  it('priority, none sentinelleri, root, overdue, cond, tarih aralığı, sort=name, toplam sayı', async () => {
+    w = await workEnv()
+    const sr = await w.project('SR')
+    const md = body(await w.ceo('POST', '/modules', { body: { projectId: sr.id, name: 'M', start: '2026-02-01', end: '2026-02-07' } }))
+    const bug = sr.labels.find((l) => l.name === 'bug')!
+    const a = await w.issue(sr.id, { title: 'Zeta', priority: 'urgent', assignee: 'ceo', labels: [bug.id], due: '2020-01-01' })
+    const b = await w.issue(sr.id, { title: 'alfa', priority: 'low', moduleIds: [md.id] })
+    const c = await w.issue(sr.id, { title: 'Beta işi', priority: 'urgent', parentId: a.id })
+    const keys = async (qs: string) => body<{ items: Array<{ key: string }> }>(await w.ceo('GET', `/issues?${qs}`)).items.map((x) => x.key)
+    expect(await keys('f.priority=urgent&sort=sequence:asc')).toEqual([a.key, c.key])
+    expect(await keys('f.priority=low,urgent&sort=sequence:asc')).toEqual([a.key, b.key, c.key])
+    expect(await keys('f.assignee=none&sort=sequence:asc')).toEqual([b.key, c.key])
+    expect(await keys('f.assignee=none,ceo&sort=sequence:asc')).toEqual([a.key, b.key, c.key])
+    expect(await keys('f.label=none&sort=sequence:asc')).toEqual([b.key, c.key])
+    expect(await keys('f.module=none&sort=sequence:asc')).toEqual([a.key, c.key])
+    expect(await keys('f.cycle=none&sort=sequence:asc')).toEqual([a.key, b.key, c.key])
+    expect(await keys('f.root=true&sort=sequence:asc')).toEqual([a.key, b.key])
+    expect(await keys('f.overdue=true')).toEqual([a.key])
+    expect(await keys('sort=name:asc')).toEqual([b.key, c.key, a.key]) // alfa, Beta, Zeta (büyük/küçük harf duyarsız)
+    const cond = (v: unknown) => encodeURIComponent(JSON.stringify(v))
+    expect(await keys(`f.cond=${cond([{ f: 'title', o: 'contains', v: 'eta' }])}&sort=sequence:asc`)).toEqual([a.key, c.key])
+    expect(await keys(`f.cond=${cond([{ f: 'title', o: 'notContains', v: 'eta' }])}`)).toEqual([b.key])
+    expect(await keys(`f.cond=${cond([{ f: 'title', o: 'equals', v: 'ALFA' }])}`)).toEqual([b.key])
+    expect(await keys(`f.cond=${cond([{ f: 'key', o: 'notEquals', v: a.key }])}&sort=sequence:asc`)).toEqual([b.key, c.key])
+    expect((await w.ceo('GET', '/issues?f.cond=%5Bbozuk')).statusCode).toBe(422)
+    expect(await keys('from=2999-01-01')).toEqual([])
+    expect(await keys('to=2000-01-01')).toEqual([])
+    expect((await keys('from=2000-01-01&to=2999-12-31')).length).toBe(3)
+    // toplam sayı süzgeçli sayıdır; sayfa küçük olsa da total değişmez, imleç sonraki sayfayı verir
+    const p1 = body<{ items: Array<{ key: string }>; total: number; nextCursor: string | null }>(await w.ceo('GET', '/issues?f.priority=urgent,low&sort=name:asc&limit=2'))
+    expect(p1.total).toBe(3)
+    expect(p1.items).toHaveLength(2)
+    const p2 = body<{ items: Array<{ key: string }>; total: number; nextCursor: string | null }>(await w.ceo('GET', `/issues?f.priority=urgent,low&sort=name:asc&limit=2&cursor=${p1.nextCursor}`))
+    expect(p2.items.map((x) => x.key)).toEqual([a.key])
+    expect(p2.nextCursor).toBeNull()
+  })
+})
+
 describe('T-17 ajan ve yetki', () => {
   it('ajan CRUD yolu: oluştur → güncelle → taşı → yorum; her yazma kendi denetim satırını yazar (aktör ajan)', async () => {
     w = await workEnv()

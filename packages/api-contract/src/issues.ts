@@ -1,6 +1,6 @@
 import { z, Ulid, IsoDate, IsoDateTime, RowVersion, IssueStatus, Priority, RelationType, Title, Body, Actor, CommentText, Reason, Visibility } from './common.js'
 import { baseShape } from './projects.js'
-import { PageQuery, ProjectFilter, CsvList, pageOf, sortOf } from './pagination.js'
+import { PageQuery, ProjectFilter, CsvList, DateBound, pageOf, sortOf } from './pagination.js'
 
 export const IssueRelation = z.strictObject({ type: RelationType, issueId: Ulid }).openapi('IssueRelation')
 export const IssueComment = z.strictObject({ id: Ulid, author: Actor, text: z.string(), at: IsoDateTime, visibility: z.enum(['internal', 'customer']).optional(), edited: z.boolean().optional() }).openapi('IssueComment')
@@ -149,8 +149,24 @@ export const ArchiveReason = z.strictObject({ reason: Reason.optional() })
 
 /* ---------- sorgu: ?project ?sort ?f.* ---------- */
 
-export const ISSUE_SORT_KEYS = ['updated', 'created', 'priority', 'due', 'sequence'] as const
+export const ISSUE_SORT_KEYS = ['updated', 'created', 'priority', 'due', 'sequence', 'name'] as const
 export const IssueSort = sortOf(ISSUE_SORT_KEYS)
+
+/** Gelişmiş koşullar: JSON `[{"f":"title|key","o":"contains|notContains|equals|notEquals","v":"…"}]` (en çok 8). */
+export const IssueCondition = z.strictObject({ f: z.enum(['title', 'key']), o: z.enum(['contains', 'notContains', 'equals', 'notEquals']), v: z.string().min(1).max(200) })
+export const IssueConditions = z
+  .string()
+  .max(2000)
+  .transform((raw, ctx) => {
+    try {
+      const r = z.array(IssueCondition).max(8).safeParse(JSON.parse(raw))
+      if (r.success) return r.data
+    } catch {
+      /* aşağıda hata */
+    }
+    ctx.addIssue({ code: 'custom', message: 'f.cond' })
+    return z.NEVER
+  })
 
 export const ListIssuesQuery = PageQuery.extend({
   project: ProjectFilter.optional(),
@@ -160,6 +176,14 @@ export const ListIssuesQuery = PageQuery.extend({
   'f.cycle': CsvList.optional(),
   'f.module': CsvList.optional(),
   'f.q': z.string().trim().min(1).max(200).optional(),
+  /** WP-18: öncelik (virgüllü), güncellenme aralığı, geciken, yalnız üst işler, gelişmiş koşullar. `none` = atanmamış/etiketsiz/cycle yok/modül yok. */
+  'f.priority': CsvList.pipe(z.array(z.enum(['urgent', 'high', 'medium', 'low', 'none']))).optional(),
+  from: DateBound.optional(),
+  to: DateBound.optional(),
+  'f.overdue': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  'f.parent': Ulid.optional(),
+  'f.root': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  'f.cond': IssueConditions.optional(),
   sort: IssueSort.optional(),
   archived: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 }).openapi('ListIssuesQuery')

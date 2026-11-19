@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { NavLink } from 'react-router-dom'
 import { CircleHelp, LayoutDashboard, Settings } from 'lucide-react'
 import { CountBadge, CustomerViewToggle, ScopePicker, cx } from '../ui'
-import { useActions, useAllProjects, useCounts, useCustomerView, useQuestions, useSpecs } from '../data'
+import { useActions, useAllProjects, useCounts, useAwaitingSpecs, useCustomerView, useQuestions } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { useOverlays } from './overlays'
@@ -35,8 +35,7 @@ export function Sidebar() {
   const scoped = useScopedTo()
   const projects = useAllProjects().data
   const openQuestions = useQuestionBadge()
-  const specs = useSpecs().data
-  const awaitingSpecs = specs.filter((x) => scope.ids.includes(x.projectId) && x.status === 'awaiting_signature').length
+  const awaitingSpecs = useAwaitingSpecs(scope.ids, scope.scope)
   const customerView = useCustomerView()
   const { setCustomerView } = useActions()
   const { closeMobSide, mobSideOpen } = useOverlays()

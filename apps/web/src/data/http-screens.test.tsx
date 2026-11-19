@@ -113,7 +113,17 @@ describe('http modu: ekranlar sunucudan okunur', () => {
   })
 
   it('Sorular: geri çekilen soru listede "Geri çekildi" etiketiyle durur ve "Geri çekilenler" görünümüyle süzülür', async () => {
-    server.use(http.get(`${B}/questions`, () => HttpResponse.json(page([question(uid(11), { title: 'Açık soru', key: 'S-1' }), question(uid(12), { title: 'Vazgeçilen soru', key: 'S-2', status: 'withdrawn' })]))))
+    // WP-18: süzgeç sunucuda uygulanır; sahte sunucu `f.status` parametresine uyar.
+    const qs = [question(uid(11), { title: 'Açık soru', key: 'S-1' }), question(uid(12), { title: 'Vazgeçilen soru', key: 'S-2', status: 'withdrawn' })]
+    let lastQuery = ''
+    server.use(
+      http.get(`${B}/questions`, ({ request }) => {
+        const url = new URL(request.url)
+        lastQuery = url.search
+        const st = url.searchParams.get('f.status')
+        return HttpResponse.json(page(st ? qs.filter((q) => st.split(',').includes(q.status)) : qs))
+      }),
+    )
     await mount('/sorular')
     expect(await screen.findByText('Açık soru')).toBeTruthy()
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
@@ -122,6 +132,7 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Geri çekilenler/ }))
     await waitFor(() => expect(screen.queryByText('Açık soru')).toBeNull())
     expect(screen.getByText('Vazgeçilen soru')).toBeTruthy()
+    expect(lastQuery).toContain('f.status=withdrawn')
   })
 
   it('Riskler sunucudan gelir (WP-3): kayıt satırı ve seviye görünür, "yakında" yok', async () => {

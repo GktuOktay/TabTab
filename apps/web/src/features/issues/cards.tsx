@@ -2,7 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { ChevronDown, ChevronRight, GitBranch, MoveRight, Plus } from 'lucide-react'
 import { Button, Checkbox, Menu, ProjectBadge } from '../../ui'
 import { pushFlag } from '../../ui/flags'
-import { useActions, useIssues, type Actions } from '../../data'
+import { useActions, type Actions } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { dropPatch, groupIssues, type Ctx, type DisplayLike, type Group, type GroupKey, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PlusIcon, PriorityChip, QuickAdd, StateChip } from './pickers'
@@ -19,6 +19,9 @@ export interface ViewProps {
   subs: Map<string, [number, number]>
   customer: boolean
   onQuickAdd: (title: string, patch: Record<string, unknown>, projectId: string) => void
+  /** Pano sütunu başına sunucu toplamı ve "daha fazla" (yalnız http, durum grubu). */
+  colTotals?: Record<string, number> | undefined
+  onMoreCol?: ((id: string) => void) | undefined
 }
 
 export function useProject(ctx: Ctx, id: string) {
@@ -221,14 +224,13 @@ function BoardColumns({ items, v, lane }: { items: Issue[]; v: ViewProps; lane: 
   const [adding, setAdding] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const { updateIssue } = useActions()
-  const { data: allIssues } = useIssues()
   const cols = groupIssues(items, display.group, ctx, true)
   const laneMove: Array<[GroupKey, string]> = lane ? [[display.subGroup, lane.id]] : []
   const drop = (e: DragEvent, col: Group) => {
     e.preventDefault()
     setOver(null)
     const id = e.dataTransfer.getData('text/plain') || dragId
-    const issue = v.issues.find((x) => x.id === id) ?? allIssues.find((x) => x.id === id)
+    const issue = v.issues.find((x) => x.id === id)
     setDragId(null)
     if (issue) void applyDrop(ctx, issue, [[display.group, col.id], ...laneMove], updateIssue)
   }
@@ -249,7 +251,7 @@ function BoardColumns({ items, v, lane }: { items: Issue[]; v: ViewProps; lane: 
             <header className="is-colhead">
               {c.color && <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': c.color })} aria-hidden="true" />}
               <strong>{c.label}</strong>
-              <span className="is-count">{c.items.length}</span>
+              <span className="is-count">{v.colTotals && !lane ? (v.colTotals[c.id] ?? c.items.length) : c.items.length}</span>
               <span className="u-flex-1" />
               <Button size="sm" variant="subtle" icon aria-label={`${c.label} sütununa iş ekle`} onClick={() => setAdding(c.id)}>
                 <PlusIcon />
@@ -260,6 +262,11 @@ function BoardColumns({ items, v, lane }: { items: Issue[]; v: ViewProps; lane: 
               {c.items.map((i) => (
                 <BoardCard key={i.id} issue={i} v={v} gkey={display.group} groups={cols} moves={[[display.group, c.id], ...laneMove]} onDragId={setDragId} />
               ))}
+              {v.colTotals && v.onMoreCol && !lane && c.items.length < (v.colTotals[c.id] ?? 0) && (
+                <Button size="sm" variant="subtle" onClick={() => v.onMoreCol?.(c.id)} aria-label={`${c.label} sütununda daha fazla iş göster`}>
+                  Daha fazla ({(v.colTotals[c.id] ?? 0) - c.items.length})
+                </Button>
+              )}
             </div>
           </section>
         )
