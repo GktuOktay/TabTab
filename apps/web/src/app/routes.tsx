@@ -41,6 +41,7 @@ const ModulesPage = lazyPage(() => import('../features/issues/ModulesPage').then
 const HelpPage = lazyPage(() => import('../features/help/HelpPage').then((m) => ({ default: m.HelpPage })))
 const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((m) => ({ default: m.SearchPage })))
 const DecisionTimelinePage = lazyPage(() => import('../features/insight/TimelinePage').then((m) => ({ default: m.DecisionTimelinePage })))
+const DigestPage = lazyPage(() => import('../features/digest/DigestPage').then((m) => ({ default: m.DigestPage })))
 const AgentScorecardPage = lazyPage(() => import('../features/insight/ScorecardPage').then((m) => ({ default: m.AgentScorecardPage })))
 const GlossaryPage = lazyPage(() => import('../features/glossary/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
@@ -108,6 +109,7 @@ export function AppRoutes() {
         <Route path="belgeler/:id" element={DATA_SOURCE === 'http' ? <DocsHttpPage /> : <DocDetailPage />} />
         <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
         <Route path="raporlar" element={<ReportsPage />} />
+        <Route path="raporlar/haftalik/:id" element={<DigestPage />} />
         <Route path="sozluk" element={<GlossaryPage />} />
         <Route path="isterler" element={<RequirementsPage />} />
         <Route path="teslimler" element={<DeliveriesPage />} />

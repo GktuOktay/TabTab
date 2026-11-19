@@ -4,6 +4,7 @@ import type { BackupService } from '../backup/service.js'
 import type { Clock } from '../clock.js'
 import type { GitService } from '../git/service.js'
 import type { AgentWorkService } from '../agentwork/service.js'
+import type { DigestService } from '../digest/service.js'
 import type { JobDef } from './runner.js'
 import type { JobExecutor } from './worker.js'
 
@@ -12,6 +13,7 @@ import type { JobExecutor } from './worker.js'
 
 export const JOB_AUDIT_INCREMENTAL = 'audit-verify-incremental'
 export const JOB_AUDIT_FULL = 'audit-verify-full'
+export const JOB_WEEKLY_DIGEST = 'weekly-digest'
 
 export interface StandardJobsDeps {
   dbPath: string
@@ -24,6 +26,8 @@ export interface StandardJobsDeps {
   git?: GitService | undefined
   /** WP-4: süresi dolan iş kilitlerini düşürür (dakikada bir). */
   agentWork?: AgentWorkService | undefined
+  /** Haftalık CEO özeti: önceki tam haftayı üretir (yerel saat dilimiyle haftalık program). */
+  digest?: { service: DigestService; day: number; hour: number; minute: number; timezone: string } | undefined
 }
 
 export function standardJobs(d: StandardJobsDeps): JobDef[] {
@@ -92,6 +96,14 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
   if (d.agentWork) {
     const aw = d.agentWork
     jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: () => ({ ok: true, detail: { expired: aw.expireDue() } }) })
+  }
+  if (d.digest) {
+    const dg = d.digest
+    jobs.push({
+      name: JOB_WEEKLY_DIGEST,
+      schedule: { kind: 'weekly', day: dg.day, hour: dg.hour, minute: dg.minute, tz: dg.timezone },
+      run: () => ({ ok: true, detail: { ...dg.service.runScheduled() } }),
+    })
   }
   if (d.backup) {
     const backup = d.backup

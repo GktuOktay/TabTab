@@ -4,6 +4,8 @@ import { Bell, CircleHelp, ClipboardList, OctagonAlert, ShieldCheck, TimerOff, t
 import { EmptyState, PageHeader, RelativeTime, Skeleton, cx } from '../../ui'
 import { useActions } from '../../data'
 import { TabTour } from '../../app/TabTour'
+import { DATA_SOURCE } from '../../repo'
+import { DigestCard } from '../digest/DigestCard'
 import { ReasonModal } from '../specs/parts'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { isOverdue, usePanoData, usePanoStatus } from './mocks'
@@ -72,6 +74,7 @@ export function WaitingPage() {
           <Kpi label="Geciken işler" n={overdue} tone="e" to={to('/isler?qk=overdue')} icon={TimerOff} />
           <Kpi label="Engelli işler" n={blocked} tone="w" to={to('/isler?f.status=blocked')} icon={OctagonAlert} />
         </div>
+        {DATA_SOURCE === 'http' && !d.customerView && <DigestCard />}
         <div className="dash-cols">
           <DecisionQueue d={d} filter={filter} onFilter={setFilter} onReject={setRejectFor} />
           <ProjectList d={d} />

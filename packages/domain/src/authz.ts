@@ -128,6 +128,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   forceReleaseClaim: C(),
   setAgentWorkSettings: C(),
   readAgentDesk: C({ mutating: false, audited: false }),
+  /** Ajan kiti (CLAUDE.md şablonu) indirme: yalnız CEO. Ajan kılavuz metnini `get_agent_guide` (readRecords) ile alır. */
+  readAgentKit: C({ mutating: false, audited: false }),
   // TabTab Runner (spec-0007): ajan gelen kutusunu okur, ölçüm yazar, çalışma özeti saklar; CEO ayar/ölçüm yönetir. İmza/onay/cevap yok.
   readAgentInbox: A('read', { mutating: false, audited: false }),
   recordRunnerRun: A('read', { audited: false }),
@@ -167,6 +169,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   setVisibility: C(),
   linkDelivery: C(),
   markReportRead: C(),
+  // Haftalık CEO özeti: oluşturma ve okuma yalnız CEO (ajan görmez); üretimi `system` işi de yapar (denetim eylemi `generateDigest`).
+  generateDigest: C(),
+  readDigest: C({ mutating: false, audited: false }),
   // WP-3 (planlama kayıtları): faz, iş paketi, amaç yalnız CEO; ister, risk, teslim, rapor ajan da açar.
   createPhase: C(),
   updatePhase: C(),
