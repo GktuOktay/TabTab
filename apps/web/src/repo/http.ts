@@ -1,4 +1,4 @@
-import { CreateProjectInput, LoginOptionsResponse, LogoResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
+import { AuthStatus as AuthStatusSchema, CreateProjectInput, LoginOptionsResponse, LogoResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
 import type { Project } from '@tabtab/domain'
 import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
@@ -49,10 +49,33 @@ function makeAuth(c: HttpClient): AuthRepo {
       const r = await c.fetchMe()
       if (!r.ok) return r
       const m = r.data
-      const s: Session = m.kind === 'ceo' ? { kind: 'ceo', customerView: m.customerView } : { kind: 'agent', agentId: m.agentId }
+      const s: Session = m.kind === 'ceo' ? { kind: 'ceo', customerView: m.customerView, ...(m.username ? { username: m.username } : {}) } : { kind: 'agent', agentId: m.agentId }
       return succeed(s)
     },
-    login: () =>
+    status: () => c.request('GET', '/auth/status', { schema: AuthStatusSchema, noRedirect: true }),
+    async login(username, password) {
+      const v = await c.request('POST', '/auth/login', { body: { username, password }, schema: LoginVerifyResponse, secret: true, noRedirect: true })
+      if (!v.ok) return v.code === 'unauthenticated' ? fail('unauthenticated', 'Kullanıcı adı ya da parola hatalı.', 401) : v
+      c.csrf.set(v.data.csrfToken)
+      return succeed(undefined)
+    },
+    async setupAdmin(input) {
+      const v = await c.request('POST', '/auth/setup-admin', { body: input, schema: LoginVerifyResponse, secret: true, noRedirect: true })
+      if (!v.ok) return v.status === 403 ? fail('forbidden', 'İlk kurulum yalnız bu makineden ya da sunucu günlüğündeki kurulum koduyla yapılabilir.', 403) : v
+      c.csrf.set(v.data.csrfToken)
+      return succeed(undefined)
+    },
+    async changePassword(currentPassword, newPassword) {
+      const r = await c.request('POST', '/auth/password', { body: { currentPassword, newPassword }, secret: true, noRedirect: true })
+      if (!r.ok) return r.code === 'unauthenticated' ? fail('unauthenticated', 'Mevcut parola hatalı.', 401) : r
+      return succeed(undefined)
+    },
+    async resetPassword(code, newPassword) {
+      const r = await c.request('POST', '/auth/password/reset', { body: { code, newPassword }, secret: true, noRedirect: true })
+      if (!r.ok) return r.code === 'unauthenticated' ? fail('unauthenticated', 'Kod geçersiz, süresi dolmuş ya da kullanılmış.', 401) : r
+      return succeed(undefined)
+    },
+    loginWithPasskey: () =>
       guard(async () => {
         const o = await c.request('POST', '/auth/login/options', { body: {}, schema: LoginOptionsResponse, secret: true, noRedirect: true })
         if (!o.ok) return o

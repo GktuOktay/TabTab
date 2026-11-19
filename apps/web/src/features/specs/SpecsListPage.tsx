@@ -52,7 +52,7 @@ export function SpecsListPage() {
     <>
       <PageHeader
         title="Spec'ler"
-        description="Taslak, kapı incelemeleri, imza bekliyor, imzalandı. İmza yalnız bu ekrandan, passkey ile atılır."
+        description="Taslak, kapı incelemeleri, imza bekliyor, imzalandı. İmza yalnız bu ekrandan, oturumlu süper admin tarafından atılır."
       />
       <FilterBar
         value={filter}

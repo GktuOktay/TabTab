@@ -26,7 +26,7 @@ export function ApprovalsPage() {
   const { decideApproval } = useActions()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [errFor, setErrFor] = useState<{ id: string; reason: string } | null>(null)
-  /** Karar; zarf onayları passkey ister: bekleme ve hata (iptal, geçersiz imza) kartta gösterilir. */
+  /** Karar (oturumla; politika `webauthn` ise passkey): bekleme ve hata (iptal, geçersiz imza) kartta gösterilir. */
   const decide = async (id: string, d: 'approved' | 'rejected', note?: string) => {
     setBusyId(id)
     setErrFor(null)
@@ -112,7 +112,7 @@ export function ApprovalsPage() {
                 )}
                 {a.specId && <div className="small"><Link to={to(`/specler/${a.specId}`)}>Spec'i oku</Link></div>}
                 {errFor?.id === a.id && <div className="sp-banner warn" role="alert"><span>{errFor.reason}</span></div>}
-                {busyId === a.id && <p className="sp-note" role="status">Passkey doğrulaması bekleniyor…</p>}
+                {busyId === a.id && <p className="sp-note" role="status">Karar kaydediliyor…</p>}
                 {a.status === 'pending' ? (
                   <div className="ap-acts">
                     <Button disabled={busyId === a.id} onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>

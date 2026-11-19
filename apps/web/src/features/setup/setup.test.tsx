@@ -11,7 +11,7 @@ import { SETUP_DONE_KEY } from './setupText'
 
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data })
 
-const ENV_OK: SetupEnvironmentT = { ok: true, production: false, origin: 'http://localhost:5173', rpId: 'localhost', checks: [{ id: 'proxy', status: 'ok', code: 'ok' }, { id: 'tls', status: 'warn', code: 'origin_not_https' }, { id: 'rpid', status: 'ok', code: 'ok' }, { id: 'data', status: 'ok', code: 'ok' }, { id: 'backups', status: 'ok', code: 'ok' }, { id: 'anchors', status: 'ok', code: 'ok' }] }
+const ENV_OK: SetupEnvironmentT = { ok: true, production: false, origin: 'http://localhost:5173', rpId: 'localhost', checks: [{ id: 'proxy', status: 'ok', code: 'ok' }, { id: 'tls', status: 'warn', code: 'origin_local_http' }, { id: 'rpid', status: 'ok', code: 'ok' }, { id: 'data', status: 'ok', code: 'ok' }, { id: 'backups', status: 'ok', code: 'ok' }, { id: 'anchors', status: 'ok', code: 'ok' }] }
 const ENV_BAD: SetupEnvironmentT = { ...ENV_OK, ok: false, checks: ENV_OK.checks.map((c) => (c.id === 'rpid' ? { ...c, status: 'fail' as const, code: 'rpid_mismatch' } : c)) }
 
 /** Mock API'yi geçersiz kılar; durum kaynağı mock'un belleğidir. */
@@ -73,7 +73,7 @@ describe('QR üretici', () => {
 })
 
 describe('Sihirbaz', () => {
-  it('ortam kontrolü: hata düzeltme ipucu + rehber bağlantısı, Devam kapalı; düzelince açılır ve passkey adımına geçer', async () => {
+  it('ortam kontrolü: hata düzeltme ipucu + rehber bağlantısı, Devam kapalı; düzelince açılır ve yedek adımına geçer', async () => {
     let bad = true
     const complete = vi.fn((id) => api().complete(id))
     renderWizard(api({ environment: () => ok(bad ? ENV_BAD : ENV_OK), complete }), '/baslangic?s=ortam')
@@ -89,28 +89,46 @@ describe('Sihirbaz', () => {
     expect(screen.getByText('1 uyarı')).toBeTruthy() // http origin geliştirmede uyarı
     fireEvent.click(screen.getByRole('button', { name: 'Kontroller tamam, devam' }))
     await waitFor(() => expect(complete).toHaveBeenCalledWith('ortam'))
-    expect(await screen.findByRole('heading', { name: 'Passkey kaydı' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Yedekleme' })).toBeTruthy()
   })
 
-  it('ilk passkey yokken: adımlar kilitli, kayıt kodu formu; "neden gerekli" açıklaması her adımda', async () => {
+  it('süper admin yokken: adımlar kilitli, ilk adım "Süper admin oluştur" formu; "neden gerekli" açıklaması', async () => {
     const base = api()
-    renderWizard(withStatus(base, (s) => ({ ...s, phase: 'pre-passkey', credentialCount: 0, steps: s.steps.map((x) => (x.id === 'passkey' ? { ...x, verified: false } : x)) })), '/baslangic?s=passkey')
-    expect(await screen.findByRole('textbox', { name: /Kayıt kodu/ })).toBeTruthy()
-    expect(screen.getByText('./stack tabtab enroll-code')).toBeTruthy()
+    renderWizard(withStatus(base, (s) => ({ ...s, phase: 'pre-admin', credentialCount: 0, steps: s.steps.map((x) => (x.id === 'admin' ? { ...x, status: 'pending' as const, verified: false } : x)) })), '/baslangic?s=admin')
+    expect(await screen.findByRole('heading', { name: 'Süper admin oluştur' })).toBeTruthy()
+    expect(screen.getByLabelText(/Kullanıcı adı/)).toBeTruthy()
+    expect(screen.getAllByLabelText(/^Parola/)).toHaveLength(2)
     const nav = screen.getByRole('navigation', { name: 'Kurulum adımları' })
     expect((within(nav).getByRole('button', { name: /^Yedekleme/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect((within(nav).getByRole('button', { name: /^Ortam/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(nav).getByRole('button', { name: /^Ortam/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Neden gerekli?')).toBeTruthy()
   })
 
-  it('tek passkey: ikinci passkey şiddetle önerilir ve eklenir; telefon CA QR bölümü var', async () => {
-    const add = vi.fn(() => ok(undefined))
-    renderWizard(withStatus(api({ addCredential: add }), (s) => ({ ...s, credentialCount: 1 })), '/baslangic?s=passkey')
-    expect(await screen.findByText(/İkinci bir passkey eklemenizi şiddetle öneririz/)).toBeTruthy()
-    expect(screen.getByText('Telefonu hazırlayın: yerel CA kurulumu (QR)')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Tek passkey ile devam' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'İkinci passkey ekle' }))
-    await waitFor(() => expect(add).toHaveBeenCalled())
+  it('admin formu: yerel doğrulama (kısa parola, uyuşmayan tekrar); geçerli girişte oluşturma çağrılır', async () => {
+    const { AdminPanel } = await import('./panels')
+    const create = vi.fn(() => Promise.resolve({ ok: true as const }))
+    const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
+    const ctx = { api: api(), status: { ...status.data, phase: 'pre-admin' as const }, step: { ...status.data.steps[0]!, status: 'pending' as const }, authed: false, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
+    render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create} /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+    fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kisa' } })
+    fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'kisa' } })
+    fireEvent.click(screen.getByRole('button', { name: /Süper admin oluştur/ }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/en az 12 karakter/)
+    fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'baska-bir-parola-12' } })
+    fireEvent.click(screen.getByRole('button', { name: /Süper admin oluştur/ }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/aynı değil/))
+    expect(create).not.toHaveBeenCalled()
+    fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(screen.getByRole('button', { name: /Süper admin oluştur/ }))
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ username: 'ceo', password: 'kirmizi-armut-12-gece' }))
+  })
+
+  it('admin oluşmuşsa onay mesajı ve isteğe bağlı passkey bağlantısı görünür; Devam açık', async () => {
+    renderWizard(api(), '/baslangic?s=admin')
+    expect(await screen.findByText(/Süper admin oluşturuldu/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Ayarlar > Güvenlik/ }).getAttribute('href')).toBe('/ayarlar?t=guvenlik')
   })
 
   it('yedekleme: yapılandırma satırları ve "şimdi test yedeği al" sonucu', async () => {
@@ -131,7 +149,7 @@ describe('Sihirbaz', () => {
   it('ilk proje atlanabilir (içe aktarım); gerekli adımlar bitince Pano\'ya geçilir ve işaret yazılır', async () => {
     localStorage.removeItem(SETUP_DONE_KEY)
     const a = api()
-    for (const id of ['ortam', 'passkey', 'yedek'] as const) await a.complete(id)
+    for (const id of ['admin', 'ortam', 'yedek'] as const) await a.complete(id)
     renderWizard(a, '/baslangic?s=proje')
     fireEvent.click(await screen.findByRole('button', { name: 'İçe aktaracağım, atla' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Ajan bağlantısı' })).toBeTruthy())
@@ -237,15 +255,15 @@ describe('SetupGate ve devam kartı', () => {
 
   it('"Kurulum %x" kartı bekleyen adımları ve devam bağlantısını gösterir; tamamsa görünmez', async () => {
     const base = api()
+    await base.complete('admin')
     await base.complete('ortam')
-    await base.complete('passkey')
     render(<MemoryRouter><SetupResumeCard api={base} /></MemoryRouter>)
     expect(await screen.findByRole('heading', { name: /Kurulum %20/ })).toBeTruthy()
     expect(screen.getByText(/Bekleyen adımlar: Yedekleme/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Kuruluma devam et' }).getAttribute('href')).toBe('/baslangic?s=yedek')
 
     const all = api()
-    for (const id of ['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const) await all.complete(id)
+    for (const id of ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const) await all.complete(id)
     const { container } = render(<MemoryRouter><SetupResumeCard api={all} /></MemoryRouter>)
     await new Promise((r) => setTimeout(r, 20))
     expect(container.textContent).toBe('')

@@ -50,7 +50,7 @@ export function ConnectTab() {
       />
       <Card aria-labelledby="cn-1">
         <h2 id="cn-1" className="dash-card-h u-font-size-14">1. Token oluşturun</h2>
-        <p className="subtle">Ayarlar &gt; Ajanlar sekmesinde ajan için token oluşturun (passkey onayı), kapsam, proje ve süreyi seçin (7, 30 ya da 90 gün; varsayılan 7). Token yalnız bir kez gösterilir.</p>
+        <p className="subtle">Ayarlar &gt; Ajanlar sekmesinde ajan için token oluşturun (oturum onayı), kapsam, proje ve süreyi seçin (7, 30 ya da 90 gün; varsayılan 7). Token yalnız bir kez gösterilir.</p>
       </Card>
       <Card aria-labelledby="cn-2">
         <h2 id="cn-2" className="dash-card-h u-font-size-14">2. TabTab ara CA'sını verin</h2>

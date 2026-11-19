@@ -1,7 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, Monitor, Moon, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Sun, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, LogOut, Monitor, Moon, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Sun, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { Avatar, Button, CountBadge, Menu, ScopePicker, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
-import { useAllProjects, useCounts } from '../data'
+import { useAllProjects, useCounts, useSession } from '../data'
+import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { THEME_LABEL, THEME_NEXT, usePreferences, type Theme } from './preferences'
 import { useOverlays } from './overlays'
@@ -39,6 +40,7 @@ function ThemeButton() {
 
 export function Topbar() {
   const navigate = useNavigate()
+  const session = useSession()
   const counts = useCounts()
   const projects = useAllProjects().data
   const scope = useScope()
@@ -60,14 +62,15 @@ export function Topbar() {
   const accountItems: MenuItem[] = [
     { type: 'custom', id: 'who', render: () => (
       <div className="u-padding-8-12">
-        <b>CEO</b>
-        <div className="subtlest small">Yerel kurulum · tek kullanıcı</div>
+        <b>{session.session?.kind === 'ceo' && session.session.username ? session.session.username : 'CEO'}</b>
+        <div className="subtlest small">Süper admin · yerel kurulum</div>
       </div>
     ) },
     { type: 'separator', id: 's1' },
     { id: 'notif', label: 'Bildirim ayarları', icon: Bell, onSelect: go('/ayarlar') },
     { type: 'separator', id: 's2' },
     { id: 'settings', label: 'Ayarlar', icon: Settings, onSelect: go('/ayarlar') },
+    ...(DATA_SOURCE === 'http' ? ([{ type: 'separator', id: 's3' }, { id: 'logout', label: 'Çıkış yap', icon: LogOut, onSelect: () => void session.logout().then(() => navigate('/giris')) }] as MenuItem[]) : []),
   ]
 
   return (

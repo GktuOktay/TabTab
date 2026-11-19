@@ -148,7 +148,7 @@ describe('http modu: Sohbet kartları (WP-7)', () => {
     await waitFor(() => expect(answers).toEqual([{ optionId: 'o1', comment: '' }]))
   })
 
-  it('onay kartı: Onayla yalnız passkey penceresini açar, kendiliğinden karar vermez', async () => {
+  it('onay kartı: Onayla yalnız onay penceresini açar, kendiliğinden karar vermez', async () => {
     const decided: unknown[] = []
     server.use(http.post(`${B}/approvals/${AID}\\:decide`, async ({ request }) => (decided.push(await request.json()), problemResponse(403, 'webauthn_required'))))
     await mount()
@@ -158,7 +158,7 @@ describe('http modu: Sohbet kartları (WP-7)', () => {
     expect(within(card).getByText(/Canlı sürüm değişir/)).toBeTruthy()
     fireEvent.click(within(card).getByRole('button', { name: /Onayla: deploy: Prod/ }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/passkey doğrulaması ister/)).toBeTruthy()
+    expect(within(dialog).getByText(/oturumunuzla karar verilir/)).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }))
     await new Promise((r) => setTimeout(r, 50))
     expect(decided).toEqual([])

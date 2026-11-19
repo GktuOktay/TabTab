@@ -76,7 +76,7 @@ export async function fetchPage<T, U>(c: HttpClient, path: string, schema: Schem
   return r.ok ? succeed({ items: r.data.items.map(map), nextCursor: r.data.nextCursor, total: r.data.total }) : r
 }
 
-/* ---------- WebAuthn imza yardımcıları ---------- */
+/* ---------- imza / onay kanıtı: oturum (varsayılan) ya da isteğe bağlı passkey (ADR-0008) ---------- */
 
 type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy' | 'credential'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
 export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
@@ -85,6 +85,17 @@ export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
  * `/sign/options` -> `navigator.credentials.get` (§12.1). Hata ve iptal `Result` olarak döner;
  * `403 webauthn_required` ve `422 assertion_invalid` çağıran tarafta imza penceresinde kalır (yalnız 401 girişe atar).
  */
+/** Oturum yeter (ADR-0008): kanıt gönderilmez. Sunucu `403 webauthn_required` derse (politika kipi `webauthn`) passkey akışına geçilir. */
+export async function withStepUp<T>(c: HttpClient, body: SignBody, send: (proof: { nonce: string; assertion: Assertion } | null) => Promise<Result<T>>, passkeyFirst = false): Promise<Result<T>> {
+  if (!passkeyFirst) {
+    const r = await send(null)
+    if (r.ok || r.code !== 'webauthn_required') return r
+  }
+  const sig = await signWithPasskey(c, body)
+  if (!sig.ok) return sig
+  return send(sig.data)
+}
+
 export async function signWithPasskey(c: HttpClient, body: SignBody): Promise<Result<{ nonce: string; assertion: Assertion }>> {
   const o = await c.request('POST', '/sign/options', { body, schema: SignOptionsResponse, secret: true })
   if (!o.ok) return o
@@ -333,9 +344,7 @@ export function makeDecisions(c: HttpClient): DecisionsRepo {
       return r.ok ? succeed(toDecision(r.data)) : r
     },
     async accept(id, optionId) {
-      const sig = await signWithPasskey(c, { subjectType: 'decision', subjectId: id, bind: { action: 'accept', optionId } })
-      if (!sig.ok) return sig
-      const r = await c.request('POST', `/decisions/${enc(id)}:accept`, { body: { optionId, ...sig.data }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) })
+      const r = await withStepUp(c, { subjectType: 'decision', subjectId: id, bind: { action: 'accept', optionId } }, (proof) => c.request('POST', `/decisions/${enc(id)}:accept`, { body: { optionId, ...(proof ?? {}) }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) }))
       return r.ok ? succeed(toDecision(r.data)) : r
     },
     async supersede(id, input) {
@@ -343,9 +352,7 @@ export function makeDecisions(c: HttpClient): DecisionsRepo {
       if (!old.ok) return old
       const options = old.data.options.length ? old.data.options.map((o) => ({ label: o.label, summary: o.summary })) : [{ label: input.title, summary: input.reason }]
       const bind = { action: 'supersede' as const, title: input.title, context: input.reason, options }
-      const sig = await signWithPasskey(c, { subjectType: 'decision', subjectId: id, bind })
-      if (!sig.ok) return sig
-      const r = await c.request('POST', `/decisions/${enc(id)}:supersede`, { body: { title: bind.title, context: bind.context, options, ...sig.data }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) })
+      const r = await withStepUp(c, { subjectType: 'decision', subjectId: id, bind }, (proof) => c.request('POST', `/decisions/${enc(id)}:supersede`, { body: { title: bind.title, context: bind.context, options, ...(proof ?? {}) }, schema: DecisionSchema, ifMatch: true, secret: true, ...res(id) }))
       return r.ok ? succeed(toDecision(r.data)) : r
     },
     async createSpec(id, input) {
@@ -381,15 +388,16 @@ export function makeSpecs(c: HttpClient): SpecsRepo {
       const cur = await c.request('GET', `/specs/${enc(id)}`, { schema: SpecSchema })
       if (!cur.ok) return cur
       if (cur.data.versionN !== shown.versionN || cur.data.body !== shown.body) return staleSpec()
-      const sig = await signWithPasskey(c, { subjectType: 'spec', subjectId: id, versionN: cur.data.versionN })
-      if (!sig.ok) return sig
-      const r = await c.request('POST', `/specs/${enc(id)}/sign`, {
-        body: { versionN: cur.data.versionN, bodyHash: cur.data.bodyHash, ...sig.data },
-        schema: SignSpecResponse,
-        ifMatch: true,
-        secret: true,
-        ...res(id),
-      })
+      // ADR-0008: oturumlu süper admin imzalar (gövde özeti + sürüm sunucuda bağlanır); passkey yalnız politika isterse.
+      const r = await withStepUp(c, { subjectType: 'spec', subjectId: id, versionN: cur.data.versionN }, (proof) =>
+        c.request('POST', `/specs/${enc(id)}/sign`, {
+          body: { versionN: cur.data.versionN, bodyHash: cur.data.bodyHash, ...(proof ?? {}) },
+          schema: SignSpecResponse,
+          ifMatch: true,
+          secret: true,
+          ...res(id),
+        }),
+      )
       return r.ok ? succeed({ unblocked: r.data.unblocked }) : r
     },
     async requestChange(id, reason) {
@@ -427,15 +435,10 @@ export function makeApprovals(c: HttpClient): ApprovalsRepo {
         const sp = await c.request('GET', `/specs/${enc(ap.specId)}`, { schema: SpecSchema })
         if (!sp.ok) return sp
         if (shown && (shown.versionN !== sp.data.versionN || shown.body !== sp.data.body)) return staleSpec()
-        const sig = await signWithPasskey(c, { subjectType: 'approval', subjectId: id, versionN: sp.data.versionN })
-        if (!sig.ok) return sig
-        return post({ decision, note, versionN: sp.data.versionN, bodyHash: sp.data.bodyHash, ...sig.data }, true)
+        return withStepUp(c, { subjectType: 'approval', subjectId: id, versionN: sp.data.versionN }, (proof) => post({ decision, note, versionN: sp.data.versionN, bodyHash: sp.data.bodyHash, ...(proof ?? {}) }, true), ap.authMode === 'webauthn')
       }
-      // WP-14: politika `session` ise zarf kararı passkey istemez (CEO oturumu yeter); sunucu kipi onay açılırken kayda yazar.
-      if (ap.authMode === 'session') return post({ decision, note }, false)
-      const sig = await signWithPasskey(c, { subjectType: 'approval', subjectId: id, bind: { decision } })
-      if (!sig.ok) return sig
-      return post({ decision, note, ...sig.data }, true)
+      // ADR-0008: zarf kararı CEO oturumuyla verilir; passkey yalnız onay açılırken politika `webauthn` ise (sunucu kipi kayda yazar).
+      return withStepUp(c, { subjectType: 'approval', subjectId: id, bind: { decision } }, (proof) => post({ decision, note, ...(proof ?? {}) }, proof !== null), ap.authMode === 'webauthn')
     },
   }
 }
@@ -513,10 +516,8 @@ export function makeAgents(c: HttpClient): AgentsRepo {
     },
     async createToken(agentId, req) {
       const bind = { scopes: req.scopes, projects: req.projects, ttlDays: req.ttlDays }
-      const sig = await signWithPasskey(c, { subjectType: 'token', subjectId: agentId, bind })
-      if (!sig.ok) return sig
-      // Düz token yanıtta bir kez döner: Idempotency-Key gönderilmez (§8.1, gizli uç).
-      const r = await c.request('POST', `/agents/${enc(agentId)}/tokens`, { body: { ...bind, ...sig.data }, schema: CreateTokenResponse, secret: true })
+      // Düz token yanıtta bir kez döner: Idempotency-Key gönderilmez (§8.1, gizli uç). Oturum yeter (ADR-0008).
+      const r = await withStepUp(c, { subjectType: 'token', subjectId: agentId, bind }, (proof) => c.request('POST', `/agents/${enc(agentId)}/tokens`, { body: { ...bind, ...(proof ?? {}) }, schema: CreateTokenResponse, secret: true }))
       return r.ok ? succeed({ tokenId: r.data.tokenId, token: r.data.token }) : r
     },
     revokeToken: (agentId, tokenId, reason) => c.request('DELETE', `/agents/${enc(agentId)}/tokens/${enc(tokenId)}`, { body: { reason } }),

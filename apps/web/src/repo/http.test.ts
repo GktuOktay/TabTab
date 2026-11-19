@@ -159,7 +159,7 @@ describe('HttpRepo auth', () => {
     expect(unauth).not.toHaveBeenCalled()
   })
 
-  it('login: options -> assertion -> verify; csrf saklanır; Idempotency-Key gönderilmez', async () => {
+  it('loginWithPasskey (isteğe bağlı): options -> assertion -> verify; csrf saklanır; Idempotency-Key gönderilmez', async () => {
     const hdr: Headers[] = []
     server.use(
       http.post(`${B}/auth/login/options`, ({ request }) => {
@@ -173,15 +173,75 @@ describe('HttpRepo auth', () => {
       }),
     )
     const repo = make()
-    expect((await repo.auth.login()).ok).toBe(true)
+    expect((await repo.auth.loginWithPasskey()).ok).toBe(true)
     expect(repo.client.csrf.get()).toBe('c'.repeat(32))
     expect(hdr.every((h) => !h.has('idempotency-key'))).toBe(true)
   })
 
-  it('login: WebAuthn iptali Türkçe mesaja çevrilir (yönlendirme yok)', async () => {
+  it('login (ADR-0008): kullanıcı adı + parola gövdede; csrf saklanır; Idempotency-Key yok; yanlış parola Türkçe mesaj (yönlendirme yok)', async () => {
+    const hdr: Headers[] = []
+    const bodies: unknown[] = []
+    server.use(
+      http.post(`${B}/auth/login`, async ({ request }) => {
+        hdr.push(request.headers)
+        const b = (await request.json()) as { username: string; password: string }
+        bodies.push(b)
+        return b.password === 'dogru-parola-12345' ? HttpResponse.json({ csrfToken: 'p'.repeat(32) }) : problemResponse(401, 'unauthenticated')
+      }),
+    )
+    const unauth = vi.fn()
+    const repo = make(unauth)
+    const bad = await repo.auth.login('ceo', 'yanlis-parola-1234')
+    expect(bad).toMatchObject({ ok: false, code: 'unauthenticated', reason: 'Kullanıcı adı ya da parola hatalı.' })
+    expect(unauth).not.toHaveBeenCalled()
+    expect((await repo.auth.login('ceo', 'dogru-parola-12345')).ok).toBe(true)
+    expect(repo.client.csrf.get()).toBe('p'.repeat(32))
+    expect(bodies[1]).toEqual({ username: 'ceo', password: 'dogru-parola-12345' })
+    expect(hdr.every((h) => !h.has('idempotency-key'))).toBe(true)
+  })
+
+  it('setupAdmin: kurulum kodu gövdede; 403 yerel-makine mesajı; status admin durumunu okur', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.get(`${B}/auth/status`, () => HttpResponse.json({ adminExists: false, setupCodeRequired: true, passkeyLogin: false })),
+      http.post(`${B}/auth/setup-admin`, async ({ request }) => {
+        const b = (await request.json()) as { setupCode?: string }
+        bodies.push(b)
+        return b.setupCode === 'abcde-fghij-klmno-pqrst' ? HttpResponse.json({ csrfToken: 's'.repeat(32) }) : problemResponse(403, 'forbidden')
+      }),
+    )
+    const repo = make()
+    expect(await repo.auth.status()).toEqual({ ok: true, data: { adminExists: false, setupCodeRequired: true, passkeyLogin: false } })
+    const denied = await repo.auth.setupAdmin({ username: 'ceo', password: 'kirmizi-armut-12-gece' })
+    expect(denied).toMatchObject({ ok: false, status: 403 })
+    if (!denied.ok) expect(denied.reason).toMatch(/bu makineden/)
+    expect((await repo.auth.setupAdmin({ username: 'ceo', password: 'kirmizi-armut-12-gece', setupCode: 'abcde-fghij-klmno-pqrst' })).ok).toBe(true)
+    expect(repo.client.csrf.get()).toBe('s'.repeat(32))
+    expect(bodies[1]).toEqual({ username: 'ceo', password: 'kirmizi-armut-12-gece', setupCode: 'abcde-fghij-klmno-pqrst' })
+  })
+
+  it('changePassword / resetPassword: gövde ve Türkçe hata mesajları', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.post(`${B}/auth/password`, async ({ request }) => {
+        const b = (await request.json()) as { currentPassword: string }
+        bodies.push(b)
+        return b.currentPassword === 'dogru-parola-12345' ? new HttpResponse(null, { status: 204 }) : problemResponse(401, 'unauthenticated')
+      }),
+      http.post(`${B}/auth/password/reset`, async () => problemResponse(401, 'unauthenticated')),
+    )
+    const repo = make()
+    repo.client.csrf.set('x'.repeat(32))
+    expect(await repo.auth.changePassword('yanlis-parola-1234', 'yepyeni-parola-5555')).toMatchObject({ ok: false, reason: 'Mevcut parola hatalı.' })
+    expect((await repo.auth.changePassword('dogru-parola-12345', 'yepyeni-parola-5555')).ok).toBe(true)
+    expect(bodies[1]).toEqual({ currentPassword: 'dogru-parola-12345', newPassword: 'yepyeni-parola-5555' })
+    expect(await repo.auth.resetPassword('kod', 'yepyeni-parola-5555')).toMatchObject({ ok: false, reason: 'Kod geçersiz, süresi dolmuş ya da kullanılmış.' })
+  })
+
+  it('loginWithPasskey: WebAuthn iptali Türkçe mesaja çevrilir (yönlendirme yok)', async () => {
     server.use(http.post(`${B}/auth/login/options`, () => HttpResponse.json({ nonce: 'n'.repeat(20), options: {} })))
     vi.mocked(webauthnGet).mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'NotAllowedError' }))
-    const r = await make().auth.login()
+    const r = await make().auth.loginWithPasskey()
     expect(r.ok).toBe(false)
   })
 

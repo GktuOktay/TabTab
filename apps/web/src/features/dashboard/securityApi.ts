@@ -1,10 +1,9 @@
 import { Credential, RegisterOptionsResponse, RegisterVerifyResponse, z } from '@tabtab/api-contract'
 import { HttpClient } from '../../repo/http-client'
-import { signWithPasskey } from '../../repo/http-modules'
 import { webauthnCreate, webauthnError } from '../../repo/webauthn'
 import { fail, succeed, type Result } from '../../repo/types'
 
-// Ayarlar > Güvenlik için ince REST istemcisi (passkey listesi, ekleme, yeniden adlandırma, iptal). Sözleşme (zod) ister:
+// Ayarlar > Güvenlik için ince REST istemcisi (parola değiştirme; isteğe bağlı passkey listesi, ekleme, yeniden adlandırma, iptal). Sözleşme (zod) ister:
 // ana pakete girmez, SecurityTab tembel yüklenir (zodConfig.ts). CSRF belirteci ana istemciyle sessionStorage üzerinden ortaktır.
 
 export type CredentialItem = z.infer<typeof Credential>
@@ -13,10 +12,12 @@ export const DEVICE_LABEL: Record<DeviceType, string> = { platform: 'Bu cihaz (d
 
 export interface SecurityApi {
   list(): Promise<Result<CredentialItem[]>>
-  /** Oturumlu CEO + mevcut passkey onayı (taze assertion) -> yeni passkey kaydı. Yeni passkey'in kimliğini döner. */
-  add(label?: string): Promise<Result<{ id: string }>>
+  /** Parolayı değiştirir (mevcut parola şart); diğer oturumlar düşer. */
+  changePassword(currentPassword: string, newPassword: string): Promise<Result<void>>
+  /** Oturumlu süper admin + parola yeniden doğrulaması -> yeni (isteğe bağlı) passkey kaydı. Yeni passkey'in kimliğini döner. */
+  add(password: string, label?: string): Promise<Result<{ id: string }>>
   rename(id: string, label: string): Promise<Result<CredentialItem>>
-  /** Passkey onayıyla iptal. Son etkin passkey iptal edilemez (409 `last_credential`). */
+  /** Oturumla iptal (passkey isteğe bağlı olduğundan sonuncusu da iptal edilebilir). */
   revoke(id: string): Promise<Result<void>>
 }
 
@@ -25,11 +26,15 @@ const List = z.array(Credential)
 export function createSecurityApi(client: HttpClient): SecurityApi {
   return {
     list: () => client.request('GET', '/credentials', { schema: List }),
-    async add(label) {
+    async changePassword(currentPassword, newPassword) {
+      // Yanlış mevcut parola 401 döner: oturum düşmüş sayılıp girişe atılmamalı (noRedirect).
+      const r = await client.request('POST', '/auth/password', { body: { currentPassword, newPassword }, secret: true, noRedirect: true })
+      if (!r.ok) return r.code === 'unauthenticated' && r.status === 401 ? fail('unauthenticated', 'Mevcut parola hatalı.', 401) : r
+      return succeed(undefined)
+    },
+    async add(password, label) {
       try {
-        const s = await signWithPasskey(client, { subjectType: 'credential', subjectId: 'add' })
-        if (!s.ok) return s
-        const o = await client.request('POST', '/auth/register/options', { body: { assertion: s.data.assertion, nonce: s.data.nonce }, schema: RegisterOptionsResponse, secret: true, noRedirect: true })
+        const o = await client.request('POST', '/auth/register/options', { body: { password }, schema: RegisterOptionsResponse, secret: true, noRedirect: true })
         if (!o.ok) return o
         const attestation = await webauthnCreate(o.data.options)
         const v = await client.request('POST', '/auth/register/verify', { body: { nonce: o.data.nonce, attestation }, schema: RegisterVerifyResponse, secret: true, noRedirect: true })
@@ -44,9 +49,7 @@ export function createSecurityApi(client: HttpClient): SecurityApi {
     },
     rename: (id, label) => client.request('PATCH', `/credentials/${encodeURIComponent(id)}`, { body: { label }, schema: Credential }),
     async revoke(id) {
-      const s = await signWithPasskey(client, { subjectType: 'credential', subjectId: id })
-      if (!s.ok) return s
-      const r = await client.request('DELETE', `/credentials/${encodeURIComponent(id)}`, { body: { nonce: s.data.nonce, assertion: s.data.assertion }, secret: true })
+      const r = await client.request('DELETE', `/credentials/${encodeURIComponent(id)}`, { body: {}, secret: true })
       return r.ok ? succeed(undefined) : r
     },
   }
@@ -58,11 +61,12 @@ export const securityApi = (): SecurityApi => (shared ??= createSecurityApi(new 
 /* ---------- mock modu: bellek içi ---------- */
 
 export function createMockSecurityApi(): SecurityApi {
-  let items: CredentialItem[] = [{ id: 'mock-1', label: 'Passkey 1', createdAt: '2026-11-01T09:00:00.000Z', lastUsedAt: '2026-11-18T08:00:00.000Z', deviceType: 'platform' }]
-  let n = 1
+  let items: CredentialItem[] = []
+  let n = 0
   return {
     list: () => Promise.resolve(succeed([...items])),
-    add(label) {
+    changePassword: (cur, next) => Promise.resolve(cur === next ? fail('validation_failed', 'Yeni parola eskisiyle aynı olamaz.', 422) : succeed(undefined)),
+    add(_password, label) {
       n += 1
       const id = `mock-${n}`
       items = [...items, { id, label: label?.trim() || `Passkey ${n}`, createdAt: new Date().toISOString(), lastUsedAt: null, deviceType: 'phone' }]
@@ -76,7 +80,6 @@ export function createMockSecurityApi(): SecurityApi {
       return Promise.resolve(succeed(next))
     },
     revoke(id) {
-      if (items.length <= 1) return Promise.resolve(fail('last_credential', 'Son passkey silinemez.', 409))
       items = items.filter((c) => c.id !== id)
       return Promise.resolve(succeed(undefined))
     },

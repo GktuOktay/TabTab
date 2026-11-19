@@ -9,7 +9,7 @@ import { fullDate } from '../../mocks/format'
 import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenState } from './agentsLib'
 import './dashboard.css'
 
-/** Ayarlar > Ajanlar (§10.4, T-29): ajan listesi, token oluşturma (passkey), iptal, devam. Müşteri görünümünde gizli (sunucu 404). */
+/** Ayarlar > Ajanlar (§10.4, T-29): ajan listesi, token oluşturma, iptal, devam. Müşteri görünümünde gizli (sunucu 404). */
 export function AgentsTab() {
   const customerView = useCustomerView()
   const { data: agents, status, error } = useAgentAccounts()
@@ -35,7 +35,7 @@ export function AgentsTab() {
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        Ajanlar TabTab'a yalnız token ile bağlanır; token kapsam, proje ve süre ile sınırlıdır ve oluşturma passkey onayı ister. Düz token yalnız bir kez gösterilir.{' '}
+        Ajanlar TabTab'a yalnız token ile bağlanır; token kapsam, proje ve süre ile sınırlıdır ve oluşturma yalnız oturumlu süper admin tarafından yapılır. Düz token yalnız bir kez gösterilir.{' '}
         <Link to="/yardim/mcp-baglantisi#token">Token kılavuzu</Link>
       </p>
       {status === 'error' && <div className="dash-warn" role="alert">{error ?? 'Ajanlar yüklenemedi.'}</div>}
@@ -224,7 +224,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
       footer={
         <>
           <Button variant="subtle" onClick={onClose} disabled={busy}>Vazgeç</Button>
-          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error ? 'Yeniden dene' : 'Passkey ile oluştur'}</Button>
+          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error ? 'Yeniden dene' : 'Oluştur'}</Button>
         </>
       }
     >
@@ -249,7 +249,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
           help={`En çok ${TTL_MAX} gün; süre dolunca token geçersiz olur.`}
         />
         {error && <div className="sp-banner warn" role="alert"><span>{error}</span></div>}
-        <p className="sp-note u-margin-0">Oluşturma passkey ile onaylanır: onay bu kapsam, proje ve süreye bağlanır.</p>
+        <p className="sp-note u-margin-0">Token yalnız sizin oturumunuzla oluşturulur; ajan başka token üretemez.</p>
       </div>
     </Modal>
   )

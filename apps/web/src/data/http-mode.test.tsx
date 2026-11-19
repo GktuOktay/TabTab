@@ -27,8 +27,8 @@ beforeEach(() => {
   vi.resetModules()
   server.use(
     http.get(`${B}/me`, () => (signedIn ? HttpResponse.json({ kind: 'ceo', customerView: false }) : problemResponse(401, 'unauthenticated'))),
-    http.post(`${B}/auth/login/options`, () => HttpResponse.json({ nonce: 'n'.repeat(20), options: { challenge: 'c' } })),
-    http.post(`${B}/auth/login/verify`, () => {
+    http.get(`${B}/auth/status`, () => HttpResponse.json({ adminExists: true, setupCodeRequired: false, passkeyLogin: false })),
+    http.post(`${B}/auth/login`, () => {
       signedIn = true
       return HttpResponse.json({ csrfToken: 'c'.repeat(32) })
     }),
@@ -49,10 +49,12 @@ async function mount(path: string) {
 }
 
 describe('VITE_DATA_SOURCE=http uçtan uca', () => {
-  it('oturumsuz: girişe yönlenir; passkey girişinden sonra Projeler sunucudan okunur', async () => {
+  it('oturumsuz: girişe yönlenir; parola girişinden sonra Projeler sunucudan okunur', async () => {
     await mount('/projeler')
     expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /passkey ile giriş/i }))
+    fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+    fireEvent.change(screen.getByLabelText(/^Parola/), { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Giriş yap' }))
     expect(await screen.findByRole('heading', { name: 'Projeler' })).toBeTruthy()
     // kartlar sunucudaki projeleri gösterir; mock tohumundaki projeler yok
     expect(await screen.findByText('Sunucudan Gelen Proje')).toBeTruthy()
@@ -73,8 +75,8 @@ describe('VITE_DATA_SOURCE=http uçtan uca', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Giriş' })).toBeTruthy())
   })
 
-  it('kurulum ve kurtarma ekranları oturumsuz açılır', async () => {
-    await mount('/kurulum')
-    expect(await screen.findByRole('heading', { name: 'İlk kurulum' })).toBeTruthy()
+  it('parola sıfırlama ekranı oturumsuz açılır; /kurulum sihirbaza yönlenir', async () => {
+    await mount('/kurtarma')
+    expect(await screen.findByRole('heading', { name: 'Parolamı unuttum' })).toBeTruthy()
   })
 })

@@ -105,7 +105,7 @@ function ApprovalRefCard({ r }: { r: ChatRefInfo }) {
       )}
       {busy && (
         <p className="cc-p subtle" role="status">
-          Passkey doğrulaması bekleniyor…
+          Karar kaydediliyor…
         </p>
       )}
       {a.status === 'pending' ? (
@@ -129,9 +129,9 @@ function ApprovalRefCard({ r }: { r: ChatRefInfo }) {
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}
-        title="Passkey ile onayla"
-        description={`${a.action} — ${a.impact}. ${a.reversible ? '' : 'Bu işlem geri alınamaz. '}Onayla'ya bastığınızda tarayıcı passkey doğrulaması ister.`}
-        confirmLabel="Passkey ile onayla"
+        title="Onayla"
+        description={`${a.action} — ${a.impact}. ${a.reversible ? '' : 'Bu işlem geri alınamaz. '}Onayla'ya bastığınızda oturumunuzla karar verilir (politika passkey isterse tarayıcı passkey doğrulaması da ister).`}
+        confirmLabel="Onayla"
         tone={a.type === 'silme' ? 'danger' : 'primary'}
         {...(a.type === 'silme' ? { typeToConfirm: 'SİL' } : {})}
         onConfirm={() => {

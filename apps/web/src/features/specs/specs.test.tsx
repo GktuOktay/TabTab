@@ -34,14 +34,14 @@ const renderSpec = (id = 'spec-0004') =>
 describe('spec detay: imza akışı', () => {
   beforeEach(reset)
 
-  it('İmzala → modal → passkey → imzalı ve kilitli, bağlı görev bilgisi', async () => {
+  it('İmzala → modal → oturumla imza → imzalı ve kilitli, bağlı görev bilgisi', async () => {
     // Sayı store'un dönüş değerinden gelir: yalnız Engelli işler Yapılacak'a geçer (sri-43 devam ediyor, sayılmaz).
     act(() => useStore.setState((s) => ({ issues: s.issues.map((t) => (t.id === 'sri-44' || t.id === 'sri-45' ? { ...t, status: 'blocked' as const, stateId: `${t.projectId}-blocked`, blockedBySpecId: 'spec-0004', blockedPrevStatus: 'todo' as const } : t)) })))
     renderSpec()
     fireEvent.click(screen.getByRole('button', { name: 'İmzala' }))
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText(/Ajan API ile imza atamaz/)).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile imzala' }))
+    expect(within(dialog).getByText(/ajan API ile imza atamaz/i)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'İmzala' }))
     await waitFor(() => expect(useStore.getState().specs.find((s) => s.id === 'spec-0004')?.status).toBe('signed'), { timeout: 3000 })
     expect(await screen.findByText(/İmza v1\.2 sürümüne bağlandı/)).toBeTruthy()
     expect(useSpecsLocal.getState().startedTasks['spec-0004']?.length).toBe(2)

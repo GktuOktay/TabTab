@@ -7,8 +7,8 @@ export interface GuideMeta {
 
 export const GUIDE_META: GuideMeta[] = [
   { slug: 'kullanim', title: 'Kullanım kılavuzu', summary: 'Kavramlar, günlük akış, imza, onay, kısayollar ve ayarlar.' },
-  { slug: 'kurulum', title: 'Kurulum', summary: 'Colima, CA, passkey, yedek, güncelleme ve sorun giderme.' },
-  { slug: 'sss', title: 'Sık sorulan sorular', summary: 'Passkey kaybı, telefon, yedek, güncelleme ve geçiş.' },
+  { slug: 'kurulum', title: 'Kurulum', summary: 'Docker, süper admin, yedek, güncelleme ve sorun giderme (Colima/CA/passkey isteğe bağlı).' },
+  { slug: 'sss', title: 'Sık sorulan sorular', summary: 'Parola kaybı, isteğe bağlı passkey, yedek, güncelleme ve geçiş.' },
   { slug: 'mcp-baglantisi', title: 'MCP bağlantısı', summary: "Ajan token'ı, kapsamlar, güvenli kayıt ve hata kodları." },
   { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token türleri, saklama, döndürme, webhook ve REST örnekleri.' },
   { slug: 'gecis', title: "Plane ve BookStack'ten geçiş", summary: 'Yedek, kuru çalıştırma, aktarım, doğrulama ve kapatma: adım adım.' },

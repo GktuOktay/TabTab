@@ -10,19 +10,28 @@ import './dashboard.css'
 let mock: SecurityApi | undefined
 const defaultApi = (): SecurityApi => (DATA_SOURCE === 'http' ? securityApi() : (mock ??= createMockSecurityApi()))
 
-/** Ayarlar > Güvenlik: passkey listesi, ikinci passkey ekleme, yeniden adlandırma ve iptal. Müşteri görünümünde gizli (sunucu 404). */
+/**
+ * Ayarlar > Güvenlik (ADR-0008): parola değiştirme (mevcut parola şart) ve isteğe bağlı passkey (ek giriş yöntemi) listesi, ekleme,
+ * yeniden adlandırma, iptal. Passkey eklemek parola yeniden doğrulaması ister. Müşteri görünümünde gizli (sunucu 404).
+ */
 export function SecurityTab({ api }: { api?: SecurityApi }) {
   const customerView = useCustomerView()
   const [a] = useState<SecurityApi>(() => api ?? defaultApi())
   const [items, setItems] = useState<CredentialItem[] | null>(null)
   const [error, setError] = useState('')
   const [newName, setNewName] = useState('')
+  const [addPw, setAddPw] = useState('')
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState<CredentialItem | null>(null)
   const [renameTo, setRenameTo] = useState('')
   const [renameErr, setRenameErr] = useState('')
   const [revoking, setRevoking] = useState<CredentialItem | null>(null)
   const [revokeErr, setRevokeErr] = useState('')
+  const [curPw, setCurPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [newPw2, setNewPw2] = useState('')
+  const [pwErr, setPwErr] = useState('')
+  const [pwBusy, setPwBusy] = useState(false)
 
   const load = useCallback(async () => {
     const r = await a.list()
@@ -46,13 +55,29 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
 
   if (customerView) return <EmptyState title="Güvenlik müşteri görünümünde gizli" description="Müşteri görünümünü kapatın." />
 
+  const changePassword = async () => {
+    if (!curPw) return setPwErr('Mevcut parolanızı girin.')
+    if (newPw.length < 12) return setPwErr('Yeni parola en az 12 karakter olmalı.')
+    if (newPw !== newPw2) return setPwErr('Yeni parolalar aynı değil.')
+    setPwBusy(true)
+    setPwErr('')
+    const r = await a.changePassword(curPw, newPw)
+    setPwBusy(false)
+    if (!r.ok) return setPwErr(r.reason)
+    setCurPw('')
+    setNewPw('')
+    setNewPw2('')
+    pushFlag({ channel: 'basari', title: 'Parola değiştirildi', description: 'Diğer cihazlardaki oturumlar kapatıldı; bu oturum açık kaldı.' })
+  }
   const add = async () => {
+    if (!addPw) return setError('Passkey eklemek için parolanızı girin.')
     setAdding(true)
     setError('')
-    const r = await a.add(newName)
+    const r = await a.add(addPw, newName)
     setAdding(false)
     if (!r.ok) return setError(r.reason)
     setNewName('')
+    setAddPw('')
     pushFlag({ channel: 'basari', title: 'Passkey eklendi', description: 'Diğer cihazlardaki oturumlar kapatıldı; bu oturum açık kaldı.' })
     await load()
   }
@@ -73,18 +98,29 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
     pushFlag({ channel: 'basari', title: 'Passkey iptal edildi', description: 'Diğer oturumlar kapatıldı.' })
     await load()
   }
-  const single = (items?.length ?? 0) <= 1
 
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        TabTab'ta parola yoktur; giriş ve imzaların tek anahtarı passkey'dir. Cihaz kaybına karşı en az iki passkey (örneğin telefon ve bilgisayar) kayıtlı olsun. Ekleme ve iptal, mevcut bir passkey ile yeniden onay ister ve diğer oturumları kapatır.
+        Giriş parolayladır; giriş, imza ve onaylar oturumunuzla yapılır. Passkey isteğe bağlı bir ek yöntemdir: kaydedilirse girişte seçenek olarak çıkar ve politikalarda &quot;passkey ile onay&quot; kipi kullanılabilir.
       </p>
+      <Card aria-labelledby="sec-pw">
+        <h2 id="sec-pw" className="dash-card-h u-font-size-14">Parolayı değiştir</h2>
+        <p className="subtle">Mevcut parolanız gerekir. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır. Parolanızı unutursanız sunucuda <code>./stack tabtab reset-password</code> çalıştırın.</p>
+        <form className="u-display-grid_gap-12" onSubmit={(e) => { e.preventDefault(); void changePassword() }}>
+          <Input label="Mevcut parola" type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} autoComplete="current-password" />
+          <Input label="Yeni parola" type="password" help="En az 12 karakter." value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
+          <Input label="Yeni parola (tekrar)" type="password" value={newPw2} onChange={(e) => setNewPw2(e.target.value)} autoComplete="new-password" error={pwErr || undefined} />
+          <div><Button type="submit" variant="primary" loading={pwBusy}>Parolayı değiştir</Button></div>
+        </form>
+      </Card>
       {error && <div className="dash-warn" role="alert">{error}</div>}
       <Card aria-labelledby="sec-l">
-        <h2 id="sec-l" className="dash-card-h u-font-size-14">Passkey'ler</h2>
+        <h2 id="sec-l" className="dash-card-h u-font-size-14">Passkey'ler (isteğe bağlı)</h2>
         {items === null ? (
           <p role="status" className="subtle">Yükleniyor…</p>
+        ) : items.length === 0 ? (
+          <p className="subtle">Kayıtlı passkey yok. Parolayla giriş yeterlidir; isterseniz aşağıdan ek giriş yöntemi olarak ekleyebilirsiniz.</p>
         ) : (
           <div className="u-overflow-auto">
             <table className="dash-mtx">
@@ -99,7 +135,7 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
                     <td>{c.lastUsedAt ? fullDate(c.lastUsedAt) : 'Henüz kullanılmadı'}</td>
                     <td>
                       <Button size="sm" aria-label={`${c.label} adını değiştir`} onClick={() => { setRenaming(c); setRenameTo(c.label); setRenameErr('') }}><Pencil size={14} strokeWidth={1.75} aria-hidden="true" /> Adı değiştir</Button>
-                      <Button size="sm" variant="danger" disabled={single} title={single ? 'Son passkey iptal edilemez' : undefined} aria-label={`${c.label} iptal et`} onClick={() => { setRevoking(c); setRevokeErr('') }}>İptal et</Button>
+                      <Button size="sm" variant="danger" aria-label={`${c.label} iptal et`} onClick={() => { setRevoking(c); setRevokeErr('') }}>İptal et</Button>
                     </td>
                   </tr>
                 ))}
@@ -107,12 +143,12 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
             </table>
           </div>
         )}
-        {single && items !== null && <p className="sp-banner warn u-margin-top-8" role="status">Yalnız bir passkey kayıtlı. Cihazınız kaybolursa kurtarma koduna muhtaç kalırsınız; ikinci bir passkey ekleyin.</p>}
       </Card>
       <Card aria-labelledby="sec-a">
         <h2 id="sec-a" className="dash-card-h u-font-size-14">Passkey ekle</h2>
-        <p className="subtle">Önce mevcut passkey'inizle onay verirsiniz, sonra yeni cihazı ya da güvenlik anahtarını kaydedersiniz. Telefonunuzu eklemek için bu sayfayı telefonda açıp ekleyin.</p>
+        <p className="subtle">Parolanızı yeniden doğrularsınız, sonra bu cihazı ya da güvenlik anahtarını kaydedersiniz. Telefonunuzu eklemek için bu sayfayı telefonda açıp ekleyin. Passkey, tarayıcının güvenli bağlamını (https ya da localhost) ister.</p>
         <form className="u-display-grid_gap-12" onSubmit={(e) => { e.preventDefault(); void add() }}>
+          <Input label="Parolanız" type="password" value={addPw} onChange={(e) => setAddPw(e.target.value)} autoComplete="current-password" />
           <Input label="Ad (isteğe bağlı)" help="ör. Telefon, Yedek anahtar" value={newName} maxLength={60} onChange={(e) => setNewName(e.target.value)} autoComplete="off" />
           <div><Button type="submit" variant="primary" loading={adding}><Plus size={14} strokeWidth={1.75} aria-hidden="true" /> Passkey ekle</Button></div>
         </form>
@@ -130,8 +166,8 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
         onClose={() => setRevoking(null)}
         onConfirm={revoke}
         title="Passkey iptal edilsin mi?"
-        description={<>{`"${revoking?.label ?? ''}" ile bir daha giriş yapılamaz ve imza atılamaz. Mevcut bir passkey ile onay istenir; diğer oturumlar kapanır.`}{revokeErr && <span className="qa-error" role="alert"> {revokeErr}</span>}</>}
-        confirmLabel="Passkey ile onayla ve iptal et"
+        description={<>{`"${revoking?.label ?? ''}" ile bir daha giriş yapılamaz. Parolayla giriş etkilenmez; diğer oturumlar kapanır.`}{revokeErr && <span className="qa-error" role="alert"> {revokeErr}</span>}</>}
+        confirmLabel="İptal et"
         tone="danger"
       />
     </div>

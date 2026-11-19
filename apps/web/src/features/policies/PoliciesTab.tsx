@@ -19,10 +19,10 @@ const KIND_LABEL: Record<PolicyKindT, string> = {
   prod_config_change: 'Canlı yapılandırma değişikliği',
 }
 
-const MODE_LABEL: Record<PolicyModeT, string> = { webauthn: 'Passkey ile onay', session: 'Oturum onayı', auto: 'Onay gerekmez' }
+const MODE_LABEL: Record<PolicyModeT, string> = { webauthn: 'Passkey ile onay (ek)', session: 'Oturum onayı', auto: 'Onay gerekmez' }
 const MODE_HELP: Record<PolicyModeT, string> = {
-  webauthn: 'Her seferinde passkey doğrulamasıyla CEO onayı.',
-  session: 'CEO oturumuyla onay; passkey sorulmaz.',
+  webauthn: 'İsteğe bağlı ek sıkılık: her seferinde passkey doğrulaması (kayıtlı passkey gerekir).',
+  session: 'CEO oturumuyla onay (varsayılan); passkey sorulmaz.',
   auto: 'Ajan isteği onay beklemeden yürür.',
 }
 const MODE_TONE: Record<PolicyModeT, LozengeTone> = { webauthn: 'warn', session: 'def', auto: 'done' }
@@ -41,7 +41,7 @@ const allowed = (p: PolicyT): PolicyModeT[] => (['webauthn', 'session', 'auto'] 
 
 /**
  * Ayarlar > Onay politikaları (WP-14, F-111): hangi eylem türü passkey / oturum onayı ister, hangisi onaysız geçer. Genel ayar ve proje
- * başına geçersiz kılma. Değiştirmek passkey ister; alt sınırı sabit türler "değiştirilemez" rozetiyle kilitlidir. Ajan yalnız okur.
+ * başına geçersiz kılma. Değiştirmek CEO oturumuyla yapılır (ADR-0008); passkey yalnız seçilirse zorunlu olur. Ajan yalnız okur.
  */
 export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?: PolicyProject[] }) {
   const a = api ?? (DATA_SOURCE === 'http' ? policyApi() : null)
@@ -50,7 +50,7 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
   const [loaded, setLoaded] = useState<{ scope: string; list: PolicyListT } | null>(null)
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<PolicyT | null>(null)
-  const [pick, setPick] = useState<PolicyModeT | 'inherit'>('webauthn')
+  const [pick, setPick] = useState<PolicyModeT | 'inherit'>('session')
   const [busy, setBusy] = useState(false)
   const [dlgError, setDlgError] = useState('')
   const [done, setDone] = useState('')
@@ -102,7 +102,7 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        Hangi eylemin passkey, oturum onayı ya da hiç onay istemeyeceğini yalnız siz belirlersiniz; ajan politikayı okuyabilir ama değiştiremez. Her değişiklik passkey ister ve denetim kaydına yazılır. Bekleyen onaylar: <Link to="/onaylar">Onaylar</Link>.
+        Hangi eylemin oturum onayı (varsayılan), ek passkey ya da hiç onay istemeyeceğini yalnız siz belirlersiniz; ajan politikayı okuyabilir ama değiştiremez ve hiçbir koşulda imzalayamaz/onaylayamaz. Her değişiklik denetim kaydına yazılır. Bekleyen onaylar: <Link to="/onaylar">Onaylar</Link>.
       </p>
       <Select
         label="Kapsam"
@@ -120,7 +120,7 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
                 {KIND_LABEL[p.kind]}
                 <div className="m">
                   {SOURCE_LABEL[p.source]}
-                  {p.immutable ? ' · alt sınır: her zaman passkey' : ` · en gevşek izinli: ${MODE_LABEL[p.floor]}`}
+                  {p.immutable ? ' · alt sınır: değiştirilemez' : ` · en gevşek izinli: ${MODE_LABEL[p.floor]}`}
                 </div>
               </div>
               <Lozenge tone={MODE_TONE[p.mode]}>{MODE_LABEL[p.mode]}</Lozenge>
@@ -142,14 +142,14 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
         footer={
           <>
             <Button variant="subtle" onClick={() => setEdit(null)}>Vazgeç</Button>
-            <Button variant="primary" onClick={() => void save()} disabled={busy}>Passkey ile kaydet</Button>
+            <Button variant="primary" onClick={() => void save()} disabled={busy}>Kaydet</Button>
           </>
         }
       >
         {edit && (
           <div className="u-display-grid_gap-12">
             <p className="subtle u-margin-0">
-              {proj ? `${proj.code} projesi için` : 'Tüm projeler için'} bu eylemin onay kipini seçin. Kaydetmek passkey doğrulaması ister.
+              {proj ? `${proj.code} projesi için` : 'Tüm projeler için'} bu eylemin onay kipini seçin. Kaydetmek oturumunuzla yapılır.
             </p>
             <Select label="Onay kipi" value={pick} onChange={(e) => setPick(e.target.value as PolicyModeT | 'inherit')} options={modeOptions} />
             {dlgError && <p className="qa-error" role="alert">{dlgError}</p>}

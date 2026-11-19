@@ -132,65 +132,74 @@ export function EnvPanel({ ctx }: { ctx: Ctx }) {
   )
 }
 
-/* ---------- 2. passkey ---------- */
+/* ---------- 1. süper admin ---------- */
 
-export function PasskeyPanel({ ctx, enroll }: { ctx: Ctx; enroll?: (code: string) => Promise<{ ok: true } | { ok: false; reason: string }> }) {
+const USERNAME_RE = /^[a-z0-9._-]{3,40}$/
+
+export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username: string; password: string; setupCode?: string }) => Promise<{ ok: true } | { ok: false; reason: string }> }) {
   const { refresh } = useSession()
+  const [username, setUsername] = useState('')
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
   const [code, setCode] = useState('')
+  const [needCode, setNeedCode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [adding, setAdding] = useState(false)
-  const count = ctx.status.credentialCount
-  const doEnroll = enroll ?? ((c: string) => repo.auth.enroll(c))
+  const exists = ctx.status.phase === 'ready'
+  const doCreate = create ?? ((i: { username: string; password: string; setupCode?: string }) => repo.auth.setupAdmin(i))
+
+  // Loopback dışından gelirken sunucu günlüğündeki kurulum kodu istenir (LAN'dan ele geçirmeyi önler).
+  useEffect(() => {
+    if (exists) return
+    let live = true
+    void repo.auth.status().then((r) => {
+      if (live && r.ok) setNeedCode(r.data.setupCodeRequired)
+    })
+    return () => {
+      live = false
+    }
+  }, [exists])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (code.trim().length < 8) return setErr('Kod en az 8 karakter olmalı.')
+    const u = username.trim().toLowerCase()
+    if (!USERNAME_RE.test(u)) return setErr('Kullanıcı adı 3-40 karakter olmalı (harf, rakam, nokta, tire, alt çizgi).')
+    if (pw.length < 12) return setErr('Parola en az 12 karakter olmalı.')
+    if (pw !== pw2) return setErr('Parolalar aynı değil.')
+    if (needCode && code.trim().length < 8) return setErr('Sunucu günlüğündeki kurulum kodunu girin.')
     setBusy(true)
     setErr('')
-    const r = await doEnroll(code.trim())
+    const r = await doCreate({ username: u, password: pw, ...(needCode ? { setupCode: code.trim() } : {}) })
     setBusy(false)
     if (!r.ok) return setErr(r.reason)
+    setPw('')
+    setPw2('')
     setCode('')
     refresh()
     await ctx.reload()
   }
-  const addSecond = async () => {
-    setAdding(true)
-    setErr('')
-    const r = await ctx.api.addCredential()
-    setAdding(false)
-    if (!r.ok) return setErr(r.reason)
-    await ctx.reload()
-  }
 
   return (
-    <StepFrame ctx={ctx} canContinue={count >= 1 && ctx.authed} continueLabel={count >= 2 ? 'Devam' : 'Tek passkey ile devam'}>
-      {count === 0 ? (
+    <StepFrame ctx={ctx} canContinue={exists && ctx.authed} continueLabel="Devam">
+      {!exists ? (
         <form className="auth-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-          <p className="subtle u-margin-0">Sunucuda (host konsolunda) şu komutu çalıştırın ve çıkan 8 kelimelik kodu aşağıya yazın:</p>
-          <CopyBlock label="Kayıt kodu komutu" text="./stack tabtab enroll-code" />
-          <Input label="Kayıt kodu" help="Kod tek kullanımlıktır ve 10 dakika geçerlidir." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
+          <Input label="Kullanıcı adı" help="3-40 karakter: harf, rakam, nokta, tire, alt çizgi." value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} required />
+          <Input label="Parola" type="password" help="En az 12 karakter. Parola yöneticisi kullanmanızı öneririz." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
+          <Input label="Parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
+          {needCode ? (
+            <>
+              <p className="subtle u-margin-0">Bu istek sunucu makinesinden gelmiyor. Sunucu günlüğünün başında basılan kurulum kodunu girin:</p>
+              <CopyBlock label="Kurulum kodunu bulma komutu" text="./stack tabtab logs tabtab | grep 'kurulum kodu'" />
+              <Input label="Kurulum kodu" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
+            </>
+          ) : null}
           {err && <p className="auth-error" role="alert">{err}</p>}
-          <div><Button variant="primary" type="submit" loading={busy}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Passkey kaydet</Button></div>
+          <div><Button variant="primary" type="submit" loading={busy}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Süper admin oluştur</Button></div>
         </form>
       ) : (
         <>
-          <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> İlk passkey kayıtlı ({count} passkey).</p>
-          {count < 2 ? (
-            <div className="sw-warn" role="alert">
-              <TriangleAlert size={16} aria-hidden="true" />
-              <div>
-                <b>İkinci bir passkey eklemenizi şiddetle öneririz.</b>
-                <p>Tek cihaz kaybolur ya da bozulursa kilitlenirsiniz. Telefonunuzu ve bilgisayarınızı birlikte kaydedin: şimdi bu cihazdan, sonra öteki cihazdan.</p>
-                <Button size="sm" loading={adding} disabled={!ctx.authed} onClick={() => void addSecond()}>İkinci passkey ekle</Button>
-                <p className="subtle small">Öteki cihazı sonradan eklemek için <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link> sayfasını o cihazda açın.</p>
-              </div>
-            </div>
-          ) : (
-            <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> İkinci passkey de kayıtlı; cihaz kaybına karşı korumalısınız. <Link to="/ayarlar?t=guvenlik">Passkey'leri yönet</Link></p>
-          )}
-          {err && <p className="auth-error" role="alert">{err}</p>}
+          <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> Süper admin oluşturuldu{ctx.authed ? ' ve oturum açıldı' : ''}. Giriş, imza ve onaylar bu hesapla yapılır.</p>
+          <p className="subtle small">İsterseniz Passkey'i ek giriş yöntemi olarak sonradan ekleyebilirsiniz: <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link>. Parolanızı unutursanız sunucuda <code>./stack tabtab reset-password</code> çalıştırın.</p>
           <details className="sw-ca-box">
             <summary>Telefonu hazırlayın: yerel CA kurulumu (QR)</summary>
             <PhoneCa />
@@ -323,7 +332,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
           )}
         </li>
         <li>
-          <b>Token.</b> Kapsam, proje ve süre seçilir; passkey ile onaylanır. Düz token yalnız bir kez gösterilir.{' '}
+          <b>Token.</b> Kapsam, proje ve süre seçilir; oturumunuzla onaylanır. Düz token yalnız bir kez gösterilir.{' '}
           <Button size="sm" variant="primary" disabled={!agent} onClick={() => setMakeFor(true)}>Token oluştur</Button>
           {tokenId && <span className="sw-ok"> <Check size={14} aria-hidden="true" /> Token oluşturuldu.</span>}
         </li>

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { AT, HASH, P1, approvalRec, assertionJson, decision, expectationRec, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
+import { AT, HASH, P1, approvalRec, decision, expectationRec, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
 
 vi.mock('../repo/webauthn', () => ({
   webauthnGet: vi.fn(async () => ({ id: 'a', rawId: 'a', type: 'public-key', response: { clientDataJSON: 'x', authenticatorData: 'y', signature: 'z' } })),
@@ -144,7 +144,7 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     expect(screen.queryByText(/yakında/)).toBeNull()
   })
 
-  it('spec imzası: düz metin + önceki imzalı sürümle fark + KR-1 rozeti; passkey ile imza gövdesi bodyHash taşır', async () => {
+  it('spec imzası: düz metin + önceki imzalı sürümle fark + KR-1 rozeti; oturumla imza gövdesi bodyHash taşır, passkey yok', async () => {
     await mount(`/specler/${S1}`)
     fireEvent.click(await screen.findByRole('button', { name: 'İmzala' }))
     const dialog = await screen.findByRole('dialog')
@@ -158,9 +158,9 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     // KR-1: aynı token iki kapıyı yazmış + genel OS uyarısı
     expect(within(dialog).getAllByText(/Aynı token \(KR-1\)/).length).toBe(2)
     expect(within(dialog).getByText(/işletim sistemi düzeyinde garanti değildir/)).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile imzala' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'İmzala' }))
     expect(await screen.findByText(/İmza v1\.2 sürümüne bağlandı/)).toBeTruthy()
-    expect(signCalls[0]).toMatchObject({ versionN: 3, bodyHash: HASH, nonce: 'n'.repeat(24), assertion: assertionJson })
+    expect(signCalls[0]).toEqual({ versionN: 3, bodyHash: HASH })
   })
 
   it('demo imzası (method: demo) "Örnek imza" olarak etiketlenir, "İmza geçersiz" uyarısı çıkmaz; gerçek passkey imzası geçersizse uyarı çıkar', async () => {
@@ -182,18 +182,18 @@ describe('http modu: ekranlar sunucudan okunur', () => {
     await mount(`/specler/${S1}`)
     fireEvent.click(await screen.findByRole('button', { name: 'İmzala' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile imzala' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'İmzala' }))
     expect(await within(dialog).findByText('Passkey doğrulaması başarısız. Yeniden deneyin.')).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Yeniden dene' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Giriş' })).toBeNull()
   })
 
-  it('Ayarlar > Ajanlar: token passkey ile oluşturulur, düz token yalnız bir kez gösterilir', async () => {
+  it('Ayarlar > Ajanlar: token oturumla oluşturulur, düz token yalnız bir kez gösterilir', async () => {
     await mount('/ayarlar?t=ajanlar')
     fireEvent.click(await screen.findByRole('button', { name: /Token oluştur/ }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByLabelText('Tüm projeler'))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Passkey ile oluştur' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Oluştur' }))
     const plain = await screen.findByTestId('plain-token')
     expect(plain.textContent).toMatch(/^tt_agent_[0-9A-Z]{26}_[A-Za-z0-9]{43}$/)
     expect(tokenCalls[0]).toMatchObject({ scopes: ['read'], projects: '*', ttlDays: 7 })

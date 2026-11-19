@@ -8,7 +8,7 @@ import { THEME_LABEL, usePreferences, type Theme } from '../../app/preferences'
 import { Button, Segmented } from '../../ui'
 import { dyn } from '../../ui/dyn'
 import { createMockSetupApi, setupApi, type SetupApi, type SetupStatusT, type SetupStepId } from './setupApi'
-import { AgentPanel, BackupPanel, DonePanel, EnvPanel, ImportPanel, NotifyPanel, PasskeyPanel, PenpotPanel, ProjectPanel, RunnerPanel, type Ctx } from './panels'
+import { AdminPanel, AgentPanel, BackupPanel, DonePanel, EnvPanel, ImportPanel, NotifyPanel, PenpotPanel, ProjectPanel, RunnerPanel, type Ctx } from './panels'
 import { SETUP_DONE_KEY, STEPS, STEP_ORDER } from './setupText'
 import './setup.css'
 
@@ -18,7 +18,7 @@ let mockApi: SetupApi | undefined
 const defaultApi = (): SetupApi => (DATA_SOURCE === 'http' ? setupApi() : (mockApi ??= createMockSetupApi()))
 
 /**
- * İlk kurulum sihirbazı (/baslangic). Oturum gerektirmez: ilk passkey'den önce sunucu durumu kimliksiz verir.
+ * İlk kurulum sihirbazı (/baslangic). Oturum gerektirmez: süper admin oluşturulana kadar sunucu durumu kimliksiz verir (ADR-0008).
  * Gerekli adımlar bitene kadar uygulama buraya yönlendirir; sonra "Ayarlar > Kurulum" kartından sürdürülür.
  */
 export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
@@ -71,9 +71,9 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
   if (!st) return <main className="sw-page"><p role="status" className="subtle">Kurulum durumu okunuyor…</p></main>
 
   const step = st.steps.find((s) => s.id === current)!
-  const pre = st.phase === 'pre-passkey'
-  // İlk passkey'e kadar yalnız ortam ve passkey; oturum yoksa (passkey var ama giriş yok) 401 zaten girişe atar.
-  const locked = (id: SetupStepId): boolean => (pre || !authed) && STEP_ORDER.indexOf(id) > 1
+  const pre = st.phase === 'pre-admin'
+  // Süper admin oluşana kadar yalnız ilk adım açık; oturum yoksa (admin var ama giriş yok) 401 zaten girişe atar.
+  const locked = (id: SetupStepId): boolean => (pre || !authed) && STEP_ORDER.indexOf(id) > 0
 
   const nextId = (from: SetupStepId): SetupStepId => STEP_ORDER[Math.min(STEP_ORDER.indexOf(from) + 1, STEP_ORDER.length - 1)]!
   const after = (r: Awaited<ReturnType<SetupApi['complete']>>, from: SetupStepId): boolean => {
@@ -145,8 +145,8 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
 
   const panel = (() => {
     switch (current) {
+      case 'admin': return <AdminPanel ctx={ctx} />
       case 'ortam': return <EnvPanel ctx={ctx} />
-      case 'passkey': return <PasskeyPanel ctx={ctx} />
       case 'yedek': return <BackupPanel ctx={ctx} />
       case 'proje': return <ProjectPanel ctx={ctx} />
       case 'ajan': return <AgentPanel ctx={ctx} />

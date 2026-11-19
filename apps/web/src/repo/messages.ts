@@ -3,7 +3,8 @@ import type { Problem } from '@tabtab/api-contract'
 /** Hata kodu -> kullanıcıya gösterilen Türkçe mesaj (§20.6). Sunucu `detail`'i gösterilmez (iç ayrıntı sızmasın). */
 const BY_CODE: Record<string, string> = {
   unauthenticated: 'Oturum açmanız gerekiyor.',
-  webauthn_required: 'Bu işlem için passkey ile imza gerekiyor.',
+  webauthn_required: 'Politika bu işlem için passkey doğrulaması istiyor.',
+  admin_exists: 'Süper admin zaten oluşturulmuş; giriş yapın.',
   assertion_invalid: 'Passkey doğrulaması başarısız. Yeniden deneyin.',
   precondition_failed: 'Kayıt başka yerde değişmiş; güncel hali yüklendi. Değişikliğinizi yeniden uygulayın.',
   precondition_required: 'Kayıt sürümü bilinmiyor; sayfayı yenileyin.',
@@ -34,7 +35,6 @@ const BY_SUBCODE: Record<string, string> = {
   wrong_stage: 'Kayıt bu aşamada bu işleme uygun değil.',
   already_signed: 'Zaten imzalanmış.',
   approval_stale: 'Onay eskimiş; yeniden isteyin.',
-  last_credential: 'Son passkey silinemez.',
   too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
 }
 
@@ -45,6 +45,12 @@ const BY_FIELD: Record<string, string> = {
   file_too_large: 'Dosya çok büyük (logo en çok 1 MB, ek en çok 10 MB).',
   empty_file: 'Dosya boş.',
   required: 'Dosya seçilmedi.',
+  too_short: 'Parola en az 12 karakter olmalı.',
+  too_long: 'Parola en çok 256 karakter olabilir.',
+  contains_username: 'Parola kullanıcı adını içermemeli.',
+  too_common: 'Bu parola çok yaygın; başka bir parola seçin.',
+  too_simple: 'Parola çok basit (tekrar eden ya da ardışık karakterler).',
+  same_as_current: 'Yeni parola eskisiyle aynı olamaz.',
 }
 
 export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> & { errors?: Array<{ message: string }> } | null): string {

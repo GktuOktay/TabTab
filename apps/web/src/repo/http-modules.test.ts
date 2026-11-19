@@ -273,7 +273,7 @@ describe('HttpRepo sorular ve kararlar', () => {
     expect(seen).toEqual([{ ifm: `W/"${ID.q1}:2"`, body: { value: typed, comment: 'sıra bu' } }, { put: { value: typed, comment: 'x' } }])
   })
 
-  it('karar kabulü: /sign/options (accept) -> passkey -> :accept nonce+assertion, Idempotency-Key yok', async () => {
+  it('karar kabulü (ADR-0008): oturum yeter, passkey/sign-options YOK; Idempotency-Key yok, If-Match var', async () => {
     const seen: { body?: unknown } = {}
     let hdr: Headers | undefined
     let accept: unknown
@@ -283,6 +283,30 @@ describe('HttpRepo sorular ve kararlar', () => {
       http.post(`${B}/decisions/${ID.d1}\\:accept`, async ({ request }) => {
         hdr = request.headers
         accept = await request.json()
+        return HttpResponse.json(decision(ID.d1, { status: 'accepted', chosenOptionId: 'o1' }))
+      }),
+    )
+    const r = await make().decisions.accept(ID.d1, 'o1')
+    expect(r.ok && r.data.status).toBe('accepted')
+    expect(seen.body).toBeUndefined()
+    expect(webauthnGet).not.toHaveBeenCalled()
+    expect(accept).toEqual({ optionId: 'o1' })
+    expect(hdr?.has('idempotency-key')).toBe(false)
+    expect(hdr?.get('if-match')).toBe(`W/"${ID.d1}:2"`)
+  })
+
+  it('karar kabulü: sunucu 403 webauthn_required derse (politika) isteğe bağlı passkey akışına geçilir: /sign/options (accept) -> :accept nonce+assertion', async () => {
+    const seen: { body?: unknown } = {}
+    let hdr: Headers | undefined
+    let accept: unknown
+    server.use(
+      signOptions(seen),
+      http.get(`${B}/decisions/${ID.d1}`, () => HttpResponse.json(decision(ID.d1), { headers: { ETag: `W/"${ID.d1}:2"` } })),
+      http.post(`${B}/decisions/${ID.d1}\\:accept`, async ({ request }) => {
+        hdr = request.headers
+        const b = (await request.json()) as { assertion?: unknown }
+        if (b.assertion === undefined) return problemResponse(403, 'webauthn_required')
+        accept = b
         return HttpResponse.json(decision(ID.d1, { status: 'accepted', chosenOptionId: 'o1' }))
       }),
     )
@@ -311,7 +335,7 @@ describe('HttpRepo sorular ve kararlar', () => {
 
   it('passkey penceresi kapatılırsa webauthn_cancelled döner, sunucuya istek gitmez', async () => {
     vi.mocked(webauthnGet).mockRejectedValueOnce(new Error('NotAllowedError'))
-    server.use(signOptions(), http.get(`${B}/decisions/${ID.d1}`, () => HttpResponse.json(decision(ID.d1), { headers: { ETag: `W/"${ID.d1}:2"` } })))
+    server.use(signOptions(), http.get(`${B}/decisions/${ID.d1}`, () => HttpResponse.json(decision(ID.d1), { headers: { ETag: `W/"${ID.d1}:2"` } })), http.post(`${B}/decisions/${ID.d1}\\:accept`, () => problemResponse(403, 'webauthn_required')))
     expect(await make().decisions.accept(ID.d1, 'o1')).toMatchObject({ ok: false, code: 'webauthn_cancelled' })
   })
 
@@ -329,8 +353,8 @@ describe('HttpRepo sorular ve kararlar', () => {
     const repo = make()
     const r = await repo.decisions.supersede(ID.d1, { title: 'Yeni', reason: 'Neden' })
     expect(r.ok && r.data.key).toBe('ADR-2')
-    expect((seen.body as { bind: unknown }).bind).toEqual({ action: 'supersede', title: 'Yeni', context: 'Neden', options: [{ label: 'A', summary: 'Özet A' }] })
-    expect(sup).toMatchObject({ title: 'Yeni', context: 'Neden', nonce: NONCE })
+    expect(seen.body).toBeUndefined() // oturum yeter
+    expect(sup).toEqual({ title: 'Yeni', context: 'Neden', options: [{ label: 'A', summary: 'Özet A' }] })
     expect((await repo.questions.toDecision(ID.q1)).ok).toBe(true)
     const s = await repo.decisions.createSpec(ID.d1)
     expect(s.ok && s.data.id).toBe(ID.s1)
@@ -357,7 +381,7 @@ describe('HttpRepo spec ve onay', () => {
     expect(r.data).toMatchObject({ gateAgents: { appsec: 'appsec' }, gateIndependence: 'same_os_user', sharedTokenGates: [] })
   })
 
-  it('imza: taze okuma -> /sign/options (spec,versionN) -> passkey -> /sign {versionN, bodyHash, nonce, assertion} If-Match', async () => {
+  it('imza (ADR-0008): taze okuma -> /sign {versionN, bodyHash} oturumla, If-Match; passkey ve sign-options yok', async () => {
     const seen: { body?: unknown } = {}
     let signBody: unknown
     let hdr: Headers | undefined
@@ -372,10 +396,29 @@ describe('HttpRepo spec ve onay', () => {
     )
     const r = await make().specs.sign(ID.s1, { versionN: 3, body: '## Amaç\n\nMetin' })
     expect(r).toEqual({ ok: true, data: { unblocked: [ID.i1, ID.i2] } })
-    expect(seen.body).toEqual({ subjectType: 'spec', subjectId: ID.s1, versionN: 3 })
-    expect(signBody).toEqual({ versionN: 3, bodyHash: HASH, nonce: NONCE, assertion: assertionJson })
+    expect(seen.body).toBeUndefined()
+    expect(webauthnGet).not.toHaveBeenCalled()
+    expect(signBody).toEqual({ versionN: 3, bodyHash: HASH })
     expect(hdr?.get('if-match')).toBe(`W/"${ID.s1}:7"`)
     expect(hdr?.has('idempotency-key')).toBe(false)
+  })
+
+  it('imza: politika spec_sign=webauthn (403 webauthn_required) -> /sign/options (spec,versionN) -> passkey -> /sign nonce+assertion', async () => {
+    const seen: { body?: unknown } = {}
+    const bodies: Array<Record<string, unknown>> = []
+    server.use(
+      http.get(`${B}/specs/${ID.s1}`, () => HttpResponse.json(specRec(ID.s1), { headers: { ETag: `W/"${ID.s1}:7"` } })),
+      signOptions(seen),
+      http.post(`${B}/specs/${ID.s1}/sign`, async ({ request }) => {
+        const b = (await request.json()) as Record<string, unknown>
+        bodies.push(b)
+        return b.assertion === undefined ? problemResponse(403, 'webauthn_required') : HttpResponse.json({ signature: { ...sig, versionN: 3 }, unblocked: [] })
+      }),
+    )
+    const r = await make().specs.sign(ID.s1, { versionN: 3, body: '## Amaç\n\nMetin' })
+    expect(r.ok).toBe(true)
+    expect(seen.body).toEqual({ subjectType: 'spec', subjectId: ID.s1, versionN: 3 })
+    expect(bodies[1]).toEqual({ versionN: 3, bodyHash: HASH, nonce: NONCE, assertion: assertionJson })
   })
 
   it('imza: ekrandaki metin güncelden farklıysa stale_spec, passkey istenmez', async () => {
@@ -402,11 +445,12 @@ describe('HttpRepo spec ve onay', () => {
     expect(await repo.specs.versionBody(ID.s1, 2)).toEqual({ ok: true, data: 'eski metin' })
   })
 
-  it('onay: imza reddi assertion istemez; zarf onayı bind {decision} + assertion; imza onayı spec imzasıdır', async () => {
+  it('onay (ADR-0008): imza reddi ve zarf onayı oturumla; politika webauthn ise passkey önce; imza onayı spec imzasıdır', async () => {
     const bodies: Array<Record<string, unknown>> = []
     const binds: unknown[] = []
     server.use(
       http.get(`${B}/approvals/${ID.a1}`, () => HttpResponse.json(approvalRec(ID.a1, { type: 'push' }), { headers: { ETag: `W/"${ID.a1}:2"` } })),
+      http.get(`${B}/approvals/${uid(43)}`, () => HttpResponse.json(approvalRec(uid(43), { type: 'push', authMode: 'webauthn' }), { headers: { ETag: `W/"${uid(43)}:2"` } })),
       http.get(`${B}/approvals/${uid(42)}`, () => HttpResponse.json(approvalRec(uid(42), { type: 'imza', specId: ID.s1 }), { headers: { ETag: `W/"${uid(42)}:2"` } })),
       http.get(`${B}/specs/${ID.s1}`, () => HttpResponse.json(specRec(ID.s1), { headers: { ETag: `W/"${ID.s1}:7"` } })),
       http.post(`${B}/sign/options`, async ({ request }) => {
@@ -422,11 +466,13 @@ describe('HttpRepo spec ve onay', () => {
     expect((await repo.approvals.decide(uid(42), 'rejected', 'eksik')).ok).toBe(true)
     expect(bodies[0]).toEqual({ decision: 'rejected', note: 'eksik' })
     expect((await repo.approvals.decide(ID.a1, 'approved')).ok).toBe(true)
-    expect(bodies[1]).toMatchObject({ decision: 'approved', nonce: NONCE, assertion: assertionJson })
-    expect(binds[0]).toEqual({ subjectType: 'approval', subjectId: ID.a1, bind: { decision: 'approved' } })
+    expect(bodies[1]).toEqual({ decision: 'approved' })
+    expect(binds).toHaveLength(0)
     expect((await repo.approvals.decide(uid(42), 'approved', undefined, { versionN: 3, body: '## Amaç\n\nMetin' })).ok).toBe(true)
-    expect(bodies[2]).toMatchObject({ decision: 'approved', versionN: 3, bodyHash: HASH, nonce: NONCE })
-    expect(binds[1]).toEqual({ subjectType: 'approval', subjectId: uid(42), versionN: 3 })
+    expect(bodies[2]).toEqual({ decision: 'approved', versionN: 3, bodyHash: HASH })
+    expect((await repo.approvals.decide(uid(43), 'approved')).ok).toBe(true)
+    expect(bodies[3]).toMatchObject({ decision: 'approved', nonce: NONCE, assertion: assertionJson })
+    expect(binds[0]).toEqual({ subjectType: 'approval', subjectId: uid(43), bind: { decision: 'approved' } })
   })
 })
 
@@ -486,7 +532,7 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
 describe('HttpRepo ajanlar ve token', () => {
   const tok = { id: uid(80), prefix: 'tt_agent_01J9Z3', scopes: ['read'], projects: '*', expiresAt: '2026-12-01T00:00:00.000Z', lastUsedAt: null, revokedAt: null, pausedAt: null }
 
-  it('liste; token oluşturma: bind + passkey, düz token yalnız dönüşte, Idempotency-Key yok', async () => {
+  it('liste; token oluşturma (ADR-0008): oturumla, düz token yalnız dönüşte, Idempotency-Key yok', async () => {
     const seen: { body?: unknown } = {}
     let hdr: Headers | undefined
     let created: unknown
@@ -504,8 +550,8 @@ describe('HttpRepo ajanlar ve token', () => {
     expect(l.ok && l.data[0]!.tokens[0]!.prefix).toBe('tt_agent_01J9Z3')
     const r = await repo.agents.createToken('backend-engineer', { scopes: ['read', 'write:issues'], projects: [P1], ttlDays: 14 })
     expect(r.ok && r.data.token.startsWith('tt_agent_')).toBe(true)
-    expect(seen.body).toEqual({ subjectType: 'token', subjectId: 'backend-engineer', bind: { scopes: ['read', 'write:issues'], projects: [P1], ttlDays: 14 } })
-    expect(created).toMatchObject({ scopes: ['read', 'write:issues'], projects: [P1], ttlDays: 14, nonce: NONCE, assertion: assertionJson })
+    expect(seen.body).toBeUndefined()
+    expect(created).toEqual({ scopes: ['read', 'write:issues'], projects: [P1], ttlDays: 14 })
     expect(hdr?.has('idempotency-key')).toBe(false)
   })
 

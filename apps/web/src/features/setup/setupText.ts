@@ -1,7 +1,7 @@
 // Sihirbaz metinleri (Türkçe). Sunucu yalnız durum tutar; açıklama, "neden gerekli" ve ipuçları burada.
 // Tür dosyası (setupApi.ts) zod ister; burada yalnız dize kimlikleri kullanılır ki ana pakete zod girmesin.
 
-export type StepKey = 'ortam' | 'passkey' | 'yedek' | 'proje' | 'ajan' | 'bildirim' | 'aktarim' | 'penpot' | 'runner' | 'bitti'
+export type StepKey = 'admin' | 'ortam' | 'yedek' | 'proje' | 'ajan' | 'bildirim' | 'aktarim' | 'penpot' | 'runner' | 'bitti'
 
 export interface StepInfo {
   title: string
@@ -20,20 +20,20 @@ export const SETUP_DONE_KEY = 'tabtab-kurulum-tamam'
 export const GUIDE = '/yardim/kurulum'
 export const GUIDE_DATA_IMPORT = '/yardim/gecis#hazirlik'
 
-export const STEP_ORDER: StepKey[] = ['ortam', 'passkey', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti']
+export const STEP_ORDER: StepKey[] = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti']
 
 export const STEPS: Record<StepKey, StepInfo> = {
+  admin: {
+    title: 'Süper admin oluştur',
+    short: 'Süper admin',
+    what: 'Kullanıcı adı ve parolanızı seçersiniz. Bu hesap TabTab\'ın tek süper adminidir: giriş, imza ve onaylar bu oturumla yapılır.',
+    why: 'TabTab yerel, tek kullanıcılı bir web uygulamasıdır; giriş parolayladır. İlk kurulum yalnız bu makineden (ya da sunucu günlüğündeki kurulum koduyla) yapılabilir; böylece ağdaki başkası süper admin olamaz. Passkey isteğe bağlı bir ek giriş yöntemidir (Ayarlar > Güvenlik).',
+  },
   ortam: {
     title: 'Ortam kontrolü',
     short: 'Ortam',
     what: 'Sunucu kendi kendini denetler: güvenilir proxy, TLS adresi, passkey alan adı (rp.id), veri dizini, yedek dizini ve çapa (anchor) klasörü.',
-    why: 'Bu ayarlardan biri yanlışsa passkey çalışmaz, yedekler alınmaz ya da denetim zinciri bağımsız kanıt üretemez. Sonradan fark etmek, veri kaybıyla ya da kilitlenmeyle biter.',
-  },
-  passkey: {
-    title: 'Passkey kaydı',
-    short: 'Passkey',
-    what: 'Sunucu konsolunda üretilen kayıt koduyla ilk passkey kaydedilir. Ardından ikinci bir passkey (telefon + bilgisayar) eklemeniz önerilir.',
-    why: 'TabTab\'ta parola yoktur; giriş ve imzaların tek anahtarı passkey\'dir. Tek cihaz kaybolursa kurtarma kodu gerekir; ikinci passkey bunu önler.',
+    why: 'Bu ayarlardan biri yanlışsa yedekler alınmaz ya da denetim zinciri bağımsız kanıt üretemez. Yalnız yerel kullanımda http://localhost kabul edilir (uyarı); ağa açıkken TLS gerekir.',
   },
   yedek: {
     title: 'Yedekleme',
@@ -88,7 +88,7 @@ export const STEPS: Record<StepKey, StepInfo> = {
 export const CHECK_LABEL: Record<string, string> = {
   proxy: 'Güvenilir proxy koruması',
   tls: 'TLS adresi (origin https)',
-  rpid: 'Passkey alan adı (rp.id)',
+  rpid: 'Passkey alan adı (rp.id, isteğe bağlı)',
   data: 'Veri dizini yazılabilir',
   backups: 'Yedek dizini',
   anchors: 'Çapa (anchor) klasörü',
@@ -99,8 +99,9 @@ export const CHECK_HINT: Record<string, { hint: string; anchor: string }> = {
   proxy_not_exact_ip: { hint: 'TABTAB_TRUSTED_PROXY tek ve tam bir adres olmalı (Caddy\'nin Compose adresi). Joker ve geniş bloklar yasak.', anchor: '/yardim/kurulum#sorun-giderme' },
   proxy_mismatch: { hint: 'TABTAB_TRUSTED_PROXY, Compose\'taki Caddy adresiyle (172.30.0.2) eşleşmiyor. deploy/compose.yaml ile aynı olmalı.', anchor: '/yardim/kurulum#sorun-giderme' },
   public_listen: { hint: 'Sunucu herkese açık bir arayüzde dinliyor. HOST değerini Compose ağı adresine ya da loopback\'e çekin.', anchor: '/yardim/kurulum#sorun-giderme' },
-  origin_not_https: { hint: 'TABTAB_ORIGIN https:// ile başlamalı (Caddy yerel CA ile TLS verir). Geliştirmede http uyarı sayılır, üretimde hatadır.', anchor: '/yardim/kurulum#ca' },
-  rpid_mismatch: { hint: 'TABTAB_RP_ID, TABTAB_ORIGIN\'in ana makine adıyla (ya da üst alan adıyla) aynı olmalı. Sonradan değişirse tüm passkey\'ler geçersiz olur.', anchor: '/yardim/kurulum#passkey' },
+  origin_not_https: { hint: 'Ağa açık kullanımda TABTAB_ORIGIN https:// ile başlamalı (Caddy ile TLS). Yalnız bu makinede kullanıyorsanız http://localhost yeter.', anchor: '/yardim/kurulum#ca' },
+  origin_local_http: { hint: 'Yerel kullanım için http://localhost yeterlidir (uyarı). Başka cihazdan erişecekseniz Caddy ile TLS ekleyin.', anchor: '/yardim/kurulum#ca' },
+  rpid_mismatch: { hint: 'TABTAB_RP_ID, TABTAB_ORIGIN\'in ana makine adıyla (ya da üst alan adıyla) aynı olmalı. Yalnız isteğe bağlı passkey\'leri etkiler; sonradan değişirse kayıtlı passkey\'ler geçersiz olur.', anchor: '/yardim/kurulum#passkey' },
   data_not_writable: { hint: 'Veri dizinine yazılamıyor. Hacim bağlamasını ve konteyner kullanıcısının (UID 10001) yazma iznini kontrol edin.', anchor: '/yardim/sss#veri-konumu' },
   backup_dir_missing: { hint: 'TABTAB_BACKUP_DIR tanımlı değil. Üretimde /backups hacmi bağlanır; yoksa yedekler alınmaz.', anchor: '/yardim/kurulum#yedek' },
   backup_dir_not_writable: { hint: 'Yedek dizinine yazılamıyor. Hacim bağlamasını ve izinleri kontrol edin.', anchor: '/yardim/kurulum#yedek' },

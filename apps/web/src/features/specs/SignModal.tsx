@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, Fingerprint, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, PenLine, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useActions, useAgentAccounts } from '../../data'
 import type { SpecView } from '../../repo'
 import { pushFlag } from '../../ui/flags'
@@ -10,7 +10,7 @@ import './specs.css'
 
 /**
  * İmza modalı (§12.1, B-3b): sunucunun hash'lediği baytların düz metni (biçimli görünüm yanında zorunlu sekme), önceki imzalı
- * sürümle satır farkı (imza düğmesinden önce), kapı yazarları ve KR-1 rozeti. İmza WebAuthn assertion ile atılır; yalnız CEO.
+ * sürümle satır farkı (imza düğmesinden önce), kapı yazarları ve KR-1 rozeti. İmza oturumlu süper admin tarafından atılır (ADR-0008: passkey şart değil); yalnız CEO.
  */
 export function SignModal(props: { spec: SpecView; open: boolean; onClose: () => void; onSigned?: (startedTasks: number) => void }) {
   return props.open ? <SignModalBody {...props} /> : null
@@ -53,7 +53,7 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
       open
       onClose={phase === 'loading' ? () => undefined : onClose}
       title={phase === 'done' ? 'İmzalandı' : `${spec.key} v${spec.version} imzala`}
-      icon={phase === 'done' ? CheckCircle2 : Fingerprint}
+      icon={phase === 'done' ? CheckCircle2 : PenLine}
       iconColor={phase === 'done' ? 'var(--success)' : 'var(--brand)'}
       size="md"
       footer={
@@ -63,7 +63,7 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
           <>
             <Button onClick={onClose} disabled={phase === 'loading'}>Vazgeç</Button>
             <Button variant="warn" loading={phase === 'loading'} disabled={!ready} onClick={() => void sign()}>
-              {error ? 'Yeniden dene' : 'Passkey ile imzala'}
+              {error ? 'Yeniden dene' : 'İmzala'}
             </Button>
           </>
         )
@@ -126,7 +126,7 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
           )}
           <div className="sp-banner info">
             <ShieldCheck className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span>İmza yalnız sizin oturumunuzla, passkey doğrulamasıyla atılır. Ajan API ile imza atamaz.</span>
+            <span>Yukarıdaki metni (v{spec.version}, SHA-256 özeti ile) okudunuz ve imzalıyorsunuz. İmza yalnız sizin oturumunuzla atılır; ajan API ile imza atamaz. Metin 1 karakter değişirse imza geçersiz olur.</span>
           </div>
         </div>
       )}

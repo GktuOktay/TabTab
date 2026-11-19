@@ -27,7 +27,7 @@ export function SpecDetailPage() {
   const started = useSpecsLocal((s) => s.startedTasks[id])
   const [tab, setTab] = useState('metin')
   const [modal, setModal] = useState<'sign' | 'change' | 'reject' | null>(null)
-  // Pano kuyruğunda Tab: yalnız imza penceresini açar (?imzala=1); imzayı yine passkey ile CEO atar.
+  // Pano kuyruğunda Tab: yalnız imza penceresini açar (?imzala=1); imzayı yine CEO oturumuyla atar.
   const [params] = useSearchParams()
   const autoSign = useRef(params.get('imzala') === '1')
   useEffect(() => {
@@ -147,7 +147,7 @@ export function SpecDetailPage() {
             <div className="sp-kv"><span>Kim</span><span>CEO</span></div>
             <div className="sp-kv"><span>Zaman</span><span>{fullDate(spec.signature.at)}</span></div>
             <div className="sp-kv"><span>Sürüm</span><span>v{spec.signature.version}</span></div>
-            <div className="sp-kv"><span>Yöntem</span>{sampleSig ? <Lozenge tone="def">Örnek imza</Lozenge> : <span>Passkey</span>}</div>
+            <div className="sp-kv"><span>Yöntem</span>{sampleSig ? <Lozenge tone="def">Örnek imza</Lozenge> : <span>{spec.signature?.method === 'session' ? 'Oturum' : 'Passkey'}</span>}</div>
             <p className="sp-note"><Lock size={12} strokeWidth={1.75} aria-hidden="true" /> Metin kilitli. Değişiklik yeni sürüm ve yeniden imza gerektirir.</p>
             <div className="sp-kv"><span>Özet</span><code title={spec.signature.bodyHash}>{spec.signature.bodyHash.slice(0, 12)}</code></div>
           </>
@@ -160,7 +160,7 @@ export function SpecDetailPage() {
             <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected'}>Değişiklik iste</Button>
             <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected'}>Reddet</Button>
             {!canSign && spec.status !== 'rejected' && <p className="sp-note">İmza için spec "İmza bekliyor" aşamasında, tüm kapılar geçmiş ve açık bulgu 0 olmalı.</p>}
-            <p className="sp-note">İmza yalnız passkey ile, sizin oturumunuzla atılır; ajan imzalayamaz.</p>
+            <p className="sp-note">İmza yalnız sizin oturumunuzla atılır; ajan imzalayamaz.</p>
           </div>
         )}
       </Card>
@@ -210,7 +210,7 @@ export function SpecDetailPage() {
             {sigInvalid && (
               <div className="sp-banner warn" role="alert">
                 <ShieldAlert className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span>İmza geçersiz: imza sürümü, metin özeti ya da passkey doğrulaması güncel kayıtla uyuşmuyor. Spec yeniden imzalanmalı.</span>
+                <span>İmza geçersiz: imza sürümü, metin özeti ya da imza kanıtı güncel kayıtla uyuşmuyor. Spec yeniden imzalanmalı.</span>
               </div>
             )}
             {sampleSig && (

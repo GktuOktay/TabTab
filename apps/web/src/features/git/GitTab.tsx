@@ -72,7 +72,7 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
   return (
     <div className="dash-grid">
       <p className="subtle u-margin-0">
-        Bu görünüm yalnız okur. Push, merge, etiket ve deploy yalnız ajanın isteğiyle başlar ve sizin passkey onayınızla yürür; bekleyenler <Link to="/onaylar">Onaylar</Link> ekranındadır.
+        Bu görünüm yalnız okur. Push, merge, etiket ve deploy yalnız ajanın isteğiyle başlar ve sizin onayınızla (oturum; politika isterse passkey) yürür; bekleyenler <Link to="/onaylar">Onaylar</Link> ekranındadır.
       </p>
       {!data.conn ? (
         <Card aria-labelledby="git-connect">

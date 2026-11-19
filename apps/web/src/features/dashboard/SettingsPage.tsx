@@ -68,7 +68,7 @@ export function SettingsPage() {
     })
   return (
     <>
-      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, passkey'ler, onay politikaları ve denetim kaydı." />
+      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, güvenlik (parola, isteğe bağlı passkey), onay politikaları ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
       <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>
@@ -117,7 +117,7 @@ export function SettingsPage() {
             <ProductRepos />
             <Card aria-labelledby="s-p">
               <h2 id="s-p" className="dash-card-h u-font-size-14">Onay politikaları</h2>
-              <p className="subtle">Hangi eylemin passkey, oturum onayı ya da onaysız geçeceğini yalnız CEO belirler; ajan değiştiremez. <Link to="?t=politikalar">Politikaları yönet</Link> · <Link to="/onaylar">Bekleyen onaylar</Link></p>
+              <p className="subtle">Hangi eylemin oturum onayı, ek passkey ya da onaysız geçeceğini yalnız CEO belirler; ajan değiştiremez. <Link to="?t=politikalar">Politikaları yönet</Link> · <Link to="/onaylar">Bekleyen onaylar</Link></p>
             </Card>
           </div>
         </TabPanel>

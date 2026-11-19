@@ -39,14 +39,31 @@ export type Result<T> = { ok: true; data: T } | { ok: false; code: string; reaso
 export const fail = (code: string, reason: string, status = 0): Result<never> => ({ ok: false, code, reason, status })
 export const succeed = <T,>(data: T): Result<T> => ({ ok: true, data })
 
-export type Session = { kind: 'ceo'; customerView: boolean } | { kind: 'agent'; agentId: string }
+export type Session = { kind: 'ceo'; customerView: boolean; username?: string } | { kind: 'agent'; agentId: string }
+
+/** Kimliksiz giriş durumu: admin var mı, kurulum kodu gerekir mi (LAN'dan ilk kurulum), passkey ile giriş açık mı. */
+export interface AuthStatus {
+  adminExists: boolean
+  setupCodeRequired: boolean
+  passkeyLogin: boolean
+}
 
 export interface AuthRepo {
   /** Oturum var mı (HttpRepo: GET /me; 401 -> `unauthenticated`). */
   me(): Promise<Result<Session>>
-  /** Passkey ile giriş (options -> WebAuthn -> verify). */
-  login(): Promise<Result<void>>
-  /** İlk kurulum: kayıt kodu + passkey kaydı; oturum açar. */
+  /** Giriş ekranı için: admin var mı (yoksa kurulum sihirbazına), kurulum kodu gerekir mi. */
+  status(): Promise<Result<AuthStatus>>
+  /** Kullanıcı adı + parola ile giriş (ADR-0008). */
+  login(username: string, password: string): Promise<Result<void>>
+  /** İsteğe bağlı: passkey ile giriş (options -> WebAuthn -> verify). */
+  loginWithPasskey(): Promise<Result<void>>
+  /** İlk süper admin (kurulum sihirbazı adım 1); oturum açar. `setupCode`: loopback dışından gelirken sunucu günlüğündeki kod. */
+  setupAdmin(input: { username: string; password: string; setupCode?: string }): Promise<Result<void>>
+  /** Ayarlar > Güvenlik: mevcut parola şart. */
+  changePassword(currentPassword: string, newPassword: string): Promise<Result<void>>
+  /** Host CLI `reset-password` kodu ile yeni parola; oturum açmaz. */
+  resetPassword(code: string, newPassword: string): Promise<Result<void>>
+  /** Eski yol (host CLI kayıt kodu): ilk passkey. Arayüz kullanmaz; ADR-0008 sonrası isteğe bağlı. */
   enroll(enrollCode: string): Promise<Result<void>>
   /** Kurtarma: kurtarma kodu + yeni passkey; oturum açmaz (§20.4). */
   recover(recoveryCode: string): Promise<Result<void>>
@@ -118,7 +135,7 @@ export interface DecisionsRepo {
   page: PageFn<Decision>
   list(): Promise<Result<Decision[]>>
   get(id: string): Promise<Result<Decision>>
-  /** WebAuthn gerekir (http: `/sign/options` bind accept -> assertion). */
+  /** Oturum yeter (ADR-0008); politika isterse WebAuthn (http: `/sign/options` bind accept -> assertion). */
   accept(id: string, optionId: string): Promise<Result<Decision>>
   supersede(id: string, input: { title: string; reason: string }): Promise<Result<Decision>>
   createSpec(id: string, input?: { title?: string; body?: string }): Promise<Result<Spec>>
@@ -151,7 +168,7 @@ export interface SpecsRepo {
   get(id: string): Promise<Result<SpecView>>
   /** Sürümün gövdesi (fark sekmesi); `n` = versionN. */
   versionBody(id: string, n: number): Promise<Result<string>>
-  /** Passkey ile imza. `shown` imza ekranında gösterilen metin: güncel metinle uyuşmazsa `stale_spec`. */
+  /** Oturumla imza (politika `webauthn` ise passkey). `shown` imza ekranında gösterilen metin: güncel metinle uyuşmazsa `stale_spec`. */
   sign(id: string, shown: SignShown): Promise<Result<SignOutcome>>
   requestChange(id: string, reason: string): Promise<Result<SpecView>>
   reject(id: string, reason: string): Promise<Result<SpecView>>

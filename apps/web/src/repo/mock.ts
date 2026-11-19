@@ -28,7 +28,12 @@ export function createMockRepo(): Repo {
   return {
     auth: {
       me: async () => succeed({ kind: 'ceo' as const, customerView: st().customerView }),
+      status: async () => succeed({ adminExists: true, setupCodeRequired: false, passkeyLogin: false }),
       login: async () => succeed(undefined),
+      loginWithPasskey: async () => succeed(undefined),
+      setupAdmin: async () => succeed(undefined),
+      changePassword: async () => succeed(undefined),
+      resetPassword: async () => succeed(undefined),
       enroll: async () => succeed(undefined),
       recover: async () => succeed(undefined),
       logout: async () => succeed(undefined),
