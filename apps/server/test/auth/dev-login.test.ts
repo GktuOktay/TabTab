@@ -88,4 +88,14 @@ describe('/dev/login', () => {
     expect(r.headers.location).toBe('/')
     expect(r.cookies.find((c) => c.name === COOKIE_NAME)).toBeDefined()
   })
+
+  it('development: giriş gerekli kurulum adımlarını kapatır (sihirbaz yönlendirmez)', async () => {
+    const e = env({ NODE_ENV: 'development', HOST: '127.0.0.1', TABTAB_DEV_LOGIN: '1' })
+    const before = (await e.app.inject({ method: 'GET', url: '/api/v1/setup' })).json() as { complete: boolean }
+    expect(before.complete).toBe(false)
+    expect((await e.app.inject({ method: 'POST', url: '/dev/login' })).statusCode).toBe(200)
+    const after = (await e.app.inject({ method: 'GET', url: '/api/v1/setup' })).json() as { complete: boolean; steps: Array<{ id: string; status: string }> }
+    expect(after.complete).toBe(true)
+    expect(after.steps.filter((s) => ['ortam', 'passkey', 'yedek', 'proje'].includes(s.id)).map((s) => s.status)).toEqual(['done', 'done', 'done', 'skipped'])
+  })
 })

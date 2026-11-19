@@ -25,6 +25,7 @@ export async function devLoginPlugin(app: FastifyInstance, deps: { config: Confi
       void reply.code(404).send()
       return null
     }
+    deps.services.setup.markRequiredDoneForDevLogin()
     const created = deps.services.sessions.create({ ip, userAgent: ua })
     reply.setCookie(COOKIE_NAME, created.id, { path: '/', httpOnly: true, secure: true, sameSite: 'strict', maxAge: Math.floor(ABSOLUTE_MS / 1000) })
     reply.header('cache-control', 'no-store')
