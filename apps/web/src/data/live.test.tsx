@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { chatKeys, keys } from './keys'
 import { connectLive, onLiveEvent, useLiveStatus, type LiveEventMsg } from './live'
+import { typingKey, useTyping } from './typing'
 
 // KA-45: SSE olayları sorguları geçersiz kılar; bağlantı yokken yedek yoklama, bağlanınca durur.
 
@@ -46,6 +47,36 @@ afterEach(() => {
 
 const keysInvalidated = () => spy.mock.calls.map((c) => (c[0] as { queryKey?: readonly unknown[] } | undefined)?.queryKey)
 const tick = () => vi.advanceTimersByTimeAsync(300)
+
+describe('runner.started / runner.finished', () => {
+  it('başlangıç ve bitiş kayıt anahtarını açar/kapatır; yeniden kurulum (reset) hepsini boşaltır', () => {
+    useTyping.setState({ keys: new Set<string>() })
+    const stop = connectLive(qc, { url: '/api/v1/events', EventSourceImpl: ES })
+    const es = FakeES.all[0]!
+    es.emit('ready')
+    es.emit('runner.started', { recordType: 'issue', recordId: 'i1' }, 'R1')
+    es.emit('runner.started', { recordType: 'question', recordId: 'q1' }, 'R2')
+    expect([...useTyping.getState().keys].sort()).toEqual([typingKey('issue', 'i1'), typingKey('question', 'q1')].sort())
+    es.emit('runner.finished', { recordType: 'issue', recordId: 'i1' }, 'R3')
+    expect([...useTyping.getState().keys]).toEqual([typingKey('question', 'q1')])
+    // eşlemesiz olay göstergeyi değiştirmez
+    es.emit('runner.started', { recordId: 'x' }, 'R4')
+    expect(useTyping.getState().keys.size).toBe(1)
+    es.emit('reset', {}, '')
+    expect(useTyping.getState().keys.size).toBe(0)
+    stop()
+  })
+
+  it('bağlantı düşünce gösterge boşalır (kaçan bitiş olayı takılı bırakmaz)', () => {
+    useTyping.setState({ keys: new Set([typingKey('spec', 's1')]) })
+    const stop = connectLive(qc, { url: '/api/v1/events', EventSourceImpl: ES })
+    const es = FakeES.all[0]!
+    es.emit('ready')
+    es.emit('error')
+    expect(useTyping.getState().keys.size).toBe(0)
+    stop()
+  })
+})
 
 describe('connectLive', () => {
   it('çerezli bağlanır, ready ile canlı olur, dispose kapatır', () => {

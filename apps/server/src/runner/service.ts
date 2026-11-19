@@ -317,12 +317,30 @@ export class RunnerService {
       throw e
     }
     this.d.events.record({ type: 'record.changed', projectId, payload: { type: 'runner_run', id } })
+    const rec = this.recordOf(input.itemKind, input.itemId)
+    if (rec) this.d.events.record({ type: 'runner.finished', projectId, visibility: 'internal', payload: { recordType: rec.type, recordId: rec.id } })
     const cap = this.settings().dailyTokenCap
     const total = before + TOTAL({ input_tokens: input.inputTokens, output_tokens: input.outputTokens, cache_read_tokens: input.cacheReadTokens, cache_write_tokens: input.cacheWriteTokens })
     if (before < cap && total >= cap) {
       this.d.notifications.notify({ event: 'runner_cap', title: `Runner günlük token sınırına ulaştı (${total.toLocaleString('en-US')} / ${cap.toLocaleString('en-US')})`, meta: 'Runner bugün yeni iş almaz; yarın (UTC) devam eder.', toPath: '/ajanlar' })
     }
     return { ...input, sessionId: input.sessionId ?? null, id, projectId, createdAt: now }
+  }
+
+  /** Çalışmanın bağlı olduğu kayıt (sohbet kutusu eşlemesi). Sohbet kanalı bir kayda bağlı değilse null: olay üretilmez. */
+  private recordOf(kind: ItemKind, id: string): { type: string; id: string } | null {
+    if (kind !== 'chat') return { type: kind, id }
+    const ch = this.d.db.prepare('SELECT record_type, record_id FROM chat_channel WHERE id = ?').get(id) as { record_type: string | null; record_id: string | null } | undefined
+    return ch?.record_type && ch.record_id ? { type: ch.record_type, id: ch.record_id } : null
+  }
+
+  /** Çalışma başladığında ajan bildirir (yalnız olay; kayıt yazılmaz). Kapsam ve kayıt eşlemesi `recordRun` ile aynıdır. */
+  runStarted(p: Principal, input: { itemKind: ItemKind; itemId: string }): void {
+    const agent = agentOnly(p)
+    const projectId = this.projectOf(input.itemKind, input.itemId)
+    if (projectId !== null && !this.sees(agent, projectId)) throw notFound()
+    const rec = this.recordOf(input.itemKind, input.itemId)
+    if (rec) this.d.events.record({ type: 'runner.started', projectId, visibility: 'internal', payload: { recordType: rec.type, recordId: rec.id } })
   }
 
   private projectOf(kind: ItemKind, id: string): string | null {
