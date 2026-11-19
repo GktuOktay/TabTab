@@ -1,4 +1,4 @@
-import { ChannelReadResponse, ChatChannelListX, ChatMessagePageX, ChatMessageX, ConvertMessageResponse, FileMeta } from '@tabtab/api-contract'
+import { ChannelReadResponse, ChatChannelListX, ChatChannelX, ChatMessagePageX, ChatMessageX, ConvertMessageResponse, FileMeta } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
 import { succeed, type ChatRepo } from './types'
 
@@ -34,6 +34,10 @@ export function makeChat(c: HttpClient): ChatRepo {
     },
     async markRead(channelId, upTo) {
       const r = await c.request('POST', `/chat/channels/${enc(channelId)}:read`, { body: upTo === undefined ? {} : { upTo }, schema: ChannelReadResponse })
+      return r.ok ? succeed(r.data) : r
+    },
+     async recordChannel(recordType, recordId) {
+      const r = await c.request('POST', '/chat/record-channels', { body: { recordType, recordId }, schema: ChatChannelX })
       return r.ok ? succeed(r.data) : r
     },
   }

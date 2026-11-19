@@ -5,6 +5,7 @@ import { useAllProjects, useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiagramFull } from '../../repo'
 import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
+import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
 import { ProposalList, VersionPicker } from './DocsHttpPage'
 import { DiagramCanvas } from './DiagramCanvas'
 import { useCanvasActions, useDiagram, useDiagramDiff, useDiagramList, useDiagramMarks, useDiagramPins, useDiagramProposals, useDiagramTemplates, useDiagramVersions, useDocActions } from './hooks'
@@ -76,6 +77,7 @@ function DiagramDetail({ d, readOnly, focus }: { d: DiagramFull; readOnly: boole
         <h2 className="u-margin-bottom-0">{d.title}</h2>
         <Lozenge>{d.key}</Lozenge>
         <Lozenge tone="prog">v{d.versionN}</Lozenge>
+        {!readOnly && <ChatWithClaudeButton recordType="diagram" recordId={d.id} />}
       </div>
       <Tabs
         aria-label="Diyagram bölümleri"
@@ -130,6 +132,7 @@ function DiagramDetail({ d, readOnly, focus }: { d: DiagramFull; readOnly: boole
           {msg && <p role="alert" className="small">{msg}</p>}
         </>
       )}
+      {!readOnly && <RecordChatSection recordType="diagram" recordId={d.id} />}
     </section>
   )
 }

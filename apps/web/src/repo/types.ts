@@ -251,12 +251,16 @@ export interface AgentsRepo {
 }
 
 /** Sohbet (spec-0002): kanal ve mesaj. Mock modunda sohbet store'dadır; bu arayüz yalnız http modunda kullanılır. */
+export type ChatRecordKind = 'issue' | 'question' | 'spec' | 'diagram' | 'approval' | 'document' | 'requirement'
+
 export interface ChatChannelInfo {
   id: string
-  kind: 'project' | 'dm' | 'general'
+  kind: 'project' | 'dm' | 'general' | 'record'
   projectId: string | null
   agentId: string | null
   name: string
+  /** Yalnız kayıt kanalında (kind = 'record'): bağlı kayıt. */
+  record?: { type: ChatRecordKind; id: string; key: string; title: string; status: string } | null
   unread: number
   lastMessageAt: string | null
   lastSeq: number
@@ -315,6 +319,8 @@ export interface ChatRepo {
   /** Sohbet eki: B3 dosya deposuna yükler (tür ve boyut sunucuda denetlenir); dönen kimlik `send`'e verilir. */
   upload(file: File, projectId?: string): Promise<Result<ChatAttachmentInfo>>
   markRead(channelId: string, upTo?: number): Promise<Result<{ cursor: number; unread: number }>>
+  /** Kayıt sohbeti: kayıt başına tek kanal, yoksa oluşturulur (idempotent). */
+  recordChannel(recordType: ChatRecordKind, recordId: string): Promise<Result<ChatChannelInfo>>
 }
 
 /* ---------- WP-3: planlama kayıtları (faz, iş paketi, amaç, ister, risk, teslim, rapor) ---------- */

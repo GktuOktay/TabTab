@@ -21,6 +21,7 @@ export { generateOpenApiDocument, buildRegistry, OPENAPI_VERSION } from './opena
 export * from './chat.js'
 export * from './events.js'
 export * from './chat-extra.js'
+export * from './chat-record.js'
 export * from './setup.js'
 export * from './planning.js'
 export * from './agentwork.js'

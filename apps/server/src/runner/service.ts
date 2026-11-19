@@ -22,6 +22,17 @@ type Baseline = z.infer<typeof BaselineEntry>
 type BaselineIn = z.infer<typeof BaselineInput>
 type ItemKind = InboxEvent['itemKind']
 
+/** Kayıt sohbetinde CEO mesajını eyleme dönüştürecek ajan: kaydın iş sahibi (sabit tablo/sütun listesi; kullanıcı girdisi SQL'e girmez). */
+const RECORD_OWNER: Record<string, string> = {
+  issue: 'COALESCE(rec.assignee, rec.created_by)',
+  question: 'rec.asked_by',
+  spec: 'rec.created_by',
+  diagram: 'rec.created_by',
+  approval: 'rec.requested_by',
+  document: 'rec.created_by',
+  requirement: 'rec.created_by',
+}
+
 export const RUNNER_DEFAULTS: Settings = {
   enabled: false,
   projects: [],
@@ -189,6 +200,20 @@ export class RunnerService {
       if (isAck(r.body)) continue
       // DM kanalı projesizdir: runner açıkken ajanın kendi DM'i her zaman eyleme dönüşebilir (proje süzgeci uygulanmaz).
       add({ kind: 'chat_mention', itemKind: 'chat', itemId: r.channel_id, itemKey: r.kind === 'dm' ? `DM-${a}` : `#${r.code ?? r.channel_id.slice(-6)}`, projectId: r.project_id, at: r.at, title: '', text: r.body, sourceId: r.mid }, r.kind === 'dm')
+    }
+
+    // Kayıt sohbeti: CEO'nun kayıt kanalına yazdığı mesaj, kaydın iş sahibi ajan için eyleme dönüşebilir (oturum kayıt başına yeniden kullanılır).
+    // @ajan bahsi yukarıdaki sohbet bloğunda zaten olay üretir; yinelenmesin diye atlanır.
+    for (const [type, owner] of Object.entries(RECORD_OWNER)) {
+      const itemKind: ItemKind = type === 'issue' || type === 'question' || type === 'spec' || type === 'diagram' || type === 'approval' ? type : 'chat'
+      for (const r of db.prepare(
+        `SELECT m.id AS mid, m.channel_id, m.body, m.created_at AS at, rec.id AS rid, rec.key, rec.title, rec.project_id
+         FROM chat_message m JOIN chat_channel ch ON ch.id = m.channel_id JOIN ${type} rec ON rec.id = ch.record_id
+         WHERE ch.kind = 'record' AND ch.record_type = ? AND m.author = 'ceo' AND m.created_at > ? AND ${owner} = ? AND m.mentions NOT LIKE ? ORDER BY m.seq LIMIT 100`,
+      ).all(type, cursor, a, `%"${a}"%`) as Array<{ mid: string; channel_id: string; body: string; at: string; rid: string; key: string; title: string; project_id: string }>) {
+        if (isAck(r.body)) continue
+        add({ kind: 'comment', itemKind, itemId: itemKind === 'chat' ? r.channel_id : r.rid, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.body, sourceId: r.mid })
+      }
     }
 
     out.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.sourceId < y.sourceId ? -1 : 1))

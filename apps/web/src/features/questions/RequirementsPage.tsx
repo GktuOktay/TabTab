@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
+import { ChatWithClaudeButton } from '../chatdock/RecordChat'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { usePlanRecords } from '../../data'
 import type { Requirement } from '@tabtab/domain'
@@ -154,6 +155,7 @@ export function RequirementsPage() {
         {open && (
           <div className="qa-req">
             <h3>{open.title}</h3>
+            <ChatWithClaudeButton recordType="requirement" recordId={open.id} onOpened={() => setOpenId(null)} />
             <p>
               <Lozenge tone={REQUIREMENT_STATUS[open.status].tone}>{REQUIREMENT_STATUS[open.status].label}</Lozenge>
             </p>

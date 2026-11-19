@@ -49,7 +49,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ...['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries'].map((t) => ['patch', `/${t}/{id}`] as [string, string]),
       ['post', '/reports/{id}:mark-read'],
       // spec-0002 (B2)
-      ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['post', '/chat/messages/{id}:convert'], ['get', '/events'],
+      ['get', '/chat/channels'], ['get', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}/messages'], ['post', '/chat/channels/{id}:read'], ['get', '/chat/unread'], ['post', '/chat/messages/{id}:convert'], ['post', '/chat/record-channels'], ['get', '/events'],
       ['get', '/schedules'], ['post', '/schedules'], ['patch', '/schedules/{id}'], ['delete', '/schedules/{id}'],
       // B3 (spec-0003 §5): belge, diyagram, dosya, arama
       ...['documents', 'diagrams'].flatMap((r) => [

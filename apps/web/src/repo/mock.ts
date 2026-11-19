@@ -230,6 +230,7 @@ export function createMockRepo(): Repo {
       convert: async () => FORBIDDEN(),
       upload: async () => FORBIDDEN(),
       markRead: async () => succeed({ cursor: 0, unread: 0 }),
+      recordChannel: async () => FORBIDDEN(),
     },
     planning: {
       list: async (key) => succeed(st()[key] as never),

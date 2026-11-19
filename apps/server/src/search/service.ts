@@ -99,9 +99,9 @@ const DEFS: Record<SearchType, Def> = {
   diagram: REC('diagram', vBody('diagram_version', 'diagram_id', 'current_version', 'search_text'), null),
   chat: {
     from: 'chat_message t JOIN chat_channel c ON c.id = t.channel_id',
-    key: "CASE WHEN c.kind = 'project' THEN (SELECT code FROM project WHERE id = c.project_id) ELSE 'DM' END",
+    key: "CASE WHEN c.kind IN ('project', 'record') THEN (SELECT code FROM project WHERE id = c.project_id) ELSE 'DM' END",
     project: 'c.project_id',
-    title: "t.author || ' · ' || CASE WHEN c.kind = 'project' THEN (SELECT code FROM project WHERE id = c.project_id) ELSE 'DM' END",
+    title: "t.author || ' · ' || CASE WHEN c.kind IN ('project', 'record') THEN (SELECT code FROM project WHERE id = c.project_id) ELSE 'DM' END",
     body: 't.body',
     status: null,
     date: 't.created_at',
