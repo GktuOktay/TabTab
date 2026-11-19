@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
 import { Button, Lozenge, PageHeader } from '../../ui'
-import { useActions, useCustomerView, useQuestions } from '../../data'
+import { useActions, useCustomerView } from '../../data'
 import { usePreferences } from '../../app/preferences'
 import type { Question } from '@tabtab/domain'
 import { isVisible } from '../../mocks/selectors'
-import { useCarrySearch } from './hooks'
+import { useCarrySearch, useRoundQuestions } from './hooks'
 import { keyNumber, QUESTION_STATUS } from './labels'
 import { NotFound } from './Panels'
 import { Prose } from './Prose'
@@ -23,7 +23,7 @@ export function QuestionRoundPage() {
   const { roundId } = useParams()
   const search = useCarrySearch()
   const customerView = useCustomerView()
-  const all = useQuestions().data
+  const all = useRoundQuestions(roundId)
   const { answerQuestion, answerTyped, saveQuestionDraft } = useActions()
   const tabOn = usePreferences((p) => p.tab.enabled)
   const round = useMemo(() => all.filter((x) => x.roundId === roundId && isVisible(x, { customerView })).sort((a, b) => keyNumber(a.key) - keyNumber(b.key)), [all, roundId, customerView])

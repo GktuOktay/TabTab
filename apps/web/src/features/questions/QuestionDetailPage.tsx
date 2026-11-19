@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
 import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
-import { useActions, useCustomerView, useQuestion, useQuestions } from '../../data'
+import { useActions, useCustomerView, useQuestion } from '../../data'
 import type { Question } from '@tabtab/domain'
 import { usePreferences } from '../../app/preferences'
 import { fullDate, timeOfDay } from '../../mocks/format'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
-import { useCarrySearch, usePhaseName, useProjectOf, useRecordNav } from './hooks'
+import { useCarrySearch, usePhaseName, useProjectOf, useRoundQuestions } from './hooks'
+import { useRecordNav } from './rows'
 import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
 import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
@@ -88,7 +89,7 @@ function AnswerBand({ q }: { q: Question }) {
 
 function RoundProgress({ q }: { q: Question }) {
   const search = useCarrySearch()
-  const all = useQuestions().data
+  const all = useRoundQuestions(q.roundId ?? undefined)
   const customerView = useCustomerView()
   const round = useMemo(
     () =>

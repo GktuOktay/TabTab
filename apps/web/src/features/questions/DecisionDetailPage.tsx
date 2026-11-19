@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CheckCircle2, Lock } from 'lucide-react'
 import { Button, DetailLayout, Input, Lozenge, Modal, Radio, Textarea } from '../../ui'
-import { useActions, useCustomerView, useDecision, useQuestions, useSpecs } from '../../data'
+import { useActions, useCustomerView, useDecision, useQuestion, useQuestions, useRefs, useSpecs } from '../../data'
+import { DATA_SOURCE } from '../../repo'
 import type { Decision } from '@tabtab/domain'
 import { fullDate } from '../../mocks/format'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
-import { useCarrySearch, usePhaseName, useProjectOf, useRecordNav } from './hooks'
+import { useCarrySearch, usePhaseName, useProjectOf } from './hooks'
+import { useRecordNav } from './rows'
 import { DECISION_KIND, DECISION_STATUS } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
 import { Prose } from './Prose'
@@ -174,14 +176,29 @@ function DecisionPanel({ d }: { d: Decision }) {
   )
 }
 
+/** Spec bağı: karar doğrudan bağlıysa ya da kaynak sorunun doğurduğu spec. mock: tüm spec/sorulardan; http: bağ kimlikleri `GET /refs` ile çözülür. */
+function useMockDecisionSpecIds(d: Decision | undefined): string[] {
+  const specs = useSpecs().data
+  const questions = useQuestions().data
+  if (!d) return []
+  const src = questions.find((q) => q.id === d.sourceQuestionId)
+  return specs.filter((s) => s.links.from.includes(d.id) || d.links.to.includes(s.id) || (src?.links.to.includes(s.id) ?? false)).map((s) => s.id)
+}
+function useHttpDecisionSpecIds(d: Decision | undefined): string[] {
+  const src = useQuestion(d?.sourceQuestionId ?? undefined).data
+  const cand = useMemo(() => [...(d?.links.to ?? []), ...(src?.links.to ?? [])], [d, src])
+  const refs = useRefs(cand).data
+  return useMemo(() => refs.filter((r) => r.kind === 'spec').map((r) => r.id), [refs])
+}
+const useDecisionSpecIds: (d: Decision | undefined) => string[] = DATA_SOURCE === 'http' ? useHttpDecisionSpecIds : useMockDecisionSpecIds
+
 export function DecisionDetailPage() {
   const { id } = useParams()
   const search = useCarrySearch()
   const { data: d, status } = useDecision(id)
   const project = useProjectOf(d?.projectId)
   const nav = useRecordNav('decisions', id)
-  const specs = useSpecs().data
-  const questions = useQuestions().data
+  const specIds = useDecisionSpecIds(d)
   const customerView = useCustomerView()
   const { addDecisionComment } = useActions()
   const phase = usePhaseName(d?.phaseId ?? null)
@@ -189,9 +206,6 @@ export function DecisionDetailPage() {
   if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!d || !isVisible(d, { customerView })) return <NotFound what="Karar" back={back} />
   const st = DECISION_STATUS[d.status]
-  const src = questions.find((q) => q.id === d.sourceQuestionId)
-  // Spec bağı: karar doğrudan bağlıysa ya da kaynak sorunun doğurduğu spec.
-  const specIds = specs.filter((s) => s.links.from.includes(d.id) || d.links.to.includes(s.id) || (src?.links.to.includes(s.id) ?? false)).map((s) => s.id)
   const from = [...new Set([...d.links.from, ...(d.sourceQuestionId ? [d.sourceQuestionId] : [])])]
   const to = [...new Set([...d.links.to, ...(d.supersededBy ? [d.supersededBy] : []), ...specIds])]
   return (

@@ -2,6 +2,7 @@ import { ULID_PATTERN } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
+import { likeEsc } from '../core/listfilter.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
 import type { PhaseRow } from '../work/rows.js'
@@ -98,6 +99,8 @@ export interface ListFilter {
   orphan?: boolean | undefined
   ci?: string[] | undefined
   author?: string[] | undefined
+  q?: string | undefined
+  level?: string[] | undefined
   cursor?: string | undefined
   limit?: number | undefined
 }
@@ -139,6 +142,17 @@ export class PlanningRepo {
     if (f.to) {
       sql.push('substr(t.created_at, 1, 10) <= ?')
       params.push(f.to)
+    }
+    if (f.q) {
+      // Metin araması: anahtar + başlık; türe özgü gövde sütunu da aranır.
+      const cols = ['t.key', 't.title', ...(kind === 'risks' ? ['t.mitigation'] : kind === 'reports' ? ['t.body'] : kind === 'deliveries' ? ['t.release_version', 't.pr'] : [])]
+      const like = `%${likeEsc(f.q)}%`
+      sql.push(`(${cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`)
+      for (let i = 0; i < cols.length; i++) params.push(like)
+    }
+    if (f.level?.length && kind === 'risks') {
+      const part = { high: 't.probability * t.impact >= 15', medium: '(t.probability * t.impact >= 8 AND t.probability * t.impact < 15)', low: 't.probability * t.impact < 8' } as const
+      sql.push(`(${f.level.map((l) => part[l as keyof typeof part]).filter(Boolean).join(' OR ') || '0 = 1'})`)
     }
     if (f.orphan !== undefined && kind === 'requirements') sql.push(f.orphan ? "t.goal_id IS NULL AND t.status <> 'rejected'" : '(t.goal_id IS NOT NULL OR t.status = \'rejected\')')
     if (f.ci?.length && kind === 'deliveries') {

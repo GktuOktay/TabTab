@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useCustomerView } from '../../data'
-import { usePlanRecords } from '../../data/planning'
-import { useScope, useScopedRecords } from '../../mocks/scope'
+import { usePlanServerList, useServerList } from '../../data/pages'
+import { useScope } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import { repo, type CustomerSummaryInfo, type PlanItemInfo, type PlanLinkInfo, type PlanLinkType } from '../../repo'
 import { Button, Card, EmptyState, Input, Lozenge, Select, Skeleton, Textarea, pushFlag, type LozengeTone } from '../../ui'
@@ -215,9 +215,10 @@ function SummaryView({ s }: { s: CustomerSummaryInfo }) {
 
 function ManageItems({ projectId, projectCode, set }: { projectId: string; projectCode: string; set: { customerDocId: string | null; technicalDocId: string | null; items: PlanItemInfo[] } }) {
   const actions = usePlanActions(projectId)
-  const phases = usePlanRecords('phases')
-  const reqs = usePlanRecords('requirements')
-  const issues = useScopedRecords('issues')
+  // Bağ seçicisi: yalnız bu projenin kayıtları, sunucu sayfası (tüm kayıtlar çekilmez; WP-18).
+  const phases = usePlanServerList('phases', { project: projectId }).rows
+  const reqs = usePlanServerList('requirements', { project: projectId }).rows
+  const issues = useServerList('issues', { project: projectId, sort: 'updated:desc' }, { pageSize: 100 }).rows
   const [title, setTitle] = useState('')
   const [detail, setDetail] = useState('')
   const [links, setLinks] = useState<Array<{ type: PlanLinkType; id: string; label: string }>>([])

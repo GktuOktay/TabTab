@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
-import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FacetDef, type FilterSpec } from '../../ui'
+import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
+import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FacetDef, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import type { Risk } from '@tabtab/domain'
 import { riskLevel } from './mocks'
@@ -16,14 +19,38 @@ const FACETS: FacetDef[] = [
   { key: 'level', label: 'Seviye', options: ['Yüksek', 'Orta', 'Düşük'].map((v) => ({ value: v, label: v })) },
 ]
 
+const RISK_SERVER_SORT = ['updated', 'created', 'name', 'priority', 'k']
+const LEVEL_PARAM: Record<string, string> = { Yüksek: 'high', Orta: 'medium', Düşük: 'low' }
+
+export function riskParams(f: FilterState, sort: SortState | null, scope: readonly string[]): Params | null {
+  const st = (f.facets.status ?? []).filter((s) => s in STATUS)
+  const lv = (f.facets.level ?? []).filter((s) => s in LEVEL_PARAM)
+  if (((f.facets.status ?? []).length && !st.length) || ((f.facets.level ?? []).length && !lv.length)) return null
+  const projects = f.facets.project?.length ? f.facets.project : [...scope]
+  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.status': csv(st), 'f.level': csv(lv.map((l) => LEVEL_PARAM[l]!)), ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title', priority: 'priority', k: 'key' }) }
+}
+
+function useMockRiskRows(f: FilterState, sort: SortState): PlanListRows<Risk> {
+  const all = useScopedRecords('risks')
+  const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC), sort, ACC), [all, f, sort])
+  return { rows, total: rows.length, all, status: 'ready', fetching: false, hasMore: false, loadMore: () => undefined }
+}
+function useHttpRiskRows(f: FilterState, sort: SortState): PlanListRows<Risk> {
+  const { scope } = useScope()
+  const params = useMemo(() => riskParams(f, sort, scope), [f, sort, scope])
+  return useHttpPlanRows('risks', params) as PlanListRows<Risk>
+}
+const useRiskRows: (f: FilterState, sort: SortState) => PlanListRows<Risk> = DATA_SOURCE === 'http' ? useHttpRiskRows : useMockRiskRows
+
 export function RisksPage() {
   const { multi, projects } = useScope()
-  const all = useScopedRecords('risks')
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort()
   const [open, setOpen] = useState<string | null>(null)
-  const rows = useMemo(() => sortRows(applyFilter(all, filter, SPEC), sort, ACC), [all, filter, sort])
-  const sel = all.find((r) => r.id === open) ?? null
+  const data = useRiskRows(filter, sort)
+  const rows = data.rows
+  const http = DATA_SOURCE === 'http'
+  const sel = rows.find((r) => r.id === open) ?? null
   const csvColumns: CsvColumn<Risk>[] = [
     { header: 'No', value: (r) => r.key },
     { header: 'Risk', value: (r) => r.title },
@@ -52,7 +79,7 @@ export function RisksPage() {
         <CsvExportButton filename="riskler" columns={csvColumns} rows={rows} />
       </div>
       <div className="dash-grid dash-2 u-margin-top-12_grid-template-columns-minmax-0-3fr-minmax-0-2fr">
-        <DataTable caption="Riskler" columns={cols} rows={rows} getRowId={(r) => r.id} totalCount={all.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="riskler" onRowClick={(r) => setOpen(r.id)} empty={<EmptyState title="Risk yok" description="Süzgeci temizleyin ya da kapsamdaki projelerde risk kaydı bulunmuyor (müşteri görünümünde riskler gizlidir)." />} />
+        <DataTable caption="Riskler" columns={http ? onlySortable(cols, RISK_SERVER_SORT) : cols} rows={rows} getRowId={(r) => r.id} totalCount={http ? data.total : (data.all ?? rows).length} serverSort={http} loading={data.status === 'loading' && rows.length === 0} error={data.status === 'error' ? data.error : undefined} fetching={data.fetching} hasMore={data.hasMore} onLoadMore={data.loadMore} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="riskler" onRowClick={(r) => setOpen(r.id)} empty={<EmptyState title="Risk yok" description="Süzgeci temizleyin ya da kapsamdaki projelerde risk kaydı bulunmuyor (müşteri görünümünde riskler gizlidir)." />} />
         <div>
           <h2 className="dash-sec u-margin-top-0">Olasılık × etki matrisi</h2>
           <div className="dash-matrix" role="group" aria-label="Olasılık ve etki matrisi">

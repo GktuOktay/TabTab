@@ -7,6 +7,7 @@ import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
 import { makeAgentWork } from './http-agentwork'
 import { makeRunner } from './http-runner'
 import { makeDashboard } from './http-dashboard'
+import { makeSummary } from './http-summary'
 import { makePlans } from './http-plans'
 import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs, makeViews } from './http-modules'
 import { makeChat } from './http-chat'
@@ -212,6 +213,7 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     agentWork: makeAgentWork(client),
     runner: makeRunner(client),
     dashboard: makeDashboard(client),
+    summary: makeSummary(client),
     plans: makePlans(client),
     views: makeViews(client),
   }

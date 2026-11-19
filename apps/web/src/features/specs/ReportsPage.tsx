@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCheck, FileBarChart, HelpCircle, ListPlus } from 'lucide-react'
-import { useActions, useQuickRequest } from '../../data'
+import { useActions, useAgentList, useQuickRequest } from '../../data'
+import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Report } from '@tabtab/domain'
-import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Menu, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
+import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Menu, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { mdToHtml } from './md'
 import './specs.css'
@@ -17,10 +20,28 @@ const SPEC: FilterSpec<Report> = {
   quick: {},
 }
 
+const REPORT_SERVER_SORT = ['updated', 'created', 'name']
+
+export function reportParams(f: FilterState, sort: SortState | null, scope: readonly string[], unreadOnly: boolean): Params {
+  const projects = f.facets.project?.length ? f.facets.project : [...scope]
+  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.author': csv(f.facets.yazar), 'f.status': unreadOnly ? 'unread' : undefined, ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title' }) }
+}
+
+function useMockReportRows(f: FilterState, sort: SortState, unreadOnly: boolean): PlanListRows<Report> {
+  const all = useScopedRecords('reports')
+  const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC).filter((r) => !unreadOnly || r.status !== 'read'), sort, reportAccessors), [all, f, unreadOnly, sort])
+  return { rows, total: rows.length, all, status: 'ready', fetching: false, hasMore: false, loadMore: () => undefined }
+}
+function useHttpReportRows(f: FilterState, sort: SortState, unreadOnly: boolean): PlanListRows<Report> {
+  const { scope } = useScope()
+  const params = useMemo(() => reportParams(f, sort, scope, unreadOnly), [f, sort, scope, unreadOnly])
+  return useHttpPlanRows('reports', params) as PlanListRows<Report>
+}
+const useReportRows: (f: FilterState, sort: SortState, unreadOnly: boolean) => PlanListRows<Report> = DATA_SOURCE === 'http' ? useHttpReportRows : useMockReportRows
+
 export function ReportsPage() {
   const [params, setParams] = useSearchParams()
   const { projects, multi } = useScope()
-  const all = useScopedRecords('reports')
   const [sort, setSort] = useUrlSort(undefined, sortKeys(REPORT_SORT, ['author', 'status', 'project']))
   const actions = useActions()
   const createQuick = useQuickRequest()
@@ -28,9 +49,12 @@ export function ReportsPage() {
   const [unreadOnly, setUnreadOnly] = useState(false)
 
   const isRead = (r: Report) => r.status === 'read'
-  const rows = useMemo(() => sortRows(applyFilter(all, filter, SPEC).filter((r) => !unreadOnly || r.status !== 'read'), sort, reportAccessors), [all, filter, unreadOnly, sort])
+  const data = useReportRows(filter, sort, unreadOnly)
+  const rows = data.rows
+  const http = DATA_SOURCE === 'http'
+  const agents = useAgentList()
   const openId = params.get('r')
-  const open = all.find((r) => r.id === openId) ?? null
+  const open = rows.find((r) => r.id === openId) ?? null
   const setOpen = (id: string | null) =>
     setParams((p) => {
       const n = new URLSearchParams(p)
@@ -62,7 +86,8 @@ export function ReportsPage() {
     { key: 'created', header: 'Yayın', sortValue: (r) => r.createdAt, render: (r) => <RelativeTime value={r.createdAt} /> },
   ]
 
-  const authors = [...new Set(all.map((r) => r.authorId))]
+  // http: tüm raporlar çekilmez; yazar listesi ajan hesaplarından (+ CEO).
+  const authors = http ? ['ceo', ...agents.map((a) => a.id)] : [...new Set((data.all ?? rows).map((r) => r.authorId))]
 
   return (
     <>
@@ -84,8 +109,15 @@ export function ReportsPage() {
       </div>
       <DataTable
         caption="Raporlar"
-        columns={columns}
+        columns={http ? onlySortable(columns, REPORT_SERVER_SORT) : columns}
         rows={rows}
+        totalCount={http ? data.total : undefined}
+        serverSort={http}
+        loading={data.status === 'loading' && rows.length === 0}
+        error={data.status === 'error' ? data.error : undefined}
+        fetching={data.fetching}
+        hasMore={data.hasMore}
+        onLoadMore={data.loadMore}
         getRowId={(r) => r.id}
         sort={sort}
         onSortChange={setSort}

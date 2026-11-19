@@ -12,14 +12,18 @@ import { projectCode } from '../support/seed.js'
 // Eski ölçüm: SPA ≤ 16 (İş detayı 16), ilk yükleme ≤ 24..36; Bildirimler ilk yükleme 16 (tüm soru/onay/beklenen/iş çekiliyordu).
 // Yeni: sunucu sayfası kullanan "salt liste" sayfaları (Pano, Sorular, Kararlar, Specler, Onaylar, Bildirimler) SPA ≤ 2, ilk yükleme ≤ 11 istek.
 // İşler ve iş ekranları proje başına 4 üst veri isteği (durum, etiket, cycle, modül) yüzünden 3 projede 12 istek taşır: onlar için genel bütçe.
-// Toplu veri gereken özet sayfaları (Plan, Döngü, Modül, Projeler, Proje, Soru detayı bağ çözümü) hâlâ tüm kayıtları çeker; limit=200 denetimi
-// yalnız liste sayfalarına ve İşler'e uygulanır.
+// WP-18 kalanları: Plan, Projeler, Proje özeti, Döngüler, Modüller (sunucu özeti: /plan/summary, /projects/summary, /projects/{id}/overview,
+// /cycles/summary, /modules/summary), Soru/Karar detayı (bağ çözümü /refs, komşular /neighbors) ve planlama listeleri (Riskler, İsterler,
+// Teslimler, Raporlar: sunucu sayfası) tüm kayıtları limit=200 imleç döngüsüyle çekmez; denetim bu sayfaların hepsine uygulanır.
 const BUDGET_SPA = 17
 const BUDGET_FIRST = 29
 const LIST_PAGES = new Set(['Pano', 'Sorular', 'Kararlar', 'Specler', 'Onaylar', 'Bildirimler'])
 const LIST_BUDGET_SPA = 2
 const LIST_BUDGET_FIRST = 11 // +1: GET /views (kayıtlı görünümler menüsü) Sorular/Kararlar listelerinde
-const NO_FETCH_ALL = new Set([...LIST_PAGES, 'İşler'])
+const SUMMARY_PAGES = new Set(['Plan', 'Projeler', 'Proje', 'Riskler', 'İsterler', 'Teslimler', 'Raporlar'])
+const SUMMARY_BUDGET_SPA = 6
+const SUMMARY_BUDGET_FIRST = 16
+const NO_FETCH_ALL = new Set([...LIST_PAGES, ...SUMMARY_PAGES, 'İşler', 'Döngüler', 'Modüller', 'Soru detayı'])
 
 const norm = (url: string) => new URL(url).pathname.replace('/api/v1', '').replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, ':id') + (new URL(url).search ? '?…' : '')
 
@@ -34,7 +38,7 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
     ['Pano', '/'], ['İşler', '/isler'], ['İş detayı', `/isler/${issue.id}`], ['Döngüler', '/isler/cycle'], ['Modüller', '/isler/moduller'],
     ['Plan', '/plan'], ['Sorular', '/sorular'], ['Soru detayı', `/sorular/${q.id}`], ['Kararlar', '/kararlar'],
     ['Specler', '/specler'], ['Onaylar', '/onaylar'], ['Bildirimler', '/bildirimler'],
-    ['Projeler', '/projeler'], ['Proje', `/projeler/${p.id}`], ['Ayarlar', '/ayarlar'], ['Ayarlar/Denetim', '/ayarlar?t=denetim'],
+    ['Projeler', '/projeler'], ['Proje', `/projeler/${p.id}`], ['Riskler', '/riskler'], ['İsterler', '/isterler'], ['Teslimler', '/teslimler'], ['Raporlar', '/raporlar'], ['Ayarlar', '/ayarlar'], ['Ayarlar/Denetim', '/ayarlar?t=denetim'],
   ]
 
   let bucket: string[] = []
@@ -45,7 +49,7 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
     if (!r.url().includes('/api/v1/')) return
     bucket.push(`${r.method()} ${norm(r.url())}`)
     const u = new URL(r.url())
-    if (NO_FETCH_ALL.has(current) && /\/(issues|questions|decisions|specs|approvals|expectations)$/.test(u.pathname) && u.searchParams.get('limit') === '200') fetchAllLists.push(`${current}: ${u.pathname}${u.search}`)
+    if (NO_FETCH_ALL.has(current) && /\/(issues|questions|decisions|specs|approvals|expectations|risks|requirements|deliveries|reports)$/.test(u.pathname) && u.searchParams.get('limit') === '200') fetchAllLists.push(`${current}: ${u.pathname}${u.search}`)
   })
   const settle = async () => {
     await ceo.waitForLoadState('networkidle')
@@ -81,7 +85,7 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
   const md = [
     '# API istek ölçümü (http modu)',
     '',
-    `Üretildi: \`e2e/tests/api-budget.spec.ts\`. Bütçe: SPA geçişi ≤ ${BUDGET_SPA}, ilk yükleme ≤ ${BUDGET_FIRST} istek/sayfa (liste sayfaları: ≤ ${LIST_BUDGET_SPA} / ≤ ${LIST_BUDGET_FIRST}). "SPA geçişi" = kabuk yüklü, istemci yönlendirmesiyle sayfaya geçiş (sayfanın kendi sorguları).`,
+    `Üretildi: \`e2e/tests/api-budget.spec.ts\`. Bütçe: SPA geçişi ≤ ${BUDGET_SPA}, ilk yükleme ≤ ${BUDGET_FIRST} istek/sayfa (liste sayfaları: ≤ ${LIST_BUDGET_SPA} / ≤ ${LIST_BUDGET_FIRST}; özet sayfaları: ≤ ${SUMMARY_BUDGET_SPA} / ≤ ${SUMMARY_BUDGET_FIRST}). "SPA geçişi" = kabuk yüklü, istemci yönlendirmesiyle sayfaya geçiş (sayfanın kendi sorguları).`,
     '',
     '| Sayfa | Yol | İlk yükleme | SPA geçişi | SPA geçişi istekleri |',
     '|---|---|---:|---:|---|',
@@ -95,8 +99,10 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
   mkdirSync(join(import.meta.dirname, '..', 'reports'), { recursive: true })
   writeFileSync(join(import.meta.dirname, '..', 'reports', 'api-calls.md'), md)
 
-  const overSpa = rows.filter((r) => r.spa.length > (LIST_PAGES.has(r.name) ? LIST_BUDGET_SPA : BUDGET_SPA)).map((r) => `${r.name}: ${r.spa.length}`)
-  const overFirst = rows.filter((r) => r.first.length > (LIST_PAGES.has(r.name) ? LIST_BUDGET_FIRST : BUDGET_FIRST)).map((r) => `${r.name}: ${r.first.length}`)
+  const budgetSpa = (n: string) => (LIST_PAGES.has(n) ? LIST_BUDGET_SPA : SUMMARY_PAGES.has(n) ? SUMMARY_BUDGET_SPA : BUDGET_SPA)
+  const budgetFirst = (n: string) => (LIST_PAGES.has(n) ? LIST_BUDGET_FIRST : SUMMARY_PAGES.has(n) ? SUMMARY_BUDGET_FIRST : BUDGET_FIRST)
+  const overSpa = rows.filter((r) => r.spa.length > budgetSpa(r.name)).map((r) => `${r.name}: ${r.spa.length}`)
+  const overFirst = rows.filter((r) => r.first.length > budgetFirst(r.name)).map((r) => `${r.name}: ${r.first.length}`)
   expect(overSpa, 'SPA geçişi bütçesi aşıldı').toEqual([])
   expect(overFirst, 'ilk yükleme bütçesi aşıldı').toEqual([])
   expect(fetchAllLists, 'liste sayfaları tüm kayıtları limit=200 ile çekmemeli (WP-18)').toEqual([])

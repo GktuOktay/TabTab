@@ -61,6 +61,7 @@ function lazyHttpRepo(): Repo {
     agentWork: lazyModule('agentWork'),
     runner: lazyModule('runner'),
     dashboard: lazyModule('dashboard'),
+    summary: lazyModule('summary'),
     plans: lazyPlans(),
     views: lazyModule('views'),
   }

@@ -44,7 +44,7 @@ export function assertCursorShape(raw: unknown, keyCount?: number): void {
 }
 
 /** Karma yönlü keyset koşulu: (k1,k2,…,id) > imleç. */
-function keysetWhere(keys: readonly OrderKey[], idExpr: string, values: CursorKey[], id: string): SqlPart {
+function keysetWhere(keys: readonly OrderKey[], idExpr: string, values: CursorKey[], id: string, before = false): SqlPart {
   const ors: string[] = []
   const params: Array<string | number> = []
   for (let i = 0; i <= keys.length; i++) {
@@ -56,10 +56,10 @@ function keysetWhere(keys: readonly OrderKey[], idExpr: string, values: CursorKe
     }
     if (i < keys.length) {
       const k = keys[i]!
-      eq.push(`${k.expr} ${k.dir === 'asc' ? '>' : '<'} ?`)
+      eq.push(`${k.expr} ${(k.dir === 'asc') !== before ? '>' : '<'} ?`)
       p.push(values[i] as string | number)
     } else {
-      eq.push(`${idExpr} > ?`)
+      eq.push(`${idExpr} ${before ? '<' : '>'} ?`)
       p.push(id)
     }
     ors.push(`(${eq.join(' AND ')})`)
@@ -91,4 +91,41 @@ export function runPage<T>(spec: PageSpec<T>): Page<T> {
   const nextCursor = more && last ? encodeCursor(spec.keys.map((_, i) => last[`_s${i}`] as CursorKey), last._id as string) : null
   const total = (spec.db.prepare(`SELECT COUNT(*) AS c ${tail} WHERE ${spec.where.sql}`).get(...spec.where.params) as { c: number }).c
   return { items: spec.map(slice), nextCursor, total }
+}
+
+export interface NeighborSpec {
+  db: Db
+  /** `FROM <tablolar>` ile başlayan kuyruk (örn. `FROM question q`). */
+  from: string
+  idExpr: string
+  where: SqlPart
+  keys: readonly OrderKey[]
+}
+
+export interface NeighborIds {
+  /** 1 tabanlı sıra; kayıt süzgeçte yoksa 0. */
+  index: number
+  total: number
+  prevId: string | null
+  nextId: string | null
+}
+
+/**
+ * Bir kaydın sıralı süzgeçli listedeki komşuları (liste ile aynı anahtarlar): önceki/sonraki kimlik, sıra ve toplam.
+ * Tüm liste çekilmez: hedefin anahtar değerleri okunur, öncekiler COUNT ile sayılır, komşular keyset koşuluyla LIMIT 1 alınır.
+ */
+export function neighborIds(spec: NeighborSpec, id: string): NeighborIds {
+  const total = (spec.db.prepare(`SELECT COUNT(*) AS c ${spec.from} WHERE ${spec.where.sql}`).get(...spec.where.params) as { c: number }).c
+  const sel = spec.keys.map((k, i) => `(${k.expr}) AS _s${i}`).join(', ')
+  const self = spec.db.prepare(`SELECT ${sel ? `${sel}, ` : ''}${spec.idExpr} AS _id ${spec.from} WHERE ${spec.where.sql} AND ${spec.idExpr} = ?`).get(...spec.where.params, id) as Record<string, unknown> | undefined
+  if (!self) return { index: 0, total, prevId: null, nextId: null }
+  const values = spec.keys.map((_, i) => self[`_s${i}`] as CursorKey)
+  const asc = spec.keys.map((k) => `${k.expr} ${k.dir.toUpperCase()}`).concat(`${spec.idExpr} ASC`)
+  const desc = spec.keys.map((k) => `${k.expr} ${k.dir === 'asc' ? 'DESC' : 'ASC'}`).concat(`${spec.idExpr} DESC`)
+  const after = keysetWhere(spec.keys, spec.idExpr, values, id)
+  const before = keysetWhere(spec.keys, spec.idExpr, values, id, true)
+  const pick = (ks: SqlPart, order: string[]): string | null =>
+    (spec.db.prepare(`SELECT ${spec.idExpr} AS _id ${spec.from} WHERE ${spec.where.sql} AND ${ks.sql} ORDER BY ${order.join(', ')} LIMIT 1`).get(...spec.where.params, ...ks.params) as { _id: string } | undefined)?._id ?? null
+  const rank = (spec.db.prepare(`SELECT COUNT(*) AS c ${spec.from} WHERE ${spec.where.sql} AND ${before.sql}`).get(...spec.where.params, ...before.params) as { c: number }).c
+  return { index: rank + 1, total, prevId: pick(before, desc), nextId: pick(after, asc) }
 }

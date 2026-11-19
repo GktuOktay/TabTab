@@ -33,6 +33,7 @@ import * as cap from './capture.js'
 import * as gci from './git-ci.js'
 import * as pln8 from './plans.js'
 import * as dsh from './dashboard.js'
+import * as sum from './summary.js'
 import * as vws from './views.js'
 import * as ins from './insight.js'
 import * as gls from './glossary.js'
@@ -234,6 +235,16 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/notification-external/test', tag: 'notifications', summary: 'Dış bildirim test gönder', auth: 'C', ok: { 200: npf.ExternalNotifyTestResult }, errors: [409, 429], description: 'Yalnız yapılandırılmış kanallara minimal bir test iletisi; dakikada en fazla bir. Denetlenir.' })
   add({ method: 'put', path: '/notification-prefs', tag: 'notifications', summary: 'Bildirim tercihlerini kaydet', auth: 'C', body: npf.NotifyPrefs, ok: { 200: npf.NotifyPrefs }, errors: [400] })
   add({ method: 'get', path: '/dashboard/summary', tag: 'dashboard', summary: 'Pano özeti: sayaçlar (SQL COUNT), eski-önce karar kuyruğu, proje satırı istatistikleri, son teslimler', auth: 'C', query: dsh.DashboardSummaryQuery, ok: { 200: dsh.DashboardSummary }, description: 'Pano ilk yüklemesi tek istek. Kuyruk her türden en eski ' + dsh.DASHBOARD_QUEUE_LIMIT + ' açık kayıt; toplamlar `counts`.' })
+  /* ---------- WP-18: özet sayfaları (SQL toplamları; tüm kayıtlar çekilmez) ---------- */
+  add({ method: 'get', path: '/projects/summary', tag: 'summary', summary: 'Proje kartı sayaçları (aktif faz, açık iş/soru, imza/onay, risk)', auth: 'C', query: sum.SummaryQuery, ok: { 200: sum.ProjectsSummary } })
+  add({ method: 'get', path: '/projects/{id}/overview', tag: 'summary', summary: 'Proje özeti: faz ilerlemesi, iş grupları, aktif cycle, neden zinciri sayıları', auth: 'C', params: z.object({ id: z.string().min(1) }), ok: { 200: sum.ProjectOverview }, errors: [404] })
+  add({ method: 'get', path: '/cycles/summary', tag: 'summary', summary: 'Cycle başına iş sayıları ve durum grubu dağılımı', auth: 'C', query: sum.SummaryQuery, ok: { 200: sum.CyclesSummary } })
+  add({ method: 'get', path: '/modules/summary', tag: 'summary', summary: 'Modül başına iş sayıları ve durum grubu dağılımı', auth: 'C', query: sum.SummaryQuery, ok: { 200: sum.ModulesSummary } })
+  add({ method: 'get', path: '/plan/summary', tag: 'summary', summary: 'Plan: faz (modül) ve cycle satırları iş sayılarıyla', auth: 'C', query: sum.SummaryQuery, ok: { 200: sum.PlanSummary } })
+  add({ method: 'get', path: '/questions/{id}/neighbors', tag: 'summary', summary: 'Sorunun listedeki önceki/sonraki komşusu (liste süzgeci ve sıralamasıyla)', auth: 'C', params: z.object({ id: z.string().min(1) }), query: sum.QuestionNeighborsQuery, ok: { 200: sum.Neighbors } })
+  add({ method: 'get', path: '/decisions/{id}/neighbors', tag: 'summary', summary: 'Kararın listedeki önceki/sonraki komşusu', auth: 'C', params: z.object({ id: z.string().min(1) }), query: sum.DecisionNeighborsQuery, ok: { 200: sum.Neighbors } })
+  add({ method: 'get', path: '/refs', tag: 'summary', summary: 'Kayıt bağlarını (kimlik ya da anahtar) ad, tür ve projeye çöz', auth: 'C', query: sum.RefsQuery, ok: { 200: sum.RefsResolved }, description: 'En çok 100 kimlik. Görünürlük sunucuda uygulanır; görünmeyen bağ yanıtta yoktur.' })
+  add({ method: 'get', path: '/deliveries/{id}/context', tag: 'summary', summary: 'Teslim ayrıntısı: bağlı işler, sürüm notu için isterler, kanıt ekleri', auth: 'C', params: z.object({ id: z.string().min(1) }), ok: { 200: sum.DeliveryContext }, errors: [404] })
   /* ---------- WP-15: kayıtlı görünümler (yalnız CEO) ---------- */
   add({ method: 'get', path: '/views', tag: 'views', summary: 'Kayıtlı görünümler', auth: 'C', query: vws.ListSavedViewsQuery, ok: { 200: vws.SavedViewPage } })
   add({ method: 'post', path: '/views', tag: 'views', summary: 'Görünüm kaydet', auth: 'C', body: vws.SavedViewInput, idempotency: 'required', ok: { 201: vws.SavedView }, errors: [422] })
