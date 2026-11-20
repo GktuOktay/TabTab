@@ -12,7 +12,7 @@ const MAX_BUFFER = 8 * 1024 * 1024
 function git(repoPath: string, args: string[], bin = 'git'): Promise<{ code: number; stdout: string; stderr: string }> {
   const full = ['-c', `safe.directory=${repoPath}`, '-c', 'core.fsmonitor=false', '-C', repoPath, ...args]
   return new Promise((ok) => {
-    execFile(bin, full, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } }, (err, stdout, stderr) => {
+    execFile(bin, full, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? 'TabTab', GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? 'tabtab@localhost', GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? 'TabTab', GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? 'tabtab@localhost' } }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
       ok({ code, stdout: String(stdout), stderr: String(stderr) })
     })

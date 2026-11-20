@@ -43,7 +43,7 @@ describe('HttpRepo.planning', () => {
 
   it('markReportRead: ETag için kaynağı okur ve If-Match ile işaretler; 412 hata olarak döner', async () => {
     const seen: string[] = []
-    const rep = { ...base(81, 'SR-RP1'), status: 'unread', authorId: 'writer', body: 'x', attachments: [] }
+    const rep = { ...base(81, 'SR-RP1'), status: 'unread', authorId: 'writer', body: 'x', attachments: [], kind: 'rapor', period: null }
     server.use(
       http.get(`${B}/reports/${R1}`, () => HttpResponse.json(rep, { headers: { etag: `W/"${R1}:1"` } })),
       http.post(`${B}/reports/${R1}\\:mark-read`, ({ request }) => {
