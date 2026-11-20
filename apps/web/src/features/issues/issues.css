@@ -161,3 +161,8 @@ a.is-title:hover{text-decoration:underline}
 .is-code{margin-top:12px}
 .is-code h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-subtlest)}
 .is-more{display:flex;align-items:center;justify-content:center;gap:12px;padding:16px 0}
+.is-via{display:inline-flex;align-items:center;height:16px;margin-left:6px;padding:0 6px;border-radius:var(--r-sm);font:600 11px/16px Inter;background:var(--info-soft);color:var(--info);white-space:nowrap}
+.is-via.job,.is-via.cli{background:var(--bg-neutral);color:var(--text-subtle)}
+.is-diff{list-style:none;margin:2px 0 0;padding:0;font:400 12px/18px Inter}
+.is-diff del{color:var(--text-subtle)}
+.is-diff ins{text-decoration:none;font-weight:600}

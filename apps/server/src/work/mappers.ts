@@ -55,7 +55,7 @@ export const mapPhase = (f: PhaseRow) => ({
   customerSummary: f.customer_summary,
 })
 
-export const mapState = (s: StateRow) => ({ id: s.id, projectId: s.project_id, slug: s.slug, name: s.name, group: stateGroupOf(s.slug), color: s.color, order: s.position })
+export const mapState = (s: StateRow) => ({ id: s.id, projectId: s.project_id, slug: s.slug, name: s.name, group: stateGroupOf(s.slug), color: s.color, order: s.position, wipLimit: s.wip_limit ?? null })
 
 export const mapLabel = (l: LabelRow) => ({ id: l.id, projectId: l.project_id, name: l.name, color: l.color })
 
@@ -100,6 +100,7 @@ export class IssueMapper {
       implementing,
       specs: new Map(this.repo.rawSpecs(allSpecIds).map((s) => [s.id, s])),
       visibleSpecs: this.repo.visibleSpecIds(this.scope, allSpecIds),
+      commentCounts: this.repo.commentCounts(this.scope, ids),
       visibleParents: this.repo.visibleIssueIds(this.scope, rows.map((r) => r.parent_id).filter((x): x is string => x !== null)),
     }
   }
@@ -139,6 +140,7 @@ export class IssueMapper {
       blockedBySpecId: blockedBy,
       blockedPrevStatus: (blockedBy ? r.blocked_prev_status : null) as IssueStatus | null,
       sortKey: r.sort_key,
+      commentCount: c.commentCounts.get(r.id) ?? 0,
     }
   }
 }

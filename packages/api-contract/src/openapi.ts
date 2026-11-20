@@ -167,6 +167,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/projects/{id}/links', tag: 'projects', summary: 'Proje bağlantısı ekle', auth: 'C', body: prj.CreateProjectLinkInput, ok: { 201: prj.ProjectDetail }, errors: [404] })
   add({ method: 'delete', path: '/projects/{id}/links/{linkId}', tag: 'projects', summary: 'Proje bağlantısı sil', auth: 'C', params: z.object({ id: Ulid, linkId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/states', tag: 'projects', summary: 'Durumlar', auth: 'CA', ok: { 200: z.array(prj.IssueState) }, errors: [404] })
+  add({ method: 'patch', path: '/projects/{id}/states/{stateId}', tag: 'projects', summary: 'Durum güncelle (WIP sınırı)', auth: 'C', params: z.object({ id: Ulid, stateId: z.string().min(1) }), body: prj.UpdateStateInput, ok: { 200: prj.IssueState }, errors: [403, 404], description: 'Kanban sütununun WIP sınırı; `null` kaldırır. Yalnız CEO.' })
   add({ method: 'get', path: '/projects/{id}/labels', tag: 'projects', summary: 'Etiketler', auth: 'CA', ok: { 200: z.array(prj.Label) }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/cycles', tag: 'projects', summary: 'Cycle\'lar', auth: 'CA', ok: { 200: z.array(prj.Cycle) }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/modules', tag: 'projects', summary: 'Modüller', auth: 'CA', ok: { 200: z.array(prj.Module) }, errors: [404] })
@@ -190,6 +191,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/issues/{id}:set-parent', tag: 'issues', summary: 'Üst iş ata', auth: 'CA', ifMatch: true, body: iss.SetParentInput, ok: { 200: iss.Issue }, errors: [409] })
   add({ method: 'post', path: '/issues/{id}/relations', tag: 'issues', summary: 'İlişki ekle', auth: 'CA', body: iss.CreateRelationInput, ok: { 201: iss.IssueRelation }, errors: [409] })
   add({ method: 'delete', path: '/issues/{id}/relations/{targetId}', tag: 'issues', summary: 'İlişki sil', auth: 'CA', params: z.object({ id: Ulid, targetId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'get', path: '/issues/{id}/activity', tag: 'issues', summary: 'Birleşik etkinlik akışı', auth: 'C', query: iss.ActivityQuery, ok: { 200: iss.ActivityPage }, errors: [404], description: 'Denetim günlüğü + yorumlar, yeniden eskiye: kim (CEO/ajan adı), hangi kanaldan (rest/mcp/job/cli), alan farkları (eski → yeni). İmleç sayfalama.' })
   add({ method: 'post', path: '/issues/{id}/comments', tag: 'issues', summary: 'İşe yorum', auth: 'CA', body: iss.CreateCommentInput, ok: { 201: iss.IssueComment } })
 
   /* ---------- sorular ve kararlar ---------- */
@@ -256,6 +258,8 @@ export function buildRegistry(): OpenAPIRegistry {
   /* ---------- WP-15: kayıtlı görünümler (yalnız CEO) ---------- */
   add({ method: 'get', path: '/views', tag: 'views', summary: 'Kayıtlı görünümler', auth: 'C', query: vws.ListSavedViewsQuery, ok: { 200: vws.SavedViewPage } })
   add({ method: 'post', path: '/views', tag: 'views', summary: 'Görünüm kaydet', auth: 'C', body: vws.SavedViewInput, idempotency: 'required', ok: { 201: vws.SavedView }, errors: [422] })
+  add({ method: 'get', path: '/ui-prefs', tag: 'views', summary: 'Arayüz tercihleri', auth: 'C', ok: { 200: vws.UiPrefs }, description: 'İşler\'de son seçilen görünüm gibi CEO tercihleri.' })
+  add({ method: 'put', path: '/ui-prefs/{key}', tag: 'views', summary: 'Arayüz tercihini kaydet', auth: 'C', params: z.object({ key: vws.UiPrefKey }), body: vws.UiPrefInput, ok: { 200: vws.UiPrefs }, errors: [422] })
   add({ method: 'delete', path: '/views/{id}', tag: 'views', summary: 'Kayıtlı görünümü sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })

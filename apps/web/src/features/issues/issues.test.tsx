@@ -95,16 +95,32 @@ describe('Kanban', () => {
     expect(useStore.getState().issues.find((i) => i.title === 'Hızlı kart')!.status).toBe('review')
   })
 
-  it('WIP sınırı aşılınca sütun kırmızı uyarı verir', () => {
+  it('WIP sınırı (sunucudaki durum alanı) aşılınca sütun kırmızı uyarı verir; sınırı kaldırınca uyarı gider', async () => {
     useDisplay.setState({ layout: 'kanban' })
+    useStore.getState().setScope([issue('SRI-48').projectId])
     at('/isler', <IssuesPage />)
-    fireEvent.click(within(col('Devam ediyor')).getByRole('button', { name: /sütun menüsü/ }))
+    fireEvent.click(await within(col('Devam ediyor')).findByRole('button', { name: /sütun menüsü/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'WIP sınırı belirle' }))
     const f = within(col('Devam ediyor')).getByLabelText('WIP sınırı')
     fireEvent.change(f, { target: { value: '1' } })
     fireEvent.submit(f.closest('form')!)
-    expect(within(col('Devam ediyor')).getByRole('status').textContent).toContain('WIP sınırı aşıldı')
+    await waitFor(() => expect(within(col('Devam ediyor')).getByRole('status').textContent).toContain('WIP sınırı aşıldı'))
     expect(col('Devam ediyor').className).toContain('wip-over')
+    expect(useStore.getState().issueStates.find((x) => x.slug === 'doing' && x.projectId === issue('SRI-48').projectId)!.wipLimit).toBe(1)
+    fireEvent.click(within(col('Devam ediyor')).getByRole('button', { name: /sütun menüsü/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'WIP sınırını kaldır' }))
+    await waitFor(() => expect(col('Devam ediyor').className).not.toContain('wip-over'))
+  })
+
+  it('eski yerel WIP değeri bir kez durum alanına taşınır ve silinir', async () => {
+    const projectId = issue('SRI-48').projectId
+    localStorage.setItem('tabtab-kanban', JSON.stringify({ wip: { [`${projectId}:doing`]: 2, 'all:todo': 4 }, collapsed: {} }))
+    useDisplay.setState({ layout: 'kanban' })
+    useStore.getState().setScope([projectId])
+    at('/isler', <IssuesPage />)
+    await waitFor(() => expect(useStore.getState().issueStates.find((x) => x.slug === 'doing' && x.projectId === projectId)!.wipLimit).toBe(2))
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('tabtab-kanban')!)).not.toHaveProperty('wip'))
+    expect(useStore.getState().issueStates.filter((x) => x.slug === 'todo').every((x) => !x.wipLimit)).toBe(true)
   })
 
   it('karta tıklayınca yan panel açılır ve Esc kapatır', () => {

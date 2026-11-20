@@ -75,6 +75,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   createCycle: A('write:issues'),
   updateCycle: A('write:issues'),
   deleteCycle: C(),
+  /** Kanban sütunu WIP sınırı: yalnız CEO. */
+  updateState: C(),
   createModule: A('write:issues'),
   updateModule: A('write:issues'),
   deleteModule: C(),
@@ -165,6 +167,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // WP-15: kayıtlı görünümler yalnız CEO (ajan görmez, yazamaz)
   readSavedViews: C({ mutating: false, audited: false }),
   createSavedView: C(),
+  readUiPrefs: C({ mutating: false, audited: false }),
+  setUiPref: C({ audited: false }),
   deleteSavedView: C(),
   setVisibility: C(),
   linkDelivery: C(),

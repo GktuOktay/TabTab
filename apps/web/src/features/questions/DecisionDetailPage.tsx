@@ -201,7 +201,7 @@ export function DecisionDetailPage() {
   const specIds = useDecisionSpecIds(d)
   const customerView = useCustomerView()
   const { addDecisionComment } = useActions()
-  const phase = usePhaseName(d?.phaseId ?? null)
+  const phase = usePhaseName(d?.phaseId ?? null, d?.projectId)
   const back = `/kararlar${search}`
   if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!d || !isVisible(d, { customerView })) return <NotFound what="Karar" back={back} />

@@ -300,6 +300,19 @@ export class MiscService {
     })
   }
 
+  /* ===================== arayüz tercihleri (yalnız CEO) ===================== */
+
+  getUiPrefs(): { issues_view: string | null } {
+    return { issues_view: this.repo.uiPrefs().issues_view ?? null }
+  }
+
+  setUiPref(ctx: WriteCtx, key: 'issues_view', value: string): Written<{ issues_view: string | null }> {
+    return this.d.uow.write(ctx, () => {
+      this.repo.uiPrefSet(key, value, this.d.clock.nowIso())
+      return this.getUiPrefs()
+    })
+  }
+
   /* ===================== görünürlük (K-33) ===================== */
 
   setVisibility(ctx: WriteCtx, type: VisibilityType, ref: string, visibility: Visibility, match: IfMatch): Written<{ id: string; visibility: Visibility; rowVersion: number }> {

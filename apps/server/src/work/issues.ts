@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
 import {
   canArchive,
@@ -28,7 +29,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, visibilityFor, mustProject, type WorkDeps } from './common.js'
 import { IssueMapper, mapComment } from './mappers.js'
 import type { IssueFilter, IssueSortKey } from './repo.js'
-import type { IssueRow, SpecInfo, StateRow } from './rows.js'
+import type { AuditFeedRow, IssueRow, SpecInfo, StateRow } from './rows.js'
 import { loadWorld, nodeOf, type Node } from './world.js'
 
 // İşler (T-17): CRUD, move, bulk, parent, relation, comment, archive, activity, engel alanları.
@@ -60,6 +61,27 @@ interface Fields {
 const sorted = (a: readonly string[]): string[] => [...new Set(a)].sort()
 /** Sırayı korur, yineleneni atar (modül kümesinde ilk öğe birincildir). */
 const ordered = (a: readonly string[]): string[] => [...new Set(a)]
+function parseJson(s: string | null): unknown {
+  if (s === null) return null
+  try {
+    return JSON.parse(s)
+  } catch {
+    return null
+  }
+}
+const showJson = (v: unknown): string | null => (v === null || v === undefined ? null : typeof v === 'string' ? v : JSON.stringify(v))
+
+export interface ActivityItem {
+  id: string
+  at: string
+  kind: 'created' | 'changed' | 'comment' | 'relation' | 'archived'
+  actor: { kind: 'ceo' | 'agent' | 'system'; id: string; name: string }
+  via: 'rest' | 'mcp' | 'job' | 'cli'
+  summary: string
+  changes: Array<{ field: string; from: string | null; to: string | null }>
+  text?: string
+}
+
 const cap = (s: string | null, n = 300): string | null => (s === null ? null : s.length > n ? `${s.slice(0, n)}…` : s)
 
 export class IssueService {
@@ -99,6 +121,65 @@ export class IssueService {
     const row = this.d.repo.issueByRef(scope, ref)
     if (!row) throw notFound()
     return { row, body: new IssueMapper(this.d.repo, scope).detail(row) }
+  }
+
+  /**
+   * Birleşik etkinlik akışı (denetim günlüğü + yorumlar), yeniden eskiye. Kim (CEO/ajan adı), hangi kanaldan (`via`), alan
+   * farkları eski → yeni. Müşteri görünümünde denetim satırları iç bilgidir: yalnız müşteriye açık yorumlar döner.
+   */
+  feed(p: Principal, ref: string, q: { cursor?: string | undefined; limit?: number | undefined }): Page<ActivityItem> {
+    const scope = Scope.of(p)
+    assertCursorShape(q.cursor, 1)
+    const issue = this.d.repo.issueByRef(scope, ref)
+    if (!issue) throw notFound()
+    const comments = this.d.repo.commentsOf(scope, 'issue', issue.id)
+    const audits = scope.customer ? [] : this.d.repo.auditOfIssue(issue.id)
+    const agentNames = this.d.repo.agentNames()
+    const nameOf = (kind: 'ceo' | 'agent' | 'system', id: string): string => (kind === 'ceo' ? 'CEO' : kind === 'agent' ? (agentNames.get(id) ?? id) : id)
+    const viaOfComment = new Map<string, AuditFeedRow>()
+    const items: ActivityItem[] = []
+    for (const a of audits) {
+      if (a.action === 'addIssueComment') {
+        const cid = (parseJson(a.after) as { commentId?: string } | null)?.commentId
+        if (cid) viaOfComment.set(cid, a)
+        continue
+      }
+      const kind: ActivityItem['kind'] = a.action === 'createIssue' ? 'created' : a.action === 'archiveIssue' ? 'archived' : a.action === 'addRelation' || a.action === 'removeRelation' ? 'relation' : 'changed'
+      const before = (parseJson(a.before) as Record<string, unknown> | null) ?? {}
+      const after = (parseJson(a.after) as Record<string, unknown> | null) ?? {}
+      const keys = kind === 'created' ? [] : [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      const changes = keys.map((k) => ({ field: k === 'bodyHash' ? 'body' : k, from: k === 'bodyHash' ? null : showJson(before[k]), to: k === 'bodyHash' ? null : showJson(after[k]) }))
+      items.push({ id: a.id, at: a.at, kind, actor: { kind: a.actor_kind, id: a.actor_id, name: a.actor_name ?? nameOf(a.actor_kind, a.actor_id) }, via: a.via, summary: a.summary, changes })
+    }
+    for (const c of comments) {
+      const a = viaOfComment.get(c.id)
+      const isAgent = c.author !== 'ceo'
+      items.push({
+        id: c.id,
+        at: c.at,
+        kind: 'comment',
+        actor: a ? { kind: a.actor_kind, id: a.actor_id, name: a.actor_name ?? nameOf(a.actor_kind, a.actor_id) } : { kind: isAgent ? 'agent' : 'ceo', id: c.author, name: nameOf(isAgent ? 'agent' : 'ceo', c.author) },
+        via: a?.via ?? 'rest',
+        summary: 'yorum yaptı',
+        changes: [],
+        text: c.text,
+      })
+    }
+    items.sort((x, y) => (x.at === y.at ? (x.id < y.id ? 1 : -1) : x.at < y.at ? 1 : -1))
+    let start = 0
+    if (q.cursor !== undefined) {
+      const d = decodeCursor(q.cursor)
+      if (d.ok) {
+        const [at] = d.values as [string]
+        start = items.findIndex((i) => i.at < at || (i.at === at && i.id < d.id))
+        if (start < 0) start = items.length
+      }
+    }
+    const limit = Math.min(Math.max(q.limit ?? 30, 1), 100)
+    const slice = items.slice(start, start + limit)
+    const more = start + limit < items.length
+    const last = slice.at(-1)
+    return { items: slice, nextCursor: more && last ? encodeCursor([last.at], last.id) : null, total: items.length }
   }
 
   /* ===================== oluşturma (K-3, K-13) ===================== */

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/fixtures.js'
 import { projectCode } from '../support/seed.js'
+import { callTool, idem, mcpClient } from '../support/mcp.js'
 
 // Kanban (İşler > Kanban): fareyle ve klavyeyle sütun değiştirme (yeniden yüklemede kalıcı), sütun içi sıralama (sort_key),
 // hızlı ekleme ve yan panel. Proje tek başına kapsamlanır (`?p=`), böylece sütunlar yalnız bu projenin işlerini taşır.
@@ -44,8 +45,12 @@ test('Kanban: klavyeyle taşıma (Boşluk, ok, Boşluk) kalıcıdır; duyuru oku
   await card.focus()
   await ceo.keyboard.press('Space')
   await expect(ceo.getByTestId('kb-live')).toContainText('kaldırıldı')
-  await ceo.keyboard.press('ArrowRight')
-  await expect(ceo.getByTestId('kb-live')).toContainText(stateName(p, 'todo'))
+  // Sütun sırası durum konumlarındandır (arada başka durumlar olabilir): hedef sütuna gelene dek sağa git.
+  for (let i = 0; i < 8; i++) {
+    await ceo.keyboard.press('ArrowRight')
+    if ((await ceo.getByTestId('kb-live').textContent())?.includes(`${stateName(p, 'todo')} sütunu`)) break
+  }
+  await expect(ceo.getByTestId('kb-live')).toContainText(`${stateName(p, 'todo')} sütunu`)
   await ceo.keyboard.press('Space')
   await expect.poll(async () => (await api.ok(api.call('GET', `/issues/${issue.id}`))).json.status).toBe('todo')
   await ceo.reload()
@@ -68,13 +73,14 @@ test('Kanban: sütun içi sıralama sort_key ile kalıcıdır', async ({ ceo, ap
     .poll(async () => ((await api.ok(api.call('GET', `/issues?project=${pid}&f.status=backlog&sort=manual:asc`))).json.items as Array<{ id: string }>).map((i) => i.id))
     .toEqual([b.id, a.id])
   await ceo.reload()
-  const titles = await ceo.getByRole('region', { name: stateName(p, 'backlog'), exact: true }).locator('.kb-card-title').allTextContents()
-  expect(titles).toEqual(['İkinci kart', 'Birinci kart'])
+  await expect(ceo.getByRole('region', { name: stateName(p, 'backlog'), exact: true }).locator('.kb-card-title')).toHaveText(['İkinci kart', 'Birinci kart'])
 })
 
 test('Kanban: sütundan hızlı ekleme o durumda iş açar; kart tıklanınca yan panel açılır, Esc kapatır', async ({ ceo, api }) => {
   const p = (await api.project(projectCode('KD'))) as P
   const pid = (p as unknown as { id: string }).id
+  // Boş projede pano yerine "İş bulunamadı" boş durumu çıkar: panonun açılması için bir iş gerekir.
+  await api.ok(api.call('POST', '/issues', { body: { projectId: pid, title: 'Panoyu açan iş' } }))
   await open(ceo, p)
   const todo = ceo.getByRole('region', { name: stateName(p, 'todo'), exact: true })
   await todo.getByRole('button', { name: /sütununa yeni iş/ }).click()
@@ -88,4 +94,71 @@ test('Kanban: sütundan hızlı ekleme o durumda iş açar; kart tıklanınca ya
   await expect(ceo.getByRole('dialog', { name: made.key })).toBeVisible()
   await ceo.keyboard.press('Escape')
   await expect(ceo.getByRole('dialog', { name: made.key })).toBeHidden()
+})
+
+test('Kanban: yan panelde birleşik etkinlik akışı ajanın MCP değişikliğini rozetle gösterir; kartta yorum sayısı sunucudan gelir', async ({ ceo, api, origin }) => {
+  const code = projectCode('KE')
+  const p = (await api.project(code)) as P
+  const pid = (p as unknown as { id: string }).id
+  const issue = (await api.ok(api.call('POST', '/issues', { body: { projectId: pid, title: 'Akış kartı' } }))).json
+  const agent = await api.agent(`ke-agent-${code.toLowerCase()}-${Date.now() % 100000}`, ['read', 'write:issues', 'write:comments'])
+  const c = await mcpClient(origin, agent.token)
+  try {
+    const moved = await callTool(c, 'move_issue', { id: issue.id, ifRowVersion: issue.rowVersion, status: 'todo', idempotencyKey: idem() })
+    expect(moved.isError, moved.text).toBe(false)
+  } finally {
+    await c.close()
+  }
+  await api.ok(api.call('POST', `/issues/${issue.id}/comments`, { body: { text: 'Birinci yorum' } }))
+  await api.ok(api.call('POST', `/issues/${issue.id}/comments`, { body: { text: 'İkinci yorum' } }))
+
+  // sunucu ucu: kim + kanal + alan farkı
+  const feed = (await api.ok(api.call('GET', `/issues/${issue.id}/activity`))).json
+  expect(feed.total).toBe(4)
+  const change = (feed.items as Array<{ kind: string; via: string; actor: { id: string; kind: string }; changes: Array<{ field: string; from: string; to: string }> }>).find((i) => i.kind === 'changed')!
+  expect(change).toMatchObject({ via: 'mcp', actor: { kind: 'agent', id: agent.id } })
+  expect(change.changes).toEqual(expect.arrayContaining([{ field: 'status', from: 'backlog', to: 'todo' }]))
+  const row = ((await api.ok(api.call('GET', `/issues?project=${pid}`))).json.items as Array<{ id: string; commentCount: number }>).find((i) => i.id === issue.id)!
+  expect(row.commentCount).toBe(2)
+
+  await open(ceo, p)
+  const card = ceo.getByRole('region', { name: stateName(p, 'todo'), exact: true }).getByRole('group', { name: /Akış kartı/ })
+  await expect(card.locator('.kb-cm')).toHaveText('2')
+  await card.locator('.kb-card-title').click()
+  const dlg = ceo.getByRole('dialog', { name: issue.key })
+  await expect(dlg).toBeVisible()
+  await expect(dlg.getByTestId('activity-via')).toHaveText('MCP üzerinden')
+  await expect(dlg.getByText(agent.id).first()).toBeVisible()
+  await expect(dlg.getByText('İkinci yorum')).toBeVisible()
+  await ceo.keyboard.press('Escape')
+})
+
+test('Kanban: WIP sınırı sütun menüsünden sunucuya yazılır, aşılınca uyarı verir ve yeniden yüklemede kalır', async ({ ceo, api }) => {
+  const p = (await api.project(projectCode('KW'))) as P
+  const pid = (p as unknown as { id: string }).id
+  const todo = p.states.find((s) => s.slug === 'todo') as unknown as { id: string }
+  for (const t of ['Bir', 'İki']) await api.ok(api.call('POST', '/issues', { body: { projectId: pid, title: `WIP ${t}`, status: 'todo' } }))
+  await open(ceo, p)
+  const col = ceo.getByRole('region', { name: stateName(p, 'todo'), exact: true })
+  await col.getByRole('button', { name: /sütun menüsü/ }).click()
+  await ceo.getByRole('menuitem', { name: 'WIP sınırı belirle' }).click()
+  await col.getByLabel('WIP sınırı').fill('1')
+  await col.getByRole('button', { name: 'Kaydet' }).click()
+  await expect(col.getByRole('status')).toContainText('WIP sınırı aşıldı')
+  const states = (await api.ok(api.call('GET', `/projects/${pid}/states`))).json as Array<{ id: string; wipLimit: number | null }>
+  expect(states.find((s) => s.id === todo.id)!.wipLimit).toBe(1)
+  await ceo.reload()
+  await expect(ceo.getByRole('region', { name: stateName(p, 'todo'), exact: true }).getByRole('status')).toContainText('WIP sınırı aşıldı')
+  expect(await ceo.evaluate(() => localStorage.getItem('tabtab-kanban') ?? '')).not.toContain('wip')
+})
+
+test('İşler: son seçilen görünüm sunucuda tutulur; tarayıcı deposu silinse de geri gelir', async ({ ceo, api }) => {
+  await ceo.goto('/isler')
+  await ceo.getByRole('radio', { name: 'Tablo' }).check({ force: true })
+  await expect.poll(async () => (await api.ok(api.call('GET', '/ui-prefs'))).json.issues_view).toBe('table')
+  await ceo.evaluate(() => localStorage.clear())
+  await ceo.goto('/isler')
+  await expect(ceo.getByRole('radio', { name: 'Tablo' })).toBeChecked()
+  // sonraki testler için eski haline
+  await api.ok(api.call('PUT', '/ui-prefs/issues_view', { body: { value: 'list' } }))
 })

@@ -3,7 +3,7 @@ import type { Db } from '../db/connection.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
-import type { ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
+import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
 
 // TEK SQL YERİ (T-15, §20.7): çekirdek kaynakların tüm sorguları burada ve `Scope` parametresiyle yazılır; servisler
 // (`src/work/*.ts`, `repo.ts` hariç) `db.prepare` çağıramaz (eslint). Okumalar kapsamlıdır (`scope.where`); `raw*` ve
@@ -171,13 +171,17 @@ export class WorkRepo {
     return this.db.prepare(`SELECT f.* FROM phase f WHERE f.project_id = ? AND ${w.sql} ORDER BY f.start, f.id`).all(projectId, ...w.params) as PhaseRow[]
   }
 
-  insertState(s: StateRow): void {
+  insertState(s: Omit<StateRow, 'wip_limit'>): void {
     this.db.prepare('INSERT INTO issue_state (id, project_id, slug, name, color, position) VALUES (@id, @project_id, @slug, @name, @color, @position)').run(s)
   }
 
   listStates(scope: Scope, projectId: string): StateRow[] {
     const w = scope.where({ project: 's.project_id' })
     return this.db.prepare(`SELECT s.* FROM issue_state s WHERE s.project_id = ? AND ${w.sql} ORDER BY s.position`).all(projectId, ...w.params) as StateRow[]
+  }
+
+  setStateWip(id: string, wip: number | null): void {
+    this.db.prepare('UPDATE issue_state SET wip_limit = ? WHERE id = ?').run(wip, id)
   }
 
   stateBySlug(projectId: string, slug: string): StateRow | null {
@@ -436,6 +440,30 @@ export class WorkRepo {
   activityOf(scope: Scope, issueId: string): ActivityRow[] {
     const cust = scope.customer ? " AND visibility = 'customer'" : ''
     return this.db.prepare(`SELECT * FROM issue_activity WHERE issue_id = ?${cust} ORDER BY at, id`).all(issueId) as ActivityRow[]
+  }
+
+  /** Yorum sayıları (tek SQL, N+1 yok): kapsamda görünen yorumlar. */
+  commentCounts(scope: Scope, issueIds: readonly string[]): Map<string, number> {
+    const out = new Map<string, number>()
+    if (!issueIds.length) return out
+    const cust = scope.customer ? " AND visibility = 'customer'" : ''
+    for (const r of this.db.prepare(`SELECT record_id, COUNT(*) AS c FROM comment WHERE record_type = 'issue' AND record_id IN (${placeholders(issueIds.length)})${cust} GROUP BY record_id`).all(...issueIds) as Array<{ record_id: string; c: number }>) out.set(r.record_id, r.c)
+    return out
+  }
+
+  /** Birleşik akış kaynağı: bir işe ait başarılı denetim satırları (yazma eylemleri; okuma satırı yok). */
+  auditOfIssue(issueId: string): AuditFeedRow[] {
+    return this.db
+      .prepare(
+        `SELECT a.id, a.at, a.actor_kind, a.actor_id, a.via, a.action, a.before, a.after, a.summary, g.display_name AS actor_name
+         FROM audit_event a LEFT JOIN agent g ON a.actor_kind = 'agent' AND g.id = a.actor_id
+         WHERE a.record_type = 'issue' AND a.record_id = ? AND a.result = 'ok' ORDER BY a.seq DESC`,
+      )
+      .all(issueId) as AuditFeedRow[]
+  }
+
+  agentNames(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT id, display_name FROM agent').all() as Array<{ id: string; display_name: string }>).map((r) => [r.id, r.display_name]))
   }
 
   insertComment(c: CommentRow): void {

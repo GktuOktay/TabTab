@@ -59,6 +59,11 @@ export function createMockRepo(): Repo {
       },
     },
     issues: {
+      activity: UNSUPPORTED,
+      setWipLimit: async (projectId, stateId, limit) => {
+        const s = st().setStateWip(projectId, stateId, limit)
+        return s ? succeed(s) : FORBIDDEN()
+      },
       page: UNSUPPORTED,
       list: async () => succeed(st().issues),
       get: async (id) => {
@@ -316,6 +321,8 @@ export function createMockRepo(): Repo {
     runner: { settings: UNSUPPORTED, updateSettings: UNSUPPORTED, metrics: UNSUPPORTED, addBaseline: UNSUPPORTED },
     plans: { set: UNSUPPORTED, ensure: UNSUPPORTED, summary: UNSUPPORTED, createItem: UNSUPPORTED, patchItem: UNSUPPORTED, deleteItem: UNSUPPORTED, exportUrl: () => '' },
     views: {
+      uiPrefs: UNSUPPORTED,
+      setUiPref: UNSUPPORTED,
       list: async (list) => succeed(savedViews.filter((v) => !list || v.list === list)),
       create: async (d) => {
         if (savedViews.filter((v) => v.list === d.list).length >= 50) return fail('validation_failed', 'Bu liste için en çok 50 görünüm.', 422)

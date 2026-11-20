@@ -5,7 +5,7 @@ import { keyNumber } from '../../mocks/format'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { DATA_SOURCE, type RefInfo } from '../../repo'
 import { useServerList } from '../../data/pages'
-import { useRefs, usePlanRecords, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
+import { useRefs, usePhaseBrief, usePlanRecords, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpecs } from '../../data'
 import type { Decision, Project, Question, Visibility } from '@tabtab/domain'
 import { QUESTION_STATUS } from './labels'
 
@@ -125,9 +125,9 @@ function useHttpRoundQuestions(roundId: string | undefined): Question[] {
 /** Bir soru turunun soruları (görünürlük çağıranda). */
 export const useRoundQuestions: (roundId: string | undefined) => Question[] = DATA_SOURCE === 'http' ? useHttpRoundQuestions : useMockRoundQuestions
 
-export function usePhaseName(phaseId: string | null): string {
-  const phases = usePlanRecords('phases')
-  return phaseId ? (phases.find((p) => p.id === phaseId)?.title ?? '') : ''
+/** Fazın adı. http: proje özeti ucundan (tüm faz listesi çekilmez); `projectId` o yüzden gerekir. */
+export function usePhaseName(phaseId: string | null, projectId?: string): string {
+  return usePhaseBrief(projectId, phaseId)?.title ?? ''
 }
 
 export function useProjectOf(projectId: string | undefined): Project | undefined {

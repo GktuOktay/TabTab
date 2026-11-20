@@ -15,6 +15,7 @@ import { GROUP_NAME, GROUP_OPTIONS, LAYOUT_PARAM, PRIORITY_LABEL, PRIORITIES, la
 import { useIssueRows } from './rows'
 import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
+import { saveIssuesView, useIssuesViewSync } from './viewPref'
 import { CalendarView, TableView, TimelineView } from './views2'
 import './issues.css'
 
@@ -42,23 +43,26 @@ export function IssuesPage() {
   const saved = useSavedViews()
   const { createIssue } = useActions()
   const to = useScopedTo()
-  const issuesView = usePreferences((p) => p.issuesView)
   const setIssuesView = usePreferences((p) => p.setIssuesView)
 
   // Düzen: adres (`?v=`, eski `pano` dahil) > kullanıcının son seçimi > tek proje kapsamında Kanban. Seçim hatırlanır.
   const vParam = layoutFromParam(params.get('v'))
   const single = scope.projects.length === 1
   const booted = useRef(false)
+  const viewSynced = useIssuesViewSync()
   useEffect(() => {
+    if (!viewSynced) return // son görünüm sunucudan gelene dek bekle (http); mock'ta hemen
     const first = !booted.current
     booted.current = true
-    const target: Layout | null = vParam ?? (first ? (issuesView ? normalizeLayout(issuesView) : single ? 'kanban' : null) : null)
+    const last = usePreferences.getState().issuesView
+    const target: Layout | null = vParam ?? (first ? (last ? normalizeLayout(last) : single ? 'kanban' : null) : null)
     if (target && target !== display.layout) display.set({ layout: target })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vParam])
+  }, [vParam, viewSynced])
   const chooseLayout = (l: Layout) => {
     display.set({ layout: l })
     setIssuesView(l)
+    saveIssuesView(l)
     setParams((prev) => { const p = new URLSearchParams(prev); p.set('v', LAYOUT_PARAM[l]); return p }, { replace: true })
   }
 

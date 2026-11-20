@@ -17,6 +17,8 @@ import {
   PageQuery,
   ProjectPatch,
   SetParentInput,
+  ActivityQuery,
+  UpdateStateInput,
 } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import { assertCursorShape } from '../core/paging.js'
@@ -90,6 +92,11 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
   ] as const) {
     app.get(`/projects/:id(${PROJ})/${path}`, { config: READ('project') }, async (request) => projects[fn](principalOf(request), id(request)))
   }
+
+  app.patch(`/projects/:id(${PROJ})/states/:stateId(${KEY})`, { config: { action: 'updateState', recordType: 'project' } }, async (request, reply) => {
+    const input = parse(UpdateStateInput, request.body)
+    return audited(reply, projects.setStateWip(writeCtx(request), id(request), id(request, 'stateId'), input.wipLimit))
+  })
 
   app.post(`/projects/:id(${PROJ})/links`, { config: { action: 'addProjectLink', recordType: 'project' } }, async (request, reply) => {
     const body = audited(reply, projects.addLink(writeCtx(request), id(request), parse(CreateProjectLinkInput, request.body)))
@@ -184,6 +191,11 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const { row, body } = issues.get(principalOf(request), id(request))
     setEtag(reply, row.id, row.version)
     return body
+  })
+
+  app.get(`/issues/:id(${KEY})/activity`, { config: READ('issue') }, async (request) => {
+    assertCursorShape(q(request).cursor, 1)
+    return issues.feed(principalOf(request), id(request), parse(ActivityQuery, request.query))
   })
 
   app.patch(`/issues/:id(${KEY})`, { config: { action: 'updateIssue', recordType: 'issue', idem: 'optional' } }, async (request, reply) => {

@@ -2,8 +2,7 @@ import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { TriangleAlert } from 'lucide-react'
 import { Card, EmptyState, Lozenge, PageHeader } from '../../ui'
-import { usePlanRecords, useCustomerView, useProjectRecords } from '../../data'
-import { visibleRecords } from '../../mocks/selectors'
+import { useGoalData } from '../../data'
 import './dashboard.css'
 
 const REQ_STATUS = { new: 'Yeni', planned: 'Planlandı', in_progress: 'Sürüyor', delivered: 'Teslim edildi', rejected: 'Reddedildi' } as const
@@ -11,8 +10,7 @@ const REQ_TONE = { new: 'q', planned: 'def', in_progress: 'prog', delivered: 'do
 
 export function GoalPage() {
   const { projectId = '' } = useParams()
-  const reqs = useProjectRecords('requirements', projectId)
-  const goal = useGoal(projectId)[0]
+  const { goal, reqs } = useGoalData(projectId)
   const byObjective = useMemo(() => {
     const m = new Map<number, typeof reqs>()
     const loose: typeof reqs = []
@@ -54,10 +52,4 @@ export function GoalPage() {
       </div>
     </>
   )
-}
-
-function useGoal(projectId: string) {
-  const all = usePlanRecords('goals')
-  const cv = useCustomerView()
-  return useMemo(() => visibleRecords(all.filter((g) => g.projectId === projectId), cv), [all, projectId, cv])
 }

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Bot, Map, RefreshCw } from 'lucide-react'
 import { Popover, cx } from '../ui'
-import { useActiveProject, useAgentList, usePlanRecords } from '../data'
+import { useActiveProject, useAgentList, usePhaseBrief } from '../data'
 import { useOverlays } from './overlays'
 
 const VERSION = 'v0.1.0'
@@ -11,8 +11,7 @@ const SYNC_TIME = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2
 export function StatusBar() {
   const agents = useAgentList()
   const project = useActiveProject()
-  const phases = usePlanRecords('phases')
-  const phase = phases.find((p) => p.id === project?.activePhaseId)
+  const phase = usePhaseBrief(project?.id, project?.activePhaseId)
   const setPalette = useOverlays((s) => s.setPalette)
 
   const busy = agents.filter((a) => a.status === 'working' || a.status === 'stuck')
