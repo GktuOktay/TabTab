@@ -2569,6 +2569,9 @@
               "canceled",
               null
             ]
+          },
+          "sortKey": {
+            "type": "string"
           }
         },
         "required": [
@@ -3012,6 +3015,9 @@
               "canceled",
               null
             ]
+          },
+          "sortKey": {
+            "type": "string"
           }
         },
         "required": [
@@ -3281,6 +3287,34 @@
           "stateId": {
             "type": "string",
             "minLength": 1
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "after": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "ULID",
+                "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+              }
+            },
+            "required": [
+              "after",
+              "before"
+            ],
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
@@ -22826,10 +22860,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "sort=<alan>:<asc|desc>,… ; alanlar: updated, created, priority, due, sequence, name"
+              "description": "sort=<alan>:<asc|desc>,… ; alanlar: updated, created, priority, due, sequence, name, manual"
             },
             "required": false,
-            "description": "sort=<alan>:<asc|desc>,… ; alanlar: updated, created, priority, due, sequence, name",
+            "description": "sort=<alan>:<asc|desc>,… ; alanlar: updated, created, priority, due, sequence, name, manual",
             "name": "sort",
             "in": "query"
           },
