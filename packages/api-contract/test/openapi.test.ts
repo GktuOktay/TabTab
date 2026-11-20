@@ -80,6 +80,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/projects/{id}/agent-kit'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
       // Haftalık CEO özeti
       ['get', '/digests/this-week'], ['get', '/digests/{id}'], ['post', '/digests:generate'],
+      // Taşıma paketi (spec-0008)
+      ['post', '/exports'], ['get', '/exports/{id}'], ['get', '/exports/{id}/events'], ['get', '/exports/{id}/download'], ['post', '/imports'], ['get', '/imports/{id}'], ['post', '/imports/{id}/apply'], ['get', '/imports/{id}/events'], ['get', '/imports/{id}/job'], ['delete', '/imports/{id}'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
     ]

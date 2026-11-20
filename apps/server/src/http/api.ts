@@ -32,6 +32,7 @@ import { registerCaptureRoutes } from '../capture/routes.js'
 import { registerPlanRoutes } from '../plans/routes.js'
 import { registerDashboardRoutes } from '../dashboard/routes.js'
 import { registerSummaryRoutes } from '../summary/routes.js'
+import { registerTransferRoutes } from '../transfer/routes.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
@@ -227,4 +228,5 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerDigestRoutes(app, deps)
   registerGlossaryRoutes(app, deps)
   registerAgentKitRoutes(app, deps)
+  registerTransferRoutes(app, deps)
 }

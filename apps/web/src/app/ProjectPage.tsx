@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Card, ProjectBadge, TabPanel, Tabs } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
@@ -10,6 +10,7 @@ import { lazyPage } from './lazyPage'
 // Git sekmesi api-contract (zod) ister: ana pakete girmez, ilk açılışta yüklenir (zodConfig önce çalışmış olur; CSP/Trusted Types).
 const GitTab = lazy(() => import('../features/git/GitTab').then((m) => ({ default: m.GitTab })))
 const OverviewPage = lazyPage(() => import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })))
+const ExportProjectDialog = lazy(() => import('../features/transfer/ExportProjectDialog').then((m) => ({ default: m.ExportProjectDialog })))
 const GoalPage = lazyPage(() => import('../features/dashboard/GoalPage').then((m) => ({ default: m.GoalPage })))
 
 const TABS = [
@@ -25,6 +26,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const project = useProject(projectId)
   const [params, setParams] = useSearchParams()
   const { openProjectForm } = useOverlays()
+  const [exporting, setExporting] = useState(false)
   const list = useMemo(() => (project ? [project] : []), [project])
   const stats = useProjectStats(list)
   if (!project) return <>{notFound}</>
@@ -46,6 +48,9 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
         <Link to="/projeler" className="subtle small">
           Tüm projeler
         </Link>
+        <Button size="sm" variant="subtle" onClick={() => setExporting(true)}>
+          Projeyi dışa aktar
+        </Button>
       </div>
       <Tabs aria-label="Proje bölümleri" idPrefix="proje" items={TABS} value={tab} onChange={setTab} />
       <TabPanel idPrefix="proje" id="ozet" value={tab}>
@@ -73,10 +78,18 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
             <br />
             <b>Durum:</b> {PROJECT_STATUS[project.status]}
           </p>
-          <Button onClick={() => openProjectForm(project.id)}>Proje bilgilerini düzenle</Button>
+          <div className="row u-margin-bottom-12_gap-12">
+            <Button onClick={() => openProjectForm(project.id)}>Proje bilgilerini düzenle</Button>
+            <Button variant="subtle" onClick={() => setExporting(true)}>Projeyi dışa aktar</Button>
+          </div>
           <p className="subtlest small">Ad, logo, renk, müşteri, tarihler, ajanlar, etiketler ve bağlantılar düzenlenebilir. İş akışı durumları sonraki sürümde.</p>
         </Card>
       </TabPanel>
+      {exporting && (
+        <Suspense fallback={null}>
+          <ExportProjectDialog open onClose={() => setExporting(false)} project={{ id: project.id, code: project.key, title: project.title }} />
+        </Suspense>
+      )}
     </>
   )
 }

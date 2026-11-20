@@ -98,6 +98,22 @@ export interface SignatureRow {
   revoked_at: string | null
   revoked_reason: string | null
   credential_revoked_at: string | null
+  /** 1: başka örnekten paketle geldi (spec-0008); `imported_from` özgün kimlikleri taşır. */
+  imported: number
+  imported_from: string | null
+}
+
+/** İçe aktarılan imzada kanıt, özgün spec kimliğiyle (paketteki) doğrulanır; yerelde kimlik yeniden üretilmiş olabilir. */
+export function proofSpecId(s: Pick<SignatureRow, 'spec_id' | 'imported' | 'imported_from'>): string {
+  if (s.imported === 1 && s.imported_from) {
+    try {
+      const v = (JSON.parse(s.imported_from) as { specId?: unknown }).specId
+      if (typeof v === 'string' && v.length > 0) return v
+    } catch {
+      /* bozuk: yerel kimlik */
+    }
+  }
+  return s.spec_id
 }
 
 export interface ApprovalRow {
@@ -271,7 +287,7 @@ export class SpecRepo {
     this.db.prepare("INSERT OR IGNORE INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', x'', 0, 'Oturum imzası', ?, ?)").run(at, at)
   }
 
-  insertSignature(s: Omit<SignatureRow, 'revoked_at' | 'revoked_reason' | 'credential_revoked_at'>): void {
+  insertSignature(s: Omit<SignatureRow, 'revoked_at' | 'revoked_reason' | 'credential_revoked_at' | 'imported' | 'imported_from'>): void {
     this.db
       .prepare(
         `INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method, proof_kind)

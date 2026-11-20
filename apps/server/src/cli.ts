@@ -21,11 +21,12 @@ import { backupSnapshotJob } from './jobs/handlers.js'
 import { NotificationService } from './notifications/service.js'
 import { UpdateService } from './update/service.js'
 import { runDocsSync, runImportBookStack, runImportPlane, runImportVerify } from './cli/b3.js'
+import { runExport, runImport } from './cli/transfer.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | export (--project KOD… | --all) --out dosya.tabtab (--passphrase-file f | --no-encrypt) | import <dosya.tabtab> [--passphrase-file f] [--dry-run] [--map "KOD=merge|new:YENI|skip"] | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`, eski) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4); ikisi de yalnız isteğe bağlı passkey içindir
@@ -182,6 +183,10 @@ async function main(argv: string[]): Promise<number> {
       return runImportPlane(config, logger, rest)
     case 'import-verify':
       return runImportVerify(config, logger, rest)
+    case 'export':
+      return runExport(config, logger, rest)
+    case 'import':
+      return runImport(config, logger, rest)
     case 'demo-seed': {
       // §14.3: yalnız üretim dışında ve boş veritabanında; örnek imzalar geçersizdir.
       if (config.env === 'production') {

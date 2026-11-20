@@ -1,7 +1,7 @@
 import { verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { signChallenge } from '@tabtab/domain'
 import { b64url } from '../auth/crypto.js'
-import type { SignatureRow, SpecRepo } from './repo.js'
+import { proofSpecId, type SignatureRow, type SpecRepo } from './repo.js'
 
 /**
  * İmzanın WebAuthn kanıtını saklanan baytlardan yeniden doğrular (§10.3 `signatureValid`): challenge (specId, versionN,
@@ -20,7 +20,7 @@ export async function webauthnSignatureValid(repo: SpecRepo, sig: SignatureRow):
         response: { clientDataJSON: b64url(sig.client_data_json), authenticatorData: b64url(sig.authenticator_data), signature: b64url(sig.sig) },
         clientExtensionResults: {},
       },
-      expectedChallenge: b64url(signChallenge({ specId: sig.spec_id, versionN: sig.version_n, bodyHash: sig.body_hash, nonce: sig.nonce })),
+      expectedChallenge: b64url(signChallenge({ specId: proofSpecId(sig), versionN: sig.version_n, bodyHash: sig.body_hash, nonce: sig.nonce })),
       expectedOrigin: sig.origin,
       expectedRPID: sig.rp_id,
       expectedType: 'webauthn.get',
