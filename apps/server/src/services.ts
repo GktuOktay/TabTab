@@ -42,6 +42,7 @@ import { DocsRepo } from './docs/repo.js'
 import { DocsService } from './docs/service.js'
 import { DiagramExtraService } from './docs/diagram-extra.js'
 import { FileService } from './files/service.js'
+import { ProjectIoService } from './projectio/service.js'
 import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
@@ -102,6 +103,7 @@ export interface Services {
   files: FileService
   search: SearchService
   importer: ImportService
+  projectIo: ProjectIoService
   planeImporter: PlaneImportService
   /** İlk kurulum sihirbazı */
   setup: SetupService
@@ -217,6 +219,7 @@ export function createServices(d: ServicesDeps): Services {
     files,
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs, files),
+    projectIo: new ProjectIoService(core),
     planeImporter: new PlaneImportService(core, projects),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     agentWork: new AgentWorkService(core),

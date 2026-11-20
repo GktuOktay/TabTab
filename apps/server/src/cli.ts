@@ -20,12 +20,13 @@ import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
 import { backupSnapshotJob } from './jobs/handlers.js'
 import { NotificationService } from './notifications/service.js'
 import { UpdateService } from './update/service.js'
+import { runProject } from './cli/project-io.js'
 import { runDocsSync, runImportBookStack, runImportPlane, runImportVerify } from './cli/b3.js'
 
 // Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | project export <id|kod> -o <dosya> | project import <dosya> [--code <KOD>] | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
 
 /**
  * Kayıt (`enroll-code`, eski) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4); ikisi de yalnız isteğe bağlı passkey içindir
@@ -174,6 +175,8 @@ async function main(argv: string[]): Promise<number> {
     case 'enroll-code':
     case 'recover':
       return issueCode(config, cmd === 'enroll-code' ? 'enroll' : 'recovery', logger)
+    case 'project':
+      return runProject(config, logger, rest)
     case 'docs-sync':
       return runDocsSync(config, logger, rest)
     case 'import-bookstack':
