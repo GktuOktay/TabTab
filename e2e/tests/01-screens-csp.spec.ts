@@ -1,4 +1,4 @@
-import { test, expect } from '../support/fixtures.js'
+import { test, expect, settleBudget, waitForBudget } from '../support/fixtures.js'
 import { BODY_V1, projectCode } from '../support/seed.js'
 
 // Dosya adı 01-: kovayı diğer testlerden önce tüketir. Üretimde başlığı Caddy verir (deploy/Caddyfile, KA-25a); burada aynı CSP belge yanıtlarına eklenir.
@@ -36,12 +36,10 @@ test('KA-25b: Caddy CSP tam (Trusted Types dahil) altında ekranlar açılır', 
   const paths = ['/', '/isler', '/isler?v=kanban', '/isler/cycle', '/isler/moduller', `/isler/${issue.id}`, '/plan', '/sorular', ...(q ? [`/sorular/${q.id}`] : []), '/kararlar', '/kararlar/zaman', '/ajanlar/karne', '/sozluk', '/specler', `/specler/${spec.id}`, '/onaylar', '/bildirimler', '/projeler', `/projeler/${p.id}`, '/ayarlar', '/ayarlar?t=denetim', '/ayarlar?t=ajanlar', '/ayarlar?t=baglanma']
   try {
     for (const path of paths) {
+      // Sayfa başına ~15 API çağrısı: önce CEO kovasında yer açılmasını bekle (429 konsol hatası oluşmasın), sonra yükle.
+      await waitForBudget(20)
       await ceo.goto(path)
-      // Sayfa başına ~15 API çağrısı: CEO kovası (600/dk) dolarsa pencere açılana kadar bekle.
-      for (let i = 0; i < 3 && (await ceo.getByRole('button', { name: 'Yeniden dene' }).isVisible()); i++) {
-        await ceo.waitForTimeout(20_000)
-        await ceo.goto(path)
-      }
+      await settleBudget(ceo, path)
       await expect(ceo.getByRole('button', { name: 'Hesap' }), path).toBeVisible()
       await ceo.waitForLoadState('networkidle')
       await expect(ceo.getByText('Sayfa bulunamadı'), `${path}: 404 sayfası`).toHaveCount(0)
