@@ -84,6 +84,7 @@ beforeAll(async () => {
         paused: 0,
         blocked_by_spec_id: null,
         blocked_prev_status: null,
+        sort_key: `${String(i).padStart(8, '0')}5`,
       })
     }
     for (let i = 0; i < QUESTIONS; i++) {
