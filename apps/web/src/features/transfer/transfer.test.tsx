@@ -85,7 +85,7 @@ describe('Ayarlar > Taşıma: içe aktarma', () => {
     fireEvent.change(screen.getByLabelText('SR için eylem'), { target: { value: 'new' } })
     expect((screen.getByLabelText('Yeni kod') as HTMLInputElement).value).toBe('SRA')
     fireEvent.click(screen.getByRole('button', { name: 'İçe aktar' }))
-    await waitFor(() => expect(apply).toHaveBeenCalledWith('imp1', { mappings: [{ projectId: 'p1', action: 'new', newCode: 'SRA' }], dryRun: false, confirmMerge: false }))
+    await waitFor(() => expect(apply).toHaveBeenCalledWith('imp1', { mappings: [{ projectId: 'p1', action: 'new', newCode: 'SRA' }], dryRun: false, confirmMerge: true }))
     await waitFor(() => expect(push).not.toBeNull())
     push!(job({ kind: 'import', state: 'done', result: { dryRun: false, groups: [{ id: 'p1', code: 'SR', action: 'new', projectId: 'n1', resultCode: 'SRA', inserted: { issue: 3 }, updated: {}, keptLocal: 0, same: 0, conflicts: [], files: { written: 1, reused: 0, missing: 0 }, status: 'applied' }] } }))
     expect(await screen.findByText(/3 eklendi/)).toBeTruthy()

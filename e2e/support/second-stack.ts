@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +31,10 @@ export async function startSecondStack(): Promise<SecondStack> {
   const port = await freePort()
   const origin = `http://localhost:${port}`
   mkdirSync(join(dir, 'repos'))
+  // Kurulum sihirbazının yedek adımı (global kurulumla aynı sahte age): sihirbaz tamamlanabilsin.
+  writeFileSync(join(dir, 'backup.pub'), 'age1' + 'q'.repeat(58) + '\n')
+  writeFileSync(join(dir, 'fake-age.sh'), '#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncp "$5" "$4"\n')
+  chmodSync(join(dir, 'fake-age.sh'), 0o755)
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',
     NODE_ENV: 'development',
@@ -43,6 +47,9 @@ export async function startSecondStack(): Promise<SecondStack> {
     TABTAB_JOBS: 'off',
     TABTAB_LOG_LEVEL: 'warn',
     TABTAB_WEB_DIR: join(first, 'web'),
+    TABTAB_BACKUP_DIR: join(dir, 'backups'),
+    TABTAB_BACKUP_RECIPIENTS: join(dir, 'backup.pub'),
+    TABTAB_AGE_BIN: join(dir, 'fake-age.sh'),
     TABTAB_GIT_ROOT: join(dir, 'repos'),
     TABTAB_GIT_EXECUTOR: 'fake',
   }
