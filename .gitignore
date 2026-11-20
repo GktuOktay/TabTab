@@ -8,3 +8,5 @@ graphify-out/
 .claude/worktrees/
 e2e/reports/
 .dev-data/
+deploy/backup.key
+deploy/backup.pub

@@ -12,12 +12,13 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/domain/package.json packages/domain/
 COPY packages/api-contract/package.json packages/api-contract/
-# Yaşam döngüsü betikleri kapalı (§20.12); yalnız better-sqlite3 için `npm rebuild` (ön derlenmiş glibc ikilisi;
-# bulunamazsa kaynaktan derleme için araçlar bu geçici aşamada kurulur, çalışma imajına girmez).
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
- && rm -rf /var/lib/apt/lists/* \
- && npm ci --omit=dev --ignore-scripts -w apps/server \
- && npm rebuild better-sqlite3 -w apps/server
+# Yaşam döngüsü betikleri kapalı (§20.12). better-sqlite3 paketle gelen ön derlenmiş ikiliyi (prebuilds/) yükler; yüklenemezse
+# kaynaktan derleme için araçlar bu geçici aşamada kurulur (çalışma imajına girmez).
+RUN npm ci --omit=dev --ignore-scripts -w apps/server \
+ && { node -e "new (require('better-sqlite3'))(':memory:').close()" \
+      || { apt-get update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3 make g++ \
+           && rm -rf /var/lib/apt/lists/* \
+           && npm rebuild better-sqlite3 -w apps/server --build-from-source; }; }
 
 # ---- Derleme: tüm çalışma alanları + ön yüz ----
 FROM ${NODE_IMAGE} AS build
@@ -51,7 +52,7 @@ COPY --from=build /app/apps/web/dist ./apps/web/dist
 COPY templates/agent ./templates/agent
 
 # Şifreli yedek için `age` (§14.2, T-8b).
-RUN apt-get update && apt-get install -y --no-install-recommends age \
+RUN apt-get update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends age \
  && rm -rf /var/lib/apt/lists/*
 
 # Adlandırılmış hacim ilk bağlamada bu sahipliği miras alır; root olmayan kullanıcı yazabilir.
