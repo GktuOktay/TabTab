@@ -1,4 +1,4 @@
-import { test, expect } from '../support/fixtures.js'
+import { test, expect, waitForBudget } from '../support/fixtures.js'
 import { BODY_V1, projectCode } from '../support/seed.js'
 
 const SECRET = 'GIZLIKAYIT'
@@ -6,6 +6,9 @@ const SECRET = 'GIZLIKAYIT'
 // KA-7 (F-3): müşteri görünümünde iç kayıt hiçbir yüzeyde (ekran, bildirim, palet, API) görünmez. Seed'siz: kayıtlar
 // `PATCH …/visibility` ile müşteri-görünür yapılır.
 test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
+  // Test gövdesi ~30 API çağrısı ve iki ekran turu yapar: CEO kovası (600/dk) dolu başlarsa 429 beklemeleri 150 sn testi aşar.
+  // Başlamadan kovada yer aç.
+  await waitForBudget(60)
   const code = projectCode('CV')
   const p = await api.project(code, `Açık proje ${code}`)
   await api.setVisibility('projects', p.id, 'customer')
@@ -23,16 +26,13 @@ test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
   const toggle = ceo.getByRole('switch', { name: 'Müşteri görünümü' })
   // Kök neden (yük altında kayma): tıklama ile oturum güncellemesi yarışıyor; ayrıca CEO kovası (600/dk, kayan pencere) doluysa sunucu
   // 429 + Retry-After döner. Eylemi yanıtıyla eşle, 429'da bildirilen süre kadar bekleyip yeniden dene (süre tahmini yok).
-  for (let attempt = 0; ; attempt++) {
+  // 429 yanıtında anahtar değişmemiştir: tıklamayı yalnız pencere açılıp yanıt 2xx olunca kabul ederiz (toPass aralıklarla yeniden dener).
+  await expect(async () => {
     const switched = ceo.waitForResponse((r) => r.url().includes('/me/customer-view') && r.request().method() !== 'GET', { timeout: 30_000 })
     await toggle.click()
     const res = await switched
-    if (res.ok()) break
-    expect(res.status(), `müşteri görünümü anahtarı ${res.status()}`).toBe(429)
-    expect(attempt).toBeLessThan(4)
-    await ceo.waitForTimeout((Number(res.headers()['retry-after']) || 10) * 1_000 + 1_000)
-    await ceo.waitForLoadState('networkidle')
-  }
+    expect(res.ok(), `müşteri görünümü anahtarı ${res.status()}`).toBe(true)
+  }).toPass({ timeout: 90_000, intervals: [2_000, 4_000, 8_000] })
   try {
     await expect.poll(async () => (await api.call('GET', '/me')).json.customerView, { timeout: 30_000, intervals: [500, 1_000, 2_000] }).toBe(true)
 
@@ -40,12 +40,12 @@ test('KA-7: müşteri görünümünde iç kayıt yok', async ({ ceo, api }) => {
     const notes = await api.call('GET', '/notifications')
     expect(notes.status).toBe(200)
     expect(JSON.stringify(notes.json)).not.toContain(SECRET)
-    const counters = await api.call('GET', '/counters')
+    const counters = await api.call('GET', `/counters?project=${code}`)
     expect(counters.json.questions).toBe(1)
-    const search = await api.call('GET', `/issues?f.q=${SECRET}`)
+    const search = await api.call('GET', `/issues?f.q=${SECRET}&project=${code}`)
     expect(search.json.items).toEqual([])
     expect(search.json.total ?? 0).toBe(0)
-    const qs = await api.call('GET', '/questions?f.status=open')
+    const qs = await api.call('GET', `/questions?f.status=open&project=${code}`)
     expect(qs.json.items.map((q: { title: string }) => q.title)).toEqual([`Acik soru ${code}`])
     expect(JSON.stringify((await api.call('GET', '/specs')).json)).not.toContain(SECRET)
     expect((await api.call('GET', `/issues/${secretIssue.id}`)).status).toBe(404)

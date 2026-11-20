@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect } from '../support/fixtures.js'
+import { test, expect, settleBudget } from '../support/fixtures.js'
 
 // Erişilebilirlik (WCAG 2.0/2.1 A + AA): ana ekranlar açık ve koyu temada taranır; yalnız ciddi (serious) ve kritik (critical) ihlaller başarısız sayılır.
 const ROUTES = ['/', '/isler', '/isler?v=kanban', '/sorular', '/kararlar', '/specler', '/onaylar', '/sohbet', '/belgeler', '/mimari', '/ara', '/ayarlar', '/yardim']
@@ -12,10 +12,7 @@ for (const scheme of SCHEMES) {
       await ceo.emulateMedia({ colorScheme: scheme })
       try {
         await ceo.goto(path)
-        for (let i = 0; i < 3 && (await ceo.getByRole('button', { name: 'Yeniden dene' }).isVisible()); i++) {
-          await ceo.waitForTimeout(20_000)
-          await ceo.goto(path)
-        }
+        await settleBudget(ceo, path)
         // Yardım, uygulama kabuğunun (üst çubuk "Hesap") dışında bağımsız rota: hazır olma işareti sayfa başlığıdır.
         const ready = path === '/yardim' ? ceo.getByRole('heading', { name: 'Yardım' }).first() : ceo.getByRole('button', { name: 'Hesap' })
         await expect(ready).toBeVisible()

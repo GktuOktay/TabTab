@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 // CEO REST istemcisi: tarayıcı sayfası içinde `fetch` (aynı origin, çerez, Origin başlığı). İmza/onay oturumla yapılır (ADR-0008);
 // isteğe bağlı passkey kanıtı yalnız `passkey` testlerinde kullanılır. Tohum veri ve doğrulama içindir; ekran eylemleri testlerde arayüzden yapılır.
@@ -40,11 +40,13 @@ export class CeoApi {
     const unsafe = method !== 'GET' && method !== 'HEAD'
     for (let attempt = 0; attempt < 2; attempt++) {
       if (unsafe && !this.csrf) this.csrf = ((await this.raw('GET', '/me')).json as { csrfToken?: string }).csrfToken ?? null
-      let r = await this.raw(method, path, o)
       // CEO kovası sabit pencere (600/dk); pencere sınırında 429 gelebilir. Kural istek işlenmeden reddeder: beklemek ve yeniden denemek güvenlidir.
-      for (let wait = 0; r.status === 429 && wait < 6; wait++) {
-        await new Promise((ok) => setTimeout(ok, 10_000))
-        r = await this.raw(method, path, o)
+      // Sabit bekleme yerine, 429 kalkana dek yoklanır (en çok 60 sn).
+      let r = await this.raw(method, path, o)
+      if (r.status === 429) {
+        await expect
+          .poll(async () => (r = await this.raw(method, path, o)).status, { message: `${method} ${path}: CEO kovası açılmadı`, timeout: 60_000, intervals: [2_000, 4_000, 8_000] })
+          .not.toBe(429)
       }
       if (unsafe && r.status === 403 && (r.json as { code?: string })?.code === 'csrf' && attempt === 0) {
         this.csrf = null

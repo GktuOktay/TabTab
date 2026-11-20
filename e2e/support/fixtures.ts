@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
 import { CeoApi } from './ceo-api.js'
 
 interface State {
@@ -22,6 +22,24 @@ export async function waitForBudget(need = 450): Promise<void> {
     if (recent.length + need <= 600) return
     await new Promise((r) => setTimeout(r, 1_000))
   }
+}
+
+/**
+ * CEO kovası dolunca ekran "Yeniden dene" gösterir. Sabit bekleme yerine kovanın açılması sorgulanır: düğme kayboluncaya
+ * dek (en çok `timeout`) yeniden yüklenir. Düğme hiç kaybolmazsa süre dolunca beklenen durum (`false`) başarısız olur.
+ */
+export async function settleBudget(page: Page, path: string, timeout = 60_000): Promise<void> {
+  const retry = page.getByRole('button', { name: 'Yeniden dene' })
+  await expect
+    .poll(
+      async () => {
+        if (!(await retry.isVisible())) return false
+        await page.goto(path)
+        return retry.isVisible()
+      },
+      { message: `${path}: CEO kovası açılmadı`, timeout, intervals: [2_000, 4_000, 8_000] },
+    )
+    .toBe(false)
 }
 
 export interface Fixtures {
