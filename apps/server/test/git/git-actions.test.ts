@@ -170,7 +170,8 @@ describe('B4 gerçek git CLI yürütücüsü (yalnız geçici yerel depolar; ağ
     g(repo, 'checkout', '-q', 'main')
     const ex = new GitCliExecutor()
     const run = (kind: 'tag' | 'merge' | 'push', params: Record<string, string>) => ex.run({ actionId: 'ga1', kind, params, repoPath: repo })
-    expect((await run('tag', { tag: 'v1.0.0' })).ok).toBe(true)
+    const t1 = await run('tag', { tag: 'v1.0.0' })
+    expect(t1.ok, t1.output).toBe(true)
     expect(g(repo, 'tag', '-l')).toContain('v1.0.0')
     expect((await run('tag', { tag: 'v1.0.0' })).ok).toBe(false) // var olan etiket
     const m = await run('merge', { from: 'feat/x', into: 'main' })
