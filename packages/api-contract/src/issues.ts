@@ -15,6 +15,22 @@ export const IssueActivity = z
     at: IsoDateTime,
   })
   .openapi('IssueActivity')
+/** Birleşik etkinlik akışı (denetim günlüğü + yorumlar): kim, hangi kanaldan, hangi alan eskiden yeniye. */
+export const ActivityChange = z.strictObject({ field: z.string(), from: z.string().nullable(), to: z.string().nullable() }).openapi('ActivityChange')
+export const ActivityEntry = z
+  .strictObject({
+    id: z.string(),
+    at: IsoDateTime,
+    kind: z.enum(['created', 'changed', 'comment', 'relation', 'archived']),
+    actor: z.strictObject({ kind: z.enum(['ceo', 'agent', 'system']), id: z.string(), name: z.string() }),
+    via: z.enum(['rest', 'mcp', 'job', 'cli']),
+    summary: z.string(),
+    changes: z.array(ActivityChange),
+    text: z.string().optional(),
+  })
+  .openapi('ActivityEntry')
+export const ActivityQuery = z.strictObject({ cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).optional() }).openapi('ActivityQuery')
+export const ActivityPage = z.strictObject({ items: z.array(ActivityEntry), nextCursor: z.string().nullable(), total: z.number().int().min(0) }).openapi('ActivityPage')
 export const IssueRef = z.strictObject({ kind: z.enum(['spec', 'question', 'decision', 'delivery', 'doc']), id: z.string(), label: z.string() }).openapi('IssueRef')
 export const IssueAttachment = z.strictObject({ id: z.string(), name: z.string(), size: z.string(), at: z.string() }).openapi('IssueAttachment')
 
@@ -52,6 +68,8 @@ export const Issue = z
     blockedPrevStatus: IssueStatus.nullable().optional(),
     /** Kanban elle sıra anahtarı (kesirli dizin). */
     sortKey: z.string().optional(),
+    /** Yorum sayısı (SQL sayımı; liste satırında yorumlar yokken kartta gösterilir). */
+    commentCount: z.number().int().min(0).optional(),
   })
   .openapi('Issue')
 

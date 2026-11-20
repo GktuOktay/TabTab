@@ -102,9 +102,12 @@ export async function startStack(): Promise<Stack> {
     logs,
     cli,
     async stop() {
-      child.kill('SIGTERM')
-      await new Promise((r) => setTimeout(r, 300))
-      if (child.exitCode === null) child.kill('SIGKILL')
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise<void>((r) => child.once('exit', () => r()))
+        child.kill('SIGTERM')
+        await Promise.race([exited, new Promise((r) => setTimeout(r, 3_000))])
+      }
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
       rmSync(dir, { recursive: true, force: true })
     },
   }

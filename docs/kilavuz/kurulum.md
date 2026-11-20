@@ -11,6 +11,23 @@ Bu sayfa kurulumun özetidir. Komutların tamamı, beklenen çıktıları ve ger
 - Telefondan ya da başka cihazdan erişmek isterseniz TLS (Caddy) ve sabit yerel IP gerekir.
 - TabTab imajı GitHub'daki `release` iş akışından çıkan imzalı imajdır; imza doğrulanmadan yığın başlamaz.
 
+## Yerel derleme {#yerel-derleme}
+
+Henüz imzalı bir imaj yayımlanmadıysa (ya da yalnızca denemek istiyorsanız) imajı depodan kendi makinenizde derleyebilirsiniz. Docker ve Compose 2.24+ yeterlidir; `release.env`, `cosign` ve `age` gerekmez.
+
+```sh
+cd deploy
+TABTAB_LOCAL=1 TABTAB_BUILD=1 ./stack up      # imajı derler (tabtab:local), başlatır, sağlık denetimini bekler
+./stack tabtab logs                            # son satırda "İlk kurulum" kodu (süper admin için)
+```
+
+Sonra tarayıcıda `http://localhost:3000` adresini açın; kurulum sihirbazı süper admin oluşturmanızı ister. Aynı makineden kod gerekmez, başka cihazdan kurarsanız günlükteki kod gerekir. Sonraki komutlarda (`down`, `status`, `logs`) da `TABTAB_LOCAL=1 TABTAB_BUILD=1` ön ekini kullanın.
+
+- **İmza doğrulaması yoktur.** `./stack` her seferinde "yerel derleme: imza doğrulaması YOK, yalnız bu makine" uyarısını basar. Bu mod yalnız kendi makinenizde denemek içindir; ağa açmayın, başkasına dağıtmayın. Üretim için imzalı imaj kullanın.
+- **Yedek anahtarı:** `deploy/backup.pub` yoksa `age-keygen` (ana makinede yoksa derlenen imajdakiyle) ile bir anahtar çifti üretilir; **gizli anahtar `deploy/backup.key` dosyasına** yazılır (yalnız sahibine açık, git dışı). Bu dosyayı güvenli bir yere taşıyın; yedekleri yalnız o açar. Anahtar üretilemezse boş bir yer tutucu bağlanır ve kurulum sihirbazı yedek adımını uyarı olarak gösterir; yığın yine başlar.
+- **Veri hacmi:** `/data` adlandırılmış Docker hacmidir (Docker Desktop, Colima ve Linux'ta aynı); sahiplik imajdan gelir, elle `chown` gerekmez. Hacmi ana makine klasörüne bağlamayın.
+- **Güncelleme:** depoyu güncelleyip aynı komutu yeniden çalıştırın; imaj yeniden derlenir, veri hacmi kalır.
+
 ## Mimari {#mimari}
 
 TabTab tek bir yerel yığındır (yerel modda tek konteyner, `http://localhost:3000`). macOS sertleştirmeli kurulumda Colima sanal makinesinde iki konteyner (TabTab sunucusu ve Caddy) çalışır. Caddy `https://tabtab.home.arpa` adresini sunar. Adres yalnız bu Mac'ten (`127.0.0.1`) erişilir, ad kısıtlı bir yerel CA ile imzalanır. Veri (SQLite, dosyalar, şifreli yedekler) VM'deki hacimlerde durur. Ajanlar yalnız `/mcp` ve REST API'ye kendi token'larıyla bağlanır; Docker soketine ve CEO dosyalarına erişemez.

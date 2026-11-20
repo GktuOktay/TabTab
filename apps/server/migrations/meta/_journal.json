@@ -234,9 +234,16 @@
       "breakpoints": true
     },
     {
-      "idx": 3100,
+      "idx": 3000,
       "version": "6",
       "when": 1763439000000,
+      "tag": "3000_kanban_wip_ui_pref",
+      "breakpoints": true
+    },
+    {
+      "idx": 3100,
+      "version": "6",
+      "when": 1763439001000,
       "tag": "3100_transfer_bundle",
       "breakpoints": true
     }

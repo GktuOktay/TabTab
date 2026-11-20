@@ -54,8 +54,11 @@ export const Phase = z
   .openapi('Phase')
 
 export const IssueState = z
-  .strictObject({ id: z.string(), projectId: Ulid, slug: IssueStatus, name: z.string(), group: StateGroup, color: z.string(), order: z.number().int() })
+  .strictObject({ id: z.string(), projectId: Ulid, slug: IssueStatus, name: z.string(), group: StateGroup, color: z.string(), order: z.number().int(), wipLimit: z.number().int().min(1).max(1000).nullable().optional() })
   .openapi('IssueState')
+
+/** Durum güncelleme (yalnız CEO): Kanban sütunu WIP sınırı; `null` sınırı kaldırır. */
+export const UpdateStateInput = z.strictObject({ wipLimit: z.number().int().min(1).max(1000).nullable() }).openapi('UpdateStateInput')
 
 export const Label = z.strictObject({ id: Ulid, projectId: Ulid, name: z.string(), color: z.string() }).openapi('Label')
 

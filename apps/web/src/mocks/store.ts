@@ -297,6 +297,8 @@ export interface StoreActions {
   /** Aynı yamayı birçok işe uygular. Değişen iş sayısını döndürür. */
   bulkUpdate: (ids: string[], patch: IssuePatch, as?: Principal) => number
   addIssueComment: (id: string, text: string, as?: Principal) => boolean
+  /** Kanban sütunu WIP sınırı (null kaldırır). Yalnız CEO; durumu döndürür, reddedilirse null. */
+  setStateWip: (projectId: string, stateId: string, limit: number | null, as?: Principal) => IssueState | null
   /** Silmez; arşivler (archived = true). Ajan arşivleyemez. */
   archiveIssue: (id: string, as?: Principal) => boolean
   /** Üst iş ata/kaldır (null). Kendisi, kendi alt işi ya da başka proje reddedilir. */
@@ -680,8 +682,11 @@ export const useStore = create<MockStore>()((set, get) => ({
 
   setActiveProject: (activeProjectId) => set({ activeProjectId }),
   setScope: (ids) => {
-    const valid = [...new Set(ids)].filter((id) => get().projects.some((p) => p.id === id))
-    set(valid.length === 1 ? { scope: valid, activeProjectId: valid[0] } : { scope: valid })
+    // http modunda projeler sunucudandır (bu store'un örnek verisi değil): kimlikleri doğrulamak kapsam seçicinin (`useScopeSync`) işidir.
+    const http = import.meta.env.VITE_DATA_SOURCE === 'http'
+    const known = (id: string) => get().projects.some((p) => p.id === id)
+    const valid = [...new Set(ids)].filter((id) => http || known(id))
+    set(valid.length === 1 && known(valid[0]!) ? { scope: valid, activeProjectId: valid[0] } : { scope: valid })
   },
   setCustomerView: (customerView) => set({ customerView }),
 
@@ -1536,6 +1541,16 @@ export const useStore = create<MockStore>()((set, get) => ({
     }))
     ok(p, 'addIssueComment', 'issue', id, `${t.key}: ${clean.slice(0, 80)}`)
     return true
+  },
+
+  setStateWip: (projectId, stateId, limit, as) => {
+    const p = guard(as, 'updateState', 'project', projectId)
+    if (!p) return null
+    const cur = get().issueStates.find((x) => x.id === stateId && x.projectId === projectId)
+    if (!cur) return null
+    const next = { ...cur, wipLimit: limit }
+    set((s) => ({ issueStates: s.issueStates.map((x) => (x.id === stateId ? next : x)) }))
+    return next
   },
 
   archiveIssue: (id, as) => {

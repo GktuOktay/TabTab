@@ -317,7 +317,7 @@ export function QuestionDetailPage() {
   const nav = useRecordNav('questions', id)
   const customerView = useCustomerView()
   const { addQuestionComment } = useActions()
-  const phase = usePhaseName(q?.phaseId ?? null)
+  const phase = usePhaseName(q?.phaseId ?? null, q?.projectId)
   const back = `/sorular${search}`
   if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
   if (!q || !isVisible(q, { customerView })) return <NotFound what="Soru" back={back} />
