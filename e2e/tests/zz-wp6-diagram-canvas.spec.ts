@@ -90,6 +90,8 @@ test('WP-6: CEO işaretler → ajan MCP ile görür → öneri katmanı → kabu
 
 test('WP-6: CEO tuvali düzenler ve yeni sürüm olarak kaydeder; iğne konuşması iki yönlü; anlatım modu', async ({ ceo, api, origin }) => {
   await waitForBudget(520)
+  // Tam ekran satır içi tuvalden (520px) uzun olmalı: 720px yükseklikte pay kalmıyor, testin kendi görünüm alanı.
+  await ceo.setViewportSize({ width: 1280, height: 800 })
   const code = projectCode('WQ')
   const p = await api.project(code)
   const g = (await api.ok(api.call('POST', '/diagrams', { body: { projectId: p.id, title: `Akış ${code}`, body: BODY } }))).json

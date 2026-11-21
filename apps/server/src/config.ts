@@ -132,6 +132,8 @@ const schema = z.object({
   /** Yalnız yerel geliştirme: `1` ise `/dev/login` (passkey'siz CEO oturumu). development + loopback dışında süreç başlamaz. */
   TABTAB_DEV_LOGIN: z.enum(['1', '0']).default('0'),
   /** Oturum boşta kalma süresi (saat, kayan); varsayılan 12. Mutlak süre 7 gündür (ADR-0008). */
+  /** CEO oturumu istek sınırı (dakikada). Varsayılan 600; e2e tek oturumla tüm takımı koştuğu için yükseltir. */
+  TABTAB_CEO_RATE_PER_MIN: z.coerce.number().int().min(60).max(100_000).default(600),
   TABTAB_SESSION_IDLE_HOURS: z.coerce.number().min(0.05).max(168).default(12),
   TABTAB_VERSION: z.string().min(1).default('0.0.0-dev'),
   TABTAB_COMMIT: z.string().min(1).default('unknown'),
@@ -181,6 +183,8 @@ export type Config = Readonly<{
     ntfyTopic?: string
     ntfyTokenFile?: string
   }
+  /** CEO istek sınırı (dakikada). */
+  ceoRatePerMin: number
   /** Oturum boşta kalma süresi (ms). */
   sessionIdleMs: number
   /** `/dev/login` açık mı (yalnız development + loopback; `loadConfig` başka her durumda reddeder). */
@@ -256,6 +260,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ...(v.TABTAB_NTFY_TOPIC !== undefined ? { ntfyTopic: v.TABTAB_NTFY_TOPIC } : {}),
       ...(v.TABTAB_NTFY_TOKEN_FILE !== undefined ? { ntfyTokenFile: v.TABTAB_NTFY_TOKEN_FILE } : {}),
     },
+    ceoRatePerMin: v.TABTAB_CEO_RATE_PER_MIN,
     sessionIdleMs: Math.round(v.TABTAB_SESSION_IDLE_HOURS * 3_600_000),
     devLogin: v.TABTAB_DEV_LOGIN === '1',
     version: v.TABTAB_VERSION,

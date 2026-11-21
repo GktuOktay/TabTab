@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** e2e sunucusunun CEO istek sınırı (dakikada); `waitForBudget` aynı değeri kullanır. */
+export const CEO_RATE_PER_MIN = 20_000
+
 // Geçici DB ile gerçek sunucu + `VITE_DATA_SOURCE=http` ile derlenmiş ön yüz (sunucu statik sunar: üretimle aynı tek origin).
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -69,6 +72,8 @@ export async function startStack(): Promise<Stack> {
     TABTAB_DATA_DIR: dir,
     TABTAB_DB_FILE: dbFile,
     TABTAB_JOBS: 'off',
+    // Tek CEO oturumu tüm takımı koşar: 600/dk kovası CI sırasında tükenip zincirleme 429 zaman aşımı üretiyordu.
+    TABTAB_CEO_RATE_PER_MIN: String(CEO_RATE_PER_MIN),
     TABTAB_LOG_LEVEL: 'warn',
     TABTAB_WEB_DIR: webDir,
     // B4: geçici git kökü + SAHTE yürütücü (hiçbir git komutu yürütülmez; çağrılar `git-fake-executor.log` dosyasına yazılır).
