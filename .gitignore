@@ -10,3 +10,6 @@ e2e/reports/
 .dev-data/
 deploy/backup.key
 deploy/backup.pub
+
+# Compose yerel ayarları (gizli değer içerir)
+/.env

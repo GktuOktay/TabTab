@@ -17,7 +17,7 @@ TabTab, bir CEO'nun yapay zeka ajanlarıyla yürüttüğü işleri tek yerden y�
 | [Sık sorulan sorular](docs/kilavuz/sss.md) | Parola kaybı, isteğe bağlı passkey, yedek, geçiş |
 | [MCP bağlantısı](docs/kilavuz/mcp-baglantisi.md) | Ajan token'ı, kapsamlar, güvenli kayıt, hata kodları |
 | [API anahtarları](docs/kilavuz/api-anahtarlari.md) | Token türleri, saklama, webhook, REST ve OpenAPI |
-| [Penpot](docs/kilavuz/penpot.md) | Penpot kurulumu ve TabTab ile ilişkisi |
+| [Penpot](docs/kilavuz/penpot.md) | Uyumlu tasarım aracı Penpot: birlikte kullanım önerisi, edinme, bağlantı |
 
 Kılavuzlar uygulamanın içinde de **Yardım** (`/yardim`) sayfasında, aramayla birlikte okunur.
 
