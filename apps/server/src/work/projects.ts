@@ -34,6 +34,24 @@ export class ProjectService {
     return { row, body: mapProjectDetail(row, this.d.repo.projectLinks(row.id), scope) }
   }
 
+  /** Görünür tüm projelerin durum/etiket/cycle/modülü tek çağrıda (`GET /projects/meta`); kapsam ve görünürlük tek tek uçlarla aynı. */
+  meta(p: Principal) {
+    const scope = Scope.of(p)
+    const out = { states: [] as ReturnType<typeof mapState>[], labels: [] as ReturnType<typeof mapLabel>[], cycles: [] as ReturnType<typeof mapCycle>[], modules: [] as ReturnType<typeof mapModule>[] }
+    let cursor: string | undefined
+    do {
+      const page = this.d.repo.listProjects(scope, { cursor, limit: 200 })
+      for (const r of page.items) {
+        out.states.push(...this.d.repo.listStates(scope, r.id).map(mapState))
+        out.labels.push(...this.d.repo.listLabels(scope, r.id).map(mapLabel))
+        out.cycles.push(...this.d.repo.listWindows('cycle', scope, r.id).map(mapCycle))
+        out.modules.push(...this.d.repo.listWindows('module', scope, r.id).map(mapModule))
+      }
+      cursor = page.nextCursor ?? undefined
+    } while (cursor)
+    return out
+  }
+
   states(p: Principal, ref: string) {
     const scope = Scope.of(p)
     return this.d.repo.listStates(scope, mustProject(this.d.repo, scope, ref).id).map(mapState)

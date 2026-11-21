@@ -118,6 +118,40 @@ describe('T-16 okuma: projeler ve alt listeler', () => {
   })
 })
 
+describe('GET /projects/meta (toplu üst veri)', () => {
+  type Meta = { states: Array<{ projectId: string }>; labels: Array<{ projectId: string }>; cycles: Array<{ projectId: string }>; modules: Array<{ projectId: string }> }
+  it('CEO: tek tek uçların birleşimi; ajan yalnız token projelerini; kapsam ister', async () => {
+    w = await workEnv()
+    const sr = await w.project('SR')
+    const ia = await w.project('IA')
+    const all = body<Meta>(await w.ceo('GET', '/projects/meta'))
+    const per = async (path: string) => [...body<unknown[]>(await w.ceo('GET', `/projects/IA/${path}`)), ...body<unknown[]>(await w.ceo('GET', `/projects/SR/${path}`))]
+    expect(all.states).toHaveLength(14)
+    expect(new Set(all.states.map((x) => x.projectId))).toEqual(new Set([sr.id, ia.id]))
+    expect(all.states).toEqual(await per('states'))
+    expect(all.labels).toEqual(await per('labels'))
+    expect(all.cycles).toEqual([])
+    expect(all.modules).toEqual([])
+
+    const a = await w.agent('reader', ['read'], ['IA'])
+    const mine = body<Meta>(await a.req('GET', '/projects/meta'))
+    expect(new Set(mine.states.map((x) => x.projectId))).toEqual(new Set([ia.id]))
+    expect(new Set(mine.labels.map((x) => x.projectId))).toEqual(new Set([ia.id]))
+    const noRead = await w.agent('writer', ['write:issues'])
+    expect(problem(await noRead.req('GET', '/projects/meta')).code).toBe('scope_missing')
+  })
+
+  it('müşteri görünümü: iç proje ve iç pencereler gizli', async () => {
+    w = await workEnv()
+    const open = await w.project('SR', { visibility: 'customer' })
+    const hidden = await w.project('IA')
+    expect((await w.ceo('PUT', '/me/customer-view', { body: { on: true } })).statusCode).toBe(200)
+    const m = body<Meta>(await w.ceo('GET', '/projects/meta'))
+    expect(new Set(m.states.map((x) => x.projectId))).toEqual(new Set([open.id]))
+    expect(JSON.stringify(m)).not.toContain(hidden.id)
+  })
+})
+
 describe('T-16 proje güncelleme ve bağlantılar', () => {
   it('PATCH If-Match ile; değişiklik tek denetim satırı + sürüm artışı; no-op yazmaz; tarih aralığı 422; arşiv', async () => {
     w = await workEnv()

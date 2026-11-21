@@ -31,7 +31,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
       ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
       ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
-      ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
+      ['get', '/projects/meta'], ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
       ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],
       ['post', '/issues/{id}:set-parent'], ['post', '/issues/{id}/relations'], ['delete', '/issues/{id}/relations/{targetId}'], ['post', '/issues/{id}/comments'],

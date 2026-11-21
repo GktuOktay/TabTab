@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { Agent as DomainAgent, AgentRole, AppNotification, Approval, AuditEvent, Counts, Decision, Expectation, Issue, Question } from '@tabtab/domain'
 import { computeCounts, visibleRecords } from '../mocks/selectors'
 import { useStore, type MockData } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type IssueMeta, type Result, type SpecView } from '../repo'
 import { toSpecView } from '../repo/mock'
 import { versionBody } from '../features/specs/mocks'
-import { projectsQuery } from './allProjects'
 import { usePlanRecords, type PlanKey } from './planning'
 import { keys } from './keys'
 import { useSession } from './session'
@@ -142,12 +141,7 @@ function useMockIssueMeta(): Read<IssueMeta> {
   return useMemo(() => ready({ states, labels, cycles, modules }), [states, labels, cycles, modules])
 }
 function useHttpIssueMeta(enabled = true): Read<IssueMeta> {
-  const qc = useQueryClient()
-  const q = useQuery({
-    queryKey: keys.issueMeta,
-    enabled,
-    queryFn: async () => unwrap(repo.issues.meta((await qc.fetchQuery(projectsQuery)).map((p) => p.id))),
-  })
+  const q = useQuery({ queryKey: keys.issueMeta, enabled, queryFn: () => unwrap(repo.issues.meta()) })
   return fromQuery(q, EMPTY_META)
 }
 /** Durumlar, etiketler, cycle ve modüller (tüm projeler). */

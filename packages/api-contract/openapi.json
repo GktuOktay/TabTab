@@ -2011,20 +2011,39 @@
         ],
         "additionalProperties": false
       },
-      "UpdateStateInput": {
+      "ProjectsMeta": {
         "type": "object",
         "properties": {
-          "wipLimit": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 1000
+          "states": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueState"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cycle"
+            }
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Module"
+            }
           }
         },
         "required": [
-          "wipLimit"
+          "states",
+          "labels",
+          "cycles",
+          "modules"
         ],
         "additionalProperties": false
       },
@@ -2158,6 +2177,23 @@
           "end",
           "status",
           "rowVersion"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateStateInput": {
+        "type": "object",
+        "properties": {
+          "wipLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "wipLimit"
         ],
         "additionalProperties": false
       },
@@ -22423,6 +22459,56 @@
             }
           },
           "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/meta": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Tüm görünür projelerin durum, etiket, cycle ve modülleri",
+        "description": "Projeye göre `/projects/{id}/states|labels|cycles|modules` uçlarının tek çağrıda birleşimi; aynı kapsam ve görünürlük kuralları.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectsMeta"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
