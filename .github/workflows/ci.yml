@@ -90,6 +90,10 @@ jobs:
     if: github.ref == 'refs/heads/test' || github.base_ref == 'test' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,11 +105,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      - run: npm run e2e -w e2e -- --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           path: |
             e2e/test-results
             e2e/playwright-report
