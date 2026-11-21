@@ -86,12 +86,6 @@ Colima VM'inde, iki Docker hacminde: veri hacmi (`/data`: `tabtab.db` SQLite ver
 
 Her gün 02:30'da (UTC) şifreli yedek alınır; 14 günlük ve 8 haftalık yedek tutulur. Elle: `./stack tabtab backup`. Geri yükleme: `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key`. Yedek, olay çapasından eskiyse komut uyarıp durur; kaybı bilerek kabul ediyorsanız `--accept-loss`. Gizli yedek anahtarı yoksa yedek açılamaz: parola yöneticinize ve çevrimdışı bir kopyaya koyun.
 
-### Bir projeyi başka bir bilgisayardaki TabTab'a nasıl taşırım? {#proje-tasima}
-
-Proje sayfası > Ayarlar > Taşıma bölümünde **Dışa aktar** tek bir `.tabtab.tar.gz` arşivi indirir; hedef kurulumda aynı yerde **İçe aktar** ile arşivi seçersiniz (yalnız süper admin, ajanlar yapamaz). İçe aktarma her zaman **yeni** bir proje kurar: tüm kayıtlar yeni kimlik alır, bağlantılar yeniden kurulur, ek dosyalar yazılır. Arşivdeki proje kodu hedefte doluysa "kod kullanımda" uyarısı çıkar; kutuya farklı bir kod (2-5 büyük harf) yazın, iş/soru/karar anahtarları yeni kodla yeniden yazılır. Komut satırı: `./stack tabtab` kabuğunda `node dist/cli.js project export <kod> -o /backups/proje.tabtab.tar.gz` ve hedefte `node dist/cli.js project import /backups/proje.tabtab.tar.gz [--code KOD]`.
-
-Arşive girenler: iş, durum/etiket/cycle/modül, soru-karar, spec ve sürümleri, onaylar, belgeler ve diyagramlar (sürümleriyle), yorumlar, sohbet, sözlük, Penpot bağlantıları, plan, bağlantılar ve yüklenen dosyalar. Girmeyenler: parolalar, oturumlar, passkey ve **spec imzaları** (imzalı spec'ler hedefte "imza bekliyor" olur, yeniden imzalanır), ajan token'ları, git bağlantıları ve webhook sırları, zamanlanmış işler, bildirimler. Ajan adları hedefte aynı adlı ajana, yoksa "ceo"ya eşlenir. Eski denetim zinciri hedef zincire kopyalanmaz (zincir bozulmasın diye); arşivde salt okunur `audit-history.json` olarak durur ve hedefe `project.imported` olayı yazılır. Metin gövdelerinin (belge, iş açıklaması) içindeki eski kimliklere işaret eden bağlantılar yeniden yazılmaz. Arşiv bir dosya gibi korunmalıdır: proje içeriğinin tamamını taşır, şifreli değildir.
-
 ### Denetim zincirine güvenebilir miyim? {#denetim}
 
 Her olay önceki olaya hash'lenerek zincirlenir; saatlik doğrulama ve haftalık tam doğrulama koşar. Zincir geri sarılırsa (örneğin eski yedeği geri yükleyince) çapa bunu `REGRESSION` ve bildirimle gösterir. Yedekten bilerek geri yüklediyseniz beklenen bir durumdur.

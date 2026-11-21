@@ -9,7 +9,6 @@ import { lazyPage } from './lazyPage'
 
 // Git sekmesi api-contract (zod) ister: ana pakete girmez, ilk açılışta yüklenir (zodConfig önce çalışmış olur; CSP/Trusted Types).
 const GitTab = lazy(() => import('../features/git/GitTab').then((m) => ({ default: m.GitTab })))
-const ProjectTransfer = lazy(() => import('../features/projectio/ProjectTransfer').then((m) => ({ default: m.ProjectTransfer })))
 const OverviewPage = lazyPage(() => import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const GoalPage = lazyPage(() => import('../features/dashboard/GoalPage').then((m) => ({ default: m.GoalPage })))
 
@@ -76,9 +75,6 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
           </p>
           <Button onClick={() => openProjectForm(project.id)}>Proje bilgilerini düzenle</Button>
           <p className="subtlest small">Ad, logo, renk, müşteri, tarihler, ajanlar, etiketler ve bağlantılar düzenlenebilir. İş akışı durumları sonraki sürümde.</p>
-          <Suspense fallback={null}>
-            <ProjectTransfer projectId={project.id} />
-          </Suspense>
         </Card>
       </TabPanel>
     </>

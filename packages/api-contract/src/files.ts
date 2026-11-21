@@ -31,19 +31,3 @@ export const UploadFileForm = z
   .openapi('UploadFileForm')
 export const LogoForm = z.object({ file: z.string().openapi({ type: 'string', format: 'binary' }) }).openapi('LogoForm')
 export const LogoResponse = z.strictObject({ logo: z.string(), file: FileMeta }).openapi('LogoResponse')
-
-/** Proje taşıma (dışa/içe aktarma): `.tar.gz` arşivi; içe aktarma her zaman yeni proje kurar. */
-export const ImportProjectForm = z
-  .object({ file: z.string().openapi({ type: 'string', format: 'binary' }), code: z.string().regex(/^[A-Z]{2,5}$/).optional() })
-  .openapi('ImportProjectForm')
-
-export const ImportProjectResult = z
-  .strictObject({
-    projectId: Ulid,
-    code: z.string(),
-    title: z.string(),
-    /** Tablo başına içe aktarılan satır sayısı. */
-    counts: z.record(z.string(), z.number().int().min(0)),
-    warnings: z.array(z.string()),
-  })
-  .openapi('ImportProjectResult')
