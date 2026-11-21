@@ -117,6 +117,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   proposeDiagramChange: A('write:docs'),
   uploadFile: A('write:docs'),
   setProjectLogo: C(),
+  /** Proje taşıma: dışa aktarma (tüm proje verisi) ve içe aktarma (yeni proje kurar); yalnız süper admin, ajan yok. */
+  exportProject: C(),
+  importProject: C(),
   applyMermaid: C(),
   createDiagramRequest: C(),
   acceptProposal: C(),

@@ -13,6 +13,7 @@ import { registerPlanningRoutes } from '../planning/routes.js'
 import { registerDocRoutes } from '../docs/routes.js'
 import { registerDiagramExtraRoutes } from '../docs/diagram-extra-routes.js'
 import { registerFileRoutes } from '../files/routes.js'
+import { registerProjectIoRoutes } from '../projectio/routes.js'
 import { registerSearchRoutes } from '../search/routes.js'
 import { registerSetupRoutes } from '../setup/routes.js'
 import { registerPenpotRoutes } from '../penpot/routes.js'
@@ -220,6 +221,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerDocRoutes(app, deps)
   registerDiagramExtraRoutes(app, deps)
   await registerFileRoutes(app, deps)
+  registerProjectIoRoutes(app, deps)
   registerSearchRoutes(app, deps)
   registerSetupRoutes(app, deps)
   registerPenpotRoutes(app, deps)

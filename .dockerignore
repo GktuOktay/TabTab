@@ -5,7 +5,8 @@
 .github
 docs/*
 !docs/kilavuz
-deploy
+deploy/*
+!deploy/container
 **/*.local
 **/coverage
 .vite
