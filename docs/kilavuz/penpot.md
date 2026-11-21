@@ -1,36 +1,23 @@
 # Penpot ile birlikte kullanım
 
-Penpot, açık kaynak bir tasarım aracıdır. TabTab bir tasarım aracı değildir; tasarım Penpot'ta kalır, TabTab o tasarımlara bağlantı verir. Bu sayfa Penpot'u kendi makinenizde nasıl çalıştıracağınızı ve TabTab'ın Penpot'la nasıl bağlandığını anlatır.
+Penpot, TabTab'la uyumlu çalışan açık kaynak bir tasarım aracıdır. Penpot TabTab'ın parçası değildir; ayrı bir üründür ve kendi sağlayıcısı tarafından geliştirilir: [penpot.app](https://penpot.app). TabTab bir tasarım aracı değildir; tasarım Penpot'ta kalır, TabTab işlere, belgelere, sorulara ve diyagramlara o tasarımların bağlantısını ve önizlemesini getirir.
 
-## Kendi Penpot'unuzu çalıştırmak {#kurulum}
+## Birlikte kullanım önerisi {#oneri}
 
-Resmî kurulum kılavuzu: [help.penpot.app/technical-guide/getting-started](https://help.penpot.app/technical-guide/getting-started/). Genel bir sunucu kuruyorsanız onu izleyin.
+- **Ekran ve bileşen tasarımı Penpot'ta**, kararlar, spec'ler ve işler TabTab'da durur. Bir ekranı tartışırken soruyu TabTab'da açın, seçeneklere Penpot panolarını iliştirin; karar verildiğinde ilgili işe aynı panonun bağlantısını ekleyin.
+- **Her proje için Penpot'ta bir proje** açın ve TabTab projesiyle aynı adı verin. Dosyaları ekran grubuna göre ayırın (ör. "Ana ekranlar", "Bileşenler"); TabTab'a dosya yerine pano bağlantısı vermek önizlemeyi daha anlamlı yapar.
+- **Ajanlar Penpot'u bağlantı üzerinden görür**: `list_penpot_links` ile okur, `attach_penpot_link` ile bağlantı ekler. Tasarımı değiştirmezler; tasarım kararı sizde kalır.
+- **Spec imzasından önce** spec'e ilgili panoların bağlantısını ekleyin; imzaladığınız şeyin hangi tasarıma dayandığı kayıtta kalır.
 
-Bu makinede TabTab'la yan yana, tek komutla çalıştırmak için `selfhost-stack` deposu hazır bir Docker Compose kurulumu içerir (BookStack, Penpot ve Plane; yalnız `127.0.0.1` üzerinde, parolalar makinede rastgele üretilir). Penpot parçası `stacks/penpot/compose.yaml` dosyasındadır:
+## Penpot'u edinmek {#kurulum}
 
-```sh
-git clone https://github.com/GktuOktay/selfhost-stack
-cd selfhost-stack
-./stack init            # local/.env üretir, secret'ları rastgele doldurur
-./stack up penpot       # Penpot'u çeker, başlatır, sağlık denetimini bekler
-./stack status penpot
-```
+Penpot'u kendi sağlayıcısından alın; kurulum, güncelleme ve destek için onun belgeleri esastır:
 
-Varsayılan adres `http://127.0.0.1:8702` (`local/.env` içindeki `PENPOT_PORT`). Gereksinimler: macOS, Docker ve Docker Compose v2.24.4 ya da üstü. Penpot boşta yaklaşık 2,9 GiB bellek kullanır.
+- **Bulut sürüm:** [design.penpot.app](https://design.penpot.app) üzerinde ücretsiz hesap açabilirsiniz. Kurulum gerektirmez.
+- **Kendi makinenizde:** resmî kılavuz [help.penpot.app/technical-guide/getting-started](https://help.penpot.app/technical-guide/getting-started/) Docker ile kurulumu anlatır. Penpot'u yalnız `127.0.0.1` üzerinde yayınlayın; internete açmayın.
+- **Kullanım kılavuzu ve dosya taşıma:** [help.penpot.app](https://help.penpot.app). Penpot dosyalarını başka bir makineye Penpot'un kendi dışa/içe aktarma özelliğiyle (`.penpot` dosyası) taşıyın.
 
-Kurulum şu servislerden oluşur: `penpot-frontend` (yalnız `127.0.0.1` üzerinde yayınlanır), `penpot-backend`, `penpot-exporter`, PostgreSQL ve Valkey (ikisi de dış porta açılmaz). Telemetri kapalıdır; kayıt kapalıdır (`disable-registration`).
-
-**İlk profil.** Kayıt kapalı olduğu için ilk kullanıcıyı komutla açarsınız:
-
-1. `local/.env` içine `PENPOT_EXTRA_FLAGS=enable-prepl-server` yazın ve `./stack up penpot` çalıştırın.
-2. `docker exec -ti selfhost-penpot-penpot-backend-1 python3 manage.py create-profile` ile profili oluşturun.
-3. `PENPOT_EXTRA_FLAGS` değerini boşaltın ve `./stack up penpot` komutunu tekrar çalıştırın.
-
-`enable-prepl-server` kimliksiz bir REPL açar; açık bırakmayın.
-
-**Yedek ve durdurma.** `./stack backup penpot` veritabanı dökümünü ve dosya hacimlerini `local/backups/penpot/<UTC>/` altına yazar; `./stack down penpot` konteynerleri durdurur, veri hacimlerini silmez. `local/` dizini parola içerir: iCloud ve benzeri senkron araçlarının dışında tutun.
-
-Not: Penpot, TabTab yığınının (Colima + Caddy + `tabtab.home.arpa`) parçası değildir; ayrı bir Docker ortamında çalışır ve ayrı bir adres kullanır.
+**Adres seçimi.** TabTab sunucusu önizlemeyi Penpot'tan kendisi alır. TabTab'ı tek `compose.yaml` ile konteynerde çalıştırıyorsanız `127.0.0.1` konteynerin kendisini gösterir: kendi makinenizdeki Penpot'a `http://127.0.0.1:...` adresiyle bağlantı ekleyebilirsiniz ama önizleme alınamaz. Bulut sürümde bu sorun yoktur. Kendi makinenizde önizleme isterseniz Penpot'a hem tarayıcınızın hem TabTab konteynerinin aynı adla ulaşabildiği bir adres verin.
 
 ## TabTab Penpot'a nasıl bağlanır {#bugun}
 
@@ -66,4 +53,4 @@ Henüz yapılmayanlar: Penpot'ta bir dosya değişince TabTab'ın haber alması,
 
 - Penpot'u yalnız `127.0.0.1` üzerinde yayınlayın; internete açmayın.
 - Penpot yönetici/erişim belirteçleri CEO düzeyinde yetkilidir; ajan kullanıcısının okuyabileceği yerlere koymayın (TabTab ajan sınırı bunları kapsamaz).
-- `local/.env` dosyası parola ve secret içerir; git'e, bulut senkronuna ve sohbete girmemelidir.
+- Penpot erişim belirtecini içeren dosya git'e, bulut senkronuna ve sohbete girmemelidir.
