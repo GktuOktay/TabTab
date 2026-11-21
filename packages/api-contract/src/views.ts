@@ -36,3 +36,9 @@ export const SavedViewPage = z.strictObject({ items: z.array(SavedView) }).opena
 
 /** Liste başına en çok kayıtlı görünüm sayısı (sunucu sınırı). */
 export const SAVED_VIEW_LIMIT_PER_LIST = 50
+
+/** CEO'nun arayüz tercihleri (sunucuda; tarayıcı depolaması yedek). Şimdilik tek anahtar: İşler'de son seçilen görünüm. */
+export const UI_PREF_KEYS = ['issues_view'] as const
+export const UiPrefKey = z.enum(UI_PREF_KEYS).openapi('UiPrefKey')
+export const UiPrefInput = z.strictObject({ value: z.string().max(4000) }).openapi('UiPrefInput')
+export const UiPrefs = z.strictObject({ issues_view: z.string().nullable() }).openapi('UiPrefs')

@@ -40,6 +40,7 @@ import * as gls from './glossary.js'
 import * as akt from './agent-kit.js'
 import * as dgi from './diagram-import.js'
 import * as dig from './digest.js'
+import * as xfr from './transfer.js'
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 /** C = CEO oturumu, W = + WebAuthn, A = ajan token'ı. */
@@ -167,6 +168,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/projects/{id}/links', tag: 'projects', summary: 'Proje bağlantısı ekle', auth: 'C', body: prj.CreateProjectLinkInput, ok: { 201: prj.ProjectDetail }, errors: [404] })
   add({ method: 'delete', path: '/projects/{id}/links/{linkId}', tag: 'projects', summary: 'Proje bağlantısı sil', auth: 'C', params: z.object({ id: Ulid, linkId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/states', tag: 'projects', summary: 'Durumlar', auth: 'CA', ok: { 200: z.array(prj.IssueState) }, errors: [404] })
+  add({ method: 'patch', path: '/projects/{id}/states/{stateId}', tag: 'projects', summary: 'Durum güncelle (WIP sınırı)', auth: 'C', params: z.object({ id: Ulid, stateId: z.string().min(1) }), body: prj.UpdateStateInput, ok: { 200: prj.IssueState }, errors: [403, 404], description: 'Kanban sütununun WIP sınırı; `null` kaldırır. Yalnız CEO.' })
   add({ method: 'get', path: '/projects/{id}/labels', tag: 'projects', summary: 'Etiketler', auth: 'CA', ok: { 200: z.array(prj.Label) }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/cycles', tag: 'projects', summary: 'Cycle\'lar', auth: 'CA', ok: { 200: z.array(prj.Cycle) }, errors: [404] })
   add({ method: 'get', path: '/projects/{id}/modules', tag: 'projects', summary: 'Modüller', auth: 'CA', ok: { 200: z.array(prj.Module) }, errors: [404] })
@@ -190,6 +192,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/issues/{id}:set-parent', tag: 'issues', summary: 'Üst iş ata', auth: 'CA', ifMatch: true, body: iss.SetParentInput, ok: { 200: iss.Issue }, errors: [409] })
   add({ method: 'post', path: '/issues/{id}/relations', tag: 'issues', summary: 'İlişki ekle', auth: 'CA', body: iss.CreateRelationInput, ok: { 201: iss.IssueRelation }, errors: [409] })
   add({ method: 'delete', path: '/issues/{id}/relations/{targetId}', tag: 'issues', summary: 'İlişki sil', auth: 'CA', params: z.object({ id: Ulid, targetId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'get', path: '/issues/{id}/activity', tag: 'issues', summary: 'Birleşik etkinlik akışı', auth: 'C', query: iss.ActivityQuery, ok: { 200: iss.ActivityPage }, errors: [404], description: 'Denetim günlüğü + yorumlar, yeniden eskiye: kim (CEO/ajan adı), hangi kanaldan (rest/mcp/job/cli), alan farkları (eski → yeni). İmleç sayfalama.' })
   add({ method: 'post', path: '/issues/{id}/comments', tag: 'issues', summary: 'İşe yorum', auth: 'CA', body: iss.CreateCommentInput, ok: { 201: iss.IssueComment } })
 
   /* ---------- sorular ve kararlar ---------- */
@@ -256,6 +259,8 @@ export function buildRegistry(): OpenAPIRegistry {
   /* ---------- WP-15: kayıtlı görünümler (yalnız CEO) ---------- */
   add({ method: 'get', path: '/views', tag: 'views', summary: 'Kayıtlı görünümler', auth: 'C', query: vws.ListSavedViewsQuery, ok: { 200: vws.SavedViewPage } })
   add({ method: 'post', path: '/views', tag: 'views', summary: 'Görünüm kaydet', auth: 'C', body: vws.SavedViewInput, idempotency: 'required', ok: { 201: vws.SavedView }, errors: [422] })
+  add({ method: 'get', path: '/ui-prefs', tag: 'views', summary: 'Arayüz tercihleri', auth: 'C', ok: { 200: vws.UiPrefs }, description: 'İşler\'de son seçilen görünüm gibi CEO tercihleri.' })
+  add({ method: 'put', path: '/ui-prefs/{key}', tag: 'views', summary: 'Arayüz tercihini kaydet', auth: 'C', params: z.object({ key: vws.UiPrefKey }), body: vws.UiPrefInput, ok: { 200: vws.UiPrefs }, errors: [422] })
   add({ method: 'delete', path: '/views/{id}', tag: 'views', summary: 'Kayıtlı görünümü sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
@@ -412,6 +417,18 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/penpot/links', tag: 'penpot', summary: 'Kayda Penpot bağlantısı ekle', auth: 'CA', body: pnp.AddPenpotLinkInput, idempotency: 'optional', ok: { 201: pnp.PenpotLink }, errors: [403, 404, 422], description: 'Adres sunucuda yapılandırılmış Penpot ile doğrulanır (başka ana makine 422); üst veri ve küçük resim sunucuda alınır ve önbelleğe yazılır.' })
   add({ method: 'delete', path: '/penpot/links/{id}', tag: 'penpot', summary: 'Penpot bağlantısını kaldır', auth: 'CA', params: pnpId, ok: { 204: null }, errors: [403, 404] })
   add({ method: 'get', path: '/penpot/links/{id}/thumbnail', tag: 'penpot', summary: 'Küçük resim', auth: 'C', params: pnpId, ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'Yalnız png/jpeg/webp; nosniff ve kısıtlı CSP ile.' })
+
+  /* ---------- Taşıma paketi (spec-0008) ---------- */
+  add({ method: 'post', path: '/exports', tag: 'transfer', summary: 'Proje(ler)i ya da tüm örneği `.tabtab` paketine dışa aktar', auth: 'C', body: xfr.ExportRequest, ok: { 202: xfr.TransferJob }, errors: [404, 409], description: 'Yalnız CEO. Arka plan işi: ilerleme `/exports/{id}/events` (SSE), sonuçta tek kullanımlık 1 saatlik indirme yolu. Parola verilmezse `unencrypted: true` gerekir. Parola, oturum, token, webhook/SMTP/Penpot gizlileri pakete asla girmez.' })
+  add({ method: 'get', path: '/exports/{id}', tag: 'transfer', summary: 'Dışa aktarma işinin durumu', auth: 'C', ok: { 200: xfr.TransferJob }, errors: [404] })
+  add({ method: 'get', path: '/exports/{id}/events', tag: 'transfer', summary: 'Dışa aktarma ilerlemesi (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [404], description: 'text/event-stream: `progress` olayları, sonunda `done` ya da `failed` (iş nesnesi).' })
+  add({ method: 'get', path: '/exports/{id}/download', tag: 'transfer', summary: 'Paketi indir (tek kullanımlık)', auth: 'C', query: z.object({ t: z.string() }), ok: { 200: z.string().openapi({ type: 'string', format: 'binary' }) }, errors: [404], description: 'Bağlantı bir kez çalışır ve 1 saat sonra düşer; indirme bitince sunucudaki dosya silinir.' })
+  add({ method: 'post', path: '/imports', tag: 'transfer', summary: 'Paketi yükle ve çözümle (kuru çalıştırma analizi)', auth: 'C', multipart: xfr.ImportUploadForm, ok: { 201: xfr.ImportSession }, errors: [415], description: 'Akarak diske yazılır (sınır `TABTAB_IMPORT_MAX_BYTES`). Girdi özetleri doğrulanır, şema sürümü denetlenir (daha yeni paket 422 newer_schema). Veritabanına dokunmaz; sayılar, çakışmalar ve eşleme seçenekleri döner.' })
+  add({ method: 'get', path: '/imports/{id}', tag: 'transfer', summary: 'İçe aktarma oturumu (analiz) ya da son iş', auth: 'C', ok: { 200: xfr.ImportSession }, errors: [404] })
+  add({ method: 'post', path: '/imports/{id}/apply', tag: 'transfer', summary: 'Eşlemeyi uygula (proje başına tek işlem)', auth: 'C', body: xfr.ImportApplyRequest, ok: { 202: xfr.TransferJob }, errors: [404, 409], description: 'Eylemler: `merge` (kimlikler korunur; var olanla birleşir, yerel yeni düzenleme ezilmez), `new` (kimlik ve anahtarlar yeniden üretilir, yeni kod), `skip`. Başka kurulumdan gelen paketi var olan projeyle birleştirmek `confirmMerge` ister. `dryRun`: işlemi geri alarak sayıları raporlar.' })
+  add({ method: 'get', path: '/imports/{id}/events', tag: 'transfer', summary: 'İçe aktarma ilerlemesi (SSE)', auth: 'C', ok: { 200: z.string() }, errors: [404] })
+  add({ method: 'get', path: '/imports/{id}/job', tag: 'transfer', summary: 'İçe aktarma uygulama işinin durumu', auth: 'C', ok: { 200: xfr.TransferJob }, errors: [404] })
+  add({ method: 'delete', path: '/imports/{id}', tag: 'transfer', summary: 'Yüklenen paketi at', auth: 'C', ok: { 204: null }, errors: [404] })
 
   return r
 }

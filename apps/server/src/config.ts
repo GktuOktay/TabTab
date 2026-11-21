@@ -69,6 +69,10 @@ const schema = z.object({
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
   /** Dosya deposu (B3, içerik adresli); boşsa `<DATA_DIR>/files`. */
   TABTAB_FILES_DIR: z.string().min(1).optional(),
+  /** Taşıma paketi geçici dizini (spec-0008): dışa aktarma çıktısı ve yüklenen paketler; boşsa `<DATA_DIR>/transfer`. */
+  TABTAB_TRANSFER_DIR: z.string().min(1).optional(),
+  /** Yüklenebilecek taşıma paketi üst sınırı (bayt); varsayılan 2 GiB. */
+  TABTAB_IMPORT_MAX_BYTES: z.coerce.number().int().min(1024 * 1024).max(64 * 1024 ** 3).default(2 * 1024 ** 3),
   /** SQLite dosyası; boşsa `<DATA_DIR>/tabtab.db`. */
   TABTAB_DB_FILE: z.string().min(1).optional(),
   /** Olay çapası spool'u (§20.8-1); üretimde `/anchor-spool`, geliştirmede boşsa çapa yazılmaz. */
@@ -146,6 +150,9 @@ export type Config = Readonly<{
   dataDir: string
   dbFile: string
   filesDir: string
+  /** spec-0008: taşıma paketi geçici dizini ve yükleme üst sınırı (bayt). */
+  transferDir: string
+  importMaxBytes: number
   anchorSpoolDir?: string
   anchorsDir?: string
   backupDir?: string
@@ -220,6 +227,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dataDir: v.TABTAB_DATA_DIR,
     dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
     filesDir: v.TABTAB_FILES_DIR ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/files`,
+    transferDir: v.TABTAB_TRANSFER_DIR ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/transfer`,
+    importMaxBytes: v.TABTAB_IMPORT_MAX_BYTES,
     ...optionalDir(v.TABTAB_ANCHOR_SPOOL_DIR, '/anchor-spool', 'anchorSpoolDir', v.NODE_ENV),
     ...optionalDir(v.TABTAB_ANCHORS_DIR, '/anchors', 'anchorsDir', v.NODE_ENV),
     ...optionalDir(v.TABTAB_BACKUP_DIR, '/backups', 'backupDir', v.NODE_ENV),

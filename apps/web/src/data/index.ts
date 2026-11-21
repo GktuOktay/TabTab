@@ -30,6 +30,7 @@ export {
   type Migrated,
   type MigratedKey,
 } from './records'
+export { usePhaseBrief, useGoalData, type PhaseBrief, type GoalData } from './phaseGoal'
 export { useIssueChoices, useSubIssues } from './issueChoices'
 export { useServerList, usePlanServerList, type PagedList } from './pages'
 export { useProjectsSummary, useProjectOverview, useCycleStats, useModuleStats, usePlanRows, useNeighbors, useRefs, useDeliveryContext } from './summary'

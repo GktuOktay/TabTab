@@ -75,6 +75,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   createCycle: A('write:issues'),
   updateCycle: A('write:issues'),
   deleteCycle: C(),
+  /** Kanban sütunu WIP sınırı: yalnız CEO. */
+  updateState: C(),
   createModule: A('write:issues'),
   updateModule: A('write:issues'),
   deleteModule: C(),
@@ -165,6 +167,8 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // WP-15: kayıtlı görünümler yalnız CEO (ajan görmez, yazamaz)
   readSavedViews: C({ mutating: false, audited: false }),
   createSavedView: C(),
+  readUiPrefs: C({ mutating: false, audited: false }),
+  setUiPref: C({ audited: false }),
   deleteSavedView: C(),
   setVisibility: C(),
   linkDelivery: C(),
@@ -172,6 +176,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // Haftalık CEO özeti: oluşturma ve okuma yalnız CEO (ajan görmez); üretimi `system` işi de yapar (denetim eylemi `generateDigest`).
   generateDigest: C(),
   readDigest: C({ mutating: false, audited: false }),
+  // Taşıma paketi (spec-0008): dışa/içe aktarma yalnız CEO; ajan göremez. Yükleme/analiz denetim satırı yazmaz (uygulama `importBundle` yazar).
+  exportBundle: C(),
+  importBundle: C(),
+  analyzeImport: C({ audited: false }),
+  readTransfer: C({ mutating: false, audited: false }),
   // WP-3 (planlama kayıtları): faz, iş paketi, amaç yalnız CEO; ister, risk, teslim, rapor ajan da açar.
   createPhase: C(),
   updatePhase: C(),

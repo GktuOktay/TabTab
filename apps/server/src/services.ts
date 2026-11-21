@@ -4,6 +4,7 @@ import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
 import { PlansService } from './plans/service.js'
+import { TransferService } from './transfer/service.js'
 import { DashboardService } from './dashboard/service.js'
 import { SummaryService } from './summary/service.js'
 import type { AuditService } from './audit/service.js'
@@ -126,6 +127,8 @@ export interface Services {
   plans: PlansService
   /** Pano özeti (tek istek) */
   dashboard: DashboardService
+  /** spec-0008: taşıma paketi (dışa/içe aktarma) */
+  transfer: TransferService
   /** WP-18: özet sayfaları, komşular, bağ çözümü */
   summary: SummaryService
 }
@@ -230,5 +233,6 @@ export function createServices(d: ServicesDeps): Services {
     gitCi,
     releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
     plans: new PlansService(core, docs),
+    transfer: new TransferService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, store: files.store, logger: d.logger }),
   }
 }

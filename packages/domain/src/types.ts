@@ -101,6 +101,8 @@ export interface IssueState {
   group: StateGroup
   color: string
   order: number
+  /** Kanban sütunu WIP sınırı (sunucuda); yok/null = sınırsız. */
+  wipLimit?: number | null
 }
 
 export interface Label {
@@ -195,6 +197,8 @@ export interface Issue extends BaseRecord {
   attachments: IssueAttachment[]
   comments: IssueComment[]
   activity: IssueActivity[]
+  /** Yorum sayısı (http: SQL sayımı; mock'ta `comments.length`). */
+  commentCount?: number
   paused: boolean
   archived: boolean
   /** Projedeki sıra numarası (SRI-51 -> 51). */

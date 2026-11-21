@@ -4,6 +4,7 @@ import { cpus, loadavg } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '../../support/fixtures.js'
+import { projectCode, runTag } from '../../support/seed.js'
 
 // WP-18 kalanları: 5 000 işle /plan (yol haritası çubuğu) ve /projeler (proje kartı sayaçları) ilk anlamlı içerik < 1 sn (medyan, 3 ölçüm).
 // İki sayfa da sunucu özetini kullanır (`GET /plan/summary`, `GET /projects/summary`): tüm işler istemciye çekilmez (limit=200 imleç döngüsü yok).
@@ -24,13 +25,15 @@ const MAX_LOAD = 1.5
 
 test('WP-18: 5 bin işle /plan ve /projeler ilk içerik < 1 sn (medyan, 3 ölçüm); işler tek tek çekilmez', async ({ ceo, api }) => {
   test.setTimeout(240_000)
-  const pa = await api.project('PPA', 'Plan A')
-  const pb = await api.project('PPB', 'Plan B')
+  const tag = runTag()
+  const codes = [projectCode('PP'), projectCode('PP')]
+  const pa = await api.project(codes[0]!, 'Plan A')
+  const pb = await api.project(codes[1]!, 'Plan B')
   const db = new Database(process.env.E2E_DB!)
   db.pragma('busy_timeout = 15000')
   try {
     const states = (pid: string) => Object.fromEntries((db.prepare('SELECT id, slug FROM issue_state WHERE project_id = ?').all(pid) as Array<{ id: string; slug: string }>).map((s) => [s.slug, s.id]))
-    const proj = [pa, pb].map((p) => ({ id: p.id as string, code: p.code as string, states: states(p.id), cycles: [] as string[], modules: [] as string[] }))
+    const proj = [pa, pb].map((p, i) => ({ id: p.id as string, code: codes[i]!, states: states(p.id), cycles: [] as string[], modules: [] as string[] }))
     const base = Date.parse('2026-01-01T00:00:00.000Z')
     const at = (i: number) => new Date(base + i * 60_000).toISOString()
     const cyc = db.prepare(
@@ -48,8 +51,8 @@ test('WP-18: 5 bin işle /plan ve /projeler ilk içerik < 1 sn (medyan, 3 ölç�
     db.transaction(() => {
       proj.forEach((p, pi) => {
         for (let k = 0; k < 3; k++) {
-          const cid = `01PP5C${pi}${String(k).padStart(19, '0')}`
-          const mid = `01PP5M${pi}${String(k).padStart(19, '0')}`
+          const cid = `${tag}C${pi}${String(k).padStart(18, '0')}`
+          const mid = `${tag}M${pi}${String(k).padStart(18, '0')}`
           cyc.run(cid, `CY-${k + 1}`, p.id, `Döngü ${k + 1}`, k === 1 ? 'active' : 'planned', at(0), at(0), `2026-0${k + 1}-01`, `2026-0${k + 1}-28`)
           mod.run(mid, `MD-${k + 1}`, p.id, `Modül ${k + 1}`, 'active', at(0), at(0), `2026-0${k + 1}-01`, `2026-0${k + 2}-28`)
           p.cycles.push(cid)
@@ -60,7 +63,7 @@ test('WP-18: 5 bin işle /plan ve /projeler ilk içerik < 1 sn (medyan, 3 ölç�
         const p = proj[i % 2]!
         const n = Math.floor(i / 2) + 2
         const status = STATUS[i % STATUS.length]!
-        const id = `01PP5K${String(i).padStart(20, '0')}`
+        const id = `${tag}K${String(i).padStart(19, '0')}`
         ins.run(id, `${p.code}-${n}`, p.id, `Plan işi ${i}`, status, at(i), at(i), n, 'gövde '.repeat(20), p.states[status], p.cycles[i % 3])
         link.run(id, p.modules[i % 3])
       }
@@ -72,15 +75,12 @@ test('WP-18: 5 bin işle /plan ve /projeler ilk içerik < 1 sn (medyan, 3 ölç�
   }
 
   // Sunucu özeti: SQL toplamı doğru (iki projede toplam 5 000 iş, hepsi bir cycle'da).
-  const plan = (await api.ok(api.call('GET', '/plan/summary?project=PPA,PPB'))).json as { rows: Array<{ kind: string; total: number }> }
+  const plan = (await api.ok(api.call('GET', `/plan/summary?project=${codes.join(',')}`))).json as { rows: Array<{ kind: string; total: number }> }
   expect(plan.rows.filter((r) => r.kind === 'cycle').reduce((a, r) => a + r.total, 0)).toBe(ISSUES)
   const ps = (await api.ok(api.call('GET', '/projects/summary'))).json as { items: Array<{ projectId: string; openIssues: number }> }
   expect(ps.items.find((x) => x.projectId === pa.id)!.openIssues).toBeGreaterThan(1000)
 
-  for (let i = 0; i < 45; i++) {
-    if ((await api.call('GET', '/counters')).status !== 429) break
-    await new Promise((r) => setTimeout(r, 2_000))
-  }
+  await expect.poll(async () => (await api.call('GET', '/counters')).status, { message: 'CEO kovası açılmadı', timeout: 90_000, intervals: [2_000] }).not.toBe(429)
 
   let calls: Array<{ path: string; query: string; status: number }> = []
   ceo.on('response', (r) => {

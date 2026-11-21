@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { SignatureRow, SpecRepo } from './repo.js'
+import { proofSpecId, type SignatureRow, type SpecRepo } from './repo.js'
 
 // Oturum imzası (ADR-0008): süper adminin giriş oturumuyla attığı imza. Kanıt = imza anındaki oturumun özeti (sha256) +
 // (specId, sürüm, gövde özeti, zaman) üzerinden sha256; `sig` bunu saklar. Gövde 1 karakter değişirse imza zaten
@@ -18,7 +18,7 @@ export function sessionSignatureValid(repo: SpecRepo, sig: SignatureRow): boolea
   try {
     const { sessionHash } = JSON.parse(sig.client_data_json.toString()) as { sessionHash?: string }
     if (typeof sessionHash !== 'string') return false
-    const want = sessionDigest({ sessionHash, specId: sig.spec_id, versionN: sig.version_n, bodyHash: sig.body_hash, at: sig.at })
+    const want = sessionDigest({ sessionHash, specId: proofSpecId(sig), versionN: sig.version_n, bodyHash: sig.body_hash, at: sig.at })
     return want.equals(sig.sig) && repo.adminExists()
   } catch {
     return false

@@ -86,6 +86,10 @@ Colima VM'inde, iki Docker hacminde: veri hacmi (`/data`: `tabtab.db` SQLite ver
 
 Her gün 02:30'da (UTC) şifreli yedek alınır; 14 günlük ve 8 haftalık yedek tutulur. Elle: `./stack tabtab backup`. Geri yükleme: `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key`. Yedek, olay çapasından eskiyse komut uyarıp durur; kaybı bilerek kabul ediyorsanız `--accept-loss`. Gizli yedek anahtarı yoksa yedek açılamaz: parola yöneticinize ve çevrimdışı bir kopyaya koyun.
 
+### Projemi (ya da her şeyi) başka bir bilgisayara taşıyabilir miyim? {#tasima}
+
+Evet. Ayarlar > Taşıma'dan projeleri ya da tüm örneği şifreli bir `.tabtab` dosyasına dışa aktarırsınız; yeni bilgisayarda TabTab'ı kurup aynı yerden içe aktarırsınız. Paket işleri, soruları, kararları, spec'leri ve imzaları, belgeleri, diyagramları, sohbeti, dosyaları ve planı taşır; parola, oturum, ajan token'ı ve webhook/SMTP gizlilerini taşımaz. İçe aktarmadan önce çakışmaları gösteren bir rapor çıkar ve hiçbir şey değişmez; proje kodu çakışırsa yeni kodla aktarırsınız. Adım adım: [Başka bilgisayara taşıma](/yardim/tasima).
+
 ### Denetim zincirine güvenebilir miyim? {#denetim}
 
 Her olay önceki olaya hash'lenerek zincirlenir; saatlik doğrulama ve haftalık tam doğrulama koşar. Zincir geri sarılırsa (örneğin eski yedeği geri yükleyince) çapa bunu `REGRESSION` ve bildirimle gösterir. Yedekten bilerek geri yüklediyseniz beklenen bir durumdur.

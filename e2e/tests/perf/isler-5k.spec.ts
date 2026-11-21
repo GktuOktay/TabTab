@@ -4,6 +4,7 @@ import { cpus, loadavg } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '../../support/fixtures.js'
+import { projectCode, runTag } from '../../support/seed.js'
 
 // WP-18: 5 000 işle /isler ilk anlamlı içerik (ilk iş satırı görünür) süresi < 1 sn (medyan, 3 ölçüm) ve süzgeçli/sıralı yükleme.
 // Tohum: hızlı toplu SQL (pano-5k ile aynı yöntem). Liste süzgeç, sıralama ve toplamı sunucudan alır; istemci tüm işleri çekmez
@@ -24,13 +25,15 @@ const MAX_LOAD = 1.5
 
 test('WP-18: 5 bin işle /isler ilk içerik < 1 sn (medyan, 3 ölçüm); süzgeç ve sıralama sunucuda', async ({ ceo, api }) => {
   test.setTimeout(240_000)
-  const pa = await api.project('PIA', 'Liste A')
-  const pb = await api.project('PIB', 'Liste B')
+  const tag = runTag()
+  const codes = [projectCode('PI'), projectCode('PI')]
+  const pa = await api.project(codes[0]!, 'Liste A')
+  const pb = await api.project(codes[1]!, 'Liste B')
   const db = new Database(process.env.E2E_DB!)
   db.pragma('busy_timeout = 15000')
   try {
     const states = (pid: string) => Object.fromEntries((db.prepare('SELECT id, slug FROM issue_state WHERE project_id = ?').all(pid) as Array<{ id: string; slug: string }>).map((s) => [s.slug, s.id]))
-    const proj = [pa, pb].map((p) => ({ id: p.id as string, code: p.code as string, states: states(p.id) }))
+    const proj = [pa, pb].map((p, i) => ({ id: p.id as string, code: codes[i]!, states: states(p.id) }))
     const STATUS = ['backlog', 'todo', 'doing', 'review', 'done', 'canceled'] as const
     const PRIO = ['none', 'low', 'medium', 'high', 'urgent'] as const
     const base = Date.parse('2026-01-01T00:00:00.000Z')
@@ -44,7 +47,7 @@ test('WP-18: 5 bin işle /isler ilk içerik < 1 sn (medyan, 3 ölçüm); süzge�
         const p = proj[i % 2]!
         const n = Math.floor(i / 2) + 2
         const status = STATUS[i % STATUS.length]!
-        ins.run(`01PJ5K${String(i).padStart(20, '0')}`, `${p.code}-${n}`, p.id, `Liste işi ${i}`, status, 'internal', at(i), at(i), n, 'gövde '.repeat(20), p.states[status], PRIO[i % PRIO.length], i % 3 === 0 ? 'ceo' : null)
+        ins.run(`${tag}J${String(i).padStart(19, '0')}`, `${p.code}-${n}`, p.id, `Liste işi ${i}`, status, 'internal', at(i), at(i), n, 'gövde '.repeat(20), p.states[status], PRIO[i % PRIO.length], i % 3 === 0 ? 'ceo' : null)
       }
       const upd = db.prepare('UPDATE project_counter SET next = ? WHERE project_id = ? AND kind = ?')
       for (const p of proj) upd.run(ISSUES / 2 + 10, p.id, 'issue')
@@ -56,16 +59,13 @@ test('WP-18: 5 bin işle /isler ilk içerik < 1 sn (medyan, 3 ölçüm); süzge�
   const total = ((await api.ok(api.call('GET', '/issues?limit=1'))).json.total as number | undefined) ?? 0
   expect(total).toBeGreaterThanOrEqual(ISSUES)
   // Sunucu süzgeci: öncelik + atanan + sıralama toplamı süzgeçli sayıdır.
-  const urgentMine = (await api.ok(api.call('GET', '/issues?project=PIA,PIB&f.priority=urgent&f.assignee=ceo&sort=sequence:asc&limit=5'))).json
+  const urgentMine = (await api.ok(api.call('GET', `/issues?project=${codes.join(',')}&f.priority=urgent&f.assignee=ceo&sort=sequence:asc&limit=5`))).json
   expect(urgentMine.total).toBeGreaterThan(0)
   expect(urgentMine.total).toBeLessThan(ISSUES / 4)
   expect(urgentMine.items.length).toBeLessThanOrEqual(5)
 
   // CEO kovası (600 istek/dk) önceki testlerden dolu olabilir: 429 bitene dek bekle.
-  for (let i = 0; i < 45; i++) {
-    if ((await api.call('GET', '/counters')).status !== 429) break
-    await new Promise((r) => setTimeout(r, 2_000))
-  }
+  await expect.poll(async () => (await api.call('GET', '/counters')).status, { message: 'CEO kovası açılmadı', timeout: 90_000, intervals: [2_000] }).not.toBe(429)
 
   let calls: Array<{ path: string; query: string; status: number }> = []
   ceo.on('response', (r) => {

@@ -1,0 +1,11 @@
+# Yerel derleme (TABTAB_BUILD=1, yalnız TABTAB_LOCAL=1 ile): imaj depo kökündeki Dockerfile'dan derlenir, etiket tabtab:local.
+# İmza doğrulaması YOKTUR; yalnız bu makine için (./stack uyarı basar).
+name: tabtab
+
+services:
+  tabtab:
+    image: tabtab:local
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: Dockerfile

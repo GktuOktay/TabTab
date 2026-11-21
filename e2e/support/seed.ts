@@ -20,6 +20,10 @@ export const projectCode = (prefix: string): string => {
   return `${prefix}${L(Math.floor(i / 26))}${L(i)}`
 }
 
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+/** Koşuya özgü 6 karakterli id öneki: aynı stack üzerinde tekrar koşularda (--repeat-each) sabit id çakışmasını önler. */
+export const runTag = (): string => Array.from({ length: 6 }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('')
+
 export const BODY_V1 = '## Amaç\n\nİmza akışı.\n\n## Kabul ölçütleri\n\n1. Birinci madde\n2. İkinci madde'
 export const BODY_V2 = '## Amaç\n\nİmza akışı.\n\n## Kabul ölçütleri\n\n1. Birinci madde\n2. İkinci madde değişti\n3. Üçüncü madde eklendi'
 

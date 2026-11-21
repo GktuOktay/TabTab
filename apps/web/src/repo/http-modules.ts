@@ -37,7 +37,7 @@ import {
   SpecVersion,
   z,
 } from '@tabtab/api-contract'
-import { SavedView, SavedViewPage } from '@tabtab/api-contract'
+import { ActivityPage, SavedView, SavedViewPage, UiPrefs } from '@tabtab/api-contract'
 import type { Issue } from '@tabtab/domain'
 import type { ViewsRepo } from './types'
 import type { HttpClient, Schema } from './http-client'
@@ -187,6 +187,17 @@ export function makeIssues(c: HttpClient): IssuesRepo {
     return last ?? c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema }).then((r) => (r.ok ? succeed(toIssue(r.data)) : r))
   }
   return {
+    async activity(id, cursor, limit) {
+      const qs = new URLSearchParams()
+      if (cursor) qs.set('cursor', cursor)
+      if (limit) qs.set('limit', String(limit))
+      const q = qs.toString()
+      return c.request('GET', `/issues/${enc(id)}/activity${q ? `?${q}` : ''}`, { schema: ActivityPage })
+    },
+    async setWipLimit(projectId, stateId, limit) {
+      const r = await c.request('PATCH', `/projects/${enc(projectId)}/states/${enc(stateId)}`, { body: { wipLimit: limit }, schema: IssueStateSchema })
+      return r.ok ? succeed(toState(r.data)) : r
+    },
     list: () => fetchAll(c, '/issues', IssuePage, toIssue),
     page: (params, cursor, limit) => fetchPage(c, '/issues', IssuePage, toIssue, params, cursor, limit),
     async get(id) {
@@ -531,6 +542,8 @@ export function makeAgents(c: HttpClient): AgentsRepo {
 /** WP-15: kayıtlı görünümler (yalnız CEO). Yazmalar `Idempotency-Key` ile gider (HttpClient). */
 export function makeViews(c: HttpClient): ViewsRepo {
   return {
+    uiPrefs: () => c.request('GET', '/ui-prefs', { schema: UiPrefs }),
+    setUiPref: (key, value) => c.request('PUT', `/ui-prefs/${enc(key)}`, { body: { value }, schema: UiPrefs }),
     async list(list) {
       const r = await c.request('GET', `/views${list ? `?list=${enc(list)}` : ''}`, { schema: SavedViewPage })
       return r.ok ? succeed(r.data.items) : r

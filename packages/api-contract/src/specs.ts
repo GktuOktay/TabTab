@@ -25,6 +25,9 @@ export const SpecSignatureView = z
     body: z.string(),
     signatureValid: z.boolean(),
     credentialRevoked: z.boolean(),
+    /** spec-0008: imza başka bir TabTab örneğinden taşıma paketiyle geldi; özgün kimlik/zaman `importedFrom`'dadır. */
+    imported: z.boolean().optional(),
+    importedFrom: z.strictObject({ instanceId: z.string().nullable(), specId: z.string().nullable(), at: IsoDateTime }).optional(),
   })
   .openapi('SpecSignature')
 

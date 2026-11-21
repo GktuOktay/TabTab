@@ -4,7 +4,7 @@ import type { Issue } from '@tabtab/domain'
 import { Button, Menu } from '../../../ui'
 import { dyn } from '../../../ui/dyn'
 import { pushFlag } from '../../../ui/flags'
-import { useActions, useGit } from '../../../data'
+import { useActions, useCustomerView, useGit, useIssueMeta } from '../../../data'
 import { useScope } from '../../../mocks/scope'
 import { pullRequestsOfIssue } from '../../../mocks/selectors'
 import { ClaimBadge } from '../../work/ClaimBadge'
@@ -14,7 +14,7 @@ import { QuickAdd } from '../pickers'
 import { SubChip, groupProject, quickPatch, type ViewProps } from '../cards'
 import { KbAssigneeChip, KbCycleChip, KbDateChip, KbLabelsChip, KbModuleChip, KbPriorityChip, KbStateChip, StateIcon } from './chips'
 import { edgeSpeed, locate, neighbours, sortedByKey, stepTarget, type DropTarget } from './dnd'
-import { useKanbanPrefs, wipExceeded } from './prefs'
+import { clearLegacyWip, readLegacyWip, useKanbanPrefs, wipExceeded } from './prefs'
 import './kanban.css'
 
 // Plane benzeri Kanban: sabit genişlikli sütunlar, sütun içi bağımsız kaydırma, yüzme şeritleri, sürükle-bırak (fare, dokunma,
@@ -42,12 +42,16 @@ interface DragState {
 
 export function KanbanView(v: ViewProps) {
   const { ctx, display, customer } = v
-  const { updateIssue, createIssue } = useActions()
+  const { updateIssue, createIssue, setWipLimit } = useActions()
   const scope = useScope()
   const claims = useClaimMap()
   const git = useGit()
   const prefs = useKanbanPrefs()
-  const scopeKey = scope.projects.length === 1 ? scope.projects[0]!.id : 'all'
+  // WIP sınırı proje durumuna aittir: yalnız tek proje kapsamında (ve durum sütunlarında) uygulanır.
+  const soleProject = scope.projects.length === 1 ? scope.projects[0]!.id : null
+  const scopeKey = soleProject ?? 'all'
+  const meta = useIssueMeta()
+  const isCeo = !useCustomerView()
   const hintId = useId()
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -59,6 +63,25 @@ export function KanbanView(v: ViewProps) {
   const [adding, setAdding] = useState<{ key: string; where: 'top' | 'bottom' } | null>(null)
   const [wipEdit, setWipEdit] = useState<string | null>(null)
   const suppressClick = useRef(false)
+
+  // Eski tarayıcı WIP değerleri bir kez sunucuya taşınır (yalnız CEO; sunucuda sınırı olmayan durumlara), sonra silinir.
+  const migrating = useRef(false)
+  useEffect(() => {
+    if (migrating.current || !isCeo || meta.status !== 'ready' || meta.data.states.length === 0) return
+    const legacy = readLegacyWip()
+    if (legacy.length === 0) return
+    migrating.current = true
+    void (async () => {
+      let failed = false
+      for (const l of legacy) {
+        const st = meta.data.states.find((s) => s.projectId === l.projectId && s.slug === l.slug)
+        if (!st || (st.wipLimit ?? null) !== null) continue
+        const r = await setWipLimit(l.projectId, st.id, l.limit)
+        if (!r.ok) failed = true
+      }
+      if (!failed) clearLegacyWip()
+    })()
+  }, [isCeo, meta.status, meta.data.states, setWipLimit])
 
   const setDragBoth = (d: DragState | null) => {
     dragRef.current = d
@@ -407,12 +430,12 @@ export function KanbanView(v: ViewProps) {
             <div className="kb-cols">
               {lane.cols.map((c) => {
                 const ckey = `${lane.id}:${c.id}`
-                const wipKey = `${scopeKey}:${c.id}`
-                const limit = prefs.wip[wipKey]
+                const st = display.group === 'state' && soleProject ? ctx.states.find((s) => s.slug === c.id && s.projectId === soleProject) : undefined
+                const limit = st?.wipLimit ?? undefined
                 const total = v.colTotals && !swim ? (v.colTotals[c.id] ?? c.items.length) : c.items.length
                 const over = wipExceeded(total, limit)
                 const collapsed = !!prefs.collapsed[`${scopeKey}:${c.id}`]
-                const st = display.group === 'state' ? ctx.states.find((s) => s.slug === c.id) : undefined
+                const stIcon = display.group === 'state' ? ctx.states.find((s) => s.slug === c.id) : undefined
                 const tgt = drag && drag.target.lane === lane.id && drag.target.col === c.id ? drag.target : null
                 const rows: React.ReactNode[] = []
                 let seen = 0
@@ -446,10 +469,10 @@ export function KanbanView(v: ViewProps) {
                         <ClaimBadge issueId={i.id} />
                         <span className="u-flex-1" />
                         {ci.has(i.id) && <span className={`loz ${CI_TONE[ci.get(i.id)!]}`} data-testid="kb-ci">CI: {CI_LABEL[ci.get(i.id)!]}</span>}
-                        {i.comments.length > 0 && (
+                        {(i.commentCount ?? i.comments.length) > 0 && (
                           <span className="kb-cm" title="Yorumlar">
                             <MessageSquare size={12} strokeWidth={1.75} aria-hidden="true" />
-                            {i.comments.length}
+                            {i.commentCount ?? i.comments.length}
                           </span>
                         )}
                         {!customer && (
@@ -480,7 +503,7 @@ export function KanbanView(v: ViewProps) {
                     aria-label={`${swim ? `${lane.label}: ` : ''}${c.label || 'Tüm işler'}`}
                   >
                     <header className="kb-colhead">
-                      {st ? <StateIcon group={st.group} color={st.color} /> : c.color ? <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': c.color })} aria-hidden="true" /> : null}
+                      {stIcon ? <StateIcon group={stIcon.group} color={stIcon.color} /> : c.color ? <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': c.color })} aria-hidden="true" /> : null}
                       <strong className="kb-colname">{c.label || 'Tüm işler'}</strong>
                       <span className={`is-count kb-count${over ? ' over' : ''}`} title={limit ? `WIP sınırı ${limit}` : undefined}>
                         {limit ? `${total}/${limit}` : total}
@@ -492,16 +515,18 @@ export function KanbanView(v: ViewProps) {
                       </Button>
                       {!customer && !collapsed && (
                         <>
-                          <Menu
-                            label={`${c.label} sütun menüsü`}
-                            align="right"
-                            items={[{ id: 'wip', label: limit ? `WIP sınırı (${limit}) değiştir` : 'WIP sınırı belirle', onSelect: () => setWipEdit(ckey) }, ...(limit ? [{ id: 'wip-off', label: 'WIP sınırını kaldır', onSelect: () => prefs.setWip(wipKey, null) }] : [])]}
-                            trigger={(pp) => (
-                              <Button size="sm" variant="subtle" icon aria-label={`${c.label} sütun menüsü`} {...pp}>
-                                <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
-                              </Button>
-                            )}
-                          />
+                          {st && (
+                            <Menu
+                              label={`${c.label} sütun menüsü`}
+                              align="right"
+                              items={[{ id: 'wip', label: limit ? `WIP sınırı (${limit}) değiştir` : 'WIP sınırı belirle', onSelect: () => setWipEdit(ckey) }, ...(limit ? [{ id: 'wip-off', label: 'WIP sınırını kaldır', onSelect: () => void setWipLimit(st.projectId, st.id, null) }] : [])]}
+                              trigger={(pp) => (
+                                <Button size="sm" variant="subtle" icon aria-label={`${c.label} sütun menüsü`} {...pp}>
+                                  <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
+                                </Button>
+                              )}
+                            />
+                          )}
                           <Button size="sm" variant="subtle" icon aria-label={`${c.label} sütununa iş ekle`} onClick={() => setAdding({ key: ckey, where: 'top' })}>
                             <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
                           </Button>
@@ -510,13 +535,13 @@ export function KanbanView(v: ViewProps) {
                     </header>
                     {!collapsed && (
                       <>
-                        {wipEdit === ckey && (
+                        {wipEdit === ckey && st && (
                           <form
                             className="kb-wip"
                             onSubmit={(e) => {
                               e.preventDefault()
                               const n = Number(new FormData(e.currentTarget).get('wip'))
-                              prefs.setWip(wipKey, Number.isFinite(n) && n > 0 ? n : null)
+                              void setWipLimit(st.projectId, st.id, Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1000) : null)
                               setWipEdit(null)
                             }}
                           >

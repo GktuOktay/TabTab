@@ -194,6 +194,16 @@ export class MiscRepo {
     return this.db.prepare('DELETE FROM saved_view WHERE id = ?').run(id).changes
   }
 
+  /* ---------- arayüz tercihleri ---------- */
+
+  uiPrefs(): Record<string, string> {
+    return Object.fromEntries((this.db.prepare('SELECT key, value FROM ui_pref').all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]))
+  }
+
+  uiPrefSet(key: string, value: string, at: string): void {
+    this.db.prepare('INSERT INTO ui_pref (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, value, at)
+  }
+
   /* ---------- görünürlük ---------- */
 
   visibilityTarget(scope: Scope, type: VisibilityType, ref: string): { id: string; key: string; visibility: Visibility; version: number; projectId: string } | null {

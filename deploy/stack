@@ -47,7 +47,18 @@ rest=("${args[@]:1}")
 
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 bulunamadı (brew install $2)"; }
 
+# Yerel derleme: TABTAB_LOCAL=1 TABTAB_BUILD=1. İmza doğrulaması YOK; release.env gerekmez.
+LOCAL_BUILD=0
+[[ "${TABTAB_LOCAL:-}" == 1 && "${TABTAB_BUILD:-}" == 1 ]] && LOCAL_BUILD=1
+[[ "${TABTAB_BUILD:-}" == 1 && "${TABTAB_LOCAL:-}" != 1 ]] && die "TABTAB_BUILD=1 yalnız TABTAB_LOCAL=1 ile kullanılır (imzasız yerel derleme)"
+local_warn() { printf 'stack: UYARI: yerel derleme: imza doğrulaması YOK, yalnız bu makine\n' >&2; }
+
 load_release() {
+  if ((LOCAL_BUILD)); then
+    export TABTAB_IMAGE=tabtab:local TABTAB_VERSION="${TABTAB_VERSION:-local}"
+    TABTAB_COMMIT="${TABTAB_COMMIT:-$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo local)}"; export TABTAB_COMMIT
+    return 0
+  fi
   [[ -f "$RELEASE_ENV" ]] || die "release.env yok (örnek: release.env.example)"
   # shellcheck disable=SC1090
   set -a; . "$RELEASE_ENV"; set +a
@@ -58,6 +69,7 @@ load_release() {
 }
 
 verify() {
+  if ((LOCAL_BUILD)); then local_warn; return 0; fi
   need cosign cosign
   load_release
   # Kimlik: yalnız bu deponun release.yml iş akışı, yalnız v* etiketinden (korumalı etiket + environment: release).
@@ -74,9 +86,11 @@ verify() {
 
 compose() {
   need docker "docker docker-compose"
-  local -a files=(-f "$COMPOSE_FILE")
+  local -a files=(-f "$COMPOSE_FILE") envf=()
   [[ "${TABTAB_LOCAL:-}" == 1 ]] && files+=(-f "${HERE}/compose.local.yaml")
-  docker compose --project-name tabtab --env-file "$RELEASE_ENV" "${files[@]}" "$@"
+  ((LOCAL_BUILD)) && files+=(-f "${HERE}/compose.build.yaml")
+  [[ -f "$RELEASE_ENV" ]] && envf=(--env-file "$RELEASE_ENV")
+  docker compose --project-name tabtab ${envf[@]+"${envf[@]}"} "${files[@]}" "$@"
 }
 
 # ./stack tabtab doctor: YALNIZ OKUR. Hiçbir şeyi değiştirmez, sudo çağırmaz, servis başlatmaz/durdurmaz, dosya yazmaz.
@@ -256,6 +270,28 @@ doctor() {
 case "$cmd" in
   up)
     # Dosya yoksa Docker bind mount için dizin yaratır ve yedekler sessizce bozulur; bu yüzden önce kontrol (deploy/README.md).
+    if ((LOCAL_BUILD)); then
+      local_warn
+      load_release
+      # Önce imaj derlenir (yedek anahtarı gerekirse imajdaki age ile üretilir).
+      compose build tabtab
+      if [[ ! -f "${HERE}/backup.pub" ]]; then
+        keyf="${HERE}/backup.key"
+        if command -v age-keygen >/dev/null 2>&1; then agekg=(age-keygen); else agekg=(docker run --rm --entrypoint age-keygen tabtab:local); fi
+        if [[ ! -f "$keyf" ]] && out="$("${agekg[@]}" 2>/dev/null)"; then
+          (umask 077; printf '%s\n' "$out" > "$keyf")
+          sed -n 's/^# public key: //p' "$keyf" > "${HERE}/backup.pub"
+          printf 'stack: yedek anahtarı üretildi. GİZLİ anahtar: %s (güvenli yere taşıyın, git dışı); açık anahtar: %s\n' "$keyf" "${HERE}/backup.pub"
+        fi
+        if [[ ! -s "${HERE}/backup.pub" ]]; then
+          : > "${HERE}/backup.pub"
+          printf 'stack: UYARI: yedek anahtarı üretilemedi; boş yer tutucu bağlandı. Kurulum sihirbazı yedek adımını uyarı gösterir; sonra age-keygen ile deploy/backup.pub yazın.\n' >&2
+        fi
+      fi
+      compose up -d --wait --remove-orphans
+      printf 'stack: hazır: http://localhost:3000 ; ilk kurulum kodu: ./stack logs tabtab\n'
+      exit 0
+    fi
     [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok; yedek alıcı anahtarı gerekli (deploy/README.md: age-keygen)"
     if [[ "${TABTAB_LOCAL:-}" != 1 ]]; then
       [[ -f "${HERE}/pki/intermediate.crt" && -f "${HERE}/pki/intermediate.key" && -f "${HERE}/pki/root.crt" && -f "${HERE}/pki/root.key" ]] \
@@ -318,6 +354,11 @@ case "$cmd" in
     doctor ;;
   down) load_release; compose down ;;
   status) load_release; compose ps ;;
-  logs) load_release; compose logs --tail 200 "${rest[@]}" ;;
+  logs)
+    load_release
+    compose logs --tail 200 ${rest[@]+"${rest[@]}"}
+    # İlk kurulum kodu satırı (süper admin yokken sunucu günlüğüne basılır) ayrıca vurgulanır.
+    code="$(compose logs --no-log-prefix tabtab 2>/dev/null | grep -F 'İlk kurulum' | tail -n 1 || true)"
+    [[ -n "$code" ]] && printf '\n== İlk kurulum kodu satırı ==\n%s\n' "$code" ;;
   *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|reset-password|enroll-code|recover|backup|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
 esac

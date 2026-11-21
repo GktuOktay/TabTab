@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { Approval, Decision, Delivery, DraftValue, Expectation, Issue, Project, Question, RelationType, Report, Spec, TypedValue, WorkPackage } from '@tabtab/domain'
+import type { Approval, Decision, Delivery, DraftValue, Expectation, Issue, IssueState, Project, Question, RelationType, Report, Spec, TypedValue, WorkPackage } from '@tabtab/domain'
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type CreateIssueInput, type IssuePatch, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
@@ -18,6 +18,8 @@ export interface Actions {
   updateIssue(id: string, patch: IssuePatch): Promise<Result<Issue>>
   bulkUpdateIssues(ids: string[], patch: IssuePatch): Promise<Result<number>>
   archiveIssue(id: string): Promise<Result<Issue>>
+  /** Kanban sütunu WIP sınırı (sunucuda; yalnız CEO). `null` kaldırır. */
+  setWipLimit(projectId: string, stateId: string, limit: number | null): Promise<Result<IssueState>>
   setIssueParent(id: string, parentId: string | null): Promise<Result<Issue>>
   addRelation(id: string, type: RelationType, targetId: string): Promise<Result<null>>
   removeRelation(id: string, targetId: string): Promise<Result<null>>
@@ -70,6 +72,7 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     updateIssue: w((id: string, p: IssuePatch) => repo.issues.update(id, p)),
     bulkUpdateIssues: w((ids: string[], p: IssuePatch) => repo.issues.bulk(ids, p)),
     archiveIssue: w((id: string) => repo.issues.archive(id)),
+    setWipLimit: w((projectId: string, stateId: string, limit: number | null) => repo.issues.setWipLimit(projectId, stateId, limit)),
     setIssueParent: w((id: string, parent: string | null) => repo.issues.setParent(id, parent)),
     addRelation: w((id: string, t: RelationType, target: string) => repo.issues.addRelation(id, t, target)),
     removeRelation: w((id: string, target: string) => repo.issues.removeRelation(id, target)),

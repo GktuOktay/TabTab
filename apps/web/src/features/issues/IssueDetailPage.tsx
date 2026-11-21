@@ -13,10 +13,11 @@ import { IssueEditor } from './IssueEditor'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
-import { moduleIdsOf, personOf, subCounts, type Ctx } from './model'
+import { PRIORITY_LABEL, moduleIdsOf, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import { ClaimBadge } from '../work/ClaimBadge'
 import { DATA_SOURCE } from '../../repo'
+import { useIssueActivity } from '../../data/activity'
 import './issues.css'
 import { dyn, pc } from '../../ui/dyn'
 
@@ -292,27 +293,75 @@ function RefList({ refs }: { refs: IssueRef[] }) {
   )
 }
 
+const VIA_LABEL = { rest: '', mcp: 'MCP üzerinden', job: 'Zamanlı iş', cli: 'CLI üzerinden' } as const
+
+/** Sunucu alan değerini okunur yazıya çevirir (durum adı, öncelik etiketi, kişi adı). */
+function showValue(ctx: Ctx, field: string, v: string | null): string {
+  if (v === null || v === '') return '—'
+  if (field === 'status') return ctx.states.find((s) => s.slug === v)?.name ?? v
+  if (field === 'priority') return PRIORITY_LABEL[v as keyof typeof PRIORITY_LABEL] ?? v
+  if (field === 'assignee') return personOf(ctx, v).name
+  return v
+}
+
+/** Birleşik akış (http): denetim günlüğü + yorumlar; kim, hangi kanaldan, alan farkları eski → yeni. */
+export function FeedList({ issueId, ctx, filter }: { issueId: string; ctx: Ctx; filter: Filter }) {
+  const feed = useIssueActivity(issueId)
+  const rows = feed.items.filter((e) => filter === 'all' || (filter === 'comments' ? e.kind === 'comment' : e.kind !== 'comment'))
+  return (
+    <>
+      <ol className="is-tl-feed">
+        {rows.map((e) => (
+          <li key={e.id} className={e.kind === 'comment' ? 'comment' : 'activity'} data-testid="activity-entry">
+            <strong>{e.actor.name}</strong> {e.kind === 'comment' ? <span className="subtle">yorum yaptı</span> : <span>{e.summary}</span>}
+            {VIA_LABEL[e.via] && <span className={`is-via ${e.via}`} data-testid="activity-via">{VIA_LABEL[e.via]}</span>} · <RelativeTime value={e.at} />
+            {e.kind === 'comment' && <p className="is-comment">{e.text}</p>}
+            {e.changes.length > 0 && (
+              <ul className="is-diff">
+                {e.changes.map((c) => (
+                  <li key={c.field}>
+                    <span className="subtle">{FIELD_TR[c.field] ?? c.field}</span> {c.field === 'body' ? 'güncellendi' : <><del>{showValue(ctx, c.field, c.from)}</del> → <ins>{showValue(ctx, c.field, c.to)}</ins></>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+        {feed.status === 'loading' && <li className="subtle">Yükleniyor…</li>}
+        {feed.status === 'error' && <li className="subtle" role="alert">Etkinlik okunamadı: {feed.error}</li>}
+        {feed.status === 'ready' && rows.length === 0 && <li className="subtle">Kayıt yok.</li>}
+      </ol>
+      {feed.hasMore && <Button size="sm" variant="subtle" onClick={feed.loadMore}>Daha fazla ({feed.total - feed.items.length})</Button>}
+    </>
+  )
+}
+
 export function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
   const { addIssueComment: addComment } = useActions()
   const [f, setF] = useState<Filter>('all')
   const [text, setText] = useState('')
-  const entries = useMemo(() => timeline(issue).filter((e) => f === 'all' || (f === 'comments' ? e.kind === 'comment' : e.kind === 'activity')), [issue, f])
+  const http = DATA_SOURCE === 'http'
+  const entries = useMemo(() => (http ? [] : timeline(issue).filter((e) => f === 'all' || (f === 'comments' ? e.kind === 'comment' : e.kind === 'activity'))), [http, issue, f])
   return (
     <div className="is-activity">
       <Segmented<Filter> aria-label="Etkinlik süzgeci" value={f} onChange={setF} options={[{ value: 'all', label: 'Tümü' }, { value: 'comments', label: 'Yorumlar' }, { value: 'activity', label: 'Geçmiş' }]} />
-      <ol className="is-tl-feed">
-        {entries.map((e) => {
-          const p = personOf(ctx, e.actor)
-          return (
-            <li key={e.id} className={e.kind}>
-              <strong>{p.name}</strong>{' '}
-              {e.kind === 'comment' ? <span className="subtle">yorum yaptı</span> : <span>{e.text}</span>} · <RelativeTime value={e.at} />
-              {e.kind === 'comment' && <p className="is-comment">{e.text}</p>}
-            </li>
-          )
-        })}
-        {entries.length === 0 && <li className="subtle">Kayıt yok.</li>}
-      </ol>
+      {http ? (
+        <FeedList issueId={issue.id} ctx={ctx} filter={f} />
+      ) : (
+        <ol className="is-tl-feed">
+          {entries.map((e) => {
+            const p = personOf(ctx, e.actor)
+            return (
+              <li key={e.id} className={e.kind}>
+                <strong>{p.name}</strong>{' '}
+                {e.kind === 'comment' ? <span className="subtle">yorum yaptı</span> : <span>{e.text}</span>} · <RelativeTime value={e.at} />
+                {e.kind === 'comment' && <p className="is-comment">{e.text}</p>}
+              </li>
+            )
+          })}
+          {entries.length === 0 && <li className="subtle">Kayıt yok.</li>}
+        </ol>
+      )}
       <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; const t = text; setText(''); void addComment(issue.id, t).then((r) => { if (!r.ok) setText(t) }) }}>
         <Textarea label="Yorum yaz" value={text} onChange={(e) => setText(e.target.value)} rows={3} />
         <Button type="submit" variant="primary" size="sm" disabled={!text.trim()}>Yorum ekle</Button>

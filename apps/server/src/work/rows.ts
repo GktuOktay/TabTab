@@ -54,6 +54,7 @@ export interface StateRow {
   name: string
   color: string
   position: number
+  wip_limit: number | null
 }
 
 export interface LabelRow {
@@ -142,4 +143,18 @@ export interface SpecInfo {
   visibility: Visibility
   /** İptal edilmemiş, güncel sürüm ve güncel gövde özetiyle imza var mı (K-2: sunucuda "imzalı"). */
   signed: boolean
+}
+
+/** Etkinlik akışı için denetim satırı (yalnız gösterilen sütunlar). */
+export interface AuditFeedRow {
+  id: string
+  at: string
+  actor_kind: 'ceo' | 'agent' | 'system'
+  actor_id: string
+  via: 'rest' | 'mcp' | 'job' | 'cli'
+  action: string
+  before: string | null
+  after: string | null
+  summary: string
+  actor_name: string | null
 }

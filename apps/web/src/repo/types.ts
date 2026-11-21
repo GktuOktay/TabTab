@@ -97,7 +97,24 @@ export interface ListPage<T> {
 export type ListParams = Readonly<Record<string, string>>
 export type PageFn<T> = (params: ListParams, cursor?: string, limit?: number) => Promise<Result<ListPage<T>>>
 
+/** `GET /issues/{id}/activity`: denetim günlüğü + yorumlar birleşik akışı (yalnız http). */
+export interface ActivityInfo {
+  id: string
+  at: string
+  kind: 'created' | 'changed' | 'comment' | 'relation' | 'archived'
+  actor: { kind: 'ceo' | 'agent' | 'system'; id: string; name: string }
+  /** Hangi kanaldan: REST (arayüz), MCP (ajan), zamanlı iş, CLI. */
+  via: 'rest' | 'mcp' | 'job' | 'cli'
+  summary: string
+  changes: Array<{ field: string; from: string | null; to: string | null }>
+  text?: string
+}
+
 export interface IssuesRepo {
+  /** Birleşik etkinlik akışı (yeniden eskiye, imleç sayfalama; yalnız http). */
+  activity(id: string, cursor?: string, limit?: number): Promise<Result<ListPage<ActivityInfo>>>
+  /** Kanban sütunu (proje durumu) WIP sınırı; `null` kaldırır. Yalnız CEO. */
+  setWipLimit(projectId: string, stateId: string, limit: number | null): Promise<Result<IssueState>>
   /** WP-18: süzgeçli/sıralı sayfa (yalnız http). */
   page: PageFn<Issue>
   /** Liste satırları (http: `IssueSummary`; açıklama, yorum, etkinlik, ilişki boştur). Detay için `get`. */
@@ -233,7 +250,14 @@ export interface SavedViewDraft {
   label: string
   query: string
 }
+/** CEO'nun arayüz tercihleri (sunucuda). */
+export interface UiPrefsInfo {
+  issues_view: string | null
+}
 export interface ViewsRepo {
+  /** Sunucudaki arayüz tercihleri (yalnız http). */
+  uiPrefs(): Promise<Result<UiPrefsInfo>>
+  setUiPref(key: 'issues_view', value: string): Promise<Result<UiPrefsInfo>>
   list(list?: SavedViewListKey): Promise<Result<SavedViewInfo[]>>
   create(draft: SavedViewDraft): Promise<Result<SavedViewInfo>>
   remove(id: string): Promise<Result<null>>

@@ -39,6 +39,21 @@ export class ProjectService {
     return this.d.repo.listStates(scope, mustProject(this.d.repo, scope, ref).id).map(mapState)
   }
 
+  /** Kanban WIP sınırı (yalnız CEO; `null` kaldırır). */
+  setStateWip(ctx: WriteCtx, ref: string, stateId: string, wipLimit: number | null): Written<ReturnType<typeof mapState>> {
+    return this.d.uow.write(ctx, (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const project = mustProject(this.d.repo, scope, ref)
+      const st = this.d.repo.stateById(project.id, stateId)
+      if (!st) throw notFound()
+      if ((st.wip_limit ?? null) !== wipLimit) {
+        this.d.repo.setStateWip(st.id, wipLimit)
+        tx.audit({ action: 'updateState', recordType: 'project', recordId: project.id, ...auditDiff({ state: st.slug, wipLimit: st.wip_limit ?? null }, { state: st.slug, wipLimit }), summary: `${project.code} ${st.name} WIP sınırı: ${wipLimit ?? 'yok'}` })
+      }
+      return mapState({ ...st, wip_limit: wipLimit })
+    })
+  }
+
   labels(p: Principal, ref: string) {
     const scope = Scope.of(p)
     return this.d.repo.listLabels(scope, mustProject(this.d.repo, scope, ref).id).map(mapLabel)

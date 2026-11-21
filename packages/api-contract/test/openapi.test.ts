@@ -35,6 +35,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
       ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],
       ['post', '/issues/{id}:set-parent'], ['post', '/issues/{id}/relations'], ['delete', '/issues/{id}/relations/{targetId}'], ['post', '/issues/{id}/comments'],
+      // Kanban tamamlayıcıları: birleşik etkinlik akışı, sütun WIP sınırı, arayüz tercihleri
+      ['get', '/issues/{id}/activity'], ['patch', '/projects/{id}/states/{stateId}'], ['get', '/ui-prefs'], ['put', '/ui-prefs/{key}'],
       ['get', '/questions'], ['post', '/questions'], ['get', '/questions/{id}'], ['post', '/questions/{id}/answer'], ['post', '/questions/{id}:clarify'], ['post', '/questions/{id}:reply'], ['post', '/questions/{id}:withdraw'], ['post', '/questions/{id}:answer-typed'], ['put', '/questions/{id}/draft'], ['post', '/questions/{id}/changes'], ['post', '/questions/{id}:to-decision'],
       ['get', '/answers'], ['post', '/answers:ack'], ['get', '/decisions'], ['get', '/decisions/{id}'], ['post', '/decisions/{id}:accept'], ['post', '/decisions/{id}:supersede'], ['post', '/decisions/{id}:create-spec'],
       ['post', '/questions/{id}/comments'], ['post', '/decisions/{id}/comments'], ['post', '/specs/{id}/comments'],
@@ -80,6 +82,8 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/projects/{id}/agent-kit'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
       // Haftalık CEO özeti
       ['get', '/digests/this-week'], ['get', '/digests/{id}'], ['post', '/digests:generate'],
+      // Taşıma paketi (spec-0008)
+      ['post', '/exports'], ['get', '/exports/{id}'], ['get', '/exports/{id}/events'], ['get', '/exports/{id}/download'], ['post', '/imports'], ['get', '/imports/{id}'], ['post', '/imports/{id}/apply'], ['get', '/imports/{id}/events'], ['get', '/imports/{id}/job'], ['delete', '/imports/{id}'],
       // İlk kurulum sihirbazı (setup)
       ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
     ]

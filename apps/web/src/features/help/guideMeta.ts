@@ -12,6 +12,7 @@ export const GUIDE_META: GuideMeta[] = [
   { slug: 'mcp-baglantisi', title: 'MCP bağlantısı', summary: "Ajan token'ı, kapsamlar, güvenli kayıt ve hata kodları." },
   { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token türleri, saklama, döndürme, webhook ve REST örnekleri.' },
   { slug: 'gecis', title: "Plane ve BookStack'ten geçiş", summary: 'Yedek, kuru çalıştırma, aktarım, doğrulama ve kapatma: adım adım.' },
+  { slug: 'tasima', title: 'Başka bilgisayara taşıma', summary: 'Projeyi ya da tüm kurulumu .tabtab paketine al, başka TabTab\'a içe aktar: adım adım.' },
   { slug: 'penpot', title: 'Penpot', summary: 'Penpot kurulumu ve TabTab ile ilişkisi.' },
 ]
 

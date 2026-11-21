@@ -16,9 +16,10 @@ const SecurityTab = lazy(() => import('./SecurityTab').then((m) => ({ default: m
 const UpdateTab = lazy(() => import('../git/UpdateTab').then((m) => ({ default: m.UpdateTab })))
 
 // Onay politikaları sekmesi de api-contract (zod) ister: UpdateTab gibi ana pakete girmez.
+const TransferTab = lazy(() => import('../transfer/TransferTab').then((m) => ({ default: m.TransferTab })))
 const PoliciesTab = lazy(() => import('../policies/PoliciesTab').then((m) => ({ default: m.PoliciesTab })))
 
-const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'politikalar', label: 'Onay politikaları' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guvenlik', label: 'Güvenlik' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'denetim', label: 'Denetim' }]
+const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar' }, { id: 'politikalar', label: 'Onay politikaları' }, { id: 'baglanma', label: 'Bağlanma' }, { id: 'guvenlik', label: 'Güvenlik' }, { id: 'guncelleme', label: 'Güncelleme' }, { id: 'tasima', label: 'Taşıma' }, { id: 'denetim', label: 'Denetim' }]
 
 /** Proje listesi yalnız burada okunur; sekme kodu (zod) tembel yüklenir. */
 function PoliciesPanel() {
@@ -68,7 +69,7 @@ export function SettingsPage() {
     })
   return (
     <>
-      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, güvenlik (parola, isteğe bağlı passkey), onay politikaları ve denetim kaydı." />
+      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, güvenlik (parola, isteğe bağlı passkey), onay politikaları, taşıma (dışa/içe aktarma) ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
       <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>
@@ -91,6 +92,11 @@ export function SettingsPage() {
         <TabPanel idPrefix="ayar" id="guncelleme" value={tab}>
           <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
             <UpdateTab />
+          </Suspense>
+        </TabPanel>
+        <TabPanel idPrefix="ayar" id="tasima" value={tab}>
+          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+            <TransferTab />
           </Suspense>
         </TabPanel>
         <TabPanel idPrefix="ayar" id="genel" value={tab}>

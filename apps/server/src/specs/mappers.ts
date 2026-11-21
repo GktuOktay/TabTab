@@ -19,6 +19,9 @@ export interface SignatureView {
   body: string
   signatureValid: boolean
   credentialRevoked: boolean
+  /** spec-0008: başka örnekten paketle geldi; özgün imzacı/zaman `importedFrom`'dadır. */
+  imported?: boolean
+  importedFrom?: { instanceId: string | null; specId: string | null; at: string }
 }
 
 /** API yöntemi: oturum imzası `proof_kind`'dan türetilir (korunan tabloda `method` CHECK'i genişletilemez). */
@@ -28,7 +31,18 @@ export async function signatureView(repo: SpecRepo, agg: SpecAgg, s: SignatureRo
   const ver = agg.row.current_version === s.version_n ? agg.ver : repo.versionOf(s.spec_id, s.version_n)
   // `signatureValid` = sürüm güncel && özet güncel gövdeyle eşit && WebAuthn kanıtı geçerli (§10.3).
   const fresh = s.revoked_at === null && s.version_n === agg.row.current_version && s.body_hash === agg.ver.body_hash
-  return { by: 'ceo', at: s.at, versionN: s.version_n, method: signatureMethod(s), bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (s.proof_kind === 'session' ? sessionSignatureValid(repo, s) : s.method === 'passkey' && (await webauthnSignatureValid(repo, s))), credentialRevoked: s.proof_kind === 'session' ? false : s.credential_revoked_at !== null }
+  return { by: 'ceo', at: s.at, versionN: s.version_n, method: signatureMethod(s), bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (s.proof_kind === 'session' ? sessionSignatureValid(repo, s) : s.method === 'passkey' && (await webauthnSignatureValid(repo, s))), credentialRevoked: s.proof_kind === 'session' ? false : s.credential_revoked_at !== null, ...importedPart(s) }
+}
+
+function importedPart(s: SignatureRow): { imported?: true; importedFrom?: { instanceId: string | null; specId: string | null; at: string } } {
+  if (s.imported !== 1) return {}
+  let from: { instanceId?: string; specId?: string; at?: string } = {}
+  try {
+    from = JSON.parse(s.imported_from ?? '{}') as typeof from
+  } catch {
+    /* bozuk: yalnız bayrak */
+  }
+  return { imported: true, importedFrom: { instanceId: from.instanceId ?? null, specId: from.specId ?? null, at: from.at ?? s.at } }
 }
 
 /** KR-1 / KA-35 (B-1): kural domain'de (`gateIndependence`); burada yalnız satırlardan girdi kurulur. */

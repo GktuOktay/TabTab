@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput, SetVisibilityInput } from '@tabtab/api-contract'
+import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, NotifyPrefs, ListAuditQuery, ListExpectationsQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput, SetVisibilityInput, UiPrefInput, UiPrefKey } from '@tabtab/api-contract'
 import { normalizePrefs } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
@@ -78,6 +78,17 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.delete(`/views/:id(${KEY})`, { config: { action: 'deleteSavedView', recordType: 'saved_view' } }, async (request, reply) => {
     audited(reply, misc.deleteSavedView(writeCtx(request), param(request)))
     return reply.code(204).send()
+  })
+
+  /* ----- arayüz tercihleri: yalnız CEO (İşler'de son seçilen görünüm) ----- */
+  app.get('/ui-prefs', { config: { action: 'readUiPrefs', recordType: 'ui_pref' } }, async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.getUiPrefs()
+  })
+
+  app.put('/ui-prefs/:key', { config: { action: 'setUiPref', recordType: 'ui_pref', idParam: 'key' } }, async (request, reply) => {
+    const key = parse(UiPrefKey, param(request, 'key'))
+    return audited(reply, misc.setUiPref(writeCtx(request), key, parse(UiPrefInput, request.body).value))
   })
 
   app.get('/counters', { config: { action: 'readCounters', recordType: 'counter' } }, async (request, reply) => {

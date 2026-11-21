@@ -1,53 +1,64 @@
 import { create } from 'zustand'
 
-// Kanban tercihleri (tarayıcıda kalıcı): proje başına durum başına WIP sınırı ve daraltılmış sütunlar.
-// WIP anahtarı: `<kapsam>:<sütun>`; kapsam tek proje seçiliyse proje kimliği, aksi halde `all`.
+// Kanban tarayıcı tercihi: daraltılmış sütunlar (yalnız görünüm durumu). WIP sınırı artık sunucuda (`issue_state.wip_limit`,
+// sütun başlığı menüsünden CEO değiştirir); eski tarayıcı değerleri `takeLegacyWip` ile bir kez sunucuya taşınır.
 
 const KEY = 'tabtab-kanban'
 
-interface Persisted {
-  wip: Record<string, number>
+interface Store {
   collapsed: Record<string, boolean>
-}
-interface Store extends Persisted {
-  setWip: (key: string, limit: number | null) => void
   toggleCollapsed: (key: string) => void
 }
 
-function load(): Persisted {
+function readRaw(): { wip?: unknown; collapsed?: unknown } | null {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Persisted> | null
-    if (v && typeof v === 'object') return { wip: v.wip && typeof v.wip === 'object' ? v.wip : {}, collapsed: v.collapsed && typeof v.collapsed === 'object' ? v.collapsed : {} }
+    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { wip?: unknown; collapsed?: unknown } | null
+    return v && typeof v === 'object' ? v : null
   } catch {
-    /* bozuk değer: varsayılan */
+    return null
   }
-  return { wip: {}, collapsed: {} }
 }
-const save = (p: Persisted) => {
+function writeCollapsed(collapsed: Record<string, boolean>) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(p))
+    localStorage.setItem(KEY, JSON.stringify({ collapsed }))
   } catch {
     /* yazılamazsa oturumda kalır */
   }
 }
 
+function loadCollapsed(): Record<string, boolean> {
+  const c = readRaw()?.collapsed
+  return c && typeof c === 'object' ? (c as Record<string, boolean>) : {}
+}
+
 export const useKanbanPrefs = create<Store>()((set, get) => ({
-  ...load(),
-  setWip: (key, limit) => {
-    const wip = { ...get().wip }
-    if (limit === null || limit <= 0) delete wip[key]
-    else wip[key] = Math.floor(limit)
-    save({ wip, collapsed: get().collapsed })
-    set({ wip })
-  },
+  collapsed: loadCollapsed(),
   toggleCollapsed: (key) => {
     const collapsed = { ...get().collapsed }
     if (collapsed[key]) delete collapsed[key]
     else collapsed[key] = true
-    save({ wip: get().wip, collapsed })
+    writeCollapsed(collapsed)
     set({ collapsed })
   },
 }))
 
+/** Eski yerel WIP değerleri: anahtar `<proje kimliği | all>:<durum kısa adı>`. Yoksa boş. */
+export function readLegacyWip(): Array<{ projectId: string; slug: string; limit: number }> {
+  const w = readRaw()?.wip
+  if (!w || typeof w !== 'object') return []
+  const out: Array<{ projectId: string; slug: string; limit: number }> = []
+  for (const [k, v] of Object.entries(w as Record<string, unknown>)) {
+    const i = k.indexOf(':')
+    const n = typeof v === 'number' ? Math.floor(v) : 0
+    // `all:` anahtarı projelerin toplamına bağlıydı; sunucuda sınır proje başınadır, bu yüzden taşınmaz.
+    if (i > 0 && n > 0 && k.slice(0, i) !== 'all') out.push({ projectId: k.slice(0, i), slug: k.slice(i + 1), limit: n })
+  }
+  return out
+}
+/** Taşıma bitince eski WIP değerlerini siler (daraltma durumu kalır). */
+export function clearLegacyWip(): void {
+  writeCollapsed(loadCollapsed())
+}
+
 /** WIP aşıldı mı: sınır tanımlıysa ve sayı sınırı geçtiyse. */
-export const wipExceeded = (count: number, limit: number | undefined): boolean => limit !== undefined && limit > 0 && count > limit
+export const wipExceeded = (count: number, limit: number | undefined | null): boolean => limit !== undefined && limit !== null && limit > 0 && count > limit
