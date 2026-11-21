@@ -17,6 +17,8 @@ export interface FacetDef {
   key: string
   label: string
   options: FacetOption[]
+  /** Menü açılmak üzereyken (tıklama/odak) çağrılır: seçenekleri gerektiğinde yüklemek için. */
+  onOpen?: () => void
 }
 export interface QuickDef {
   key: string
@@ -68,7 +70,7 @@ function FacetChip({ def, selected, onChange }: { def: FacetDef; selected: strin
     <Popover
       label={def.label}
       trigger={(p) => (
-        <button type="button" className={cx('chip', selected.length > 0 && 'on')} {...p}>
+        <button type="button" className={cx('chip', selected.length > 0 && 'on')} {...p} onFocus={def.onOpen} onPointerDown={def.onOpen}>
           {def.label}
           {selected.length > 0 && ` (${selected.length})`}
           <ChevronDown className="i" size={14} strokeWidth={1.75} aria-hidden="true" />

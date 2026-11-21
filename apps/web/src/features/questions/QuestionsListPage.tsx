@@ -56,20 +56,24 @@ export function QuestionsListPage() {
   const navigate = useNavigate()
   const search = useCarrySearch()
   const { projects, ids, multi } = useScope()
-  const allPhases = usePlanRecords('phases')
-  const phases = useMemo(() => allPhases.filter((p) => ids.includes(p.projectId)), [allPhases, ids])
   const customerView = useCustomerView()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, SORT_KEYS)
+  const data = useQuestionRows(filter, sort)
+  const rows = data.rows
+  const all = data.all ?? NO_ROWS
+  // Fazlar ayrı istekle gelir (api-budget: liste SPA ≤ 2). Yalnız gerektiğinde yükle: listede fazlı soru varsa,
+  // URL'de faz süzgeci seçiliyse ya da kullanıcı "Faz" menüsünü açmak üzereyse.
+  const [phaseMenu, setPhaseMenu] = useState(false)
+  const needPhases = phaseMenu || (filter.facets.phase ?? []).length > 0 || rows.some((q) => q.phaseId) || all.some((q) => q.phaseId)
+  const allPhases = usePlanRecords('phases', needPhases)
+  const phases = useMemo(() => allPhases.filter((p) => ids.includes(p.projectId)), [allPhases, ids])
   const projectOf = (id: string) => projects.find((p) => p.id === id)
   const [saved, setSaved] = useState<SavedView[]>(loadViews)
   const [activeView, setActiveView] = useState<string | undefined>()
 
   const phaseName = (id: string | null) => phases.find((p) => p.id === id)?.title ?? '—'
   const phaseLabel = (p: (typeof phases)[number]) => (multi ? `${projectOf(p.projectId)?.short ?? ''} · ${p.title}` : p.title)
-  const data = useQuestionRows(filter, sort)
-  const rows = data.rows
-  const all = data.all ?? NO_ROWS
   const http = DATA_SOURCE === 'http'
   const agents = useAgentList()
   // http: tüm sorular çekilmez; soran listesi ajan hesaplarından (+ CEO) gelir ve facet sayaçları gösterilmez.
@@ -227,6 +231,7 @@ export function QuestionsListPage() {
           {
             key: 'phase',
             label: 'Faz',
+            onOpen: () => setPhaseMenu(true),
             options: phases.map((p) => ({
               value: p.id,
               label: phaseLabel(p),
