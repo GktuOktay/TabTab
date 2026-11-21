@@ -15,6 +15,7 @@ Penpot'u kendi sağlayıcısından alın; kurulum, güncelleme ve destek için o
 
 - **Bulut sürüm:** [design.penpot.app](https://design.penpot.app) üzerinde ücretsiz hesap açabilirsiniz. Kurulum gerektirmez.
 - **Kendi makinenizde:** resmî kılavuz [help.penpot.app/technical-guide/getting-started](https://help.penpot.app/technical-guide/getting-started/) Docker ile kurulumu anlatır. Penpot'u yalnız `127.0.0.1` üzerinde yayınlayın; internete açmayın.
+- **Kaynak kod ve sürümler:** [github.com/penpot/penpot](https://github.com/penpot/penpot). Hata bildirimi, sürüm notları ve resmî Docker Compose dosyası buradadır; kendi kurulumunuzu buradaki sürümlere göre güncel tutun.
 - **Kullanım kılavuzu ve dosya taşıma:** [help.penpot.app](https://help.penpot.app). Penpot dosyalarını başka bir makineye Penpot'un kendi dışa/içe aktarma özelliğiyle (`.penpot` dosyası) taşıyın.
 
 **Adres seçimi.** TabTab sunucusu önizlemeyi Penpot'tan kendisi alır. TabTab'ı tek `compose.yaml` ile konteynerde çalıştırıyorsanız `127.0.0.1` konteynerin kendisini gösterir: kendi makinenizdeki Penpot'a `http://127.0.0.1:...` adresiyle bağlantı ekleyebilirsiniz ama önizleme alınamaz. Bulut sürümde bu sorun yoktur. Kendi makinenizde önizleme isterseniz Penpot'a hem tarayıcınızın hem TabTab konteynerinin aynı adla ulaşabildiği bir adres verin.
