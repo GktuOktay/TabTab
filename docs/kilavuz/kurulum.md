@@ -2,6 +2,24 @@
 
 Bu sayfa kurulumun özetidir. Komutların tamamı, beklenen çıktıları ve geri alma adımları depodaki asıl belgededir: [`deploy/host/KURULUM.md`](../../deploy/host/KURULUM.md). Özetle ilerleyin, ayrıntı gerektiğinde o belgeye bakın. Betikleri **siz** çalıştırırsınız; her betik `--dry-run` ile önce ne yapacağını yazar.
 
+## Tek komutla kurulum {#tek-komut}
+
+TabTab'ın tamamı (sunucu, ön yüz, runner, çapa toplayıcı, isteğe bağlı Caddy) depo kökündeki tek `compose.yaml` içindedir. Başka bir bilgisayara taşımak için depoyu klonlayıp şunu çalıştırmanız yeterlidir:
+
+```sh
+docker compose up -d --build
+```
+
+Kaynaktan derler; kayıt defteri, cosign, ana makine yolu, Colima ya da launchd gerekmez. Tüm durum adlandırılmış Docker hacimlerindedir, yayın yalnız `127.0.0.1:3000` adresindedir. Tarayıcıda `http://localhost:3000` açın; kurulum sihirbazı süper admin oluşturmanızı ister.
+
+- **Yedek anahtarı (önerilir):** `age-keygen` ile anahtar üretin, açık anahtarı (`age1...`) depo kökündeki `.env` dosyasına `TABTAB_BACKUP_PUBKEY=age1...` olarak yazın, gizli anahtarı parola yöneticinize koyun. Yazmazsanız yığın yine başlar ama yedekler şifrelenemez ve alınmaz; sihirbaz ve günlük bunu uyarır.
+- **Runner (ajan):** arayüzde Ajanlar'dan token üretin; `docker compose run --rm -T runner set-token < token.txt` ile runner'a verin (token ortam değişkenine konmaz, hacimde 0600 dosyadır). Claude girişi: `docker compose run --rm -it runner claude login` (ya da `.env` içine `ANTHROPIC_API_KEY`). Token gelene dek runner bekler; sunucudaki Runner anahtarı varsayılan kapalıdır.
+- **TLS (isteğe bağlı):** `deploy/pki` hazırsa `docker compose --profile tls up -d` ve `.env` içine `TABTAB_ORIGIN=https://tabtab.home.arpa`, `TABTAB_RP_ID=tabtab.home.arpa`.
+- **Çapa:** toplayıcı ayrı bir konteynerdir. Ana makinedeki root çapasına göre bağımsızlığı daha zayıftır (Docker erişimi olan hacmi değiştirebilir); haftalık özeti (`tabtab-anchors` hacmindeki `weekly-*.txt`) başka bir yere kopyalamanız önerilir.
+- Aynı portları kullandığı için eski `./stack` yığınıyla aynı anda çalıştırmayın. Güvenlik farklarının tam listesi: [`deploy/README.md`](../../deploy/README.md).
+
+Aşağıdaki Colima, CA, `pf` ve ajan kullanıcısı adımları yalnız ana makine sertleştirmeli, imzalı sürüm yolunu (`./stack`) isteyenler içindir.
+
 ## Gereksinimler {#gereksinimler}
 
 - Docker çalıştıran herhangi bir makine: Linux (Docker Engine), macOS, Windows (WSL + Docker Desktop). macOS şart değildir (ADR-0008).
