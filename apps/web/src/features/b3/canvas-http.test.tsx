@@ -91,22 +91,21 @@ async function open() {
 }
 
 describe('tuval (http, insan için salt okunur)', () => {
-  it('düzenleme, iğne, işaret ve öneri kabul araçları yok; yalnız görüntüleme araçları var', async () => {
+  it('düzenleme, iğne ve işaret araçları yok; yalnız görüntüleme araçları var', async () => {
     await open()
     await screen.findByRole('toolbar', { name: 'Tuval araçları' })
     for (const n of ['Düğüm ekle', 'Not ekle', 'Seçileni grupla', 'Kaydet (yeni sürüm)', 'Seçili düğümleri ajana işaretle']) expect(screen.queryByRole('button', { name: n })).toBeNull()
     for (const n of ['Öğeler', 'İşaretler']) expect(screen.queryByRole('region', { name: n })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Öneri katmanı' })).toBeNull()
     expect(screen.queryByTestId('pin-thread')).toBeNull()
     expect(screen.queryByRole('button', { name: /Öneriyi kabul et/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Yeni topoloji' })).toBeNull()
   })
 
-  it('Öneriler sekmesi öneriyi yalnız gösterir; Kabul/Reddet yok', async () => {
+  it('Öneriler sekmesi: CEO bekleyen öneriyi kabul/ret edebilir', async () => {
     await open()
     fireEvent.click(await screen.findByRole('tab', { name: /Öneriler/ }))
-    expect(screen.queryByRole('button', { name: /Kabul et/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reddet' })).toBeNull()
+    expect(await screen.findByRole('button', { name: /Kabul et/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reddet' })).toBeTruthy()
   })
 
   it('anlatım modu: adım adım ilerler, açıklama gösterilir, ilgisiz düğümler soluklaşır', async () => {
@@ -148,7 +147,6 @@ describe('tuval (http, insan için salt okunur)', () => {
     await screen.findByRole('button', { name: 'Anlatım modu' })
     expect(screen.queryByRole('button', { name: 'Düğüm ekle' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Öğeler' })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Öneri katmanı' })).toBeNull()
   })
 })
 

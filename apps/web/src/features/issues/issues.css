@@ -103,7 +103,7 @@ a.is-title:hover{text-decoration:underline}
 /* peek ve detay */
 .is-peek{display:flex;flex-direction:column;gap:8px}
 .is-titleinput{font-weight:600;font-size:16px;line-height:24px}
-.is-titleinput.big{font-size:20px;line-height:28px;border-color:transparent;margin-bottom:12px}
+.is-titleinput.big{border:0;padding:0;font-size:20px;line-height:28px;border-color:transparent;margin-bottom:12px}
 .is-titleinput.big:hover{border-color:var(--border)}
 .is-keyline{display:inline-flex;align-items:center;gap:8px}
 .is-props-panel{display:flex;flex-direction:column;gap:2px}

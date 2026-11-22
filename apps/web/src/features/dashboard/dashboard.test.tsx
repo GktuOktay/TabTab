@@ -158,7 +158,7 @@ describe('proje bilgi kartları ve formu', () => {
     expect(screen.getAllByText('Açık iş').length).toBe(4)
     expect(screen.getAllByText('İmza').length).toBe(4)
     expect(screen.getByText('Beklemede')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Yeni proje/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Yeni proje/ })).toBeNull()
   })
 
   it('Yeni proje formu adsız kaydetmez, adla proje oluşturur', async () => {

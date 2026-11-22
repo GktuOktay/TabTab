@@ -64,18 +64,9 @@ describe('soru detay', () => {
     expect(screen.getByRole('link', { name: /Sonraki/ })).toBeTruthy()
   })
 
-  it('cevaplanan soru karara dönüşür ve soruya bağlanır', async () => {
+  it('cevaplanan soruda "Karara dönüştür" düğmesi yoktur', () => {
     renderAt('/sorular/s-11')
-    fireEvent.click(screen.getByRole('button', { name: 'Karara dönüştür' }))
-    const s = useStore.getState()
-    const q = s.questions.find((x) => x.id === 's-11')!
-    expect(q.status).toBe('decided')
-    const d = s.decisions.find((x) => x.id === q.decisionId)!
-    expect(d.sourceQuestionId).toBe('s-11')
-    expect(d.status).toBe('proposed')
-    expect(d.chosenOptionId).toBe('b')
-    // karar detayına gider
-    expect(await screen.findByRole('heading', { level: 1, name: q.title })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Karara dönüştür' })).toBeNull()
   })
 
   it('müşteri görünümünde iç soru bulunamaz, eylem paneli yok', () => {
@@ -112,17 +103,10 @@ describe('karar detay', () => {
     expect(d.chosenOptionId).toBe('a')
   })
 
-  it('yerini al eskisini bağlar, silmez', () => {
+  it('karar sayfasında "Yerini al" ve "Spec taslağı aç" yoktur', () => {
     renderAt('/kararlar/adr-3')
-    fireEvent.click(screen.getByRole('button', { name: 'Yerini al' }))
-    fireEvent.change(screen.getByLabelText(/Yeni kararın başlığı/), {
-      target: { value: 'Oturum 30 dakika' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Yeni karar öner' }))
-    const s = useStore.getState()
-    const old = s.decisions.find((x) => x.id === 'adr-3')!
-    expect(old.status).toBe('superseded')
-    expect(s.decisions.find((x) => x.id === old.supersededBy)?.links.from).toContain('adr-3')
+    expect(screen.queryByRole('button', { name: 'Yerini al' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Spec taslağı aç' })).toBeNull()
   })
 })
 

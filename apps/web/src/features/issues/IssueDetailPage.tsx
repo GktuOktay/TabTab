@@ -94,7 +94,7 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       links={!customer ? <IssueLinks issue={issue} /> : undefined}
       comments={!customer ? <Activity issue={issue} ctx={ctx} /> : undefined}
     >
-      <h1 className="is-titleinput big" aria-label="Başlık">{issue.title}</h1>
+      <h2 className="is-titleinput big">{issue.title}</h2>
       <section className="is-sec" aria-label="Açıklama">
         <h2 className="is-h3">Açıklama</h2>
         <IssueEditor value={issue.description} />
