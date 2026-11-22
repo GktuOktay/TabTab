@@ -12,10 +12,10 @@
 .b3-diff .del { background: rgba(239, 68, 68, 0.16); text-decoration: line-through; }
 .b3-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .b3-prop { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
-.b3-flow { height: 420px; border: 1px solid var(--border); border-radius: 6px; }
+.b3-flow { height: max(420px, calc(100dvh - 300px)); border: 1px solid var(--border); border-radius: 6px; }
 @media (max-width: 760px) { .b3-split { grid-template-columns: minmax(0, 1fr); } }
 /* WP-6: düzenlenebilir tuval, öneri katmanı (eklenen yeşil, silinen kırmızı, değişen kehribar), anlatım vurgusu */
-.b3-flow-edit { height: 520px; }
+.b3-flow-edit { height: max(520px, calc(100dvh - 260px)); }
 .b3-canvas-side { margin-top: 12px; }
 .b3-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .b3-flow .react-flow__node.b3n-not { background: #fef08a; color: #422006; border-color: #ca8a04; }
@@ -33,6 +33,7 @@
 
 /* WP-5: süzülmüş markdown, diyagram, bağlar */
 .b3-md { overflow-wrap: anywhere; padding: 4px 2px; }
+.b3-md > :is(p, ul, ol, h1, h2, h3, h4, blockquote) { max-width: 80ch; }
 .b3-md pre { overflow-x: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
 .b3-md table { border-collapse: collapse; }
 .b3-md th, .b3-md td { border: 1px solid var(--border); padding: 4px 8px; }

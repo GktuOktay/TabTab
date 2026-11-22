@@ -65,7 +65,7 @@
 .empty .small{max-width:360px}
 
 /* sayfa başlığı */
-.ph{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.ph{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ph .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ph .ttl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
