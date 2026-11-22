@@ -28,6 +28,8 @@ COPY apps ./apps
 COPY packages ./packages
 # Yardım kılavuzları ön yüze derleme sırasında girer (apps/web/src/features/help/guides.ts, Vite ?raw).
 COPY docs/kilavuz ./docs/kilavuz
+# Üretim ön yüzü gerçek sunucuya bağlanır; bu olmadan Vite örnek (mock) veriyle derler.
+ENV VITE_DATA_SOURCE=http
 RUN npm ci --ignore-scripts && npm run build
 
 # ---- Çalışma zamanı ----
