@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { test, expect, waitForBudget } from '../support/fixtures.js'
 import { projectCode } from '../support/seed.js'
 
-// WP-19: karar zaman çizelgesi (F-74), ajan karnesi (F-106), sözlük (F-85), diyagram şablon/dışa aktarma (F-56, F-58), draw.io (F-59).
+// WP-19: karar zaman çizelgesi (F-74), ajan karnesi (F-106), diyagram şablon/dışa aktarma (F-56, F-58), draw.io (F-59).
 // Her özellik için kısa bir uçtan uca akış. Dosya adı zz-: CEO bütçesi en sona.
 test.describe.configure({ timeout: 150_000 })
 
@@ -27,24 +27,6 @@ test('F-74 + F-106: karar zaman çizelgesi ve ajan karnesi açılır', async ({ 
   await ceo.goto('/ajanlar/karne')
   await expect(ceo.getByRole('listitem', { name: `karne-${code.toLowerCase()} karnesi` })).toBeVisible()
   await expect(ceo.getByRole('heading', { name: 'Ajan karnesi' })).toBeVisible()
-})
-
-test('F-85: sözlük terimi eklenir, belgede ipucuyla vurgulanır', async ({ ceo, api }) => {
-  await waitForBudget(300)
-  const code = projectCode('GL')
-  const p = await api.project(code)
-  const doc = (await api.ok(api.call('POST', '/documents', { body: { projectId: p.id, title: `Sözlük belgesi ${code}`, body: 'Pano ekranı sizi bekleyenleri gösterir.' } }))).json
-
-  await ceo.goto(`/sozluk?p=${p.id}`)
-  await ceo.getByLabel('Terim', { exact: true }).fill('Pano')
-  await ceo.getByLabel('Tanım').fill('Sizi bekleyenlerin özeti')
-  await ceo.getByRole('button', { name: 'Terim ekle' }).click()
-  await expect(ceo.getByRole('listitem', { name: 'Pano' })).toBeVisible()
-
-  await ceo.goto(`/belgeler/${doc.id}`)
-  const mark = ceo.getByTestId('doc-body').locator('abbr.gl-term')
-  await expect(mark).toHaveCount(1)
-  await expect(mark).toHaveAttribute('title', 'Pano: Sizi bekleyenlerin özeti')
 })
 
 test('F-56 + F-58 + F-59: C4 şablonundan diyagram, SVG/JSON dışa aktarma, draw.io içe aktarma', async ({ ceo, api }) => {

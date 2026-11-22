@@ -33,7 +33,7 @@ test('KA-25b: Caddy CSP tam (Trusted Types dahil) altında ekranlar açılır', 
     await route.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': CSP } })
   })
 
-  const paths = ['/', '/isler', '/isler?v=kanban', '/isler/cycle', '/isler/moduller', `/isler/${issue.id}`, '/plan', '/sorular', ...(q ? [`/sorular/${q.id}`] : []), '/kararlar', '/kararlar/zaman', '/ajanlar/karne', '/sozluk', '/specler', `/specler/${spec.id}`, '/onaylar', '/bildirimler', '/projeler', `/projeler/${p.id}`, '/ayarlar', '/ayarlar?t=denetim', '/ayarlar?t=ajanlar', '/ayarlar?t=baglanma']
+  const paths = ['/', '/isler', '/isler?v=kanban', '/isler/cycle', '/isler/moduller', `/isler/${issue.id}`, '/plan', '/sorular', ...(q ? [`/sorular/${q.id}`] : []), '/kararlar', '/kararlar/zaman', '/ajanlar/karne', '/specler', `/specler/${spec.id}`, '/onaylar', '/bildirimler', '/projeler', `/projeler/${p.id}`, '/ayarlar', '/ayarlar?t=denetim', '/ayarlar?t=ajanlar', '/ayarlar?t=baglanma']
   try {
     for (const path of paths) {
       // Sayfa başına ~15 API çağrısı: önce CEO kovasında yer açılmasını bekle (429 konsol hatası oluşmasın), sonra yükle.
