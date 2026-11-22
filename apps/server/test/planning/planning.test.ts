@@ -42,8 +42,10 @@ describe('WP-3 ister (requirement)', () => {
     expect(etagOf(planned)).toMatch(/:2"$/)
     // eski ETag ile ikinci yazma 412
     expect((await patch(`/requirements/${r2.id}`, etagOf(g2), { title: 'Yeni' })).statusCode).toBe(412)
-    // ajan güncelleyemez
-    const forb = await a.req('PATCH', `/requirements/${r2.id}`, { body: { title: 'x' }, headers: { 'if-match': etagOf(planned) } })
+    // ajan alanı güncelleyebilir; CEO kararı olan durum (rejected) yasak
+    const agentOk = await a.req('PATCH', `/requirements/${r2.id}`, { body: { acceptance: ['Ajan ölçütü'] }, headers: { 'if-match': etagOf(planned) } })
+    expect(agentOk.statusCode, agentOk.body).toBe(200)
+    const forb = await a.req('PATCH', `/requirements/${r2.id}`, { body: { status: 'rejected' }, headers: { 'if-match': etagOf(agentOk) } })
     expect([forb.statusCode, problem(forb).code]).toEqual([403, 'agent_not_allowed'])
 
     const page1 = body(await w.ceo('GET', '/requirements?limit=2&sort=created:asc'))
@@ -85,7 +87,7 @@ describe('WP-3 ister (requirement)', () => {
 })
 
 describe('WP-3 risk', () => {
-  it('ölçek 1-5, durum kuralı, priority sıralaması, ajan açar ama güncelleyemez', async () => {
+  it('ölçek 1-5, durum kuralı, priority sıralaması, ajan açar ve günceller ama accepted yasak', async () => {
     w = await recEnv()
     const p = await w.project('SR')
     const a = await w.agent('qa', ['read', 'write:issues'])
@@ -104,7 +106,7 @@ describe('WP-3 risk', () => {
     const jump = await patch(`/risks/${lo.id}`, etagOf(r), { status: 'mitigating' })
     expect([jump.statusCode, problem(jump).subcode]).toEqual([409, 'wrong_stage'])
     expect((await patch(`/risks/${lo.id}`, etagOf(r), { status: 'open', probability: 3 })).statusCode).toBe(200)
-    const forb = await a.req('PATCH', `/risks/${hi.id}`, { body: { status: 'closed' }, headers: { 'if-match': `W/"${hi.id}:1"` } })
+    const forb = await a.req('PATCH', `/risks/${hi.id}`, { body: { status: 'accepted' }, headers: { 'if-match': `W/"${hi.id}:1"` } })
     expect(forb.statusCode).toBe(403)
     // proje süzgeci: bilinmeyen proje boş küme
     expect(body(await w.ceo('GET', '/risks?project=ZZ')).total).toBe(0)

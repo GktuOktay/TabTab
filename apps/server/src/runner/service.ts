@@ -22,17 +22,6 @@ type Baseline = z.infer<typeof BaselineEntry>
 type BaselineIn = z.infer<typeof BaselineInput>
 type ItemKind = InboxEvent['itemKind']
 
-/** Kayıt sohbetinde CEO mesajını eyleme dönüştürecek ajan: kaydın iş sahibi (sabit tablo/sütun listesi; kullanıcı girdisi SQL'e girmez). */
-const RECORD_OWNER: Record<string, string> = {
-  issue: 'COALESCE(rec.assignee, rec.created_by)',
-  question: 'rec.asked_by',
-  spec: 'rec.created_by',
-  diagram: 'rec.created_by',
-  approval: 'rec.requested_by',
-  document: 'rec.created_by',
-  requirement: 'rec.created_by',
-}
-
 export const RUNNER_DEFAULTS: Settings = {
   enabled: false,
   projects: [],
@@ -171,6 +160,9 @@ export class RunnerService {
     // Spec: CEO değişiklik istedi (açıklama bekleniyor)
     for (const r of db.prepare("SELECT id, key, project_id, title, updated_at AS at FROM spec WHERE created_by = ? AND status = 'changes_requested' AND archived_at IS NULL AND updated_at > ? ORDER BY updated_at LIMIT 100").all(a, cursor) as R[])
       add({ kind: 'clarification_requested', itemKind: 'spec', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.id })
+    // Soru: CEO cevap yerine netleştirme (karşı soru) istedi; metin son CEO yorumudur
+    for (const r of db.prepare("SELECT q.id, q.key, q.project_id, q.title, q.updated_at AS at, COALESCE((SELECT c.text FROM comment c WHERE c.record_type = 'question' AND c.record_id = q.id AND c.author = 'ceo' ORDER BY c.at DESC, c.id DESC LIMIT 1), '') AS text FROM question q WHERE q.asked_by = ? AND q.status = 'open' AND q.clarification = 1 AND q.archived_at IS NULL AND q.updated_at > ? ORDER BY q.updated_at LIMIT 100").all(a, cursor) as Array<R & { text: string }>)
+      add({ kind: 'clarification_requested', itemKind: 'question', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.text, sourceId: r.id })
     // İşler: bana atandı (todo) ya da alınabilir (atamasız todo, kilitsiz)
     for (const r of db.prepare("SELECT id, key, project_id, title, updated_at AS at, assignee FROM issue WHERE status = 'todo' AND paused = 0 AND archived_at IS NULL AND (assignee = ? OR assignee IS NULL) AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM issue_claim c WHERE c.issue_id = issue.id AND c.released_at IS NULL) ORDER BY updated_at LIMIT 100").all(a, cursor) as Array<R & { assignee: string | null }>)
       add({ kind: r.assignee === a ? 'issue_assigned' : 'issue_available', itemKind: 'issue', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.id })
@@ -183,7 +175,7 @@ export class RunnerService {
     // Yorumlar: ajanın işine/sorusuna/spec'ine yazılan, ajan dışı kişinin, eyleme dönüşebilir yorumu
     const comments: Array<[string, ItemKind, string]> = [
       ['issue', 'issue', 'SELECT i.id, i.key, i.project_id, i.title, c.at, c.text, c.id AS cid FROM comment c JOIN issue i ON i.id = c.record_id WHERE c.record_type = \'issue\' AND i.assignee = ? AND c.author != ? AND c.at > ? ORDER BY c.at LIMIT 100'],
-      ['question', 'question', 'SELECT i.id, i.key, i.project_id, i.title, c.at, c.text, c.id AS cid FROM comment c JOIN question i ON i.id = c.record_id WHERE c.record_type = \'question\' AND i.asked_by = ? AND c.author != ? AND c.at > ? ORDER BY c.at LIMIT 100'],
+      ['question', 'question', 'SELECT i.id, i.key, i.project_id, i.title, c.at, c.text, c.id AS cid FROM comment c JOIN question i ON i.id = c.record_id WHERE c.record_type = \'question\' AND NOT (i.status = \'open\' AND i.clarification = 1) AND i.asked_by = ? AND c.author != ? AND c.at > ? ORDER BY c.at LIMIT 100'],
       ['spec', 'spec', 'SELECT i.id, i.key, i.project_id, i.title, c.at, c.text, c.id AS cid FROM comment c JOIN spec i ON i.id = c.record_id WHERE c.record_type = \'spec\' AND i.created_by = ? AND c.author != ? AND c.at > ? ORDER BY c.at LIMIT 100'],
     ]
     for (const [, itemKind, sql] of comments)
@@ -191,31 +183,6 @@ export class RunnerService {
         if (isAck(r.text)) continue
         add({ kind: 'comment', itemKind, itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.text, sourceId: r.cid })
       }
-    // Sohbet: bahsedilme ya da ajanın DM kanalı
-    for (const r of db.prepare(
-      `SELECT m.id AS mid, m.channel_id, m.body, m.created_at AS at, ch.kind, ch.project_id, p.code
-       FROM chat_message m JOIN chat_channel ch ON ch.id = m.channel_id LEFT JOIN project p ON p.id = ch.project_id
-       WHERE m.author != ? AND m.created_at > ? AND (m.mentions LIKE ? OR (ch.kind = 'dm' AND ch.agent_id = ?)) ORDER BY m.seq LIMIT 100`,
-    ).all(a, cursor, `%"${a}"%`, a) as Array<{ mid: string; channel_id: string; body: string; at: string; kind: string; project_id: string | null; code: string | null }>) {
-      if (isAck(r.body)) continue
-      // DM kanalı projesizdir: runner açıkken ajanın kendi DM'i her zaman eyleme dönüşebilir (proje süzgeci uygulanmaz).
-      add({ kind: 'chat_mention', itemKind: 'chat', itemId: r.channel_id, itemKey: r.kind === 'dm' ? `DM-${a}` : `#${r.code ?? r.channel_id.slice(-6)}`, projectId: r.project_id, at: r.at, title: '', text: r.body, sourceId: r.mid }, r.kind === 'dm')
-    }
-
-    // Kayıt sohbeti: CEO'nun kayıt kanalına yazdığı mesaj, kaydın iş sahibi ajan için eyleme dönüşebilir (oturum kayıt başına yeniden kullanılır).
-    // @ajan bahsi yukarıdaki sohbet bloğunda zaten olay üretir; yinelenmesin diye atlanır.
-    for (const [type, owner] of Object.entries(RECORD_OWNER)) {
-      const itemKind: ItemKind = type === 'issue' || type === 'question' || type === 'spec' || type === 'diagram' || type === 'approval' ? type : 'chat'
-      for (const r of db.prepare(
-        `SELECT m.id AS mid, m.channel_id, m.body, m.created_at AS at, rec.id AS rid, rec.key, rec.title, rec.project_id
-         FROM chat_message m JOIN chat_channel ch ON ch.id = m.channel_id JOIN ${type} rec ON rec.id = ch.record_id
-         WHERE ch.kind = 'record' AND ch.record_type = ? AND m.author = 'ceo' AND m.created_at > ? AND ${owner} = ? AND m.mentions NOT LIKE ? ORDER BY m.seq LIMIT 100`,
-      ).all(type, cursor, a, `%"${a}"%`) as Array<{ mid: string; channel_id: string; body: string; at: string; rid: string; key: string; title: string; project_id: string }>) {
-        if (isAck(r.body)) continue
-        add({ kind: 'comment', itemKind, itemId: itemKind === 'chat' ? r.channel_id : r.rid, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.body, sourceId: r.mid })
-      }
-    }
-
     out.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.sourceId < y.sourceId ? -1 : 1))
     const labelStmt = db.prepare('SELECT l.name FROM issue_label il JOIN label l ON l.id = il.label_id WHERE il.issue_id = ? ORDER BY l.name')
     return out.slice(0, 200).map((e) => ({
@@ -327,11 +294,9 @@ export class RunnerService {
     return { ...input, sessionId: input.sessionId ?? null, id, projectId, createdAt: now }
   }
 
-  /** Çalışmanın bağlı olduğu kayıt (sohbet kutusu eşlemesi). Sohbet kanalı bir kayda bağlı değilse null: olay üretilmez. */
+  /** Çalışmanın bağlı olduğu kayıt (kayıt türü = iş türü). */
   private recordOf(kind: ItemKind, id: string): { type: string; id: string } | null {
-    if (kind !== 'chat') return { type: kind, id }
-    const ch = this.d.db.prepare('SELECT record_type, record_id FROM chat_channel WHERE id = ?').get(id) as { record_type: string | null; record_id: string | null } | undefined
-    return ch?.record_type && ch.record_id ? { type: ch.record_type, id: ch.record_id } : null
+    return { type: kind, id }
   }
 
   /** Çalışma başladığında ajan bildirir (yalnız olay; kayıt yazılmaz). Kapsam ve kayıt eşlemesi `recordRun` ile aynıdır. */

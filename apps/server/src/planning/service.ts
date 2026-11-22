@@ -14,7 +14,7 @@ import {
   type Principal,
 } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
+import { forbidden, notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
@@ -318,6 +318,16 @@ export class PlanningService {
     })
   }
 
+  /**
+   * Ajan durum sınırı: CEO kararı olan durumlara ajan geçemez ve onlardan çıkaramaz. İster: `rejected`/`delivered` (teslim kabul edilince
+   * kendiliğinden `delivered` olur); risk: `accepted` (riski kabul CEO'nun kararı); teslim: `delivered` (nihai kabul).
+   */
+  private agentStatusGuard(ctx: WriteCtx, kind: 'requirements' | 'risks' | 'deliveries', from: string, to: string): void {
+    if (ctx.principal.kind !== 'agent' || from === to) return
+    const ceoOnly: Record<typeof kind, readonly string[]> = { requirements: ['rejected', 'delivered'], risks: ['accepted'], deliveries: ['delivered'] }
+    if (ceoOnly[kind].includes(to) || ceoOnly[kind].includes(from)) throw forbidden('agent_not_allowed', `Ajan bu kaydı ${from} durumundan ${to} durumuna geçiremez (CEO kararı).`)
+  }
+
   patchRequirement(ctx: WriteCtx, ref: string, input: z.infer<typeof RequirementPatch>, match: IfMatch): Written<{ row: RequirementRow; body: PlanView }> {
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
@@ -341,6 +351,7 @@ export class PlanningService {
         fields.delivery_id = deliveryId
       }
       const to = input.status ?? cur.status
+      this.agentStatusGuard(ctx, 'requirements', cur.status, to)
       unwrap(checkRequirementTransition(cur.status, to, { deliveryId }))
       if (to !== cur.status) fields.status = to
       if (!Object.keys(fields).length) return { row: cur, body: mapRequirement(cur) }
@@ -372,6 +383,7 @@ export class PlanningService {
       cleanAll({ title: input.title, mitigation: input.mitigation, ownerId: input.ownerId })
       unwrap(checkRiskScale(input))
       const to = input.status ?? cur.status
+      this.agentStatusGuard(ctx, 'risks', cur.status, to)
       unwrap(checkRiskTransition(cur.status, to))
       const fields: Record<string, string | number | null> = {}
       if (input.title !== undefined) fields.title = input.title
@@ -420,6 +432,7 @@ export class PlanningService {
       const issues = input.issueIds !== undefined ? this.issueSet(scope, cur.project_id, input.issueIds) : null
       const to = input.status ?? cur.status
       const ci = input.ci ?? cur.ci
+      this.agentStatusGuard(ctx, 'deliveries', cur.status, to)
       unwrap(checkDeliveryTransition(cur.status, to, { ci, linkedIssues: issues ? issues.length : this.repo.linkedIssueCount(cur.id) }))
       const fields: Record<string, string | number | null> = {}
       if (input.title !== undefined) fields.title = input.title
