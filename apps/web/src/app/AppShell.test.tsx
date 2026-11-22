@@ -19,7 +19,7 @@ describe('AppShell', () => {
   beforeEach(() => {
     useStore.getState().resetMock()
     useFlagStore.setState({ flags: [], ringTick: 0 })
-    useOverlays.setState({ paletteOpen: false, ncOpen: false, quickOpen: false, sideCollapsed: false, mobSideOpen: false, ncTab: 'all' })
+    useOverlays.setState({ paletteOpen: false, ncOpen: false, sideCollapsed: false, mobSideOpen: false, ncTab: 'all' })
     usePreferences.setState({ theme: 'system', motion: 'full' })
     document.documentElement.removeAttribute('data-theme')
   })

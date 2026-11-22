@@ -11,8 +11,6 @@ import { StatusBar } from './StatusBar'
 import { NotificationHost } from './NotificationHost'
 import { CommandHost } from './CommandHost'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
-import { QuickRequestModal } from './QuickRequestModal'
-import { ProjectFormHost } from './ProjectFormHost'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
 import { useBrowserNotify } from './browserNotify'
@@ -58,8 +56,6 @@ export function AppShell() {
       <FlagHost />
       <CommandHost />
       <NotificationHost />
-      <QuickRequestModal />
-      <ProjectFormHost />
     </>
   )
 }
