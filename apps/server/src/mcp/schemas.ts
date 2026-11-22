@@ -158,11 +158,10 @@ export const AskQuestionInput = z
     recommendation: z.string().max(2000).optional(),
     source: z.string().max(200).optional(),
     ...CreateQuestionExtra,
-    channelId: Id.optional().describe('Optional chat channel id (list_channels). Also posts the question as an inline card in that channel; the CEO can answer it there.'),
     ...ReqIdem,
   })
   .strict()
-export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int(), messageId: S.optional(), channelId: S.optional() }).strict()
+export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int() }).strict()
 
 /** Tipli cevabın makine okur biçimi. Serbest metin (`text` türü) burada YOK: `untrusted.text` altındadır. */
 const SafeValue = z.discriminatedUnion('kind', [

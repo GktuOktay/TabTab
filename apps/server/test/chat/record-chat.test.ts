@@ -55,47 +55,30 @@ describe('POST /chat/record-channels', () => {
   })
 })
 
-describe('MCP ve Runner', () => {
-  it('CEO yazar → ajan read_messages ile okur, post_message ile yanıtlar; list_channels kayıt anahtarını verir', async () => {
+describe('MCP ve Runner (sohbet ajan yüzeyinde yok)', () => {
+  it('sohbet araçları MCP kaydında yoktur; ajan çağıramaz', async () => {
     m = await mcpEnv()
-    const sr = await m.project('SR')
     const a = await m.agent('dev-a', ALL_SCOPES)
-    const issue = await m.issue(sr.id, { title: 'Giriş ekranı', status: 'todo', assignee: 'dev-a' })
-    const ch = body<Ch>(await open('issue', issue.id))
-    const sent = await m.ceo('POST', `/chat/channels/${ch.id}/messages`, { body: { text: 'Şu ekranı bir de koyu temada kontrol eder misin?' }, headers: { 'idempotency-key': idem() } })
-    expect(sent.statusCode, sent.body).toBe(201)
     const c = await m.client(a.token)
-    const listed = await call(c, 'list_channels')
-    expect(listed.isError).toBe(false)
-    const rec = (listed.s.items as Array<{ id: string; kind: string; record: { type: string; key: string } | null; unread: number }>).find((x) => x.id === ch.id)!
-    expect(rec).toMatchObject({ kind: 'record', record: { type: 'issue', key: issue.key }, unread: 1 })
-    const read = await call(c, 'read_messages', { channelId: ch.id })
-    expect(read.isError, read.text).toBe(false)
-    expect((read.s.items as Array<{ author: string; untrusted: { text: string } }>).map((i) => [i.author, i.untrusted.text])).toEqual([['ceo', 'Şu ekranı bir de koyu temada kontrol eder misin?']])
-    const posted = await call(c, 'post_message', { channelId: ch.id, text: 'Baktım, koyu temada kontrast yetersizdi; düzelttim.', idempotencyKey: idem() })
-    expect(posted.isError, posted.text).toBe(false)
-    const ceoView = body<{ items: Array<{ author: string; text: string }> }>(await m.ceo('GET', `/chat/channels/${ch.id}/messages`)).items
-    expect(ceoView.map((x) => x.author)).toEqual(['ceo', 'dev-a'])
-    expect(body<{ items: Ch[] }>(await m.ceo('GET', '/chat/channels')).items.find((x) => x.id === ch.id)!.unread).toBe(1)
+    const names = (await c.listTools()).tools.map((t) => t.name)
+    for (const n of ['list_channels', 'post_message', 'read_messages', 'ack_messages']) {
+      expect(names, n).not.toContain(n)
+      expect((await call(c, n, {})).isError, n).toBe(true)
+    }
   })
 
-  it('Runner gelen kutusu: CEO mesajı işin sahibi ajana kayıt anahtarıyla eyleme dönüşür; başka ajana düşmez; onay iletisi düşer', async () => {
+  it('Runner: kayıt sohbetine ya da DM\'e yazılan CEO mesajı artık olay üretmez', async () => {
     m = await mcpEnv()
     m.env.clock.set('2026-11-18T10:00:00.000Z')
     const sr = await m.project('SR')
     const a = await m.agent('dev-a', ALL_SCOPES)
-    const b = await m.agent('dev-b', ALL_SCOPES)
     await m.ceo('PATCH', '/runner/settings', { body: { enabled: true, projects: [sr.id] } })
     const issue = await m.issue(sr.id, { title: 'Giriş ekranı', status: 'doing', assignee: 'dev-a' })
     const ch = body<Ch>(await open('issue', issue.id))
     m.env.clock.set('2026-11-18T10:30:00.000Z')
-    const send = (text: string) => m.ceo('POST', `/chat/channels/${ch.id}/messages`, { body: { text }, headers: { 'idempotency-key': idem() } })
-    expect((await send('Yaptım')).statusCode).toBe(201)
-    expect((await send('Lütfen koyu temayı da kontrol et')).statusCode).toBe(201)
-    const inbox = async (who: { req: (m: 'GET', p: string) => Promise<{ json: () => unknown }> }): Promise<Ev[]> =>
-      ((await who.req('GET', `/agent/inbox?wait=0&cursor=${encodeURIComponent('2026-11-18T09:00:00.000Z')}`)).json() as { events: Ev[] }).events.filter((e) => e.itemKey === issue.key)
-    const ev = await inbox(a)
-    expect(ev.map((e) => [e.kind, e.itemKind, e.itemId, e.untrusted.text])).toEqual([['comment', 'issue', issue.id, 'Lütfen koyu temayı da kontrol et']])
-    expect(await inbox(b)).toEqual([])
+    const sent = await m.ceo('POST', `/chat/channels/${ch.id}/messages`, { body: { text: 'Lütfen koyu temayı da kontrol et @dev-a' }, headers: { 'idempotency-key': idem() } })
+    expect(sent.statusCode).toBe(201)
+    const events = ((await a.req('GET', `/agent/inbox?wait=0&cursor=${encodeURIComponent('2026-11-18T09:00:00.000Z')}`)).json() as { events: Ev[] }).events
+    expect(events.filter((e) => e.itemKey === issue.key)).toEqual([])
   })
 })

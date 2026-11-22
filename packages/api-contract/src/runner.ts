@@ -8,8 +8,8 @@ const Tokens = z.number().int().min(0).max(1_000_000_000)
 
 export const RUNNER_MODES = ['resumed', 'fresh', 'triage'] as const
 export const RUNNER_OUTCOMES = ['done', 'no_action', 'error', 'capped', 'timeout'] as const
-export const RUNNER_ITEM_KINDS = ['issue', 'question', 'spec', 'diagram', 'approval', 'chat'] as const
-export const RUNNER_EVENT_KINDS = ['clarification_requested', 'question_answered', 'issue_assigned', 'issue_available', 'diagram_mark', 'approval_decided', 'chat_mention', 'comment'] as const
+export const RUNNER_ITEM_KINDS = ['issue', 'question', 'spec', 'diagram', 'approval'] as const
+export const RUNNER_EVENT_KINDS = ['clarification_requested', 'question_answered', 'issue_assigned', 'issue_available', 'diagram_mark', 'approval_decided', 'comment'] as const
 
 export const RunnerItemKind = z.enum(RUNNER_ITEM_KINDS).openapi('RunnerItemKind')
 

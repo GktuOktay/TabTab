@@ -11917,7 +11917,6 @@
               "issue_available",
               "diagram_mark",
               "approval_decided",
-              "chat_mention",
               "comment"
             ]
           },
@@ -11991,8 +11990,7 @@
           "question",
           "spec",
           "diagram",
-          "approval",
-          "chat"
+          "approval"
         ]
       },
       "RunnerSessionInfo": {

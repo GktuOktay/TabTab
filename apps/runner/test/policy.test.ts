@@ -123,12 +123,15 @@ describe('istem', () => {
     expect(buildWorkerPrompt({ agentId: 'dev-a', batch, mode: 'resumed', session: session() })).not.toContain('<summary>')
     expect(fresh.length).toBeLessThan(2000)
   })
-  it('kurallar istemde değil kılavuzda: 2 satırlık get_agent_guide işaretçisi (anlık görüntü)', () => {
+  it('kurallar istemde değil kılavuzda: kısa get_agent_guide işaretçisi (anlık görüntü)', () => {
     const p = buildWorkerPrompt({ agentId: 'dev-a', batch: { ...batch, events: [] }, mode: 'resumed', session: null })
     expect(p).not.toContain('graphify')
-    expect(p).not.toContain('claim_issue')
     expect(p.split('\n\n').at(-1)).toBe(
-      ['First call get_agent_guide {projectId: "P"} and follow it. Never act as the CEO.', 'At the end call save_work_summary for SR-1 (max ~800 tokens). Reply with one short line.'].join('\n'),
+      [
+        'First call get_agent_guide {projectId: "P"} and follow it (it is the single standard). Never act as the CEO.',
+        'Work loop: claim_issue, then renew_claim before half the lease TTL has passed, advance with move_issue / create_report, finally release_claim.',
+        'At the end call save_work_summary for SR-1 (max ~800 tokens). Reply with one short line.',
+      ].join('\n'),
     )
   })
   it('triage istemi JSON ister', () => {

@@ -4,7 +4,8 @@ import { defineTool, type ToolDef } from '../registry.js'
 import { wctx } from './work.js'
 
 // Planlama kayıtları araçları (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Ajan okur ve ister, risk, teslim ve rapor AÇAR
-// (kayıt her zaman internal; CEO görünürlüğü açar). Güncelleme, durum geçişi, okundu işareti ve amaç yazımı bilerek YOK (CEO).
+// (kayıt her zaman internal; CEO görünürlüğü açar) ve ister/risk/teslim durumunu ve alanlarını GÜNCELLER. CEO kararı olan durumlar (ister rejected/delivered,
+// risk accepted, teslim delivered) ajana kapalıdır; okundu işareti ve amaç yazımı bilerek YOK (CEO).
 // Serbest metin (başlık, açıklama, önlem, kabul ölçütü, sürüm notu, gövde) yalnız `untrusted` altında döner.
 
 const S = z.string()
@@ -157,7 +158,7 @@ export const readReport = defineTool({
 export const createRequirement = defineTool({
   name: 'create_requirement',
   title: 'Create requirement',
-  description: 'Records a customer requirement (ister) in status new. Link it to a goal objective with goalId + objectiveIndex when known; unlinked requirements are flagged to the CEO. The record is internal; only the CEO changes status or visibility. idempotencyKey is required.',
+  description: 'Records a customer requirement (ister) in status new. Link it to a goal objective with goalId + objectiveIndex when known; unlinked requirements are flagged to the CEO. The record is internal; only the CEO changes visibility. Keep it current with update_requirement. idempotencyKey is required.',
   input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), acceptance: z.array(z.string().trim().min(1).max(500)).max(30).optional(), goalId: Id.optional(), objectiveIndex: z.number().int().min(0).optional(), idempotencyKey: IdemKey }).strict(),
   output: Created,
   action: 'createRequirement',
@@ -173,7 +174,7 @@ export const createRequirement = defineTool({
 export const createRisk = defineTool({
   name: 'create_risk',
   title: 'Create risk',
-  description: 'Records a risk (open) with probability and impact on a 1-5 scale. The record is internal; only the CEO updates it. idempotencyKey is required.',
+  description: 'Records a risk (open) with probability and impact on a 1-5 scale. The record is internal. Keep it current with update_risk. idempotencyKey is required.',
   input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), probability: z.number().int().min(1).max(5), impact: z.number().int().min(1).max(5), mitigation: z.string().trim().max(5000).optional(), idempotencyKey: IdemKey }).strict(),
   output: Created,
   action: 'createRisk',
@@ -189,7 +190,7 @@ export const createRisk = defineTool({
 export const createDelivery = defineTool({
   name: 'create_delivery',
   title: 'Create delivery',
-  description: 'Records a delivery (planned) with repo, PR reference, CI result, release version, release notes and the issues it contains (same project). Moving it to in_review or delivered is a CEO action. idempotencyKey is required.',
+  description: 'Records a delivery (planned) with repo, PR reference, CI result, release version, release notes and the issues it contains (same project). Move it to in_review with update_delivery when ready; final acceptance (delivered) is a CEO approval. idempotencyKey is required.',
   input: z
     .object({
       projectId: Id,
@@ -230,4 +231,105 @@ export const createReport = defineTool({
   },
 })
 
-export const PLANNING_TOOLS = [listPhases, listWorkPackages, getGoal, listRequirements, listRisks, listDeliveries, listReports, readReport, createRequirement, createRisk, createDelivery, createReport] as unknown as readonly ToolDef[]
+/* ----------------------------- güncelleme (ajan günceller) ----------------------------- */
+
+const Ver = z.number().int().min(0).describe('Row version (ifRowVersion) read from list_* (rowVersion).')
+const Updated = z.object({ id: S, key: S, status: S, version: z.number().int(), changed: z.array(S) }).strict()
+const diff = (a: Record<string, unknown>, b: Record<string, unknown>): string[] => Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+
+export const updateRequirement = defineTool({
+  name: 'update_requirement',
+  title: 'Update requirement',
+  description:
+    'Updates a requirement (ister): title, acceptance criteria, goal link (goalId + objectiveIndex), delivery link and status new/planned/in_progress, with optimistic concurrency (ifRowVersion from list_requirements). Rejecting a requirement is a CEO decision and delivered follows the CEO accepting the delivery: both are refused. idempotencyKey is optional but recommended on retries.',
+  input: z
+    .object({
+      id: Id,
+      ifRowVersion: Ver,
+      patch: z
+        .strictObject({ title: z.string().trim().min(1).max(200), status: z.enum(['new', 'planned', 'in_progress']), acceptance: z.array(z.string().trim().min(1).max(500)).max(30), goalId: Id.nullable(), objectiveIndex: z.number().int().min(0).nullable(), deliveryId: Id.nullable() })
+        .partial()
+        .refine((v) => Object.keys(v).length > 0, { message: 'at least one field' }),
+      idempotencyKey: IdemKey.optional(),
+    })
+    .strict(),
+  output: Updated,
+  action: 'updateRequirement',
+  recordType: 'requirement',
+  write: true,
+  recordId: (i) => i.id,
+  handler: (c, { id, ifRowVersion, patch }) => {
+    const cur = c.services.planning.get('requirements', c.principal, id)
+    const { objectiveIndex, ...rest } = patch
+    const w = c.services.planning.patchRequirement(wctx(c), id, { ...rest, ...(objectiveIndex !== undefined ? { objectiveId: objectiveIndex } : {}) }, { id: cur.row.id, rowVersion: ifRowVersion })
+    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
+  },
+})
+
+export const updateRisk = defineTool({
+  name: 'update_risk',
+  title: 'Update risk',
+  description:
+    'Updates a risk: title, probability/impact (1-5), mitigation, owner and status open/mitigating/closed, with optimistic concurrency (ifRowVersion from list_risks). Accepting a risk is a CEO decision (accepted is refused); a closed risk must be reopened (open) first. idempotencyKey is optional but recommended on retries.',
+  input: z
+    .object({
+      id: Id,
+      ifRowVersion: Ver,
+      patch: z
+        .strictObject({ title: z.string().trim().min(1).max(200), status: z.enum(['open', 'mitigating', 'closed']), probability: z.number().int().min(1).max(5), impact: z.number().int().min(1).max(5), mitigation: z.string().trim().max(5000), ownerId: Id.nullable() })
+        .partial()
+        .refine((v) => Object.keys(v).length > 0, { message: 'at least one field' }),
+      idempotencyKey: IdemKey.optional(),
+    })
+    .strict(),
+  output: Updated,
+  action: 'updateRisk',
+  recordType: 'risk',
+  write: true,
+  recordId: (i) => i.id,
+  handler: (c, { id, ifRowVersion, patch }) => {
+    const cur = c.services.planning.get('risks', c.principal, id)
+    const w = c.services.planning.patchRisk(wctx(c), id, patch, { id: cur.row.id, rowVersion: ifRowVersion })
+    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
+  },
+})
+
+export const updateDelivery = defineTool({
+  name: 'update_delivery',
+  title: 'Update delivery',
+  description:
+    'Updates a delivery: title, repo, PR, CI result, version, release notes, linked issues and status planned/in_review/failed, with optimistic concurrency (ifRowVersion from list_deliveries). Set status in_review when the delivery is ready for the CEO. Final acceptance (delivered) is the CEO: it is refused here. idempotencyKey is optional but recommended on retries.',
+  input: z
+    .object({
+      id: Id,
+      ifRowVersion: Ver,
+      patch: z
+        .strictObject({
+          title: z.string().trim().min(1).max(200),
+          status: z.enum(['planned', 'in_review', 'failed']),
+          repo: z.string().trim().max(500),
+          pr: z.string().trim().max(200).nullable(),
+          ci: z.enum(['passed', 'failed', 'running', 'none']),
+          version: z.string().trim().max(80),
+          releaseNotes: z.string().trim().max(20_000),
+          issueIds: z.array(Id).max(200),
+        })
+        .partial()
+        .refine((v) => Object.keys(v).length > 0, { message: 'at least one field' }),
+      idempotencyKey: IdemKey.optional(),
+    })
+    .strict(),
+  output: Updated,
+  action: 'updateDelivery',
+  recordType: 'delivery',
+  write: true,
+  recordId: (i) => i.id,
+  handler: (c, { id, ifRowVersion, patch }) => {
+    const cur = c.services.planning.get('deliveries', c.principal, id)
+    const w = c.services.planning.patchDelivery(wctx(c), id, patch, { id: cur.row.id, rowVersion: ifRowVersion })
+    const changed = [...diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>), ...(patch.issueIds ? ['issueIds'] : [])]
+    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
+  },
+})
+
+export const PLANNING_TOOLS = [listPhases, listWorkPackages, getGoal, listRequirements, listRisks, listDeliveries, listReports, readReport, createRequirement, createRisk, createDelivery, createReport, updateRequirement, updateRisk, updateDelivery] as unknown as readonly ToolDef[]

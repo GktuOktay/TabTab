@@ -84,26 +84,36 @@ describe('GET /agent/inbox', () => {
     expect(eb.map((e) => e.kind)).toEqual([])
   })
 
-  it('yorumlar ve sohbet: "Yaptım" gibi iletiler düşer; DM ve bahis eyleme dönüşür; kendi iletisi düşer', async () => {
+  it('yorumlar: "Tamam" gibi iletiler düşer; eyleme dönüşen CEO yorumu comment olayı olur; sohbet olayı yoktur', async () => {
     m = await mcpEnv()
     m.env.clock.set(T0)
     const sr = await m.project('SR')
     const a = await m.agent('dev-a', ALL_SCOPES)
     await enable([sr.id])
     m.env.clock.set('2026-11-18T10:30:00.000Z')
-    const dm = body<{ items: Array<{ id: string; kind: string }> }>(await a.req('GET', '/chat/channels')).items.find((c) => c.kind === 'dm')!
-    const send = (text: string) => m.ceo('POST', `/chat/channels/${dm.id}/messages`, { body: { text }, headers: { 'idempotency-key': idemKey() } })
-    expect((await send('Yaptım')).statusCode).toBe(201)
-    expect((await send('Lütfen şu raporu da ekle')).statusCode).toBe(201)
-    expect((await a.req('POST', `/chat/channels/${dm.id}/messages`, { body: { text: 'Başlıyorum' }, headers: { 'idempotency-key': idemKey() } })).statusCode).toBe(201)
-    const ev = (await inbox(a)).events
-    expect(ev.map((e) => [e.kind, e.itemKind, e.untrusted.text])).toEqual([['chat_mention', 'chat', 'Lütfen şu raporu da ekle']])
-
     // yorum: iş ajana atanmış, CEO yorumu; "Tamam" düşer
     const issue = await m.issue(sr.id, { title: 'Yorumlu', status: 'doing', assignee: 'dev-a' })
     for (const text of ['Tamam', 'Şu testi de çalıştır']) m.env.db.prepare("INSERT INTO comment (id, record_type, record_id, author, text, at, visibility) VALUES (?, 'issue', ?, 'ceo', ?, ?, 'internal')").run(`c-${text.length}`, issue.id, text, '2026-11-18T10:40:00.000Z')
     const ev2 = (await inbox(a, '2026-11-18T10:35:00.000Z')).events
     expect(ev2.map((e) => [e.kind, e.untrusted.text])).toEqual([['comment', 'Şu testi de çalıştır']])
+  })
+
+  it('soruda CEO netleştirmesi clarification_requested olayıdır (metin = CEO yorumu); ayrıca comment olayı üretmez; yanıtlanınca olay yok', async () => {
+    m = await mcpEnv()
+    m.env.clock.set(T0)
+    const sr = await m.project('SR')
+    const a = await m.agent('dev-a', ALL_SCOPES)
+    await enable([sr.id])
+    const q = body<{ id: string; key: string }>(await a.req('POST', '/questions', { body: { projectId: sr.id, title: 'Hangi ortam?', body: 'x', options: [{ label: 'A', pros: 'a', cons: 'b' }, { label: 'B', pros: 'a', cons: 'b' }] }, headers: { 'idempotency-key': idemKey() } }))
+    m.env.clock.set('2026-11-18T10:10:00.000Z')
+    const det = await m.ceo('GET', `/questions/${q.id}`)
+    const r = await m.ceoMatch('POST', `/questions/${q.id}:clarify`, det.headers.etag as string, { text: 'Hangi ortamdan söz ediyorsun?' })
+    expect(r.statusCode, r.body).toBe(200)
+    const ev = (await inbox(a, '2026-11-18T10:05:00.000Z')).events
+    expect(ev.map((e) => [e.kind, e.itemKind, e.itemKey, e.untrusted.text])).toEqual([['clarification_requested', 'question', q.key, 'Hangi ortamdan söz ediyorsun?']])
+    // başka ajana düşmez
+    const b = await m.agent('dev-b', ALL_SCOPES)
+    expect((await inbox(b, '2026-11-18T10:05:00.000Z')).events).toEqual([])
   })
 
   it('yalnız ajan token\'ı: CEO oturumu 403; token kapsamı proje süzgecini aşamaz', async () => {
@@ -263,9 +273,8 @@ describe('runner.started / runner.finished olayları', () => {
     expect((await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'issue', itemId: other.id } })).statusCode).toBe(404)
     expect(runs()).toHaveLength(2)
 
-    // sohbet kanalı yoksa (eşleme yok) olay yok
-    expect((await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'chat', itemId: 'chan-missing' } })).statusCode).toBe(204)
-    expect((await a.req('POST', '/agent/runner-runs', { body: run({ itemKind: 'chat', itemId: 'chan-missing', itemKey: 'CH' }) })).statusCode).toBe(201)
+    // sohbet artık bir iş türü değildir
+    expect((await a.req('POST', '/agent/runner-runs/start', { body: { itemKind: 'chat', itemId: 'chan-missing' } })).statusCode).toBe(422)
     expect(runs()).toHaveLength(2)
 
     // CEO bu uçları çağıramaz
