@@ -43,7 +43,6 @@ const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((
 const DecisionTimelinePage = lazyPage(() => import('../features/insight/TimelinePage').then((m) => ({ default: m.DecisionTimelinePage })))
 const DigestPage = lazyPage(() => import('../features/digest/DigestPage').then((m) => ({ default: m.DigestPage })))
 const AgentScorecardPage = lazyPage(() => import('../features/insight/ScorecardPage').then((m) => ({ default: m.AgentScorecardPage })))
-const GlossaryPage = lazyPage(() => import('../features/glossary/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
@@ -110,7 +109,6 @@ export function AppRoutes() {
         <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
         <Route path="raporlar" element={<ReportsPage />} />
         <Route path="raporlar/haftalik/:id" element={<DigestPage />} />
-        <Route path="sozluk" element={<GlossaryPage />} />
         <Route path="isterler" element={<RequirementsPage />} />
         <Route path="teslimler" element={<DeliveriesPage />} />
         <Route path="riskler" element={<RisksPage />} />
