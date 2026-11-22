@@ -86,6 +86,8 @@ stat -f '%Lp' ~/.claude.json ~/.config/tabtab/*.token
 
 ## Ajan kiti {#ajan-kiti}
 
+Çalışma kuralının tek kaynağı [Ajan standardı](/yardim/ajan-standardi)dır; kit onun özetidir.
+
 Ajanın TabTab'ı doğru ve ucuz kullanması için hazır bir **çalışma kılavuzu paketi** vardır: projeye göre doldurulmuş `CLAUDE.md`, `mcp.json.example`, `headers.sh.example` ve `ajan-kontrol-listesi.md`. Kılavuz Türkçe ve kısadır: oturumu `get_context` ile başlatma, `list_available_work` + `claim_issue`, CEO'ya her zaman seçenek + öneri + gerekçeyle soru sorma, netleştirmeleri yanıtlama, kararı ADR olarak yazma, oturum sonunda `save_work_summary`, güvenilmeyen metin kuralı, token hijyeni (graphify, yalnız gereken satırlar) ve git (özellik dalı, `develop`; `main` yok).
 
 - **İndirme:** Ayarlar > Ajanlar ve Ayarlar > Bağlanma sekmelerinde her proje için **Ajan kitini indir** (zip) ve **CLAUDE.md önizle**. Kurulum sihirbazının "Ajan bağlantısı" adımı buraya bağlar. Zip içindeki dosyaları ajanın çalıştığı reponun köküne koyun. Kitte token yoktur; token yalnız dosyadan okunur (`headers.sh.example`).
