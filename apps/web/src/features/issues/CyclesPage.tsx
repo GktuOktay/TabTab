@@ -1,13 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Card, EmptyState, Lozenge, PageHeader, ProjectBadge } from '../../ui'
-import { useScope } from '../../mocks/scope'
 import { useCustomerView } from '../../data'
 import type { Cycle } from '@tabtab/domain'
 import { ListView } from './cards'
-import { useCreateShortcut, useIssueCtx } from './hooks'
+import { useIssueCtx } from './hooks'
 import { diffDays, subCounts, todayStr } from './model'
-import { CreateIssueModal } from './CreateIssueModal'
 import { IssueTabs, PeekDrawer } from './shell'
 import { Burndown, DistributionCounts, Progress, rangeLabel } from './charts'
 import { useWindowData } from './windowData'
@@ -23,13 +21,10 @@ const statusOf = (c: Cycle): Cycle['status'] => {
 
 export function CyclesPage() {
   const ctx = useIssueCtx()
-  const scope = useScope()
   const customer = useCustomerView()
   const [params, setParams] = useSearchParams()
   const openId = params.get('c')
   const [peek, setPeek] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
-  useCreateShortcut(() => setCreating(true), !customer)
   const cycles = ctx.cycles
   const open = cycles.find((c) => c.id === openId)
   const win = useWindowData('cycle', ctx, openId)
@@ -61,7 +56,7 @@ export function CyclesPage() {
           </Card>
         </div>
         <h2 className="is-h3">İşler ({win.stat(open.id).total})</h2>
-        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu cycle'da iş yok" description="İş oluştururken ya da satırdan Cycle seçin." /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
+        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu cycle'da iş yok" /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} onOpen={setPeek} subs={subs} customer={customer} />}
         {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
       </>
     )
@@ -100,7 +95,6 @@ export function CyclesPage() {
           </section>
         )
       })}
-      <CreateIssueModal open={creating} onClose={() => setCreating(false)} ctx={ctx} initial={scope.single ? { projectId: scope.single } : undefined} />
     </>
   )
 }

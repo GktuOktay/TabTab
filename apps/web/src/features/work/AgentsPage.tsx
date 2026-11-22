@@ -128,7 +128,6 @@ function StageBoard() {
   const tasks = useScopedRecords('issues') as Task[]
   const specs = useStore((s) => s.specs)
   const deliveries = useScopedRecords('deliveries')
-  const togglePk = useStore((s) => s.toggleWorkPackagePause)
   const { projects, multi } = useScope()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, WP_SORTS.map((o) => o.key))
@@ -171,9 +170,6 @@ function StageBoard() {
                           <span>Atlandı: {s}</span>
                         </div>
                       ))}
-                      <Button size="sm" onClick={() => togglePk(w.id)} aria-label={`${w.key} ${isPaused ? 'devam ettir' : 'duraklat'}`}>
-                        {isPaused ? <Play size={14} strokeWidth={1.75} aria-hidden="true" /> : <Pause size={14} strokeWidth={1.75} aria-hidden="true" />} {isPaused ? 'Devam' : 'Duraklat'}
-                      </Button>
                     </div>
                   )
                 })}

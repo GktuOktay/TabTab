@@ -60,7 +60,7 @@ describe('git arayüzü', () => {
     function C() {
       const p = useStore.getState().projects.find((x) => x.id === 'sr')!
       const stats = useProjectStats([p])
-      return <ProjectInfoCard p={p} stats={stats[p.id]} onEdit={() => {}} />
+      return <ProjectInfoCard p={p} stats={stats[p.id]} />
     }
     at('/', <C />, '/')
     const list = screen.getByRole('list', { name: 'Depolar' })

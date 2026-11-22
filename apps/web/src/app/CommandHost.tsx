@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
+import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
 import { useScope } from '../mocks/scope'
 import { useActions, useAllProjects, useCustomerView, useRecords } from '../data'
@@ -13,7 +13,7 @@ import { DATA_SOURCE, repo } from '../repo'
 /** ⌘K paleti: sayfalar, bölümler, projeler, kayıtlar ve ayar komutları. */
 export function CommandHost() {
   const navigate = useNavigate()
-  const { paletteOpen, setPalette, openNotifications, openQuick, openProjectForm, toggleSide } = useOverlays()
+  const { paletteOpen, setPalette, openNotifications, toggleSide } = useOverlays()
   const projects = useAllProjects().data
   // Kayıt listeleri yalnız palet açıkken çekilir (http'de her sayfada tüm işleri/soruları çekmek yüzlerce istek eder; yazınca sunucu araması zaten var).
   const questions = useRecords('questions', paletteOpen).data
@@ -31,8 +31,6 @@ export function CommandHost() {
     // Müşteri görünümünde iç kayıt başlıkları (soru, spec, karar, iş) palette sızmaz: tek seçici `isVisible`.
     const vis = <T extends { projectId?: string; visibility?: 'customer' | 'internal' }>(r: T[]) => r.filter((x) => isVisible(x, { customerView, scope }))
     const list: PaletteCommand[] = [
-      { id: 'quick', label: 'Hızlı istek (Tab Tab)', group: 'Oluştur', icon: Sparkles, keywords: 'yeni istek oluştur', run: () => openQuick() },
-      { id: 'new-project', label: 'Yeni proje', group: 'Oluştur', icon: FolderKanban, keywords: 'proje oluştur ekle logo', run: () => openProjectForm() },
       { id: 'g-waiting', label: 'Pano', group: 'Git', icon: Inbox, run: go('/') },
       { id: 'g-projects', label: 'Tüm projeler', group: 'Git', icon: LayoutGrid, run: go('/projeler') },
       { id: 'g-soru', label: 'Sorular (gelen kutusu)', group: 'Git', icon: CircleHelp, run: () => openNotifications('soru') },
@@ -56,7 +54,7 @@ export function CommandHost() {
       ...vis(tasks).map((t) => ({ id: `t-${t.id}`, label: `${t.key} · ${t.title}`, group: 'Görev', icon: SquareCheck, run: go(`/isler/${t.id}`) })),
     ]
     return list
-  }, [navigate, setScope, scope, projects, questions, specs, decisions, tasks, customerView, openQuick, openProjectForm, openNotifications, toggleSide, setCustomerView, setTheme, setMotion])
+  }, [navigate, setScope, scope, projects, questions, specs, decisions, tasks, customerView, openNotifications, toggleSide, setCustomerView, setTheme, setMotion])
 
   // http modu: yazılan metin sunucu aramasına (FTS5) gider; görünürlük ve proje kapsamı sunucuda uygulanır (müşteri görünümü dahil).
   const remote = useCallback(async (q: string): Promise<PaletteCommand[]> => {
@@ -70,5 +68,5 @@ export function CommandHost() {
     })
   }, [navigate])
 
-  return <CommandPalette open={paletteOpen} onClose={() => setPalette(false)} commands={commands} onQuickRequest={(q) => openQuick(q)} {...(DATA_SOURCE === 'http' ? { remote, onSeeAll: (q: string) => navigate(`/ara?q=${encodeURIComponent(q)}`) } : {})} />
+  return <CommandPalette open={paletteOpen} onClose={() => setPalette(false)} commands={commands} {...(DATA_SOURCE === 'http' ? { remote, onSeeAll: (q: string) => navigate(`/ara?q=${encodeURIComponent(q)}`) } : {})} />
 }

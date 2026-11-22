@@ -47,17 +47,6 @@ function useHttpPlan<K extends PlanKey>(key: K, enabled = true): MockData[K] {
 /** Bir planlama türünün tüm kayıtları (görünürlüğü sunucu süzer; kapsamı çağıran uygular). `enabled=false`: sorgu yok. */
 export const usePlanRecords: <K extends PlanKey>(key: K, enabled?: boolean) => MockData[K] = DATA_SOURCE === 'http' ? useHttpPlan : useMockPlan
 
-export type QuickRequestInput = { text: string; projectId: string; lane: 'auto' | '1' | '2' | '3' }
-
-/** Eski hızlı istek (sohbet kaydı üretir) yalnız mock modunda; http modunda hızlı yakalama `features/capture/CaptureDialog` (WP-10) ile sunucuya gider. */
-function useMockQuickRequest(): ((input: QuickRequestInput) => void) | null {
-  return useStore((s) => s.createQuickRequest)
-}
-function useHttpQuickRequest(): ((input: QuickRequestInput) => void) | null {
-  return null
-}
-export const useQuickRequest: () => ((input: QuickRequestInput) => void) | null = DATA_SOURCE === 'http' ? useHttpQuickRequest : useMockQuickRequest
-
 /** Bildirim ayarı (matris, sessiz saatler) tarayıcıda yerel durur (sunucuya yazılmaz): iki modda da store. */
 export function useNotifPrefs() {
   const prefs = useStore((s) => s.prefs)

@@ -1,22 +1,25 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Network } from 'lucide-react'
+import { useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiagramFull } from '../../repo'
 import { EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
 import { ProposalList, VersionPicker } from './DocsHttpPage'
 import { DiagramCanvas } from './DiagramCanvas'
-import { useDiagram, useDiagramDiff, useDiagramList, useDiagramProposals, useDiagramVersions } from './hooks'
+import { useDiagram, useDiagramDiff, useDiagramList, useDiagramProposals, useDiagramVersions, useDocActions } from './hooks'
 import './b3.css'
 
 // Mimari (http modu, spec-0003 S-10): diyagram listesi, salt okunur tuval (@xyflow), sürüm geçmişi + yapısal fark, ajan önerileri.
-// Etiketler düz metindir. İnsan için YALNIZ OKUNUR: oluşturma, düzenleme, not/iğne, öneri kabul/ret yoktur (değişiklikleri ajanlar
-// sunucu/MCP üzerinden yapar). Tuval: yakınlaştırma, kaydırma, tam ekran, anlatım modu; öneriler yalnız listelenir.
+// Etiketler düz metindir. İnsan için YALNIZ OKUNUR: oluşturma, düzenleme, not/iğne yoktur (değişiklikleri ajanlar sunucu/MCP
+// üzerinden yapar). Tek istisna onay benzeri karardır: CEO bekleyen ajan önerisini kabul/ret eder (Öneriler sekmesi ve tuval katmanı).
 
-function DiagramDetail({ d, focus }: { d: DiagramFull; focus: string[] }) {
+function DiagramDetail({ d, focus, customer }: { d: DiagramFull; focus: string[]; customer: boolean }) {
   const [tab, setTab] = useState('tuval')
   const versions = useDiagramVersions(d.id)
   const proposals = useDiagramProposals(d.id)
+  const actions = useDocActions()
+  const [msg, setMsg] = useState('')
   const vs = versions.data ?? []
   const [fromSel, setFrom] = useState<number | null>(null)
   const [toSel, setTo] = useState<number | null>(null)
@@ -41,7 +44,7 @@ function DiagramDetail({ d, focus }: { d: DiagramFull; focus: string[] }) {
           { id: 'oneriler', label: 'Öneriler', count: proposals.data?.filter((p) => p.status === 'pending').length ?? 0 },
         ]}
       />
-      {tab === 'tuval' && <DiagramCanvas d={d} focusNodes={focus} readOnly proposals={[]} pins={[]} marks={[]} />}
+      {tab === 'tuval' && <DiagramCanvas d={d} focusNodes={focus} readOnly canDecide={!customer} proposals={customer ? [] : (proposals.data ?? [])} pins={[]} marks={[]} />}
       {tab === 'surumler' && (
         <div>
           <ul className="b3-list">
@@ -73,7 +76,17 @@ function DiagramDetail({ d, focus }: { d: DiagramFull; focus: string[] }) {
           )}
         </div>
       )}
-      {tab === 'oneriler' && <ProposalList items={proposals.data ?? []} canDecide={false} busy={false} onDecide={() => {}} />}
+      {tab === 'oneriler' && (
+        <>
+          <ProposalList
+            items={proposals.data ?? []}
+            canDecide={!customer}
+            busy={actions.decide.isPending}
+            onDecide={(proposalId, decision) => actions.decide.mutate({ kind: 'diagram', id: d.id, proposalId, decision }, { onError: (e) => setMsg(e.message) })}
+          />
+          {msg && <p role="alert" className="small">{msg}</p>}
+        </>
+      )}
     </section>
   )
 }
@@ -85,10 +98,11 @@ export function ArchitectureHttpPage() {
   const { ids } = useScope()
   const list = useDiagramList()
   const one = useDiagram(id)
+  const customerView = useCustomerView()
   const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   return (
     <>
-      <PageHeader title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir. Bu sayfa yalnız okunur." />
+      <PageHeader title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir. Bu sayfa yalnız okunur; yalnız ajan önerilerini kabul ya da reddedersiniz." />
       <div className="b3-split">
         <nav aria-label="Diyagram listesi">
           {list.isPending ? (
@@ -121,7 +135,7 @@ export function ArchitectureHttpPage() {
           ) : one.isError || !one.data ? (
             <EmptyState title="Diyagram bulunamadı" />
           ) : (
-            <DiagramDetail key={`${one.data.id}:${one.data.versionN}`} d={one.data} focus={focus} />
+            <DiagramDetail key={`${one.data.id}:${one.data.versionN}`} d={one.data} focus={focus} customer={customerView} />
           )}
         </div>
       </div>

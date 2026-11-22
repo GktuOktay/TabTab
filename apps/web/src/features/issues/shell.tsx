@@ -2,12 +2,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Maximize2 } from 'lucide-react'
 import { Drawer, Tabs } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
-import { useActions, useIssue } from '../../data'
+import { useIssue } from '../../data'
 import { mdToHtml } from './IssueEditor'
 import { PropertyPanel, KeyLine } from './panels'
 import { Activity } from './IssueDetailPage'
 import { useCtxForProject } from './hooks'
-import { useState } from 'react'
 
 export type IssueTab = 'issues' | 'cycles' | 'modules' | 'views'
 
@@ -35,11 +34,8 @@ export function IssueTabs({ active }: { active: IssueTab }) {
 /** Sağ çekmecede önizleme. */
 export function PeekDrawer({ id, onClose, customer }: { id: string | null; onClose: () => void; customer: boolean }) {
   const { data: issue } = useIssue(id ?? undefined)
-  const { updateIssue: update } = useActions()
   const ctx = useCtxForProject(issue?.projectId ?? '')
-  const [draft, setDraft] = useState<{ id: string; t: string } | null>(null)
   if (!issue) return null
-  const title = draft?.id === issue.id ? draft.t : issue.title
   return (
     <Drawer
       open
@@ -54,17 +50,7 @@ export function PeekDrawer({ id, onClose, customer }: { id: string | null; onClo
     >
       <div className="is-peek">
         <KeyLine issue={issue} ctx={ctx} />
-        <input
-          className="is-titleinput"
-          aria-label="Başlık"
-          value={title}
-          readOnly={customer}
-          onChange={(e) => setDraft({ id: issue.id, t: e.target.value })}
-          onBlur={() => {
-            if (draft && draft.t.trim()) update(issue.id, { title: draft.t.trim() })
-            setDraft(null)
-          }}
-        />
+        <h2 className="is-h3">{issue.title}</h2>
         <PropertyPanel issue={issue} ctx={ctx} customer={customer} />
         <h3 className="is-h3">Açıklama</h3>
         {issue.description ? <div className="is-md" dangerouslySetInnerHTML={{ __html: mdToHtml(issue.description) }} /> : <p className="subtle">Açıklama yok.</p>}

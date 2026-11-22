@@ -1,6 +1,6 @@
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
 import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
 import { useActions, useCustomerView, useQuestion } from '../../data'
@@ -136,8 +136,7 @@ function RoundProgress({ q }: { q: Question }) {
 
 function AnswerPanel({ q }: { q: Question }) {
   const scopedTo = useScopedTo()
-  const { answerQuestion, requestClarification, convertQuestionToDecision } = useActions()
-  const navigate = useNavigate()
+  const { answerQuestion, requestClarification } = useActions()
   const waitingAgent = q.status === 'clarification_requested'
   const locked = q.status !== 'open' && !waitingAgent
   const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
@@ -189,11 +188,6 @@ function AnswerPanel({ q }: { q: Question }) {
     }, ANSWER_DELAY_MS)
   }
 
-  const convert = async () => {
-    const r = await convertQuestionToDecision(q.id)
-    if (r.ok) navigate(scopedTo(`/kararlar/${r.data.id}`))
-  }
-
   return (
     <div className="qa-panel">
       <div className="qa-panel-head">
@@ -217,11 +211,6 @@ function AnswerPanel({ q }: { q: Question }) {
           </div>
           {q.status !== 'withdrawn' && <AnswerBand q={q} />}
           {q.status !== 'withdrawn' && <ChangeReports q={q} />}
-          {q.status === 'answered' && (
-            <Button variant="primary" onClick={() => void convert()}>
-              Karara dönüştür
-            </Button>
-          )}
           {q.status === 'decided' && q.decisionId && (
             <Link className="btn" to={scopedTo(`/kararlar/${q.decisionId}`)}>
               Kararı aç

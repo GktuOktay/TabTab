@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import { useAgentList, useIssueMeta, useProject } from '../../data'
 import { useScope } from '../../mocks/scope'
@@ -111,26 +111,3 @@ export const useSavedViews = create<ViewsStore>()((set, get) => ({
     set({ views })
   },
 }))
-
-/* ---------- kısayol: C ---------- */
-
-function isTyping(el: Element | null): boolean {
-  if (!el) return false
-  const tag = el.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable
-}
-
-/** `C` tuşuyla iş oluştur. Yazı alanındayken ya da bir katman açıkken çalışmaz. IssuesPage'de etkinleştirilir. */
-export function useCreateShortcut(open: () => void, enabled = true) {
-  useEffect(() => {
-    if (!enabled) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'c' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
-      if (isTyping(document.activeElement) || document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      e.preventDefault()
-      open()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, enabled])
-}

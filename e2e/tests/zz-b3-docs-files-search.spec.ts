@@ -12,18 +12,15 @@ const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8B
 const b64 = (s: string) => Buffer.from(s).toString('base64')
 const errs = (j: { errors?: Array<{ path: string; message: string }> }) => j.errors ?? []
 
-test('B3: proje logosu arayüzden yüklenir ve görünür; yasak türler 422; SVG süzülür', async ({ ceo, api }) => {
+test('B3: proje logosu yüklenir ve arayüzde görünür; yasak türler 422; SVG süzülür', async ({ ceo, api }) => {
   await waitForBudget(520)
   const code = projectCode('LG')
   const p = await api.project(code)
 
-  // Arayüz: proje düzenle → logo dosyası → kaydet (tarayıcı kare kırpar, PNG gider, sunucu içerikten doğrular).
+  // Logo API'den yüklenir (insan arayüzü proje düzenlemez); sunucu içerikten doğrular.
+  const first = await api.upload(`/projects/${p.id}/logo`, { name: 'logo.png', base64: PNG_B64 })
+  expect(first.status, JSON.stringify(first.json)).toBe(200)
   await ceo.goto(`/projeler/${p.id}`)
-  await ceo.getByRole('button', { name: /düzenle/i }).first().click()
-  const dialog = ceo.getByRole('dialog', { name: /Proje bilgilerini düzenle/ })
-  await dialog.getByLabel('Logo dosyası').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(PNG_B64, 'base64') })
-  await dialog.getByRole('button', { name: 'Kaydet' }).click()
-  await expect(dialog).toBeHidden()
 
   let logo = ''
   await expect
@@ -33,6 +30,7 @@ test('B3: proje logosu arayüzden yüklenir ve görünür; yasak türler 422; SV
     })
     .toMatch(/^\/api\/v1\/files\/[0-9a-f]{64}$/)
   await ceo.reload()
+  await expect(ceo.getByRole('button', { name: /düzenle/i })).toHaveCount(0)
   const img = ceo.locator('img[src^="/api/v1/files/"]').first()
   await expect(img).toBeVisible()
   expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)

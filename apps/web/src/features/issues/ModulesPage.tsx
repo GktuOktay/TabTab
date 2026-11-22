@@ -44,7 +44,7 @@ export function ModulesPage() {
           <DistributionCounts counts={so.groups} />
         </Card>
         <h2 className="is-h3">İşler ({so.total})</h2>
-        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu modülde iş yok" /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} selected={[]} onSelect={() => undefined} onOpen={setPeek} subs={subs} customer={customer} onQuickAdd={() => undefined} />}
+        {win.loading ? <EmptyState title="İşler yükleniyor" /> : mine.length === 0 ? <EmptyState title="Bu modülde iş yok" /> : <ListView issues={mine} ctx={ctx} display={{ layout: 'list', group: 'state', subGroup: 'none', showSub: true, props: ['key', 'priority', 'assignee', 'due'] }} onOpen={setPeek} subs={subs} customer={customer} />}
         {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
       </>
     )
