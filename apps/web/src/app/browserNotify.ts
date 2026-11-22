@@ -118,7 +118,6 @@ function useHttpPoll(enabled: boolean) {
 }
 const usePoll: (enabled: boolean) => void = DATA_SOURCE === 'http' ? useHttpPoll : () => {}
 
-const MSG_SEEN_MAX = 200
 
 /** Ajan mesajı SSE ile geldiğinde (sekme arka plandaysa) tarayıcı bildirimi; gövdede mesaj metni yok, yalnız yazar. */
 function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => void }) {
@@ -147,33 +146,13 @@ function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => vo
             const n = new Notification(ch === 'bahsedilme' ? 'Senden bahsedildi' : 'Yeni ajan raporu', { icon: '/favicon.svg', tag: e.id || `nt-${String(ch)}` })
             n.onclick = () => {
               window.focus()
-              navigate(ch === 'bahsedilme' ? '/sohbet' : '/raporlar')
+              navigate('/raporlar')
               n.close()
             }
           } catch {
             /* bazı tarayıcılar yapıcıyı reddeder: sessizce geç */
           }
           return
-        }
-        if (e.type !== 'message' || typeof e.data.author !== 'string' || e.data.author === 'ceo') return
-        if (!enabled || permissionState() !== 'granted' || !pageIsBackground()) return
-        // WP-13: sohbet kanalı + proje susturma + sessiz saat (sunucu tercihleri yüklüyse).
-        const sp = prefsRef.current
-        if (sp && !browserAllowed(sp, { channel: 'sohbet', projectId: typeof e.data.projectId === 'string' ? e.data.projectId : null, urgentApproval: false })) return
-        if (e.id) {
-          if (seen.current.has(e.id)) return
-          seen.current.add(e.id)
-          if (seen.current.size > MSG_SEEN_MAX) seen.current.delete(seen.current.values().next().value as string)
-        }
-        try {
-          const n = new Notification('Yeni mesaj', { body: plainShort(`${e.data.author} yazdı`), icon: '/favicon.svg', tag: e.id || `msg-${e.data.author as string}` })
-          n.onclick = () => {
-            window.focus()
-            navigate('/sohbet')
-            n.close()
-          }
-        } catch {
-          /* bazı tarayıcılar yapıcıyı reddeder: sessizce geç */
         }
       }),
     [],

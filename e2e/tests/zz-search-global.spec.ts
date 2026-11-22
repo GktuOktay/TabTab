@@ -32,11 +32,11 @@ test('Arama: sohbet mesajı CEO için bulunur, müşteri görünümünde görün
   expect((await search('&status=draft')).items.map((i) => i.type)).toEqual(['document'])
   expect((await search('&from=2999-01-01')).total).toBe(0)
 
-  // Arayüz: gruplar, vurgu, sohbet sonucu kanala götürür (↑↓ + Enter).
+  // Arayüz: gruplar, vurgu, sohbet mesajı sunucu araması bulsa da arayüzde gösterilmez.
   await ceo.goto(`/ara?q=${WORD}`)
   const list = ceo.getByRole('listbox', { name: 'Arama sonuçları' })
   await expect(list).toBeVisible()
-  await expect(list.getByRole('region', { name: /Sohbet mesajları, 1 sonuç/ })).toBeVisible()
+  await expect(list.getByRole('region', { name: /Sohbet mesajları/ })).toHaveCount(0)
   await expect(list.locator('mark.sr-mark').first()).toBeVisible()
   await ceo.getByRole('button', { name: /^Belgeler/ }).click()
   await expect(ceo).toHaveURL(/type=document/)
@@ -44,14 +44,10 @@ test('Arama: sohbet mesajı CEO için bulunur, müşteri görünümünde görün
   await ceo.getByRole('button', { name: /^Tümü/ }).click()
   const input = ceo.getByRole('combobox', { name: 'Aranacak metin' })
   await input.focus()
-  await expect(list.getByRole('option')).toHaveCount(3) // "Tümü" süzgeci uygulanana dek bekle (yarışı önler)
-  const n = await list.getByRole('option').count()
-  const order = await list.getByRole('option').evaluateAll((els) => els.map((e) => e.id))
-  const target = order.findIndex((id) => id.startsWith('sr-chat-'))
-  for (let i = 0; i <= target; i++) await input.press('ArrowDown')
-  expect(n).toBe(3)
+  await expect(list.getByRole('option')).toHaveCount(2) // sohbet hariç; "Tümü" süzgeci uygulanana dek bekle (yarışı önler)
+  await input.press('ArrowDown')
   await input.press('Enter')
-  await expect(ceo).toHaveURL(new RegExp(`/sohbet\\?c=${channel.id}`))
+  await expect(ceo).not.toHaveURL(/\/sohbet/)
 
   // Müşteri görünümü: sohbet hiç yok (API ve sayfa).
   await ceo.goto('/')
@@ -66,7 +62,6 @@ test('Arama: sohbet mesajı CEO için bulunur, müşteri görünümünde görün
     await ceo.goto(`/ara?q=${WORD}`)
     await expect(ceo.getByRole('listbox', { name: 'Arama sonuçları' })).toBeVisible()
     await expect(ceo.getByText(/Toplantıda/)).toHaveCount(0)
-    await expect(ceo.getByRole('button', { name: /^Sohbet mesajları/ })).toHaveCount(0)
   } finally {
     await api.call('PUT', '/me/customer-view', { body: { on: false } })
   }

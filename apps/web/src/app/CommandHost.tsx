@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, FolderKanban, Hash, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
+import { Bell, CircleHelp, Eye, LifeBuoy, FileText, Folder, FolderKanban, LayoutGrid, PanelLeft, Palette, Activity, Scale, Settings, ShieldCheck, Sparkles, SquareCheck, Boxes, Inbox } from 'lucide-react'
 import { CommandPalette, type PaletteCommand } from '../ui'
 import { useScope } from '../mocks/scope'
 import { useActions, useAllProjects, useCustomerView, useRecords } from '../data'
@@ -62,11 +62,11 @@ export function CommandHost() {
   const remote = useCallback(async (q: string): Promise<PaletteCommand[]> => {
     const r = await repo.search.query(q)
     if (!r.ok) return []
-    const ROUTE = { issue: ['/isler/', 'Görev', SquareCheck], question: ['/sorular/', 'Soru', CircleHelp], decision: ['/kararlar/', 'Karar', Scale], spec: ['/specler/', 'Spec', FileText], document: ['/belgeler/', 'Belge', FileText], diagram: ['/mimari?d=', 'Diyagram', Folder], chat: ['/sohbet?c=', 'Mesaj', Hash], pin: ['/mimari?d=', 'İğne', Folder] } as const
-    return r.data.map((h) => {
+    const ROUTE = { issue: ['/isler/', 'Görev', SquareCheck], question: ['/sorular/', 'Soru', CircleHelp], decision: ['/kararlar/', 'Karar', Scale], spec: ['/specler/', 'Spec', FileText], document: ['/belgeler/', 'Belge', FileText], diagram: ['/mimari?d=', 'Diyagram', Folder], pin: ['/mimari?d=', 'İğne', Folder] } as const
+    return r.data.flatMap((h) => (h.type === 'chat' ? [] : [{ ...h, type: h.type }])).map((h) => {
       const [to, group, icon] = ROUTE[h.type]
-      const target = h.type === 'chat' || h.type === 'pin' ? (h.parentId ?? h.id) : h.id
-      return { id: `srv-${h.type}-${h.id}`, label: h.type === 'chat' ? `${h.key} · ${h.snippet.replace(/\[\[|\]\]/g, '')}` : `${h.key} · ${h.title}`, group, icon, run: () => navigate(`${to}${target}`) }
+      const target = h.type === 'pin' ? (h.parentId ?? h.id) : h.id
+      return { id: `srv-${h.type}-${h.id}`, label: `${h.key} · ${h.title}`, group, icon, run: () => navigate(`${to}${target}`) }
     })
   }, [navigate])
 

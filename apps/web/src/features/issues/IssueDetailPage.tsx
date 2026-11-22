@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { Archive, X } from 'lucide-react'
-import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
 import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, Select, Textarea } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScopedTo } from '../../mocks/scope'
@@ -96,7 +95,6 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
         meta: <>{issue.paused && <span className="loz warn">Duraklatıldı</span>}<ClaimBadge issueId={issue.id} link /></>,
         actions: !customer && (
           <>
-            <ChatWithClaudeButton recordType="issue" recordId={issue.id} />
             <Button
               onClick={async () => {
                 if (!(await archive(issue.id)).ok) return
@@ -131,7 +129,6 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       <SubIssues parent={issue} subs={subsAll} ctx={ctx} customer={customer} />
       {!customer && <Relations issue={issue} />}
       <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} />
-      {!customer && <RecordChatSection recordType="issue" recordId={issue.id} />}
     </DetailLayout>
   )
 }

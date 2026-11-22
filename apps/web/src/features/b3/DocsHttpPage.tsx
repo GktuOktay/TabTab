@@ -1,4 +1,3 @@
-import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
@@ -112,7 +111,6 @@ function DocDetail({ doc, readOnly, targets }: { doc: DocFull; readOnly: boolean
         <Lozenge tone={doc.status === 'published' ? 'done' : 'def'}>{doc.status === 'published' ? 'Yayında' : 'Taslak'}</Lozenge>
         <Lozenge tone="prog">v{doc.versionN}</Lozenge>
         {doc.syncState === 'conflict' && <Lozenge tone="err">Repo çakışması</Lozenge>}
-        {!readOnly && <ChatWithClaudeButton recordType="document" recordId={doc.id} />}
       </div>
       <Tabs
         aria-label="Belge bölümleri"
@@ -197,7 +195,6 @@ function DocDetail({ doc, readOnly, targets }: { doc: DocFull; readOnly: boolean
           onDecide={(proposalId, decision) => actions.decide.mutate({ kind: 'doc', id: doc.id, proposalId, decision }, { onError: (e) => setMsg(e.message) })}
         />
       )}
-      {!readOnly && <RecordChatSection recordType="document" recordId={doc.id} />}
     </section>
   )
 }

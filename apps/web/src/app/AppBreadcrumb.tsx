@@ -9,7 +9,6 @@ export const SECTION_LABEL: Record<string, string> = {
   isler: 'İşler',
   plan: 'Plan',
   ajanlar: 'Ajanlar',
-  sohbet: 'Sohbet',
   sorular: 'Sorular',
   kararlar: 'Kararlar',
   specler: "Spec'ler",

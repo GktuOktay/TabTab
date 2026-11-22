@@ -29,11 +29,9 @@ const PlanPage = lazyPage(() => import('../features/work/PlanPage').then((m) => 
 const AgentsPage = lazyPage(() => import('../features/work/AgentsPage').then((m) => ({ default: m.AgentsPage })))
 const AgentsHttpPage = lazyPage(() => import('../features/work/AgentsHttpPage').then((m) => ({ default: m.AgentsHttpPage })))
 const DeliveriesPage = lazyPage(() => import('../features/work/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })))
-const HttpChatPage = lazyPage(() => import('../features/chat/HttpChatPage').then((m) => ({ default: m.HttpChatPage })))
-const ChatPage = lazyPage(() => import('../features/chat/ChatPage').then((m) => ({ default: m.ChatPage })))
 const DocsHttpPage = lazyPage(() => import('../features/b3/DocsHttpPage').then((m) => ({ default: m.DocsHttpPage })))
 const ArchitectureHttpPage = lazyPage(() => import('../features/b3/ArchitectureHttpPage').then((m) => ({ default: m.ArchitectureHttpPage })))
-const ArchitecturePage = lazyPage(() => import('../features/chat/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
+const ArchitecturePage = lazyPage(() => import('../features/architecture/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
 const IssuesPage = lazyPage(() => import('../features/issues/IssuesPage').then((m) => ({ default: m.IssuesPage })))
 const IssueDetailPage = lazyPage(() => import('../features/issues/IssueDetailPage').then((m) => ({ default: m.IssueDetailPage })))
 const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((m) => ({ default: m.CyclesPage })))
@@ -95,7 +93,6 @@ export function AppRoutes() {
         <Route path="plan" element={<PlanPage />} />
         <Route path="ajanlar" element={DATA_SOURCE === 'http' ? <AgentsHttpPage /> : <AgentsPage />} />
         <Route path="ajanlar/karne" element={<AgentScorecardPage />} />
-        <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/tur/:roundId" element={<QuestionRoundPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />

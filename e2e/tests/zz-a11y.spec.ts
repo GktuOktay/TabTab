@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, settleBudget } from '../support/fixtures.js'
 
 // Erişilebilirlik (WCAG 2.0/2.1 A + AA): ana ekranlar açık ve koyu temada taranır; yalnız ciddi (serious) ve kritik (critical) ihlaller başarısız sayılır.
-const ROUTES = ['/', '/isler', '/isler?v=kanban', '/sorular', '/kararlar', '/specler', '/onaylar', '/sohbet', '/belgeler', '/mimari', '/ara', '/ayarlar', '/yardim']
+const ROUTES = ['/', '/isler', '/isler?v=kanban', '/sorular', '/kararlar', '/specler', '/onaylar', '/belgeler', '/mimari', '/ara', '/ayarlar', '/yardim']
 const SCHEMES = ['light', 'dark'] as const
 
 for (const scheme of SCHEMES) {

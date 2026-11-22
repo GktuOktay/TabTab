@@ -125,10 +125,7 @@ test('WP-12: şık diyagram düğümüne bağlı -> "Diyagramda göster" tuvali 
     await ceo.goto(`/sorular/${q.s.id}`)
     await ceo.getByRole('link', { name: 'Doğrulama için diyagramda göster' }).first().click()
     await expect(ceo).toHaveURL(new RegExp(`/mimari\\?d=${g.id}&n=karar`))
-    const items = ceo.getByRole('region', { name: 'Öğeler' })
-    await expect(items).toBeVisible({ timeout: 20_000 })
-    await expect(items.getByRole('checkbox', { name: 'Doğrula', exact: true })).toBeChecked()
-    await expect(items.getByRole('checkbox', { name: 'Giriş formu', exact: true })).not.toBeChecked()
+    await expect(ceo.getByTestId('canvas-panel')).toBeVisible({ timeout: 20_000 }) // salt okunur tuval; düğüm odağı adreste
   } finally {
     await c.close()
   }

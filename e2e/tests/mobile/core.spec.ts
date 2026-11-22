@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, waitForBudget } from '../../support/fixtures.js'
 import { projectCode } from '../../support/seed.js'
 
-// Mobil (iPhone 13 boyutu, dokunmatik) çekirdek ekranlar: Pano, İşler, soru cevaplama, sohbet, kayıt sohbet kutusu (sayfa),
+// Mobil (iPhone 13 boyutu, dokunmatik) çekirdek ekranlar: Pano, İşler, soru cevaplama, 
 // diyagram tam ekran araç çubuğu. Her ekranda yatay taşma olmamalı (kök öğenin scrollWidth'i = clientWidth) ve ana öğe görünür olmalı.
 // Veri API ile tohumlanır; ekran eylemleri gerçek arayüzde yapılır. Dosya adı mobile/: yalnız `mobile` projesinde koşar.
 
@@ -49,24 +49,7 @@ test('mobil çekirdek ekranlar: taşma yok, ana öğeler görünür', async ({ c
   await expect(ceo.getByText(`Mobil soru ${code}`).first()).toBeVisible()
   await expectNoHorizontalOverflow(ceo, 'Soru cevaplama')
 
-  // 4) Sohbet (çekmece düzeni dahil)
-  await ceo.goto('/sohbet')
-  await expect(ceo.getByRole('heading', { name: 'Sohbet', exact: true })).toBeVisible()
-  await expectNoHorizontalOverflow(ceo, 'Sohbet')
-
-  // 5) Kayıt sohbet kutusu: mobilde tam ekran sayfa (sheet) açılır, taşma yok
-  await ceo.goto(`/isler/${issue.id}`)
-  await ceo.getByRole('button', { name: `Claude'la konuş: İş` }).click()
-  const sheet = ceo.getByRole('dialog', { name: `${issue.key} sohbeti` })
-  await expect(sheet).toBeVisible()
-  await expect(sheet).toHaveAttribute('aria-modal', 'true')
-  const box = await sheet.boundingBox()
-  expect(box?.width ?? 0).toBeGreaterThanOrEqual(389)
-  await expectNoHorizontalOverflow(ceo, 'Kayıt sohbet kutusu')
-  await sheet.getByRole('button', { name: `Küçült: ${issue.key}` }).click()
-  await expect(sheet).toBeHidden()
-
-  // 6) Diyagram tam ekran: araç çubuğu ekran içinde kalır ve taşma yok
+  // 4) Diyagram tam ekran: araç çubuğu ekran içinde kalır ve taşma yok
   await ceo.goto(`/mimari?d=${g.id}`)
   await ceo.getByRole('button', { name: 'Tam ekran', exact: true }).click()
   const panel = ceo.getByTestId('canvas-panel')

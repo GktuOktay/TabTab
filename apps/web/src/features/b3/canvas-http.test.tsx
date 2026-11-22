@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -55,14 +55,9 @@ const thread = {
   ],
 }
 
-let patched: { headers: Headers; body: { body: { nodes: Array<{ id: string; label: string }>; edges: unknown[]; steps: unknown[] }; summary?: string } } | undefined
-let marked: unknown
-let replied: unknown
-let accepted: Headers | undefined
 let customerView = false
 
 beforeEach(() => {
-  patched = marked = replied = accepted = undefined
   customerView = false
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
@@ -82,22 +77,6 @@ beforeEach(() => {
     http.get(`${B}/diagrams/${G1}/diff`, () => HttpResponse.json({ from: 1, to: 1, nodes: { added: [], removed: [], changed: [] }, edges: { added: [], removed: [], changed: [] } })),
     http.get(`${B}/diagrams/${G1}/pin-threads`, () => HttpResponse.json([thread])),
     http.get(`${B}/diagrams/${G1}/marks`, () => HttpResponse.json([])),
-    http.patch(`${B}/diagrams/${G1}`, async ({ request }) => {
-      patched = { headers: request.headers, body: (await request.json()) as NonNullable<typeof patched>['body'] }
-      return HttpResponse.json({ ...diagram, rowVersion: 2, versionN: 2, body: patched.body.body }, { headers: { ETag: `W/"${G1}:2"` } })
-    }),
-    http.post(`${B}/diagrams/${G1}/marks`, async ({ request }) => {
-      marked = await request.json()
-      return HttpResponse.json({ id: uid(90), diagramId: G1, nodeIds: ['a'], text: 'x', by: 'ceo', at: AT, baseVersion: 1, issueId: uid(91), issueKey: 'SR-7', issueStatus: 'backlog' }, { status: 201 })
-    }),
-    http.post(`${B}/diagrams/${G1}/pins/${PIN1}/messages`, async ({ request }) => {
-      replied = await request.json()
-      return HttpResponse.json({ id: uid(92), pinId: PIN1, by: 'ceo', role: 'ceo', text: 'x', at: AT }, { status: 201 })
-    }),
-    http.post(`${B}/diagrams/${G1}/proposals/${PR1}\\:accept`, ({ request }) => {
-      accepted = request.headers
-      return HttpResponse.json({ ...diagram, rowVersion: 2, versionN: 2, body: proposedBody }, { headers: { ETag: `W/"${G1}:2"` } })
-    }),
   )
 })
 
@@ -110,97 +89,24 @@ async function open() {
   )
   return screen.findByRole('group', { name: /Akış: 2 düğüm, 1 kenar/ })
 }
-const items = async () => within(await screen.findByRole('region', { name: 'Öğeler' }))
 
-describe('tuval düzenleme (http)', () => {
-  it('düğüm ekle, etiketle, iki düğümü bağla, kaydet: PATCH If-Match ile gider ve yeni gövdeyi taşır', async () => {
+describe('tuval (http, insan için salt okunur)', () => {
+  it('düzenleme, iğne, işaret ve öneri kabul araçları yok; yalnız görüntüleme araçları var', async () => {
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Düğüm ekle' }))
-    const label = await screen.findByRole('textbox', { name: 'Düğüm etiketi' })
-    fireEvent.change(label, { target: { value: 'Ödeme adımı' } })
-    expect(screen.getByText('Kaydedilmemiş değişiklik')).toBeTruthy()
-    const list = await items()
-    fireEvent.click(list.getByRole('checkbox', { name: 'Ödeme adımı' })) // seçimi kaldır
-    fireEvent.click(list.getByRole('checkbox', { name: 'Başla' }))
-    fireEvent.click(list.getByRole('checkbox', { name: 'Ödeme adımı' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Seçili iki düğümü bağla' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sürüm notu' }), { target: { value: 'ödeme eklendi' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet (yeni sürüm)' }))
-    await waitFor(() => expect(patched).toBeTruthy())
-    expect(patched!.headers.get('if-match')).toBe(`W/"${G1}:1"`)
-    expect(patched!.body.summary).toBe('ödeme eklendi')
-    expect(patched!.body.body.nodes.map((n) => n.label)).toEqual(['Başla', 'Bitir', 'Ödeme adımı'])
-    expect(patched!.body.body.edges).toHaveLength(2)
-    expect(patched!.body.body.steps).toHaveLength(2) // anlatım adımları kaydederken korunur
+    await screen.findByRole('toolbar', { name: 'Tuval araçları' })
+    for (const n of ['Düğüm ekle', 'Not ekle', 'Seçileni grupla', 'Kaydet (yeni sürüm)', 'Seçili düğümleri ajana işaretle']) expect(screen.queryByRole('button', { name: n })).toBeNull()
+    for (const n of ['Öğeler', 'İşaretler']) expect(screen.queryByRole('region', { name: n })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Öneri katmanı' })).toBeNull()
+    expect(screen.queryByTestId('pin-thread')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Öneriyi kabul et/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Yeni topoloji' })).toBeNull()
   })
 
-  it('not ve grup: grupla çerçeve üretir, kaydedilen gövdede parentId ve shape bulunur', async () => {
+  it('Öneriler sekmesi öneriyi yalnız gösterir; Kabul/Reddet yok', async () => {
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Not ekle' }))
-    const list = await items()
-    fireEvent.click(list.getByRole('checkbox', { name: 'Başla' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Seçileni grupla' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet (yeni sürüm)' }))
-    await waitFor(() => expect(patched).toBeTruthy())
-    const ns = patched!.body.body.nodes as unknown as Array<{ id: string; shape?: string; parentId?: string }>
-    const grup = ns.find((n) => n.shape === 'grup')!
-    expect(grup).toBeTruthy()
-    expect(ns.find((n) => n.id === 'a')!.parentId).toBe(grup.id)
-    expect(ns.some((n) => n.shape === 'not')).toBe(true)
-  })
-
-  it('Vazgeç taslağı geri alır; kaydetmeden önce Kaydet kapalı', async () => {
-    await open()
-    const save = await screen.findByRole('button', { name: 'Kaydet (yeni sürüm)' })
-    expect((save as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Düğüm ekle' }))
-    expect((save as HTMLButtonElement).disabled).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }))
-    expect((screen.getByRole('button', { name: 'Kaydet (yeni sürüm)' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-})
-
-describe('iğne, işaret, öneri katmanı, anlatım (http)', () => {
-  it('iğne konuşması düz metin; CEO yanıtı POST edilir', async () => {
-    const { container } = { container: document.body }
-    await open()
-    const list = await items()
-    fireEvent.click(list.getByRole('checkbox', { name: 'Başla' }))
-    const t = await screen.findByTestId('pin-thread')
-    expect(within(t).getByText('SR-S1')).toBeTruthy()
-    expect(within(t).getByText('<b>anladım</b>')).toBeTruthy() // düz metin
-    expect(container.querySelector('.b3-msg b')).toBeNull()
-    fireEvent.change(within(t).getByRole('textbox', { name: 'Yanıt (SR-S1)' }), { target: { value: 'Formdan olsun' } })
-    fireEvent.click(within(t).getByRole('button', { name: 'Yanıtla' }))
-    await waitFor(() => expect(replied).toEqual({ text: 'Formdan olsun' }))
-  })
-
-  it('CEO işareti: seçili düğümler + istek -> POST /marks', async () => {
-    await open()
-    const list = await items()
-    fireEvent.click(list.getByRole('checkbox', { name: 'Bitir' }))
-    const btn = screen.getByRole('button', { name: 'Seçili düğümleri ajana işaretle' }) as HTMLButtonElement
-    expect(btn.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('textbox', { name: 'İstek metni' }), { target: { value: 'Burada ödeme adımı eksik' } })
-    expect(btn.disabled).toBe(false)
-    fireEvent.click(btn)
-    await waitFor(() => expect(marked).toEqual({ nodeIds: ['b'], text: 'Burada ödeme adımı eksik' }))
-  })
-
-  it('öneri katmanı: eklenen/silinen/değişen sayıları ve renk sınıfları; kabul If-Match ile gider', async () => {
-    await open()
-    const sel = await screen.findByRole('combobox', { name: 'Öneri katmanı' })
-    fireEvent.change(sel, { target: { value: PR1 } })
-    const box = await screen.findByRole('group', { name: 'Öneri katmanı' })
-    expect(within(box).getByText('2 eklenen')).toBeTruthy()
-    expect(within(box).getByText('2 silinen')).toBeTruthy()
-    expect(within(box).getByText('1 değişen')).toBeTruthy()
-    await waitFor(() => expect(document.querySelector('.react-flow__node.ov-added')).toBeTruthy())
-    expect(document.querySelector('.react-flow__node.ov-removed')?.textContent).toContain('Bitir')
-    expect(document.querySelector('.react-flow__node.ov-changed')?.textContent).toContain('Başla!')
-    fireEvent.click(within(box).getByRole('button', { name: /Öneriyi kabul et/ }))
-    await waitFor(() => expect(accepted).toBeTruthy())
-    expect(accepted!.get('if-match')).toBe(`W/"${G1}:1"`)
+    fireEvent.click(await screen.findByRole('tab', { name: /Öneriler/ }))
+    expect(screen.queryByRole('button', { name: /Kabul et/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reddet' })).toBeNull()
   })
 
   it('anlatım modu: adım adım ilerler, açıklama gösterilir, ilgisiz düğümler soluklaşır', async () => {
@@ -236,7 +142,7 @@ describe('iğne, işaret, öneri katmanı, anlatım (http)', () => {
     expect(mini.getAttribute('aria-pressed')).not.toBe(was)
   })
 
-  it('müşteri görünümü: düzenleme, iğne ve işaret yok; anlatım okunur', async () => {
+  it('müşteri görünümü: anlatım okunur', async () => {
     customerView = true
     await open()
     await screen.findByRole('button', { name: 'Anlatım modu' })
