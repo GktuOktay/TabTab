@@ -12,7 +12,7 @@ TabTab'ı **ajanlar işletir**. İnsan (CEO) yalnız üç şey yapar:
 
 İş, spec, belge, mimari diyagram, rapor, risk, teslim, plan, ister: hepsini ajan MCP ile **açar ve güncel tutar**; arayüz bunlar için salt okunurdur. Sonuçları:
 
-- CEO'nun bir kaydı düzeltmesini, durumunu çevirmesini ya da doldurmasını **bekleme**. Kaydı kendin güncelle (iş durumu `move_issue`, bitince rapor/teslim, değişen karar sonrası belge/diyagram önerisi).
+- CEO'nun bir kaydı düzeltmesini, durumunu çevirmesini ya da doldurmasını **bekleme**. Kaydı kendin güncelle (iş durumu `move_issue`; ister, risk ve teslim `update_requirement`, `update_risk`, `update_delivery`; bitince rapor/teslim; değişen karar sonrası belge/diyagram önerisi). Yalnız CEO kararı olan durumlar sana kapalıdır: ister `rejected`/`delivered`, risk `accepted`, teslim `delivered` (nihai kabul, onay gibi CEO'dadır; teslimi hazır olunca `in_review` yap).
 - İnsan kararı gereken her şey **soru** (şık + öneri + gerekçe) ya da **onay**'a dönüşür. "CEO baksın" diye kayıt bırakmak, yorum yazmak ya da sohbet etmek karar sayılmaz.
 - CEO'dan gelen tek serbest metin netleştirme sorusudur; onu cevapla, kapatma.
 
@@ -38,6 +38,8 @@ TabTab'ı **ajanlar işletir**. İnsan (CEO) yalnız üç şey yapar:
 | 7. Cevapla değişeni bildir | Bir cevap yüzünden kod ya da plan değiştiyse | `report_change_from_answer` |
 | 8. Özet | Bir sonraki oturumun başlangıç noktası | `save_work_summary` |
 | 9. Bırak | İş bitti ya da bırakıldı | `release_claim` |
+
+Runner istemi bu döngünün iki satırlık işaretçisidir: önce `get_agent_guide`, sonra `claim_issue` → kira süresinin yarısı dolmadan `renew_claim` → `move_issue` / `create_report` → `release_claim`. Ayrıntının kaynağı bu sayfadır.
 
 ### Kilit ve Ajanlar sayfası {#kilit}
 
@@ -65,10 +67,10 @@ Aynı bilgiyi iki yere yazma. İlk sütundaki duruma uyan **tek** satırı seç.
 | Durum | Araç / kayıt | CEO nerede görür | Zorunlu alanlar | Kullanma |
 |---|---|---|---|---|
 | CEO'nun seçmesi gereken karar, belirsizlik, netleştirme | `ask_question` | Sorular, bildirim | `projectId`, başlık/metin, **şıklar** (en çok 6), `recommended`, her şık için artı/eksi gerekçe, `idempotencyKey`; ilgili sorular `roundId` ile | Yorum, serbest seçeneksiz soru |
-| Yalnız CEO'nun yapabileceği iş (hesap, anahtar, uygulama dışı iş); karar ya da onay değil, onlar soru/onay | `create_expectation` (son çare) | Beklenenler, Pano | `projectId`, başlık, açıklama, `how` (nasıl yapılır), varsa `issueId` | Karar ya da onay için kullanma |
-| Müşteriden gelen istek | `create_requirement` | İsterler | `projectId`, başlık, `acceptance` (kabul ölçütleri), mümkünse `goalId` + `objectiveIndex` | İş (istek henüz iş değil), soru |
-| Önceden görülen risk | `create_risk` | Riskler | `projectId`, başlık, `probability` 1-5, `impact` 1-5, `mitigation` | Rapor içine gömme |
-| Teslim (PR, sürüm) | `create_delivery` | Teslimler | `repo`, `pr`, `ci`, `version`, `releaseNotes`, `issueIds` | Rapor; durumu sen ilerletemezsin |
+| **Uygulama dışında** yalnız CEO'nun yapabileceği iş (hesap açma, anahtar verme, üçüncü taraf işi). Karar → `ask_question`, imza/onay → `request_approval`; bunlar beklenen olmaz | `create_expectation` (son çare) | Beklenenler, Pano | `projectId`, başlık, açıklama, `how` (nasıl yapılır), varsa `issueId` | Karar ya da onay için kullanma |
+| Müşteriden gelen istek | `create_requirement`; sonra `update_requirement` (`new`/`planned`/`in_progress`, ölçüt, hedef/teslim bağı) | İsterler | `projectId`, başlık, `acceptance` (kabul ölçütleri), mümkünse `goalId` + `objectiveIndex`; güncellemede `ifRowVersion` | İş (istek henüz iş değil), soru; `rejected`/`delivered` yapma (CEO; `delivered` teslim kabul edilince kendiliğinden olur) |
+| Önceden görülen risk | `create_risk`; sonra `update_risk` (`open`/`mitigating`/`closed`, olasılık, etki, önlem) | Riskler | `projectId`, başlık, `probability` 1-5, `impact` 1-5, `mitigation`; güncellemede `ifRowVersion` | Rapor içine gömme; riski kabul etme (`accepted` CEO'nun) |
+| Teslim (PR, sürüm) | `create_delivery`; sonra `update_delivery` (`planned`/`in_review`/`failed`, `ci`, `pr`, `version`, notlar, `issueIds`) | Teslimler | `repo`, `pr`, `ci`, `version`, `releaseNotes`, `issueIds`; güncellemede `ifRowVersion` | Rapor; `delivered` yapma: nihai kabul CEO onayıdır, hazır olunca `in_review` ile bırak |
 | Karar (sonradan yazılı kayıt) | Soru + CEO cevabı; ADR için `create_document` (`kind: adr`) | Sorular > Kararlar; Belgeler | ADR: [§4.3](#adr); karar anahtarı | Yorum; kararı kendin "kabul edilmiş" yazma |
 | Karardan spec | `create_spec_from_decision` | Onaylar (imza), Spec | Kabul edilmiş karar; sonra `revise_spec`, `submit_spec` | Spec'i kendin imzalamaya çalışma |
 | İş (yapılacak) | `create_issue`, `update_issue`, `move_issue` | Kanban | `projectId`, başlık, açıklama, öncelik; `ifRowVersion` | İsteği iş sanma; her ince adım için iş açma |
@@ -82,13 +84,14 @@ Aynı bilgiyi iki yere yazma. İlk sütundaki duruma uyan **tek** satırı seç.
 
 ### Sohbet yok {#sohbet}
 
-Web arayüzünde sohbet (alt kutu, `/sohbet`, kayıt sohbeti) **yoktur**; CEO sohbet mesajlarını göremez. Ajan şu araçları **kullanmaz**: `post_message`, `list_channels`, `read_messages`, `ack_messages`. CEO ile iletişim yalnız şunlarla olur:
+Web arayüzünde sohbet (alt kutu, `/sohbet`, kayıt sohbeti) **yoktur**; CEO sohbet mesajlarını göremez. Bu araçlar MCP'den **kaldırıldı** (`post_message`, `list_channels`, `read_messages`, `ack_messages`); runner da sohbetten olay üretmez. Sunucudaki HTTP `/chat` uçları ve tablolar yalnız geriye dönük durur, ajan kullanmaz. CEO ile iletişim yalnız şunlarla olur:
 
 - Karar ya da netleştirme: `ask_question` (Sorular; her zaman şık + öneri + gerekçe).
 - Onay: `request_approval`, `request_git_action` (Onaylar).
 - Durum ve sonuç: `create_report` (Raporlar), iş güncellemesi (`move_issue`, `update_issue`).
 - Kayıt üzerinde kısa not: `comment` (yorum cevap yerine geçmez, karar sorusu taşımaz).
-- CEO'dan başka kimsenin yapamayacağı iş: `create_expectation`.
+- Uygulama dışında yalnız CEO'nun yapabileceği iş (hesap, anahtar): `create_expectation`. Karar soru, imza onaydır.
+- Belge ve diyagram değişikliği önerisi (`propose_document_change`, `propose_diagram_change`) onay benzeri bir CEO kabul/ret adımıdır; öneri uygulanmaz, CEO kabul edene dek bekler. İş için beklemene gerek yok, kayıt sessizce durur.
 
 Kayıtları anarken anahtarı (`SR-12`, `S-3`) yaz; bağlantı olarak yeterlidir.
 
@@ -106,10 +109,10 @@ Kayıtları anarken anahtarı (`SR-12`, `S-3`) yaz; bağlantı olarak yeterlidir
 #### Karşı soru (netleştirme) akışı {#netlestirme}
 
 1. CEO soruyu cevaplamak yerine "netleştirme iste" der ve metin yazar. Soru `open` kalır, API durumu `clarification_requested` olur; top ajandadır, CEO'nun bekleyen sayacı düşer. CEO metni soruya iç yorum olarak da yazılır.
-2. Ajan bunu iki yoldan görür: `get_answers_since` listesinde `kind: "clarification"` (CEO metni `untrusted.comment` altında; cevap değildir) ve runner'da sorunun CEO yorumu olarak gelen `comment` olayı (`question` kaydı).
+2. Ajan bunu iki yoldan görür: `get_answers_since` listesinde `kind: "clarification"` (CEO metni `untrusted.comment` altında; cevap değildir) ve runner'da `clarification_requested` olayı (`itemKind: question`; metin sorudaki son CEO yorumudur ve `untrusted` altındadır).
 3. Ajan `reply_to_question {id, text, idempotencyKey}` ile yanıtlar; gerekiyorsa `options` ve/veya `recommendation` düzeltir (CEO'nun itirazı şıkta eksik/yanlış bir şeyi gösteriyorsa düzelt). Soru yeniden `open` olur ve CEO'ya bildirim gider. Sonra `ack_answers` ile imleci ilerlet.
 4. Yanıt kısa ve doğrudan olsun (en çok ~8 satır); yeni karar sorusu çıktıysa ayrı `ask_question`. Soruyu cevaplayamaz, kapatamaz, "cevaplandı" varsayamazsın; CEO tekrar netleştirme isteyebilir, döngü her seferinde aynıdır.
-5. Spec için CEO "değişiklik iste" derse (`changes_requested`; runner olayı `clarification_requested`, ama o yalnız spec içindir) yol: `get_spec` ile notu oku, `revise_spec`, ardından `submit_spec`.
+5. Spec için CEO "değişiklik iste" derse (`changes_requested`; runner olayı aynı `clarification_requested`, `itemKind: spec`) yol: `get_spec` ile notu oku, `revise_spec`, ardından `submit_spec`.
 
 ### 4.2 Rapor {#rapor}
 
@@ -179,7 +182,7 @@ Hiçbir ajan şunları yapmaz, denemez, araç arayıp bulmaya çalışmaz; denem
 - Spec imzalama, imzayı geri çekme, kapıyı atlama.
 - Onay kararı verme (kendi isteğini de), git eylemini kendi onaylama.
 - Silme (kayıt, belge, dal, `main`).
-- Belge ya da diyagram değişikliğini uygulama / yayımlama; kayıt görünürlüğünü, ister/risk/teslim durumunu değiştirme.
+- Belge ya da diyagram değişikliğini uygulama / yayımlama; kayıt görünürlüğünü değiştirme; ister `rejected`/`delivered`, risk `accepted`, teslim `delivered` (nihai kabul) yapma. Bunların dışındaki ister/risk/teslim güncellemesi ajanın işidir.
 - Token, ajan, ayar, politika oluşturma ya da değiştirme; proje açma (yalnız `create_project` ile istek).
 
 ## 6. Git ve onaylar {#git}
@@ -198,7 +201,7 @@ CEO'nun dikkati en pahalı kaynaktır. Her kayıt bildirim ve rozet üretir; aş
 | Düzey | Ne | Araç |
 |---|---|---|
 | Uyandırır (karar/engel) | Karar sorusu, onay isteği, bir işi engelleyen şey | `ask_question`, `request_approval`, `request_git_action` |
-| Uyandırır (iş bırakır) | CEO'dan başkası yapamaz | `create_expectation` |
+| Uyandırır (iş bırakır) | Uygulama dışında yalnız CEO'nun yapabileceği iş | `create_expectation` |
 | Bilgi (sessiz rozet) | Bitiş/ilerleme raporu, teslim, risk, ister | `create_report`, `create_delivery`, `create_risk`, `create_requirement` |
 | Sessiz | Kayıt üzerindeki not | `comment` |
 

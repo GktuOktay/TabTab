@@ -20,7 +20,7 @@ Sistemi AJANLAR işletir. CEO yalnız (1) soruları cevaplar, (2) onayları yön
 
 ## Hangi kayıt (özet)
 - Karar, belirsizlik, netleştirme: `ask_question`, HER ZAMAN `options` (en çok 6) + `recommended` + gerekçe (artı/eksi). Seçeneksiz soru açma; ilgili soruları `roundId` ile tek tura topla.
-- Yalnız CEO'nun yapabileceği iş: `create_expectation`. Müşteri isteği: `create_requirement`. Risk: `create_risk`. Teslim: `create_delivery`.
+- Uygulama dışı CEO işi (hesap, anahtar): `create_expectation` (son çare; karar → `ask_question`, onay → `request_approval`). Müşteri isteği: `create_requirement`. Risk: `create_risk`. Teslim: `create_delivery`. Durumlarını/alanlarını `update_requirement` / `update_risk` / `update_delivery` ile güncel tut (ister rejected/delivered, risk accepted, teslim delivered CEO'nundur; teslimi hazır olunca `in_review` yap).
 - Onay gereken eylem: `request_approval`; git push/merge/tag/dağıtım: `request_git_action` (`get_approval_policy` ile önceden bak). Onay gelmeden eylemi yapma.
 - İlerleme/bitiş: `create_report` (≤ 25 satır: yapılan, kanıt, sıradaki, engeller). Kayıt üstü kısa not: `comment` (cevap yerine geçmez).
 - Karar kalıcıysa ADR: `create_document` (`kind: adr`; CEO'nun cevabına/karar anahtarına bağla). Karardan spec: `create_spec_from_decision`. Belge/diyagram değişikliği: `propose_document_change` / `propose_diagram_change` (öneridir, uygulamazsın).
