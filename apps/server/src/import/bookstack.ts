@@ -712,7 +712,16 @@ export interface FetchOptions {
 }
 
 export async function fetchBookStackDump(o: FetchOptions): Promise<BsDump> {
-  const f = o.fetchFn ?? fetch
+  const raw = o.fetchFn ?? fetch
+  /** BookStack dakikalık istek sınırı (429): Retry-After kadar (yoksa 10 sn) bekleyip yeniden dener. */
+  const f: typeof fetch = async (input, init) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await raw(input, init)
+      if (res.status !== 429 || attempt >= 8) return res
+      const wait = Number(res.headers.get('retry-after')) || 10
+      await new Promise((r) => setTimeout(r, wait * 1000))
+    }
+  }
   const base = o.baseUrl.replace(/\/+$/, '')
   const get = async <T>(path: string): Promise<T> => {
     const res = await f(`${base}/api/${path}`, { headers: { authorization: `Token ${o.tokenId}:${o.tokenSecret}`, accept: 'application/json' } })
