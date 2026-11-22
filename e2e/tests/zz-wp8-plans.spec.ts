@@ -32,21 +32,16 @@ test('WP-8: müşteri planını aç, kalem + bağ, HTML dışa aktar — iç kay
     }
   }
 
-  // Planı arayüzden aç: iki ayrı sekme, belgeler yoksa "Plan belgelerini aç".
+  // Plan belgeleri ve kalem API'den açılır (insan arayüzü kalem yönetmez); arayüz yalnız gösterir.
+  await api.ok(api.call('POST', `/projects/${p.id}/plans:ensure`, {}))
+  await api.ok(api.call('POST', `/projects/${p.id}/plans/items`, { body: { title: 'Giriş ekranı teslimi', detail: '', links: [{ type: 'issue', id: issueOpen.id }, { type: 'issue', id: issueSecret.id }] } }))
   await ceo.goto('/plan?plan=musteri')
   await pick()
   await expect(ceo.getByRole('tab', { name: 'Müşteri planı' })).toBeVisible({ timeout: 30_000 })
   await expect(ceo.getByRole('tab', { name: 'Teknik plan' })).toBeVisible()
   await expect(ceo.getByText(`Aşama ${code}`).first()).toBeVisible({ timeout: 30_000 })
-  await ceo.getByRole('button', { name: 'Plan belgelerini aç' }).click()
   await expect(ceo.getByRole('link', { name: 'Teknik plan belgesi' })).toBeVisible({ timeout: 30_000 })
-
-  // Kalem ekle ve iki işe (biri iç) bağla.
-  await ceo.getByLabel('Kalem başlığı').fill('Giriş ekranı teslimi')
-  const link = ceo.getByLabel('Teknik kayda bağla')
-  await link.selectOption({ label: `İş · ${issueOpen.key} Açık iş ${code}` })
-  await link.selectOption({ label: `İş · ${issueSecret.key} ${CANARY} iş` })
-  await ceo.getByRole('button', { name: 'Kalem ekle' }).click()
+  await expect(ceo.getByRole('button', { name: 'Kalem ekle' })).toHaveCount(0)
   const items = ceo.getByRole('list', { name: 'Kalemler' })
   await expect(items.getByText('Giriş ekranı teslimi')).toBeVisible({ timeout: 30_000 })
   await expect(items.getByRole('link', { name: `Teknik kayıt ${issueOpen.key}` })).toBeVisible()

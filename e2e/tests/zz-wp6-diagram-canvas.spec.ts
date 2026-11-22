@@ -49,13 +49,13 @@ test('WP-6: mimari salt okunur; ajan önerir → öneri yalnız listelenir, doğ
     expect(pr.isError, pr.text).toBe(false)
     expect((await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(1) // doğrudan değişmez
 
-    // 4) CEO: öneri Öneriler sekmesinde yalnız listelenir; Kabul/Reddet yok (karar arayüzden verilmez).
+    // 4) CEO: öneri Öneriler sekmesinde listelenir; Kabul/Reddet arayüzden verilir (onay benzeri karar).
     await ceo.reload()
     await ceo.getByRole('tab', { name: /Öneriler/ }).click()
     await expect(ceo.getByText('ödeme adımı')).toBeVisible()
-    await expect(ceo.getByRole('button', { name: /Kabul et/ })).toHaveCount(0)
-    await expect(ceo.getByRole('button', { name: 'Reddet' })).toHaveCount(0)
-    expect((await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(1)
+    await expect(ceo.getByRole('button', { name: 'Reddet' })).toBeVisible()
+    await ceo.getByRole('button', { name: /Kabul et/ }).click()
+    await expect.poll(async () => (await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(2)
   } finally {
     await c.close()
   }
