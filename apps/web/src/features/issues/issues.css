@@ -13,7 +13,7 @@
 .is-chip:hover:not(:disabled){background:var(--bg-hover);border-color:var(--border)}
 .is-chip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .is-chip.late{color:var(--danger)}
-.is-chip:disabled{cursor:default}
+.is-chip:disabled,.is-chip.static{cursor:default}
 .is-pick{display:inline-flex}
 .is-pop{width:240px}
 .is-opts{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto}

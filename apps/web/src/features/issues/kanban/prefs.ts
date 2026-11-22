@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 
-// Kanban tarayıcı tercihi: daraltılmış sütunlar (yalnız görünüm durumu). WIP sınırı artık sunucuda (`issue_state.wip_limit`,
-// sütun başlığı menüsünden CEO değiştirir); eski tarayıcı değerleri `takeLegacyWip` ile bir kez sunucuya taşınır.
+// Kanban tarayıcı tercihi: daraltılmış sütunlar (yalnız görünüm durumu). WIP sınırı sunucudadır (`issue_state.wip_limit`); arayüz yalnız gösterir.
 
 const KEY = 'tabtab-kanban'
 
@@ -10,9 +9,9 @@ interface Store {
   toggleCollapsed: (key: string) => void
 }
 
-function readRaw(): { wip?: unknown; collapsed?: unknown } | null {
+function readRaw(): { collapsed?: unknown } | null {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { wip?: unknown; collapsed?: unknown } | null
+    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { collapsed?: unknown } | null
     return v && typeof v === 'object' ? v : null
   } catch {
     return null
@@ -41,24 +40,6 @@ export const useKanbanPrefs = create<Store>()((set, get) => ({
     set({ collapsed })
   },
 }))
-
-/** Eski yerel WIP değerleri: anahtar `<proje kimliği | all>:<durum kısa adı>`. Yoksa boş. */
-export function readLegacyWip(): Array<{ projectId: string; slug: string; limit: number }> {
-  const w = readRaw()?.wip
-  if (!w || typeof w !== 'object') return []
-  const out: Array<{ projectId: string; slug: string; limit: number }> = []
-  for (const [k, v] of Object.entries(w as Record<string, unknown>)) {
-    const i = k.indexOf(':')
-    const n = typeof v === 'number' ? Math.floor(v) : 0
-    // `all:` anahtarı projelerin toplamına bağlıydı; sunucuda sınır proje başınadır, bu yüzden taşınmaz.
-    if (i > 0 && n > 0 && k.slice(0, i) !== 'all') out.push({ projectId: k.slice(0, i), slug: k.slice(i + 1), limit: n })
-  }
-  return out
-}
-/** Taşıma bitince eski WIP değerlerini siler (daraltma durumu kalır). */
-export function clearLegacyWip(): void {
-  writeCollapsed(loadCollapsed())
-}
 
 /** WIP aşıldı mı: sınır tanımlıysa ve sayı sınırı geçtiyse. */
 export const wipExceeded = (count: number, limit: number | undefined | null): boolean => limit !== undefined && limit !== null && limit > 0 && count > limit
