@@ -7,11 +7,12 @@ import api from '../../../../../docs/kilavuz/api-anahtarlari.md?raw'
 import penpot from '../../../../../docs/kilavuz/penpot.md?raw'
 import gecis from '../../../../../docs/kilavuz/gecis.md?raw'
 import tasima from '../../../../../docs/kilavuz/tasima.md?raw'
+import runner from '../../../../../docs/kilavuz/runner.md?raw'
 import { GUIDE_META, type GuideMeta } from './guideMeta'
 import { parseMarkdown, sections, type Block, type Section } from './parse'
 
 /** Kılavuzlar derleme sırasında pakete girer (Vite `?raw`); çalışma zamanında ağ isteği yoktur. */
-const RAW: Record<string, string> = { kullanim, kurulum, sss, 'mcp-baglantisi': mcp, 'ajan-standardi': standart, 'api-anahtarlari': api, penpot, gecis, tasima }
+const RAW: Record<string, string> = { kullanim, kurulum, sss, 'mcp-baglantisi': mcp, 'ajan-standardi': standart, 'api-anahtarlari': api, penpot, gecis, tasima, runner }
 
 export interface Guide extends GuideMeta {
   blocks: Block[]

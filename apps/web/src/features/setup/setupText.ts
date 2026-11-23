@@ -90,7 +90,7 @@ export const STEPS: Record<StepKey, StepInfo> = {
     title: 'Runner',
     short: 'Runner',
     what: 'Runner, ajan işlerini sizin yerinize başlatan isteğe bağlı bileşendir. Varsayılan kapalıdır.',
-    why: 'Her çalıştırma ajan token\'ı (Claude kullanımı) harcar: iş hızlanır ama maliyet artar. Bilinçli açılması için varsayılan kapalıdır.',
+    why: 'Her çalıştırma ajan token\'ı (Claude kullanımı) harcar: iş hızlanır ama maliyet artar. Bilinçli açılması için varsayılan kapalıdır. Adımlar: Yardım > Runner kurulumu.',
   },
   bitti: {
     title: 'Bitti',
