@@ -1,4 +1,5 @@
-import { z, IsoDateTime } from './common.js'
+import { z, IsoDateTime, Scope, Ulid } from './common.js'
+import { ProjectAccess } from './system.js'
 
 // İlk kurulum sihirbazı (setup). `GET /setup` yalnız süper admin oluşturulana kadar kimliksiz; sonrasında yalnız CEO (ADR-0008).
 
@@ -77,3 +78,24 @@ export const SetupStepData = z
   .openapi('SetupStepData')
 
 export const SetupSkipInput = z.strictObject({ reason: z.string().trim().max(300).optional() }).openapi('SetupSkipInput')
+
+/* ---------- Claude tek tık bağlantısı ---------- */
+
+/** Tüm alanlar isteğe bağlı: boşsa tüm projeler, 365 gün, kapı olmayan tüm izinler. */
+export const ClaudeConnectInput = z
+  .strictObject({
+    scopes: z.array(Scope).min(1).max(16).optional(),
+    projects: ProjectAccess.optional(),
+    ttlDays: z.number().int().min(1).max(365).optional(),
+  })
+  .openapi('ClaudeConnectInput')
+
+/** Düz token YOK: yalnız tek kullanımlık, 10 dk geçerli kurulum kodu ve onu kullanan tek komut. */
+export const ClaudeConnectResult = z
+  .strictObject({
+    agentId: z.string(),
+    tokenId: Ulid,
+    command: z.string(),
+    expiresAt: IsoDateTime,
+  })
+  .openapi('ClaudeConnectResult')

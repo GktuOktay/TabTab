@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ./stack: TabTab yığınını Docker ile yönetir (spec-0001 §11.5, §20.12, KA-26; ADR-0008: her Docker ana makinesi, macOS şart değil).
-# Yerel mod (TLS/Caddy yok, http://localhost:3000): TABTAB_LOCAL=1 ./stack up. macOS'ta Colima + ayrı kullanıcı isteğe bağlı sertleştirmedir.
+# Yerel mod (TLS/Caddy yok, http://localhost:7300; TABTAB_PORT ile değişir): TABTAB_LOCAL=1 ./stack up. macOS'ta Colima + ayrı kullanıcı isteğe bağlı sertleştirmedir.
 # Bu dosya CEO kullanıcısına aittir ve ajan kullanıcısı için okunamaz (§11.4 dosya sahipliği).
 #
 #   ./stack up        cosign verify -> compose up (doğrulama başarısızsa BAŞLATMAZ)
@@ -106,6 +106,7 @@ doctor() {
   local agent_user="${TABTAB_AGENT_USER:-tabtab-agent}"
   local pki="${HERE}/pki"
   local vm_up=0 stack_up=0 ports_ok=0
+  local hp="${TABTAB_PORT:-7300}"
 
   printf 'TabTab doctor (salt okunur; sistemde değişiklik yapmaz)\n'
 
@@ -147,10 +148,11 @@ doctor() {
   if have lsof; then
     local listeners exposed=0 a
     if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
-      listeners="$(lsof -nP -iTCP:3000 -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
-      if [[ -z "$listeners" ]]; then warn "3000'de dinleyen yok (yığın kapalı)"; else
+      listeners="$(lsof -nP -iTCP:${hp} -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+      if [[ -z "$listeners" ]]; then warn "${hp}'de dinleyen yok (yığın kapalı)"; else
+        if [[ "$stack_up" != 1 ]]; then warn "${hp} başka bir işlem tarafından kullanılıyor (TabTab yığını çalışmıyor): TABTAB_PORT=<boş port> ./stack up ile başka port seçin"; fi
         while IFS= read -r a; do
-          case "$a" in 127.0.0.1:3000|\[::1\]:3000) ok "dinleyici $a (yalnız loopback)" ;; *) bad "3000 loopback dışında açık: $a"; exposed=1 ;; esac
+          case "$a" in 127.0.0.1:${hp}|\[::1\]:${hp}) ok "dinleyici $a (yalnız loopback)" ;; *) bad "${hp} loopback dışında açık: $a"; exposed=1 ;; esac
         done <<<"$listeners"
         [[ "$exposed" == 0 ]] && ports_ok=1
       fi
@@ -174,7 +176,7 @@ doctor() {
 
   sect '5. Yerel CA (Caddy, isteğe bağlı TLS)'
   if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
-    ok "yerel mod: TLS/Caddy yok (http://localhost:3000)"
+    ok "yerel mod: TLS/Caddy yok (http://localhost:${hp})"
   elif [[ -f "${pki}/root.crt" && -f "${pki}/intermediate.crt" ]]; then
     ok "pki/root.crt ve pki/intermediate.crt var"
     if have openssl; then
@@ -245,7 +247,7 @@ doctor() {
   if [[ "$stack_up" == 1 && "$ports_ok" == 1 ]] && have curl && [[ "${TABTAB_LOCAL:-}" == 1 || -f "${pki}/root.crt" ]]; then
     local code
     if [[ "${TABTAB_LOCAL:-}" == 1 ]]; then
-      code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/readyz 2>/dev/null || echo 000)"
+      code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:${hp}/readyz 2>/dev/null || echo 000)"
     else
       code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve tabtab.home.arpa:8443:127.0.0.1 --cacert "${pki}/root.crt" https://tabtab.home.arpa:8443/readyz 2>/dev/null || echo 000)"
     fi
@@ -256,7 +258,7 @@ doctor() {
 
   sect 'Sıradaki adımlar'
   if ((${#next[@]} == 0)); then
-    printf '  Hazır görünüyor. Tarayıcıda adresi açın (yerel mod: http://localhost:3000, TLS: https://tabtab.home.arpa); kurulum sihirbazı (/baslangic) süper admin oluşturmanızı ister.\n'
+    printf '  Hazır görünüyor. Tarayıcıda adresi açın (yerel mod: http://localhost:%s, TLS: https://tabtab.home.arpa); kurulum sihirbazı (/baslangic) süper admin oluşturmanızı ister.\n' "$hp"
     printf '  Başka cihazdan kuruyorsanız sunucu günlüğündeki kurulum kodu gerekir: ./stack tabtab setup-code  (ya da: ./stack tabtab logs tabtab | grep "kurulum kodu")\n'
   else
     local i=1 n
@@ -289,7 +291,7 @@ case "$cmd" in
         fi
       fi
       compose up -d --wait --remove-orphans
-      printf 'stack: hazır: http://localhost:3000 ; ilk kurulum kodu: ./stack logs tabtab\n'
+      printf 'stack: hazır: http://localhost:%s ; ilk kurulum kodu: ./stack logs tabtab\n' "${TABTAB_PORT:-7300}"
       exit 0
     fi
     [[ -f "${HERE}/backup.pub" ]] || die "backup.pub yok; yedek alıcı anahtarı gerekli (deploy/README.md: age-keygen)"

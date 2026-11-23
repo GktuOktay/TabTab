@@ -1,6 +1,6 @@
 # TabTab TEK Compose yığını: sunucu + ön yüz, runner (ajan), çapa toplayıcı, isteğe bağlı Caddy. Taşımak: depoyu klonla + `docker compose up -d --build`.
 # Ana makine yolu, kullanıcı, launchd, Colima gerekmez; tüm durum adlandırılmış hacimlerde; yayınlar YALNIZ 127.0.0.1'e bağlanır.
-#   docker compose up -d --build            # yerel mod: http://localhost:3000, kaynaktan derler (kayıt defteri/cosign gerekmez)
+#   docker compose up -d --build            # yerel mod: http://localhost:7300 (TABTAB_PORT ile değişir), kaynaktan derler (kayıt defteri/cosign gerekmez)
 #   docker compose --profile tls up -d      # + Caddy (https://tabtab.home.arpa; .env: TABTAB_ORIGIN, deploy/pki gerekir)
 # İmzalı sürüm yolu (cosign + digest sabitli imaj) değişmedi: deploy/stack + deploy/compose.yaml. Bu dosya onunla AYNI ANDA çalıştırılmaz
 # (aynı portlar); eski kurulumdan geçiş: `./stack backup` -> burada `docker compose run --rm tabtab ... restore` (deploy/README.md).
@@ -65,7 +65,7 @@ services:
       init: { condition: service_completed_successfully }
     environment:
       NODE_ENV: production
-      TABTAB_ORIGIN: ${TABTAB_ORIGIN:-http://localhost:3000}
+      TABTAB_ORIGIN: ${TABTAB_ORIGIN:-http://localhost:${TABTAB_PORT:-7300}}
       TABTAB_RP_ID: ${TABTAB_RP_ID:-localhost}
       # Yalnız Caddy (profil tls) güvenilir proxy; sabit adres aşağıda.
       TABTAB_TRUSTED_PROXY: 172.30.0.2/32
@@ -95,7 +95,7 @@ services:
       - tabtab-anchors:/anchors:ro
     networks:
       tabtab-net: { ipv4_address: 172.30.0.3 }
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:${TABTAB_PORT:-7300}:3000"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s

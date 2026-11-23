@@ -46,6 +46,7 @@ import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
 import { SearchService } from './search/service.js'
+import { ClaudeConnectService } from './setup/claude-connect.js'
 import { SetupService } from './setup/service.js'
 import { PenpotService } from './penpot/service.js'
 import { InsightService } from './insight/service.js'
@@ -106,6 +107,7 @@ export interface Services {
   planeImporter: PlaneImportService
   /** İlk kurulum sihirbazı */
   setup: SetupService
+  claudeConnect: ClaudeConnectService
   /** WP-4: ajan iş alımı ve kilit */
   agentWork: AgentWorkService
   /** WP-9 */
@@ -222,6 +224,7 @@ export function createServices(d: ServicesDeps): Services {
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
+    claudeConnect: new ClaudeConnectService({ agents, clock: d.clock, origin: d.config.origin }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
     insight: new InsightService(core),
