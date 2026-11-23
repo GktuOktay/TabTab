@@ -8,8 +8,8 @@ TabTab'ın tamamı (sunucu + ön yüz, **runner**, **çapa toplayıcı**, isteğ
 git clone <depo> && cd TabTab
 echo 'TABTAB_BACKUP_PUBKEY=age1...' > .env     # önerilir: yedek alıcı AÇIK anahtarı (age-keygen; aşağıda). Yoksa yedekler şifrelenemez, uyarı basılır
 docker compose up -d --build                    # http://localhost:7300 -> /baslangic sihirbazı süper admin oluşturur
-docker compose run --rm -T runner set-token < token.txt       # ajan token'ı (arayüzde Ajanlar'dan üretilir); runner o ana dek bekler
-docker compose run --rm -it runner claude login               # runner'daki Claude Code girişi (ya da .env: ANTHROPIC_API_KEY)
+docker exec -i tabtab-single-runner-1 /usr/local/bin/runner-entrypoint set-token < token.txt       # ajan token'ı (arayüzde Ajanlar'dan üretilir); runner o ana dek bekler
+docker exec -it tabtab-single-runner-1 claude login               # runner'daki Claude Code girişi (ya da .env: ANTHROPIC_API_KEY)
 docker compose --profile tls up -d              # isteğe bağlı: Caddy + TLS (deploy/pki gerekir; .env: TABTAB_ORIGIN=https://tabtab.home.arpa TABTAB_RP_ID=tabtab.home.arpa)
 ```
 
