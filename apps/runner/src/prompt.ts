@@ -19,7 +19,8 @@ export function buildWorkerPrompt(i: { agentId: string; batch: Batch; mode: Mode
   // Uzun talimat yerine iki satırlık işaretçi: kılavuz `get_agent_guide` ile (ETag'li, ucuz) alınır.
   parts.push(
     [
-      `First call get_agent_guide {projectId: "${b.projectId}"} and follow it. Never act as the CEO.`,
+      `First call get_agent_guide {projectId: "${b.projectId}"} and follow it (it is the single standard). Never act as the CEO.`,
+      'Work loop: claim_issue, then renew_claim before half the lease TTL has passed, advance with move_issue / create_report, finally release_claim.',
       `At the end call save_work_summary for ${b.itemKey} (max ~800 tokens). Reply with one short line.`,
     ].join('\n'),
   )

@@ -25,6 +25,8 @@ interface Props {
   /** Müşteri görünümü: yazma yok, iğne/işaret/öneri yok. */
   readOnly: boolean
   proposals: ProposalInfo[]
+  /** Salt okunur tuvalde bekleyen ajan önerilerini katman olarak gösterip kabul/ret yetkisi (CEO). */
+  canDecide?: boolean
   pins: PinThreadInfo[]
   marks: MarkInfo[]
   /** WP-12: "diyagramda göster": tuval bu düğümler seçili (odaklı) açılır. */
@@ -39,7 +41,7 @@ export function DiagramCanvas(props: Props) {
   )
 }
 
-function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
+function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusNodes }: Props) {
   const initial = useMemo<Draft>(() => ({ nodes: d.nodes, edges: d.edges, steps: d.steps }), [d])
   const [draft, setDraft] = useState<Draft>(initial)
   const [selN, setSelN] = useState<string[]>(() => (focusNodes ?? []).filter((id) => d.nodes.some((n) => n.id === id)))
@@ -254,7 +256,7 @@ function Canvas({ d, readOnly, proposals, pins, marks, focusNodes }: Props) {
         )}
         {(stepCount > 0 || !readOnly) && narr === null && <Button size="sm" disabled={stepCount === 0} onClick={() => { setNarr(0); setSelN([]); setSelE([]) }}>Anlatım modu</Button>}
         {narr !== null && <Button size="sm" onClick={() => setNarr(null)}>Anlatımı kapat</Button>}
-        {!readOnly && pending.length > 0 && (
+        {(!readOnly || canDecide) && pending.length > 0 && (
           <label>
             Öneri katmanı{' '}
             <select aria-label="Öneri katmanı" value={overlayId} disabled={dirty || narr !== null} onChange={(e) => { setOverlayId(e.target.value); setSelN([]); setSelE([]) }}>

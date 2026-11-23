@@ -30,7 +30,7 @@
 .sp-findings small{display:block;color:var(--text-subtlest)}
 
 /* spec/belge metni */
-.sp-prose{font-size:15px;line-height:24px;padding-right:40px;position:relative}
+.sp-prose{font-size:15px;line-height:24px;padding-right:40px;position:relative;max-width:calc(80ch + 40px)}
 .sp-prose .ProseMirror{outline:none;display:flow-root}
 .sp-prose .ProseMirror>*{position:relative;margin:0 0 8px}
 .sp-prose h1{font-size:26px;line-height:32px;margin-top:20px}

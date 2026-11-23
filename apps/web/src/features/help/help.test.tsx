@@ -52,7 +52,7 @@ describe('markdown çizici', () => {
 
 describe('kılavuzlar', () => {
   it('sekiz kılavuz derlenir ve gerçek token biçimi içermez', () => {
-    expect(GUIDES.map((g) => g.slug)).toEqual(['kullanim', 'kurulum', 'sss', 'mcp-baglantisi', 'api-anahtarlari', 'gecis', 'tasima', 'penpot'])
+    expect(GUIDES.map((g) => g.slug)).toEqual(['kullanim', 'kurulum', 'sss', 'mcp-baglantisi', 'ajan-standardi', 'api-anahtarlari', 'gecis', 'tasima', 'penpot'])
     for (const g of GUIDES) {
       expect(g.blocks.length, g.slug).toBeGreaterThan(5)
       const all = JSON.stringify(g.blocks)

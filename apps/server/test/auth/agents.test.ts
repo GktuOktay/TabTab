@@ -104,10 +104,10 @@ describe('token oluşturma (C+W, §10.4, B-4)', () => {
     expect((await env.req('POST', '/sign/options', { session: c.session, body: { subjectType: 'token', subjectId: 'yok', bind: GRANT } })).statusCode).toBe(404)
   })
 
-  it('kapsam/proje/süre doğrulaması: boş, bilinmeyen kapsam, 91 gün, * karışımı', async () => {
+  it('kapsam/proje/süre doğrulaması: boş, bilinmeyen kapsam, 366 gün, * karışımı', async () => {
     const c = await setup()
     await mkAgent(c)
-    for (const bad of [{ scopes: [] }, { scopes: ['write:everything'] }, { ttlDays: 91 }, { ttlDays: 0 }, { projects: [] }, { projects: ['bad project!'] }]) {
+    for (const bad of [{ scopes: [] }, { scopes: ['write:everything'] }, { ttlDays: 366 }, { ttlDays: 0 }, { projects: [] }, { projects: ['bad project!'] }]) {
       const r = await env.req('POST', '/sign/options', { session: c.session, body: { subjectType: 'token', subjectId: 'spec-critic', bind: { ...GRANT, ...bad } } })
       expect(r.statusCode, JSON.stringify(bad)).toBe(422)
     }
@@ -117,6 +117,15 @@ describe('token oluşturma (C+W, §10.4, B-4)', () => {
     const t2 = await tokenOf(c, 'spec-critic', { ...GRANT, projects: ['*'] })
     expect((await env.req('GET', '/me', { headers: bearer(t1.token) })).json()).toMatchObject({ projects: '*' })
     expect((await env.req('GET', '/me', { headers: bearer(t2.token) })).json()).toMatchObject({ projects: '*' })
+  })
+
+  it('kurulum sihirbazı varsayılanı: tüm projeler + 365 gün geçerli', async () => {
+    const c = await setup()
+    await mkAgent(c)
+    const t = await tokenOf(c, 'spec-critic', { ...GRANT, projects: '*', ttlDays: 365 })
+    expect((await env.req('GET', '/me', { headers: bearer(t.token) })).json()).toMatchObject({ projects: '*' })
+    const row = env.db.prepare('SELECT created_at, expires_at FROM agent_token WHERE id = ?').get(t.tokenId) as { created_at: string; expires_at: string }
+    expect(Math.round((Date.parse(row.expires_at) - Date.parse(row.created_at)) / 86_400_000)).toBe(365)
   })
 
   it('düz token DB dosyasında, denetimde, idempotency tablosunda, yedekte ve log\'da yok; yalnız sha256 saklanır (KA-27)', async () => {

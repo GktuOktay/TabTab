@@ -65,7 +65,7 @@ export const setupApi = (): SetupApi => (shared ??= createSetupApi(new HttpClien
 /* ---------- mock modu: bellek içi, gerçek sunucu yok ---------- */
 
 const ORDER: Array<[SetupStepId, boolean, boolean]> = [
-  ['admin', true, false], ['ortam', true, false], ['yedek', true, false], ['proje', true, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['runner', false, true], ['bitti', false, false],
+  ['admin', true, false], ['ortam', false, true], ['yedek', false, true], ['proje', false, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['runner', false, true], ['bitti', false, false],
 ]
 
 /** Demo/geliştirme (mock) kipi için sahte API: her şey doğrulanmış sayılır, adımlar bellekte ilerler. */

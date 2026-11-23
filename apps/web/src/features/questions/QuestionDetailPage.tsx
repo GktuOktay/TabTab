@@ -1,6 +1,6 @@
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
 import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
 import { useActions, useCustomerView, useQuestion } from '../../data'
@@ -13,7 +13,6 @@ import { useCarrySearch, usePhaseName, useProjectOf, useRoundQuestions } from '.
 import { useRecordNav } from './rows'
 import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
-import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
 import { Prose } from './Prose'
 import { ghostOf } from './recommend'
 import { TypedForm } from './TypedForm'
@@ -137,8 +136,7 @@ function RoundProgress({ q }: { q: Question }) {
 
 function AnswerPanel({ q }: { q: Question }) {
   const scopedTo = useScopedTo()
-  const { answerQuestion, requestClarification, convertQuestionToDecision } = useActions()
-  const navigate = useNavigate()
+  const { answerQuestion, requestClarification } = useActions()
   const waitingAgent = q.status === 'clarification_requested'
   const locked = q.status !== 'open' && !waitingAgent
   const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
@@ -190,11 +188,6 @@ function AnswerPanel({ q }: { q: Question }) {
     }, ANSWER_DELAY_MS)
   }
 
-  const convert = async () => {
-    const r = await convertQuestionToDecision(q.id)
-    if (r.ok) navigate(scopedTo(`/kararlar/${r.data.id}`))
-  }
-
   return (
     <div className="qa-panel">
       <div className="qa-panel-head">
@@ -218,11 +211,6 @@ function AnswerPanel({ q }: { q: Question }) {
           </div>
           {q.status !== 'withdrawn' && <AnswerBand q={q} />}
           {q.status !== 'withdrawn' && <ChangeReports q={q} />}
-          {q.status === 'answered' && (
-            <Button variant="primary" onClick={() => void convert()}>
-              Karara dönüştür
-            </Button>
-          )}
           {q.status === 'decided' && q.decisionId && (
             <Link className="btn" to={scopedTo(`/kararlar/${q.decisionId}`)}>
               Kararı aç
@@ -334,7 +322,6 @@ export function QuestionDetailPage() {
           crumbs: [{ label: 'Sorular', to: back }, ...(project ? [{ label: project.title, to: `/projeler/${project.id}` }] : []), { label: q.key }],
           actions: (
             <>
-              {!customerView && <ChatWithClaudeButton recordType="question" recordId={q.id} />}
               <RecordNavButtons {...nav} noun="soru" to={(i) => `/sorular/${i}${search}`} />
             </>
           ),
@@ -360,7 +347,6 @@ export function QuestionDetailPage() {
         )}
         <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
         {!isTyped(q) && <FlowDiagram q={q} />}
-        {!customerView && <RecordChatSection recordType="question" recordId={q.id} />}
       </DetailLayout>
     </>
   )

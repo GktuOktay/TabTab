@@ -63,7 +63,7 @@ Numaralar asıl belgedeki bölümlerdir.
 7. **Yedek anahtarı** (7): `age-keygen`; açık anahtar `deploy/backup.pub` olur, gizli anahtarı parola yöneticinize koyun.
 8. **Yığını başlatma** (8): `./stack up`. Her seferinde `cosign verify` çalışır; atlayan bayrak yoktur.
 9. **Sınır zamanlayıcısı** (9) ve **ajan kullanıcısı** (10, sudo).
-10. **Süper admin** (sihirbazın 1. adımı), **ajan token'ı** (12) ve (macOS sertleştirmesinde) **sınır kanıtı** (13). Sihirbaz (`/baslangic`) süper admin oluşturulduktan sonra ortam, yedek, ilk proje, ajan bağlantısı, bildirimler, veri aktarımı, Penpot ve runner adımlarında da yol gösterir; veri aktarımı için [geçiş kılavuzu](/yardim/gecis).
+10. **Süper admin** (sihirbazın 1. adımı), **ajan token'ı** (12) ve (macOS sertleştirmesinde) **sınır kanıtı** (13). Sihirbaz (`/baslangic`) çekirdekte yalnız karşılama, süper admin ve (isteğe bağlı) yedek bilgisidir. Proje, Claude bağlantısı (tek tıkla, tüm projeler, 1 yıl), bildirimler, sistem kontrolü ve runner "Sonraki adımlar" kartlarından açılan isteğe bağlı sihirbazlardır; veri aktarımı (`/baslangic/aktarim`, [geçiş kılavuzu](/yardim/gecis)) ve Penpot (`/baslangic/penpot`) kendi ayrı sihirbazlarıdır. Hiç proje oluşturmadan da kurulum tamamlanır.
 11. Her aşamada `./stack tabtab doctor` eksikleri ve sıradaki adımı listeler.
 
 ## Colima ve ayrı ajan kullanıcısı {#colima}
@@ -86,7 +86,7 @@ security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keych
 
 ## İlk giriş: süper admin {#admin}
 
-Tarayıcıda adresi açın (yerel mod: `http://localhost:3000`): taze kurulumda sizi **kurulum sihirbazı** (`/baslangic`) karşılar. 1. adım **Süper admin oluştur**: kullanıcı adı ve parola (en az 12 karakter) belirleyin. Oluşturduğunuz kullanıcı süper adminidir; imza ve onaylar bu oturumla yapılır. İlk kurulum yalnız sunucunun bulunduğu makineden yapılabilir; başka bir cihazdan kuruyorsanız sunucu günlüğünün başında basılan **kurulum kodunu** girin (`./stack tabtab logs tabtab | grep "kurulum kodu"`). Süper admin yalnız bir kez oluşturulur.
+Tarayıcıda adresi açın (yerel mod: `http://localhost:3000`): taze kurulumda sizi **kurulum sihirbazı** (`/baslangic`) karşılar. 1. adım **Süper admin oluştur**: kullanıcı adı ve parola (en az 12 karakter) belirleyin. Oluşturduğunuz kullanıcı süper adminidir; imza ve onaylar bu oturumla yapılır. İlk kurulum yalnız sunucunun bulunduğu makineden yapılabilir; başka bir cihazdan kuruyorsanız sunucu günlüğünün başında basılan **kurulum kodunu** girin (sunucuda `./stack tabtab setup-code`; kod ayrıca günlükte de yazar: `./stack tabtab logs tabtab | grep "kurulum kodu"`). Kod veri hacminde `/data/setup-code.txt` dosyasına da yazılır; tek kullanımlıktır ve süper admin oluşunca silinir. Sihirbaz bu komutu sayfada kopyalanabilir olarak gösterir. Süper admin yalnız bir kez oluşturulur.
 
 Parolanızı unutursanız sunucuda `./stack tabtab reset-password` çalıştırın; verdiği 8 kelimelik kodu (10 dk, tek kullanım) giriş ekranındaki "Parolamı unuttum" sayfasında yeni parolayla girin (tüm oturumlar düşer).
 

@@ -1,5 +1,5 @@
 /* Mimari ekranı: xyflow renkleri token'a bağlı. Düz kutu, ince kenar, durum rengi yalnız sol şeritte. */
-.arch-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px}
+.arch-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px}
 .arch-side-l{display:flex;flex-direction:column;gap:8px;min-width:0;align-items:flex-start}
 .arch-list{display:flex;flex-direction:column;gap:2px;width:100%}
 .arch-li{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r);background:transparent;color:var(--text-subtle);font:inherit;text-align:left;cursor:pointer}
@@ -10,8 +10,8 @@
 .arch-main{min-width:0}
 .arch-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .arch-bar-r{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.arch-body{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px}
-.arch-canvas{position:relative;height:max(460px,calc(100dvh - 300px));border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--bg-sunken)}
+.arch-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:10px}
+.arch-canvas{position:relative;height:max(520px,calc(100dvh - 230px));border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--bg-sunken)}
 .arch-body.side-off{grid-template-columns:minmax(0,1fr)}
 .arch-side[hidden]{display:none}
 .arch .arch-mini{background:var(--surface);opacity:.85;margin:0 12px 12px 0}

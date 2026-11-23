@@ -89,7 +89,7 @@ describe('/dev/login', () => {
     expect(r.cookies.find((c) => c.name === COOKIE_NAME)).toBeDefined()
   })
 
-  it('development: giriş gerekli kurulum adımlarını kapatır (sihirbaz yönlendirmez)', async () => {
+  it('development: giriş çekirdek kurulumu (süper admin) kapatır (sihirbaz yönlendirmez)', async () => {
     const e = env({ NODE_ENV: 'development', HOST: '127.0.0.1', TABTAB_DEV_LOGIN: '1' })
     const before = (await e.app.inject({ method: 'GET', url: '/api/v1/setup' })).json() as { complete: boolean }
     expect(before.complete).toBe(false)
@@ -98,7 +98,7 @@ describe('/dev/login', () => {
     const cookie = login.cookies.find((c) => c.name === COOKIE_NAME)!.value
     const after = (await e.app.inject({ method: 'GET', url: '/api/v1/setup', headers: { cookie: `${COOKIE_NAME}=${cookie}` } })).json() as { complete: boolean; steps: Array<{ id: string; status: string }> }
     expect(after.complete).toBe(true)
-    expect(after.steps.filter((s) => ['admin', 'ortam', 'yedek', 'proje'].includes(s.id)).map((s) => s.status)).toEqual(['done', 'done', 'done', 'skipped'])
+    expect(after.steps.filter((s) => ['admin', 'ortam', 'yedek', 'proje'].includes(s.id)).map((s) => s.status)).toEqual(['done', 'pending', 'pending', 'pending']) // gerisi isteğe bağlı sihirbazlar
     // yer tutucu admin: parola girişi çalışmaz (özet geçersiz), ama imza geçerlilik kaydı var
     const bad = await e.app.inject({ method: 'POST', url: '/api/v1/auth/login', headers: { origin: 'https://tabtab.home.arpa' }, payload: { username: 'dev-login', password: 'scrypt$disabled' } })
     expect(bad.statusCode).toBe(401)

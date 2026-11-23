@@ -1,5 +1,5 @@
-import { ExternalLink, Pencil } from 'lucide-react'
-import { Avatar, Button, Card, Lozenge, ProjectBadge, RelativeTime } from '../../ui'
+import { ExternalLink } from 'lucide-react'
+import { Avatar, Card, Lozenge, ProjectBadge, RelativeTime } from '../../ui'
 import { useAgentList, useGit } from '../../data'
 import { reposOfProject } from '../../mocks/selectors'
 import type { Project } from '@tabtab/domain'
@@ -72,7 +72,7 @@ function RepoList({ p }: { p: Project }) {
   )
 }
 
-export function ProjectInfoCard({ p, stats, onEdit }: { p: Project; stats: ProjectStats; onEdit: () => void }) {
+export function ProjectInfoCard({ p, stats }: { p: Project; stats: ProjectStats }) {
   const team = useAgentsOf(p)
   return (
     <Card className="pinfo" aria-label="Proje bilgileri">
@@ -83,7 +83,6 @@ export function ProjectInfoCard({ p, stats, onEdit }: { p: Project; stats: Proje
           <p className="subtle">{p.description || 'Açıklama eklenmemiş.'}</p>
         </div>
         <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
-        <Button size="sm" onClick={onEdit}><Pencil size={14} strokeWidth={1.75} aria-hidden="true" /> Düzenle</Button>
       </div>
       <dl className="pinfo-dl">
         <div><dt>Ad · kod</dt><dd>{p.title} · {p.short} · {p.key}</dd></div>

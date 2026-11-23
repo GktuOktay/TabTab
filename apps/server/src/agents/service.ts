@@ -19,7 +19,7 @@ const RESERVED_IDS = new Set(['ceo', 'system', 'agent', 'admin'])
 export const PAUSE_AFTER_DENIALS = 5
 export const PAUSE_WINDOW_MS = 10 * 60_000
 const LAST_USED_EVERY_MS = 60_000
-export const TOKEN_MAX_TTL_DAYS = 90
+export const TOKEN_MAX_TTL_DAYS = 365
 
 export const ALL_SCOPES: readonly Scope[] = ScopeSchema.options
 

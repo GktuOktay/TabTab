@@ -1119,7 +1119,7 @@
           "ttlDays": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 90
+            "maximum": 365
           },
           "assertion": {
             "$ref": "#/components/schemas/AssertionResponse"
@@ -1284,7 +1284,7 @@
                   "ttlDays": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 90
+                    "maximum": 365
                   }
                 },
                 "required": [
@@ -11917,7 +11917,6 @@
               "issue_available",
               "diagram_mark",
               "approval_decided",
-              "chat_mention",
               "comment"
             ]
           },
@@ -11991,8 +11990,7 @@
           "question",
           "spec",
           "diagram",
-          "approval",
-          "chat"
+          "approval"
         ]
       },
       "RunnerSessionInfo": {

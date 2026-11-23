@@ -545,7 +545,16 @@ export interface PlaneFetchOptions {
 }
 
 export async function fetchPlaneDump(o: PlaneFetchOptions): Promise<PlDump> {
-  const f = o.fetchFn ?? fetch
+  const raw = o.fetchFn ?? fetch
+  /** Plane istek sınırı (429): Retry-After kadar (yoksa 15 sn) bekleyip yeniden dener. */
+  const f: typeof fetch = async (input, init) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await raw(input, init)
+      if (res.status !== 429 || attempt >= 10) return res
+      const wait = Number(res.headers.get('retry-after')) || 15
+      await new Promise((r) => setTimeout(r, wait * 1000))
+    }
+  }
   const base = o.baseUrl.replace(/\/+$/, '')
   const ws = `workspaces/${encodeURIComponent(o.workspace)}`
   const get = async (path: string): Promise<unknown> => {

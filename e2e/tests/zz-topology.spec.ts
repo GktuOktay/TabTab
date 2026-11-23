@@ -14,12 +14,9 @@ test('Topoloji: compose içe aktar → caddy/tabtab/hacim görünür, gösterge,
   const code = projectCode('TP')
   const p = await api.project(code)
 
-  await ceo.goto('/mimari')
-  await ceo.getByRole('button', { name: /Yeni topoloji/ }).click()
-  const form = ceo.getByRole('region', { name: 'Yeni topoloji' })
-  await form.getByRole('combobox', { name: 'Proje' }).selectOption(p.id)
-  await form.getByRole('textbox', { name: 'Compose YAML' }).fill(COMPOSE)
-  await form.getByRole('button', { name: "Compose'tan içe aktar" }).click()
+  // Mimari sayfası insan için salt okunurdur: topoloji API ile oluşturulur, sayfada yalnız görüntülenir.
+  const made = (await api.ok(api.call('POST', '/diagrams:from-compose', { body: { projectId: p.id, yaml: COMPOSE } }))).json
+  await ceo.goto(`/mimari?d=${made.id}`)
 
   const canvas = ceo.getByRole('group', { name: /Compose topolojisi: \d+ düğüm/ })
   await expect(canvas).toBeVisible()
@@ -31,8 +28,9 @@ test('Topoloji: compose içe aktar → caddy/tabtab/hacim görünür, gösterge,
   // Kenar stili: şifresiz kesik, şifreli düz.
   await expect(ceo.locator('.react-flow__edge.te-plain path.react-flow__edge-path').first()).toHaveCSS('stroke-dasharray', /\d/)
 
-  // Palet + denetçi
-  await expect(ceo.getByRole('group', { name: 'Topoloji paleti' })).toBeVisible()
+  // Düzenleme araçları yok (salt okunur)
+  await expect(ceo.getByRole('group', { name: 'Topoloji paleti' })).toHaveCount(0)
+  await expect(ceo.getByRole('button', { name: /Yeni topoloji/ })).toHaveCount(0)
 
   // Tam ekran (CSP altında): açılır, tuval boyutlanır, çıkılır.
   const panel = ceo.getByTestId('canvas-panel')
@@ -65,12 +63,9 @@ test('Topoloji: "TabTab topolojisi" şablonu', async ({ ceo, api }) => {
   await waitForBudget(520)
   const code = projectCode('TQ')
   const p = await api.project(code)
-  await ceo.goto('/mimari')
-  await ceo.getByRole('button', { name: /Yeni topoloji/ }).click()
-  const form = ceo.getByRole('region', { name: 'Yeni topoloji' })
-  await form.getByRole('combobox', { name: 'Proje' }).selectOption(p.id)
-  await form.getByRole('combobox', { name: 'Topoloji şablonu' }).selectOption({ label: 'TabTab topolojisi' })
-  await form.getByRole('button', { name: 'Şablondan oluştur' }).click()
+  const templates = (await api.ok(api.call('GET', '/diagram-templates'))).json as Array<{ id: string; name: string }>
+  const made = (await api.ok(api.call('POST', '/diagrams:from-template', { body: { projectId: p.id, templateId: templates.find((t) => t.name === 'TabTab topolojisi')!.id } }))).json
+  await ceo.goto(`/mimari?d=${made.id}`)
   await expect(ceo.getByRole('group', { name: /TabTab topolojisi: \d+ düğüm/ })).toBeVisible()
   await expect(ceo.locator('.react-flow__node.tn-reverse_proxy')).toContainText('Caddy')
   await expect(ceo.locator('.react-flow__node.tn-agent', { hasText: 'Runner' })).toBeVisible()

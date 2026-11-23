@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, DataTable, EmptyState, ProjectBadge, RelativeTime, type Column, type SortState } from '../../ui'
-import { useActions } from '../../data'
 import type { Issue } from '@tabtab/domain'
 import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, moduleIdsOf, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
@@ -37,13 +36,10 @@ export function TableView(v: ViewProps & { sort: SortState; onSort: (s: SortStat
       columns={cols}
       rows={v.issues}
       getRowId={(i) => i.id}
-      selectable
-      selected={v.selected}
-      onSelectedChange={v.onSelect}
       sort={v.sort}
       onSortChange={v.onSort}
       pageSizeKey="isler-tablo"
-      empty={<EmptyState title="İş yok" description="Süzgeci değiştirin ya da yeni iş oluşturun." />}
+      empty={<EmptyState title="İş yok" description="Süzgeci değiştirin." />}
     />
   )
 }
@@ -54,9 +50,7 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
 const DOW = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 
 export function CalendarView(v: ViewProps) {
-  const { updateIssue: update } = useActions()
   const [cur, setCur] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
-  const [over, setOver] = useState<string | null>(null)
   const days = useMemo(() => {
     const first = new Date(cur.getFullYear(), cur.getMonth(), 1)
     const lead = (first.getDay() + 6) % 7
@@ -79,9 +73,7 @@ export function CalendarView(v: ViewProps) {
         key={i.id}
         type="button"
         className="is-cal-chip dv-bcl"
-        draggable
         ref={dyn({ '--dv-bcl': stateOf(v.ctx, i)?.color })}
-        onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}
         onClick={() => v.onOpen(i.id)}
         aria-label={`${i.key} ${i.title}, önizle`}
       >
@@ -97,7 +89,7 @@ export function CalendarView(v: ViewProps) {
         <strong aria-live="polite">{MONTHS[cur.getMonth()]} {cur.getFullYear()}</strong>
         <Button size="sm" icon aria-label="Sonraki ay" onClick={() => step(1)}><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
         <Button size="sm" onClick={() => setCur(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Bugün</Button>
-        <span className="subtle">Bitiş tarihine göre; kartı başka güne sürükleyin.</span>
+        <span className="subtle">Bitiş tarihine göre.</span>
       </div>
       <div className="is-cal-scroll">
         <div className="is-cal-grid" role="grid" aria-label="Takvim">
@@ -110,10 +102,7 @@ export function CalendarView(v: ViewProps) {
                 key={key}
                 role="gridcell"
                 aria-label={`${d.getDate()} ${MONTHS[d.getMonth()]}, ${list.length} iş`}
-                className={`is-cal-day${d.getMonth() !== cur.getMonth() ? ' out' : ''}${key === today ? ' today' : ''}${over === key ? ' over' : ''}`}
-                onDragOver={(e) => { e.preventDefault(); setOver(key) }}
-                onDragLeave={() => setOver((o) => (o === key ? null : o))}
-                onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) update(id, { dueDate: key }) }}
+                className={`is-cal-day${d.getMonth() !== cur.getMonth() ? ' out' : ''}${key === today ? ' today' : ''}`}
               >
                 <span className="is-cal-n">{d.getDate()}</span>
                 {list.slice(0, 4).map(chip)}

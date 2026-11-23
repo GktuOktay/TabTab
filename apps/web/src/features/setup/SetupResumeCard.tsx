@@ -4,7 +4,7 @@ import { Card } from '../../ui'
 import { dyn } from '../../ui/dyn'
 import { DATA_SOURCE } from '../../repo'
 import type { SetupApi, SetupStatusT } from './setupApi'
-import { STEPS } from './setupText'
+import { NEXT_URL, STEPS } from './setupText'
 import './setup.css'
 
 /** Ayarlar > Genel: "Kurulum %x" kartı. Bekleyen (atlanmış ya da yapılmamış) isteğe bağlı adımları sihirbazdan sürdürmek içindir; %100'de görünmez. */
@@ -24,17 +24,18 @@ export function SetupResumeCard({ api }: { api?: SetupApi }) {
   }, [api])
   if (!st || st.steps.every((s) => s.status === 'done')) return null
   const open = st.steps.filter((s) => s.id !== 'bitti' && s.status !== 'done')
-  const first = open[0]?.id ?? 'bitti'
+  // Çekirdek kurulum (süper admin) bitmemişse oradan, bittiyse "Sonraki adımlar" ekranından sürdürülür.
+  const to = st.phase === 'ready' && st.complete ? NEXT_URL : '/baslangic'
   return (
     <Card aria-labelledby="s-kurulum">
       <h2 id="s-kurulum" className="dash-card-h u-font-size-14">Kurulum %{st.percent}</h2>
       <div className="dash-bar" aria-hidden="true"><i className="dv-w" ref={dyn({ '--dv-w': `${st.percent}%` })} /></div>
       {open.length > 0 ? (
-        <p className="subtle">Bekleyen adımlar: {open.map((s) => STEPS[s.id].short).join(', ')}.</p>
+        <p className="subtle">Yapılabilecek adımlar: {open.map((s) => STEPS[s.id].short).join(', ')}.</p>
       ) : (
         <p className="subtle">Tüm adımlar tamam; kurulumu bitirmek için sihirbazı açın.</p>
       )}
-      <Link className="btn" to={`/baslangic?s=${first}`}>Kuruluma devam et</Link>
+      <Link className="btn" to={to}>Kuruluma devam et</Link>
     </Card>
   )
 }

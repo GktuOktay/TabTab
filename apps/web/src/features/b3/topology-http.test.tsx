@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -37,13 +37,8 @@ const edges = [
 ]
 const diagram = { id: G1, key: 'SR-DGM1', title: 'Sistem', projectId: P1, visibility: 'internal', createdAt: AT, updatedAt: AT, rowVersion: 1, versionN: 1, nodeCount: 4, pendingProposals: 0, bodyHash: HASH, body: { kind: 'topology', nodes, edges, steps: [] } }
 
-let patched: { body: { body: { kind?: string; nodes: Array<{ id: string; label: string; topo?: { type: string; props?: Record<string, string> }; parentId?: string }>; edges: Array<{ id: string; label?: string; topo?: Record<string, unknown> }> } } } | undefined
-let fromTemplate: unknown
-let fromCompose: unknown
-let fromDrawio: unknown
 
 beforeEach(() => {
-  patched = fromTemplate = fromCompose = fromDrawio = undefined
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
   vi.resetModules()
@@ -63,22 +58,6 @@ beforeEach(() => {
     http.get(`${B}/diagrams/${G1}/pin-threads`, () => HttpResponse.json([])),
     http.get(`${B}/diagrams/${G1}/marks`, () => HttpResponse.json([])),
     http.get(`${B}/diagram-templates`, () => HttpResponse.json([{ id: 'tabtab-topolojisi', name: 'TabTab topolojisi', description: 'd', title: 'TabTab topolojisi' }])),
-    http.patch(`${B}/diagrams/${G1}`, async ({ request }) => {
-      patched = { body: (await request.json()) as NonNullable<typeof patched>['body'] } as typeof patched
-      return HttpResponse.json({ ...diagram, rowVersion: 2, versionN: 2, body: patched!.body.body }, { headers: { ETag: `W/"${G1}:2"` } })
-    }),
-    http.post(`${B}/diagrams\\:from-template`, async ({ request }) => {
-      fromTemplate = await request.json()
-      return HttpResponse.json({ ...diagram, id: G2 }, { status: 201 })
-    }),
-    http.post(`${B}/diagrams\\:from-compose`, async ({ request }) => {
-      fromCompose = await request.json()
-      return HttpResponse.json({ ...diagram, id: G2 }, { status: 201 })
-    }),
-    http.post(`${B}/diagrams\\:from-drawio`, async ({ request }) => {
-      fromDrawio = await request.json()
-      return HttpResponse.json({ ...diagram, id: G2 }, { status: 201 })
-    }),
     http.get(`${B}/diagrams/${G2}`, () => HttpResponse.json({ ...diagram, id: G2 })),
     http.get(`${B}/diagrams/${G2}/:sub`, () => HttpResponse.json([])),
   )
@@ -93,15 +72,12 @@ async function open() {
   )
   return screen.findByRole('group', { name: /Sistem: 4 düğüm, 2 kenar/ })
 }
-const items = async () => within(await screen.findByRole('region', { name: 'Öğeler' }))
 
 describe('topoloji tuvali (http)', () => {
-  it('palet, gösterge ve tipli düğümler çizilir; müşteri görünümü dışında araçlar var', async () => {
+  it('gösterge ve tipli düğümler çizilir; palet ve denetçi (düzenleme araçları) yok', async () => {
     await open()
-    const palette = await screen.findByRole('group', { name: 'Topoloji paleti' })
-    for (const n of ['Sunucu', 'Sanal makine', 'Kapsayıcı', 'Veritabanı', 'Hacim', 'Ters vekil', 'Dış servis', 'Kullanıcı', 'Cihaz', 'Ajan', 'Kuyruk / iş', 'Ağ', 'Ağ bölgesi', 'Güven sınırı', 'Ortam']) {
-      expect(within(palette).getByRole('button', { name: `${n} ekle` })).toBeTruthy()
-    }
+    await screen.findByRole('region', { name: 'Gösterge' })
+    expect(screen.queryByRole('group', { name: 'Topoloji paleti' })).toBeNull()
     const legend = screen.getByRole('region', { name: 'Gösterge' })
     expect(legend.textContent).toContain('Şifreli bağlantı (düz çizgi)')
     expect(legend.textContent).toContain('Şifresiz bağlantı (kesik çizgi)')
@@ -109,61 +85,9 @@ describe('topoloji tuvali (http)', () => {
     expect(document.querySelector('.react-flow__node.tz-network_zone')?.textContent).toContain('tabtab-net')
   })
 
-  it('palet: seçili bölgenin içine tipli düğüm ekler; denetçiden adres düzenlenir; kaydet kind ve topo taşır', async () => {
-    await open()
-    ;(await items()).getByRole('checkbox', { name: /^tabtab-net/ }).click()
-    fireEvent.click(await screen.findByRole('button', { name: 'Veritabanı ekle' }))
-    const host = await screen.findByRole('textbox', { name: 'Özellik: Adres' })
-    fireEvent.change(host, { target: { value: '10.0.0.9' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Özellik: Port' }), { target: { value: '5432' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet (yeni sürüm)' }))
-    await waitFor(() => expect(patched).toBeDefined())
-    const b = patched!.body.body
-    expect(b.kind).toBe('topology')
-    const db = b.nodes.find((n) => n.topo?.type === 'database')!
-    expect(db).toMatchObject({ parentId: 'z1', topo: { type: 'database', props: { host: '10.0.0.9', port: '5432' } } })
-    expect(b.nodes.findIndex((n) => n.id === 'z1')).toBeLessThan(b.nodes.findIndex((n) => n.id === db.id))
-  })
-
-  it('kenar denetçisi: protokol/port etiketi üretir, şifreli bayrağı ve yön kaydedilir', async () => {
-    await open()
-    ;(await items()).getByRole('checkbox', { name: /Sunucu → SQLite hacmi/ }).click()
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Protokol' }), { target: { value: 'HTTPS' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Port' }), { target: { value: '443' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Şifreli' }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Yön' }), { target: { value: 'both' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet (yeni sürüm)' }))
-    await waitFor(() => expect(patched).toBeDefined())
-    const e = patched!.body.body.edges.find((x) => x.id === 'e2')!
-    expect(e.topo).toEqual({ protocol: 'HTTPS', port: 443, direction: 'both', encrypted: true })
-  })
-
-  it('Yeni topoloji: şablondan ve compose YAML metninden oluşturur (CEO)', async () => {
-    await open()
-    fireEvent.click(await screen.findByRole('button', { name: /Yeni topoloji/ }))
-    const form = await screen.findByRole('region', { name: 'Yeni topoloji' })
-    await within(form).findByRole('option', { name: 'TabTab topolojisi' })
-    fireEvent.click(within(form).getByRole('button', { name: 'Şablondan oluştur' }))
-    await waitFor(() => expect(fromTemplate).toEqual({ projectId: P1, templateId: 'tabtab-topolojisi' }))
-
-    fireEvent.click(await screen.findByRole('button', { name: /Yeni topoloji/ }))
-    const form2 = await screen.findByRole('region', { name: 'Yeni topoloji' })
-    fireEvent.change(within(form2).getByRole('textbox', { name: 'Compose YAML' }), { target: { value: 'services:\n  caddy:\n    image: caddy\n' } })
-    fireEvent.click(within(form2).getByRole('button', { name: "Compose'tan içe aktar" }))
-    await waitFor(() => expect(fromCompose).toEqual({ projectId: P1, yaml: 'services:\n  caddy:\n    image: caddy\n' }))
-  })
 })
 
 describe('draw.io içe aktarma ve dışa aktarma (WP-19)', () => {
-  it('.drawio dosyası metin olarak sunucuya gider; dosya adı başlık olur', async () => {
-    await open()
-    fireEvent.click(await screen.findByRole('button', { name: /Yeni topoloji/ }))
-    const form = await screen.findByRole('region', { name: 'Yeni topoloji' })
-    const xml = '<mxfile><diagram><mxGraphModel><root/></mxGraphModel></diagram></mxfile>'
-    fireEvent.change(within(form).getByLabelText('draw.io dosyası'), { target: { files: [new File([xml], 'akis.drawio', { type: 'application/xml' })] } })
-    await waitFor(() => expect(fromDrawio).toEqual({ projectId: P1, xml, title: 'akis' }))
-  })
-
   it('tuval araç çubuğunda SVG/PNG/JSON dışa aktarma düğmeleri var; SVG indirir', async () => {
     await open()
     const saved: Array<[string, string]> = []

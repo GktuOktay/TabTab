@@ -201,7 +201,6 @@ Eski `/p/:projectId/<bölüm>[/:id]` adresleri `/<bölüm>[/:id]?p=<projectId>` 
 - Grup başlığı 11 px büyük harf, **sabit** (ok/daraltma yok), öğelerle aynı sol hizada, gruplar arası 16 px. Başlık `role="group"` adıdır.
 - Seçili öğe tek vurgu: zemin (`--bg-selected`); sol şerit yok. Sayaçlar sağda ve nötr; yalnız seçiliyken marka renginde. Renkli sayaçlar (soru/onay) yalnız "Sizi bekleyenler" kartında.
 - Daraltılmış modda grup başlıkları 1 px ince ayırıcı çizgiye döner; kart zemini kalkar.
-- "Yeni proje": üst çubuk Oluştur menüsü, ⌘K ve Projeler sayfası `useOverlays().openProjectForm()` çağırır; form `features/dashboard/ProjectFormModal` (aynı form düzenleme için `openProjectForm(id)`), `app/ProjectFormHost` AppShell'de bir kez çizer.
 
 ## Satır içi stil yok (T-33, sıkı CSP)
 

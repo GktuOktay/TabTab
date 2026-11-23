@@ -9,9 +9,9 @@ export const SetupStepStatus = z.enum(['pending', 'done', 'skipped'])
 export const SetupStep = z
   .strictObject({
     id: SetupStepId,
-    /** Gerekli adımlar bitmeden uygulama `/baslangic`a yönlendirir. */
+    /** Gerekli adımlar bitmeden uygulama `/baslangic`a yönlendirir (çekirdek: yalnız `admin`; gerisi isteğe bağlı sihirbazlar). */
     required: z.boolean(),
-    /** `true`: atlanabilir (gerekli olsa bile, ör. "proje": içe aktarılacaksa). */
+    /** `true`: atlanabilir. */
     skippable: z.boolean(),
     status: SetupStepStatus,
     /** Otomatik doğrulama sonucu; doğrulanamayan adımda `null`. */

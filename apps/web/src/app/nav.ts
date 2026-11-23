@@ -1,4 +1,4 @@
-import { BookA, Bot, Kanban, Box, ChartColumn, CircleDot, FileText, Folder, FolderKanban, MessageCircle, Network, Route, Scale, TriangleAlert, User, CircleHelp, type LucideIcon } from 'lucide-react'
+import { Bot, Kanban, Box, ChartColumn, CircleDot, FileText, Folder, FolderKanban, Network, Route, Scale, TriangleAlert, User, CircleHelp, type LucideIcon } from 'lucide-react'
 
 export interface NavItem {
   /** Mutlak adres (kapsam `?p=` sidebar'da eklenir). */
@@ -25,7 +25,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/isler?v=kanban', label: 'Kanban', icon: Kanban },
       { to: '/plan', label: 'Plan', icon: Route },
       { to: '/ajanlar', label: 'Ajanlar', icon: Bot },
-      { to: '/sohbet', label: 'Sohbet', icon: MessageCircle },
     ],
   },
   {
@@ -38,7 +37,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/belgeler', label: 'Belgeler', icon: Folder },
       { to: '/mimari', label: 'Mimari', icon: Network },
       { to: '/raporlar', label: 'Raporlar', icon: ChartColumn },
-      { to: '/sozluk', label: 'Sözlük', icon: BookA },
     ],
   },
   {
@@ -58,4 +56,4 @@ export const NAV_GROUPS: NavGroup[] = [
 ]
 
 /** Eski `/p/:projectId/<bölüm>` adreslerinin yeni karşılığı olan bölümler. */
-export const LEGACY_SECTIONS = ['isterler', 'sorular', 'kararlar', 'specler', 'mimari', 'plan', 'ajanlar', 'sohbet', 'raporlar', 'sozluk', 'teslimler', 'riskler', 'belgeler']
+export const LEGACY_SECTIONS = ['isterler', 'sorular', 'kararlar', 'specler', 'mimari', 'plan', 'ajanlar', 'sohbet', 'raporlar', 'teslimler', 'riskler', 'belgeler']

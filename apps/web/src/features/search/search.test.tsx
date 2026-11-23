@@ -51,7 +51,8 @@ beforeEach(() => {
       calls.push(u.searchParams)
       if (mode === 'error') return HttpResponse.json({ type: 'urn:tabtab:problem:internal', title: 'x', status: 500, code: 'internal', detail: 'iç' }, { status: 500 })
       if (u.searchParams.get('q') === 'yokboyle') return HttpResponse.json({ items: [], total: 0, counts: {} })
-      const only = u.searchParams.get('type')
+      const t = u.searchParams.get('type')
+      const only = t && t.split(',').length < 7 ? t : null // tüm türler (sohbet hariç) = süzgeçsiz
       const items = only ? ALL.filter((h) => only.split(',').includes(h.type)) : ALL
       const off = Number(u.searchParams.get('offset') ?? 0)
       return HttpResponse.json({ items: off ? [] : items, total: off || only ? items.length : 45, counts: { issue: 1, document: 1, chat: 1 } })
@@ -86,22 +87,22 @@ describe('vurgu ayrıştırma', () => {
 })
 
 describe('/ara (http)', () => {
-  it('türe göre gruplar ve sayılar; vurgu <mark> içinde özgün yazımla; sohbet mesajı gösterilir', async () => {
+  it('türe göre gruplar ve sayılar; vurgu <mark> içinde özgün yazımla; sohbet mesajı sunucudan gelse de gösterilmez', async () => {
     const { container } = await mount('/ara?q=kullanici')
     const list = await screen.findByRole('listbox', { name: 'Arama sonuçları' })
     expect(within(list).getByRole('region', { name: /İşler, 1 sonuç/ })).toBeTruthy()
     expect(within(list).getByRole('region', { name: /Belgeler/ })).toBeTruthy()
-    expect(within(list).getByRole('region', { name: /Sohbet mesajları/ })).toBeTruthy()
+    expect(within(list).queryByRole('region', { name: /Sohbet mesajları/ })).toBeNull()
     const marks = [...container.querySelectorAll('mark.sr-mark')].map((m) => m.textContent)
     expect(marks).toContain('kullanıcı')
     expect(marks).toContain('Kullanıcı')
     expect(container.textContent).not.toContain('[[')
-    expect(screen.getByRole('button', { name: /Tümü 3/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Tümü 2/ })).toBeTruthy()
     expect(calls[0]!.get('q')).toBe('kullanici')
     expect(calls[0]!.get('limit')).toBe('20')
   })
 
-  it('↑↓ ile gezilir, Enter sonucu açar (sohbet kanala)', async () => {
+  it('↑↓ ile gezilir, Enter sonucu açar', async () => {
     await mount('/ara?q=kullanici')
     const input = await screen.findByRole('combobox', { name: 'Aranacak metin' })
     await screen.findByRole('listbox')
@@ -110,11 +111,8 @@ describe('/ara (http)', () => {
     await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(`sr-document-${D1}`))
     fireEvent.keyDown(input, { key: 'ArrowUp' })
     await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(`sr-issue-${I1}`))
-    fireEvent.keyDown(input, { key: 'ArrowDown' })
-    fireEvent.keyDown(input, { key: 'ArrowDown' })
-    await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(`sr-chat-${M1}`))
     fireEvent.submit(input.closest('form')!) // Enter
-    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(`/sohbet?c=${C1}`))
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(`/isler/${I1}`))
   })
 
   it('süzgeçler adres çubuğuna ve isteğe yansır; tür sekmesi sunucuya type gönderir', async () => {

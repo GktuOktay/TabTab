@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, CircleHelp, ClipboardList, FileText, FolderKanban, LogOut, Monitor, Moon, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, SquareCheck, Sun, Network, User, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { Avatar, Button, CountBadge, Menu, ScopePicker, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
+import { Bell, CircleHelp, ClipboardList, LogOut, Monitor, Moon, PanelLeft, Search, Settings, ShieldCheck, Sun, type LucideIcon } from 'lucide-react'
+import { Avatar, CountBadge, Menu, ScopePicker, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
 import { useAllProjects, useCounts, useSession } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
@@ -45,20 +45,10 @@ export function Topbar() {
   const projects = useAllProjects().data
   const scope = useScope()
   const scoped = useScopedTo()
-  const { toggleSide, setPalette, openNotifications, openQuick, openProjectForm } = useOverlays()
+  const { toggleSide, setPalette, openNotifications } = useOverlays()
   const ring = useFlagStore((s) => s.ringTick)
   const go = (p: string) => () => navigate(p)
 
-  const createItems: MenuItem[] = [
-    { id: 'quick', label: 'Hızlı istek', icon: Sparkles, hint: <><kbd>Tab</kbd><kbd>Tab</kbd></>, onSelect: () => openQuick() },
-    { type: 'separator', id: 's' },
-    { id: 'project', label: 'Proje', icon: FolderKanban, onSelect: () => openProjectForm() },
-    { id: 'task', label: 'İş', icon: SquareCheck, onSelect: go(scoped('/isler')) },
-    { id: 'doc', label: 'Belge', icon: FileText, onSelect: go(scoped('/belgeler')) },
-    { id: 'diagram', label: 'Diyagram', icon: Network, onSelect: go(scoped('/mimari')) },
-    { id: 'req', label: 'Müşteri isteri', icon: User, onSelect: go(scoped('/isterler')) },
-    { id: 'risk', label: 'Risk', icon: TriangleAlert, onSelect: go(scoped('/riskler')) },
-  ]
   const accountItems: MenuItem[] = [
     { type: 'custom', id: 'who', render: () => (
       <div className="u-padding-8-12">
@@ -97,17 +87,6 @@ export function Topbar() {
           <kbd>K</kbd>
         </span>
       </button>
-      <Menu
-        label="Oluştur"
-        align="right"
-        items={createItems}
-        trigger={(p) => (
-          <Button variant="primary" aria-label="Oluştur" {...p}>
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span className="hide-m">Oluştur</span>
-          </Button>
-        )}
-      />
       <div className="tb-right">
         <CounterButton label="Sorular" count={counts.questions} tone="q" icon={CircleHelp} onClick={() => openNotifications('soru')} />
         <CounterButton label="Onaylar" count={counts.approvals} tone="w" icon={ShieldCheck} onClick={() => openNotifications('onay')} />

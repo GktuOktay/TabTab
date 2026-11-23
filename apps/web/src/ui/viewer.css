@@ -8,7 +8,7 @@
 .dv-tools .btn.sm.icon{width:28px;height:28px;padding:0}
 .dv-tools .btn.sm{height:28px;padding:0 6px}
 @media (max-width:480px){.dv-tools{flex-wrap:wrap;max-width:calc(100% - 12px);justify-content:flex-end}}
-.dv-stage{position:relative;width:100%;aspect-ratio:var(--dv-ar,16/9);max-height:70vh;min-height:160px;overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.dv-stage{position:relative;width:100%;aspect-ratio:var(--dv-ar,16/9);max-height:80vh;min-height:160px;overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 .dv-stage.dv-grab{cursor:grab;touch-action:none}
 .dv-stage.dv-dragging{cursor:grabbing}
 .dv-img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:50% 50%;transform:translate(var(--dv-x,0px),var(--dv-y,0px)) scale(var(--dv-s,1));will-change:transform}

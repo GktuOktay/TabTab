@@ -21,7 +21,7 @@ const BODY = {
   steps: [{ nodes: ['form'], edges: [], text: 'Önce form doldurulur' }],
 }
 
-test('WP-6: CEO işaretler → ajan MCP ile görür → öneri katmanı → kabul → yeni sürüm', async ({ ceo, api, origin }) => {
+test('WP-6: mimari salt okunur; ajan önerir → öneri yalnız listelenir, doğrudan değişmez', async ({ ceo, api, origin }) => {
   await waitForBudget(520)
   const code = projectCode('WP')
   const p = await api.project(code)
@@ -29,25 +29,15 @@ test('WP-6: CEO işaretler → ajan MCP ile görür → öneri katmanı → kabu
   const agent = await api.agent(`diyagram-${code.toLowerCase()}-${Date.now() % 100000}`, ['read', 'write:docs', 'write:comments', 'write:questions', 'write:issues'])
   const c = await mcpClient(origin, agent.token)
   try {
-    // 1) CEO: düğümü seç, istek yaz, ajana işaretle.
+    // 1) Mimari sayfası insan için salt okunurdur: düzenleme, işaretleme ve öneri kabul araçları yoktur.
     await ceo.goto(`/mimari?d=${g.id}`)
-    const items = ceo.getByRole('region', { name: 'Öğeler' })
-    await expect(items).toBeVisible()
-    await items.getByRole('checkbox', { name: 'Doğrula', exact: true }).check()
-    await ceo.getByRole('textbox', { name: 'İstek metni' }).fill('Doğrulamadan sonra ödeme adımı eksik')
-    await ceo.getByRole('button', { name: 'Seçili düğümleri ajana işaretle' }).click()
-    const marks = ceo.getByRole('region', { name: 'İşaretler' })
-    await expect(marks).toContainText('Doğrulamadan sonra ödeme adımı eksik')
+    await expect(ceo.getByTestId('canvas-panel')).toBeVisible()
+    for (const n of ['Düğüm ekle', 'Kaydet (yeni sürüm)', 'Seçili düğümleri ajana işaretle']) await expect(ceo.getByRole('button', { name: n })).toHaveCount(0)
+    await expect(ceo.getByRole('region', { name: 'Öğeler' })).toHaveCount(0)
 
-    // 2) Ajan MCP ile işareti ve bağlı işi görür.
+    // 2) Ajan MCP ile diyagramı okur.
     const read = await callTool(c, 'read_diagram', { idOrKey: g.id })
     expect(read.isError, read.text).toBe(false)
-    expect(read.s.marks).toHaveLength(1)
-    expect(read.s.marks[0]).toMatchObject({ nodeIds: ['karar'], baseVersion: 1 })
-    expect(read.s.untrusted.marks[0].text).toBe('Doğrulamadan sonra ödeme adımı eksik')
-    const issueKey = read.s.marks[0].issueKey as string
-    const issues = await callTool(c, 'list_issues', {})
-    expect(JSON.stringify(issues.s)).toContain(issueKey)
 
     // 3) Ajan: ödeme adımı ekler, "Panel"i yeniden adlandırır, e2'yi siler.
     const next = {
@@ -59,36 +49,19 @@ test('WP-6: CEO işaretler → ajan MCP ile görür → öneri katmanı → kabu
     expect(pr.isError, pr.text).toBe(false)
     expect((await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(1) // doğrudan değişmez
 
-    // 4) CEO: öneri katmanı. Eklenen yeşil, silinen kırmızı, değişen kehribar.
+    // 4) CEO: öneri Öneriler sekmesinde listelenir; Kabul/Reddet arayüzden verilir (onay benzeri karar).
     await ceo.reload()
-    await ceo.getByRole('combobox', { name: 'Öneri katmanı' }).selectOption({ index: 1 })
-    const box = ceo.getByRole('group', { name: 'Öneri katmanı' })
-    await expect(box).toContainText('2 eklenen') // ödeme düğümü + e3
-    await expect(box).toContainText('1 silinen') // e2
-    await expect(box).toContainText('1 değişen') // Panel
-    await expect(ceo.locator('.react-flow__node.ov-added')).toContainText('Ödeme')
-    await expect(ceo.locator('.react-flow__node.ov-changed')).toContainText('Kontrol paneli')
-    await expect(ceo.locator('.react-flow__edge.ov-removed')).toHaveCount(1)
-    const colors = await ceo.evaluate(() => ({
-      added: getComputedStyle(document.querySelector('.react-flow__node.ov-added')!).borderTopColor,
-      changed: getComputedStyle(document.querySelector('.react-flow__node.ov-changed')!).borderTopColor,
-    }))
-    expect(colors.added).not.toBe(colors.changed)
-
-    // 5) CEO kabul eder: yeni sürüm (source=proposal).
-    await box.getByRole('button', { name: /Öneriyi kabul et/ }).click()
+    await ceo.getByRole('tab', { name: /Öneriler/ }).click()
+    await expect(ceo.getByText('ödeme adımı')).toBeVisible()
+    await expect(ceo.getByRole('button', { name: 'Reddet' })).toBeVisible()
+    await ceo.getByRole('button', { name: /Kabul et/ }).click()
     await expect.poll(async () => (await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(2)
-    const vs = (await api.call('GET', `/diagrams/${g.id}/versions`)).json as Array<{ n: number; source: string }>
-    expect(vs.map((v) => [v.n, v.source])).toEqual([[1, 'ui'], [2, 'proposal']])
-    const after = await callTool(c, 'read_diagram', { idOrKey: g.id })
-    expect(after.s.diagram.currentVersionN).toBe(2)
-    expect(after.s.untrusted.body.nodes.map((n: { id: string }) => n.id)).toContain('odeme')
   } finally {
     await c.close()
   }
 })
 
-test('WP-6: CEO tuvali düzenler ve yeni sürüm olarak kaydeder; iğne konuşması iki yönlü; anlatım modu', async ({ ceo, api, origin }) => {
+test('WP-6: tuval salt okunur; anlatım modu ve tam ekran', async ({ ceo, api, origin }) => {
   await waitForBudget(520)
   // Tam ekran satır içi tuvalden (520px) uzun olmalı: 720px yükseklikte pay kalmıyor, testin kendi görünüm alanı.
   await ceo.setViewportSize({ width: 1280, height: 800 })
@@ -104,39 +77,15 @@ test('WP-6: CEO tuvali düzenler ve yeni sürüm olarak kaydeder; iğne konuşma
     const pinRes = await (await fetch(new URL(`/api/v1/diagrams/${g.id}/pins`, origin), { method: 'POST', headers: { authorization: `Bearer ${agent.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ nodeId: 'karar', questionId: q.s.id }) })).json()
     expect(pinRes.nodeId).toBe('karar')
 
-    await ceo.goto(`/mimari?d=${g.id}`)
-    const items = ceo.getByRole('region', { name: 'Öğeler' })
-    await items.getByRole('checkbox', { name: 'Doğrula', exact: true }).check()
-    const thread = ceo.getByTestId('pin-thread')
-    await expect(thread).toContainText(`Hata dalı nereye? ${code}`)
-    await thread.getByRole('textbox', { name: /Yanıt \(/ }).fill('Hata sayfasına gitsin')
-    await thread.getByRole('button', { name: 'Yanıtla' }).click()
-    await expect(thread).toContainText('Hata sayfasına gitsin')
-
-    // Ajan: konuşmayı MCP'den okur ve answer_pin ile yazar; CEO tuvalde görür.
+    // Ajan: konuşmayı MCP'den okur ve answer_pin ile yazar (iğne/yanıt arayüzde yok; mimari salt okunur).
     const read = await callTool(c, 'read_diagram', { idOrKey: g.id })
     expect(read.s.pins).toHaveLength(1)
-    expect(read.s.untrusted.pins[0].messages.map((m: { text: string }) => m.text)).toEqual(['Hata sayfasına gitsin'])
-    const ans = await callTool(c, 'answer_pin', { idOrKey: g.id, pinId: read.s.pins[0].id, text: '<b>Tamam</b>, hata sayfasına bağlıyorum', idempotencyKey: idem() })
+    const ans = await callTool(c, 'answer_pin', { idOrKey: g.id, pinId: read.s.pins[0].id, text: 'Tamam, hata sayfasına bağlıyorum', idempotencyKey: idem() })
     expect(ans.isError, ans.text).toBe(false)
-    await ceo.reload()
-    await items.getByRole('checkbox', { name: 'Doğrula', exact: true }).check()
-    await expect(ceo.getByTestId('pin-thread')).toContainText('<b>Tamam</b>, hata sayfasına bağlıyorum') // düz metin
-    await expect(ceo.locator('.b3-msg b')).toHaveCount(0)
 
-    // CEO: düğüm ekler, etiketler, bağlar, yeni sürüm olarak kaydeder (If-Match).
-    await ceo.getByRole('button', { name: 'Düğüm ekle' }).click()
-    await ceo.getByRole('textbox', { name: 'Düğüm etiketi' }).fill('Hata sayfası')
-    await items.getByRole('checkbox', { name: 'Doğrula', exact: true }).check()
-    await ceo.getByRole('button', { name: 'Seçili iki düğümü bağla' }).click()
-    await ceo.getByRole('textbox', { name: 'Sürüm notu' }).fill('hata dalı')
-    await ceo.getByRole('button', { name: 'Kaydet (yeni sürüm)' }).click()
-    await expect.poll(async () => (await api.call('GET', `/diagrams/${g.id}`)).json.versionN).toBe(2)
-    const saved = (await api.call('GET', `/diagrams/${g.id}`)).json
-    expect(saved.body.nodes.map((n: { label: string }) => n.label)).toContain('Hata sayfası')
-    expect(saved.body.edges).toHaveLength(3)
-    expect(saved.body.steps).toHaveLength(1)
-    expect(((await api.call('GET', `/diagrams/${g.id}/versions`)).json as Array<{ summary: string }>)[1]!.summary).toBe('hata dalı')
+    await ceo.goto(`/mimari?d=${g.id}`)
+    await expect(ceo.getByTestId('pin-thread')).toHaveCount(0)
+    await expect(ceo.getByRole('button', { name: 'Düğüm ekle' })).toHaveCount(0)
 
     // Anlatım modu
     await ceo.getByRole('button', { name: 'Anlatım modu' }).click()

@@ -1,4 +1,3 @@
-import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
@@ -170,7 +169,7 @@ export function SpecDetailPage() {
   return (
     <>
       <DetailLayout
-        header={{ crumbs, actions: !customerView && <ChatWithClaudeButton recordType="spec" recordId={spec.id} />, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
+        header={{ crumbs, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
         actions={side}
         links={
           links && (links.from.length || links.to.length) ? (
@@ -250,7 +249,6 @@ export function SpecDetailPage() {
             </div>
           </TabPanel>
         </div>
-        {!customerView && <RecordChatSection recordType="spec" recordId={spec.id} />}
       </DetailLayout>
       <SignModal spec={spec} open={modal === 'sign'} onClose={() => setModal(null)} />
       <ReasonModal open={modal === 'change'} onClose={() => setModal(null)} title="Değişiklik iste" label="Gerekçe" help="business-analyst yeni sürümü bu gerekçeye göre hazırlar." confirmLabel="Değişiklik iste" onSubmit={(r) => requestChange(spec.id, r)} />

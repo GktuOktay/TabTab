@@ -247,7 +247,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
           label="Süre"
           value={ttl}
           onChange={(e) => setTtl(e.target.value)}
-          options={TTL_OPTIONS.map((d) => ({ value: String(d), label: `${d} gün${d === TTL_DEFAULT ? ' (varsayılan)' : ''}` }))}
+          options={TTL_OPTIONS.map((d) => ({ value: String(d), label: `${d} gün${d === 365 ? ' (1 yıl)' : ''}${d === TTL_DEFAULT ? ' (varsayılan)' : ''}` }))}
           help={`En çok ${TTL_MAX} gün; süre dolunca token geçersiz olur.`}
         />
         {error && <div className="sp-banner warn" role="alert"><span>{error}</span></div>}

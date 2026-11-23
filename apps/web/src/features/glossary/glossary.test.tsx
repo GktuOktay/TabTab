@@ -1,10 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
 import { MarkdownView } from '../b3/MarkdownView'
-import { GlossaryPage } from './GlossaryPage'
-import { createMockGlossaryApi, type GlossaryTermT } from './glossaryApi'
+import type { GlossaryTermT } from './glossaryApi'
 import { buildMatcher, highlightText } from './glossaryLib'
 
 const term = (over: Partial<GlossaryTermT> = {}): GlossaryTermT => ({
@@ -44,36 +43,5 @@ describe('terim vurgulama (F-85)', () => {
     expect(marks[0]!.getAttribute('title')).toBe('Pano: <img src=x onerror=alert(1)> tanım')
     expect(md.querySelector('img')).toBeNull()
     expect(within(md).getByText('Pano', { selector: 'code' })).toBeTruthy()
-  })
-})
-
-describe('sözlük sayfası', () => {
-  it('terim ekler, arar, düzenler ve siler (mock)', async () => {
-    const api = createMockGlossaryApi()
-    render(
-      <MemoryRouter>
-        <GlossaryPage api={api} />
-      </MemoryRouter>,
-    )
-    fireEvent.change(await screen.findByLabelText('Terim'), { target: { value: 'Runner' } })
-    fireEvent.change(screen.getByLabelText('Tanım'), { target: { value: 'İş çalıştırıcı' } })
-    fireEvent.change(screen.getByLabelText('Takma adlar'), { target: { value: 'Koşucu, Agent runner' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Terim ekle' }))
-    const li = await screen.findByRole('listitem', { name: 'Runner' })
-    expect(within(li).getByText('İş çalıştırıcı')).toBeTruthy()
-    expect(within(li).getByText('(Koşucu, Agent runner)')).toBeTruthy()
-
-    fireEvent.change(screen.getByLabelText('Sözlükte ara'), { target: { value: 'yok böyle' } })
-    expect(await screen.findByText('Eşleşen terim yok')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Sözlükte ara'), { target: { value: 'koşucu' } })
-    await screen.findByRole('listitem', { name: 'Runner' })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }))
-    fireEvent.change(screen.getByLabelText('Tanım'), { target: { value: 'Yeni tanım' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }))
-    await screen.findByText('Yeni tanım')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sil' }))
-    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Runner' })).toBeNull())
   })
 })

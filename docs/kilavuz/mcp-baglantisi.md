@@ -29,7 +29,7 @@ Her token en az `read` kapsamıyla başlar; yazma yetkisi ayrı ayrı verilir:
 | `write:issues` | İş oluşturma, güncelleme ve durum değiştirme |
 | `write:questions` | Soru açma ve kendi açık sorusunu geri çekme |
 | `write:specs` | Karardan spec açma, revize etme, incelemeye ya da imzaya sunma |
-| `write:comments` | Yorum ve sohbet mesajı yazma |
+| `write:comments` | Yorum yazma |
 | `write:docs` | Belge ve diyagram için **öneri** yazma (uygulamak sizdedir) |
 | `write:approvals` | Push, dağıtım ya da silme için onay isteme; git eylemi isteme |
 | `gate:spec-critic`, `gate:appsec`, `gate:architecture-board` | İlgili kapının sonucunu yazma (yalnız kapı ajanlarına verin) |
@@ -86,6 +86,8 @@ stat -f '%Lp' ~/.claude.json ~/.config/tabtab/*.token
 
 ## Ajan kiti {#ajan-kiti}
 
+Çalışma kuralının tek kaynağı [Ajan standardı](/yardim/ajan-standardi)dır; kit onun özetidir.
+
 Ajanın TabTab'ı doğru ve ucuz kullanması için hazır bir **çalışma kılavuzu paketi** vardır: projeye göre doldurulmuş `CLAUDE.md`, `mcp.json.example`, `headers.sh.example` ve `ajan-kontrol-listesi.md`. Kılavuz Türkçe ve kısadır: oturumu `get_context` ile başlatma, `list_available_work` + `claim_issue`, CEO'ya her zaman seçenek + öneri + gerekçeyle soru sorma, netleştirmeleri yanıtlama, kararı ADR olarak yazma, oturum sonunda `save_work_summary`, güvenilmeyen metin kuralı, token hijyeni (graphify, yalnız gereken satırlar) ve git (özellik dalı, `develop`; `main` yok).
 
 - **İndirme:** Ayarlar > Ajanlar ve Ayarlar > Bağlanma sekmelerinde her proje için **Ajan kitini indir** (zip) ve **CLAUDE.md önizle**. Kurulum sihirbazının "Ajan bağlantısı" adımı buraya bağlar. Zip içindeki dosyaları ajanın çalıştığı reponun köküne koyun. Kitte token yoktur; token yalnız dosyadan okunur (`headers.sh.example`).
@@ -118,20 +120,19 @@ Ajan `tools/list` ile aracları görür. Başlıcalar:
 | Spec ve kapılar | `create_spec_from_decision`, `get_spec`, `revise_spec`, `submit_spec`, `record_gate_result`, `close_finding` |
 | Onay ve beklenen | `request_approval`, `get_approval`, `list_expectations`, `request_git_action`, `list_commits` |
 | Bağlam | `get_context`, `get_agent_guide`, `list_notifications`, `get_my_audit`, `comment` |
-| Sohbet | `list_channels`, `post_message`, `read_messages`, `ack_messages` |
 | Belge ve diyagram | `list_documents`, `read_document`, `propose_document_change`, `list_diagrams`, `read_diagram`, `propose_diagram_change`, `answer_pin`, `search_records` |
 | İş alımı (kilit) | `list_available_work`, `claim_issue`, `renew_claim`, `release_claim` |
-| Planlama kayıtları | `list_phases`, `list_work_packages`, `get_goal`, `list_requirements`, `create_requirement`, `list_risks`, `create_risk`, `list_deliveries`, `create_delivery`, `list_reports`, `read_report`, `create_report` |
+| Planlama kayıtları | `list_phases`, `list_work_packages`, `get_goal`, `list_requirements`, `create_requirement`, `update_requirement`, `list_risks`, `create_risk`, `update_risk`, `list_deliveries`, `create_delivery`, `update_delivery`, `list_reports`, `read_report`, `create_report` |
 
 Birkaç aracın ayrıntısı:
 
 - **Netleştirme.** CEO bir soruda netleştirme isterse `get_answers_since` bunu `kind: "clarification"` ile verir (cevaplar `kind: "answer"`; CEO metni `untrusted.comment` altındadır). Ajan `reply_to_question` ile yorumla yanıtlar (isteğe bağlı olarak şıkları ve önerisini düzeltir); soru yeniden açılır ve CEO'ya bildirim gider. Ajan soruyu cevaplayamaz ya da kapatamaz.
-- **Sohbet kartı.** `ask_question` çağrısına `channelId` verilirse soru, kanala CEO'nun satır içi cevaplayabileceği bir kart olarak da bırakılır (`write:comments` de gerekir). Genel (projesiz) kanal yalnız tüm projelere erişimi olan token'larla kullanılır.
+- **Sohbet yok.** TabTab'ın ajan yüzeyinde sohbet aracı yoktur (`post_message`, `list_channels`, `read_messages`, `ack_messages` kaldırıldı); CEO ile iletişim soru, onay, rapor ve kayıt güncellemesiyle olur. Ayrıntı: [ajan standardı](/yardim/ajan-standardi).
 - **İş alımı.** `claim_issue` yalnız Yapılacak durumundaki, engelsiz (imzasız spec'e bağlı olmayan), kendi projelerinizdeki ve kimsenin üstlenmediği işi kilitler; varsayılan sınır ajan başına bir etkin kilittir. Kilit kiradır (varsayılan 900 saniye): süre dolmadan `renew_claim` ile uzatın, işi bitirince ya da bırakınca `release_claim` çağırın. Kira düşerse iş başkasına açılır (`lease_expired`: işi yeniden alın). Kilit iş durumunu değiştirmez; ardından `move_issue` kullanılır. `claim_issue`, `renew_claim` ve `release_claim` `write:issues` kapsamıdır; `list_available_work` (`read`) alınabilir işleri öncelik ve yaşa göre sıralı verir ve kirası düşmüş kendi işlerinizi "resume" diye işaretler.
 - **Diyagram iğnesi.** `read_diagram` iğneleri ve konuşmalarını verir; `answer_pin` (`write:comments`) iğne konuşmasına düz metin mesaj yazar. CEO'nun sorusunu cevaplamaz; karar CEO'dadır. CEO'nun tuvalde yaptığı işaretler ajana bağlı bir iş olarak görünür.
-- **Planlama kayıtları.** `create_requirement` (`write:questions`), `create_risk` ve `create_delivery` (`write:issues`), `create_report` (`write:docs`) kayıt açar; kayıtlar iç görünürlüktedir ve durumlarını yalnız CEO değiştirir. Okuma araçları `read` kapsamıdır.
+- **Planlama kayıtları.** `create_requirement` / `update_requirement` (`write:questions`), `create_risk` / `update_risk` ve `create_delivery` / `update_delivery` (`write:issues`), `create_report` (`write:docs`) kaydı açar ve güncel tutar; kayıtlar iç görünürlüktedir. Ajanın durum sınırı yalnız CEO kararı olanlardır: ister `rejected` ve `delivered`, risk `accepted`, teslim `delivered` (nihai kabul). Teslimi hazır olunca `in_review`'a alın; kabul CEO'dadır. Okuma araçları `read` kapsamıdır.
 
-Yazma araçları `idempotencyKey` ister (aynı anahtarla tekrar, çift kayıt üretmez). Güncelleyen araçlar `ifRowVersion` ister (başkası araya girdiyse `version_conflict`). Bilerek **olmayan** araçlar: soru cevaplama, karar kabul etme, imza atma, onay kararı, silme, belge/diyagram değişikliğini uygulama.
+Yazma araçları `idempotencyKey` ister (aynı anahtarla tekrar, çift kayıt üretmez). Güncelleyen araçlar `ifRowVersion` ister (başkası araya girdiyse `version_conflict`). Bilerek **olmayan** araçlar (CEO'nun üç işi: soru cevabı, onay yönetimi, karşı soru): soru cevaplama, karar kabul etme, imza atma, onay kararı, silme, belge/diyagram değişikliğini uygulama (öneri CEO'nun kabul/ret adımıdır). Sistemi ajanlar işletir; bunun dışındaki her kaydı ajan açar ve günceller. Bütün kurallar için [ajan standardı](/yardim/ajan-standardi).
 
 ## Güvenilmeyen metin kuralı {#untrusted}
 

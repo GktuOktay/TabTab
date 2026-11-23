@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
@@ -20,6 +22,9 @@ export const LOCK_MAX_MS = 15 * 60_000
 const RESET_AFTER_MS = 3_600_000
 export const RESET_TTL_MS = 10 * 60_000
 
+/** Veri dizinindeki kurulum kodu dosyası (süper admin oluşunca silinir). */
+export const SETUP_CODE_FILE = 'setup-code.txt'
+
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 export const isLoopbackIp = (ip: string): boolean => LOOPBACK.has(ip) || /^::ffff:127\.\d+\.\d+\.\d+$/.test(ip) || /^127\.\d+\.\d+\.\d+$/.test(ip)
 
@@ -40,6 +45,8 @@ export interface PasswordAuthDeps {
   audit: AuditService
   notifications: NotificationService
   sessions: SessionService
+  /** Kurulum kodunun yazılacağı veri dizini (`setup-code.txt`, mod 0600). Yoksa dosya yazılmaz. */
+  dataDir?: string
 }
 
 export class PasswordAuthService {
@@ -65,8 +72,36 @@ export class PasswordAuthService {
   /** Admin yoksa kurulum kodunu (yoksa üretip) döner; varsa null. Sunucu açılışında günlüğe basılır. */
   setupCode(): string | null {
     if (this.adminExists()) return null
-    this.setupCodeValue ??= randomBytes(10).toString('hex').replace(/(.{5})(?=.)/g, '$1-')
+    if (this.setupCodeValue === null) {
+      this.setupCodeValue = randomBytes(10).toString('hex').replace(/(.{5})(?=.)/g, '$1-')
+      this.writeCodeFile(this.setupCodeValue)
+    }
     return this.setupCodeValue
+  }
+
+  private get codeFile(): string | undefined {
+    return this.d.dataDir ? join(this.d.dataDir, SETUP_CODE_FILE) : undefined
+  }
+
+  /** Kodu veri hacmine yazar ki kullanıcı günlük aramadan `cat` ile okuyabilsin. Best-effort; hacime erişen zaten günlüğe de erişir. */
+  private writeCodeFile(code: string): void {
+    const f = this.codeFile
+    if (!f) return
+    try {
+      writeFileSync(f, `${code}\n`, { mode: 0o600 })
+    } catch {
+      /* yazılamıyorsa günlük yolu kalır */
+    }
+  }
+
+  private removeCodeFile(): void {
+    const f = this.codeFile
+    if (!f) return
+    try {
+      rmSync(f, { force: true })
+    } catch {
+      /* yok sayılır */
+    }
   }
 
   /** İlk admin için erişim: admin yok VE (loopback ya da doğru kurulum kodu). Aksi neden kodu döner. */
@@ -95,6 +130,7 @@ export class PasswordAuthService {
       })
       .immediate()
     this.setupCodeValue = null
+    this.removeCodeFile()
     return created
   }
 

@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Check, ChevronLeft, Maximize2, Minimize2, ChevronRight, Flag, GitBranch, PanelRightClose, PanelRightOpen, Play, Sparkles, X } from 'lucide-react'
-import { Button, CountBadge, EmptyState, Input, Lozenge, PageHeader, ProjectBadge, SortMenu, Tabs, TabPanel, Textarea, Toggle, cx, SORT_OPTIONS, isTypingTarget, pushFlag, useFullscreen, sortRows, useEscape, useOutsideClick, useUrlSort } from '../../ui'
+import { ChevronLeft, Maximize2, Minimize2, ChevronRight, Flag, GitBranch, PanelRightClose, PanelRightOpen, Play, Sparkles, X } from 'lucide-react'
+import { Button, CountBadge, EmptyState, Lozenge, PageHeader, ProjectBadge, SortMenu, Tabs, TabPanel, Textarea, Toggle, cx, SORT_OPTIONS, isTypingTarget, useFullscreen, sortRows, useEscape, useOutsideClick, useUrlSort } from '../../ui'
 import { useDyn, px } from '../../ui/dyn'
 import { useStore } from '../../mocks/store'
-import { QuestionForm } from './QuestionForm'
 import { toMermaid, directionOf } from '../../mocks/mermaid'
 import type { Diagram, DiagramNode, DiagramNodeStatus as NodeStatus } from '@tabtab/domain'
 import { effectiveGraph, proposalToShow, type Mark } from './diagrams'
@@ -86,18 +85,10 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
   const allPins = useStore((s) => s.diagramPins)
   const allRequests = useStore((s) => s.diagramRequests)
   const allProposals = useStore((s) => s.diagramProposals)
-  const applyMermaid = useStore((s) => s.applyMermaid)
-  const createRequest = useStore((s) => s.createDiagramRequest)
-  const createPin = useStore((s) => s.createDiagramPin)
-  const accept = useStore((s) => s.acceptProposal)
-  const reject = useStore((s) => s.rejectProposal)
   const pins = useMemo(() => (customerView ? [] : allPins.filter((p) => p.diagramId === diagram.id && p.nodeId && diagram.nodes.some((n) => n.id === p.nodeId))), [allPins, diagram, customerView])
   const requests = useMemo(() => allRequests.filter((r) => r.diagramId === diagram.id), [allRequests, diagram.id])
   const proposal = customerView ? null : proposalToShow(allProposals, diagram.id)
-  const [draft, setDraft] = useState<string | null>(null)
-  const [codeError, setCodeError] = useState<string | null>(null)
-  const [pinTitle, setPinTitle] = useState('')
-  const code = draft ?? diagram.mermaid ?? toMermaid(diagram.nodes, diagram.edges, directionOf(diagram.mermaid))
+  const code = diagram.mermaid ?? toMermaid(diagram.nodes, diagram.edges, directionOf(diagram.mermaid))
   const rf = useReactFlow()
   const [tab, setTab] = useState<'gorsel' | 'kod'>('gorsel')
   const [showLayer, setShowLayer] = useState(true)
@@ -105,8 +96,6 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [pos, setPos] = useState<Record<string, { x: number; y: number }>>({})
   const [pinOpen, setPinOpen] = useState<{ qid: string; x: number; y: number } | null>(null)
-  const [note, setNote] = useState('')
-  const [sentNote, setSentNote] = useState<string | null>(null)
   const [side, setSide] = useState(true)
   const wrap = useRef<HTMLDivElement>(null)
   const [fsRef, fs] = useFullscreen<HTMLDivElement>()
@@ -178,7 +167,6 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
         setPos((x) => ({ ...x, [c.id]: p }))
       } else if (c.type === 'select' && c.selected) {
         setSelected(c.id)
-        setSentNote(null)
       }
     }
   }, [])
@@ -224,37 +212,6 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
   const sel = selected ? nodeById(selected) : undefined
   const selIssue = sel?.issueKey ? issues.find((x) => x.key === sel.issueKey) : undefined
   const selRequests = requests.filter((r) => r.nodeId === selected)
-  const sendNote = () => {
-    if (!sel || !note.trim()) return
-    if (!createRequest(diagram.id, sel.id, note)) return
-    pushFlag({ channel: 'bildirim', title: 'Değişiklik isteği gönderildi', description: `${sel.label}: ${note.trim()}` })
-    setSentNote(sel.id)
-    setNote('')
-  }
-  const addPin = () => {
-    if (!sel || !pinTitle.trim()) return
-    const q = createPin(diagram.id, { nodeId: sel.id }, { title: pinTitle })
-    if (!q) return
-    pushFlag({ channel: 'soru', title: `${q.key} · ${q.title}`, description: `${sel.label} düğümüne iğnelendi.` })
-    setPinTitle('')
-  }
-  const applyCode = () => {
-    if (draft === null || draft === diagram.mermaid) {
-      setDraft(null)
-      setTab('gorsel')
-      return
-    }
-    const r = applyMermaid(diagram.id, draft)
-    if (!r.ok) {
-      setCodeError(r.error)
-      return
-    }
-    setCodeError(null)
-    setDraft(null)
-    setTab('gorsel')
-    pushFlag({ channel: 'basari', title: 'Kod canvas\'a uygulandı', description: diagram.title })
-  }
-
   const sug = proposal
   const sugPending = !!sug && sug.status === 'pending'
 
@@ -298,25 +255,11 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
 
       <TabPanel idPrefix="arch" id="kod" value={tab}>
         <div className="arch-code">
-          <p className="subtle">
-            {customerView ? 'Kod salt okunur.' : 'Yalnız "flowchart" desteklenir: düğüm[etiket], A --> B, A -- metin --> B. "Canvas\'a uygula" kodu gerçek grafa çevirir.'}
-          </p>
-          <Textarea
-            className="arch-code-in"
-            aria-label="Mermaid kodu"
-            spellCheck={false}
-            rows={Math.min(18, Math.max(6, code.split('\n').length + 1))}
-            readOnly={customerView}
-            value={code}
-            error={codeError ?? undefined}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setCodeError(null)
-            }}
-          />
-          <Button variant="primary" size="sm" onClick={customerView ? () => setTab('gorsel') : applyCode}>
+          <p className="subtle">Kod salt okunur; diyagramı ajanlar günceller.</p>
+          <Textarea className="arch-code-in" aria-label="Mermaid kodu" spellCheck={false} rows={Math.min(18, Math.max(6, code.split('\n').length + 1))} readOnly value={code} />
+          <Button variant="primary" size="sm" onClick={() => setTab('gorsel')}>
             <GitBranch size={14} strokeWidth={1.75} aria-hidden="true" />
-            {customerView ? 'Canvas\'ta aç' : 'Canvas\'a uygula'}
+            Canvas'ta aç
           </Button>
         </div>
       </TabPanel>
@@ -368,7 +311,7 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
                     <X size={14} strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                 </div>
-                <QuestionForm question={pinQuestion} />
+                <p className="subtle">Cevaplamak için <Link to={`/sorular/${pinQuestion.id}`}>soru sayfasına</Link> gidin.</p>
               </div>
             )}
           </div>
@@ -405,15 +348,9 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
                   <span className="lg add" /> eklenen <span className="lg del" /> silinen
                 </p>
                 {sugPending && (
-                  <div className="arch-btns">
-                    <Button size="sm" variant="primary" onClick={() => accept(sug.id) && pushFlag({ channel: 'basari', title: 'Öneri kabul edildi', description: diagram.title })}>
-                      <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-                      Kabul
-                    </Button>
-                    <Button size="sm" variant="subtle" onClick={() => reject(sug.id) && pushFlag({ channel: 'bildirim', title: 'Öneri reddedildi', description: diagram.title })}>
-                      Ret
-                    </Button>
-                  </div>
+                  <p className="subtle">
+                    Bekleyen öneri; kabul/ret ajan akışında yapılır, bu ekran salt okunurdur.
+                  </p>
                 )}
               </section>
             )}
@@ -431,21 +368,6 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
                       Bağlı iş: <Link to={`/isler/${selIssue.id}`}>{selIssue.key} · {selIssue.title}</Link>
                     </p>
                   )}
-                  {!customerView && (
-                    <>
-                      <Textarea aria-label="Düğüm notu" label="CEO notu" placeholder='Örn. "burada ödeme adımı eksik"' rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
-                      <div className="arch-btns">
-                        <Button size="sm" variant="primary" disabled={!note.trim()} onClick={sendNote}>
-                          Değişiklik isteği gönder
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                  {sentNote === sel.id && (
-                    <p className="arch-ok" role="status">
-                      Değişiklik isteği gönderildi.
-                    </p>
-                  )}
                   {selRequests.length > 0 && (
                     <ul className="arch-reqs" aria-label="Gönderilen istekler">
                       {selRequests.map((r) => (
@@ -455,19 +377,9 @@ function DiagramView({ diagram }: { diagram: Diagram }) {
                       ))}
                     </ul>
                   )}
-                  {!customerView && (
-                    <div className="arch-pinform">
-                      <Input aria-label="İğneli soru başlığı" label="Bu düğüme soru iğnele" placeholder="Soru başlığı" value={pinTitle} onChange={(e) => setPinTitle(e.target.value)} />
-                      <div className="arch-btns">
-                        <Button size="sm" disabled={!pinTitle.trim()} onClick={addPin}>
-                          Soru aç ve iğnele
-                        </Button>
-                      </div>
-                    </div>
-                  )}
                 </>
               ) : (
-                <p className="subtle">Not bırakmak için bir düğüm seçin (Tab ile düğüme gidip Enter).</p>
+                <p className="subtle">Ayrıntı için bir düğüm seçin (Tab ile düğüme gidip Enter).</p>
               )}
             </section>
           </aside>

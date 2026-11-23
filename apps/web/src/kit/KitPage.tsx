@@ -55,7 +55,7 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
 /** Geliştirici için tek sayfa: tüm ortak bileşenler. Rota: /_kit */
 export function KitPage() {
   const { push, lifeSeconds, setLife } = useFlags()
-  const { openNotifications, setPalette, openQuick } = useOverlays()
+  const { openNotifications, setPalette } = useOverlays()
   const { theme, setTheme, motion, setMotion } = usePreferences()
 
   const [tab, setTab] = useState('a')
@@ -140,7 +140,7 @@ export function KitPage() {
         <div className="grid g3">
           <Card><h4>Modal</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="warn" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
           <Card><h4>Çekmece</h4><div className="u-margin-top-8"><Button size="sm" onClick={() => setDrawer(true)}>Aç</Button></div></Card>
-          <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button><Button size="sm" onClick={() => openQuick()}>Hızlı istek</Button></div></Card>
+          <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button></div></Card>
         </div>
         <Card className="u-margin-top-12">
           <h4>Flag</h4>

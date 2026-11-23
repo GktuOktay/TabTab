@@ -1,19 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Archive, X } from 'lucide-react'
-import { ChatWithClaudeButton, RecordChatSection } from '../chatdock/RecordChat'
-import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, Select, Textarea } from '../../ui'
-import { pushFlag } from '../../ui/flags'
+import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
 import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/selectors'
-import { useActions, useCustomerView, useGit, useIssue, useIssueChoices, useSubIssues } from '../../data'
+import { useCustomerView, useGit, useIssue, useSubIssues } from '../../data'
 import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
-import { PRIORITY_LABEL, moduleIdsOf, personOf, subCounts, type Ctx } from './model'
+import { PRIORITY_LABEL, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import { ClaimBadge } from '../work/ClaimBadge'
 import { DATA_SOURCE } from '../../repo'
@@ -84,8 +81,6 @@ export function IssueDetailPage() {
 function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
   const ctx = useCtxForProject(issue.projectId)
   const to = useScopedTo()
-  const { updateIssue: update, archiveIssue: archive } = useActions()
-  const [title, setTitle] = useState<string | null>(null)
   const parent = useIssue(issue.parentId ?? undefined).data
   const subsAll = useSubIssues(issue.id).filter((x) => !customer || x.visibility === 'customer')
   return (
@@ -94,57 +89,25 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
         crumbs: [{ label: 'İşler', to: to('/isler') }, ...(parent ? [{ label: parent.key, to: `/isler/${parent.id}` }] : []), { label: issue.key }],
         title: <KeyLine issue={issue} ctx={ctx} />,
         meta: <>{issue.paused && <span className="loz warn">Duraklatıldı</span>}<ClaimBadge issueId={issue.id} link /></>,
-        actions: !customer && (
-          <>
-            <ChatWithClaudeButton recordType="issue" recordId={issue.id} />
-            <Button
-              onClick={async () => {
-                if (!(await archive(issue.id)).ok) return
-                pushFlag({ channel: 'basari', title: `${issue.key} arşivlendi`, description: 'Silinmedi; arşivden geri alınabilir.' })
-              }}
-            >
-              <Archive size={16} strokeWidth={1.75} aria-hidden="true" /> Arşivle
-            </Button>
-          </>
-        ),
-      }}
+            }}
       actions={<PropertyPanel issue={issue} ctx={ctx} customer={customer} full />}
       links={!customer ? <IssueLinks issue={issue} /> : undefined}
       comments={!customer ? <Activity issue={issue} ctx={ctx} /> : undefined}
     >
-      <input
-        className="is-titleinput big"
-        aria-label="Başlık"
-        value={title ?? issue.title}
-        readOnly={customer}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => {
-          if (title !== null && title.trim()) update(issue.id, { title: title.trim() })
-          setTitle(null)
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
+      <h2 className="is-titleinput big">{issue.title}</h2>
       <section className="is-sec" aria-label="Açıklama">
         <h2 className="is-h3">Açıklama</h2>
-        <IssueEditor value={issue.description} readOnly={customer} onSave={(md) => update(issue.id, { description: md })} />
+        <IssueEditor value={issue.description} />
       </section>
-      <SubIssues parent={issue} subs={subsAll} ctx={ctx} customer={customer} />
+      <SubIssues parent={issue} subs={subsAll} ctx={ctx} />
       {!customer && <Relations issue={issue} />}
       <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} />
-      {!customer && <RecordChatSection recordType="issue" recordId={issue.id} />}
     </DetailLayout>
   )
 }
 
-function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue[]; ctx: Ctx; customer: boolean }) {
-  const { createIssue: create } = useActions()
-  const [v, setV] = useState('')
+function SubIssues({ parent, subs, ctx }: { parent: Issue; subs: Issue[]; ctx: Ctx }) {
   const [c0, c1] = subCounts(subs.map((s) => ({ ...s, parentId: parent.id }))).get(parent.id) ?? [0, 0]
-  const add = () => {
-    if (!v.trim()) return
-    void create({ projectId: parent.projectId, title: v.trim(), parentId: parent.id, status: 'todo', moduleIds: moduleIdsOf(parent), cycleId: parent.cycleId, visibility: parent.visibility })
-    setV('')
-  }
   return (
     <section className="is-sec" aria-label="Alt işler">
       <h2 className="is-h3">
@@ -160,51 +123,31 @@ function SubIssues({ parent, subs, ctx, customer }: { parent: Issue; subs: Issue
           </li>
         ))}
       </ul>
-      {!customer && (
-        <form className="is-addsub" onSubmit={(e) => { e.preventDefault(); add() }}>
-          <input aria-label="Alt iş başlığı" placeholder="Alt iş ekle…" value={v} onChange={(e) => setV(e.target.value)} />
-          <Button size="sm" type="submit">Alt iş ekle</Button>
-        </form>
-      )}
     </section>
   )
 }
 
-function RelationRow({ rel, onRemove }: { rel: Issue['relations'][number]; onRemove: () => void }) {
+function RelationRow({ rel }: { rel: Issue['relations'][number] }) {
   const t = useIssue(rel.issueId).data
   return (
     <li className="is-row">
       <span className="loz def">{REL_LABEL[rel.type]}</span>
       <span className="is-key">{t?.key}</span>
       <Link className="is-title" to={`/isler/${rel.issueId}`}>{t?.title ?? rel.issueId}</Link>
-      <Button size="sm" variant="subtle" icon aria-label={`${t?.key ?? ''} ilişkisini kaldır`} onClick={onRemove}>
-        <X size={14} strokeWidth={1.75} aria-hidden="true" />
-      </Button>
     </li>
   )
 }
 
 function Relations({ issue }: { issue: Issue }) {
-  const [armed, setArmed] = useState(false)
-  const choices = useIssueChoices(issue.projectId, armed)
-  const { addRelation: add, removeRelation: remove } = useActions()
-  const [type, setType] = useState<RelationType>('blocks')
-  const [target, setTarget] = useState('')
-  const options = choices.filter((x) => x.id !== issue.id && !issue.relations.some((r) => r.issueId === x.id))
   return (
     <section className="is-sec" aria-label="İlişkiler">
       <h2 className="is-h3">İlişkiler</h2>
       {issue.relations.length === 0 && <p className="subtle">İlişki yok.</p>}
       <ul className="is-rows">
         {issue.relations.map((r) => (
-          <RelationRow key={r.issueId} rel={r} onRemove={() => void remove(issue.id, r.issueId)} />
+          <RelationRow key={r.issueId} rel={r} />
         ))}
       </ul>
-      <div className="is-reladd">
-        <Select aria-label="İlişki türü" value={type} onChange={(e) => setType(e.target.value as RelationType)} options={(Object.keys(REL_LABEL) as RelationType[]).map((k) => ({ value: k, label: REL_LABEL[k] }))} />
-        <Select aria-label="Hedef iş" onFocus={() => setArmed(true)} onMouseDown={() => setArmed(true)} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="İş seçin" options={options.map((o) => ({ value: o.id, label: `${o.key} · ${o.title}` }))} />
-        <Button size="sm" disabled={!target} onClick={() => void add(issue.id, type, target).then((r) => r.ok && setTarget(''))}>İlişki ekle</Button>
-      </div>
     </section>
   )
 }
@@ -337,9 +280,7 @@ export function FeedList({ issueId, ctx, filter }: { issueId: string; ctx: Ctx; 
 }
 
 export function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
-  const { addIssueComment: addComment } = useActions()
   const [f, setF] = useState<Filter>('all')
-  const [text, setText] = useState('')
   const http = DATA_SOURCE === 'http'
   const entries = useMemo(() => (http ? [] : timeline(issue).filter((e) => f === 'all' || (f === 'comments' ? e.kind === 'comment' : e.kind === 'activity'))), [http, issue, f])
   return (
@@ -362,10 +303,6 @@ export function Activity({ issue, ctx }: { issue: Issue; ctx: Ctx }) {
           {entries.length === 0 && <li className="subtle">Kayıt yok.</li>}
         </ol>
       )}
-      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; const t = text; setText(''); void addComment(issue.id, t).then((r) => { if (!r.ok) setText(t) }) }}>
-        <Textarea label="Yorum yaz" value={text} onChange={(e) => setText(e.target.value)} rows={3} />
-        <Button type="submit" variant="primary" size="sm" disabled={!text.trim()}>Yorum ekle</Button>
-      </form>
     </div>
   )
 }

@@ -158,7 +158,7 @@ describe('proje bilgi kartları ve formu', () => {
     expect(screen.getAllByText('Açık iş').length).toBe(4)
     expect(screen.getAllByText('İmza').length).toBe(4)
     expect(screen.getByText('Beklemede')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Yeni proje/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Yeni proje/ })).toBeNull()
   })
 
   it('Yeni proje formu adsız kaydetmez, adla proje oluşturur', async () => {
@@ -192,17 +192,15 @@ describe('proje bilgi kartları ve formu', () => {
     expect(screen.getByText(/http:\/\/ ya da https/)).toBeTruthy()
   })
 
-  it('Proje bilgileri kartı alanları gösterir ve Düzenle çağırır', () => {
-    let edited = false
+  it('Proje bilgileri kartı alanları gösterir, düzenleme düğmesi yoktur', () => {
     function C() {
       const p = useStore.getState().projects[0]
       const stats = useProjectStats([p])
-      return <ProjectInfoCard p={p} stats={stats[p.id]} onEdit={() => (edited = true)} />
+      return <ProjectInfoCard p={p} stats={stats[p.id]} />
     }
     wrap(<C />)
     expect(screen.getByText('Proje bilgileri')).toBeTruthy()
     expect(screen.getByText('Canlı site')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Düzenle/ }))
-    expect(edited).toBe(true)
+    expect(screen.queryByRole('button', { name: /Düzenle/ })).toBeNull()
   })
 })

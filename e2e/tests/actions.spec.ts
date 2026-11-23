@@ -19,12 +19,12 @@ test('KA-28: karar kabulü (passkey), iş yorumu, denetim listesi', async ({ ceo
   await expect(ceo.getByText('Kabul edildi').first()).toBeVisible()
   expect((await api.call('GET', `/decisions/${dec.json.id}`)).json.status).toBe('accepted')
 
-  // İş: yorum arayüzden, taşıma API'den.
+  // İş: yorum ve taşıma API'den; arayüz yalnız gösterir.
   const issue = (await api.ok(api.call('POST', '/issues', { body: { projectId: p.id, title: `Eylem işi ${code}` } }))).json
+  await api.ok(api.call('POST', `/issues/${issue.id}/comments`, { body: { text: 'E2E yorumu' } }))
   await ceo.goto(`/isler/${issue.id}`)
-  await ceo.getByLabel('Yorum yaz').fill('E2E yorumu')
-  await ceo.getByRole('button', { name: 'Yorum ekle' }).click()
   await expect(ceo.getByText('E2E yorumu').first()).toBeVisible()
+  await expect(ceo.getByLabel('Yorum yaz')).toHaveCount(0)
   const cur = await api.ok(api.call('GET', `/issues/${issue.id}`))
   const moved = await api.call('POST', `/issues/${issue.id}:move`, { match: cur.etag!, body: { status: 'doing' } })
   expect(moved.status, JSON.stringify(moved.json)).toBe(200)

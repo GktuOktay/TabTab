@@ -79,8 +79,6 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   ceo: async ({ ceoPage, viewport }, use) => {
     await waitForBudget()
     await ceoPage.goto('/healthz')
-    // Tek sayfa tüm testlerde paylaşılır: önceki testin açık bıraktığı sohbet kutuları (localStorage) düğmeleri örtmesin.
-    await ceoPage.evaluate(() => localStorage.removeItem('tabtab.chatdock.v1'))
     // Görünüm alanı da paylaşılır: dar ekran deneyen test (375px) sonrakileri mobil düzende bırakmasın.
     if (viewport) await ceoPage.setViewportSize(viewport)
     await use(ceoPage)

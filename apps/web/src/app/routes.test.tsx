@@ -26,7 +26,6 @@ const GLOBAL: Array<[string, string]> = [
   ['/mimari', 'Mimari'],
   ['/plan', 'Plan'],
   ['/ajanlar', 'Ajanlar'],
-  ['/sohbet', 'Sohbet'],
   ['/raporlar', 'Raporlar'],
   ['/teslimler', 'Teslimler'],
   ['/riskler', 'Riskler'],
@@ -115,7 +114,7 @@ describe('rotalar', () => {
     expect(within(nav).queryByRole('button', { name: /^Sorular/ })).toBeNull()
     for (const g of ['Çalışma', 'Bilgi', 'Müşteri']) expect(within(nav).getByRole('group', { name: g })).toBeTruthy()
     expect(within(nav).getAllByRole('link', { name: /^Projeler/ })).toHaveLength(1)
-    for (const l of ['İşler', 'Plan', 'Ajanlar', 'Sohbet', 'Sorular', 'Kararlar', "Spec'ler", 'Belgeler', 'Mimari', 'Raporlar', 'İsterler', 'Teslimler', 'Riskler']) {
+    for (const l of ['İşler', 'Plan', 'Ajanlar', 'Sorular', 'Kararlar', "Spec'ler", 'Belgeler', 'Mimari', 'Raporlar', 'İsterler', 'Teslimler', 'Riskler']) {
       expect(within(nav).getAllByRole('link', { name: new RegExp(`^${l}`) }).length).toBe(1)
     }
     expect(within(nav).queryByRole('link', { name: /^Özet/ })).toBeNull()

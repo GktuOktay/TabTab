@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashPassword, passwordIssue, SCRYPT, verifyPassword } from '../../src/auth/password.js'
 import { LOCK_AFTER, RESET_TTL_MS } from '../../src/auth/password-auth.js'
@@ -75,6 +78,24 @@ describe('ilk süper admin (yalnız bir kez; loopback ya da kurulum kodu)', () =
     expect(ok.res.statusCode, ok.res.body).toBe(200)
     const again = await env.setupAdmin({ remoteAddress: LAN, setupCode: code })
     expect(again.res.statusCode).toBe(409)
+  })
+
+  it('kurulum kodu veri dizinine de yazılır (0600), koşul aynı kalır; admin oluşunca dosya silinir', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-code-'))
+    try {
+      env = identityEnv({ TABTAB_DATA_DIR: dir })
+      const code = env.services.password.setupCode()!
+      const f = join(dir, 'setup-code.txt')
+      expect(readFileSync(f, 'utf8').trim()).toBe(code)
+      expect(statSync(f).mode & 0o777).toBe(0o600)
+      // dosyadaki kod da yetmez: LAN'dan yanlış kod yine 403, doğru kod 200 (tek kullanımlık)
+      expect((await env.setupAdmin({ remoteAddress: LAN, setupCode: 'aaaaa-bbbbb-ccccc-ddddd' })).res.statusCode).toBe(403)
+      expect((await env.setupAdmin({ remoteAddress: LAN, setupCode: code })).res.statusCode).toBe(200)
+      expect(existsSync(f)).toBe(false)
+    } finally {
+      await env?.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('zayıf parola 422 (admin oluşmaz); Origin zorunlu', async () => {

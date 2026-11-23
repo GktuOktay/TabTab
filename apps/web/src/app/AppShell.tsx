@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react'
+import { Suspense } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Eye } from 'lucide-react'
 import { FlagHost, Skeleton, cx, useEscape } from '../ui'
@@ -11,16 +11,11 @@ import { StatusBar } from './StatusBar'
 import { NotificationHost } from './NotificationHost'
 import { CommandHost } from './CommandHost'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
-import { QuickRequestModal } from './QuickRequestModal'
-import { ProjectFormHost } from './ProjectFormHost'
-import { DATA_SOURCE } from '../repo'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
 import { useBrowserNotify } from './browserNotify'
 import { useLiveEvents } from '../data/live'
 
-// Sohbet kutuları api-contract (zod) ister: ana pakete girmez, http modunda tembel yüklenir (zodConfig.ts, CSP/Trusted Types).
-const ChatDock = DATA_SOURCE === 'http' ? lazy(() => import('../features/chatdock/ChatDock').then((m) => ({ default: m.ChatDock }))) : null
 
 /** Üç sabit çerçeve (üst çubuk, sol menü, durum çubuğu) + içerik + genel katmanlar. */
 export function AppShell() {
@@ -61,13 +56,6 @@ export function AppShell() {
       <FlagHost />
       <CommandHost />
       <NotificationHost />
-      <QuickRequestModal />
-      <ProjectFormHost />
-      {ChatDock && (
-        <Suspense fallback={null}>
-          <ChatDock />
-        </Suspense>
-      )}
     </>
   )
 }

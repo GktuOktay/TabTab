@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   await app.listen({ host: config.host, port: config.port })
   // ADR-0008: süper admin yokken, LAN ele geçirmeye karşı tek kullanımlık kurulum kodu günlüğe basılır (loopback'ten kod gerekmez).
   const setupCode = services.password.setupCode()
-  if (setupCode) logger.warn(`İlk kurulum: süper admin yalnız bu makineden ya da şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic)`)
+  if (setupCode) logger.warn(`İlk kurulum: süper admin yalnız bu makineden ya da şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic). Kod ayrıca ${config.dataDir}/setup-code.txt dosyasındadır.`)
 }
 
 main().catch((err: unknown) => {

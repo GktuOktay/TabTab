@@ -118,7 +118,8 @@ describe('Belgeler (http)', () => {
     expect(body.innerHTML).not.toMatch(/onerror|<script/)
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined()
     expect(container.querySelector('.b3-body')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Düzenle' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Düzenle' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Yeni belge/ })).toBeNull()
   })
 
   it('Geri bağlantılar sekmesi: sunucudaki bağlayan belgeler listelenir', async () => {
@@ -126,34 +127,6 @@ describe('Belgeler (http)', () => {
     fireEvent.click(await screen.findByRole('tab', { name: /Geri bağlantılar/ }))
     const list = await screen.findByRole('list', { name: 'Geri bağlantılar' })
     expect(within(list).getByRole('link', { name: /Bağlanan belge/ }).getAttribute('href')).toBe(`/belgeler/${G1}`)
-  })
-
-  it('Düzenle: markdown modunda değişiklik "yeni sürüm olarak kaydet" ile If-Match + PATCH gider', async () => {
-    await mount(`/belgeler/${D1}`)
-    fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }))
-    const save = await screen.findByRole('button', { name: 'Yeni sürüm olarak kaydet' })
-    expect((save as HTMLButtonElement).disabled).toBe(true) // değişiklik yok
-    fireEvent.click(await screen.findByRole('radio', { name: 'Markdown' }))
-    const ta = await screen.findByLabelText('Markdown metni')
-    fireEvent.change(ta, { target: { value: '# Yeni\n\nbkz [[SR-DOK7]]\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' } })
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Yeni sürüm olarak kaydet' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.change(screen.getByLabelText('Değişiklik notu'), { target: { value: 'bağ eklendi' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Yeni sürüm olarak kaydet' }))
-    await waitFor(() => expect(patched).toBeTruthy())
-    expect(patched!.headers.get('if-match')).toBe(`W/"${D1}:2"`)
-    expect(patched!.body).toEqual({ body: '# Yeni\n\nbkz [[SR-DOK7]]\n\n```mermaid\nflowchart LR\n  A --> B\n```\n', summary: 'bağ eklendi' })
-  })
-
-  it('Yeni belge: şablon seçilince başlık ve gövde şablondan gelir, tür şablondan', async () => {
-    await mount('/belgeler')
-    fireEvent.click(await screen.findByRole('button', { name: /Yeni belge/ }))
-    const sel = await screen.findByRole('combobox', { name: 'Şablon' })
-    await waitFor(() => expect(within(sel).getByRole('option', { name: 'ADR (mimari karar)' })).toBeTruthy())
-    fireEvent.change(sel, { target: { value: 'adr' } })
-    expect((screen.getByLabelText('Belge başlığı') as HTMLInputElement).value).toBe('ADR: karar başlığı')
-    fireEvent.click(within(screen.getByRole('form', { name: 'Yeni belge' })).getByRole('button', { name: 'Oluştur' }))
-    await waitFor(() => expect(created).toBeTruthy())
-    expect(created).toMatchObject({ title: 'ADR: karar başlığı', kind: 'adr', body: '# ADR: karar başlığı\n\n## Bağlam\n' })
   })
 
   it('Sürümler sekmesi: sürüm listesi ve iki sürüm arası satır farkı', async () => {
