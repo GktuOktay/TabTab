@@ -1,66 +1,73 @@
 # Runner kurulumu
 
-Runner, siz yokken ajan işlerini kendiliğinden sürdüren isteğe bağlı bileşendir. Bir soruyu cevapladığınızda, bir onay verdiğinizde ya da bir iş atandığında uyanır ve aynı konuşmadan devam eder. Beklerken Claude kullanmaz, token harcamaz.
+**Runner**, sen yokken ajanları çalıştıran küçük bir yardımcıdır. Bir soruyu cevaplayınca ya da bir onay verince ajanı uyandırır. Beklerken hiçbir şey harcamaz.
 
-GUI (Claude masaüstü uygulaması) ile çalışıyorsanız runner şart değildir. Kurmadan da TabTab'ı kullanabilirsiniz.
+:::flow
+:mouse-pointer-click: Sen cevap verirsin
+:zap: Runner ajanı uyandırır
+:play: Ajan devam eder
+:::
 
-## Ne gerekir?
+> 💡 Runner isteğe bağlıdır. Kurmadan da TabTab'ı kullanırsın. Varsayılan olarak **kapalıdır**.
 
-- TabTab Docker yığını çalışıyor olmalı.
-- Bir Claude hesabı (Pro/Max aboneliği) ya da bir Anthropic API anahtarı.
-- Kurulum sihirbazındaki **Claude'u bağla** adımı yapılmış olmalı. O adımın verdiği komut runner'ın TabTab anahtarını da yazar.
+## :list-checks: Ne gerekir? {#gerekenler}
 
-## 1. Runner'ın TabTab anahtarı
+- :play: TabTab çalışıyor olmalı (`http://localhost:7300`).
+- :user-round: Bir Claude hesabı (Pro ya da Max) ya da bir Anthropic API anahtarı.
+- :plug: [Claude'u bağla](/yardim/mcp-baglantisi#baglan) adımı yapılmış olmalı.
 
-**Claude'u bağla** komutunu çalıştırdıysanız bu adım tamamdır. Komut çıktısında "runner anahtarı da yazıldı" yazar.
+## :key-round: 1. Runner'a TabTab anahtarı ver {#anahtar}
 
-Yazmadıysa elle verin:
+**Claude'u bağla** komutunu çalıştırdıysan bu adım **bitti**. Komut runner'ın anahtarını da yazar.
+
+Yazmadıysa elle ver:
 
 ```bash
 docker exec -i tabtab-single-runner-1 /usr/local/bin/runner-entrypoint set-token < ~/.config/tabtab/claude-code.token
 ```
 
-## 2. Runner'ın Claude girişi (bir kez)
+## :lock: 2. Runner'ı Claude'a giriş yaptır (bir kez) {#giris}
 
-Terminalde çalıştırın:
+1. Terminalde bunu çalıştır:
 
 ```bash
 docker exec -it tabtab-single-runner-1 claude login
 ```
 
-1. Tema sorusunda Enter'a basın ("Auto" yeterli).
-2. Giriş yöntemi olarak **Claude hesabı (abonelik)** seçin.
-3. Çıkan bağlantıyı tarayıcıda açın, hesabınızla onaylayın.
-4. Tarayıcı bir kod gösterirse terminale yapıştırıp Enter'a basın.
-5. "Login successful" görünce `Ctrl+C` ile çıkabilirsiniz.
+2. Tema sorusunda Enter'a bas.
+3. Giriş yöntemi olarak **Claude hesabı (abonelik)** seç.
+4. Çıkan bağlantıyı tarayıcıda aç ve hesabınla onayla.
+5. Tarayıcı bir kod gösterirse terminale yapıştır ve Enter'a bas.
+6. "Login successful" yazınca `Ctrl+C` ile çık.
 
-Giriş runner'ın kalıcı diskinde saklanır. Runner ya da Docker yeniden başlasa da tekrar gerekmez.
+> 💡 Giriş kalıcıdır. Yeniden başlatsan da tekrar gerekmez.
 
-**API anahtarıyla:** Giriş yerine TabTab klasöründeki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyip yığını yeniden başlatın.
+**API anahtarıyla:** giriş yerine TabTab klasöründeki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını yaz. Sonra `docker compose up -d` çalıştır.
 
-## 3. Runner'ı açın
+## :power: 3. Runner'ı aç {#ac}
 
-Runner varsayılan olarak **kapalıdır**. Sol menüdeki **Ajanlar** sayfasında, **Runner** kartından:
+1. Sol menüden **Ajanlar** sayfasını aç.
+2. **Runner** kartındaki **Aç** anahtarını aç.
+3. Hangi projelerde çalışacağını seç.
+4. İstersen günlük sınır ya da sessiz saat belirle.
 
-- **Aç** anahtarını açın.
-- Hangi projelerde çalışacağını seçin.
-- Günlük token sınırını belirleyin (varsayılan 2 milyon).
-- İsterseniz sessiz saat ekleyin.
+## :circle-check: Çalışıyor mu? {#kontrol}
 
-## Çalıştığını nasıl anlarım?
-
-- Ajanlar sayfasında runner'ın çalıştırmaları, harcadığı token ve önbellek isabet oranı görünür.
-- Terminalden son kayıtlara bakabilirsiniz:
+Ajanlar sayfasında Runner'ın çalıştırmaları görünür. Terminalden son kayıtlara bakmak için:
 
 ```bash
 docker logs --tail 20 tabtab-single-runner-1
 ```
 
-## Sorunlar
+## :wrench: Sorun giderme {#sorunlar}
 
-| Kayıtta görünen | Ne yapmalı |
+| Kayıtta ne yazıyor | Ne yap |
 |---|---|
-| `token yok (/state/agent.token)` | 1. adımı yapın. |
-| `Claude Code oturumu yok` | 2. adımı yapın. |
-| Hiç çalıştırma yok | Ajanlar sayfasında runner açık mı ve proje listesinde mi, bakın. |
-| `runner_cap` bildirimi | Günlük token sınırı doldu; ertesi gün sürer ya da sınırı artırın. |
+| `token yok (/state/agent.token)` | 1. adımı yap. |
+| `Claude Code oturumu yok` | 2. adımı yap. |
+| Hiç çalıştırma yok | Ajanlar sayfasında Runner açık mı ve projen listede mi? |
+| `runner_cap` bildirimi | Günlük sınır doldu. Yarın devam eder ya da sınırı artır. |
+
+:::details Teknik ayrıntı
+Runner konteyneri `tabtab-single-runner-1` adını taşır. Token ortam değişkenine konmaz. Hacimde 0600 izinli bir dosyada durur (`/state/agent.token`). Günlük token sınırı varsayılan 2 milyondur. Runner uzun kural listesi yerine ajana yalnız "önce `get_agent_guide` çağır" der. Ajanlar sayfasında harcanan token ve önbellek isabet oranı da görünür.
+:::
