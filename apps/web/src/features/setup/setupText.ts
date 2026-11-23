@@ -22,12 +22,27 @@ export const GUIDE_DATA_IMPORT = '/yardim/gecis#hazirlik'
 
 export const STEP_ORDER: StepKey[] = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti']
 
+/** Ekranlar: çekirdek akış (hos → admin → yedek → bitti) + "Sonraki adımlar" + isteğe bağlı ek sihirbazlar (`?s=`). */
+export type ScreenKey = 'hos' | 'admin' | 'yedek' | 'bitti' | 'sonraki' | 'proje' | 'ajan' | 'bildirim' | 'ortam' | 'runner'
+export const CORE_FLOW = ['hos', 'admin', 'yedek', 'bitti'] as const
+/** Ek sihirbaz ekranları (Sonraki adımlar kartlarından açılır); `aktarim` ve `penpot` kendi rotalarındadır. */
+export const FOLLOW_UP: ScreenKey[] = ['proje', 'ajan', 'bildirim', 'ortam', 'runner']
+export const ROUTE_IMPORT = '/baslangic/aktarim'
+export const ROUTE_PENPOT = '/baslangic/penpot'
+export const NEXT_URL = '/baslangic?s=sonraki'
+
+/** Sunucuda kurulum kodunu okuma komutları (kod sunucu günlüğünde ve veri hacmindeki `setup-code.txt` dosyasındadır). */
+export const CODE_CMD_LOGS = `./stack tabtab logs tabtab | grep 'kurulum kodu'`
+export const CODE_CMD_FILE = './stack tabtab setup-code'
+export const CODE_CMD_DOCKER_LOGS = `docker compose --project-name tabtab logs tabtab | grep 'kurulum kodu'`
+export const CODE_CMD_DOCKER_FILE = 'docker compose --project-name tabtab exec tabtab cat /data/setup-code.txt'
+
 export const STEPS: Record<StepKey, StepInfo> = {
   admin: {
     title: 'Süper admin oluştur',
     short: 'Süper admin',
-    what: 'Kullanıcı adı ve parolanızı seçersiniz. Bu hesap TabTab\'ın tek süper adminidir: giriş, imza ve onaylar bu oturumla yapılır.',
-    why: 'TabTab yerel, tek kullanıcılı bir web uygulamasıdır; giriş parolayladır. İlk kurulum yalnız bu makineden (ya da sunucu günlüğündeki kurulum koduyla) yapılabilir; böylece ağdaki başkası süper admin olamaz. Passkey isteğe bağlı bir ek giriş yöntemidir (Ayarlar > Güvenlik).',
+    what: 'Bir kullanıcı adı ve parola seçin; hepsi bu. Bu hesap TabTab\'ın tek süper adminidir: giriş, imza ve onaylar bu hesapla yapılır.',
+    why: 'TabTab yerel, tek kullanıcılı bir web uygulamasıdır; giriş parolayladır. İlk kurulum yalnız bu makineden (ya da sunucuda yazan tek kullanımlık kurulum koduyla) yapılabilir; böylece ağdaki başkası süper admin olamaz. Passkey isteğe bağlı bir ek giriş yöntemidir (Ayarlar > Güvenlik).',
   },
   ortam: {
     title: 'Ortam kontrolü',
@@ -36,22 +51,22 @@ export const STEPS: Record<StepKey, StepInfo> = {
     why: 'Bu ayarlardan biri yanlışsa yedekler alınmaz ya da denetim zinciri bağımsız kanıt üretemez. Yalnız yerel kullanımda http://localhost kabul edilir (uyarı); ağa açıkken TLS gerekir.',
   },
   yedek: {
-    title: 'Yedekleme',
+    title: 'Yedekleriniz nereye gider?',
     short: 'Yedekleme',
-    what: 'Yedek işinin ayarı doğrulanır: yedek dizini yazılabilir mi, age alıcı (açık) anahtarı var mı, age çalışıyor mu. İsterseniz şimdi bir test yedeği alırsınız.',
-    why: 'Yedek, veritabanı bozulursa tek geri dönüş yoludur. Çalıştığını ilk günde görmek, ihtiyaç anında görmekten çok daha ucuzdur.',
+    what: 'TabTab her gün kendiliğinden yedek alır. Burada yedeklerin nerede durduğunu ve her şeyin hazır olup olmadığını görürsünüz. Hiçbir şey yapmanız gerekmez.',
+    why: 'Yedek, veritabanı bozulursa tek geri dönüş yoludur. Çalıştığını ilk günde görmek, ihtiyaç anında görmekten çok daha ucuzdur. Bu adım isteğe bağlıdır; sonra da bakabilirsiniz.',
   },
   proje: {
-    title: 'İlk proje',
-    short: 'İlk proje',
-    what: 'İlk projenizi adı, kodu (2-5 büyük harf) ve isteğe bağlı logoyla oluşturursunuz. Veriyi BookStack ya da Plane\'den aktaracaksanız bu adımı atlayın.',
-    why: 'İşler, sorular, speclar ve belgeler bir projeye bağlıdır; proje olmadan Pano boş kalır.',
+    title: 'Proje oluştur',
+    short: 'Proje',
+    what: 'Projenizi adı, kodu (2-5 büyük harf) ve isteğe bağlı logoyla oluşturursunuz. Proje olmadan da TabTab\'ı kullanmaya başlayabilirsiniz; veriyi BookStack ya da Plane\'den aktaracaksanız bu adıma gerek yok.',
+    why: 'İşler, sorular, speclar ve belgeler bir projeye bağlıdır; proje olmadan Pano boş kalır. İstediğiniz zaman sonra da ekleyebilirsiniz.',
   },
   ajan: {
-    title: 'Ajan bağlantısı',
-    short: 'Ajan',
-    what: 'Bir ajan hesabı ve token oluşturursunuz (düz token yalnız bir kez gösterilir). Claude Code\'u TabTab MCP\'ye bağlamak için kopyalanabilir komutlar verilir ve bağlantı canlı test edilir.',
-    why: 'TabTab\'ın değeri, ajanların işi TabTab üzerinden yapmasıdır. Token kapsamı, projesi ve süresi sınırlıdır; böylece ajan yalnız izin verdiğiniz yere dokunur.',
+    title: 'Claude\'u bağla',
+    short: 'Claude',
+    what: 'Tek tıkla Claude için bir anahtar (token) oluşturursunuz: tüm projelerde, 1 yıl geçerli. İsterseniz "Özelleştir" ile süreyi ve projeleri seçersiniz. Sonra Claude Code\'u bağlayan hazır komutları kopyalarsınız.',
+    why: 'TabTab\'ın değeri, ajanların işi TabTab üzerinden yapmasıdır. Düz token yalnız bir kez gösterilir; istediğiniz an Ayarlar > Ajanlar\'dan iptal edebilirsiniz.',
   },
   bildirim: {
     title: 'Bildirimler',
@@ -62,8 +77,8 @@ export const STEPS: Record<StepKey, StepInfo> = {
   aktarim: {
     title: 'Veri aktarımı',
     short: 'Veri aktarımı',
-    what: 'BookStack ve Plane\'deki mevcut veriyi TabTab\'a taşıyan komutların kontrol listesi. Önce deneme (--dry-run), sonra gerçek aktarım, sonra doğrulama.',
-    why: 'Eski kayıtlarınızı elle yeniden yazmak yerine bir kez aktarıp doğrulamak güvenlidir. Gerek yoksa bu adımı atlayın.',
+    what: 'BookStack ve Plane\'deki mevcut veriyi TabTab\'a taşır. Önce deneme (--dry-run), sonra gerçek aktarım, sonra doğrulama.',
+    why: 'Eski kayıtlarınızı elle yeniden yazmak yerine bir kez aktarıp doğrulamak güvenlidir. Gerek yoksa bu sihirbazı hiç açmayın.',
   },
   penpot: {
     title: 'Penpot',
@@ -80,7 +95,7 @@ export const STEPS: Record<StepKey, StepInfo> = {
   bitti: {
     title: 'Bitti',
     short: 'Bitti',
-    what: 'Kurulum özetini görürsünüz. Atladığınız isteğe bağlı adımlar sonra Ayarlar > "Kurulum" kartından sürdürülür.',
+    what: 'Kurulum tamam. Atladığınız isteğe bağlı sihirbazlar sonra Ayarlar > "Kurulum" kartından sürdürülür.',
     why: 'Sistem hazır; bundan sonra Pano\'dan kullanıma başlarsınız.',
   },
 }
@@ -142,4 +157,21 @@ export const IMPORT_SOURCES: Array<{ id: 'bookstack' | 'plane'; title: string; c
       { key: 'plVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify --source plane /data/import/plane.json' },
     ],
   },
+]
+
+/** "Sonraki adımlar" kartları. `to`: rota ya da `?s=` ekranı. */
+export interface NextCard {
+  id: StepKey
+  title: string
+  text: string
+  to: string
+}
+export const NEXT_CARDS: NextCard[] = [
+  { id: 'proje', title: 'Proje oluştur', text: 'İşlerinizi, sorularınızı ve belgelerinizi toplayacağınız ilk proje.', to: '/baslangic?s=proje' },
+  { id: 'ajan', title: 'Claude\'u bağla', text: 'Tek tıkla anahtar oluşturun; Claude Code TabTab\'ı kullanmaya başlasın.', to: '/baslangic?s=ajan' },
+  { id: 'aktarim', title: 'Eski verileri taşı', text: 'BookStack ya da Plane\'den kayıtlarınızı adım adım aktarın.', to: ROUTE_IMPORT },
+  { id: 'penpot', title: 'Penpot\'u bağla', text: 'Tasarım dosyalarınıza işten ve specten tek tıkla ulaşın.', to: ROUTE_PENPOT },
+  { id: 'bildirim', title: 'Bildirimler', text: 'Sizi bekleyen soru ve imzalar için tarayıcı bildirimi.', to: '/baslangic?s=bildirim' },
+  { id: 'ortam', title: 'Sistem kontrolü', text: 'Adres, TLS, veri ve yedek klasörleri yolunda mı, bir bakın.', to: '/baslangic?s=ortam' },
+  { id: 'runner', title: 'Runner', text: 'Ajan işlerini sizin yerinize başlatan isteğe bağlı bileşen.', to: '/baslangic?s=runner' },
 ]

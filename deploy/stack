@@ -257,7 +257,7 @@ doctor() {
   sect 'Sıradaki adımlar'
   if ((${#next[@]} == 0)); then
     printf '  Hazır görünüyor. Tarayıcıda adresi açın (yerel mod: http://localhost:3000, TLS: https://tabtab.home.arpa); kurulum sihirbazı (/baslangic) süper admin oluşturmanızı ister.\n'
-    printf '  Başka cihazdan kuruyorsanız sunucu günlüğündeki kurulum kodu gerekir: ./stack tabtab logs tabtab | grep "kurulum kodu"\n'
+    printf '  Başka cihazdan kuruyorsanız sunucu günlüğündeki kurulum kodu gerekir: ./stack tabtab setup-code  (ya da: ./stack tabtab logs tabtab | grep "kurulum kodu")\n'
   else
     local i=1 n
     for n in "${next[@]}"; do printf '  %d. %s\n' "$i" "$n"; i=$((i+1)); done
@@ -307,6 +307,10 @@ case "$cmd" in
     # Docker soketi yalnız yönetici kullanıcıda olduğundan kodlar yalnız buradan üretilebilir (§10.1, §11.6; ADR-0008).
     load_release
     compose exec -T tabtab node apps/server/dist/cli.js "$cmd" ;;
+  setup-code)
+    # İlk kurulum kodunu okur (süper admin oluşana kadar veri hacminde `setup-code.txt`; sonra dosya silinir). Yalnız okur.
+    load_release
+    compose exec -T tabtab sh -c 'cat /data/setup-code.txt 2>/dev/null || { echo "Kurulum kodu yok: süper admin zaten oluşturulmuş olabilir." >&2; exit 1; }' ;;
   import-put)
     # Döküm host'tan stdin ile akar: dosya konteyner kullanıcısına ait olur, kopyalama aracı gerekmez.
     load_release
@@ -360,5 +364,5 @@ case "$cmd" in
     # İlk kurulum kodu satırı (süper admin yokken sunucu günlüğüne basılır) ayrıca vurgulanır.
     code="$(compose logs --no-log-prefix tabtab 2>/dev/null | grep -F 'İlk kurulum' | tail -n 1 || true)"
     [[ -n "$code" ]] && printf '\n== İlk kurulum kodu satırı ==\n%s\n' "$code" ;;
-  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|reset-password|enroll-code|recover|backup|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
+  *) die "kullanım: ./stack {up|verify|update|restore|down|status|logs [servis]|reset-password|enroll-code|recover|backup|setup-code|import-put|import-bookstack|import-plane|import-verify|doctor}" ;;
 esac
