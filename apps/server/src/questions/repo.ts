@@ -39,6 +39,10 @@ export interface QuestionRow {
   spec_json?: string | null
   recommended_json?: string | null
   round_id?: string | null
+  /** Sorunun ait olduğu iş kaydı; yoksa soruyu soran runner çalışmasının oturum anahtarı (`kind:id`). Oturum anahtarı: üst kayıt, kaynak, soru kendisi. */
+  parent_kind?: string | null
+  parent_id?: string | null
+  origin_session_key?: string | null
 }
 
 /** API durumu: `open` + netleştirme bekliyor = `clarification_requested`. */
@@ -174,10 +178,10 @@ export class QuestionRepo {
   insertQuestion(r: QuestionRow): void {
     this.db
       .prepare(
-        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification, kind, spec_json, recommended_json, round_id)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification, @kind, @spec_json, @recommended_json, @round_id)`,
+        `INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification, kind, spec_json, recommended_json, round_id, parent_kind, parent_id, origin_session_key)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification, @kind, @spec_json, @recommended_json, @round_id, @parent_kind, @parent_id, @origin_session_key)`,
       )
-      .run({ kind: 'single', spec_json: null, recommended_json: null, round_id: null, ...r })
+      .run({ kind: 'single', spec_json: null, recommended_json: null, round_id: null, parent_kind: null, parent_id: null, origin_session_key: null, ...r })
   }
 
   insertOption(id: string, questionId: string, o: { label: string; pros?: string | undefined; cons?: string | undefined; diagram?: { diagramId: string; nodeIds: string[] } | undefined }, position: number): void {

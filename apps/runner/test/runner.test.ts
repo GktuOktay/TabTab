@@ -76,6 +76,33 @@ describe('Runner akışı (sahte API + sahte claude)', () => {
     expect(r.pending).toBe(0)
   })
 
+  it('oturum anahtarı: aynı işin sorularının cevapları (subjectKey farklı) TEK çalışma; üst işin oturumu sürdürülür, istemde soru anahtarı görünür', async () => {
+    const { api, claude, r, advance, clock } = setup()
+    const sess: SessionInfo = { itemKind: 'issue', itemId: 'I1', sessionId: 'issue-sess', lastUsedAt: new Date(clock.t - 5 * 60_000).toISOString(), transcriptTokens: 1000, summary: null }
+    api.queue.push({ events: [ev('a', 'I1', { subjectKey: 'SR-Q1' }), ev('b', 'I1', { subjectKey: 'SR-Q2' })], sessions: [sess], settings: settings({ debounceMinutes: 1 }) })
+    await r.tick()
+    advance(1)
+    await r.tick()
+    expect(claude.calls).toHaveLength(1)
+    expect(claude.calls[0]).toMatchObject({ resume: 'issue-sess' })
+    expect(claude.calls[0]!.prompt).toContain('[SR-Q1]')
+    expect(claude.calls[0]!.prompt).toContain('[SR-Q2]')
+    expect(api.runs).toHaveLength(1)
+    expect(api.runs[0]).toMatchObject({ itemKind: 'issue', itemId: 'I1', mode: 'resumed' })
+  })
+
+  it('oturum anahtarı: oturum TTL dışındaysa taze başlar ve üst kaydın özeti kullanılır', async () => {
+    const { api, claude, r, advance, clock } = setup()
+    const sess: SessionInfo = { itemKind: 'issue', itemId: 'I1', sessionId: 'issue-sess', lastUsedAt: new Date(clock.t - 3 * 3600_000).toISOString(), transcriptTokens: 1000, summary: 'ÜST İŞ ÖZETİ' }
+    api.queue.push({ events: [ev('a', 'I1', { subjectKey: 'SR-Q1' })], sessions: [sess], settings: settings({ debounceMinutes: 1 }) })
+    await r.tick()
+    advance(1)
+    await r.tick()
+    expect(claude.calls[0]!.resume).toBeUndefined()
+    expect(claude.calls[0]!.prompt).toContain('ÜST İŞ ÖZETİ')
+    expect(api.runs[0]).toMatchObject({ mode: 'fresh' })
+  })
+
   it('aynı iş, TTL içinde → --resume; TTL sonrası → taze + özet', async () => {
     const { api, claude, r, advance, clock } = setup()
     const sess = (over: Partial<SessionInfo> = {}): SessionInfo => ({ itemKind: 'issue', itemId: 'I1', sessionId: 'old-sess', lastUsedAt: new Date(clock.t - 5 * 60_000).toISOString(), transcriptTokens: 1000, summary: 'ÖNCEKİ ÖZET', ...over })
