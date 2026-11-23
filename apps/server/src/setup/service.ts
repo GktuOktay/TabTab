@@ -241,12 +241,15 @@ export class SetupService {
     const steps: Array<z.infer<typeof SetupStep>> = []
     for (const def of STEP_DEFS) {
       const r = rows.get(def.id)
+      const verified = await this.verify(def.id, rows)
+      // Proje adımı: en az bir proje varsa (sihirbazdan geçilmemiş, atlanmış ya da içe aktarılmış olsa da) tamamlanmış sayılır.
+      const status = def.id === 'proje' && verified === true ? 'done' : (r?.status ?? 'pending')
       steps.push({
         id: def.id,
         required: def.required,
         skippable: def.skippable,
-        status: r?.status ?? 'pending',
-        verified: await this.verify(def.id, rows),
+        status,
+        verified,
         data: r ? (JSON.parse(r.data_json) as Record<string, unknown>) : {},
         completedAt: r?.completed_at ?? null,
       })
@@ -260,7 +263,7 @@ export class SetupService {
       nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
       steps,
       importers: { bookstack: moduleExists('import/bookstack'), plane: moduleExists('import/plane') },
-      runnerPresent: moduleExists('runner'),
+      runnerPresent: moduleExists('runner/service'),
       credentialCount,
     }
   }
@@ -319,7 +322,7 @@ export class SetupService {
   async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
     const rows = this.rows()
-    if (def.id === 'runner' && !moduleExists('runner')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
+    if (def.id === 'runner' && !moduleExists('runner/service')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
     if (def.id === 'bitti') {
       const st = await this.status()
       if (!st.complete) throw conflict('step_not_verified', 'Gerekli adımlar bitmeden kurulum bitirilemez.')

@@ -520,7 +520,7 @@ export interface AppNotification {
   recordId: string | null
   createdAt: string
   /** WP-13: tercih kanalı, kayıt türü ve bildirimden doğrudan eylemler (http modunda sunucudan). */
-  channel?: 'soru' | 'onay' | 'bildirim' | 'sohbet' | 'bahsedilme' | 'ajan_raporu' | 'rapor'
+  channel?: 'soru' | 'onay' | 'bildirim' | 'bahsedilme' | 'ajan_raporu' | 'rapor'
   recordType?: string | null
   actions?: NotificationAction[]
 }

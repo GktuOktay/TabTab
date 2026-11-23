@@ -28,7 +28,7 @@ export const NOTIFICATION_EVENTS = {
   expectation_added: { kind: 'beklenen', tone: 'info', urgent: false, internalOnly: false },
   info: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false },
   // WP-13: tercih kanalları (kind sözleşmede 'bildirim' kalır; kanal ayrı sütundur).
-  chat_message: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'sohbet' },
+  chat_message: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'bildirim' },
   mention: { kind: 'bildirim', tone: 'teal', urgent: false, internalOnly: false, channel: 'bahsedilme' },
   agent_report: { kind: 'bildirim', tone: 'info', urgent: false, internalOnly: false, channel: 'ajan_raporu' },
   // Haftalık CEO özeti: dahili rapor, yalnız CEO'ya (kanal `rapor`).
@@ -107,7 +107,8 @@ const toRow = (r: Raw): NotificationRow => ({
   visibility: r.visibility,
   createdAt: r.created_at,
   readAt: r.read_at,
-  channel: r.channel ?? channelOfKind(r.kind),
+  // Sohbet kanalı ürün dışı: eski satırlardaki 'sohbet' değeri 'bildirim' sayılır (migration değişmez).
+  channel: !r.channel || (r.channel as string) === 'sohbet' ? channelOfKind(r.kind) : r.channel,
   badge: r.badge === 1,
   push: r.push === 1,
   browser: r.browser === 1,
