@@ -48,6 +48,8 @@ export const RunnerInboxEvent = z
     at: IsoDateTime,
     /** İşin etiketleri (yalnız iş kayıtları): runner model yönlendirmesi için (`architecture`, `security`). */
     labels: z.array(z.string()),
+    /** Olay bir soruya/onaya aitse o kaydın anahtarı; `itemKind/itemId` oturum anahtarıdır (üst iş kaydı). */
+    subjectKey: z.string().max(80).optional(),
     untrusted: z.strictObject({ title: z.string(), text: z.string() }),
   })
   .openapi('RunnerInboxEvent')

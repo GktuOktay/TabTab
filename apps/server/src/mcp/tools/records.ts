@@ -45,7 +45,7 @@ export const askQuestion = defineTool({
   name: 'ask_question',
   title: 'Ask the CEO a question',
   description:
-    'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow.',
+    'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow. relatedTo (issue, spec or diagram key/id of the same project) links the question to the work it belongs to: ALWAYS set it when the question comes from an issue/spec, because the CEO answer is then processed in the same conversation (session) as that work instead of a new context.',
   input: AskQuestionInput,
   output: AskQuestionOutput,
   action: 'createQuestion',
@@ -252,7 +252,7 @@ export const comment = defineTool({
 export const requestApproval = defineTool({
   name: 'request_approval',
   title: 'Request CEO approval',
-  description: 'Asks the CEO to approve a push, deploy or deletion (envelope action). idempotencyKey is required. Do not perform the action until get_approval shows status "approved". The CEO decides in the UI.',
+  description: 'Asks the CEO to approve a push, deploy or deletion (envelope action). idempotencyKey is required. Do not perform the action until get_approval shows status "approved". The CEO decides in the UI. Pass specId when the approval belongs to a spec: the decision is then processed in the same conversation as that spec.',
   input: RequestApprovalToolInput,
   output: RequestApprovalToolOutput,
   action: 'requestApproval',

@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { SetupSkipInput, SetupStepData, Ulid, z } from '@tabtab/api-contract'
+import { ClaudeConnectInput, SetupSkipInput, SetupStepData, Ulid, z } from '@tabtab/api-contract'
 import { authorize, type Principal } from '@tabtab/domain'
 import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
-import { ceoOf, parse } from '../http/route-kit.js'
+import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
 
 // İlk kurulum sihirbazı uçları. `GET /setup` ve `GET /setup/environment` YALNIZ süper admin oluşturulana kadar kimliksiz;
 // admin oluşunca yalnız CEO oturumu (aksi 401, ADR-0008). Adımları tamamlamak her zaman oturum ister.
@@ -11,11 +11,12 @@ import { ceoOf, parse } from '../http/route-kit.js'
 const STEP = '[a-z]{3,10}'
 const SETUP_SYSTEM: Principal = { kind: 'system', job: 'setup' }
 const AgentTestQuery = z.strictObject({ tokenId: Ulid })
+const ClaudeInstallQuery = z.strictObject({ code: z.string().min(20).max(80) })
 const SSE_MAX_MS = 120_000
 const SSE_POLL_MS = 1_000
 
 export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { setup } = deps.services
+  const { setup, claudeConnect } = deps.services
   const closers = new Set<() => void>()
   app.addHook('onClose', async () => {
     for (const c of [...closers]) c()
@@ -67,6 +68,21 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.put(`/setup/steps/:id(${STEP})/data`, { config: { action: 'saveSetupData', recordType: 'setup', hiddenInCustomerView: true } }, async (request) => {
     ceoOf(request)
     return setup.saveData((request.params as { id: string }).id, parse(SetupStepData, request.body).data)
+  })
+
+  // Tek tık Claude bağlantısı: ajan + token üretir; yanıtta düz token yok, yalnız tek kullanımlık kodlu kurulum komutu.
+  app.post('/setup/claude-connect', { config: { action: 'createAgentToken', recordType: 'agent', hiddenInCustomerView: true } }, async (request, reply) => {
+    const p = ceoOf(request)
+    const out = await claudeConnect.issue(parse(ClaudeConnectInput, request.body), p, ctxOf(request))
+    return reply.header('cache-control', 'no-store').send(out)
+  })
+
+  // Kurulum betiği: kimlik YERİNE tek kullanımlık kod (10 dk). Token yalnız bu yanıtın gövdesindedir; URL'de/log'da değil.
+  app.get('/setup/claude-install', { config: { auth: 'public' } }, async (request, reply) => {
+    const { code } = parse(ClaudeInstallQuery, request.query)
+    const script = claudeConnect.consume(code)
+    if (script === null) throw new AppError(404, 'not_found', 'Not found', 'The install code is invalid, used or expired.')
+    return reply.header('cache-control', 'no-store').header('content-type', 'text/x-shellscript; charset=utf-8').send(script)
   })
 
   // Ajan bağlantı testi (SSE): token ilk kez kullanılınca `connected` olayı. Kullanım zamanı `agent_token.last_used_at`'tir

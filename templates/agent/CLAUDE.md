@@ -19,7 +19,7 @@ Sistemi AJANLAR işletir. CEO yalnız (1) soruları cevaplar, (2) onayları yön
 4. Bitince: `move_issue` (review/done), `create_report`, cevap yüzünden bir şey değiştiyse `report_change_from_answer`, sonra `save_work_summary` (en çok 3200 karakter ≈ 800 token: yapılan, kalan, kararlar), sonra `release_claim`.
 
 ## Hangi kayıt (özet)
-- Karar, belirsizlik, netleştirme: `ask_question`, HER ZAMAN `options` (en çok 6) + `recommended` + gerekçe (artı/eksi). Seçeneksiz soru açma; ilgili soruları `roundId` ile tek tura topla.
+- Karar, belirsizlik, netleştirme: `ask_question`, HER ZAMAN `options` (en çok 6) + `recommended` + gerekçe (artı/eksi). Seçeneksiz soru açma; ilgili soruları `roundId` ile tek tura topla. Soru bir işten/spec'ten doğuyorsa `relatedTo` (iş/spec/diyagram anahtarı) ver: CEO cevabı o işin konuşmasında (aynı oturum) işlenir; onayda da `specId` ver.
 - Uygulama dışı CEO işi (hesap, anahtar): `create_expectation` (son çare; karar → `ask_question`, onay → `request_approval`). Müşteri isteği: `create_requirement`. Risk: `create_risk`. Teslim: `create_delivery`. Durumlarını/alanlarını `update_requirement` / `update_risk` / `update_delivery` ile güncel tut (ister rejected/delivered, risk accepted, teslim delivered CEO'nundur; teslimi hazır olunca `in_review` yap).
 - Onay gereken eylem: `request_approval`; git push/merge/tag/dağıtım: `request_git_action` (`get_approval_policy` ile önceden bak). Onay gelmeden eylemi yapma.
 - İlerleme/bitiş: `create_report` (≤ 25 satır: yapılan, kanıt, sıradaki, engeller). Kayıt üstü kısa not: `comment` (cevap yerine geçmez).
