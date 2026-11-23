@@ -26,12 +26,15 @@ interface StepDef {
   skippable: boolean
 }
 
-/** Sıra = sihirbaz sırası. `proje` gerekli ama atlanabilir (içe aktarılacaksa). */
+/**
+ * Çekirdek kurulum yalnız süper admindir (+ isteğe bağlı yedek bilgisi + bitti). Gerisi "Sonraki adımlar" ekranındaki
+ * isteğe bağlı sihirbazlardır; hiçbiri uygulamayı kilitlemez (proje yoksa da kurulum biter).
+ */
 export const STEP_DEFS: readonly StepDef[] = [
   { id: 'admin', required: true, skippable: false },
-  { id: 'ortam', required: true, skippable: false },
-  { id: 'yedek', required: true, skippable: false },
-  { id: 'proje', required: true, skippable: true },
+  { id: 'ortam', required: false, skippable: true },
+  { id: 'yedek', required: false, skippable: true },
+  { id: 'proje', required: false, skippable: true },
   { id: 'ajan', required: false, skippable: true },
   { id: 'bildirim', required: false, skippable: true },
   { id: 'aktarim', required: false, skippable: true },
@@ -309,10 +312,7 @@ export class SetupService {
       }).immediate()
     }
     const rows = this.rows()
-    for (const id of ['admin', 'ortam', 'yedek'] as const) {
-      if (rows.get(id)?.status !== 'done') this.upsert(id, 'done', null)
-    }
-    if (!rows.get('proje') || rows.get('proje')?.status === 'pending') this.upsert('proje', 'skipped', null)
+    if (rows.get('admin')?.status !== 'done') this.upsert('admin', 'done', null)
   }
 
   /** Adımı sunucuda yeniden doğrular ve tamamlar (istemcinin "doğrulandı" demesi yetmez). */

@@ -1119,7 +1119,7 @@
           "ttlDays": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 90
+            "maximum": 365
           },
           "assertion": {
             "$ref": "#/components/schemas/AssertionResponse"
@@ -1284,7 +1284,7 @@
                   "ttlDays": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 90
+                    "maximum": 365
                   }
                 },
                 "required": [

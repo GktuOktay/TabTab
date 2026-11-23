@@ -27,11 +27,10 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
 
     await page.goto('/')
     await expect(page).toHaveURL(/\/baslangic/)
-    // Adım 1: Süper admin oluştur. Admin oluşana kadar sonraki adımlar kilitli; kurulum koduna gerek yok (istek bu makineden: loopback).
-    await expect(page.getByRole('heading', { name: 'Süper admin oluştur' })).toBeVisible({ timeout: 20_000 })
-    const nav = page.getByRole('navigation', { name: 'Kurulum adımları' })
-    await expect(nav.getByRole('button', { name: /^Ortam/ })).toBeDisabled()
-    await expect(nav.getByRole('button', { name: /^Yedekleme/ })).toBeDisabled()
+    // Karşılama → süper admin. Loopback: kurulum koduna gerek yok.
+    await expect(page.getByRole('heading', { name: "TabTab'a hoş geldiniz" })).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Başlayalım' }).click()
+    await expect(page.getByRole('heading', { name: 'Süper admin oluştur' })).toBeVisible()
     await expect(page.getByLabel('Kurulum kodu')).toHaveCount(0)
     // İstemci doğrulaması: kısa parola reddedilir, sunucuya gitmez.
     await page.getByLabel('Kullanıcı adı').fill(ADMIN.username)
@@ -39,10 +38,7 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     await page.getByLabel('Parola (tekrar)').fill('kisa')
     await page.getByRole('button', { name: 'Süper admin oluştur' }).click()
     await expect(page.getByRole('alert')).toContainText('en az 12 karakter')
-    await createAdminViaUi(page, ADMIN) // → sihirbaz Ortam kontrolüne geçer
-    // Süper admin adımına dönüp onay mesajını ve isteğe bağlı CA kartını gör.
-    await nav.getByRole('button', { name: /^Süper admin/ }).click()
-    await expect(page.getByText(/Süper admin oluşturuldu/)).toBeVisible()
+    await createAdminViaUi(page, ADMIN)
 
     // Telefon CA (isteğe bağlı TLS hazırlığı): QR görünür, 375px'te yatay kaydırma yok.
     await page.getByText('Telefonu hazırlayın: yerel CA kurulumu (QR)').click()
@@ -53,49 +49,29 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     await page.emulateMedia({ colorScheme: 'light' })
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(darkBg)
-    await page.setViewportSize({ width: 1280, height: 800 })
+    // 1280x720: sayfa kaydırılabilir (alt düğmeye ulaşılır).
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.getByRole('button', { name: 'Devam', exact: true }).scrollIntoViewIfNeeded()
     // Admin ikinci kez oluşturulamaz (yalnız bir kez): API 409.
     const again = await page.request.post(`${stack.origin}/api/v1/auth/setup-admin`, { headers: { origin: stack.origin }, data: { username: 'baska', password: 'bambaska-parola-77-zeytin' } })
     expect(again.status()).toBe(409)
-    await page.getByRole('button', { name: 'Sonraki adım' }).click()
+    await page.getByRole('button', { name: 'Devam', exact: true }).click()
 
-    // Ortam kontrolü.
-    await expect(page.getByRole('heading', { name: 'Ortam kontrolü' })).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByRole('list', { name: 'Ortam kontrolleri' }).getByRole('listitem')).toHaveCount(6)
-    await page.getByRole('button', { name: 'Kontroller tamam, devam' }).click()
-
-    // Yedekleme: yapılandırma doğrulanır, test yedeği alınır (sahte age).
-    await expect(page.getByRole('heading', { name: 'Yedekleme' })).toBeVisible()
+    // Yedek bilgisi: nereye gittiği yazılı; test yedeği isteğe bağlı (sahte age).
+    await expect(page.getByRole('heading', { name: 'Yedekleriniz nereye gider?' })).toBeVisible()
+    await expect(page.getByText('/backups').first()).toBeVisible()
+    await page.getByText('Ayrıntılar ve test yedeği').click()
     await expect(page.getByRole('list', { name: 'Yedekleme denetimi' })).toBeVisible()
     await page.getByRole('button', { name: 'Şimdi test yedeği al' }).click()
     await expect(page.getByText(/Test yedeği başarılı/)).toBeVisible({ timeout: 30_000 })
-    await page.getByRole('button', { name: 'Devam', exact: true }).click()
+    await page.getByRole('button', { name: 'Anladım, devam' }).click()
 
-    // İlk proje.
-    await expect(page.getByRole('heading', { name: 'İlk proje' })).toBeVisible()
-    await page.getByRole('button', { name: 'Proje oluştur' }).click()
-    await page.getByLabel('Proje adı').fill('Kurulum Denemesi')
-    await page.getByLabel('Kısa kod').fill('KD')
-    await page.getByRole('button', { name: 'Projeyi oluştur' }).click()
-    await expect(page.getByText('En az bir proje var.')).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: 'Devam', exact: true }).click()
-
-    // İsteğe bağlı adımlar atlanır.
-    await expect(page.getByRole('heading', { name: 'Ajan bağlantısı' })).toBeVisible()
-    expect(await page.locator('body').innerText()).not.toMatch(/tt_agent_[A-Za-z0-9]/)
-    await page.getByRole('button', { name: 'Şimdilik atla' }).click()
-    await expect(page.getByRole('heading', { name: 'Bildirimler' })).toBeVisible()
-    await page.getByRole('button', { name: 'Şimdilik atla' }).click()
-    await expect(page.getByRole('heading', { name: 'Veri aktarımı' })).toBeVisible()
-    await expect(page.getByText('./stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeVisible()
-    await page.getByRole('button', { name: 'Şimdilik atla' }).click()
-    await expect(page.getByRole('heading', { name: 'Penpot' })).toBeVisible()
-    await page.getByRole('button', { name: 'Şimdilik atla' }).click()
-    await expect(page.getByRole('heading', { name: 'Runner' })).toBeVisible()
-    await page.getByRole('button', { name: 'Şimdilik atla' }).click()
-
-    // Bitti → Pano.
-    await expect(page.getByRole('list', { name: 'Kurulum özeti' })).toBeVisible()
+    // Bitti → Sonraki adımlar (hiç proje oluşturulmadı) → Pano.
+    await expect(page.getByRole('heading', { name: 'Kurulum tamam!' })).toBeVisible()
+    await page.getByRole('button', { name: 'Sonraki adımlara bak' }).click()
+    await expect(page.getByRole('heading', { name: 'Sonraki adımlar' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Eski verileri taşı/ })).toHaveAttribute('href', '/baslangic/aktarim')
+    await expect(page.getByRole('link', { name: /Penpot'u bağla/ })).toHaveAttribute('href', '/baslangic/penpot')
     await page.getByRole('button', { name: "Pano'ya git" }).click()
     await expect(page.getByRole('button', { name: 'Hesap' })).toBeVisible({ timeout: 20_000 })
     expect(new URL(page.url()).pathname).toBe('/')
@@ -118,8 +94,12 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     await page.goto('/ayarlar')
     await expect(page.getByRole('heading', { name: /^Kurulum %\d+$/ })).toBeVisible()
     await page.getByRole('link', { name: 'Kuruluma devam et' }).click()
-    await expect(page).toHaveURL(/\/baslangic\?s=ajan/)
-    await expect(page.getByRole('heading', { name: 'Ajan bağlantısı' })).toBeVisible()
+    await expect(page).toHaveURL(/\/baslangic\?s=sonraki/)
+    await expect(page.getByRole('heading', { name: 'Sonraki adımlar' })).toBeVisible()
+    // Veri aktarımı kendi rotasında bağımsız sihirbaz.
+    await page.getByRole('link', { name: /Eski verileri taşı/ }).click()
+    await expect(page).toHaveURL(/\/baslangic\/aktarim/)
+    await expect(page.getByRole('heading', { name: 'Nereden taşıyoruz?' })).toBeVisible()
   } finally {
     await context.close()
   }

@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Copy, KeyRound, TriangleAlert, X } from 'lucide-react'
-import { useActions, useAgentAccounts, useSession } from '../../data'
+import { Archive, Bell, Check, ClipboardCopy, Copy, Cpu, Database, FolderPlus, Gauge, KeyRound, Palette, PartyPopper, Server, Sparkles, Terminal, TriangleAlert, UserRound, X, type LucideIcon } from 'lucide-react'
+import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { Button, Card, Input, Lozenge, Toggle, pushFlag } from '../../ui'
 import { BrowserNotifyPrefs } from '../dashboard/BrowserNotifyPrefs'
 import { ProjectFormModal } from '../dashboard/ProjectFormModal'
-import { TokenModal } from '../dashboard/AgentsTab'
-import { AGENT_ID, copyText } from '../dashboard/agentsLib'
-import { connectSteps } from '../dashboard/connectLib'
+import { copyText } from '../dashboard/agentsLib'
 import { PhoneCa } from './PhoneCa'
 import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, SetupStatusT, SetupStepT } from './setupApi'
-import { BACKUP_CODE_TEXT, CHECK_HINT, CHECK_LABEL, GUIDE, GUIDE_DATA_IMPORT, IMPORT_SOURCES, STEPS } from './setupText'
+import { BackupArt, TerminalArt, WelcomeArt } from './art'
+import { BACKUP_CODE_TEXT, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS, type StepKey } from './setupText'
 
 /** Sihirbazın adım paneline verdiği bağlam. */
 export interface Ctx {
@@ -21,7 +20,7 @@ export interface Ctx {
   authed: boolean
   busy: boolean
   error: string
-  /** Sunucuda yeniden doğrula, tamamla ve sonraki adıma geç. */
+  /** Sunucuda yeniden doğrula, tamamla ve sonraki ekrana geç. */
   complete(): Promise<void>
   skip(): Promise<void>
   /** Durumu yeniden oku. */
@@ -33,17 +32,23 @@ export interface Ctx {
 
 /* ---------- ortak çerçeve ---------- */
 
-export function StepFrame({ ctx, canContinue, continueLabel = 'Devam', note, children }: { ctx: Ctx; canContinue: boolean; continueLabel?: string; note?: ReactNode; children: ReactNode }) {
+/** Adım başlığındaki simge (renkli yuvarlak). */
+export const STEP_ICON: Record<StepKey, LucideIcon> = { admin: UserRound, ortam: Gauge, yedek: Archive, proje: FolderPlus, ajan: Cpu, bildirim: Bell, aktarim: Database, penpot: Palette, runner: Server, bitti: PartyPopper }
+
+export function StepFrame({ ctx, canContinue, continueLabel = 'Devam', note, art, onContinue, hideSkip, children }: { ctx: Ctx; canContinue: boolean; continueLabel?: string; note?: ReactNode; art?: ReactNode; onContinue?: () => void; hideSkip?: boolean; children: ReactNode }) {
   const info = STEPS[ctx.step.id]
   const done = ctx.step.status !== 'pending'
+  const Icon = STEP_ICON[ctx.step.id]
   return (
     <Card aria-labelledby="sw-h" className="sw-frame">
       <div className="sw-frame-head">
+        <span className="sw-head-ic" aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span>
         <h2 id="sw-h" className="sw-title" tabIndex={-1}>{info.title}</h2>
         {ctx.step.required ? <Lozenge tone="prog">Gerekli</Lozenge> : <Lozenge>İsteğe bağlı</Lozenge>}
         {ctx.step.status === 'done' && <Lozenge tone="done">Tamamlandı</Lozenge>}
         {ctx.step.status === 'skipped' && <Lozenge tone="warn">Atlandı</Lozenge>}
       </div>
+      {art && <div className="sw-art-wrap">{art}</div>}
       <p className="sw-what">{info.what}</p>
       <details className="sw-why">
         <summary>Neden gerekli?</summary>
@@ -55,14 +60,14 @@ export function StepFrame({ ctx, canContinue, continueLabel = 'Devam', note, chi
       <div className="sw-actions">
         {ctx.hasPrev && <Button variant="subtle" onClick={ctx.back}>Geri</Button>}
         <span className="sw-spacer" />
-        {ctx.step.skippable && !done && <Button variant="subtle" disabled={ctx.busy} onClick={() => void ctx.skip()}>{ctx.step.required ? 'İçe aktaracağım, atla' : 'Şimdilik atla'}</Button>}
-        <Button variant="primary" loading={ctx.busy} disabled={!canContinue} onClick={() => void ctx.complete()}>{done ? 'Sonraki adım' : continueLabel}</Button>
+        {ctx.step.skippable && !done && !hideSkip && <Button variant="subtle" disabled={ctx.busy} onClick={() => void ctx.skip()}>Şimdilik atla</Button>}
+        <Button variant="primary" loading={ctx.busy} disabled={!canContinue} onClick={() => (onContinue ? onContinue() : void ctx.complete())}>{done ? 'Sonraki adım' : continueLabel}</Button>
       </div>
     </Card>
   )
 }
 
-function Row({ ok, warn, label, hint, children }: { ok: boolean; warn?: boolean; label: string; hint?: ReactNode; children?: ReactNode }) {
+export function Row({ ok, warn, label, hint, children }: { ok: boolean; warn?: boolean; label: string; hint?: ReactNode; children?: ReactNode }) {
   const Icon = ok ? Check : warn ? TriangleAlert : X
   return (
     <li className="sw-row">
@@ -76,7 +81,7 @@ function Row({ ok, warn, label, hint, children }: { ok: boolean; warn?: boolean;
   )
 }
 
-function CopyBlock({ text, label }: { text: string; label: string }) {
+export function CopyBlock({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false)
   return (
     <div className="sw-code">
@@ -88,7 +93,7 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
   )
 }
 
-/* ---------- 1. ortam ---------- */
+/* ---------- ortam ---------- */
 
 export function EnvPanel({ ctx }: { ctx: Ctx }) {
   const [env, setEnv] = useState<SetupEnvironmentT | null>(null)
@@ -132,9 +137,70 @@ export function EnvPanel({ ctx }: { ctx: Ctx }) {
   )
 }
 
-/* ---------- 1. süper admin ---------- */
+/* ---------- karşılama ---------- */
+
+export function WelcomePanel({ onStart }: { onStart: () => void }) {
+  const facts: Array<{ Icon: LucideIcon; t: string }> = [
+    { Icon: Sparkles, t: 'Yaklaşık 2 dakika sürer' },
+    { Icon: UserRound, t: 'Yalnız bir hesap oluşturacaksınız' },
+    { Icon: Check, t: 'Gerisi isteğe bağlı; her şeyi sonra da yapabilirsiniz' },
+  ]
+  return (
+    <Card aria-labelledby="sw-h" className="sw-frame sw-hero">
+      <div className="sw-art-wrap"><WelcomeArt /></div>
+      <h2 id="sw-h" className="sw-title lg" tabIndex={-1}>TabTab'a hoş geldiniz</h2>
+      <p className="sw-what">Birkaç küçük adımda hazırız. Korkulacak bir şey yok: hiçbir adım geri alınamaz değildir ve zor bir bilgi sormayacağız.</p>
+      <ul className="sw-facts">
+        {facts.map((f) => <li key={f.t}><f.Icon size={16} aria-hidden="true" /> <span>{f.t}</span></li>)}
+      </ul>
+      <div className="sw-actions end">
+        <Button variant="primary" onClick={onStart}>Başlayalım</Button>
+      </div>
+    </Card>
+  )
+}
+
+/* ---------- süper admin ---------- */
 
 const USERNAME_RE = /^[a-z0-9._-]{3,40}$/
+
+/**
+ * Kurulum kodu nerede? Üç küçük, görsel adım + kopyalanabilir komut. Kod sunucu günlüğünde ve veri hacmindeki
+ * `setup-code.txt` dosyasında durur (süper admin oluşunca dosya silinir); kod yine gereklidir ve tek kullanımlıktır.
+ */
+export function SetupCodeHelp() {
+  const tiles: Array<{ Icon: LucideIcon; t: string; d: string }> = [
+    { Icon: Terminal, t: '1. Sunucuda terminal açın', d: 'TabTab\'ı kurduğunuz bilgisayarda (ya da SSH ile) bir terminal penceresi.' },
+    { Icon: ClipboardCopy, t: '2. Komutu yapıştırın', d: 'Aşağıdaki komutu kopyalayın, terminale yapıştırıp Enter\'a basın.' },
+    { Icon: KeyRound, t: '3. Kodu buraya yazın', d: 'Çıkan 4 gruplu kodu (a1b2c-d3e4f-…) aşağıdaki kutuya yazın.' },
+  ]
+  return (
+    <section className="sw-codehelp" aria-label="Kurulum kodu nerede?">
+      <h3 className="sw-h3"><KeyRound size={16} aria-hidden="true" /> Kurulum kodu nerede?</h3>
+      <p className="subtle u-margin-0">Bu sayfaya başka bir cihazdan bağlandığınız için güvenlik amacıyla bir kurulum kodu istiyoruz. Kod, TabTab sunucusunun kendisinde yazıyor; ağdaki başkası göremez.</p>
+      <div className="sw-art-wrap sm"><TerminalArt /></div>
+      <ol className="sw-tiles">
+        {tiles.map((x) => (
+          <li key={x.t} className="sw-tile">
+            <span className="sw-tile-ic" aria-hidden="true"><x.Icon size={18} strokeWidth={1.75} /></span>
+            <b>{x.t}</b>
+            <span className="subtle">{x.d}</span>
+          </li>
+        ))}
+      </ol>
+      <CopyBlock label="Kurulum kodunu okuma komutu" text={CODE_CMD_FILE} />
+      <details className="sw-conn">
+        <summary>Çalışmadı mı? Başka yollar</summary>
+        <p className="subtle small">Kod aynı zamanda sunucu günlüğünün başında yazar:</p>
+        <CopyBlock label="Günlükten kod bulma komutu" text={CODE_CMD_LOGS} />
+        <p className="subtle small"><code>./stack</code> kullanmıyorsanız doğrudan Docker ile:</p>
+        <CopyBlock label="Docker ile dosyadan okuma" text={CODE_CMD_DOCKER_FILE} />
+        <CopyBlock label="Docker ile günlükten okuma" text={CODE_CMD_DOCKER_LOGS} />
+        <p className="subtle small">Kod yalnız bir kez geçerlidir ve süper admin oluşturulunca sunucudan silinir. Sunucuyu yeniden başlatırsanız yeni bir kod üretilir.</p>
+      </details>
+    </section>
+  )
+}
 
 export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username: string; password: string; setupCode?: string }) => Promise<{ ok: true } | { ok: false; reason: string }> }) {
   const { refresh } = useSession()
@@ -148,7 +214,7 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
   const exists = ctx.status.phase === 'ready'
   const doCreate = create ?? ((i: { username: string; password: string; setupCode?: string }) => repo.auth.setupAdmin(i))
 
-  // Loopback dışından gelirken sunucu günlüğündeki kurulum kodu istenir (LAN'dan ele geçirmeyi önler).
+  // Loopback dışından gelirken sunucudaki kurulum kodu istenir (LAN'dan ele geçirmeyi önler).
   useEffect(() => {
     if (exists) return
     let live = true
@@ -166,7 +232,7 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
     if (!USERNAME_RE.test(u)) return setErr('Kullanıcı adı 3-40 karakter olmalı (harf, rakam, nokta, tire, alt çizgi).')
     if (pw.length < 12) return setErr('Parola en az 12 karakter olmalı.')
     if (pw !== pw2) return setErr('Parolalar aynı değil.')
-    if (needCode && code.trim().length < 8) return setErr('Sunucu günlüğündeki kurulum kodunu girin.')
+    if (needCode && code.trim().length < 8) return setErr('Kurulum kodunu girin (yukarıdaki komutla sunucuda okuyabilirsiniz).')
     setBusy(true)
     setErr('')
     const r = await doCreate({ username: u, password: pw, ...(needCode ? { setupCode: code.trim() } : {}) })
@@ -183,16 +249,15 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
     <StepFrame ctx={ctx} canContinue={exists && ctx.authed} continueLabel="Devam">
       {!exists ? (
         <form className="auth-form" onSubmit={(e) => void submit(e)} autoComplete="off">
+          {needCode ? (
+            <SetupCodeHelp />
+          ) : (
+            <p className="sw-ok" role="note"><Check size={14} aria-hidden="true" /> Bu bilgisayardan bağlandığınız için kurulum koduna gerek yok.</p>
+          )}
+          {needCode && <Input label="Kurulum kodu" help="Örnek: a1b2c-d3e4f-a5b6c-d7e8f" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />}
           <Input label="Kullanıcı adı" help="3-40 karakter: harf, rakam, nokta, tire, alt çizgi." value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} required />
           <Input label="Parola" type="password" help="En az 12 karakter. Parola yöneticisi kullanmanızı öneririz." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
           <Input label="Parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-          {needCode ? (
-            <>
-              <p className="subtle u-margin-0">Bu istek sunucu makinesinden gelmiyor. Sunucu günlüğünün başında basılan kurulum kodunu girin:</p>
-              <CopyBlock label="Kurulum kodunu bulma komutu" text="./stack tabtab logs tabtab | grep 'kurulum kodu'" />
-              <Input label="Kurulum kodu" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
-            </>
-          ) : null}
           {err && <p className="auth-error" role="alert">{err}</p>}
           <div><Button variant="primary" type="submit" loading={busy}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Süper admin oluştur</Button></div>
         </form>
@@ -210,7 +275,7 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
   )
 }
 
-/* ---------- 3. yedekleme ---------- */
+/* ---------- yedekleme (bilgi) ---------- */
 
 export function BackupPanel({ ctx }: { ctx: Ctx }) {
   const [b, setB] = useState<SetupBackupT | null>(null)
@@ -233,32 +298,50 @@ export function BackupPanel({ ctx }: { ctx: Ctx }) {
     else setErr(r.reason)
     await load()
   }
+  // Tembel kullanıcı asla takılmaz: her şey hazırsa adım tamamlanır, değilse sonraya bırakılır (atlanır).
+  const proceed = () => void (b?.ok ? ctx.complete() : ctx.skip())
   return (
-    <StepFrame ctx={ctx} canContinue={b?.ok === true}>
+    <StepFrame ctx={ctx} canContinue hideSkip continueLabel="Anladım, devam" onContinue={proceed} art={<BackupArt />}>
       {err && <p className="auth-error" role="alert">{err}</p>}
-      {b && (
-        <ul className="sw-list" aria-label="Yedekleme denetimi">
-          <Row ok={b.dirConfigured && b.dirWritable} label="Yedek dizini yazılabilir" hint={!b.dirConfigured ? <>TABTAB_BACKUP_DIR tanımlı değil. Üretimde /backups hacmi bağlanır. <span className="subtle">Rehber: <Link to={`${GUIDE}#yedek`}>Yardım</Link></span></> : !b.dirWritable ? 'Dizine yazılamıyor; hacim ve izinleri kontrol edin.' : undefined} />
-          <Row ok={b.recipientPresent} label="age alıcı (açık) anahtarı var" hint={!b.recipientPresent ? <>Alıcı dosyası yok ya da boş: <code>age-keygen</code> çıktısındaki <code>age1…</code> açık anahtarını <code>deploy/backup.pub</code> dosyasına yazın. Gizli anahtarı sunucuya koymayın.</> : undefined} />
-          <Row ok={b.ageAvailable} label="age çalışıyor" hint={!b.ageAvailable ? 'age ikilisi bulunamadı ya da çalışmıyor (üretim imajında hazırdır).' : undefined} />
-          <Row ok={b.jobsEnabled} warn label="Günlük yedek işi açık" hint={!b.jobsEnabled ? 'TABTAB_JOBS kapalı: zamanlanmış yedek çalışmaz (yalnız geliştirmede normal).' : undefined} />
-          <Row ok={b.backupCount > 0} warn label="Daha önce alınmış yedek" hint={b.backupCount > 0 ? `${b.backupCount} yedek, sonuncusu ${b.lastBackup}` : 'Henüz yok; ilk günlük yedek zamanlanmış saatte alınır. Şimdi bir test yedeği alabilirsiniz.'} />
-        </ul>
-      )}
-      <div>
-        <Button loading={testing} disabled={!ctx.authed} onClick={() => void run()}>Şimdi test yedeği al</Button>
-        <span className="subtle small"> Geçici dizine alınır, sonuç bildirilir, dosya silinir; gerçek yedeklerinize dokunmaz.</span>
-      </div>
-      {test && (
-        <p role="status" className={test.ok ? 'sw-ok' : 'auth-error'}>
-          {BACKUP_CODE_TEXT[test.code] ?? BACKUP_CODE_TEXT.failed} {test.ok && <span className="subtle">({Math.round(test.bytes / 1024)} KB, {test.ms} ms)</span>}
-        </p>
-      )}
+      <ul className="sw-facts" aria-label="Yedekler hakkında">
+        <li><Archive size={16} aria-hidden="true" /> <span><b>Nerede?</b> Sunucudaki <code>/backups</code> klasöründe (Docker hacmi <code>tabtab-backups</code>). Dosya adları <code>daily-…db.age</code>.</span></li>
+        <li><KeyRound size={16} aria-hidden="true" /> <span><b>Güvenli mi?</b> Her yedek <code>age</code> ile şifrelenir. Açmak için yalnız sizde duran gizli anahtar gerekir; sunucuda yoktur.</span></li>
+        <li><Sparkles size={16} aria-hidden="true" /> <span><b>Ne sıklıkla?</b> Her gün kendiliğinden. Sizin bir şey yapmanız gerekmez.</span></li>
+      </ul>
+      {b && (b.ok ? (
+        <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> Yedekleme hazır{b.backupCount > 0 ? `: ${b.backupCount} yedek var` : ''}.</p>
+      ) : (
+        <div className="sw-warn" role="note">
+          <TriangleAlert size={16} aria-hidden="true" />
+          <div>Yedekleme henüz tam hazır değil. Şimdi devam edebilirsiniz; "Ayrıntılar"dan eksiği görüp sonra tamamlarsınız. <span className="subtle">Rehber: <Link to={`${GUIDE}#yedek`}>Yardım</Link></span></div>
+        </div>
+      ))}
+      <details className="sw-conn">
+        <summary>Ayrıntılar ve test yedeği</summary>
+        {b && (
+          <ul className="sw-list" aria-label="Yedekleme denetimi">
+            <Row ok={b.dirConfigured && b.dirWritable} label="Yedek dizini yazılabilir" hint={!b.dirConfigured ? <>TABTAB_BACKUP_DIR tanımlı değil. Üretimde /backups hacmi bağlanır. <span className="subtle">Rehber: <Link to={`${GUIDE}#yedek`}>Yardım</Link></span></> : !b.dirWritable ? 'Dizine yazılamıyor; hacim ve izinleri kontrol edin.' : undefined} />
+            <Row ok={b.recipientPresent} label="age alıcı (açık) anahtarı var" hint={!b.recipientPresent ? <>Alıcı dosyası yok ya da boş: <code>age-keygen</code> çıktısındaki <code>age1…</code> açık anahtarını <code>deploy/backup.pub</code> dosyasına yazın. Gizli anahtarı sunucuya koymayın.</> : undefined} />
+            <Row ok={b.ageAvailable} label="age çalışıyor" hint={!b.ageAvailable ? 'age ikilisi bulunamadı ya da çalışmıyor (üretim imajında hazırdır).' : undefined} />
+            <Row ok={b.jobsEnabled} warn label="Günlük yedek işi açık" hint={!b.jobsEnabled ? 'TABTAB_JOBS kapalı: zamanlanmış yedek çalışmaz (yalnız geliştirmede normal).' : undefined} />
+            <Row ok={b.backupCount > 0} warn label="Daha önce alınmış yedek" hint={b.backupCount > 0 ? `${b.backupCount} yedek, sonuncusu ${b.lastBackup}` : 'Henüz yok; ilk günlük yedek zamanlanmış saatte alınır. Şimdi bir test yedeği alabilirsiniz.'} />
+          </ul>
+        )}
+        <div>
+          <Button loading={testing} disabled={!ctx.authed} onClick={() => void run()}>Şimdi test yedeği al</Button>
+          <span className="subtle small"> Geçici dizine alınır, sonuç bildirilir, dosya silinir; gerçek yedeklerinize dokunmaz.</span>
+        </div>
+        {test && (
+          <p role="status" className={test.ok ? 'sw-ok' : 'auth-error'}>
+            {BACKUP_CODE_TEXT[test.code] ?? BACKUP_CODE_TEXT.failed} {test.ok && <span className="subtle">({Math.round(test.bytes / 1024)} KB, {test.ms} ms)</span>}
+          </p>
+        )}
+      </details>
     </StepFrame>
   )
 }
 
-/* ---------- 4. ilk proje ---------- */
+/* ---------- proje (isteğe bağlı) ---------- */
 
 export function ProjectPanel({ ctx }: { ctx: Ctx }) {
   const [open, setOpen] = useState(false)
@@ -268,7 +351,7 @@ export function ProjectPanel({ ctx }: { ctx: Ctx }) {
       {verified ? (
         <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> En az bir proje var.</p>
       ) : (
-        <p className="subtle u-margin-0">Ad, 2-5 büyük harflik kod ve isteğe bağlı logo girersiniz. Kod, iş anahtarlarınızın önekidir (ör. <code>SR-12</code>).</p>
+        <p className="subtle u-margin-0">Ad, 2-5 büyük harflik kod ve isteğe bağlı logo girersiniz. Kod, iş anahtarlarınızın önekidir (ör. <code>SR-12</code>). İstemiyorsanız "Şimdilik atla": proje olmadan da devam edilir.</p>
       )}
       <div><Button variant={verified ? 'default' : 'primary'} onClick={() => setOpen(true)}>{verified ? 'Başka proje ekle' : 'Proje oluştur'}</Button></div>
       <ProjectFormModal open={open} onClose={() => setOpen(false)} onCreated={() => { setOpen(false); void ctx.reload() }} />
@@ -276,96 +359,7 @@ export function ProjectPanel({ ctx }: { ctx: Ctx }) {
   )
 }
 
-/* ---------- 5. ajan bağlantısı ---------- */
-
-type Watch = 'idle' | 'waiting' | 'connected' | 'timeout' | 'error'
-
-export function AgentPanel({ ctx }: { ctx: Ctx }) {
-  const { data: agents, status: agentsStatus } = useAgentAccounts()
-  const { createAgent } = useActions()
-  const [id, setId] = useState('claude-code')
-  const [name, setName] = useState('Claude Code')
-  const [formErr, setFormErr] = useState('')
-  const [makeFor, setMakeFor] = useState(false)
-  const [watch, setWatch] = useState<Watch>('idle')
-  const stop = useRef<(() => void) | null>(null)
-  const savedAgent = typeof ctx.step.data.agentId === 'string' ? ctx.step.data.agentId : undefined
-  const tokenId = typeof ctx.step.data.tokenId === 'string' ? ctx.step.data.tokenId : undefined
-  const agent = agents.find((a) => a.id === savedAgent) ?? agents[0]
-  const origin = typeof window === 'undefined' ? '' : window.location.origin
-  const cs = connectSteps(agent?.id ?? 'claude-code')
-  const add = ` claude mcp add-json tabtab '{"type":"http","url":"${origin}/mcp","headersHelper":"~/.config/tabtab/header.sh ${agent?.id ?? 'claude-code'}"}' --scope user`
-
-  useEffect(() => () => stop.current?.(), [])
-
-  const addAgent = async () => {
-    if (!AGENT_ID.test(id)) return setFormErr('Kimlik küçük harf, rakam ve tire içermeli (2-40 karakter, harfle başlar).')
-    if (!name.trim()) return setFormErr('Görünen ad gerekli.')
-    setFormErr('')
-    const r = await createAgent(id, name.trim())
-    if (!r.ok) return setFormErr(r.reason)
-    await ctx.saveData({ agentId: id })
-  }
-  const startWatch = () => {
-    if (!tokenId) return
-    stop.current?.()
-    setWatch('waiting')
-    stop.current = ctx.api.watchAgent(tokenId, (e) => {
-      setWatch(e)
-      if (e === 'connected') void ctx.reload()
-    })
-  }
-  const verified = ctx.step.verified === true || watch === 'connected'
-
-  return (
-    <StepFrame ctx={ctx} canContinue={verified}>
-      <ol className="sw-steps-list">
-        <li>
-          <b>Ajan hesabı.</b>{' '}
-          {agent ? <>Hazır: <code>{agent.id}</code> ({agent.displayName})</> : agentsStatus === 'loading' ? 'Yükleniyor…' : (
-            <form className="sw-inline-form" onSubmit={(e) => { e.preventDefault(); void addAgent() }} noValidate>
-              <Input label="Ajan kimliği" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
-              <Input label="Görünen ad" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
-              {formErr && <p className="qa-error" role="alert">{formErr}</p>}
-              <div><Button type="submit">Ajan oluştur</Button></div>
-            </form>
-          )}
-        </li>
-        <li>
-          <b>Token.</b> Kapsam, proje ve süre seçilir; oturumunuzla onaylanır. Düz token yalnız bir kez gösterilir.{' '}
-          <Button size="sm" variant="primary" disabled={!agent} onClick={() => setMakeFor(true)}>Token oluştur</Button>
-          {tokenId && <span className="sw-ok"> <Check size={14} aria-hidden="true" /> Token oluşturuldu.</span>}
-        </li>
-        <li>
-          <b>Claude Code'u bağlayın.</b> Token'ı komuta yazmayın; dosyaya editörle yapıştırın (komut geçmişine ve sohbete sızmasın). Komutların başındaki boşluk bilerek var.
-          <details className="sw-conn"><summary>Kopyalanabilir komutlar</summary>
-            <CopyBlock label="CA'yı tanıt" text={cs.ca} />
-            <CopyBlock label="Token dosyası" text={cs.tokenFile} />
-            <CopyBlock label="Başlık betiği" text={cs.header} />
-            <CopyBlock label="MCP sunucusunu ekle" text={add} />
-            <CopyBlock label="Doğrula" text={cs.verify} />
-          </details>
-        </li>
-        <li>
-          <b>Ajan kiti.</b> Ajanın TabTab'ı doğru ve ucuz kullanması için projeye göre hazır <code>CLAUDE.md</code> ve kontrol listesi: <Link to="/ayarlar?t=baglanma">Ayarlar &gt; Bağlanma &gt; Ajan kiti</Link> (indir ve önizle).
-        </li>
-        <li>
-          <b>Bağlantıyı test edin.</b> Ajan token'ıyla TabTab'a ilk istek gelince burada görünür (canlı, en çok 2 dakika beklenir).{' '}
-          <Button size="sm" loading={watch === 'waiting'} disabled={!tokenId} onClick={startWatch}>Bağlantıyı test et</Button>
-          <div role="status" className="sw-watch">
-            {watch === 'waiting' && 'Bekleniyor: Claude Code\'da "claude mcp list" ya da bir TabTab aracı çalıştırın…'}
-            {verified && <span className="sw-ok"><Check size={14} aria-hidden="true" /> Ajan bağlandı.</span>}
-            {watch === 'timeout' && 'Zaman aşımı: istek gelmedi. Token dosyasını, CA\'yı ve "claude mcp list" çıktısını kontrol edip yeniden deneyin.'}
-            {watch === 'error' && 'Canlı izleme kesildi; yeniden deneyin.'}
-          </div>
-        </li>
-      </ol>
-      {makeFor && agent && <TokenModal agent={agent} onClose={() => setMakeFor(false)} onIssued={(r) => void ctx.saveData({ agentId: agent.id, tokenId: r.tokenId })} />}
-    </StepFrame>
-  )
-}
-
-/* ---------- 6. bildirimler ---------- */
+/* ---------- bildirimler ---------- */
 
 export function NotifyPanel({ ctx }: { ctx: Ctx }) {
   return (
@@ -375,61 +369,7 @@ export function NotifyPanel({ ctx }: { ctx: Ctx }) {
   )
 }
 
-/* ---------- 7. veri aktarımı ---------- */
-
-export function ImportPanel({ ctx }: { ctx: Ctx }) {
-  const data = ctx.step.data
-  return (
-    <StepFrame ctx={ctx} canContinue continueLabel="Aktarımları bitirdim" note={<>Komutlar host'ta, sizin kullanıcınızla çalışır; <code>./stack tabtab import-put</code> ile dökümü konteynere koymayı geçiş kılavuzu anlatır. Önce her zaman <code>--dry-run</code>: hiçbir şey yazmaz, ne yapacağını gösterir. Rehber: <Link to={GUIDE_DATA_IMPORT}>Plane ve BookStack'ten geçiş</Link></>}>
-      {IMPORT_SOURCES.map((src) => {
-        const present = ctx.status.importers[src.id]
-        return (
-          <section key={src.id} className="sw-src" aria-label={src.title}>
-            <h3 className="sw-h3">{src.title} {!present && <Lozenge tone="warn">Bu sürümde yok</Lozenge>}</h3>
-            {!present && <p className="subtle small u-margin-0">Aktarıcı bu kurulumda henüz yok; komutlar hazır olunca çalışır. İşaretler yine de tutulur.</p>}
-            <ul className="sw-list">
-              {src.cmds.map((c) => (
-                <li key={c.key} className="sw-row">
-                  <div className="sw-row-t">
-                    <b>{c.label}</b>
-                    <CopyBlock label={`${src.title} ${c.label}`} text={c.cmd} />
-                  </div>
-                  <Toggle label="Tamamlandı" size="sm" checked={data[c.key] === true} disabled={!present} onChange={(v) => void ctx.saveData({ [c.key]: v })} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
-    </StepFrame>
-  )
-}
-
-/* ---------- 8. penpot ---------- */
-
-export function PenpotPanel({ ctx }: { ctx: Ctx }) {
-  const saved = typeof ctx.step.data.penpotUrl === 'string' ? ctx.step.data.penpotUrl : ''
-  const [url, setUrl] = useState(saved)
-  const [err, setErr] = useState('')
-  const [ok, setOk] = useState(false)
-  const save = async () => {
-    const v = url.trim()
-    if (!/^https?:\/\/[^\s/@]+(\/\S*)?$/i.test(v)) return setErr('http:// ya da https:// ile başlayan bir adres girin.')
-    setErr('')
-    const done = await ctx.saveData({ penpotUrl: v })
-    setOk(done)
-  }
-  return (
-    <StepFrame ctx={ctx} canContinue={ctx.step.verified === true} note={<>Penpot kurulumu ve kullanımı için yardım sayfası: <Link to="/yardim">Yardım</Link></>}>
-      <form className="sw-inline-form" onSubmit={(e) => { e.preventDefault(); void save() }} noValidate>
-        <Input label="Penpot adresi" help="Örn. https://penpot.home.arpa" value={url} onChange={(e) => { setUrl(e.target.value); setOk(false) }} error={err || undefined} autoComplete="off" spellCheck={false} />
-        <div><Button type="submit">Kaydet</Button>{ok && <span className="sw-ok" role="status"> <Check size={14} aria-hidden="true" /> Kaydedildi.</span>}</div>
-      </form>
-    </StepFrame>
-  )
-}
-
-/* ---------- 9. runner ---------- */
+/* ---------- runner ---------- */
 
 export function RunnerPanel({ ctx }: { ctx: Ctx }) {
   const present = ctx.status.runnerPresent
@@ -445,30 +385,5 @@ export function RunnerPanel({ ctx }: { ctx: Ctx }) {
       <Toggle label="Runner'ı etkinleştir" checked={on && present} disabled={!present} onChange={(v) => void ctx.saveData({ runner: v ? 'on' : 'off' })} />
       {!present && <p className="subtle small" role="status">Bu kurulumda runner bileşeni yok, bu yüzden anahtar kapalı ve devre dışıdır. Bileşen eklenince buradan açabilirsiniz; şimdilik adımı atlayın.</p>}
     </StepFrame>
-  )
-}
-
-/* ---------- 10. bitti ---------- */
-
-export function DonePanel({ ctx, onFinish }: { ctx: Ctx; onFinish: () => void }) {
-  const open = ctx.status.steps.filter((s) => s.id !== 'bitti' && s.status === 'pending')
-  const requiredOpen = open.filter((s) => s.required)
-  return (
-    <Card aria-labelledby="sw-h" className="sw-frame">
-      <div className="sw-frame-head"><h2 id="sw-h" className="sw-title" tabIndex={-1}>{STEPS.bitti.title}</h2></div>
-      <p className="sw-what">{STEPS.bitti.what}</p>
-      <ul className="sw-list" aria-label="Kurulum özeti">
-        {ctx.status.steps.filter((s) => s.id !== 'bitti').map((s) => (
-          <Row key={s.id} ok={s.status === 'done'} warn={s.status !== 'done'} label={STEPS[s.id].title} hint={s.status === 'skipped' ? 'Atlandı; Ayarlar > Kurulum kartından sürdürülür.' : s.status === 'pending' ? 'Henüz yapılmadı.' : undefined} />
-        ))}
-      </ul>
-      {requiredOpen.length > 0 && <p className="auth-error" role="alert">Gerekli adımlar bitmeden Pano'ya geçilemez: {requiredOpen.map((s) => STEPS[s.id].short).join(', ')}.</p>}
-      {ctx.error && <p className="auth-error" role="alert">{ctx.error}</p>}
-      <div className="sw-actions">
-        {ctx.hasPrev && <Button variant="subtle" onClick={ctx.back}>Geri</Button>}
-        <span className="sw-spacer" />
-        <Button variant="primary" loading={ctx.busy} disabled={requiredOpen.length > 0} onClick={onFinish}>Pano'ya git</Button>
-      </div>
-    </Card>
   )
 }

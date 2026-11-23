@@ -14,10 +14,12 @@ export const SCOPES: Array<{ value: Scope; label: string }> = [
   { value: 'gate:appsec', label: 'Kapı: appsec' },
   { value: 'gate:architecture-board', label: 'Kapı: architecture-board' },
 ]
-/** Sunucu seçenekleri (`TOKEN_MAX_TTL_DAYS` = 90): 7, 30, 90 gün; kısa olan varsayılan. */
-export const TTL_OPTIONS = [7, 30, 90] as const
+/** Sunucu seçenekleri (`TOKEN_MAX_TTL_DAYS` = 365): 7 ... 365 gün; Ayarlar'da kısa olan varsayılan, kurulum sihirbazında 1 yıl. */
+export const TTL_OPTIONS = [7, 30, 90, 180, 365] as const
 export const TTL_DEFAULT = 7
-export const TTL_MAX = 90
+export const TTL_MAX = 365
+/** Kurulum sihirbazının tek tıkla token'ı: 1 yıl, tüm projeler. */
+export const TTL_WIZARD = 365
 export const AGENT_ID = /^[a-z][a-z0-9-]{1,39}$/
 
 export const tokenState = (t: AgentToken, now = Date.now()): { label: string; tone: 'done' | 'err' | 'warn' | 'def' } => {

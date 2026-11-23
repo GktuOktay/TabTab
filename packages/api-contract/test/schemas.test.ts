@@ -64,10 +64,10 @@ describe('kurallı istekler', () => {
     expect(GateResultInput.safeParse({ status: 'failed' }).success).toBe(false)
     expect(GateResultInput.safeParse({ status: 'failed', findings: [{ severity: 'high', text: 'x' }] }).success).toBe(true)
   })
-  it('token: ttlDays ≤ 90, kapsam kümesi kapalı', () => {
-    const ok = { scopes: ['read', 'gate:appsec'], projects: '*', ttlDays: 90, assertion, nonce: 'a'.repeat(22) }
+  it('token: ttlDays ≤ 365, kapsam kümesi kapalı', () => {
+    const ok = { scopes: ['read', 'gate:appsec'], projects: '*', ttlDays: 365, assertion, nonce: 'a'.repeat(22) }
     expect(CreateTokenRequest.safeParse(ok).success).toBe(true)
-    expect(CreateTokenRequest.safeParse({ ...ok, ttlDays: 91 }).success).toBe(false)
+    expect(CreateTokenRequest.safeParse({ ...ok, ttlDays: 366 }).success).toBe(false)
     expect(CreateTokenRequest.safeParse({ ...ok, scopes: ['admin'] }).success).toBe(false)
     expect(CreateTokenRequest.safeParse({ ...ok, scopes: [] }).success).toBe(false)
   })
