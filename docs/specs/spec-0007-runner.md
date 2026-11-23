@@ -47,6 +47,13 @@ Aynı iş kaydının olayları ilk olaydan itibaren `debounceMinutes` (varsayıl
 - aksi halde **taze** başlangıç: kayıtlı özet (≤ 800 token) + yeni olaylar. Yeni iş her zaman yeni oturumdur;
 - sürdürme başarısız olursa bir kez taze denenir; ikisi de ölçülür.
 
+**Oturum anahtarı soruyu soran konuşmadır.** CEO'nun cevabı, soruyu soran konuşmada (aynı Claude oturumu) işlenir; soru başına yeni bağlam açılmaz. Sunucu olayın `itemKind/itemId` alanını gelen kutusunda anahtara çevirir (`subjectKey` = asıl soru/onay anahtarı):
+
+- **Soru** (`question_answered`, `clarification_requested`, sorudaki `comment`): sorunun `relatedTo` ile verilen üst kaydı (issue/spec/diagram, `question.parent_kind/parent_id`); yoksa soruyu soran çalışmanın anahtarı (`question.origin_session_key`, soru açıldığında ajanın `runner_active` kaydından yazılır: runner `runs/start` ile çalışmayı bildirir, bitişte `recordRun` siler); ikisi de yoksa sorunun kendisi.
+- **Onay** (`approval_decided`): `specId` ile bağlıysa o spec; değilse onayın kendisi.
+- Karar TTL/bağlam eşiği kuralları aynıdır; taze başlangıçta üst kaydın özeti (`save_work_summary`) kullanılır.
+- Debounce çözümlenmiş anahtara göre gruplar: aynı işteki birkaç cevap tek çalışma olur.
+
 Ajan, çalışmasının sonunda MCP `save_work_summary {item, summary}` ile özeti yazar (≤ 3200 karakter ≈ 800 token; yalnız kendi projelerindeki kayıt; denetlenir).
 
 ## 6. Triage ve model yönlendirme

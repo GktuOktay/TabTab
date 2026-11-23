@@ -8,7 +8,7 @@ const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}
 const defang = (s: string): string => s.replace(/<\/?\s*(untrusted-events|summary)[^>]*>/gi, '[tag]')
 
 export function eventLines(b: Batch): string {
-  return b.events.map((e) => `- ${e.kind} ${e.at}${e.untrusted.title ? ` | ${clip(defang(e.untrusted.title), 160)}` : ''}${e.untrusted.text ? ` | ${clip(defang(e.untrusted.text), 500)}` : ''}`).join('\n')
+  return b.events.map((e) => `- ${e.kind} ${e.at}${e.subjectKey ? ` [${e.subjectKey}]` : ''}${e.untrusted.title ? ` | ${clip(defang(e.untrusted.title), 160)}` : ''}${e.untrusted.text ? ` | ${clip(defang(e.untrusted.text), 500)}` : ''}`).join('\n')
 }
 
 export function buildWorkerPrompt(i: { agentId: string; batch: Batch; mode: Mode; session: SessionInfo | null }): string {

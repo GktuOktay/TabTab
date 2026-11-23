@@ -4712,6 +4712,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "relatedTo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
         },
         "required": [
@@ -11952,6 +11957,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "subjectKey": {
+            "type": "string",
+            "maxLength": 80
           },
           "untrusted": {
             "type": "object",
