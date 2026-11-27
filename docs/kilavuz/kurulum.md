@@ -43,6 +43,8 @@ Yedek anahtarı yoksa TabTab yedek **almaz**. Bir kez ayarla.
 
 Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz.
 
+Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir.
+
 ## :user-check: Passkey (isteğe bağlı) {#passkey}
 
 Parola yeter. Passkey zorunlu değildir. İstersen Ayarlar > **Güvenlik**'ten eklersin.

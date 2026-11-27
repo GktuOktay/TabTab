@@ -177,7 +177,7 @@ export function DecisionDetailPage() {
               {!customerView && <Lozenge>{DECISION_KIND[d.kind]}</Lozenge>}
             </>
           ),
-          description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}`,
+          description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}${d.decided ? ` · BookStack'te karara bağlanmış${d.decided.at ? ` (${fullDate(d.decided.at)})` : ''}` : ''}${d.originalTitle ? ` · özgün başlık: ${d.originalTitle}` : ''}`,
         }}
         actions={customerView ? undefined : <DecisionPanel key={`${d.id}-${d.status}`} d={d} />}
         links={<CauseChain from={from} to={to} />}

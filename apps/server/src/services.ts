@@ -45,6 +45,7 @@ import { DiagramExtraService } from './docs/diagram-extra.js'
 import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
+import { RepairService } from './import/repair.js'
 import { SearchService } from './search/service.js'
 import { ClaudeConnectService } from './setup/claude-connect.js'
 import { SetupService } from './setup/service.js'
@@ -105,6 +106,7 @@ export interface Services {
   search: SearchService
   importer: ImportService
   planeImporter: PlaneImportService
+  importRepair: RepairService
   /** İlk kurulum sihirbazı */
   setup: SetupService
   claudeConnect: ClaudeConnectService
@@ -223,6 +225,7 @@ export function createServices(d: ServicesDeps): Services {
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
+    importRepair: new RepairService(core),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
     claudeConnect: new ClaudeConnectService({ agents, clock: d.clock, origin: d.config.origin }),
     agentWork: new AgentWorkService(core),
