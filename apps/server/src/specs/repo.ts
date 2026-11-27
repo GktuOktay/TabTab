@@ -192,7 +192,8 @@ export class SpecRepo {
 
   listSpecs(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<SpecRow> {
     const w = scope.where(SCOLS)
-    const sql = [w.sql]
+    // ADR-0009: rapora taşınmış (yönlendirilen) spec listede görünmez; eski adres yine açılır.
+    const sql = [w.sql, "NOT EXISTS (SELECT 1 FROM record_redirect rr WHERE rr.from_type = 'spec' AND rr.from_id = s.id)"]
     const params: unknown[] = [...w.params]
     if (f.projects) {
       sql.push(f.projects.length ? `s.project_id IN (${placeholders(f.projects.length)})` : '0 = 1')

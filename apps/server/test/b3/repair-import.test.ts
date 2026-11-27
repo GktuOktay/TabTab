@@ -174,6 +174,10 @@ describe('repair-import', () => {
     expect(body<{ movedTo: { type: string; key: string } | null }>(got).movedTo).toMatchObject({ type: 'report', key: reps[0]!.key })
     const sp = body<{ status: string; signature: unknown; externalSigned: { status: string; source: string; at: string } | null; movedTo: unknown }>(await w.ceo('GET', '/specs/spec-0007'))
     expect(sp).toMatchObject({ status: 'draft', signature: null, externalSigned: { status: 'signed', source: 'bookstack' }, movedTo: null })
+    // rapora taşınan spec listede görünmez
+    const listed = body<{ items: Array<{ key: string }> }>(await w.ceo('GET', '/specs?limit=200')).items.map((x) => x.key)
+    expect(listed).not.toContain('spec-0090')
+    expect(listed).toContain('spec-0007')
     // İmza bekleyen listesinde dış-imzalı spec yok
     const waiting = body<{ items: unknown[] }>(await w.ceo('GET', '/specs?f.status=awaiting_signature'))
     expect(waiting.items).toHaveLength(0)
