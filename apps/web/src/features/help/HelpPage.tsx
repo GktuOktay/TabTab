@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { EmptyState, Input, PageHeader, cx } from '../../ui'
 import { SETUP_DONE_KEY } from '../setup/setupText'
-import { DEFAULT_GUIDE } from './guideMeta'
+import { iconOf } from './icons'
 import { GUIDES } from './guides'
 import { Markdown } from './markdown'
 import { searchGuides } from './search'
 import './help.css'
+
+function GuideIcon({ name, size }: { name: string; size: number }) {
+  const I = iconOf(name)
+  return <I size={size} strokeWidth={1.75} aria-hidden="true" />
+}
 
 /** Kurulum tamamlanmadıysa (sihirbazdan gelinmiş olabilir) sihirbaza dönüş bağlantısı. */
 function setupPending(): boolean {
@@ -19,7 +24,7 @@ function setupPending(): boolean {
 
 /** /yardim ve /yardim/:slug[#çapa]: kılavuzları gösterir (sol içindekiler, kılavuz içinde arama, çapa bağlantıları). */
 export function HelpPage() {
-  const { slug = DEFAULT_GUIDE } = useParams()
+  const { slug } = useParams()
   const { hash } = useLocation()
   const [query, setQuery] = useState('')
   const content = useRef<HTMLDivElement>(null)
@@ -33,6 +38,8 @@ export function HelpPage() {
     const id = decodeURIComponent(hash.replace(/^#/, ''))
     const el = id ? document.getElementById(id) : null
     if (el) {
+      // Kapalı "Teknik ayrıntı" bölümünün içindeki bir başlığa gidiliyorsa bölümü aç.
+      for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true
       if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' })
       el.focus({ preventScroll: true })
     } else {
@@ -43,7 +50,7 @@ export function HelpPage() {
 
   return (
     <>
-      <PageHeader title="Yardım" description="Kullanım, kurulum, ajan bağlantısı ve sık sorulan sorular." />
+      <PageHeader title="Yardım" description="Her şey sade anlatılır: ne işe yarar, ne yapmalısın." />
       {setupPending() && <p className="subtle"><Link to="/baslangic">Kuruluma dön</Link></p>}
       <div className="help">
         <nav className="help-toc" aria-label="Yardım içindekiler">
@@ -54,7 +61,8 @@ export function HelpPage() {
               return (
                 <li key={g.slug}>
                   <Link className={cx('help-guide', current && 'on')} to={`/yardim/${g.slug}`} aria-current={current ? 'page' : undefined} onClick={() => setQuery('')}>
-                    {g.title}
+                    <GuideIcon name={g.icon} size={16} />
+                    <span>{g.title}</span>
                   </Link>
                   {current && (
                     <ul className="help-sections">
@@ -90,6 +98,20 @@ export function HelpPage() {
                 </ul>
               </section>
             )
+          ) : !slug ? (
+            <section aria-label="Kılavuzlar">
+              <ul className="help-cards">
+                {GUIDES.map((g) => (
+                  <li key={g.slug}>
+                    <Link className="help-card" to={`/yardim/${g.slug}`}>
+                      <span className="help-card-ic"><GuideIcon name={g.icon} size={24} /></span>
+                      <b>{g.title}</b>
+                      <span className="subtle">{g.summary}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ) : guide ? (
             <article aria-label={guide.title}>
               <Markdown blocks={guide.blocks} />
