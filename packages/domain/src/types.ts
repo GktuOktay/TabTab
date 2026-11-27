@@ -293,6 +293,10 @@ export interface Decision extends BaseRecord {
   /** Sunucu modunda kaynak sorunun anahtarı (liste bağlantısı için). */
   sourceQuestionKey?: string | null
   comments: Comment[]
+  /** Kaynak sistemde verilmiş karar (ADR-0009). */
+  decided?: { source: string; at: string | null } | null
+  /** Başlık gövdeden türetildiyse özgün başlık. */
+  originalTitle?: string | null
 }
 
 export type GateName = 'spec-critic' | 'appsec' | 'architecture-board'
@@ -353,6 +357,10 @@ export interface Spec extends BaseRecord {
   gateIndependence?: GateIndependence
   /** Token'ı spec sürümünü ya da başka bir kapıyı yazanla aynı olan kapılar. */
   sharedTokenGates?: GateName[]
+  /** ADR-0009: dış sistemde imzalı/imzalanabilir görünen spec; TabTab'ta imzalı sayılmaz (bilgi amaçlı). */
+  externalSigned?: { status: 'signed' | 'signable'; source: string; at: string | null } | null
+  /** Başka türe taşındıysa yeni kayıt (eski adres yönlenir). */
+  movedTo?: { type: 'report'; id: string; key: string } | null
 }
 
 /** `independent`: yazan ve kapıyı yazan farklı kimlik; `same_token`: aynı token; `same_os_user`: farklı token, aynı ajan OS kullanıcısı (§19.1 KR-1). */

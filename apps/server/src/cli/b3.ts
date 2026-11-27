@@ -13,6 +13,7 @@ import { migrate } from '../db/migrate.js'
 import { fetchBookStackDump, type BsDump, type ImportReport } from '../import/bookstack.js'
 import { fetchPlaneDump, type PlDump, type PlaneReport } from '../import/plane.js'
 import { verifyBookStack, verifyPlane } from '../import/verify.js'
+import type { RepairReport } from '../import/repair.js'
 import { ulidIdGen } from '../ids.js'
 import { NotificationService } from '../notifications/service.js'
 import { createServices, type Services } from '../services.js'
@@ -240,4 +241,43 @@ export function runImportVerify(config: Config, _logger: Logger, args: string[])
   } finally {
     db.close()
   }
+}
+
+/**
+ * `./cli repair-import --source bookstack <dump.json> [--ceo "Ad"] [--dry-run]` (ADR-0009): ilk BookStack aktarımının hatalarını
+ * yerinde onarır (imza işareti, inceleme → rapor, karar durumu/başlığı). İdempotent; imza üretmez; aktarımdan sonra düzenlenmiş
+ * kayda dokunmaz. `--dry-run`: geçici kopyada çalışır, ne değişeceğini basar.
+ */
+export function runRepairImport(config: Config, logger: Logger, args: string[]): number {
+  const { values, positionals } = parseArgs({ args, options: { source: { type: 'string' }, ceo: { type: 'string' }, 'dry-run': { type: 'boolean' } }, allowPositionals: true })
+  const file = positionals[0]
+  if (values.source !== 'bookstack' || !file) {
+    console.error('kullanım: cli.js repair-import --source bookstack <dump.json> [--ceo "BookStack adı"] [--dry-run]')
+    return 2
+  }
+  const dump = JSON.parse(readFileSync(file, 'utf8')) as BsDump
+  const dry = values['dry-run'] === true
+  const sandbox = dry ? dryRunSandbox(config) : null
+  const { services, close } = open(sandbox?.config ?? config, logger)
+  try {
+    const r = services.importRepair.repairBookStack(dump, values.ceo ? { ceoName: values.ceo } : {})
+    printRepair(r, dry)
+    return 0
+  } finally {
+    close()
+    sandbox?.cleanup()
+  }
+}
+
+function printRepair(r: RepairReport, dry: boolean): void {
+  if (dry) console.warn('KURU ÇALIŞTIRMA: gerçek veritabanına yazılmadı; aşağıdakiler yapılacak değişikliklerdir.')
+  const line = (name: string, c: { changed: number; already: number; skipped: number }, extra = ''): void => console.warn(`${name}: ${dry ? 'değişecek' : 'değişti'} ${c.changed} · zaten onarılmış ${c.already} · atlandı (sonradan düzenlenmiş) ${c.skipped}${extra}`)
+  line('imza işareti (BookStack\'te imzalı; imza oluşmaz)', r.externalSigned)
+  line('inceleme sayfası → rapor', r.reviewsMoved, ` · spec'e bağlı ${r.reviewsMoved.linked} · bağsız ${r.reviewsMoved.unlinked}`)
+  line('karar → accepted', r.decisionsAccepted, ` · kaynakta öneri/taslak: ${r.decisionsAccepted.keptProposed}`)
+  line('karar başlığı türetme', r.decisionTitles)
+  if (r.missing) console.warn(`TabTab'ta karşılığı bulunamayan sayfa: ${r.missing}`)
+  for (const c of r.changes.slice(0, 200)) console.warn(`  ${c}`)
+  if (r.changes.length > 200) console.warn(`  … ve ${r.changes.length - 200} değişiklik daha`)
+  for (const w of r.warnings) console.error(`uyarı: ${w}`)
 }
