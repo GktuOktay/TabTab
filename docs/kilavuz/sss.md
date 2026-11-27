@@ -98,7 +98,7 @@ Bu bilgisayardaki Docker hacimlerinde. Dışarı çıkmaz.
 
 ### Yedek ne zaman alınır, nasıl geri yüklerim? {#yedek-geri}
 
-Her gün otomatik alınır. Elle almak için `./stack backup` yaz. Geri yükleme ve yedek anahtarı: [Kurulum](/yardim/kurulum#yedek).
+Her gün otomatik alınır. Son 3 gün, 1 hafta önceki ve 1 ay önceki saklanır, eskiler kendiliğinden silinir. Elle almak için `./stack backup` yaz. Geri yükleme ve yedek anahtarı: [Kurulum](/yardim/kurulum#yedek).
 
 ### Başka bilgisayara taşıyabilir miyim? {#tasima}
 
