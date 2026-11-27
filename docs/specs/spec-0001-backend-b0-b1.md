@@ -751,7 +751,7 @@ Inline betik ve stil yok; `style-src 'unsafe-inline'` açılmaz (CEO kararı Q-S
 
 ### 14.2 Yedek
 
-- Günlük `VACUUM INTO /backups/daily-YYYYMMDD.db`, `PRAGMA integrity_check`, `age` ile şifreleme (açık anahtar `deploy/backup.pub`), düz dosya silinir; 14 günlük + 8 haftalık tutma. Gizli dosya yoktur (§11.3, CSRF sırrı kaldırıldı).
+- Günlük `VACUUM INTO /backups/daily-YYYYMMDD.db`, `PRAGMA integrity_check`, `age` ile şifreleme (açık anahtar `deploy/backup.pub`), düz dosya silinir; tutma: son 3 günlük + 1 hafta önceki + 1 ay önceki (CEO, 2026-11-27; `backup/service.ts`). Gizli dosya yoktur (§11.3, CSRF sırrı kaldırıldı).
 - `./stack tabtab backup` elle tetik; `./stack tabtab restore <dosya>`: salt okur mod, mevcut DB'nin yedeği, şifre çözme (CEO anahtarı, host'ta), geri yükleme, migration, zincir doğrulaması, **son host çapası ile karşılaştırma**: yedekteki son `seq` çapadaki `seq`'ten küçükse uyarı "yedek sonrası N kayıt kayıp" ve CEO onayı ister; `seq` gerilemesi bilinçli geri yükleme değilse alarm (B-6).
 - Yedek ve geri yükleme komutları B0'dadır (T-8b); CI geri yükleme denemesi ve otomatik geri dönüşlü güncelleme B4.
 

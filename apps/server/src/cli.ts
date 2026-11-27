@@ -212,7 +212,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'backup': {
       const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger }).run()
-      console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}`)
+      console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}${r.monthlyFile ? ` + ${r.monthlyFile}` : ''}`)
       return 0
     }
     case 'restore': {
