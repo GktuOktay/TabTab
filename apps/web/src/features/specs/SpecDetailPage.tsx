@@ -10,6 +10,7 @@ import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLi
 import { ReasonModal, SignModal, SpecStepper } from './parts'
 import { gateWriters } from './signHelpers'
 import { SpecBody } from './SpecBody'
+import { ExternalSignedBadge, externalLabel } from './externalSigned'
 import './specs.css'
 
 export function SpecDetailPage() {
@@ -68,6 +69,10 @@ export function SpecDetailPage() {
     )
   }
 
+  if (spec.movedTo) {
+    return <EmptyState title={`Bu kayıt rapora taşındı: ${spec.movedTo.key}`} description="İnceleme sayfası olduğu için spec değil rapor olarak tutuluyor; eski adres bu rapora yönlenir." action={<Link to={scoped('/raporlar')}>Raporlar</Link>} />
+  }
+
   const diff = diffLines(fromBody ?? '', toBody ?? '')
   const changes = diff.filter((d) => d.kind !== 'same').length
   const openFindings = spec.findings.filter((f) => f.open)
@@ -89,6 +94,7 @@ export function SpecDetailPage() {
         <h3>Spec</h3>
         {project && <div className="sp-kv"><span>Proje</span><ProjectBadge short={project.short} color={project.color} name={project.title} /></div>}
         <div className="sp-kv"><span>Durum</span><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge></div>
+        {spec.externalSigned && <div className="sp-kv"><span>Kaynak</span><span>{externalLabel(spec.externalSigned)}{spec.externalSigned.at ? ` (${fullDate(spec.externalSigned.at)})` : ''}</span></div>}
         <div className="sp-kv"><span>Sürüm</span><b>v{spec.version}</b></div>
         <div className="sp-kv"><span>Hat</span><span>Lane {spec.lane}</span></div>
       </Card>
@@ -169,7 +175,7 @@ export function SpecDetailPage() {
   return (
     <>
       <DetailLayout
-        header={{ crumbs, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
+        header={{ crumbs, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><ExternalSignedBadge spec={spec} /><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
         actions={side}
         links={
           links && (links.from.length || links.to.length) ? (

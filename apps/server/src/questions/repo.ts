@@ -97,6 +97,9 @@ export interface DecisionRow {
   chosen_option_id: string | null
   superseded_by: string | null
   question_id: string | null
+  decided_source?: string | null
+  decided_at?: string | null
+  original_title?: string | null
 }
 
 const QSORT = { updated: 'q.updated_at', created: 'q.created_at', name: 'q.title COLLATE NOCASE', key: "printf('%03d', length(q.key)) || q.key" } as const

@@ -89,6 +89,8 @@ export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row:
     gateIndependence: level,
     sharedTokenGates: sharedGates,
     decisionId: row.decision_id,
+    externalSigned: row.external_status ? { status: row.external_status, source: row.external_source ?? 'bookstack', at: row.external_at ?? null } : null,
+    movedTo: repo.movedTo(row.id),
   }
 }
 
