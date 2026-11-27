@@ -33,6 +33,9 @@ describe('T-8b yedek (§14.2)', () => {
     expect(r.file.endsWith('daily-20261118.db.age')).toBe(true)
     expect(readdirSync(m.backupDir).sort()).toEqual(['daily-20261118.db.age', 'monthly-20261118.db.age', 'weekly-20261118.db.age'])
     expect(readFileSync(r.file, 'utf8').startsWith('FAKE-AGE-V1')).toBe(true)
+    // şifrelemeden önce gzip: sahte age gövdesi gzip sihirli baytlarıyla başlar
+    const inner = Buffer.from(readFileSync(r.file, 'utf8').slice('FAKE-AGE-V1\n'.length), 'base64')
+    expect([inner[0], inner[1]]).toEqual([0x1f, 0x8b])
     expect(statSync(m.backupDir).mode & 0o777).toBe(0o700)
   })
 

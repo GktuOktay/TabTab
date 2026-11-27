@@ -1,5 +1,7 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { createGzip } from 'node:zlib'
 import type { Logger } from 'pino'
 import type { Clock } from '../clock.js'
 import type { JobExecutor } from '../jobs/worker.js'
@@ -55,17 +57,22 @@ export class BackupService {
     const now = this.d.clock.now()
     const day = stamp(now)
     const plain = join(backupDir, `.tmp-daily-${day}.db`)
+    const gz = join(backupDir, `.tmp-daily-${day}.db.gz`)
     const encTmp = join(backupDir, `.tmp-daily-${day}.db.age`)
     const final = join(backupDir, `daily-${day}.db.age`)
     rmSync(plain, { force: true })
+    rmSync(gz, { force: true })
     try {
       const snap = await this.d.exec<SnapshotResult>('backup-snapshot', this.d.dbPath, { outPath: plain })
       chmodSync(plain, 0o600)
       if (snap.integrity !== 'ok') throw new Error(`integrity_check başarısız: ${snap.integrity}`)
-      await this.d.encryptor.encrypt(plain, encTmp)
+      // Şifrelemeden önce gzip: şifreli veri sıkışmaz, SQLite sayfaları ise iyi sıkışır. Geri yükleme gzip'i kendiliğinden açar.
+      await pipeline(createReadStream(plain), createGzip({ level: 9 }), createWriteStream(gz, { mode: 0o600 }))
+      await this.d.encryptor.encrypt(gz, encTmp)
       renameSync(encTmp, final)
     } finally {
       rmSync(plain, { force: true })
+      rmSync(gz, { force: true })
       rmSync(encTmp, { force: true })
     }
     const promote = (prefix: 'weekly-' | 'monthly-', days: number): string | null => {
