@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
-import { Button, Lozenge, PageHeader } from '../../ui'
+import { Button, Lozenge, PageHeader, buttonClass } from '../../ui'
 import { useActions, useCustomerView } from '../../data'
 import { usePreferences } from '../../app/preferences'
 import type { Question } from '@tabtab/domain'
@@ -82,7 +82,7 @@ export function QuestionRoundPage() {
 
   return (
     <>
-      <PageHeader title={title} meta={<Lozenge tone="q">Soru turu</Lozenge>} description={`${round.length} ilişkili soru birlikte gönderildi. Cevapladıklarınız ajana hemen iletilir; yarım bırakabilirsiniz.`} actions={<Link className="btn subtle" to={`/sorular${search}`}>Sorulara dön</Link>} />
+      <PageHeader title={title} meta={<Lozenge tone="q">Soru turu</Lozenge>} description={`${round.length} ilişkili soru birlikte gönderildi. Cevapladıklarınız ajana hemen iletilir; yarım bırakabilirsiniz.`} actions={<Link className={buttonClass({ variant: 'link' })} to={`/sorular${search}`}>Sorulara dön</Link>} />
       <div className="qa-round big" aria-label="Soru turu ilerlemesi">
         <div className="qa-round-head">
           <span>

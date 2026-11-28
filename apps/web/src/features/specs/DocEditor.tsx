@@ -277,6 +277,7 @@ export function DocEditor({ initialMd, readOnly = false, pinKey, onSave, onChang
           <EditorContent editor={editor} />
         </div>
         {mode === 'md' && (
+          // eslint-disable-next-line no-restricted-syntax -- mono Markdown editörü: .input kutusu ve otomatik yükseklik istemiyor; odak stili .ed-md'de
           <textarea
             className="ed-md"
             aria-label="Markdown metni"

@@ -24,7 +24,7 @@ export function NotificationPrefs() {
             {NOTIF_EVENTS.map(([name, ch]) => (
               <tr key={name}>
                 <td>{name}</td><td>{ch}</td>
-                {([0, 1, 2] as const).map((i) => <td key={i}><label className="check u-justify-content-center"><input type="checkbox" aria-label={`${name}: ${['uygulama içi', 'masaüstü', 'ses'][i]}`} checked={p.matrix[name][i] as boolean} onChange={(e) => setCell(name, i, e.target.checked)} /></label></td>)}
+                {([0, 1, 2] as const).map((i) => <td key={i}><Checkbox className="u-justify-content-center" label={<span className="sr-only">{`${name}: ${['uygulama içi', 'masaüstü', 'ses'][i]}`}</span>} aria-label={`${name}: ${['uygulama içi', 'masaüstü', 'ses'][i]}`} checked={p.matrix[name][i] as boolean} onChange={(e) => setCell(name, i, e.target.checked)} /></td>)}
                 <td><Select aria-label={`${name}: önem`} value={p.matrix[name][3] as string} onChange={(e) => setLevel(name, e.target.value as NotifLevel)} options={['Acil', 'Normal', 'Sessiz'].map((v) => ({ value: v, label: v }))} /></td>
               </tr>
             ))}

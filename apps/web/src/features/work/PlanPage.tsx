@@ -9,6 +9,7 @@ import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
 import { moduleIdsOf } from '../issues/model'
 import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFits, moduleHref, monthSegments, pxPerDay, roadmapRange, toMs, type RoadZoom } from './model'
+import { PhaseSummary } from './PhaseSummary'
 import './work.css'
 import { dyn, px, pc } from '../../ui/dyn'
 
@@ -356,6 +357,7 @@ function CustomerPlan() {
   if (phases.length === 0) return <EmptyState title="Müşteri planı henüz yok" description="Faz eklenince müşteri diliyle burada görünür." />
   return (
     <div>
+      <PhaseSummary phases={phases} />
       {phases.map((p) => {
         const pr = projects.find((x) => x.id === p.projectId)
         const mine = tasks.filter((t) => t.phaseId === p.id)

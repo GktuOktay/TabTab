@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUp, GitCompareArrows, GripVertical, Network, Star } from 'lucide-react'
 import { summarizeTyped, KIND_LABEL, type ChangeEntry, type Question, type QuestionOption, type TypedValue } from '@tabtab/domain'
-import { Button, Checkbox, DatePicker, Input, Radio, Textarea } from '../../ui'
+import { Button, Checkbox, IconButton, buttonClass, DatePicker, Input, Radio, Textarea } from '../../ui'
 import { fullDate, timeOfDay } from '../../mocks/format'
 import { useResolvedLinks } from './hooks'
 import { diagramLink, ghostFor, kindOf, NONE, type InputState } from './answerInput'
@@ -12,7 +12,7 @@ import { diagramLink, ghostFor, kindOf, NONE, type InputState } from './answerIn
 export function OptionDiagramLink({ o }: { o: QuestionOption }) {
   if (!o.diagram) return null
   return (
-    <Link className="btn subtle sm qa-diag" to={diagramLink(o.diagram)} aria-label={`${o.label} için diyagramda göster`}>
+    <Link className={buttonClass({ variant: 'ghost', size: 'sm', className: 'qa-diag' })} to={diagramLink(o.diagram)} aria-label={`${o.label} için diyagramda göster`}>
       <Network size={14} strokeWidth={1.75} aria-hidden="true" /> Diyagramda göster
     </Link>
   )
@@ -108,12 +108,12 @@ function RankingInput({ q, value, onChange, disabled }: { q: Question; value: Ty
                 {rec && rec[i] === id && <Rec />}
               </span>
               <span className="qa-rank-btns">
-                <button type="button" className="btn subtle sm icon" aria-label={`${o.label} yukarı taşı`} disabled={disabled || i === 0} onClick={() => move(id, i - 1)}>
+                <IconButton size="sm" aria-label={`${o.label} yukarı taşı`} disabled={disabled || i === 0} onClick={() => move(id, i - 1)}>
                   <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button type="button" className="btn subtle sm icon" aria-label={`${o.label} aşağı taşı`} disabled={disabled || i === order.length - 1} onClick={() => move(id, i + 1)}>
+                </IconButton>
+                <IconButton size="sm" aria-label={`${o.label} aşağı taşı`} disabled={disabled || i === order.length - 1} onClick={() => move(id, i + 1)}>
                   <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                </IconButton>
               </span>
               <OptionDiagramLink o={o} />
             </li>

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs, Toggle } from '../../ui'
+import { Button, Card, Lozenge, PageHeader, Segmented, TabPanel, Tabs, Toggle, LoadingState } from '../../ui'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from '../../app/preferences'
 import { NotificationPrefs } from './settings'
 import { AuditTab } from './AuditTab'
@@ -25,7 +25,7 @@ const TABS = [{ id: 'genel', label: 'Genel' }, { id: 'ajanlar', label: 'Ajanlar'
 function PoliciesPanel() {
   const { data: projects } = useAllProjects()
   return (
-    <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+    <Suspense fallback={<LoadingState />}>
       <PoliciesTab projects={projects.map((p) => ({ id: p.id, code: p.key, title: p.title }))} />
     </Suspense>
   )
@@ -85,17 +85,17 @@ export function SettingsPage() {
           <ConnectTab />
         </TabPanel>
         <TabPanel idPrefix="ayar" id="guvenlik" value={tab}>
-          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+          <Suspense fallback={<LoadingState />}>
             <SecurityTab />
           </Suspense>
         </TabPanel>
         <TabPanel idPrefix="ayar" id="guncelleme" value={tab}>
-          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+          <Suspense fallback={<LoadingState />}>
             <UpdateTab />
           </Suspense>
         </TabPanel>
         <TabPanel idPrefix="ayar" id="tasima" value={tab}>
-          <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+          <Suspense fallback={<LoadingState />}>
             <TransferTab />
           </Suspense>
         </TabPanel>

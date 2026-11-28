@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { CsvExportButton, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, useUrlFilter, useUrlSort, type Column, type CsvColumn } from '../../ui'
+import { CsvExportButton, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, useUrlFilter, useUrlSort, type Column, type CsvColumn, buttonClass } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { useCustomerView, useQuestions } from '../../data'
@@ -120,7 +120,7 @@ export function DecisionsListPage() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Kararlar' }]} title="Kararlar" description="Karar Kaydı yalnız eklenir; yerini alan karar eskisine bağlanır, eskisi silinmez." actions={<Link className="btn" to="/kararlar/zaman">Zaman çizelgesi</Link>} />
+      <PageHeader crumbs={[{ label: 'Kararlar' }]} title="Kararlar" description="Karar Kaydı yalnız eklenir; yerini alan karar eskisine bağlanır, eskisi silinmez." actions={<Link className={buttonClass({ variant: 'link' })} to="/kararlar/zaman">Zaman çizelgesi</Link>} />
       <FilterBar
         value={filter}
         onChange={setFilter}

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { CHANNEL_LABEL, NOTIFY_CHANNELS, type ChannelDelivery, type NotifyChannelId, type NotifyPrefsValue } from '@tabtab/domain'
-import { Toggle, TimeRange } from '../../ui'
+import { Checkbox, Combobox, Toggle, TimeRange } from '../../ui'
 import { useAllProjects } from '../../data'
 import { prefsOrDefault, useServerNotifyPrefs } from '../../app/notifyPrefs'
 import { ExternalNotifyPrefs } from './ExternalNotifyPrefs'
@@ -50,9 +50,7 @@ export function ServerNotifyPrefs() {
                 <td>{CHANNEL_LABEL[c]}</td>
                 {WAYS.map(([way, label]) => (
                   <td key={way}>
-                    <label className="check u-justify-content-center">
-                      <input type="checkbox" aria-label={`${CHANNEL_LABEL[c]}: ${label}`} checked={p.channels[c][way]} onChange={(e) => setWay(c, way, e.target.checked)} />
-                    </label>
+                    <Checkbox className="u-justify-content-center" label={<span className="sr-only">{`${CHANNEL_LABEL[c]}: ${label}`}</span>} aria-label={`${CHANNEL_LABEL[c]}: ${label}`} checked={p.channels[c][way]} onChange={(e) => setWay(c, way, e.target.checked)} />
                   </td>
                 ))}
               </tr>
@@ -67,14 +65,9 @@ export function ServerNotifyPrefs() {
             <Toggle label="Sessiz saatler" checked={p.quiet.enabled} onChange={(v) => setQuiet({ enabled: v })} />
             <TimeRange label="Sessiz saat aralığı" name="Sessiz saat" start={p.quiet.start} end={p.quiet.end} disabled={!p.quiet.enabled} onStartChange={(v) => setQuiet({ start: v })} onEndChange={(v) => setQuiet({ end: v })} />
           </div>
-          <label className="u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap">
-            <span>Saat dilimi</span>
-            <select aria-label="Saat dilimi" value={p.quiet.timezone} disabled={!p.quiet.enabled} onChange={(e) => setQuiet({ timezone: e.target.value })}>
-              {zones.map((z) => (
-                <option key={z} value={z}>{z}</option>
-              ))}
-            </select>
-          </label>
+          <div className="u-margin-8-0">
+            <Combobox label="Saat dilimi" value={p.quiet.timezone} disabled={!p.quiet.enabled} onChange={(v) => setQuiet({ timezone: v })} options={zones.map((z) => ({ value: z, label: z }))} />
+          </div>
           <span className="subtle m">Sessiz saatte tarayıcı bildirimi susar; rozet ve liste kalır.</span>
           <div className="u-margin-8-0">
             <Toggle label="Acil onaylar sessiz saati ve susturmayı aşsın" checked={p.urgentBypass} onChange={(v) => put({ urgentBypass: v })} />
@@ -85,10 +78,7 @@ export function ServerNotifyPrefs() {
           <div className="u-display-grid_gap-4_margin-8-0">
             {projects.length === 0 && <span className="subtle m">Proje yok.</span>}
             {projects.map((pr) => (
-              <label key={pr.id} className="check">
-                <input type="checkbox" aria-label={`${pr.title} projesini sustur`} checked={p.mutedProjects.includes(pr.id)} onChange={(e) => toggleMute(pr.id, e.target.checked)} />
-                <span>{pr.title}</span>
-              </label>
+              <Checkbox key={pr.id} label={pr.title} aria-label={`${pr.title} projesini sustur`} checked={p.mutedProjects.includes(pr.id)} onChange={(e) => toggleMute(pr.id, e.target.checked)} />
             ))}
           </div>
           <span className="subtle m">Susturulan projeden rozet, canlı itme ve tarayıcı bildirimi gelmez; liste kaydı kalır.</span>

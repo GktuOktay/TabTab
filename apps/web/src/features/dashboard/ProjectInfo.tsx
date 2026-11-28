@@ -1,12 +1,12 @@
 import { ExternalLink } from 'lucide-react'
-import { Avatar, Card, Lozenge, ProjectBadge, RelativeTime } from '../../ui'
+import { Avatar, Card, Lozenge, ProjectBadge, RelativeTime, formatDay } from '../../ui'
 import { useAgentList, useGit } from '../../data'
 import { reposOfProject } from '../../mocks/selectors'
 import type { Project } from '@tabtab/domain'
 import { PROJECT_STATUS, PROJECT_TONE, type ProjectStats } from './mocks'
-import { Bar } from './parts'
+import { ProgressRing } from '../../ui/charts'
 
-const fmtDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) : '-')
+const fmtDate = (d: string) => (d ? formatDay(d) : '-')
 const isHttp = (u: string) => /^https?:\/\//i.test(u)
 
 function useAgentsOf(p: Project) {
@@ -28,12 +28,12 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
         <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
       </div>
       <p className="pcard-desc">{p.description || 'Açıklama eklenmemiş.'}</p>
-      <div>
-        <div className="small subtle u-display-flex_justify-content-space-between_margin-bottom-4">
-          <span>{stats.phase ? `${stats.phase.title}` : 'Aktif faz yok'}</span>
-          <span>%{stats.progress}</span>
+      <div className="pcard-prog">
+        <ProgressRing value={stats.progress} size={44} stroke={5} label={`${p.title} faz ilerleme`} />
+        <div className="pt">
+          <b>{stats.phase ? stats.phase.title : 'Aktif faz yok'}</b>
+          <span className="small subtle">{stats.openIssues} açık iş</span>
         </div>
-        <Bar value={stats.progress} label={`${p.title} ilerleme`} />
       </div>
       <div className="pcard-cnt" role="group" aria-label="Sayaçlar">
         <div><b>{stats.openIssues}</b><span>Açık iş</span></div>
@@ -45,7 +45,7 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
         <span className="small subtlest">Güncellendi <RelativeTime value={p.updatedAt} /></span>
         <span className="pcard-av" role="group" aria-label="Sorumlu ajanlar">
           {team.slice(0, 4).map((a) => <Avatar key={a.id} label={a.short} color={a.color} size="sm" title={a.role} />)}
-          {team.length > 4 && <Avatar label={`+${team.length - 4}`} color="var(--bg-neutral-bold, #626F86)" size="sm" title={`${team.length - 4} ajan daha`} />}
+          {team.length > 4 && <Avatar label={`+${team.length - 4}`} color="var(--text-subtlest)" size="sm" title={`${team.length - 4} ajan daha`} />}
         </span>
       </div>
     </Card>

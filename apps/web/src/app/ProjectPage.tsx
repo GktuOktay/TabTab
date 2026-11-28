@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Button, Card, ProjectBadge, TabPanel, Tabs } from '../ui'
+import { Button, Card, ProjectBadge, TabPanel, Tabs, LoadingState } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
 import { PROJECT_STATUS, useProjectStats } from '../features/dashboard/mocks'
 import { useProject } from '../data'
@@ -61,7 +61,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
         <GoalPage />
       </TabPanel>
       <TabPanel idPrefix="proje" id="git" value={tab}>
-        <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+        <Suspense fallback={<LoadingState />}>
           <GitTab projectId={project.id} />
         </Suspense>
       </TabPanel>

@@ -4,7 +4,7 @@ import { FileText } from 'lucide-react'
 import { useCustomerView, useIssues, useSpecs } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiffLine, DocFull, DocSummary, ProposalInfo, VersionInfo } from '../../repo'
-import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Skeleton, Tabs } from '../../ui'
+import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Select, Skeleton, Tabs } from '../../ui'
 import { MarkdownView } from './MarkdownView'
 import { useGlossaryTerms } from '../glossary/glossaryLib'
 import type { WikiTarget } from './wiki'
@@ -48,7 +48,7 @@ export function ProposalList({ items, canDecide, onDecide, busy }: { items: Prop
           {canDecide && (
             <div className="b3-row">
               <Button variant="primary" size="sm" disabled={busy || p.stale} onClick={() => onDecide(p.id, 'accept')}>Kabul et (yeni sürüm)</Button>
-              <Button size="sm" disabled={busy} onClick={() => onDecide(p.id, 'reject')}>Reddet</Button>
+              <Button size="sm" variant="danger" disabled={busy} onClick={() => onDecide(p.id, 'reject')}>Reddet</Button>
             </div>
           )}
         </div>
@@ -60,18 +60,8 @@ export function ProposalList({ items, canDecide, onDecide, busy }: { items: Prop
 export function VersionPicker({ versions, from, to, setFrom, setTo }: { versions: VersionInfo[]; from: number | null; to: number | null; setFrom: (n: number) => void; setTo: (n: number) => void }) {
   return (
     <div className="b3-row">
-      <label>
-        Önce{' '}
-        <select value={from ?? ''} onChange={(e) => setFrom(Number(e.target.value))} aria-label="Karşılaştırılacak eski sürüm">
-          {versions.map((v) => <option key={v.n} value={v.n}>v{v.n}</option>)}
-        </select>
-      </label>
-      <label>
-        Sonra{' '}
-        <select value={to ?? ''} onChange={(e) => setTo(Number(e.target.value))} aria-label="Karşılaştırılacak yeni sürüm">
-          {versions.map((v) => <option key={v.n} value={v.n}>v{v.n}</option>)}
-        </select>
-      </label>
+      <Select label="Önce" value={from ?? ''} onChange={(e) => setFrom(Number(e.target.value))} aria-label="Karşılaştırılacak eski sürüm" options={versions.map((v) => ({ value: String(v.n), label: `v${v.n}` }))} />
+      <Select label="Sonra" value={to ?? ''} onChange={(e) => setTo(Number(e.target.value))} aria-label="Karşılaştırılacak yeni sürüm" options={versions.map((v) => ({ value: String(v.n), label: `v${v.n}` }))} />
     </div>
   )
 }

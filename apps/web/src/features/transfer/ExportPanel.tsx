@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { Button, Checkbox, Input, Lozenge } from '../../ui'
+import { Button, Checkbox, Input, Lozenge, buttonClass } from '../../ui'
 import { fmtBytes } from './format'
 import { transferApi, type Job, type TransferApi } from './transferApi'
 import '../dashboard/dashboard.css'
@@ -99,7 +99,7 @@ export function ExportPanel({ projects, preselect, api }: { projects: ExportProj
                 {res.projects.map((p) => p.code).join(', ')} · {Object.values(res.counts).reduce((x, y) => x + y, 0)} kayıt · {res.files.count} dosya
                 {res.files.missing > 0 ? ` (${res.files.missing} dosyanın baytı kaynakta yoktu)` : ''}
               </p>
-              <a className="btn" href={a.downloadUrl(res.downloadPath)} download={res.fileName}>
+              <a className={buttonClass()} href={a.downloadUrl(res.downloadPath)} download={res.fileName}>
                 <Download size={16} aria-hidden="true" /> İndir
               </a>
               <p className="subtlest small">Bağlantı tek kullanımlıktır ve 1 saat sonra düşer.</p>

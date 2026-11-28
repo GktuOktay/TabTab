@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { CalendarDays, ChartGantt, Kanban, Link2, List, SlidersHorizontal, Table2, type LucideIcon } from 'lucide-react'
-import { Button, Popover, Segmented, Select, Toggle, ProjectBadge } from '../../ui'
+import { Button, Popover, Segmented, Select, Toggle, ToggleChip, ProjectBadge } from '../../ui'
 import { Link } from 'react-router-dom'
 import { pushFlag } from '../../ui/flags'
 import { useIssue } from '../../data'
@@ -90,9 +90,9 @@ export function ViewMenu({ display, set }: { display: DisplayLike; set: (p: Part
           <legend>Görünen özellikler</legend>
           <div className="is-propgrid">
             {PROP_OPTIONS.map((o) => (
-              <button key={o.value} type="button" className={`chip${display.props.includes(o.value) ? ' on' : ''}`} aria-pressed={display.props.includes(o.value)} onClick={() => toggleProp(o.value)}>
+              <ToggleChip key={o.value} pressed={display.props.includes(o.value)} onClick={() => toggleProp(o.value)}>
                 {o.label}
-              </button>
+              </ToggleChip>
             ))}
           </div>
         </fieldset>

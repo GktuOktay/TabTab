@@ -10,9 +10,38 @@
 .menu .mi.danger{color:var(--danger)}
 .menu .mi[aria-checked="true"],.menu .mi.act{background:var(--bg-hover)}
 
-/* düğme: yükleniyor */
+/* düğme (.btn): boyut sm 28 / md 36 / lg 44; tek yarıçap --r; tür: primary secondary ghost danger link.
+   tokens.css'teki temel .btn'i iki sınıflı seçicilerle ezer. */
+.btn.btn{height:36px;padding:0 14px;gap:6px;border:1px solid transparent;border-radius:var(--r);font:500 14px/1 Inter,system-ui,sans-serif;text-decoration:none;user-select:none;-webkit-tap-highlight-color:transparent;transition:background var(--d-fast) ease-out,border-color var(--d-fast) ease-out,color var(--d-fast) ease-out,transform var(--d-fast) ease-out,box-shadow var(--d-fast) ease-out}
+.btn.btn-sm{height:28px;padding:0 10px;font-size:13px}
+.btn.btn-lg{height:44px;padding:0 18px;font-size:15px}
+.btn.btn.icon{width:36px;padding:0}
+.btn.btn-sm.icon{width:28px}
+.btn.btn-lg.icon{width:44px}
+.btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.btn:active:not([disabled]):not([aria-disabled="true"]){transform:scale(.98)}
+.btn.btn-secondary{background:var(--bg-neutral);border-color:var(--border);color:var(--text)}
+.btn.btn-secondary:hover{background:var(--bg-hover)}
+.btn.btn-secondary:active{background:var(--bg-pressed)}
+.btn.btn-primary{background:var(--brand);color:var(--text-inverse)}
+.btn.btn-primary:hover{background:var(--brand-hover)}
+.btn.btn-primary:active{background:var(--brand-hover);filter:brightness(.94)}
+.btn.btn-ghost{background:transparent;color:var(--text)}
+.btn.btn-ghost:hover{background:var(--bg-hover)}
+.btn.btn-ghost:active{background:var(--bg-pressed)}
+.btn.btn-danger{background:var(--danger-bold);color:#fff}
+.btn.btn-danger:hover{filter:brightness(.92)}
+.btn.btn-danger:active{filter:brightness(.85)}
+:root[data-theme="dark"] .btn.btn-danger{color:#1D2125}
+.btn.btn-link{height:auto;padding:0 2px;background:transparent;color:var(--link);text-decoration:underline;text-underline-offset:3px;border-radius:var(--r-sm)}
+.btn.btn-link:hover{background:transparent;color:var(--brand-hover);text-decoration-thickness:2px}
+.btn.btn-link:active{background:transparent;transform:none}
+.btn.selected{background:var(--bg-selected);color:var(--brand)}
+.btn[disabled],.btn[aria-disabled="true"]{background:var(--bg-neutral);border-color:transparent;color:var(--text-disabled);cursor:not-allowed;filter:none;text-decoration:none}
+.btn.btn-link[disabled]{background:transparent}
 .btn[aria-busy="true"]{cursor:progress}
 .btn .spin{flex:none}
+@media (prefers-reduced-motion:reduce){.btn.btn{transition:none}.btn:active:not([disabled]){transform:none}.btn .spin{animation-duration:1.6s}}
 
 /* sekmeler */
 .tabs button:focus-visible{outline-offset:-2px}
@@ -24,7 +53,7 @@
 .input select{text-overflow:ellipsis}
 .input.tags{flex-wrap:wrap;padding:4px 6px;gap:4px}
 .input.tags input{min-width:80px;padding:2px}
-.input select option{color:#172B4D;background:#fff}
+.input select option{color:var(--text);background:var(--surface)}
 .field .help.right{text-align:right}
 .seg button[aria-checked="true"]{background:var(--bg-selected);color:var(--brand)}
 .seg button:focus-visible{outline-offset:-2px}
@@ -56,7 +85,20 @@
 .dt tr.sel td{background:var(--bg-selected)}
 .dt .num{text-align:right}
 .dt-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}
-@media (max-width:640px){.dt .hide-sm{display:none}}
+.dt td.dt-id{white-space:nowrap}
+/* mobil: her satır bir kart, hücreler "etiket: değer" */
+@media (max-width:640px){
+  .dt,.dt tbody{display:block}
+  .dt thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .dt tbody tr{display:block;margin:0 0 10px;padding:6px 12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface)}
+  .dt tbody tr.sel{background:var(--bg-selected)}
+  .dt tbody td{display:block;border:0;padding:6px 0;min-width:0}
+  .dt tbody td[data-label]{display:flex;align-items:baseline;justify-content:space-between;gap:12px;text-align:right}
+  .dt tbody td[data-label]::before{content:attr(data-label);flex:none;max-width:40%;text-align:left;font:500 12px/20px Inter;color:var(--text-subtle)}
+  .dt tbody td[data-label]>*{min-width:0}
+  .dt tbody td.dt-id{white-space:nowrap}
+  .dt tbody td .empty{padding:24px 8px}
+}
 
 /* boş durum */
 .empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 16px;color:var(--text-subtle);gap:6px}
@@ -171,3 +213,19 @@ textarea.autota[data-ghost]::placeholder{opacity:.7;font-style:italic}
 .sv-list{list-style:none;margin:0;padding:4px;min-width:240px;max-width:320px}
 .sv-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px}
 .sv-apply{background:none;border:0;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* dokunmatik: görsel boyut küçük kalır, isabet alanı en az 44px */
+@media (pointer:coarse),(max-width:640px){
+  .btn,.menu .mi,.chip,.tabs button,.seg button,.sv-apply,.pop .check,.fpop .check,.chip .x{position:relative;min-height:44px}
+  .btn.icon{min-width:44px}
+  .btn.btn-sm{min-height:44px}
+  .btn.btn-sm,.chip{height:auto}
+  .btn.btn-sm::after,.chip .x::after{content:"";position:absolute;inset:-4px}
+  .menu .mi{height:auto;padding-top:8px;padding-bottom:8px}
+  .tabs button{padding-top:12px;padding-bottom:14px}
+  .seg button{padding:10px 12px}
+  .dt th.sortable button{min-height:44px}
+  .dt tr.clickable{min-height:44px}
+  .chip .x{min-width:28px;min-height:28px}
+  a.btn{min-height:44px}
+}

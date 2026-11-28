@@ -5,7 +5,7 @@ import '@xyflow/react/dist/style.css'
 import type { DiagramNode } from '@tabtab/domain'
 import type { DiagramFull, MarkInfo, PinThreadInfo, ProposalInfo } from '../../repo'
 import { Maximize2, Minimize2, Map as MapIcon } from 'lucide-react'
-import { Button, Lozenge, RelativeTime, cx, isTypingTarget, useFullscreen } from '../../ui'
+import { Button, Checkbox, Input, Lozenge, Select, Textarea, RelativeTime, cx, isTypingTarget, useFullscreen } from '../../ui'
 import { addNode, addStep, connect, groupNodes, moveNode, moveStep, overlayView, parseProposal, patchNode, removeEdges, removeNodes, removeStep, sameDraft, ungroup, type Draft } from './canvasModel'
 import { useCanvasActions, useDocActions } from './hooks'
 import { PenpotLinks } from '../penpot/PenpotLinks'
@@ -257,15 +257,15 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
         {(stepCount > 0 || !readOnly) && narr === null && <Button size="sm" disabled={stepCount === 0} onClick={() => { setNarr(0); setSelN([]); setSelE([]) }}>Anlatım modu</Button>}
         {narr !== null && <Button size="sm" onClick={() => setNarr(null)}>Anlatımı kapat</Button>}
         {(!readOnly || canDecide) && pending.length > 0 && (
-          <label>
-            Öneri katmanı{' '}
-            <select aria-label="Öneri katmanı" value={overlayId} disabled={dirty || narr !== null} onChange={(e) => { setOverlayId(e.target.value); setSelN([]); setSelE([]) }}>
-              <option value="">Yok</option>
-              {pending.map((p) => (
-                <option key={p.id} value={p.id}>{p.by}{p.summary ? `: ${p.summary}` : ''}</option>
-              ))}
-            </select>
-          </label>
+          <Select
+            size="sm"
+            label="Öneri katmanı"
+            aria-label="Öneri katmanı"
+            value={overlayId}
+            disabled={dirty || narr !== null}
+            onChange={(e) => { setOverlayId(e.target.value); setSelN([]); setSelE([]) }}
+            options={[{ value: '', label: 'Yok' }, ...pending.map((p) => ({ value: p.id, label: `${p.by}${p.summary ? `: ${p.summary}` : ''}` }))]}
+          />
         )}
       </div>
 
@@ -337,18 +337,24 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
             <ul className="b3-list">
               {shown.nodes.map((n) => (
                 <li key={n.id}>
-                  <label>
-                    <input type="checkbox" checked={selN.includes(n.id)} disabled={!!overlay || narr !== null} onChange={() => { toggle(n.id); setSelE([]) }} /> {n.label}
-                    {n.shape ? ` (${n.shape === 'not' ? 'not' : 'grup'})` : ''}
-                  </label>
+                  <Checkbox
+                    size="sm"
+                    checked={selN.includes(n.id)}
+                    disabled={!!overlay || narr !== null}
+                    onChange={() => { toggle(n.id); setSelE([]) }}
+                    label={<>{n.label}{n.shape ? ` (${n.shape === 'not' ? 'not' : 'grup'})` : ''}</>}
+                  />
                 </li>
               ))}
               {shown.edges.map((e) => (
                 <li key={e.id}>
-                  <label>
-                    <input type="checkbox" checked={selE.includes(e.id)} disabled={!!overlay || narr !== null} onChange={() => { setSelE((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [e.id])); setSelN([]) }} /> {label(e.source)} → {label(e.target)}
-                    {e.label ? ` (${e.label})` : ''}
-                  </label>
+                  <Checkbox
+                    size="sm"
+                    checked={selE.includes(e.id)}
+                    disabled={!!overlay || narr !== null}
+                    onChange={() => { setSelE((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [e.id])); setSelN([]) }}
+                    label={<>{label(e.source)} → {label(e.target)}{e.label ? ` (${e.label})` : ''}</>}
+                  />
                 </li>
               ))}
             </ul>
@@ -360,25 +366,25 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
               <section aria-label="Seçili düğüm">
                 <h3>Seçili düğüm</h3>
                 <div className="b3-row">
-                  <label>
-                    Etiket{' '}
-                    <input aria-label="Düğüm etiketi" value={sel1.label} maxLength={200} onChange={(e) => setDraft(patchNode(draft, sel1.id, { label: e.target.value }))} />
-                  </label>
+                  <Input size="sm" label="Etiket" aria-label="Düğüm etiketi" value={sel1.label} maxLength={200} onChange={(e) => setDraft(patchNode(draft, sel1.id, { label: e.target.value }))} />
                   {!sel1.shape && !sel1.topo && (
                     <>
-                      <label>
-                        Tür{' '}
-                        <select aria-label="Düğüm türü" value={sel1.kind} onChange={(e) => setDraft(patchNode(draft, sel1.id, { kind: e.target.value as DiagramNode['kind'] }))}>
-                          {(Object.keys(KIND_LABEL) as Array<DiagramNode['kind']>).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                        </select>
-                      </label>
-                      <label>
-                        Durum{' '}
-                        <select aria-label="Düğüm durumu" value={sel1.status ?? ''} onChange={(e) => setDraft(patchNode(draft, sel1.id, { status: (e.target.value || null) as DiagramNode['status'] }))}>
-                          <option value="">Yok</option>
-                          {(Object.keys(STATUS_LABEL) as Array<keyof typeof STATUS_LABEL>).map((k) => <option key={k} value={k}>{STATUS_LABEL[k]}</option>)}
-                        </select>
-                      </label>
+                      <Select
+                        size="sm"
+                        label="Tür"
+                        aria-label="Düğüm türü"
+                        value={sel1.kind}
+                        onChange={(e) => setDraft(patchNode(draft, sel1.id, { kind: e.target.value as DiagramNode['kind'] }))}
+                        options={(Object.keys(KIND_LABEL) as Array<DiagramNode['kind']>).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+                      />
+                      <Select
+                        size="sm"
+                        label="Durum"
+                        aria-label="Düğüm durumu"
+                        value={sel1.status ?? ''}
+                        onChange={(e) => setDraft(patchNode(draft, sel1.id, { status: (e.target.value || null) as DiagramNode['status'] }))}
+                        options={[{ value: '', label: 'Yok' }, ...(Object.keys(STATUS_LABEL) as Array<keyof typeof STATUS_LABEL>).map((k) => ({ value: k, label: STATUS_LABEL[k] }))]}
+                      />
                     </>
                   )}
                 </div>
@@ -389,10 +395,7 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
             {editable && selEdge && (
               <section aria-label="Seçili kenar">
                 <h3>Seçili kenar</h3>
-                <label>
-                  Etiket{' '}
-                  <input aria-label="Kenar etiketi" value={selEdge.label ?? ''} maxLength={200} onChange={(e) => { const { label: _l, ...rest } = selEdge; void _l; const v = e.target.value; setDraft({ ...draft, edges: draft.edges.map((x) => (x.id === selEdge.id ? (v ? { ...rest, label: v } : rest) : x)) }) }} />
-                </label>
+                <Input size="sm" label="Etiket" aria-label="Kenar etiketi" value={selEdge.label ?? ''} maxLength={200} onChange={(e) => { const { label: _l, ...rest } = selEdge; void _l; const v = e.target.value; setDraft({ ...draft, edges: draft.edges.map((x) => (x.id === selEdge.id ? (v ? { ...rest, label: v } : rest) : x)) }) }} />
                 {topoMode && <TopoEdgeInspector draft={draft} edge={selEdge} setDraft={setDraft} />}
               </section>
             )}
@@ -401,7 +404,7 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
             {editable && (
               <section aria-label="Kaydet">
                 <div className="b3-row">
-                  <input aria-label="Sürüm notu" placeholder="Sürüm notu (isteğe bağlı)" value={summary} maxLength={300} onChange={(e) => setSummary(e.target.value)} />
+                  <Input size="sm" aria-label="Sürüm notu" placeholder="Sürüm notu (isteğe bağlı)" value={summary} maxLength={300} onChange={(e) => setSummary(e.target.value)} />
                   <Button variant="primary" size="sm" disabled={!dirty || actions.save.isPending} onClick={save}>Kaydet (yeni sürüm)</Button>
                   <Button size="sm" disabled={!dirty} onClick={() => { setDraft(initial); setSelN([]); setSelE([]) }}>Vazgeç</Button>
                   {dirty && <Lozenge tone="warn">Kaydedilmemiş değişiklik</Lozenge>}
@@ -414,7 +417,7 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
               <section aria-label="Ajana istek">
                 <h3>Ajana istek</h3>
                 <p className="small">Düğümleri seçin ve ne istediğinizi yazın: ajan için bağlı bir iş açılır ve ajan bunu MCP ile görür.</p>
-                <textarea aria-label="İstek metni" rows={2} value={markText} maxLength={2000} onChange={(e) => setMarkText(e.target.value)} />
+                <Textarea size="sm" aria-label="İstek metni" rows={2} value={markText} maxLength={2000} onChange={(e) => setMarkText(e.target.value)} />
                 <div className="b3-row">
                   <Button size="sm" variant="primary" disabled={!selN.length || !markText.trim() || selN.some((id) => !savedIds.has(id)) || actions.mark.isPending} onClick={sendMark}>Seçili düğümleri ajana işaretle</Button>
                   {selN.some((id) => !savedIds.has(id)) && <span className="small">Yeni düğümler önce kaydedilmeli.</span>}
@@ -455,14 +458,14 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
                       ))}
                     </ul>
                     <div className="b3-row">
-                      <input aria-label={`Yanıt (${t.question.key})`} value={reply[t.id] ?? ''} maxLength={4000} onChange={(e) => setReply((r) => ({ ...r, [t.id]: e.target.value }))} />
+                      <Input size="sm" aria-label={`Yanıt (${t.question.key})`} value={reply[t.id] ?? ''} maxLength={4000} onChange={(e) => setReply((r) => ({ ...r, [t.id]: e.target.value }))} />
                       <Button size="sm" disabled={!(reply[t.id] ?? '').trim() || actions.reply.isPending} onClick={() => send(t.id)}>Yanıtla</Button>
                     </div>
                   </div>
                 ))}
                 {editable && targetSaved && (
                   <div className="b3-row">
-                    <input aria-label="Yeni iğne sorusu" placeholder="Bu öğe için soru" value={pinTitle} maxLength={200} onChange={(e) => setPinTitle(e.target.value)} />
+                    <Input size="sm" aria-label="Yeni iğne sorusu" placeholder="Bu öğe için soru" value={pinTitle} maxLength={200} onChange={(e) => setPinTitle(e.target.value)} />
                     <Button size="sm" disabled={!pinTitle.trim() || actions.pin.isPending} onClick={pin}>İğnele</Button>
                   </div>
                 )}
@@ -487,7 +490,7 @@ function Canvas({ d, readOnly, canDecide = false, proposals, pins, marks, focusN
                   ))}
                 </ol>
                 <div className="b3-row">
-                  <input aria-label="Adım açıklaması" placeholder="Seçili öğeler için açıklama" value={stepText} maxLength={1000} onChange={(e) => setStepText(e.target.value)} />
+                  <Input size="sm" aria-label="Adım açıklaması" placeholder="Seçili öğeler için açıklama" value={stepText} maxLength={1000} onChange={(e) => setStepText(e.target.value)} />
                   <Button size="sm" disabled={!stepText.trim() || (!selN.length && !selE.length)} onClick={() => { setDraft(addStep(draft, selN, selE, stepText.trim())); setStepText('') }}>Seçimden adım ekle</Button>
                 </div>
               </section>

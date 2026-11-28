@@ -1,0 +1,8 @@
+/* Form bileşenleri: size="sm" (yan panel, kompakt) */
+.input.sm{min-height:28px;padding:0 6px;gap:4px}
+.input.sm input,.input.sm select,.input.sm textarea{font-size:12px;line-height:16px;padding:5px 0}
+.input.sm textarea{min-height:48px}
+.input.sm textarea.autota{min-height:0}
+.check.sm{gap:6px;font-size:12px;line-height:16px;padding:1px 0}
+.check.sm input{width:14px;height:14px;margin:1px 0 0}
+.check.sm input[type=checkbox]:checked::after{width:7px;height:3px}

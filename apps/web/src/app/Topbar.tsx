@@ -100,7 +100,7 @@ export function Topbar() {
           items={accountItems}
           trigger={(p) => (
             <button type="button" className="ibtn" aria-label="Hesap CEO" {...p}>
-              <Avatar label="CEO" color="#0C66E4" />
+              <Avatar label="CEO" color="var(--brand)" />
             </button>
           )}
         />

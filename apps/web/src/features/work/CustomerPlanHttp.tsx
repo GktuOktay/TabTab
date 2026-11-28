@@ -3,9 +3,10 @@ import { useCustomerView } from '../../data'
 import { useScope } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import { repo, type CustomerSummaryInfo, type PlanItemInfo, type PlanLinkInfo, type PlanLinkType } from '../../repo'
-import { Button, Card, EmptyState, Lozenge, Select, Skeleton, type LozengeTone } from '../../ui'
+import { Button, Card, EmptyState, Lozenge, Combobox, Skeleton, type LozengeTone, buttonClass } from '../../ui'
 import { dyn, pc } from '../../ui/dyn'
 import { useCustomerSummary, usePlanSet } from './planHooks'
+import { PhaseSummary } from './PhaseSummary'
 import './work.css'
 
 // WP-8 (F-40, F-43, F-77, F-97) http modu: Plan sayfasının "Müşteri planı" ve "Teknik plan" sekmelerinin sunucu verisi.
@@ -45,7 +46,7 @@ function useProjectPick() {
   const picker =
     projects.length > 1 ? (
       <div className="wk-bar wk-noprint">
-        <Select label="Proje" value={project?.id ?? ''} onChange={(e) => setPick(e.target.value)} options={projects.map((p) => ({ value: p.id, label: `${p.short} · ${p.title}` }))} />
+        <Combobox label="Proje" value={project?.id ?? ''} onChange={setPick} options={projects.map((p) => ({ value: p.id, label: `${p.short} · ${p.title}` }))} />
       </div>
     ) : null
   return { project, picker }
@@ -72,7 +73,7 @@ export function CustomerPlanHttp() {
           <div className="wk-bar wk-noprint" role="group" aria-label="Dışa aktarma">
             <span className="wk-note">Aşağıdaki sayfa müşterinin göreceği plandır (iç kayıt yok).</span>
             <Button onClick={() => window.print()}>Yazdır / PDF olarak kaydet</Button>
-            <a className="btn" href={repo.plans.exportUrl(project.id, true)} download>HTML olarak indir</a>
+            <a className={buttonClass()} href={repo.plans.exportUrl(project.id, true)} download>HTML olarak indir</a>
           </div>
           <SummaryView s={summary.data} />
         </>
@@ -126,6 +127,7 @@ function SummaryView({ s }: { s: CustomerSummaryInfo }) {
       {s.phases.length > 0 && (
         <section aria-label="Takvim ve ilerleme">
           <h3 className="wk-sh">Takvim ve ilerleme</h3>
+          <PhaseSummary phases={s.phases} />
           {s.phases.map((f) => (
             <Card key={f.key} className="wk-phase">
               <h3>

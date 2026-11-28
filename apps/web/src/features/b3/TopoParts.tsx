@@ -1,7 +1,7 @@
 import { Handle, MarkerType, Position, type EdgeMarker, type NodeProps, type NodeTypes } from '@xyflow/react'
 import { Bot, Cloud, Container, Cpu, Database, HardDrive, Laptop, ListOrdered, Network, Server, Shield, Smartphone, User, Waypoints, type LucideIcon } from 'lucide-react'
 import type { DiagramEdge, DiagramNode, TopoEdgeInfo, TopoNodeInfo, TopoType } from '@tabtab/domain'
-import { Button } from '../../ui'
+import { Button, Checkbox, Input, Select } from '../../ui'
 import { descendants, isZoneType, PROP_FIELDS, setParent, setTopoProp, setTopoType, TOPO_LABEL, TOPO_NODE_TYPES, TOPO_ZONE_TYPES, patchEdgeTopo, type PropKey } from './topoModel'
 import type { Draft } from './canvasModel'
 
@@ -158,39 +158,36 @@ export function TopoNodeInspector({ draft, node, setDraft }: NodeInspectorProps)
     <section aria-label="Topoloji özellikleri">
       <h3>Özellikler</h3>
       <div className="b3-row">
-        <label>
-          Tür{' '}
-          <select aria-label="Topoloji türü" value={topo.type} onChange={(e) => setDraft(setTopoType(draft, node.id, e.target.value as TopoType))}>
-            {types.map((t) => (
-              <option key={t} value={t}>{TOPO_LABEL[t]}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Bölge{' '}
-          <select aria-label="Bölge (içinde)" value={node.parentId ?? ''} onChange={(e) => setDraft(setParent(draft, node.id, e.target.value || null))}>
-            <option value="">Yok</option>
-            {zones.map((z) => (
-              <option key={z.id} value={z.id}>{z.label}</option>
-            ))}
-          </select>
-        </label>
+        <Select
+          size="sm"
+          label="Tür"
+          aria-label="Topoloji türü"
+          value={topo.type}
+          onChange={(e) => setDraft(setTopoType(draft, node.id, e.target.value as TopoType))}
+          options={types.map((t) => ({ value: t, label: TOPO_LABEL[t] }))}
+        />
+        <Select
+          size="sm"
+          label="Bölge"
+          aria-label="Bölge (içinde)"
+          value={node.parentId ?? ''}
+          onChange={(e) => setDraft(setParent(draft, node.id, e.target.value || null))}
+          options={[{ value: '', label: 'Yok' }, ...zones.map((z) => ({ value: z.id, label: z.label }))]}
+        />
         {topo.type === 'device' && (
-          <label>
-            Cihaz{' '}
-            <select aria-label="Cihaz türü" value={topo.props?.variant ?? 'phone'} onChange={(e) => setDraft(setTopoProp(draft, node.id, 'variant', e.target.value))}>
-              <option value="phone">Telefon</option>
-              <option value="laptop">Dizüstü</option>
-            </select>
-          </label>
+          <Select
+            size="sm"
+            label="Cihaz"
+            aria-label="Cihaz türü"
+            value={topo.props?.variant ?? 'phone'}
+            onChange={(e) => setDraft(setTopoProp(draft, node.id, 'variant', e.target.value))}
+            options={[{ value: 'phone', label: 'Telefon' }, { value: 'laptop', label: 'Dizüstü' }]}
+          />
         )}
       </div>
       <div className="b3-row">
         {fields.map(([k, label]) => (
-          <label key={k}>
-            {label}{' '}
-            <input aria-label={`Özellik: ${label}`} value={topo.props?.[k as PropKey] ?? ''} maxLength={200} onChange={(e) => setDraft(setTopoProp(draft, node.id, k as PropKey, e.target.value))} />
-          </label>
+          <Input key={k} size="sm" label={label} aria-label={`Özellik: ${label}`} value={topo.props?.[k as PropKey] ?? ''} maxLength={200} onChange={(e) => setDraft(setTopoProp(draft, node.id, k as PropKey, e.target.value))} />
         ))}
       </div>
     </section>
@@ -203,34 +200,28 @@ export function TopoEdgeInspector({ draft, edge, setDraft }: { draft: Draft; edg
     <section aria-label="Bağlantı özellikleri">
       <h3>Bağlantı</h3>
       <div className="b3-row">
-        <label>
-          Protokol{' '}
-          <input aria-label="Protokol" value={t.protocol ?? ''} maxLength={40} onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { protocol: e.target.value }))} />
-        </label>
-        <label>
-          Port{' '}
-          <input
-            aria-label="Port"
-            inputMode="numeric"
-            value={t.port ?? ''}
-            maxLength={5}
-            onChange={(e) => {
-              const v = e.target.value.replace(/\D/g, '')
-              setDraft(patchEdgeTopo(draft, edge.id, { port: v === '' ? undefined : Math.min(65535, Number(v)) }))
-            }}
-          />
-        </label>
-        <label>
-          Yön{' '}
-          <select aria-label="Yön" value={t.direction ?? 'forward'} onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { direction: e.target.value as NonNullable<TopoEdgeInfo['direction']> }))}>
-            <option value="forward">Tek yön</option>
-            <option value="both">İki yön</option>
-            <option value="none">Yönsüz</option>
-          </select>
-        </label>
-        <label>
-          <input type="checkbox" aria-label="Şifreli" checked={t.encrypted === true} onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { encrypted: e.target.checked }))} /> Şifreli
-        </label>
+        <Input size="sm" label="Protokol" aria-label="Protokol" value={t.protocol ?? ''} maxLength={40} onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { protocol: e.target.value }))} />
+        <Input
+          size="sm"
+          label="Port"
+          aria-label="Port"
+          inputMode="numeric"
+          value={t.port ?? ''}
+          maxLength={5}
+          onChange={(e) => {
+            const v = e.target.value.replace(/\D/g, '')
+            setDraft(patchEdgeTopo(draft, edge.id, { port: v === '' ? undefined : Math.min(65535, Number(v)) }))
+          }}
+        />
+        <Select
+          size="sm"
+          label="Yön"
+          aria-label="Yön"
+          value={t.direction ?? 'forward'}
+          onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { direction: e.target.value as NonNullable<TopoEdgeInfo['direction']> }))}
+          options={[{ value: 'forward', label: 'Tek yön' }, { value: 'both', label: 'İki yön' }, { value: 'none', label: 'Yönsüz' }]}
+        />
+        <Checkbox size="sm" aria-label="Şifreli" label="Şifreli" checked={t.encrypted === true} onChange={(e) => setDraft(patchEdgeTopo(draft, edge.id, { encrypted: e.target.checked }))} />
       </div>
     </section>
   )

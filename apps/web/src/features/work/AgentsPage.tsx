@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lock, OctagonAlert, Pause, Play } from 'lucide-react'
-import { Avatar, Button, Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, SortMenu, TabPanel, Tabs, Toggle, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption } from '../../ui'
+import { Avatar, Button, buttonClass, Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, SortMenu, TabPanel, Tabs, Toggle, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption } from '../../ui'
 import { useStore } from '../../mocks/store'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Task, WorkPackage } from '@tabtab/domain'
@@ -15,7 +15,7 @@ export function AgentsPage() {
   const [tab, setTab] = useState('masa')
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className="btn" to="/ajanlar/karne">Ajan karnesi</Link>} />
+      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? (
         <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası ve aşama panosu görünür." />
       ) : (
@@ -83,7 +83,7 @@ function Desk() {
                 {current ? (
                   <span className="wk-cur">
                     {(multi || !project) && project && <ProjectBadge short={project.short} color={project.color} size="sm" />}
-                    <Link to={`/isler/${current.id}`}>
+                    <Link to={`/isler/${current.id}`} title={`${current.key} · ${current.title}`}>
                       {current.key} · {current.title}
                     </Link>
                   </span>

@@ -11,6 +11,7 @@ import type { Report } from '@tabtab/domain'
 import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { mdToHtml } from './md'
+import { StackedBar } from '../../ui/charts'
 import './specs.css'
 import { projectColumn, REPORT_SORT, reportAccessors, sortKeys } from './scoped'
 
@@ -111,7 +112,18 @@ export function ReportsPage() {
         sort={<SortMenu value={sort} onChange={setSort} options={REPORT_SORT} />}
         facets={[{ key: 'yazar', label: 'Yazan', options: authors.map((a) => ({ value: a, label: a })) }]}
       />
-      <div className="u-margin-12-0">
+      {rows.length > 0 && (
+        <div className="rp-viz">
+          <StackedBar
+            label="Rapor okunma durumu"
+            segments={[
+              { label: 'Okunmadı', value: rows.filter((r) => !isRead(r)).length, tone: 'teal' },
+              { label: 'Okundu', value: rows.filter(isRead).length, tone: 'neutral' },
+            ]}
+          />
+        </div>
+      )}
+      <div className="u-margin-12-0 rp-filters">
         <Button size="sm" selected={unreadOnly} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>Yalnız okunmamışlar</Button>
         <Button size="sm" selected={digestOnly} aria-pressed={digestOnly} onClick={() => setDigestOnly(!digestOnly)}>Haftalık özet</Button>
       </div>

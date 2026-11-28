@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Bell, Plus, Settings, Trash2, User } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import {
-  Avatar, Button, Card, Checkbox, ConfirmDialog, CountBadge, DataTable, DatePicker, DetailLayout, Drawer, EmptyState, FilterBar, Input, Lozenge, Menu, Modal,
-  PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, TimeField, TimeRange, Toggle, Tooltip, applyFilter, emptyFilter, useFlags,
+  Avatar, Button, IconButton, buttonClass, Card, Checkbox, Combobox, ConfirmDialog, CountBadge, DataTable, DatePicker, DateRange, DetailLayout, Drawer, EmptyState, ErrorState, FileInput, FilterBar, Input, Lozenge, Menu, Modal,
+  PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, TimeField, TimeRange, Toggle, ToggleChip, Tooltip, applyFilter, emptyFilter, useFlags,
   type Column, type FilterSpec, type FilterState, type LozengeTone,
 } from '../ui'
+import { Burndown, HeatMatrix, LineChart, MiniDonut, ProgressRing, Sparkline, StackedBar, StatTile, useCountUp } from '../ui/charts'
 import { useOverlays } from '../app/overlays'
 import { usePreferences, MOTION_LABEL, THEME_LABEL, type Motion, type Theme } from '../app/preferences'
 
@@ -52,6 +54,19 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
   )
 }
 
+/** useCountUp: düğmeye basınca hedef değişir, sayı oradan akar (hareket kapalıyken hemen). */
+function CountUpDemo() {
+  const [n, setN] = useState(120)
+  const v = useCountUp(n)
+  return (
+    <div className="cht-tile cht-t-brand">
+      <span className="cht-tile-n tnum">{v}</span>
+      <span className="cht-tile-l">useCountUp</span>
+      <Button size="sm" onClick={() => setN((x) => (x === 120 ? 480 : 120))}>Değeri değiştir</Button>
+    </div>
+  )
+}
+
 /** Geliştirici için tek sayfa: tüm ortak bileşenler. Rota: /_kit */
 export function KitPage() {
   const { push, lifeSeconds, setLife } = useFlags()
@@ -71,6 +86,10 @@ export function KitPage() {
   const [state, setState] = useState<'ok' | 'loading' | 'empty' | 'error'>('ok')
   const [text, setText] = useState('')
   const [email, setEmail] = useState('ceo@')
+  const [file, setFile] = useState<File | null>(null)
+  const [chips, setChips] = useState<string[]>(['soru'])
+  const [city, setCity] = useState('Europe/Istanbul')
+  const [range, setRange] = useState({ from: '', to: '' })
 
   const filtered = useMemo(() => applyFilter(ROWS, filter, SPEC), [filter])
   const facets = useMemo(
@@ -89,21 +108,40 @@ export function KitPage() {
       <Section id="btn" title="Düğme, rozet, avatar">
         <Card>
           <div className="row u-flex-wrap-wrap">
-            <Button>Varsayılan</Button>
+            <Button>İkincil</Button>
             <Button variant="primary">Birincil</Button>
-            <Button variant="warn">İmzala</Button>
+            <Button variant="primary">İmzala</Button>
             <Button variant="danger">Sil</Button>
-            <Button variant="subtle">Zeminsiz</Button>
-            <Button size="sm">Küçük</Button>
-            <Button icon aria-label="Ayarlar"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
+            <Button variant="ghost">Zeminsiz</Button>
+            <Button variant="link">Bağlantı</Button>
             <Button loading>Yükleniyor</Button>
+            <Button variant="primary" loading>Kaydediliyor</Button>
             <Button disabled>Devre dışı</Button>
+            <Button variant="primary" disabled>Devre dışı</Button>
+            <Button variant="danger" disabled>Devre dışı</Button>
+          </div>
+          <div className="row u-flex-wrap-wrap">
+            <Button size="sm">Küçük 28</Button>
+            <Button>Orta 36</Button>
+            <Button size="lg">Büyük 44</Button>
+            <Button size="sm" variant="primary">Küçük</Button>
+            <Button size="lg" variant="primary">Büyük</Button>
+            <Link className={buttonClass({ variant: 'link' })} to="/_kit">Gezinme bağlantısı</Link>
+            <Link className={buttonClass()} to="/_kit">Bağlantı düğme</Link>
+          </div>
+          <div className="row u-flex-wrap-wrap">
+            <IconButton aria-label="Ayarlar"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></IconButton>
+            <IconButton size="sm" aria-label="Ayarlar (küçük)"><Settings size={14} strokeWidth={1.75} aria-hidden="true" /></IconButton>
+            <IconButton size="lg" variant="secondary" aria-label="Ayarlar (büyük)"><Settings size={18} strokeWidth={1.75} aria-hidden="true" /></IconButton>
+            <IconButton variant="danger" aria-label="Sil" title="Sil"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></IconButton>
+            <IconButton loading aria-label="Yükleniyor"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></IconButton>
+            <IconButton disabled aria-label="Devre dışı"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></IconButton>
           </div>
           <div className="sep" />
           <div className="row u-flex-wrap-wrap">
             <Lozenge>Yapılacak</Lozenge><Lozenge tone="prog">Devam ediyor</Lozenge><Lozenge tone="done">Tamam</Lozenge><Lozenge tone="warn">İmza bekliyor</Lozenge><Lozenge tone="err">Hata</Lozenge><Lozenge tone="q">Soru</Lozenge>
             <CountBadge value={3} tone="q" /><CountBadge value={1} tone="w" /><CountBadge value={5} tone="e" /><CountBadge value={12} tone="n" />
-            <Avatar label="BA" color="#206A83" title="business-analyst" /><Avatar label="SEC" color="#A54800" size="sm" /><Avatar label="TT" color="#206A83" shape="square" size="sm" />
+            <Avatar label="BA" color="var(--teal)" title="business-analyst" /><Avatar label="SEC" color="var(--warning)" size="sm" /><Avatar label="TT" color="var(--teal)" shape="square" size="sm" />
             <Tooltip label="İpucu metni"><Button size="sm">Üzerine gelin</Button></Tooltip>
           </div>
         </Card>
@@ -138,7 +176,7 @@ export function KitPage() {
 
       <Section id="overlay" title="Modal, çekmece, flag, bildirim merkezi, palet">
         <div className="grid g3">
-          <Card><h4>Modal</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="warn" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
+          <Card><h4>Modal</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => setModal('sm')}>Küçük</Button><Button size="sm" onClick={() => setModal('md')}>Orta</Button><Button size="sm" variant="primary" onClick={() => setModal('sign')}>İmza</Button><Button size="sm" variant="danger" onClick={() => setModal('danger')}>Tehlikeli</Button></div></Card>
           <Card><h4>Çekmece</h4><div className="u-margin-top-8"><Button size="sm" onClick={() => setDrawer(true)}>Aç</Button></div></Card>
           <Card><h4>Bildirim merkezi / palet / hızlı istek</h4><div className="row u-flex-wrap-wrap_margin-top-8"><Button size="sm" onClick={() => openNotifications('all')}><Bell size={14} strokeWidth={1.75} aria-hidden="true" />Merkez</Button><Button size="sm" onClick={() => setPalette(true)}>⌘K</Button></div></Card>
         </div>
@@ -220,6 +258,24 @@ export function KitPage() {
         </Card>
       </Section>
 
+      <Section id="extra" title="Dosya, çip, aranabilir seçim, tarih aralığı" lead="Çıplak input/select/textarea yasak (ESLint); bunlar ui içinden gelir.">
+        <div className="grid g2">
+          <Card><FileInput label="Taşıma paketi" accept=".tabtab" maxBytes={50_000_000} value={file} onChange={setFile} help="Sürükleyip bırakın ya da seçin." /></Card>
+          <Card>
+            <div className="row u-flex-wrap-wrap" role="group" aria-label="Tür süzgeci">
+              {['soru', 'karar', 'spec'].map((c) => (
+                <ToggleChip key={c} pressed={chips.includes(c)} onPressedChange={(on) => setChips((cur) => (on ? [...cur, c] : cur.filter((x) => x !== c)))}>{c}</ToggleChip>
+              ))}
+            </div>
+            <div className="u-margin-top-12">
+              <Combobox label="Saat dilimi" value={city} onChange={setCity} options={['Europe/Istanbul', 'Europe/London', 'America/New_York', 'Asia/Tokyo', 'UTC'].map((z) => ({ value: z, label: z }))} />
+            </div>
+          </Card>
+          <Card><DateRange from={range.from} to={range.to} onChange={setRange} /></Card>
+          <Card><ErrorState description="Liste yüklenemedi; bağlantınızı kontrol edin." onRetry={() => push({ title: 'Yeniden deneniyor', channel: 'bildirim' })} /></Card>
+        </div>
+      </Section>
+
       <Section id="states" title="Boş durum, iskelet, detay düzeni">
         <div className="grid g2">
           <Card><EmptyState title="Henüz soru yok" description="Ajanlar soru açınca burada görünür." action={<Button size="sm"><Plus size={14} strokeWidth={1.75} aria-hidden="true" />Hızlı istek</Button>} /></Card>
@@ -237,6 +293,49 @@ export function KitPage() {
         </Card>
       </Section>
 
+      <Section id="grafik" title="Grafikler" lead="Bağımlılıksız SVG; token renkleri, light/dark, çizim animasyonu. Her grafik role=img ve özet aria-label taşır.">
+        <div className="cht-grid kit-charts">
+          <Card>
+            <h4>ProgressRing</h4>
+            <div className="row u-flex-wrap-wrap_gap-24"><ProgressRing value={72} label="Faz ilerleme" /><ProgressRing value={100} size={64} stroke={6} label="Tamamlanan" /><ProgressRing value={18} size={36} stroke={4} tone="warning" text={false} label="Gecikmiş" /></div>
+          </Card>
+          <Card>
+            <h4>Sparkline</h4>
+            <div className="row u-flex-wrap-wrap_gap-24"><Sparkline values={[2, 4, 3, 7, 6, 9, 8]} label="Son 7 gün etkinlik" /><Sparkline values={[9, 7, 8, 4, 5, 2]} tone="danger" label="Azalan" width={120} height={32} /><Sparkline values={[1]} label="Boş" /></div>
+          </Card>
+          <Card>
+            <h4>StackedBar</h4>
+            <StackedBar label="Teslim durumları" segments={[{ label: 'Teslim edildi', value: 12, tone: 'success' }, { label: 'İncelemede', value: 4, tone: 'info' }, { label: 'Planlandı', value: 6, tone: 'neutral' }, { label: 'Başarısız', value: 1, tone: 'danger' }]} />
+          </Card>
+          <Card>
+            <h4>MiniDonut</h4>
+            <MiniDonut label="CI sonuçları" caption="CI" legend segments={[{ label: 'Geçti', value: 9, tone: 'success' }, { label: 'Kaldı', value: 2, tone: 'danger' }, { label: 'Çalışıyor', value: 1, tone: 'info' }]} />
+          </Card>
+          <Card>
+            <h4>Burndown / LineChart</h4>
+            <Burndown total={12} labels={['1 Kas', '2 Kas', '3 Kas', '4 Kas', '5 Kas', '6 Kas', '7 Kas']} remaining={[12, 11, 9, 9, 6, null, null]} />
+          </Card>
+          <Card>
+            <h4>LineChart (çok seri)</h4>
+            <LineChart label="Haftalık akış" labels={['H1', 'H2', 'H3', 'H4', 'H5']} series={[{ name: 'Açılan', values: [4, 6, 5, 8, 7], tone: 'purple' }, { name: 'Biten', values: [2, 4, 5, 6, 8], tone: 'success' }]} />
+          </Card>
+          <Card>
+            <h4>HeatMatrix</h4>
+            <HeatMatrix items={[{ probability: 5, impact: 4 }, { probability: 4, impact: 4 }, { probability: 2, impact: 3 }, { probability: 2, impact: 3 }, { probability: 1, impact: 1 }]} />
+          </Card>
+          <Card>
+            <h4>Boş durum</h4>
+            <StackedBar label="Boş" segments={[]} empty="Henüz teslim yok." />
+          </Card>
+        </div>
+        <div className="kit-tiles u-margin-top-12">
+          <StatTile label="Açık sorular" value={14} tone="teal" delta={3} goodWhen="down" hint="son 7 gün" series={[3, 5, 4, 8, 7, 11, 14]} />
+          <StatTile label="Biten iş" value={42} tone="success" delta={9} hint="bu hafta" series={[2, 3, 3, 6, 5, 8, 9]} />
+          <StatTile label="Geciken" value={0} tone="danger" />
+          <CountUpDemo />
+        </div>
+      </Section>
+
       <Section id="pref" title="Tema ve hareket">
         <Card>
           <div className="row u-flex-wrap-wrap_gap-24">
@@ -246,10 +345,10 @@ export function KitPage() {
         </Card>
       </Section>
 
-      <Modal open={modal === 'sm'} onClose={() => setModal(null)} title="Görev duraklatılsın mı?" size="sm" footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Duraklat</Button></>}>
+      <Modal open={modal === 'sm'} onClose={() => setModal(null)} title="Görev duraklatılsın mı?" size="sm" footer={<><Button variant="ghost" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="danger" onClick={() => setModal(null)}>Duraklat</Button></>}>
         <p className="subtle u-margin-0">SRI-51 üzerinde çalışan react-engineer durur.</p>
       </Modal>
-      <Modal open={modal === 'md'} onClose={() => setModal(null)} title="Yeni görev" size="md" closeButton footer={<><Button variant="subtle" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Oluştur</Button></>}>
+      <Modal open={modal === 'md'} onClose={() => setModal(null)} title="Yeni görev" size="md" closeButton footer={<><Button variant="ghost" onClick={() => setModal(null)}>Vazgeç</Button><Button variant="primary" onClick={() => setModal(null)}>Oluştur</Button></>}>
         <Input label="Başlık" required />
       </Modal>
       <ConfirmDialog open={modal === 'sign'} onClose={() => setModal(null)} tone="warn" title="spec-0004 v1.2'yi imzala" description="İmza bu sürüme bağlanır. Spec değişirse yeniden imza istenir." confirmLabel="Passkey ile imzala" onConfirm={() => { setModal(null); push({ channel: 'basari', title: 'İmzalandı · spec-0004 v1.2' }) }} />

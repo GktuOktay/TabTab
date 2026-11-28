@@ -107,11 +107,11 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
     }
     if (x.approval) {
       const a = x.approval
-      if (a.type === 'imza' && a.specId) return <Button size="sm" variant="warn" aria-label={`İmzala: ${x.key}`} onClick={() => nav(x.to)}>İmzala</Button>
+      if (a.type === 'imza' && a.specId) return <Button size="sm" variant="primary" aria-label={`İmzala: ${x.key}`} onClick={() => nav(x.to)}>İmzala</Button>
       return (
         <>
           <Button size="sm" variant="primary" aria-label={`${a.title} onayla`} onClick={() => void decideApproval(a.id, 'approved')}>Onayla</Button>
-          <Button size="sm" aria-label={`${a.title} reddet`} onClick={() => onReject({ id: a.id, title: a.title })}>Reddet</Button>
+          <Button size="sm" variant="danger" aria-label={`${a.title} reddet`} onClick={() => onReject({ id: a.id, title: a.title })}>Reddet</Button>
         </>
       )
     }
