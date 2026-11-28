@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, Input, PageHeader, cx } from '../../ui'
+import { Compass } from 'lucide-react'
+import { Button, EmptyState, Input, PageHeader, cx } from '../../ui'
+import { PageGuideButton } from '../tour/PageGuideButton'
+import { useTour } from '../tour/tourStore'
 import { SETUP_DONE_KEY } from '../setup/setupText'
 import { iconOf } from './icons'
 import { GUIDES } from './guides'
@@ -27,6 +30,7 @@ export function HelpPage() {
   const { slug } = useParams()
   const { hash } = useLocation()
   const [query, setQuery] = useState('')
+  const startTour = useTour((s) => s.start)
   const content = useRef<HTMLDivElement>(null)
   const guide = GUIDES.find((g) => g.slug === slug)
   const hits = useMemo(() => searchGuides(GUIDES, query), [query])
@@ -50,7 +54,7 @@ export function HelpPage() {
 
   return (
     <>
-      <PageHeader title="Yardım" description="Her şey sade anlatılır: ne işe yarar, ne yapmalısın." />
+      <PageHeader title="Yardım" meta={<PageGuideButton id="yardim" />} description="Her şey sade anlatılır: ne işe yarar, ne yapmalısın." actions={<Button onClick={startTour}><Compass size={16} strokeWidth={1.75} aria-hidden="true" /> Başlangıç turunu başlat</Button>} />
       {setupPending() && <p className="subtle"><Link to="/baslangic">Kuruluma dön</Link></p>}
       <div className="help">
         <nav className="help-toc" aria-label="Yardım içindekiler">

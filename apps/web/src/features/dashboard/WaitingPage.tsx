@@ -15,6 +15,7 @@ import { ActivityFeed, ProjectDot, Section } from './parts'
 import { DecisionQueue, ProjectList } from './DashboardPanels'
 import type { QueueKind } from './queueLib'
 import './dashboard.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 type Tone = 'q' | 'w' | 'e' | 'n'
 
@@ -104,7 +105,7 @@ export function WaitingPage() {
 
   return (
     <>
-      <PageHeader title="Pano" description={description} />
+      <PageHeader meta={<PageGuideButton id="pano" />} title="Pano" description={description} />
       <TabTour />
       {body}
       <ReasonModal

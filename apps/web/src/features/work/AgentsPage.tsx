@@ -9,13 +9,14 @@ import type { IntakeRule, ScheduledJob } from '@tabtab/domain'
 import { LANE_RULES, ROLE_LABEL, agentSpend, fmtMinutes } from './mocks'
 import { STAGES, agentLane, stageOf } from './model'
 import './work.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 export function AgentsPage() {
   const customerView = useStore((s) => s.customerView)
   const [tab, setTab] = useState('masa')
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar/karne">Ajan karnesi</Link>} />
+      <PageHeader meta={<PageGuideButton id="ajanlar" />} crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? (
         <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası ve aşama panosu görünür." />
       ) : (

@@ -10,6 +10,7 @@ import { useGlossaryTerms } from '../glossary/glossaryLib'
 import type { WikiTarget } from './wiki'
 import { useDoc, useDocActions, useDocBacklinks, useDocDiff, useDocList, useDocProposals, useDocVersions } from './hooks'
 import './b3.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 // Belgeler (http modu, salt okunur): liste, süzülmüş markdown görünümü (mermaid/dot, [[bağ]]), sürüm geçmişi + fark, geri bağlantılar.
 // İnsan belge oluşturmaz/düzenlemez; yalnız ajan değişiklik önerilerini kabul/ret eder (CEO). Belgeyi ajanlar MCP ile yazar.
@@ -178,7 +179,7 @@ export function DocsHttpPage() {
   const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   return (
     <>
-      <PageHeader title="Belgeler" description="Sürümlü belgeler: her kayıt yeni bir sürüm üretir, ajan değişiklikleri öneri olarak gelir." />
+      <PageHeader meta={<PageGuideButton id="belgeler" />} title="Belgeler" description="Sürümlü belgeler: her kayıt yeni bir sürüm üretir, ajan değişiklikleri öneri olarak gelir." />
       <div className="b3-split">
         <nav aria-label="Belge listesi">
           {list.isPending ? (

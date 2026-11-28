@@ -17,6 +17,7 @@ import { IssueTabs, PeekDrawer } from './shell'
 import { saveIssuesView, useIssuesViewSync } from './viewPref'
 import { CalendarView, TableView, TimelineView } from './views2'
 import './issues.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const BUILTIN: SavedView[] = [
   { id: 'b-mine', label: 'Bana atanan', pinned: true, state: { q: '', facets: { assignee: ['ceo'] }, days: null, from: '', to: '', quick: [], conditions: [] } },
@@ -136,7 +137,7 @@ export function IssuesPage() {
   ]
 
   const header = (
-    <PageHeader
+    <PageHeader meta={<PageGuideButton id="isler" />}
       crumbs={[{ label: single ? scope.projects[0]!.title : 'Çalışma' }, { label: 'İşler' }]}
       title="İşler"
       description={data.unfiltered !== undefined ? `${shown.length} iş${data.unfiltered !== shown.length ? ` (toplam ${data.unfiltered})` : ''}` : `${data.total} iş${shown.length < data.total && !data.columns ? ` (${shown.length} yüklü)` : ''}`}

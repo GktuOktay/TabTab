@@ -11,6 +11,7 @@ import { StatusBar } from './StatusBar'
 import { NotificationHost } from './NotificationHost'
 import { CommandHost } from './CommandHost'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
+import { StarterTour } from '../features/tour/StarterTour'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
 import { useBrowserNotify } from './browserNotify'
@@ -56,6 +57,7 @@ export function AppShell() {
       <FlagHost />
       <CommandHost />
       <NotificationHost />
+      <StarterTour />
     </>
   )
 }

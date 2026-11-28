@@ -12,6 +12,7 @@ import type { Requirement } from '@tabtab/domain'
 import { REQUIREMENT_SORT, SORT_KEYS } from './hooks'
 import { REQUIREMENT_STATUS, keyNumber } from './labels'
 import './questions.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const REQ_SERVER_SORT = ['updated', 'created', 'name', 'key']
 
@@ -145,7 +146,7 @@ export function RequirementsPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="isterler" />}
         crumbs={[{ label: 'Müşteri isterleri' }]}
         title="Müşteri isterleri"
         description="Her istek için durum, bağlı hedef ve hangi teslimde olduğu. Satıra tıklayınca kabul ölçütleri açılır."

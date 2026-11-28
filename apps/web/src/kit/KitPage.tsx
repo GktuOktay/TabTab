@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Bell, Plus, Settings, Trash2, User } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { PageGuideButton } from '../features/tour/PageGuideButton'
 import {
-  Avatar, Button, IconButton, buttonClass, Card, Checkbox, Combobox, ConfirmDialog, CountBadge, DataTable, DatePicker, DateRange, DetailLayout, Drawer, EmptyState, ErrorState, FileInput, FilterBar, Input, Lozenge, Menu, Modal,
+  Avatar, Button, Tour, type TourStep, IconButton, buttonClass, Card, Checkbox, Combobox, ConfirmDialog, CountBadge, DataTable, DatePicker, DateRange, DetailLayout, Drawer, EmptyState, ErrorState, FileInput, FilterBar, Input, Lozenge, Menu, Modal,
   PageHeader, Popover, Radio, Segmented, Select, Skeleton, TabPanel, Tabs, TagInput, Textarea, TimeField, TimeRange, Toggle, ToggleChip, Tooltip, applyFilter, emptyFilter, useFlags,
   type Column, type FilterSpec, type FilterState, type LozengeTone,
 } from '../ui'
@@ -43,6 +44,23 @@ const COLUMNS: Column<Row>[] = [
   { key: 'status', header: 'Durum', sortValue: (r) => r.status, render: (r) => <Lozenge tone={TONE[r.status]}>{r.status}</Lozenge> },
   { key: 'date', header: 'Tarih', sortValue: (r) => r.date, render: (r) => new Date(r.date).toLocaleDateString('tr-TR') },
 ]
+
+const DEMO_STEPS: TourStep[] = [
+  { id: 'a', title: 'Ortada kart', body: 'Hedef verilmeyen adım ekranın ortasında gösterilir.' },
+  { id: 'b', target: '#k-tour-hedef', title: 'Hedef vurgusu', body: 'Hedef öğe aydınlık kalır, çevresi kararır; kart yanında durur.', does: 'Adımları ileri/geri gez.' },
+  { id: 'c', target: '#yok-boyle-bir-sey', title: 'Hedef bulunamadı', body: 'Seçici eşleşmezse (ör. mobilde kapalı menü) kart ortada gösterilir.' },
+]
+
+function TourDemo() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="u-flex-wrap-gap-8">
+      <Button id="k-tour-hedef" onClick={() => setOpen(true)}>Turu dene</Button>
+      <span>Sayfa "?" açıklaması: <PageGuideButton id="pano" /></span>
+      <Tour steps={DEMO_STEPS} open={open} onClose={() => setOpen(false)} />
+    </div>
+  )
+}
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: React.ReactNode }) {
   return (
@@ -336,6 +354,9 @@ export function KitPage() {
         </div>
       </Section>
 
+      <Section id="tour" title="Başlangıç turu" lead="Hedefi spotlight ile vurgular; hedef yoksa ortada kart. ←/→ gezinir, Esc atlar.">
+        <TourDemo />
+      </Section>
       <Section id="pref" title="Tema ve hareket">
         <Card>
           <div className="row u-flex-wrap-wrap_gap-24">

@@ -9,6 +9,7 @@ import { DOC_KINDS, DOC_TEMPLATE_BODY, docKind } from './mocks'
 import { DOC_SORT, sortKeys } from './scoped'
 import { docAccessors, docTreeRows, PROJECT_PREFIX } from './docTree'
 import './specs.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const SPEC: FilterSpec<Doc> = {
   search: (d) => `${d.key} ${d.title} ${d.body}`,
@@ -145,7 +146,7 @@ export function DocsListPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="belgeler" />}
         crumbs={crumbs.length > 1 ? crumbs : undefined}
         title={folder ? folder.title : currentProject && multi ? currentProject.title : 'Belgeler'}
         description="Kılavuzlar, analizler ve teknik notlar. Ajan aynı belgeleri MCP'den okur ve yazar."

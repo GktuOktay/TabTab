@@ -10,6 +10,7 @@ import { HeatMatrix, StackedBar } from '../../ui/charts'
 import './dashboard.css'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { ProjectDot } from './parts'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const STATUS = { open: 'Açık', mitigating: 'Önlem sürüyor', accepted: 'Kabul edildi', closed: 'Kapandı' } as const
 const TONE = { Yüksek: 'err', Orta: 'warn', Düşük: 'def' } as const
@@ -73,7 +74,7 @@ export function RisksPage() {
   ]
   return (
     <>
-      <PageHeader title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
+      <PageHeader meta={<PageGuideButton id="riskler" />} title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} dateFilter searchLabel="Risklerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
       <div className="risk-sum">
         <StackedBar

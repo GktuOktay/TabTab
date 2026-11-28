@@ -12,6 +12,7 @@ import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFit
 import { PhaseSummary } from './PhaseSummary'
 import './work.css'
 import { dyn, px, pc } from '../../ui/dyn'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const STATUS_LABEL = { planned: 'Planlandı', active: 'Devam ediyor', done: 'Tamamlandı', upcoming: 'Yaklaşan', completed: 'Tamamlandı' } as const
@@ -40,7 +41,7 @@ export function PlanPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="plan" />}
         crumbs={[{ label: 'Çalışma' }, { label: 'Plan' }]}
         title="Plan"
         description={showCustomer ? 'Müşteri planı: ne teslim edilecek, ne zaman, hangi aşamada.' : 'Teknik plan: kapsamdaki projelerin fazları ve cycle\'ları. İşler için fazı ya da cycle\'ı açın.'}

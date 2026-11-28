@@ -10,6 +10,7 @@ import { useAllProjects, useGit } from '../../data'
 import { SetupResumeCard } from '../setup/SetupResumeCard'
 import { productRepos } from '../../mocks/selectors'
 import './dashboard.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 // Güncelleme sekmesi api-contract (zod) ister: ana pakete girmez (CSP/Trusted Types, bkz. zodConfig.ts).
 const SecurityTab = lazy(() => import('./SecurityTab').then((m) => ({ default: m.SecurityTab })))
@@ -69,7 +70,7 @@ export function SettingsPage() {
     })
   return (
     <>
-      <PageHeader title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, güvenlik (parola, isteğe bağlı passkey), onay politikaları, taşıma (dışa/içe aktarma) ve denetim kaydı." />
+      <PageHeader meta={<PageGuideButton id="ayarlar" />} title="Ayarlar" description="Bildirimler, görünüm, ajanlar ve token'lar, ajan bağlantısı, güvenlik (parola, isteğe bağlı passkey), onay politikaları, taşıma (dışa/içe aktarma) ve denetim kaydı." />
       <Tabs aria-label="Ayar bölümleri" idPrefix="ayar" items={TABS} value={tab} onChange={setTab} />
       <div className="u-margin-top-16">
         <TabPanel idPrefix="ayar" id="denetim" value={tab}>

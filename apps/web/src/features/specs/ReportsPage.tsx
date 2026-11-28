@@ -14,6 +14,7 @@ import { mdToHtml } from './md'
 import { StackedBar } from '../../ui/charts'
 import './specs.css'
 import { projectColumn, REPORT_SORT, reportAccessors, sortKeys } from './scoped'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const SPEC: FilterSpec<Report> = {
   search: (r) => `${r.key} ${r.title} ${r.body}`,
@@ -98,7 +99,7 @@ export function ReportsPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="raporlar" />}
         title="Raporlar"
         description="Ajanların düzenli ve olay raporları, haftalık CEO özeti. Okuyunca işaretleyin; gerekirse bundan soru ya da iş açın."
         actions={http && !customerView ? <GenerateDigestButton /> : undefined}

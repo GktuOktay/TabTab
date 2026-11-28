@@ -12,6 +12,7 @@ import { pullRequestOfDelivery } from '../../mocks/selectors'
 import type { Delivery } from '@tabtab/domain'
 import { MiniDonut, StackedBar } from '../../ui/charts'
 import './work.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const DELIVERY_SORT: SortState = { key: 'due', dir: 'desc' }
 const DELIVERY_SORT_OPTIONS: SortOption[] = [
@@ -83,7 +84,7 @@ export function DeliveriesPage() {
   ]
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Müşteri' }, { label: 'Teslimler' }]} title="Teslimler" description="PR, CI sonucu, sürüm notu ve kanıt ekleri." />
+      <PageHeader meta={<PageGuideButton id="teslimler" />} crumbs={[{ label: 'Müşteri' }, { label: 'Teslimler' }]} title="Teslimler" description="PR, CI sonucu, sürüm notu ve kanıt ekleri." />
       <FilterBar
         value={filter}
         onChange={setFilter}
