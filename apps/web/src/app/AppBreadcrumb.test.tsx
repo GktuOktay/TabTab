@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AppRoutes } from './routes'
-import { crumbItems } from './AppBreadcrumb'
+import { crumbItems } from './AppBreadcrumb.lib'
 import { useStore } from '../mocks/store'
 
 const scoped = (p: string) => `${p}?p=sr`

@@ -4,7 +4,9 @@ import type { LucideIcon } from 'lucide-react'
 import { useSession } from '../../data'
 import { Button, Card, Lozenge } from '../../ui'
 import { Confetti, DoneBadge, Stepper, type StepperItem } from './art'
-import { loadState, markSetupDone, SetupPage, useSetupStatus } from './Shell'
+import { SetupPage } from './Shell'
+import { markSetupDone, useSetupStatus } from './Shell.lib'
+import { loadState } from './loadState'
 import type { SetupApi, SetupStatusT, SetupStepId, SetupStepT } from './setupApi'
 import { NEXT_URL } from './setupText'
 
@@ -31,7 +33,8 @@ export function FollowUpWizard({ api: apiProp, stepId, from, items, title, rende
   const [idx, setIdx] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { document.getElementById('sw-h')?.focus() }, [idx, st === null])
+  const loading = st === null
+  useEffect(() => { document.getElementById('sw-h')?.focus() }, [idx, loading])
   const gate = loadState(st, loadErr, () => void load(), from)
   if (gate || !st) return gate
   const step = st.steps.find((s) => s.id === stepId)!

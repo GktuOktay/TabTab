@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
 import { usePreferences } from '../../app/preferences'
 import { WaitingPage } from './WaitingPage'
-import { resetTabConfirm } from './DashboardPanels'
+import { resetTabConfirm } from './tabConfirm'
 
 const wrap = (ui: React.ReactNode) => render(<MemoryRouter initialEntries={['/']}>{ui}</MemoryRouter>)
 const recQuestion = () => {

@@ -7,7 +7,7 @@ import { CEO, mockAgent } from '../../mocks/principal'
 import { usePreferences } from '../../app/preferences'
 import { useFlagStore } from '../../ui/flags'
 import { WaitingPage } from '../dashboard/WaitingPage'
-import { resetTabConfirm } from '../dashboard/DashboardPanels'
+import { resetTabConfirm } from '../dashboard/tabConfirm'
 import { QuestionDetailPage } from './QuestionDetailPage'
 import { QuestionRoundPage } from './QuestionRoundPage'
 

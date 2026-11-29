@@ -8,15 +8,11 @@ import { recommendedAnswer } from '../questions/answerInput'
 import { buildQueue, QUEUE_KIND_LABEL, type QueueItem, type QueueKind } from './queueLib'
 import type { PanoData } from './mocks'
 import { useProjectRows } from './projectRows'
+import { isTabConfirmed, markTabConfirmed } from './tabConfirm'
 import { Bar, DoneButton, ProjectDot, Section } from './parts'
 
 const PAGE = 8
 
-/** Oturum boyunca "Tab ile cevap gönderilecek" onayı verildi mi (sayfa yenilenince yeniden sorulur). */
-let sessionConfirmed = false
-export const resetTabConfirm = () => {
-  sessionConfirmed = false
-}
 
 export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; filter: QueueKind | 'all'; onFilter: (k: QueueKind | 'all') => void; onReject: (a: { id: string; title: string }) => void }) {
   const nav = useNavigate()
@@ -74,7 +70,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
       const q = x.question
       if (q.status !== 'open') setNote(`${x.key} netleştirme bekliyor; Tab ile cevaplanmaz.`)
       else if (!recommendedAnswer(q)) setNote(`${x.key} için öneri yok.`)
-      else if (tab.skipConfirm || sessionConfirmed) void sendAnswer(q, next)
+      else if (tab.skipConfirm || isTabConfirmed()) void sendAnswer(q, next)
       else {
         setNever(false)
         setPending({ q, next })
@@ -178,7 +174,7 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
           const p = pending
           setPending(null)
           if (!p) return
-          sessionConfirmed = true
+          markTabConfirmed()
           if (never) setTab({ skipConfirm: true })
           await sendAnswer(p.q, p.next)
         }}

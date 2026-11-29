@@ -53,7 +53,8 @@ export {
   type SegmentedOption,
   type TagInputProps,
 } from './Form'
-export { TimeField, TimeRange, rangeHint, parseTime, type TimeFieldProps, type TimeRangeProps } from './TimeField'
+export { TimeField, TimeRange, type TimeFieldProps, type TimeRangeProps } from './TimeField'
+export { rangeHint, parseTime } from './TimeField.lib'
 export { FilterBar, type FilterBarProps, type FacetDef, type FacetOption, type QuickDef, type SavedView } from './FilterBar'
 export {
   applyFilter,
@@ -89,9 +90,11 @@ export { csvCell, toCsv, downloadCsv, CSV_BOM, CSV_SEPARATOR, type CsvColumn } f
 export { CsvExportButton, type CsvExportButtonProps } from './CsvExportButton'
 export { CustomerViewToggle, type CustomerViewToggleProps } from './CustomerViewToggle'
 export { ToggleChip, type ToggleChipProps } from './ToggleChip'
-export { FileInput, formatBytes, type FileInputProps } from './FileInput'
+export { FileInput, type FileInputProps } from './FileInput'
+export { formatBytes } from './FileInput.lib'
 export { Combobox, type ComboboxProps, type ComboboxOption } from './Combobox'
-export { DateRange, presetRange, isoDay, type DateRangeProps, type DateRangeValue } from './DateRange'
+export { DateRange, type DateRangeProps, type DateRangeValue } from './DateRange'
+export { presetRange, isoDay } from './DateRange.lib'
 export { findTourTarget, placeTour } from './tourLayout'
 export { Tour, type TourProps, type TourStep, type TourEnd } from './Tour'
 export { ErrorState, LoadingState, type ErrorStateProps } from './States'
