@@ -1,6 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { ImportWizard } from './ImportWizard'
+import { PenpotWizard } from './PenpotWizard'
+import { SetupCodeHelp } from './panels'
 import { PhoneCa } from './PhoneCa'
 import { encodeQr } from './qr'
 import { SetupGate } from './SetupGate'
@@ -32,6 +37,8 @@ const renderWizard = (a: SetupApi, at = '/baslangic') =>
     <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="baslangic" element={<SetupWizard api={a} />} />
+        <Route path="baslangic/aktarim" element={<ImportWizard api={a} />} />
+        <Route path="baslangic/penpot" element={<PenpotWizard api={a} />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -89,19 +96,53 @@ describe('Sihirbaz', () => {
     expect(screen.getByText('1 uyarı')).toBeTruthy() // http origin geliştirmede uyarı
     fireEvent.click(screen.getByRole('button', { name: 'Kontroller tamam, devam' }))
     await waitFor(() => expect(complete).toHaveBeenCalledWith('ortam'))
-    expect(await screen.findByRole('heading', { name: 'Yedekleme' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
   })
 
-  it('süper admin yokken: adımlar kilitli, ilk adım "Süper admin oluştur" formu; "neden gerekli" açıklaması', async () => {
+  it('süper admin yokken: karşılama ekranı; sonraki ekranlara doğrudan gidiş karşılamaya döner; admin ekranı formu gösterir', async () => {
     const base = api()
-    renderWizard(withStatus(base, (s) => ({ ...s, phase: 'pre-admin', credentialCount: 0, steps: s.steps.map((x) => (x.id === 'admin' ? { ...x, status: 'pending' as const, verified: false } : x)) })), '/baslangic?s=admin')
+    const pre = withStatus(base, (s) => ({ ...s, phase: 'pre-admin', credentialCount: 0, steps: s.steps.map((x) => (x.id === 'admin' ? { ...x, status: 'pending' as const, verified: false } : x)) }))
+    const a = renderWizard(pre, '/baslangic?s=yedek')
+    expect(await screen.findByRole('heading', { name: "TabTab'a hoş geldiniz" })).toBeTruthy()
+    expect(screen.getByRole('list', { name: 'Kurulum ilerlemesi' })).toBeTruthy()
+    a.unmount()
+    renderWizard(pre, '/baslangic?s=admin')
     expect(await screen.findByRole('heading', { name: 'Süper admin oluştur' })).toBeTruthy()
     expect(screen.getByLabelText(/Kullanıcı adı/)).toBeTruthy()
     expect(screen.getAllByLabelText(/^Parola/)).toHaveLength(2)
-    const nav = screen.getByRole('navigation', { name: 'Kurulum adımları' })
-    expect((within(nav).getByRole('button', { name: /^Yedekleme/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect((within(nav).getByRole('button', { name: /^Ortam/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Neden gerekli?')).toBeTruthy()
+  })
+
+  it('çekirdek akış: karşılama → admin → yedek → bitti → Sonraki adımlar; proje olmadan tamamlanır, Pano\'ya geçilir', async () => {
+    localStorage.removeItem(SETUP_DONE_KEY)
+    const a = api()
+    await a.complete('admin')
+    renderWizard(a, '/baslangic')
+    // admin hazır, yedek bekliyor: doğrudan yedek bilgi ekranı (nereye gittiği yazılı)
+    expect(await screen.findByRole('heading', { name: 'Yedekleriniz nereye gider?' })).toBeTruthy()
+    expect(screen.getAllByText(/\/backups/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/age/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Anladım, devam' }))
+    expect(await screen.findByRole('heading', { name: 'Kurulum tamam!' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sonraki adımlara bak' }))
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
+    // hiçbir proje yok; yine de kurulum tamam. Kartlar: proje, Claude, aktarım, Penpot...
+    for (const t of ['Proje oluştur', "Claude'u bağla", 'Eski verileri taşı', "Penpot'u bağla"]) expect(screen.getByRole('heading', { name: t })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Eski verileri taşı/ }).getAttribute('href')).toBe('/baslangic/aktarim')
+    expect(screen.getByRole('link', { name: /Penpot'u bağla/ }).getAttribute('href')).toBe('/baslangic/penpot')
+    fireEvent.click(screen.getByRole('button', { name: "Pano'ya git" }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/'))
+    expect(localStorage.getItem(SETUP_DONE_KEY)).toBe('1')
+  })
+
+  it('kurulum kodu yardımı: sunucuda okuma komutu, kopyala düğmesi ve dosya/günlük seçenekleri görünür', () => {
+    render(<SetupCodeHelp />)
+    expect(screen.getByRole('heading', { name: /Kurulum kodu nerede\?/ })).toBeTruthy()
+    expect(screen.getByLabelText('Kurulum kodunu okuma komutu').textContent).toBe('./stack tabtab setup-code')
+    expect(screen.getByRole('button', { name: 'Kurulum kodunu okuma komutu: kopyala' })).toBeTruthy()
+    expect(screen.getByLabelText('Günlükten kod bulma komutu').textContent).toContain("grep 'kurulum kodu'")
+    expect(screen.getByLabelText('Docker ile dosyadan okuma').textContent).toContain('/data/setup-code.txt')
+    expect(screen.getAllByRole('listitem').filter((li) => /^\d\./.test(li.textContent ?? '')).length).toBe(3)
   })
 
   it('admin formu: yerel doğrulama (kısa parola, uyuşmayan tekrar); geçerli girişte oluşturma çağrılır', async () => {
@@ -140,35 +181,32 @@ describe('Sihirbaz', () => {
     expect(testBackup).toHaveBeenCalledTimes(1)
   })
 
-  it('yedek yapılandırması eksikse Devam kapalı ve düzeltme ipucu görünür', async () => {
-    renderWizard(api({ backup: () => ok({ dirConfigured: false, dirWritable: false, recipientPresent: false, ageAvailable: false, jobsEnabled: true, backupCount: 0, lastBackup: null, ok: false }) }), '/baslangic?s=yedek')
+  it('yedek yapılandırması eksikse takılmaz: ipucu görünür, "Anladım, devam" adımı atlar ve ilerler', async () => {
+    const skip = vi.fn((id) => api().skip(id))
+    const complete = vi.fn((id) => api().complete(id))
+    renderWizard(api({ skip, complete, backup: () => ok({ dirConfigured: false, dirWritable: false, recipientPresent: false, ageAvailable: false, jobsEnabled: true, backupCount: 0, lastBackup: null, ok: false }) }), '/baslangic?s=yedek')
     expect(await screen.findByText(/deploy\/backup\.pub/)).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/henüz tam hazır değil/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Anladım, devam' }))
+    await waitFor(() => expect(skip).toHaveBeenCalledWith('yedek'))
+    expect(complete).not.toHaveBeenCalled()
+    expect(await screen.findByRole('heading', { name: 'Kurulum tamam!' })).toBeTruthy()
   })
 
-  it('ilk proje atlanabilir (içe aktarım); gerekli adımlar bitince Pano\'ya geçilir ve işaret yazılır', async () => {
-    localStorage.removeItem(SETUP_DONE_KEY)
+  it('proje isteğe bağlı: "Şimdilik atla" Sonraki adımlar\'a döner', async () => {
     const a = api()
-    for (const id of ['admin', 'ortam', 'yedek'] as const) await a.complete(id)
+    await a.complete('admin')
     renderWizard(a, '/baslangic?s=proje')
-    fireEvent.click(await screen.findByRole('button', { name: 'İçe aktaracağım, atla' }))
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Ajan bağlantısı' })).toBeTruthy())
-    // kalan adımları atla → bitti
-    for (const name of ['Ajan bağlantısı', 'Bildirimler', 'Veri aktarımı', 'Penpot', 'Runner']) {
-      await screen.findByRole('heading', { name })
-      fireEvent.click(screen.getByRole('button', { name: 'Şimdilik atla' }))
-    }
-    expect(await screen.findByRole('list', { name: 'Kurulum özeti' })).toBeTruthy()
-    const go = screen.getByRole('button', { name: "Pano'ya git" }) as HTMLButtonElement
-    expect(go.disabled).toBe(false)
-    fireEvent.click(go)
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/'))
-    expect(localStorage.getItem(SETUP_DONE_KEY)).toBe('1')
+    expect(await screen.findByRole('heading', { name: 'Proje oluştur' })).toBeTruthy()
+    expect(screen.getByText('İsteğe bağlı')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Şimdilik atla' }))
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
+    expect(screen.getAllByText('Atlandı').length).toBeGreaterThan(0)
   })
 
-  it('bitti adımı: gerekli adım bekliyorsa Pano düğmesi kapalı ve eksikler yazılı', async () => {
-    renderWizard(withStatus(api(), (s) => ({ ...s, complete: false, steps: s.steps.map((x) => (x.id === 'yedek' ? { ...x, status: 'pending' as const } : x)) })), '/baslangic?s=bitti')
-    expect(await screen.findByText(/Gerekli adımlar bitmeden Pano'ya geçilemez: .*Yedekleme/)).toBeTruthy()
+  it('bitti ekranı: süper admin yoksa düğmeler kapalı', async () => {
+    renderWizard(withStatus(api(), (s) => ({ ...s, complete: false, steps: s.steps.map((x) => (x.id === 'admin' ? { ...x, status: 'pending' as const } : x)) })), '/baslangic?s=bitti')
+    expect(await screen.findByText(/Süper admin oluşturulmadan kurulum bitirilemez/)).toBeTruthy()
     expect((screen.getByRole('button', { name: "Pano'ya git" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -179,21 +217,29 @@ describe('Sihirbaz', () => {
     expect(screen.getByText(/bu kurulumda runner bileşeni yok/i)).toBeTruthy()
   })
 
-  it('veri aktarımı: aktarıcı yoksa uyarı + anahtar kapalı; varsa komutlar ve işaret kaydı', async () => {
+  it('veri aktarımı kendi rotasında sihirbaz: kaynak seç → dosya → deneme → işaret kaydı; kurulum sihirbazında artık yok', async () => {
     const saveData = vi.fn((id, data) => api().saveData(id, data))
-    renderWizard(withStatus(api({ saveData }), (s) => ({ ...s, importers: { bookstack: true, plane: false } })), '/baslangic?s=aktarim')
+    const complete = vi.fn((id) => api().complete(id))
+    renderWizard(withStatus(api({ saveData, complete }), (s) => ({ ...s, importers: { bookstack: true, plane: false } })), '/baslangic/aktarim')
+    expect(await screen.findByRole('heading', { name: 'Nereden taşıyoruz?' })).toBeTruthy()
+    expect(screen.getByText('Bu sürümde yok')).toBeTruthy() // Plane
+    fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
+    expect(await screen.findByLabelText('Dökümü sunucuya koy')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
     expect(await screen.findByText('./stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeTruthy()
-    expect(screen.getByText('Bu sürümde yok')).toBeTruthy()
-    const bs = screen.getByRole('region', { name: 'BookStack' })
-    fireEvent.click(within(bs).getAllByRole('switch', { name: 'Tamamlandı' })[0]!)
+    fireEvent.click(screen.getByRole('switch', { name: 'Tamamlandı' }))
     await waitFor(() => expect(saveData).toHaveBeenCalledWith('aktarim', { bsDry: true }))
-    const pl = screen.getByRole('region', { name: 'Plane' })
-    for (const sw of within(pl).getAllByRole('switch')) expect((sw as HTMLInputElement).disabled).toBe(true)
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Bitir ve Sonraki adımlara dön' }))
+    await waitFor(() => expect(complete).toHaveBeenCalledWith('aktarim'))
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
   })
 
-  it('Penpot adresi doğrulanır ve kaydedilir', async () => {
+  it('Penpot kendi rotasında sihirbaz: adres doğrulanır ve kaydedilir; atla Sonraki adımlar\'a döner', async () => {
     const saveData = vi.fn((id, data) => api().saveData(id, data))
-    renderWizard(api({ saveData }), '/baslangic?s=penpot')
+    renderWizard(api({ saveData }), '/baslangic/penpot')
+    expect(await screen.findByRole('heading', { name: 'Penpot nedir?' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
     fireEvent.change(await screen.findByLabelText('Penpot adresi'), { target: { value: 'javascript:x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }))
     expect(await screen.findByText(/ile başlayan bir adres girin/)).toBeTruthy()
@@ -201,21 +247,57 @@ describe('Sihirbaz', () => {
     fireEvent.change(screen.getByLabelText('Penpot adresi'), { target: { value: 'https://penpot.home.arpa' } })
     fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }))
     await waitFor(() => expect(saveData).toHaveBeenCalledWith('penpot', { penpotUrl: 'https://penpot.home.arpa' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Şimdilik atla' }))
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
   })
 
-  it('ajan bağlantısı: kopyalanabilir komutlarda düz token yok; bağlantı testi canlı sonucu gösterir', async () => {
+  it('Claude tek düğme: tüm projeler + 365 gün istenir, komutta düz token yok, bağlantı kendiliğinden izlenir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => ok({ agentId: 'claude-code', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', command: "curl -fsSL 'http://localhost:7300/api/v1/setup/claude-install?code=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG' | sh", expiresAt: '2026-11-23T10:10:00.000Z' }))
     const watch = vi.fn((_id: string, cb: (e: 'connected') => void) => {
       setTimeout(() => cb('connected'), 10)
       return () => undefined
     })
-    const a = withStatus(api({ watchAgent: watch }), (s) => ({ ...s, steps: s.steps.map((x) => (x.id === 'ajan' ? { ...x, data: { agentId: 'claude-code', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE' } } : x)) }))
-    renderWizard(a, '/baslangic?s=ajan')
-    await screen.findByRole('heading', { name: 'Ajan bağlantısı' })
+    renderWizard(api({ claudeConnect, watchAgent: watch }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    expect(screen.getByText(/Tüm projeler · 1 yıl geçerli/)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /Claude'u bağla/ }))
+    expect(await screen.findByLabelText('Kurulum komutu')).toBeTruthy()
+    expect(claudeConnect).toHaveBeenCalledTimes(1)
+    expect(claudeConnect.mock.calls[0]![0]).toMatchObject({ projects: '*', ttlDays: 365 })
+    expect((claudeConnect.mock.calls[0]![0] as { scopes: string[] }).scopes.some((x) => x.startsWith('gate:'))).toBe(false)
+    expect(screen.getByLabelText('Kurulum komutu').textContent).toContain('curl -fsSL')
     expect(document.body.textContent).not.toMatch(/tt_agent_[A-Za-z0-9]/)
-    expect(await screen.findByText('Kopyalanabilir komutlar')).toBeTruthy()
-    fireEvent.click(await screen.findByRole('button', { name: 'Bağlantıyı test et' }))
+    // izleme otomatik başlar (düğmeye basmadan) ve bağlanınca başarı görünür
     expect(await screen.findByText('Ajan bağlandı.')).toBeTruthy()
     expect(watch).toHaveBeenCalledWith('01J9Z3K8M6Q4W2T7V5X1B0C8DE', expect.any(Function))
+  })
+
+  it('Özelleştir: süre ve proje kapsamı; seçili projeler boşken bağlama kapalı; sunucu hatası gösterilir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkiniz yok.', status: 403 }))
+    renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    fireEvent.change(screen.getByLabelText('Süre'), { target: { value: '30' } })
+    expect(screen.getByText(/Tüm projeler · 30 gün geçerli/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    expect(await screen.findByText('Yetkiniz yok.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Seçili projeler' }))
+    expect((screen.getByRole('button', { name: /Claude'u bağla/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('izleme zaman aşımına uğrarsa kod süresi içinde kendiliğinden yeniden beklenir', async () => {
+    let n = 0
+    const watch = vi.fn((_id: string, cb: (e: 'timeout' | 'connected') => void) => {
+      n += 1
+      const e = n < 3 ? 'timeout' : 'connected'
+      setTimeout(() => cb(e), 5)
+      return () => undefined
+    })
+    renderWizard(api({ watchAgent: watch }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    expect(await screen.findByText('Ajan bağlandı.')).toBeTruthy()
+    expect(watch).toHaveBeenCalledTimes(3)
   })
 
   it('sunucu 401 verirse (kurulum bitmiş, giriş yok) girişe yönlenir', async () => {
@@ -259,8 +341,8 @@ describe('SetupGate ve devam kartı', () => {
     await base.complete('ortam')
     render(<MemoryRouter><SetupResumeCard api={base} /></MemoryRouter>)
     expect(await screen.findByRole('heading', { name: /Kurulum %20/ })).toBeTruthy()
-    expect(screen.getByText(/Bekleyen adımlar: Yedekleme/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Kuruluma devam et' }).getAttribute('href')).toBe('/baslangic?s=yedek')
+    expect(screen.getByText(/Yapılabilecek adımlar: Yedekleme/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Kuruluma devam et' }).getAttribute('href')).toBe('/baslangic?s=sonraki')
 
     const all = api()
     for (const id of ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const) await all.complete(id)
@@ -285,5 +367,18 @@ describe('sihirbaz yardım bağlantıları', () => {
       expect(g, l).toBeTruthy()
       expect(g!.sections.some((s) => s.id === id), l).toBe(true)
     }
+  })
+})
+
+describe('sihirbaz yerleşimi', () => {
+  it('sayfa kendi kaydırma kabıdır (body overflow:hidden olduğundan): tam yükseklik + overflow-y:auto; telefonda tek sütun kuralları var', () => {
+    const css = readFileSync('src/features/setup/setup.css', 'utf8')
+    const page = /\.sw-page\s*\{([^}]*)\}/.exec(css)![1]!
+    expect(page).toMatch(/overflow-y:\s*auto/)
+    expect(page).toMatch(/height:\s*100d?vh/)
+    expect(page).not.toMatch(/min-height:\s*100vh/)
+    expect(css).toMatch(/@media \(max-width: 760px\)[\s\S]*\.sw-tiles \{ grid-template-columns: minmax\(0, 1fr\)/)
+    const auth = readFileSync('src/features/auth/auth.css', 'utf8')
+    expect(/\.auth-page\s*\{([^}]*)\}/.exec(auth)![1]).toMatch(/overflow-y:\s*auto/)
   })
 })

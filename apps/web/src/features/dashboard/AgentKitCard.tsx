@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Download, Eye } from 'lucide-react'
 import { useAllProjects } from '../../data'
-import { Button, Card } from '../../ui'
+import { Button, Card, buttonClass } from '../../ui'
 import { agentKitApi, type AgentKitApi } from './agentKitApi'
 import './dashboard.css'
 
@@ -36,7 +36,7 @@ export function AgentKitCard({ api = agentKitApi() }: { api?: AgentKitApi }) {
             <Button size="sm" className="ag-right" aria-label={`${p.title}: CLAUDE.md önizle`} onClick={() => void preview(p.id)}>
               <Eye size={14} strokeWidth={1.75} aria-hidden="true" /> {open === p.id ? 'Önizlemeyi kapat' : 'CLAUDE.md önizle'}
             </Button>
-            <a className="btn sm primary" href={api.zipUrl(p.id)} download aria-label={`${p.title}: ajan kitini indir`}>
+            <a className={buttonClass({ variant: 'primary', size: 'sm' })} href={api.zipUrl(p.id)} download aria-label={`${p.title}: ajan kitini indir`}>
               <Download size={14} strokeWidth={1.75} aria-hidden="true" /> Ajan kitini indir
             </a>
           </div>

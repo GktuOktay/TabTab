@@ -10,7 +10,9 @@ import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
 import type { Delivery } from '@tabtab/domain'
+import { MiniDonut, StackedBar } from '../../ui/charts'
 import './work.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const DELIVERY_SORT: SortState = { key: 'due', dir: 'desc' }
 const DELIVERY_SORT_OPTIONS: SortOption[] = [
@@ -82,7 +84,7 @@ export function DeliveriesPage() {
   ]
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Müşteri' }, { label: 'Teslimler' }]} title="Teslimler" description="PR, CI sonucu, sürüm notu ve kanıt ekleri." />
+      <PageHeader meta={<PageGuideButton id="teslimler" />} crumbs={[{ label: 'Müşteri' }, { label: 'Teslimler' }]} title="Teslimler" description="PR, CI sonucu, sürüm notu ve kanıt ekleri." />
       <FilterBar
         value={filter}
         onChange={setFilter}
@@ -94,6 +96,35 @@ export function DeliveriesPage() {
           ...(customerView ? [] : [{ key: 'ci', label: 'CI', options: (Object.keys(CI) as Delivery['ci'][]).map((v) => ({ value: v, label: CI[v] })) }]),
         ]}
       />
+      {filtered.length > 0 && (
+        <div className="wk-viz">
+          <div className="wk-viz-bar">
+            <StackedBar
+              label="Teslim durumları"
+              segments={[
+                { label: 'Teslim edildi', value: filtered.filter((d) => d.status === 'delivered').length, tone: 'success' },
+                { label: 'İncelemede', value: filtered.filter((d) => d.status === 'in_review').length, tone: 'info' },
+                { label: 'Planlandı', value: filtered.filter((d) => d.status === 'planned').length, tone: 'neutral' },
+                { label: 'Başarısız', value: filtered.filter((d) => d.status === 'failed').length, tone: 'danger' },
+              ]}
+            />
+          </div>
+          {!customerView && (
+            <MiniDonut
+              label="CI sonuçları"
+              caption="CI"
+              size={64}
+              stroke={9}
+              segments={[
+                { label: 'Geçti', value: filtered.filter((d) => d.ci === 'passed').length, tone: 'success' },
+                { label: 'Kaldı', value: filtered.filter((d) => d.ci === 'failed').length, tone: 'danger' },
+                { label: 'Çalışıyor', value: filtered.filter((d) => d.ci === 'running').length, tone: 'info' },
+                { label: 'Yok', value: filtered.filter((d) => d.ci === 'none').length, tone: 'neutral' },
+              ]}
+            />
+          )}
+        </div>
+      )}
       <div className="list-tools">
         <SavedViewsMenu list="teslimler" />
         <CsvExportButton filename="teslimler" columns={csvColumns} rows={filtered} />

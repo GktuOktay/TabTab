@@ -1,18 +1,17 @@
-import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useCustomerView } from '../../data'
-import { usePlanServerList, useServerList } from '../../data/pages'
 import { useScope } from '../../mocks/scope'
 import { fullDate } from '../../mocks/format'
 import { repo, type CustomerSummaryInfo, type PlanItemInfo, type PlanLinkInfo, type PlanLinkType } from '../../repo'
-import { Button, Card, EmptyState, Input, Lozenge, Select, Skeleton, Textarea, pushFlag, type LozengeTone } from '../../ui'
+import { Button, Card, EmptyState, Lozenge, Combobox, Skeleton, type LozengeTone, buttonClass } from '../../ui'
 import { dyn, pc } from '../../ui/dyn'
-import { usePlanActions, useCustomerSummary, usePlanSet } from './planHooks'
+import { useCustomerSummary, usePlanSet } from './planHooks'
+import { PhaseSummary } from './PhaseSummary'
 import './work.css'
 
 // WP-8 (F-40, F-43, F-77, F-97) http modu: Plan sayfasının "Müşteri planı" ve "Teknik plan" sekmelerinin sunucu verisi.
 // Müşteri özeti sunucuda YALNIZ müşteriye açık kayıtlardan derlenir (CEO bile aynı özeti görür = müşterinin gördüğü). Kalemleri
-// yönetme (CEO) teknik kayıtlara bağlar; her bağ iki yönde gezilir. Dışa aktarma: statik HTML (indirme); PDF için
+// ajanlar yönetir; bu sayfa yalnız okunur, her bağ iki yönde gezilir. Dışa aktarma: statik HTML (indirme); PDF için
 // sunucuda üretim yok: bu sayfa baskı için biçimlenmiştir (`@media print`, work.css) ve tarayıcının "PDF olarak kaydet"i kullanılır.
 
 const PHASE: Record<CustomerSummaryInfo['phases'][number]['status'], { label: string; tone: LozengeTone }> = {
@@ -47,13 +46,12 @@ function useProjectPick() {
   const picker =
     projects.length > 1 ? (
       <div className="wk-bar wk-noprint">
-        <Select label="Proje" value={project?.id ?? ''} onChange={(e) => setPick(e.target.value)} options={projects.map((p) => ({ value: p.id, label: `${p.short} · ${p.title}` }))} />
+        <Combobox label="Proje" value={project?.id ?? ''} onChange={setPick} options={projects.map((p) => ({ value: p.id, label: `${p.short} · ${p.title}` }))} />
       </div>
     ) : null
   return { project, picker }
 }
 
-const errText = (e: unknown): string => (e instanceof Error ? e.message : '')
 
 /* ---------- müşteri planı sekmesi ---------- */
 
@@ -62,9 +60,7 @@ export function CustomerPlanHttp() {
   const { project, picker } = useProjectPick()
   const set = usePlanSet(project?.id)
   const summary = useCustomerSummary(project?.id)
-  const actions = usePlanActions(project?.id)
   if (!project) return <EmptyState title="Proje yok" description="Kapsamda proje yok." />
-  const ensure = () => actions.ensure.mutate(undefined, { onError: (e) => pushFlag({ channel: 'hata', title: 'Plan belgeleri açılamadı', description: errText(e) }) })
   return (
     <div>
       {picker}
@@ -77,7 +73,7 @@ export function CustomerPlanHttp() {
           <div className="wk-bar wk-noprint" role="group" aria-label="Dışa aktarma">
             <span className="wk-note">Aşağıdaki sayfa müşterinin göreceği plandır (iç kayıt yok).</span>
             <Button onClick={() => window.print()}>Yazdır / PDF olarak kaydet</Button>
-            <a className="btn" href={repo.plans.exportUrl(project.id, true)} download>HTML olarak indir</a>
+            <a className={buttonClass()} href={repo.plans.exportUrl(project.id, true)} download>HTML olarak indir</a>
           </div>
           <SummaryView s={summary.data} />
         </>
@@ -87,11 +83,10 @@ export function CustomerPlanHttp() {
           {set.data && !set.data.customerDocId ? (
             <EmptyState
               title="Plan belgeleri henüz açılmadı"
-              description="Müşteri planı (müşteriye açık) ve teknik plan (iç) belgelerini şablondan açın; ikisi birbirine bağlanır."
-              action={<Button variant="primary" loading={actions.ensure.isPending} onClick={ensure}>Plan belgelerini aç</Button>}
+              description="Plan belgelerini ajanlar açar; açılınca müşteri planı kalemleri burada listelenir."
             />
           ) : set.data ? (
-            <ManageItems projectId={project.id} projectCode={project.short} set={set.data} />
+            <PlanItems projectCode={project.short} set={set.data} />
           ) : null}
         </section>
       )}
@@ -132,6 +127,7 @@ function SummaryView({ s }: { s: CustomerSummaryInfo }) {
       {s.phases.length > 0 && (
         <section aria-label="Takvim ve ilerleme">
           <h3 className="wk-sh">Takvim ve ilerleme</h3>
+          <PhaseSummary phases={s.phases} />
           {s.phases.map((f) => (
             <Card key={f.key} className="wk-phase">
               <h3>
@@ -211,43 +207,14 @@ function SummaryView({ s }: { s: CustomerSummaryInfo }) {
   )
 }
 
-/* ---------- kalem yönetimi (CEO) ---------- */
+/* ---------- kalem listesi (salt okunur; kalemleri ajanlar yönetir) ---------- */
 
-function ManageItems({ projectId, projectCode, set }: { projectId: string; projectCode: string; set: { customerDocId: string | null; technicalDocId: string | null; items: PlanItemInfo[] } }) {
-  const actions = usePlanActions(projectId)
-  // Bağ seçicisi: yalnız bu projenin kayıtları, sunucu sayfası (tüm kayıtlar çekilmez; WP-18).
-  const phases = usePlanServerList('phases', { project: projectId }).rows
-  const reqs = usePlanServerList('requirements', { project: projectId }).rows
-  const issues = useServerList('issues', { project: projectId, sort: 'updated:desc' }, { pageSize: 100 }).rows
-  const [title, setTitle] = useState('')
-  const [detail, setDetail] = useState('')
-  const [links, setLinks] = useState<Array<{ type: PlanLinkType; id: string; label: string }>>([])
-  const options = useMemo(
-    () => [
-      ...phases.filter((p) => p.projectId === projectId).map((p) => ({ value: `phase:${p.id}`, label: `Faz · ${p.key} ${p.title}` })),
-      ...reqs.filter((r) => r.projectId === projectId).map((r) => ({ value: `requirement:${r.id}`, label: `İster · ${r.key} ${r.title}` })),
-      ...issues.filter((t) => t.projectId === projectId).slice(0, 200).map((t) => ({ value: `issue:${t.id}`, label: `İş · ${t.key} ${t.title}` })),
-    ],
-    [phases, reqs, issues, projectId],
-  )
-  const add = () => {
-    actions.createItem.mutate(
-      { title: title.trim(), detail: detail.trim(), links: links.map(({ type, id }) => ({ type, id })) },
-      {
-        onSuccess: () => {
-          setTitle('')
-          setDetail('')
-          setLinks([])
-        },
-        onError: (e) => pushFlag({ channel: 'hata', title: 'Kalem eklenemedi', description: errText(e) }),
-      },
-    )
-  }
+function PlanItems({ projectCode, set }: { projectCode: string; set: { customerDocId: string | null; technicalDocId: string | null; items: PlanItemInfo[] } }) {
   return (
     <Card>
       <h3 className="wk-sh">Müşteri planı kalemleri ({projectCode})</h3>
       <p className="wk-note">
-        Müşteri dilinde yazın; her kalemi ilgili faz, ister ya da işe bağlayın.
+        Her kalem ilgili faz, ister ya da işe bağlıdır.
         {set.customerDocId && <> <Link to={`/belgeler/${set.customerDocId}`}>Müşteri planı belgesi</Link></>}
         {set.technicalDocId && <> · <Link to={`/belgeler/${set.technicalDocId}`}>Teknik plan belgesi</Link></>}
       </p>
@@ -267,49 +234,10 @@ function ManageItems({ projectId, projectCode, set }: { projectId: string; proje
                   </span>
                 ))}
               </span>
-              <Button size="sm" variant="subtle" aria-label={`${i.title} kalemini sil`} onClick={() => actions.deleteItem.mutate(i.id, { onError: (e) => pushFlag({ channel: 'hata', title: 'Kalem silinemedi', description: errText(e) }) })}>
-                Sil
-              </Button>
             </li>
           ))}
         </ul>
       )}
-      <form
-        className="wk-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (title.trim()) add()
-        }}
-      >
-        <Input label="Kalem başlığı" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-        <Textarea label="Ayrıntı (müşteri dilinde)" value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={2000} rows={2} />
-        <Select
-          label="Teknik kayda bağla"
-          value=""
-          placeholder="Seçin…"
-          onChange={(e) => {
-            const [type, id] = e.target.value.split(':') as [PlanLinkType, string]
-            const label = options.find((o) => o.value === e.target.value)?.label ?? id
-            if (id && !links.some((l) => l.id === id)) setLinks([...links, { type, id, label }])
-          }}
-          options={options}
-        />
-        {links.length > 0 && (
-          <ul className="wk-ul" aria-label="Seçilen bağlar">
-            {links.map((l) => (
-              <li key={l.id}>
-                <span>{l.label}</span>
-                <Button size="sm" variant="subtle" aria-label={`${l.label} bağını kaldır`} onClick={() => setLinks(links.filter((x) => x.id !== l.id))}>
-                  Kaldır
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Button type="submit" variant="primary" loading={actions.createItem.isPending} disabled={!title.trim()}>
-          Kalem ekle
-        </Button>
-      </form>
     </Card>
   )
 }

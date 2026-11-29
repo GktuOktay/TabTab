@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { CircleHelp, FileText, Folder, Hash, Network, Pin, Scale, Search, SquareCheck, type LucideIcon } from 'lucide-react'
+import { CircleHelp, FileText, Folder, Network, Pin, Scale, Search, SquareCheck, type LucideIcon } from 'lucide-react'
 import { useAllProjects, useCustomerView } from '../../data'
 import { unwrap } from '../../data/records'
 import { DATA_SOURCE, repo, type SearchHitInfo, type SearchHitType } from '../../repo'
-import { Button, cx, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton } from '../../ui'
+import { Button, Combobox, cx, DateRange, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton, ToggleChip } from '../../ui'
 import { Marked, stripMarks } from './marked'
 import './search.css'
 
-// Genel arama (`/ara?q=`): sunucu FTS5 araması; görünürlük ve proje kapsamı sunucuda uygulanır (müşteri görünümü sohbeti hiç görmez).
+// Genel arama (`/ara?q=`): sunucu FTS5 araması; görünürlük ve proje kapsamı sunucuda uygulanır.
 // Süzgeçler adres çubuğundadır (paylaşılabilir). Sonuçlar türe göre gruplanır; ↑↓ gezer, Enter açar.
 
 export const PAGE_SIZE = 20
@@ -20,17 +20,17 @@ interface TypeDef {
   icon: LucideIcon
   to: (h: SearchHitInfo) => string
 }
-export const TYPES: Record<SearchHitType, TypeDef> = {
+/** Sohbet mesajları arayüzde yok (sohbet arayüzden kaldırıldı); sunucu araması onları döndürse de gösterilmez. */
+export const TYPES: Record<Exclude<SearchHitType, 'chat'>, TypeDef> = {
   issue: { label: 'İş', plural: 'İşler', icon: SquareCheck, to: (h) => `/isler/${h.id}` },
   question: { label: 'Soru', plural: 'Sorular', icon: CircleHelp, to: (h) => `/sorular/${h.id}` },
   decision: { label: 'Karar', plural: 'Kararlar', icon: Scale, to: (h) => `/kararlar/${h.id}` },
   spec: { label: 'Spec', plural: 'Specler', icon: FileText, to: (h) => `/specler/${h.id}` },
   document: { label: 'Belge', plural: 'Belgeler', icon: FileText, to: (h) => `/belgeler/${h.id}` },
   diagram: { label: 'Diyagram', plural: 'Diyagramlar', icon: Network, to: (h) => `/mimari?d=${h.id}` },
-  chat: { label: 'Mesaj', plural: 'Sohbet mesajları', icon: Hash, to: (h) => `/sohbet?c=${h.parentId ?? ''}` },
   pin: { label: 'İğne', plural: 'Diyagram iğneleri', icon: Pin, to: (h) => `/mimari?d=${h.parentId ?? h.id}` },
 }
-const TYPE_ORDER = Object.keys(TYPES) as SearchHitType[]
+const TYPE_ORDER = Object.keys(TYPES) as Array<Exclude<SearchHitType, 'chat'>>
 const isType = (s: string): s is SearchHitType => s in TYPES
 
 export const STATUS_LABEL: Record<string, string> = {
@@ -58,7 +58,10 @@ export const STATUS_LABEL: Record<string, string> = {
 const STATUS_OPTIONS = Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
-function Hit({ h, active, onOpen, id }: { h: SearchHitInfo; active: boolean; onOpen: () => void; id: string }) {
+type ShownHit = SearchHitInfo & { type: Exclude<SearchHitType, 'chat'> }
+const isShown = (h: SearchHitInfo): h is ShownHit => h.type !== 'chat'
+
+function Hit({ h, active, onOpen, id }: { h: ShownHit; active: boolean; onOpen: () => void; id: string }) {
   const t = TYPES[h.type]
   const Icon = t.icon
   const ref = useRef<HTMLAnchorElement>(null)
@@ -71,15 +74,12 @@ function Hit({ h, active, onOpen, id }: { h: SearchHitInfo; active: boolean; onO
       <span className="sr-body">
         <span className="sr-head">
           <span className="sr-key">{h.key}</span>
-          {h.type !== 'chat' && (
-            <span className="sr-title">
-              <Marked text={h.titleMarked} />
-            </span>
-          )}
+          <span className="sr-title">
+            <Marked text={h.titleMarked} />
+          </span>
           {h.status && <Lozenge tone="def">{STATUS_LABEL[h.status] ?? h.status}</Lozenge>}
           <RelativeTime value={h.date} />
         </span>
-        {h.type === 'chat' && <span className="sr-title sr-from">{stripMarks(h.title)}</span>}
         {h.snippet && (
           <span className="sr-snip">
             <Marked text={h.snippet} />
@@ -130,7 +130,7 @@ export function SearchPage() {
       unwrap(
         repo.search.run({
           q,
-          ...(types.length ? { type: types } : {}),
+          type: types.length ? types : TYPE_ORDER,
           ...(project ? { project: [project] } : {}),
           ...(status ? { status: [status] } : {}),
           ...(from ? { from } : {}),
@@ -141,7 +141,7 @@ export function SearchPage() {
         }),
       ),
   })
-  const items = useMemo(() => res.data?.items ?? [], [res.data])
+  const items = useMemo(() => (res.data?.items ?? []).filter(isShown), [res.data])
 
   // Türe göre grup (sunucu sırası korunur: grup içinde de en ilgili önce).
   const groups = useMemo(() => TYPE_ORDER.map((t) => ({ type: t, rows: items.filter((h) => h.type === t) })).filter((g) => g.rows.length), [items])
@@ -176,7 +176,7 @@ export function SearchPage() {
 
   return (
     <div className="sr-page" onKeyDown={onKey}>
-      <PageHeader title="Arama" description="İşler, sorular, kararlar, specler, belgeler, diyagramlar ve sohbet mesajlarında tam metin arama." />
+      <PageHeader title="Arama" description="İşler, sorular, kararlar, specler, belgeler, diyagramlarda tam metin arama." />
       <form role="search" className="sr-form" onSubmit={submit} aria-label="Genel arama">
         <Input
           type="search"
@@ -200,16 +200,15 @@ export function SearchPage() {
       </form>
 
       <div className="sr-filters" role="group" aria-label="Süzgeçler">
-        <Select
+        <Combobox
           label="Proje"
-          placeholder="Tüm projeler"
+          emptyLabel="Tüm projeler"
           value={project}
-          onChange={(e) => set({ project: e.target.value || null })}
+          onChange={(v) => set({ project: v || null })}
           options={projects.map((p) => ({ value: p.id, label: p.title }))}
         />
         <Select label="Durum" placeholder="Tüm durumlar" value={status} onChange={(e) => set({ status: e.target.value || null })} options={STATUS_OPTIONS} />
-        <Input label="Başlangıç" type="date" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value || null })} />
-        <Input label="Bitiş" type="date" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value || null })} />
+        <DateRange className="sr-dates" from={from} to={to} onChange={(r) => set({ from: r.from || null, to: r.to || null })} />
         <Select
           label="Sıralama"
           value={sort}
@@ -227,13 +226,13 @@ export function SearchPage() {
       </div>
 
       <div className="sr-types" role="group" aria-label="Tür">
-        <button type="button" className={cx('sr-chip', types.length === 0 && 'on')} aria-pressed={types.length === 0} onClick={() => set({ type: null })}>
+        <ToggleChip pressed={types.length === 0} onClick={() => set({ type: null })}>
           Tümü <span className="sr-n">{enabled ? sum : 0}</span>
-        </button>
-        {TYPE_ORDER.filter((t) => !(customerView && t === 'chat')).map((t) => (
-          <button key={t} type="button" className={cx('sr-chip', types.length === 1 && types[0] === t && 'on')} aria-pressed={types.length === 1 && types[0] === t} onClick={() => set({ type: t })}>
+        </ToggleChip>
+        {TYPE_ORDER.map((t) => (
+          <ToggleChip key={t} pressed={types.length === 1 && types[0] === t} onClick={() => set({ type: t })}>
             {TYPES[t].plural} <span className="sr-n">{counts[t] ?? 0}</span>
-          </button>
+          </ToggleChip>
         ))}
       </div>
 

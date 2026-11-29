@@ -78,7 +78,8 @@ export const AppNotification = z
     kind: NotificationKind,
     title: z.string(),
     meta: z.string(),
-    projectId: Ulid,
+    /** Projesiz sistem bildirimi (ör. haftalık özet) boş dize taşır. */
+    projectId: Ulid.or(z.literal('')),
     visibility: Visibility,
     read: z.boolean(),
     urgent: z.boolean(),

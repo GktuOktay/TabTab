@@ -45,7 +45,9 @@ import { DiagramExtraService } from './docs/diagram-extra.js'
 import { FileService } from './files/service.js'
 import { ImportService } from './import/bookstack.js'
 import { PlaneImportService } from './import/plane.js'
+import { RepairService } from './import/repair.js'
 import { SearchService } from './search/service.js'
+import { ClaudeConnectService } from './setup/claude-connect.js'
 import { SetupService } from './setup/service.js'
 import { PenpotService } from './penpot/service.js'
 import { InsightService } from './insight/service.js'
@@ -104,8 +106,10 @@ export interface Services {
   search: SearchService
   importer: ImportService
   planeImporter: PlaneImportService
+  importRepair: RepairService
   /** İlk kurulum sihirbazı */
   setup: SetupService
+  claudeConnect: ClaudeConnectService
   /** WP-4: ajan iş alımı ve kilit */
   agentWork: AgentWorkService
   /** WP-9 */
@@ -160,7 +164,7 @@ export function createServices(d: ServicesDeps): Services {
   const sign = new SignRegistry()
   const webauthn = new WebAuthn({ rpId: d.config.rpId, origin: d.config.origin })
   const identity = new IdentityService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
-  const password = new PasswordAuthService({ db: d.db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions })
+  const password = new PasswordAuthService({ db: d.db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
   const agents = new AgentService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(d.db)
   const events = new EventService(d.db, d.clock, d.ids)
@@ -221,7 +225,9 @@ export function createServices(d: ServicesDeps): Services {
     search: new SearchService(d.db, repo),
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
+    importRepair: new RepairService(core),
     setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
+    claudeConnect: new ClaudeConnectService({ agents, clock: d.clock, origin: d.config.origin }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
     insight: new InsightService(core),

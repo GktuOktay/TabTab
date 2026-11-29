@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lock, OctagonAlert, Pause, Play } from 'lucide-react'
-import { Avatar, Button, Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, SortMenu, TabPanel, Tabs, Toggle, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption } from '../../ui'
+import { Avatar, Button, buttonClass, Card, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, SortMenu, TabPanel, Tabs, Toggle, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FilterSpec, type SortOption } from '../../ui'
 import { useStore } from '../../mocks/store'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Task, WorkPackage } from '@tabtab/domain'
@@ -9,13 +9,14 @@ import type { IntakeRule, ScheduledJob } from '@tabtab/domain'
 import { LANE_RULES, ROLE_LABEL, agentSpend, fmtMinutes } from './mocks'
 import { STAGES, agentLane, stageOf } from './model'
 import './work.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 export function AgentsPage() {
   const customerView = useStore((s) => s.customerView)
   const [tab, setTab] = useState('masa')
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className="btn" to="/ajanlar/karne">Ajan karnesi</Link>} />
+      <PageHeader meta={<PageGuideButton id="ajanlar" />} crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar tüm projelerde ortaktır; masa ve aşama panosu kapsamdaki projelerin işlerini gösterir." actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? (
         <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası ve aşama panosu görünür." />
       ) : (
@@ -83,7 +84,7 @@ function Desk() {
                 {current ? (
                   <span className="wk-cur">
                     {(multi || !project) && project && <ProjectBadge short={project.short} color={project.color} size="sm" />}
-                    <Link to={`/isler/${current.id}`}>
+                    <Link to={`/isler/${current.id}`} title={`${current.key} · ${current.title}`}>
                       {current.key} · {current.title}
                     </Link>
                   </span>
@@ -128,7 +129,6 @@ function StageBoard() {
   const tasks = useScopedRecords('issues') as Task[]
   const specs = useStore((s) => s.specs)
   const deliveries = useScopedRecords('deliveries')
-  const togglePk = useStore((s) => s.toggleWorkPackagePause)
   const { projects, multi } = useScope()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, WP_SORTS.map((o) => o.key))
@@ -171,9 +171,6 @@ function StageBoard() {
                           <span>Atlandı: {s}</span>
                         </div>
                       ))}
-                      <Button size="sm" onClick={() => togglePk(w.id)} aria-label={`${w.key} ${isPaused ? 'devam ettir' : 'duraklat'}`}>
-                        {isPaused ? <Play size={14} strokeWidth={1.75} aria-hidden="true" /> : <Pause size={14} strokeWidth={1.75} aria-hidden="true" />} {isPaused ? 'Devam' : 'Duraklat'}
-                      </Button>
                     </div>
                   )
                 })}

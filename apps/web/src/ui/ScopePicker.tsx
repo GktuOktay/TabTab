@@ -1,4 +1,5 @@
 import { Check, ChevronDown, Layers } from 'lucide-react'
+import { Checkbox } from './Form'
 import { Popover } from './Popover'
 import { ProjectBadge } from './ProjectBadge'
 import { cx } from './cx'
@@ -60,21 +61,33 @@ export function ScopePicker({ projects, value, onChange, compact, className }: S
       panelClassName="fpop scope-pop"
     >
       <div className="list" role="group" aria-label="Projeler">
-        <label className="check">
-          <input type="checkbox" checked={all} onChange={() => onChange([])} />
-          <Layers className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span className="grow">Tüm projeler</span>
-        </label>
+        <Checkbox
+          checked={all}
+          onChange={() => onChange([])}
+          label={
+            <>
+              <Layers className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className="grow">Tüm projeler</span>
+            </>
+          }
+        />
         <div className="sep" />
         {projects.map((p) => {
           const on = all || value.includes(p.id)
           return (
-            <label key={p.id} className={cx('check', on && 'on')}>
-              <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
-              <ProjectBadge short={p.short} color={p.color} size="sm" />
-              <span className="grow">{p.title}</span>
-              {on && !all && <Check className="i" size={14} strokeWidth={1.75} aria-hidden="true" />}
-            </label>
+            <Checkbox
+              key={p.id}
+              className={cx(on && 'on')}
+              checked={on}
+              onChange={() => toggle(p.id)}
+              label={
+                <>
+                  <ProjectBadge short={p.short} color={p.color} size="sm" />
+                  <span className="grow">{p.title}</span>
+                  {on && !all && <Check className="i" size={14} strokeWidth={1.75} aria-hidden="true" />}
+                </>
+              }
+            />
           )
         })}
       </div>

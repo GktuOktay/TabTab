@@ -1,5 +1,5 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, PageHeader } from '../ui'
+import { EmptyState, PageHeader, buttonClass } from '../ui'
 import { useProject } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
@@ -29,11 +29,9 @@ const PlanPage = lazyPage(() => import('../features/work/PlanPage').then((m) => 
 const AgentsPage = lazyPage(() => import('../features/work/AgentsPage').then((m) => ({ default: m.AgentsPage })))
 const AgentsHttpPage = lazyPage(() => import('../features/work/AgentsHttpPage').then((m) => ({ default: m.AgentsHttpPage })))
 const DeliveriesPage = lazyPage(() => import('../features/work/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })))
-const HttpChatPage = lazyPage(() => import('../features/chat/HttpChatPage').then((m) => ({ default: m.HttpChatPage })))
-const ChatPage = lazyPage(() => import('../features/chat/ChatPage').then((m) => ({ default: m.ChatPage })))
 const DocsHttpPage = lazyPage(() => import('../features/b3/DocsHttpPage').then((m) => ({ default: m.DocsHttpPage })))
 const ArchitectureHttpPage = lazyPage(() => import('../features/b3/ArchitectureHttpPage').then((m) => ({ default: m.ArchitectureHttpPage })))
-const ArchitecturePage = lazyPage(() => import('../features/chat/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
+const ArchitecturePage = lazyPage(() => import('../features/architecture/ArchitecturePage').then((m) => ({ default: m.ArchitecturePage })))
 const IssuesPage = lazyPage(() => import('../features/issues/IssuesPage').then((m) => ({ default: m.IssuesPage })))
 const IssueDetailPage = lazyPage(() => import('../features/issues/IssueDetailPage').then((m) => ({ default: m.IssueDetailPage })))
 const CyclesPage = lazyPage(() => import('../features/issues/CyclesPage').then((m) => ({ default: m.CyclesPage })))
@@ -43,7 +41,6 @@ const SearchPage = lazyPage(() => import('../features/search/SearchPage').then((
 const DecisionTimelinePage = lazyPage(() => import('../features/insight/TimelinePage').then((m) => ({ default: m.DecisionTimelinePage })))
 const DigestPage = lazyPage(() => import('../features/digest/DigestPage').then((m) => ({ default: m.DigestPage })))
 const AgentScorecardPage = lazyPage(() => import('../features/insight/ScorecardPage').then((m) => ({ default: m.AgentScorecardPage })))
-const GlossaryPage = lazyPage(() => import('../features/glossary/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
 const KitPage = lazyPage(() => import('../kit/KitPage').then((m) => ({ default: m.KitPage })))
 
 export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
@@ -54,7 +51,7 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
         title={`${what} bulunamadı`}
         description="Adres yanlış olabilir ya da kayıt silinmiş olabilir."
         action={
-          <Link className="btn" to="/">
+          <Link className={buttonClass()} to="/">
             Sizi bekleyenlere dön
           </Link>
         }
@@ -96,7 +93,6 @@ export function AppRoutes() {
         <Route path="plan" element={<PlanPage />} />
         <Route path="ajanlar" element={DATA_SOURCE === 'http' ? <AgentsHttpPage /> : <AgentsPage />} />
         <Route path="ajanlar/karne" element={<AgentScorecardPage />} />
-        <Route path="sohbet" element={DATA_SOURCE === 'http' ? <HttpChatPage /> : <ChatPage />} />
         <Route path="sorular" element={<QuestionsListPage />} />
         <Route path="sorular/tur/:roundId" element={<QuestionRoundPage />} />
         <Route path="sorular/:id" element={<QuestionDetailPage />} />
@@ -110,7 +106,6 @@ export function AppRoutes() {
         <Route path="mimari" element={DATA_SOURCE === 'http' ? <ArchitectureHttpPage /> : <ArchitecturePage />} />
         <Route path="raporlar" element={<ReportsPage />} />
         <Route path="raporlar/haftalik/:id" element={<DigestPage />} />
-        <Route path="sozluk" element={<GlossaryPage />} />
         <Route path="isterler" element={<RequirementsPage />} />
         <Route path="teslimler" element={<DeliveriesPage />} />
         <Route path="riskler" element={<RisksPage />} />

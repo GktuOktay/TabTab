@@ -1,18 +1,20 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { CheckCheck, FileBarChart, HelpCircle, ListPlus } from 'lucide-react'
-import { useActions, useAgentList, useCustomerView, useQuickRequest } from '../../data'
+import { CheckCheck, FileBarChart } from 'lucide-react'
+import { useActions, useAgentList, useCustomerView } from '../../data'
 import { GenerateDigestButton } from '../digest/GenerateDigestButton'
 import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
 import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Report } from '@tabtab/domain'
-import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Menu, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec, type FilterState, type SortState } from '../../ui'
+import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { mdToHtml } from './md'
+import { StackedBar } from '../../ui/charts'
 import './specs.css'
 import { projectColumn, REPORT_SORT, reportAccessors, sortKeys } from './scoped'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const SPEC: FilterSpec<Report> = {
   search: (r) => `${r.key} ${r.title} ${r.body}`,
@@ -45,7 +47,6 @@ export function ReportsPage() {
   const { projects, multi } = useScope()
   const [sort, setSort] = useUrlSort(undefined, sortKeys(REPORT_SORT, ['author', 'status', 'project']))
   const actions = useActions()
-  const createQuick = useQuickRequest()
   const [filter, setFilter] = useUrlFilter()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const navigate = useNavigate()
@@ -75,11 +76,6 @@ export function ReportsPage() {
       return n
     })
 
-  const spawn = (r: Report, what: 'soru' | 'iş') => {
-    createQuick?.({ text: `[${what === 'soru' ? 'Soru' : 'İş'}] ${r.key} raporundan: ${r.title}`, projectId: r.projectId, lane: 'auto' })
-    pushFlag({ channel: 'basari', title: what === 'soru' ? 'Soru açma isteği gönderildi' : 'İş açma isteği gönderildi', description: `${r.key} bağlam olarak eklendi.` })
-  }
-
   const columns: Column<Report>[] = [
     {
       key: 'name',
@@ -103,7 +99,7 @@ export function ReportsPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="raporlar" />}
         title="Raporlar"
         description="Ajanların düzenli ve olay raporları, haftalık CEO özeti. Okuyunca işaretleyin; gerekirse bundan soru ya da iş açın."
         actions={http && !customerView ? <GenerateDigestButton /> : undefined}
@@ -117,7 +113,18 @@ export function ReportsPage() {
         sort={<SortMenu value={sort} onChange={setSort} options={REPORT_SORT} />}
         facets={[{ key: 'yazar', label: 'Yazan', options: authors.map((a) => ({ value: a, label: a })) }]}
       />
-      <div className="u-margin-12-0">
+      {rows.length > 0 && (
+        <div className="rp-viz">
+          <StackedBar
+            label="Rapor okunma durumu"
+            segments={[
+              { label: 'Okunmadı', value: rows.filter((r) => !isRead(r)).length, tone: 'teal' },
+              { label: 'Okundu', value: rows.filter(isRead).length, tone: 'neutral' },
+            ]}
+          />
+        </div>
+      )}
+      <div className="u-margin-12-0 rp-filters">
         <Button size="sm" selected={unreadOnly} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>Yalnız okunmamışlar</Button>
         <Button size="sm" selected={digestOnly} aria-pressed={digestOnly} onClick={() => setDigestOnly(!digestOnly)}>Haftalık özet</Button>
       </div>
@@ -144,18 +151,6 @@ export function ReportsPage() {
         onClose={() => setOpen(null)}
         title={open?.title ?? 'Rapor'}
         width={560}
-        actions={
-          open && createQuick && (
-            <Menu
-              label="Bundan aç"
-              trigger={(p) => <Button {...p} size="sm"><ListPlus size={16} strokeWidth={1.75} aria-hidden="true" /> Bundan aç</Button>}
-              items={[
-                { id: 'q', label: 'Soru aç', icon: HelpCircle, onSelect: () => spawn(open, 'soru') },
-                { id: 'w', label: 'İş aç', icon: ListPlus, onSelect: () => spawn(open, 'iş') },
-              ]}
-            />
-          )
-        }
       >
         {open && (
           <div className="rp-read">

@@ -16,7 +16,7 @@
 .kb-vlabel{writing-mode:vertical-rl;font:600 13px/20px Inter;color:var(--text-subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:60%}
 .kb-colhead{display:flex;align-items:center;gap:8px;padding:10px 10px 8px;flex:none}
 .kb-colname{font:600 13px/20px Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kb-count.over{background:var(--danger);color:#fff}
+.kb-count.over{background:var(--danger);color:var(--text-inverse)}
 .kb-wipmsg{margin:0 10px 6px;font:500 12px/16px Inter;color:var(--danger)}
 .kb-wip{display:flex;gap:6px;align-items:flex-end;padding:0 10px 8px}
 .kb-wip label{display:flex;flex-direction:column;gap:2px}
@@ -25,16 +25,18 @@
 .kb-add{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:10px 12px;font:500 13px/20px Inter;color:var(--text-subtle);border-top:1px solid var(--border);border-radius:0 0 var(--r-lg) var(--r-lg);flex:none}
 .kb-add:hover{background:var(--bg-hover);color:var(--text)}
 .kb-add:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.kb-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;box-shadow:var(--shadow-raised)}
+.kb-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;box-shadow:var(--shadow-raised);transition:box-shadow var(--d) var(--ease-in),transform var(--d) var(--ease-in),opacity var(--d)}
 .kb-card:hover{border-color:var(--border-bold,var(--border-input))}
 .kb-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .kb-card.ro{cursor:default}
-.kb-card.lifted{opacity:.4}
+.kb-card.lifted{opacity:.4;box-shadow:var(--shadow-overlay);transform:rotate(1.5deg)}
 .kb-card.lifted.keyboard{opacity:1;outline:2px solid var(--brand);outline-offset:2px}
 .kb-card-top{display:flex;align-items:center;gap:6px;min-height:22px}
-.kb-key{color:var(--text-subtlest)}
-.kb-card-title{font:600 14px/20px Inter;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.kb-key{color:var(--text-subtlest);font:500 11px/16px Inter;letter-spacing:.02em}
+.kb-card-title{font:600 14px/20px Inter;letter-spacing:-.005em;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .kb-card-props{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.kb-card-props>span:empty,.kb-card-props:empty{display:none}
+.kb-card-props .kb-chip{font:500 11px/18px Inter;color:var(--text-subtle)}
 .kb-chip{border-color:var(--border);padding:1px 8px;max-width:150px}
 .kb-chip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-ico{display:inline-flex;flex:none}
@@ -58,14 +60,16 @@
 .is-toolbar.compact>div[role=search]{flex:1;min-width:0}
 .is-layouts .seg-btn,.is-layouts button{padding:4px 8px}
 .is-grp{min-width:150px}
-.fbar-n{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:var(--r-full);background:var(--brand);color:#fff;font:600 11px/18px Inter;text-align:center}
+.fbar-n{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:var(--r-full);background:var(--brand);color:var(--text-inverse);font:600 11px/18px Inter;text-align:center}
 .fbar-sum{display:inline-flex;gap:6px;align-items:center;min-width:0;overflow:hidden}
 .fbar-pop{width:min(520px,92vw)}
 .fbar-pop-in{flex-wrap:wrap}
 @media (max-width:720px){
+  .is-toolbar-r{flex-wrap:wrap;flex:1 1 100%}
   .kb{height:calc(100dvh - 260px)}
   .kb-col{width:min(86vw,320px);scroll-snap-align:center}
   .kb-scroll{scroll-snap-type:x mandatory}
   .is-toolbar.compact{flex-wrap:wrap}
   .is-toolbar.compact .fbar{flex-wrap:wrap}
 }
+@media (prefers-reduced-motion:reduce){.kb-card{transition:none}.kb-card.lifted{transform:none}.kb-ghost{rotate:none}}

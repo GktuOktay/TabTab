@@ -134,7 +134,7 @@ export const CreateTokenRequest = z
   .strictObject({
     scopes: z.array(Scope).min(1).max(16),
     projects: ProjectAccess,
-    ttlDays: z.number().int().min(1).max(90),
+    ttlDays: z.number().int().min(1).max(365),
     /** ADR-0008: oturum yeter; assertion/nonce isteğe bağlıdır. */
     assertion: AssertionResponse.optional(),
     nonce: Nonce.optional(),
@@ -148,7 +148,7 @@ export const PauseTokenRequest = z.strictObject({ reason: Reason }).openapi('Pau
 /* ---------- imza challenge ---------- */
 /** Challenge'a bağlanan alanlar (§20.11): token (kapsam, proje, süre), karar kabulü/yerini alma, zarf onayı kararı. */
 export const SignBind = z.union([
-  z.strictObject({ scopes: z.array(Scope).min(1).max(16), projects: ProjectAccess, ttlDays: z.number().int().min(1).max(90) }),
+  z.strictObject({ scopes: z.array(Scope).min(1).max(16), projects: ProjectAccess, ttlDays: z.number().int().min(1).max(365) }),
   z.strictObject({ action: z.literal('accept'), optionId: z.string().min(1) }),
   z.strictObject({
     action: z.literal('supersede'),

@@ -82,6 +82,8 @@ export const Module = z
   })
   .openapi('Module')
 
+export const ProjectsMeta = z.strictObject({ states: z.array(IssueState), labels: z.array(Label), cycles: z.array(Cycle), modules: z.array(Module) }).openapi('ProjectsMeta')
+
 /* ---------- istekler ---------- */
 
 const text = (max: number) => z.string().trim().max(max)

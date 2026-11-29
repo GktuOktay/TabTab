@@ -9,7 +9,6 @@ export const SECTION_LABEL: Record<string, string> = {
   isler: 'İşler',
   plan: 'Plan',
   ajanlar: 'Ajanlar',
-  sohbet: 'Sohbet',
   sorular: 'Sorular',
   kararlar: 'Kararlar',
   specler: "Spec'ler",
@@ -24,6 +23,7 @@ export const SECTION_LABEL: Record<string, string> = {
   bildirimler: 'Bildirimler',
   ayarlar: 'Ayarlar',
   yardim: 'Yardım',
+  ara: 'Arama',
 }
 /** Kayıt kimliği olmayan alt sayfalar (bölüm → alt yol → etiket); kayıt çözümü yapılmaz. */
 const SUB_LABELS: Record<string, Record<string, string>> = {
@@ -31,6 +31,7 @@ const SUB_LABELS: Record<string, Record<string, string>> = {
   kararlar: { zaman: 'Zaman çizelgesi' },
   ajanlar: { karne: 'Karne' },
   raporlar: { haftalik: 'Haftalık özet' },
+  ayarlar: { guvenlik: 'Güvenlik' },
 }
 const PROJECT_TAB: Record<string, string> = { amac: 'Amaç', ayarlar: 'Ayarlar' }
 

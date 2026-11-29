@@ -1,4 +1,4 @@
-import { SetupBackup, SetupBackupTestResult, SetupEnvironment, SetupStatus, z } from '@tabtab/api-contract'
+import { ClaudeConnectResult, SetupBackup, SetupBackupTestResult, SetupEnvironment, SetupStatus, z } from '@tabtab/api-contract'
 import { HttpClient } from '../../repo/http-client'
 import { succeed, type Result } from '../../repo/types'
 
@@ -11,6 +11,8 @@ export type SetupStepId = SetupStepT['id']
 export type SetupEnvironmentT = z.infer<typeof SetupEnvironment>
 export type SetupBackupT = z.infer<typeof SetupBackup>
 export type SetupBackupTestT = z.infer<typeof SetupBackupTestResult>
+export type ClaudeConnectT = z.infer<typeof ClaudeConnectResult>
+export interface ClaudeConnectOptions { scopes?: string[]; projects?: string[] | '*'; ttlDays?: number }
 export type AgentWatchEvent = 'connected' | 'timeout' | 'error'
 
 export interface SetupApi {
@@ -21,6 +23,8 @@ export interface SetupApi {
   complete(id: SetupStepId): Promise<Result<SetupStatusT>>
   skip(id: SetupStepId, reason?: string): Promise<Result<SetupStatusT>>
   saveData(id: SetupStepId, data: Record<string, string | number | boolean>): Promise<Result<SetupStatusT>>
+  /** Tek tık: ajan + token üretir; düz token dönmez, yalnız tek kullanımlık kodlu kurulum komutu (10 dk). */
+  claudeConnect(opts?: ClaudeConnectOptions): Promise<Result<ClaudeConnectT>>
   /** Ajan token'ının ilk kullanımını bekler (SSE). Dönen işlev izlemeyi kapatır. */
   watchAgent(tokenId: string, onEvent: (e: AgentWatchEvent) => void): () => void
 }
@@ -35,6 +39,7 @@ export function createSetupApi(client: HttpClient, baseUrl = '/api/v1'): SetupAp
     complete: (id) => client.request('POST', `/setup/steps/${id}:complete`, { body: {}, schema: SetupStatus, secret: true, noRedirect: true }),
     skip: (id, reason) => client.request('POST', `/setup/steps/${id}:skip`, { body: reason ? { reason } : {}, schema: SetupStatus, secret: true }),
     saveData: (id, data) => client.request('PUT', `/setup/steps/${id}/data`, { body: { data }, schema: SetupStatus, secret: true }),
+    claudeConnect: (opts) => client.request('POST', '/setup/claude-connect', { body: opts ?? {}, schema: ClaudeConnectResult, secret: true }),
     watchAgent(tokenId, onEvent) {
       if (typeof EventSource === 'undefined') {
         onEvent('error')
@@ -65,7 +70,7 @@ export const setupApi = (): SetupApi => (shared ??= createSetupApi(new HttpClien
 /* ---------- mock modu: bellek içi, gerçek sunucu yok ---------- */
 
 const ORDER: Array<[SetupStepId, boolean, boolean]> = [
-  ['admin', true, false], ['ortam', true, false], ['yedek', true, false], ['proje', true, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['runner', false, true], ['bitti', false, false],
+  ['admin', true, false], ['ortam', false, true], ['yedek', false, true], ['proje', false, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['runner', false, true], ['bitti', false, false],
 ]
 
 /** Demo/geliştirme (mock) kipi için sahte API: her şey doğrulanmış sayılır, adımlar bellekte ilerler. */
@@ -95,6 +100,7 @@ export function createMockSetupApi(): SetupApi {
       state.set(id, { status: cur?.status ?? 'pending', data: { ...cur?.data, ...data } })
       return ok(snapshot())
     },
+    claudeConnect: () => ok({ agentId: 'claude-code', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', command: "curl -fsSL 'http://localhost:7300/api/v1/setup/claude-install?code=demo-demo-demo-demo-demo-demo' | sh", expiresAt: new Date(Date.now() + 600_000).toISOString() }),
     watchAgent(_id, onEvent) {
       const t = setTimeout(() => onEvent('connected'), 800)
       return () => clearTimeout(t)

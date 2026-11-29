@@ -2,18 +2,23 @@
 export interface GuideMeta {
   slug: string
   title: string
+  /** Tek cümlelik, sade özet (kart ve liste için). */
   summary: string
+  /** Kart simgesi: `icons.ts` içindeki bir ad (burada ad tutulur ki lucide ana pakete girmesin). */
+  icon: string
 }
 
 export const GUIDE_META: GuideMeta[] = [
-  { slug: 'kullanim', title: 'Kullanım kılavuzu', summary: 'Kavramlar, günlük akış, imza, onay, kısayollar ve ayarlar.' },
-  { slug: 'kurulum', title: 'Kurulum', summary: 'Docker, süper admin, yedek, güncelleme ve sorun giderme (Colima/CA/passkey isteğe bağlı).' },
-  { slug: 'sss', title: 'Sık sorulan sorular', summary: 'Parola kaybı, isteğe bağlı passkey, yedek, güncelleme ve geçiş.' },
-  { slug: 'mcp-baglantisi', title: 'MCP bağlantısı', summary: "Ajan token'ı, kapsamlar, güvenli kayıt ve hata kodları." },
-  { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token türleri, saklama, döndürme, webhook ve REST örnekleri.' },
-  { slug: 'gecis', title: "Plane ve BookStack'ten geçiş", summary: 'Yedek, kuru çalıştırma, aktarım, doğrulama ve kapatma: adım adım.' },
-  { slug: 'tasima', title: 'Başka bilgisayara taşıma', summary: 'Projeyi ya da tüm kurulumu .tabtab paketine al, başka TabTab\'a içe aktar: adım adım.' },
-  { slug: 'penpot', title: 'Penpot', summary: 'Penpot kurulumu ve TabTab ile ilişkisi.' },
+  { slug: 'kullanim', title: 'Kullanım kılavuzu', summary: 'Her gün ne yaparsın? Soruları cevapla, onayları ver.', icon: 'compass' },
+  { slug: 'kurulum', title: 'Kurulum', summary: "TabTab'ı bilgisayarına kur. Tek komut yeter.", icon: 'download' },
+  { slug: 'sss', title: 'Sık sorulan sorular', summary: 'Takıldığında önce buraya bak.', icon: 'circle-help' },
+  { slug: 'mcp-baglantisi', title: 'MCP bağlantısı', summary: "Claude'u TabTab'a bağla. Tek düğme, tek komut.", icon: 'plug' },
+  { slug: 'ajan-standardi', title: 'Ajan standardı', summary: 'Ajanların uyduğu kurallar. Önce 5 satırlık özet.', icon: 'bot' },
+  { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token nedir, nasıl iptal edilir?', icon: 'key-round' },
+  { slug: 'gecis', title: "Plane ve BookStack'ten geçiş", summary: "Eski araçlardaki verini TabTab'a al.", icon: 'arrow-right-left' },
+  { slug: 'tasima', title: 'Başka bilgisayara taşıma', summary: "TabTab'ı ya da bir projeyi başka bilgisayara taşı.", icon: 'package' },
+  { slug: 'runner', title: 'Runner kurulumu', summary: 'Sen yokken de ajanlar çalışsın.', icon: 'zap' },
+  { slug: 'penpot', title: 'Penpot', summary: "Tasarımları TabTab'a bağla.", icon: 'pen-tool' },
 ]
 
 export const DEFAULT_GUIDE = 'kullanim'

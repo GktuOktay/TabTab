@@ -98,5 +98,7 @@ export function mapDecision(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
     sourceQuestionId: r.question_id,
     sourceQuestionKey: q?.key ?? null,
     comments: work.commentsOf(scope, 'decision', r.id).map(mapComment),
+    decided: r.decided_source ? { source: r.decided_source, at: r.decided_at ?? null } : null,
+    originalTitle: r.original_title ?? null,
   }
 }

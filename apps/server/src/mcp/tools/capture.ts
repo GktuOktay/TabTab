@@ -62,7 +62,7 @@ export const createDocument = defineTool({
 export const createExpectation = defineTool({
   name: 'create_expectation',
   title: 'Create an expectation (work for the CEO)',
-  description: 'Leaves work for the CEO in the Beklenenler list (something only the CEO can do: a decision, an account, a credential, an approval outside TabTab). Optionally linked to an issue of the same project. The CEO marks it done; you can see its state with list_expectations. idempotencyKey is required.',
+  description: 'Last resort: leaves work for the CEO in the Beklenenler list ONLY for something the CEO must do outside TabTab (open an account, hand over a key, a physical or third-party task). Never for a decision (use ask_question with options + recommendation) or a sign-off (use request_approval / request_git_action). Optionally linked to an issue of the same project. The CEO marks it done; you can see its state with list_expectations. idempotencyKey is required.',
   input: z.object({ projectId: Id, title: S.trim().min(1).max(200), description: S.trim().min(1).max(20_000), how: S.max(5000).optional(), issueId: Id.optional(), idempotencyKey: IdemKey }).strict(),
   output: z.object({ id: S, key: S, status: z.literal('open') }).strict(),
   action: 'createExpectation',

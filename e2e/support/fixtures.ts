@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { type BrowserContext, type Page } from '@playwright/test'
+import { expect, test as base } from './no-tour.js'
 import { CeoApi } from './ceo-api.js'
+import { CEO_RATE_PER_MIN } from './stack.js'
 
 interface State {
   storage: Awaited<ReturnType<BrowserContext['storageState']>>
@@ -19,7 +21,7 @@ export async function waitForBudget(need = 450): Promise<void> {
   for (;;) {
     const now = Date.now()
     const recent = stamps.filter((t) => now - t < 60_000)
-    if (recent.length + need <= 600) return
+    if (recent.length + need <= CEO_RATE_PER_MIN) return
     await new Promise((r) => setTimeout(r, 1_000))
   }
 }
@@ -75,9 +77,11 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     { scope: 'worker' },
   ],
   api: [async ({ ceoPage }, use) => use(new CeoApi(ceoPage)), { scope: 'worker' }],
-  ceo: async ({ ceoPage }, use) => {
+  ceo: async ({ ceoPage, viewport }, use) => {
     await waitForBudget()
     await ceoPage.goto('/healthz')
+    // Görünüm alanı da paylaşılır: dar ekran deneyen test (375px) sonrakileri mobil düzende bırakmasın.
+    if (viewport) await ceoPage.setViewportSize(viewport)
     await use(ceoPage)
   },
 })

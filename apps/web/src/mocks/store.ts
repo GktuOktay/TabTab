@@ -1042,7 +1042,7 @@ export const useStore = create<MockStore>()((set, get) => ({
     const m = { id: nid('m'), projectId, author: 'ceo', text: clean, createdAt: nowIso() }
     set((s) => ({
       chat: [...s.chat, m],
-      notifications: [mk({ kind: 'bildirim', title: 'İstek alındı', meta: `business-analyst · ${projectName(s, projectId)} · lane ${lane === 'auto' ? 'otomatik' : lane}`, projectId, to: `/p/${projectId}/sohbet`, recordId: null, tone: 'info' }), ...s.notifications],
+      notifications: [mk({ kind: 'bildirim', title: 'İstek alındı', meta: `business-analyst · ${projectName(s, projectId)} · lane ${lane === 'auto' ? 'otomatik' : lane}`, projectId, to: `/`, recordId: null, tone: 'info' }), ...s.notifications],
     }))
     ok(p, 'createQuickRequest', 'chat', m.id, `Hızlı istek (lane ${lane}): ${clean.slice(0, 60)}`)
     pushFlag({ channel: 'basari', title: 'İstek alındı', description: 'business-analyst ilk soruları hazırlıyor.' })

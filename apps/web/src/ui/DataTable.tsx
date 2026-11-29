@@ -65,6 +65,13 @@ export interface DataTableProps<T> {
 }
 
 const SKELETON_ROWS = 5
+const ID_HEADERS = ['No', 'Anahtar', 'ID']
+const ID_KEYS = ['k', 'key', 'id']
+
+/** Kimlik sütunu (KYZ-S1 gibi): satır sonunda kırılmaz. */
+function isIdCol<T>(c: Column<T>): boolean {
+  return ID_HEADERS.includes(c.header) || ID_KEYS.includes(c.key)
+}
 
 function readSize(key: string | undefined, sizes: number[]): number {
   if (!key) return sizes[0]
@@ -208,7 +215,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       </td>
                     )}
                     {columns.map((c) => (
-                      <td key={c.key} className={cx(c.align && `ta-${c.align}`, c.hideOnSmall && 'hide-sm')}>
+                      <td key={c.key} data-label={c.header || undefined} className={cx(c.align && `ta-${c.align}`, c.hideOnSmall && 'hide-sm', isIdCol(c) && 'dt-id')}>
                         {c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? '')}
                       </td>
                     ))}

@@ -1,9 +1,8 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Button, Card, ProjectBadge, TabPanel, Tabs } from '../ui'
+import { Button, Card, ProjectBadge, TabPanel, Tabs, LoadingState } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
 import { PROJECT_STATUS, useProjectStats } from '../features/dashboard/mocks'
-import { useOverlays } from './overlays'
 import { useProject } from '../data'
 import { lazyPage } from './lazyPage'
 
@@ -25,7 +24,6 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
   const [params, setParams] = useSearchParams()
-  const { openProjectForm } = useOverlays()
   const [exporting, setExporting] = useState(false)
   const list = useMemo(() => (project ? [project] : []), [project])
   const stats = useProjectStats(list)
@@ -55,7 +53,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
       <Tabs aria-label="Proje bölümleri" idPrefix="proje" items={TABS} value={tab} onChange={setTab} />
       <TabPanel idPrefix="proje" id="ozet" value={tab}>
         <div className="u-margin-bottom-16">
-          <ProjectInfoCard p={project} stats={stats[project.id]} onEdit={() => openProjectForm(project.id)} />
+          <ProjectInfoCard p={project} stats={stats[project.id]} />
         </div>
         <OverviewPage />
       </TabPanel>
@@ -63,7 +61,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
         <GoalPage />
       </TabPanel>
       <TabPanel idPrefix="proje" id="git" value={tab}>
-        <Suspense fallback={<p role="status" className="subtle">Yükleniyor…</p>}>
+        <Suspense fallback={<LoadingState />}>
           <GitTab projectId={project.id} />
         </Suspense>
       </TabPanel>
@@ -79,10 +77,9 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
             <b>Durum:</b> {PROJECT_STATUS[project.status]}
           </p>
           <div className="row u-margin-bottom-12_gap-12">
-            <Button onClick={() => openProjectForm(project.id)}>Proje bilgilerini düzenle</Button>
             <Button variant="subtle" onClick={() => setExporting(true)}>Projeyi dışa aktar</Button>
           </div>
-          <p className="subtlest small">Ad, logo, renk, müşteri, tarihler, ajanlar, etiketler ve bağlantılar düzenlenebilir. İş akışı durumları sonraki sürümde.</p>
+          <p className="subtlest small">Proje bilgilerini ajanlar MCP üzerinden yönetir.</p>
         </Card>
       </TabPanel>
       {exporting && (

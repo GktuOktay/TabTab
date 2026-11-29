@@ -42,7 +42,7 @@ import type { Issue } from '@tabtab/domain'
 import type { ViewsRepo } from './types'
 import type { HttpClient, Schema } from './http-client'
 import { toApproval, toAudit, toCycle, toDecision, toExpectation, toIssue, toLabel, toModule, toNotification, toQuestion, toSpec, toState } from './http-map'
-import { fail, succeed, type AgentAccount, type AgentsRepo, type ApprovalsRepo, type AuditRepo, type CountersRepo, type DecisionsRepo, type ExpectationsRepo, type IssueMeta, type IssuePatch, type IssuesRepo, type NotificationsRepo, type QuestionsRepo, type Result, type SpecsRepo } from './types'
+import { fail, succeed, type AgentAccount, type AgentsRepo, type ApprovalsRepo, type AuditRepo, type CountersRepo, type DecisionsRepo, type ExpectationsRepo, type IssuePatch, type IssuesRepo, type NotificationsRepo, type QuestionsRepo, type Result, type SpecsRepo } from './types'
 import { webauthnError, webauthnGet } from './webauthn'
 
 const MAX_PAGES = 20
@@ -107,11 +107,7 @@ export async function signWithPasskey(c: HttpClient, body: SignBody): Promise<Re
   }
 }
 
-const StateList = z.array(IssueStateSchema)
-const LabelList = z.array(LabelSchema)
-const CycleList = z.array(CycleSchema)
-const ModuleList = z.array(ModuleSchema)
-const ProjectIds = z.object({ items: z.array(z.object({ id: z.string() })), nextCursor: z.string().nullable() })
+const ProjectsMetaSchema = z.object({ states: z.array(IssueStateSchema), labels: z.array(LabelSchema), cycles: z.array(CycleSchema), modules: z.array(ModuleSchema) })
 
 /* ---------- işler ---------- */
 
@@ -204,29 +200,13 @@ export function makeIssues(c: HttpClient): IssuesRepo {
       const r = await c.request('GET', `/issues/${enc(id)}`, { schema: IssueSchema })
       return r.ok ? succeed(toIssue(r.data)) : r
     },
+    // Tek çağrı: `GET /projects/meta` (görünür tüm projeler; proje sayısıyla istek sayısı büyümez). `projectIds` verilirse istemcide süzülür.
     async meta(projectIds) {
-      const ps = projectIds ? succeed(projectIds) : await fetchAll(c, '/projects', ProjectIds, (p) => p.id)
-      if (!ps.ok) return ps
-      const out = { states: [] as IssueMeta['states'], labels: [] as IssueMeta['labels'], cycles: [] as IssueMeta['cycles'], modules: [] as IssueMeta['modules'] }
-      const per = await Promise.all(
-        ps.data.map(async (id) => ({
-          s: await c.request('GET', `/projects/${id}/states`, { schema: StateList }),
-          l: await c.request('GET', `/projects/${id}/labels`, { schema: LabelList }),
-          cy: await c.request('GET', `/projects/${id}/cycles`, { schema: CycleList }),
-          m: await c.request('GET', `/projects/${id}/modules`, { schema: ModuleList }),
-        })),
-      )
-      for (const { s, l, cy, m } of per) {
-        if (!s.ok) return s
-        if (!l.ok) return l
-        if (!cy.ok) return cy
-        if (!m.ok) return m
-        out.states.push(...s.data.map(toState))
-        out.labels.push(...l.data.map(toLabel))
-        out.cycles.push(...cy.data.map(toCycle))
-        out.modules.push(...m.data.map(toModule))
-      }
-      return succeed(out)
+      const r = await c.request('GET', '/projects/meta', { schema: ProjectsMetaSchema })
+      if (!r.ok) return r
+      const keep = projectIds ? new Set(projectIds) : null
+      const of = <T extends { projectId: string }>(xs: T[]) => (keep ? xs.filter((x) => keep.has(x.projectId)) : xs)
+      return succeed({ states: of(r.data.states).map(toState), labels: of(r.data.labels).map(toLabel), cycles: of(r.data.cycles).map(toCycle), modules: of(r.data.modules).map(toModule) })
     },
     async create(i) {
       const r = await c.request('POST', '/issues', {

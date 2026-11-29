@@ -8,31 +8,32 @@
 .b3-edit { width: 100%; min-height: 240px; font-family: ui-monospace, monospace; }
 .b3-diff { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; overflow-x: auto; }
 .b3-diff div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 4px; }
-.b3-diff .add { background: rgba(34, 197, 94, 0.16); }
-.b3-diff .del { background: rgba(239, 68, 68, 0.16); text-decoration: line-through; }
+.b3-diff .add { background: color-mix(in srgb, var(--success-bold) 16%, transparent); }
+.b3-diff .del { background: color-mix(in srgb, var(--danger-bold) 16%, transparent); text-decoration: line-through; }
 .b3-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .b3-prop { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
-.b3-flow { height: 420px; border: 1px solid var(--border); border-radius: 6px; }
+.b3-flow { height: max(420px, calc(100dvh - 300px)); border: 1px solid var(--border); border-radius: 6px; }
 @media (max-width: 760px) { .b3-split { grid-template-columns: minmax(0, 1fr); } }
 /* WP-6: düzenlenebilir tuval, öneri katmanı (eklenen yeşil, silinen kırmızı, değişen kehribar), anlatım vurgusu */
-.b3-flow-edit { height: 520px; }
+.b3-flow-edit { height: max(520px, calc(100dvh - 260px)); }
 .b3-canvas-side { margin-top: 12px; }
 .b3-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
-.b3-flow .react-flow__node.b3n-not { background: #fef08a; color: #422006; border-color: #ca8a04; }
-.b3-flow .react-flow__node.b3n-grup { background: rgba(100, 116, 139, 0.08); border: 1px dashed #64748b; }
-.b3-flow .react-flow__node.b3n-marked { box-shadow: 0 0 0 2px #7c3aed; }
+.b3-flow .react-flow__node.b3n-not { background: var(--warning-soft); color: var(--text); border-color: var(--warning-bold); }
+.b3-flow .react-flow__node.b3n-grup { background: color-mix(in srgb, var(--text-subtle) 8%, transparent); border: 1px dashed var(--border-bold); }
+.b3-flow .react-flow__node.b3n-marked { box-shadow: 0 0 0 2px var(--purple-bold, var(--brand)); }
 .b3-flow .b3n-badge { font-size: 11px; font-weight: 600; margin-left: 4px; }
-.b3-flow .react-flow__node.ov-added { background: rgba(34, 197, 94, 0.22); border-color: #16a34a; color: inherit; }
-.b3-flow .react-flow__node.ov-removed { background: rgba(239, 68, 68, 0.2); border-color: #dc2626; text-decoration: line-through; color: inherit; }
-.b3-flow .react-flow__node.ov-changed { background: rgba(245, 158, 11, 0.24); border-color: #d97706; color: inherit; }
-.b3-flow .react-flow__edge.ov-added path { stroke: #16a34a; stroke-width: 3; }
-.b3-flow .react-flow__edge.ov-removed path { stroke: #dc2626; stroke-width: 3; stroke-dasharray: 6 4; }
-.b3-flow .react-flow__edge.ov-changed path { stroke: #d97706; stroke-width: 3; }
+.b3-flow .react-flow__node.ov-added { background: color-mix(in srgb, var(--success-bold) 22%, transparent); border-color: var(--success-bold); color: inherit; }
+.b3-flow .react-flow__node.ov-removed { background: color-mix(in srgb, var(--danger-bold) 20%, transparent); border-color: var(--danger-bold); text-decoration: line-through; color: inherit; }
+.b3-flow .react-flow__node.ov-changed { background: color-mix(in srgb, var(--warning-bold) 24%, transparent); border-color: var(--warning); color: inherit; }
+.b3-flow .react-flow__edge.ov-added path { stroke: var(--success-bold); stroke-width: 3; }
+.b3-flow .react-flow__edge.ov-removed path { stroke: var(--danger-bold); stroke-width: 3; stroke-dasharray: 6 4; }
+.b3-flow .react-flow__edge.ov-changed path { stroke: var(--warning); stroke-width: 3; }
 .b3-flow .react-flow__node.nar-dim, .b3-flow .react-flow__edge.nar-dim { opacity: 0.2; }
-.b3-flow .react-flow__node.nar-on { box-shadow: 0 0 0 3px var(--brand, #2563eb); }
+.b3-flow .react-flow__node.nar-on { box-shadow: 0 0 0 3px var(--brand); }
 
 /* WP-5: süzülmüş markdown, diyagram, bağlar */
 .b3-md { overflow-wrap: anywhere; padding: 4px 2px; }
+.b3-md > :is(p, ul, ol, h1, h2, h3, h4, blockquote) { max-width: 80ch; }
 .b3-md pre { overflow-x: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
 .b3-md table { border-collapse: collapse; }
 .b3-md th, .b3-md td { border: 1px solid var(--border); padding: 4px 8px; }
@@ -55,7 +56,7 @@
 .b3-flow .tn-reverse_proxy { border-radius: 24px; border-color: var(--brand); background: var(--brand-soft); }
 .b3-flow .tn-external_service { border-style: dotted; border-width: 2px; border-radius: 14px; }
 .b3-flow .tn-user, .b3-flow .tn-device { border-radius: 24px; background: var(--teal-soft); border-color: var(--teal-bold); }
-.b3-flow .tn-agent { border-radius: 8px; border-color: #7c3aed; background: var(--bg-sunken); }
+.b3-flow .tn-agent { border-radius: 8px; border-color: var(--purple-bold, var(--brand)); background: var(--bg-sunken); }
 .b3-flow .tn-queue { border-radius: 2px 14px 14px 2px; border-color: var(--warning-bold); background: var(--warning-soft); }
 .b3-flow .tn-network { border-radius: 40px; border-style: dashed; }
 .b3-flow .react-flow__node.tz { border-radius: 10px; padding: 0; }

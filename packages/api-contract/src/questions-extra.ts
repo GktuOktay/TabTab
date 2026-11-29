@@ -63,6 +63,8 @@ export const CreateQuestionExtra = {
   /** Aynı turdaki soruların ortak anahtarı (ajan seçer, örn. `ilk-kurulum-1`); proje içinde etkindir. */
   roundId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
   roundTitle: z.string().trim().min(1).max(200).optional(),
+  /** Sorunun ait olduğu iş kaydı (issue/spec/diagram anahtarı ya da kimliği, aynı proje). CEO cevabı bu işin konuşmasında işlenir. */
+  relatedTo: z.string().trim().min(1).max(80).optional(),
 } as const
 
 export const OptionExtra = { diagram: OptionDiagramRef.optional() } as const

@@ -8,7 +8,7 @@ const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}
 const defang = (s: string): string => s.replace(/<\/?\s*(untrusted-events|summary)[^>]*>/gi, '[tag]')
 
 export function eventLines(b: Batch): string {
-  return b.events.map((e) => `- ${e.kind} ${e.at}${e.untrusted.title ? ` | ${clip(defang(e.untrusted.title), 160)}` : ''}${e.untrusted.text ? ` | ${clip(defang(e.untrusted.text), 500)}` : ''}`).join('\n')
+  return b.events.map((e) => `- ${e.kind} ${e.at}${e.subjectKey ? ` [${e.subjectKey}]` : ''}${e.untrusted.title ? ` | ${clip(defang(e.untrusted.title), 160)}` : ''}${e.untrusted.text ? ` | ${clip(defang(e.untrusted.text), 500)}` : ''}`).join('\n')
 }
 
 export function buildWorkerPrompt(i: { agentId: string; batch: Batch; mode: Mode; session: SessionInfo | null }): string {
@@ -19,7 +19,8 @@ export function buildWorkerPrompt(i: { agentId: string; batch: Batch; mode: Mode
   // Uzun talimat yerine iki satırlık işaretçi: kılavuz `get_agent_guide` ile (ETag'li, ucuz) alınır.
   parts.push(
     [
-      `First call get_agent_guide {projectId: "${b.projectId}"} and follow it. Never act as the CEO.`,
+      `First call get_agent_guide {projectId: "${b.projectId}"} and follow it (it is the single standard). Never act as the CEO.`,
+      'Work loop: claim_issue, then renew_claim before half the lease TTL has passed, advance with move_issue / create_report, finally release_claim.',
       `At the end call save_work_summary for ${b.itemKey} (max ~800 tokens). Reply with one short line.`,
     ].join('\n'),
   )

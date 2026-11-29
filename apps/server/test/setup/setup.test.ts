@@ -39,7 +39,9 @@ describe('setup: kimliksiz pencere', () => {
       const s = body<{ phase: string; complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; required: boolean; status: string }> }>(r)
       expect([s.phase, s.complete, s.percent, s.nextStep]).toEqual(['pre-admin', false, 0, 'admin'])
       expect(s.steps.map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'])
-      expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje'])
+      // Çekirdek kurulum yalnız süper admin; gerisi isteğe bağlı sihirbazlar (sıfır projeyle de kurulum biter)
+      expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['admin'])
+      expect(s.steps.filter((x) => !x.required && x.id !== 'bitti').every((x) => (x as { skippable: boolean }).skippable)).toBe(true)
 
       const env = body<{ ok: boolean; checks: Array<{ id: string; status: string; code: string }> }>(await e.req('GET', '/setup/environment'))
       expect(env.checks.map((c) => c.id)).toEqual(['proxy', 'tls', 'rpid', 'data', 'backups', 'anchors'])
@@ -91,7 +93,7 @@ describe('setup: kimliksiz pencere', () => {
 })
 
 describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
-  it('gerekli adımlar bitince complete=true; atlama kuralları; denetim satırları', async () => {
+  it('yalnız admin bitince complete=true (sıfır proje); atlama kuralları; denetim satırları', async () => {
     const L = layout()
     const w = await workEnv(L.cfg)
     try {
@@ -105,13 +107,16 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       expect(problem(await w.ceo('POST', '/setup/steps/proje:complete', { body: {} })).code).toBe('step_not_verified')
       // admin ve ortam
       expect((await w.ceo('POST', '/setup/steps/admin:complete', { body: {} })).statusCode).toBe(200)
+      // sıfır proje, ortam/yedek hiç yapılmadı: çekirdek kurulum yine de tamam (proje isteğe bağlı)
+      expect(await st()).toMatchObject({ complete: true })
+      expect(w.env.db.prepare('SELECT COUNT(*) c FROM project').get()).toEqual({ c: 0 })
       expect((await w.ceo('POST', '/setup/steps/ortam:complete', { body: {} })).statusCode).toBe(200)
       // yedek: yapılandırma var ama dizin henüz oluşmamış olabilir; doğrula
       const bk = body<{ ok: boolean; recipientPresent: boolean; ageAvailable: boolean; dirWritable: boolean }>(await w.ceo('GET', '/setup/backup'))
       expect(bk).toMatchObject({ ok: true, recipientPresent: true, ageAvailable: true, dirWritable: true })
       expect((await w.ceo('POST', '/setup/steps/yedek:complete', { body: {} })).statusCode).toBe(200)
       s = await st()
-      expect(s.complete).toBe(false) // proje bekliyor
+      expect(s.complete).toBe(true) // proje bekliyor ama gerekli değil
       const skipped = await w.ceo('POST', '/setup/steps/proje:skip', { body: { reason: 'BookStack/Plane içe aktarılacak' } })
       expect(skipped.statusCode).toBe(200)
       s = await st()
@@ -183,6 +188,25 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       expect((await w.ceo('PUT', '/setup/steps/aktarim/data', { body: { data: { x: { nested: 1 } } } })).statusCode).toBe(422)
       expect((await w.ceo('PUT', '/setup/steps/bitti/data', { body: { data: { a: 1 } } })).statusCode).toBe(422)
       expect((await w.ceo('POST', '/setup/steps/yok:complete', { body: {} })).statusCode).toBe(404)
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('proje varsa proje adımı sihirbaz yapılmasa ve atlanmış olsa bile done sayılır (yüzdeye yansır); runner kartı için runnerPresent', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      type S = { percent: number; runnerPresent: boolean; steps: Array<{ id: string; status: string }> }
+      const st = async () => body<S>(await w.ceo('GET', '/setup'))
+      const before = await st()
+      expect(before.steps.find((x) => x.id === 'proje')?.status).toBe('pending')
+      expect(before.runnerPresent).toBe(true)
+      expect((await w.ceo('POST', '/setup/steps/proje:skip', { body: {} })).statusCode).toBe(200)
+      expect((await st()).steps.find((x) => x.id === 'proje')?.status).toBe('skipped')
+      await w.project('SR')
+      const after = await st()
+      expect(after.steps.find((x) => x.id === 'proje')?.status).toBe('done')
+      expect(after.percent).toBeGreaterThan(before.percent)
     } finally {
       await w.close()
     }

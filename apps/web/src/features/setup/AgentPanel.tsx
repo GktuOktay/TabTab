@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Check, Plug } from 'lucide-react'
+import type { Scope } from '@tabtab/domain'
+import { useAllProjects } from '../../data'
+import { Button, Checkbox, Radio, Select } from '../../ui'
+import { SCOPES, TTL_OPTIONS, TTL_WIZARD } from '../dashboard/agentsLib'
+import { CopyBlock, StepFrame, type Ctx } from './panels'
+import type { ClaudeConnectT } from './setupApi'
+
+/** Claude için varsayılan kapsamlar: okuma + tüm yazmalar (kapı kapsamları değil: onlar inceleme ajanlarına aittir). */
+export const DEFAULT_CLAUDE_SCOPES: Scope[] = SCOPES.filter((s) => !s.value.startsWith('gate:')).map((s) => s.value)
+export const CLAUDE_AGENT_ID = 'claude-code'
+const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+type Watch = 'idle' | 'waiting' | 'connected' | 'timeout' | 'error'
+/** Her SSE bekleyişi en çok 2 dk; kurulum kodu 10 dk geçerli olduğundan en çok 5 kez yeniden beklenir. */
+const MAX_REWATCH = 5
+
+/**
+ * Claude bağlantısı: tek düğme. Sunucu ajan + 1 yıllık (tüm projeler) anahtarı üretir ve tek kullanımlık, 10 dakikalık bir kurulum komutu verir;
+ * komut Claude Code'a MCP sunucusunu kaydeder (varsa runner'a da yazar). Düz anahtar bu ekranda hiç görünmez. "Özelleştir" ile kapsam, süre ve projeler seçilir.
+ */
+export function AgentPanel({ ctx }: { ctx: Ctx }) {
+  const projects = useAllProjects().data
+  const [scopes, setScopes] = useState<Scope[]>(DEFAULT_CLAUDE_SCOPES)
+  const [allProjects, setAllProjects] = useState(true)
+  const [picked, setPicked] = useState<string[]>([])
+  const [ttl, setTtl] = useState(String(TTL_WIZARD))
+  const [issued, setIssued] = useState<ClaudeConnectT | null>(null)
+  const [making, setMaking] = useState(false)
+  const [formErr, setFormErr] = useState('')
+  const [watch, setWatch] = useState<Watch>('idle')
+  const stop = useRef<(() => void) | null>(null)
+  const tokenId = issued?.tokenId ?? (typeof ctx.step.data.tokenId === 'string' ? ctx.step.data.tokenId : undefined)
+  const days = Number(ttl)
+  const customOk = scopes.length > 0 && (allProjects || picked.length > 0)
+  const summary = `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
+
+  useEffect(() => () => stop.current?.(), [])
+
+  const startWatch = (id: string, attempt = 0) => {
+    stop.current?.()
+    setWatch('waiting')
+    stop.current = ctx.api.watchAgent(id, (e) => {
+      if (e === 'timeout' && attempt + 1 < MAX_REWATCH) return startWatch(id, attempt + 1)
+      setWatch(e)
+      if (e === 'connected') void ctx.reload()
+    })
+  }
+
+  const connect = async () => {
+    if (!customOk) return setFormErr('En az bir izin ve (tümü değilse) en az bir proje seçin.')
+    setFormErr('')
+    setMaking(true)
+    const r = await ctx.api.claudeConnect({ scopes, projects: allProjects ? '*' : picked, ttlDays: days })
+    setMaking(false)
+    if (!r.ok) return setFormErr(r.reason)
+    setIssued(r.data)
+    await ctx.saveData({ agentId: r.data.agentId, tokenId: r.data.tokenId })
+    startWatch(r.data.tokenId)
+  }
+  const verified = ctx.step.verified === true || watch === 'connected'
+
+  return (
+    <StepFrame ctx={ctx} canContinue={verified} continueLabel="Bağlandı, devam">
+      <ol className="sw-steps-list">
+        <li>
+          <b>Bağlayın.</b> Tek tıkla: <span className="subtle">{summary}.</span>
+          <div className="sw-quick">
+            <Button variant="primary" loading={making} disabled={!customOk} onClick={() => void connect()}>
+              <Plug size={14} strokeWidth={1.75} aria-hidden="true" /> {issued ? 'Yeni komut üret' : "Claude'u bağla"}
+            </Button>
+          </div>
+          {formErr && <p className="qa-error" role="alert">{formErr}</p>}
+          <details className="sw-conn sw-custom">
+            <summary>Özelleştir</summary>
+            <div className="u-display-grid_gap-12">
+              <Select
+                label="Süre"
+                value={ttl}
+                onChange={(e) => setTtl(e.target.value)}
+                options={TTL_OPTIONS.map((d) => ({ value: String(d), label: `${d} gün${d === 365 ? ' (1 yıl, varsayılan)' : ''}` }))}
+                help="Süre dolunca anahtar geçersiz olur; istediğiniz an iptal edebilirsiniz."
+              />
+              <fieldset className="qa-opts">
+                <legend className="qa-legend">Projeler</legend>
+                <Radio name="sw-tk-projects" label="Tüm projeler (şimdiki ve sonradan açılacaklar)" checked={allProjects} onChange={() => setAllProjects(true)} />
+                <Radio name="sw-tk-projects" label="Seçili projeler" checked={!allProjects} onChange={() => setAllProjects(false)} />
+                {!allProjects && (projects.length === 0 ? <p className="subtle small">Henüz proje yok.</p> : projects.map((p) => <Checkbox key={p.id} label={`${p.short} · ${p.title}`} checked={picked.includes(p.id)} onChange={() => setPicked((cur) => toggle(cur, p.id))} />))}
+              </fieldset>
+              <fieldset className="qa-opts">
+                <legend className="qa-legend">İzinler</legend>
+                {SCOPES.map((s) => <Checkbox key={s.value} label={s.label} checked={scopes.includes(s.value)} onChange={() => setScopes((cur) => toggle(cur, s.value))} />)}
+              </fieldset>
+            </div>
+          </details>
+        </li>
+        <li>
+          <b>Komutu terminalde çalıştırın.</b>{' '}
+          {issued ? (
+            <>
+              Komut bu bilgisayarda bir kez çalışır: anahtarı <code>~/.config/tabtab</code> altına (yalnız sizin okuyabileceğiniz dosyaya) yazar, Claude Code'a <code>tabtab</code> MCP sunucusunu ekler ve Docker'da runner varsa ona da yazar. Komut <b>10 dakika</b> geçerlidir ve yalnız bir kez çalışır; anahtar komutta ya da adreste yoktur.
+              <CopyBlock label="Kurulum komutu" text={issued.command} />
+            </>
+          ) : (
+            <span className="subtle">Düğmeye basınca komut burada çıkar.</span>
+          )}
+        </li>
+        <li>
+          <b>Bağlantı kendiliğinden sınanır.</b> Claude Code'u açıp bir TabTab aracı kullandığınızda ya da <code>claude mcp list</code> çalıştırdığınızda ilk istek burada görünür (canlı).{' '}
+          <Button size="sm" loading={watch === 'waiting'} disabled={!tokenId} onClick={() => tokenId && startWatch(tokenId)}>Bağlantıyı test et</Button>
+          <div role="status" className="sw-watch">
+            {watch === 'waiting' && 'Bekleniyor: komutu çalıştırın, sonra Claude Code\'da "claude mcp list" ya da bir TabTab aracı çalıştırın…'}
+            {verified && <span className="sw-ok"><Check size={14} aria-hidden="true" /> Ajan bağlandı.</span>}
+            {watch === 'timeout' && 'Zaman aşımı: istek gelmedi. Komut süresi dolduysa "Yeni komut üret" deyin; ya da "claude mcp list" çıktısını kontrol edip yeniden deneyin.'}
+            {watch === 'error' && 'Canlı izleme kesildi; yeniden deneyin.'}
+          </div>
+        </li>
+        <li>
+          <b>Ajan kiti (isteğe bağlı).</b> Ajanın TabTab'ı doğru ve ucuz kullanması için hazır <code>CLAUDE.md</code> ve kontrol listesi: <Link to="/ayarlar?t=baglanma">Ayarlar &gt; Bağlanma &gt; Ajan kiti</Link>.
+        </li>
+      </ol>
+    </StepFrame>
+  )
+}

@@ -1,23 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChartColumn, Plus } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChartColumn } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Issue } from '@tabtab/domain'
-import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { Button, CsvExportButton, buttonClass, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { usePreferences } from '../../app/preferences'
-import { useActions, useCustomerView } from '../../data'
-import { CreateIssueModal } from './CreateIssueModal'
+import { useCustomerView } from '../../data'
 import { ListView, type ViewProps } from './cards'
 import { KanbanView } from './kanban/KanbanView'
-import { useCreateShortcut, useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
+import { useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
 import { GROUP_NAME, GROUP_OPTIONS, LAYOUT_PARAM, PRIORITY_LABEL, PRIORITIES, layoutFromParam, normalizeLayout, peopleOf, type Layout } from './model'
 import { useIssueRows } from './rows'
-import { BulkBar, LayoutSwitch, ViewMenu } from './panels'
+import { LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
 import { saveIssuesView, useIssuesViewSync } from './viewPref'
 import { CalendarView, TableView, TimelineView } from './views2'
 import './issues.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const BUILTIN: SavedView[] = [
   { id: 'b-mine', label: 'Bana atanan', pinned: true, state: { q: '', facets: { assignee: ['ceo'] }, days: null, from: '', to: '', quick: [], conditions: [] } },
@@ -34,14 +34,11 @@ export function IssuesPage() {
   const display = useDisplay()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort()
-  const [selected, setSelected] = useState<string[]>([])
   const [peek, setPeek] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
   const [saving, setSaving] = useState<FilterState | null>(null)
   const [viewName, setViewName] = useState('')
   const [activeView, setActiveView] = useState<string | undefined>()
   const saved = useSavedViews()
-  const { createIssue } = useActions()
   const to = useScopedTo()
   const setIssuesView = usePreferences((p) => p.setIssuesView)
 
@@ -66,8 +63,6 @@ export function IssuesPage() {
     setParams((prev) => { const p = new URLSearchParams(prev); p.set('v', LAYOUT_PARAM[l]); return p }, { replace: true })
   }
 
-  useCreateShortcut(useCallback(() => setCreating(true), []), tab === 'issues')
-
   // Plan sayfasından gelen ?module= ve ?cycle= anahtarlarını standart süzgece çevir.
   const mod = params.get('module')
   const cyc = params.get('cycle')
@@ -89,7 +84,6 @@ export function IssuesPage() {
   const data = useIssueRows({ filter, sort, ctx, display })
   const shown = data.rows
   const subs = data.subs
-  const sel = useMemo(() => selected.filter((id) => shown.some((i) => i.id === id)), [selected, shown])
 
   const facets = useMemo<FacetDef[]>(() => {
     const uniq = (xs: Array<{ value: string; label: string }>) => xs.filter((x, i) => xs.findIndex((y) => y.value === x.value) === i)
@@ -129,14 +123,7 @@ export function IssuesPage() {
     pushFlag({ channel: 'basari', title: 'Görünüm kaydedildi', description: v.label })
   }
 
-  const quickAdd = async (title: string, patch: Record<string, unknown>, projectId: string) => {
-    const r = await createIssue({ projectId, title, ...patch })
-    if (!r.ok) return
-    const i = r.data
-    pushFlag({ channel: 'basari', title: `${i.key} oluşturuldu`, description: i.title })
-  }
-
-  const v: ViewProps = { issues: shown, ctx, display, selected: sel, onSelect: setSelected, onOpen: setPeek, subs, customer, onQuickAdd: quickAdd, colTotals: data.columns?.totals, onMoreCol: data.columns?.more }
+  const v: ViewProps = { issues: shown, ctx, display, onOpen: setPeek, subs, customer, colTotals: data.columns?.totals, onMoreCol: data.columns?.more }
   const layout = display.layout
 
   const csvColumns: CsvColumn<Issue>[] = [
@@ -150,21 +137,14 @@ export function IssuesPage() {
   ]
 
   const header = (
-    <PageHeader
+    <PageHeader meta={<PageGuideButton id="isler" />}
       crumbs={[{ label: single ? scope.projects[0]!.title : 'Çalışma' }, { label: 'İşler' }]}
       title="İşler"
       description={data.unfiltered !== undefined ? `${shown.length} iş${data.unfiltered !== shown.length ? ` (toplam ${data.unfiltered})` : ''}` : `${data.total} iş${shown.length < data.total && !data.columns ? ` (${shown.length} yüklü)` : ''}`}
       actions={
         <>
           <LayoutSwitch value={layout} onChange={chooseLayout} />
-          {!customer && <Link className="btn" to={to('/raporlar')}><ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />Analitik</Link>}
-          {!customer && (
-            <Button variant="primary" onClick={() => setCreating(true)} aria-keyshortcuts="C">
-              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-              İş oluştur
-              <kbd className="is-kbd">C</kbd>
-            </Button>
-          )}
+          {!customer && <Link className={buttonClass({ variant: 'link' })} to={to('/raporlar')}><ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />Analitik</Link>}
         </>
       }
     />
@@ -176,7 +156,6 @@ export function IssuesPage() {
         {header}
         <IssueTabs active="views" />
         <SavedViewsPanel views={saved.views} onOpen={applyView} onRemove={saved.remove} builtin={BUILTIN} />
-        <CreateIssueModal open={creating} onClose={() => setCreating(false)} ctx={ctx} />
       </>
     )
 
@@ -184,7 +163,7 @@ export function IssuesPage() {
     <>
       {header}
       <IssueTabs active="issues" />
-      <div className={`is-toolbar${layout === 'kanban' ? ' compact' : ''}`}>
+      <div className="is-toolbar compact">
         <FilterBar
           compact
           value={filter}
@@ -209,14 +188,13 @@ export function IssuesPage() {
           <ViewMenu display={display} set={display.set} />
         </div>
       </div>
-      <BulkBar ids={sel} ctx={ctx} pool={shown} onClear={() => setSelected([])} />
       <div className={`is-body${layout === 'kanban' ? ' kb-body' : ''}`}>
         {data.status === 'error' ? (
           <EmptyState title="Liste yüklenemedi" description={data.error ?? 'Sunucuya ulaşılamadı.'} />
         ) : data.status === 'loading' && shown.length === 0 ? (
           <p className="subtle" role="status">İşler yükleniyor…</p>
         ) : shown.length === 0 ? (
-          <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin ya da yeni bir iş oluşturun." action={!customer ? <Button variant="primary" onClick={() => setCreating(true)}>İş oluştur</Button> : undefined} />
+          <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin." />
         ) : layout === 'list' ? (
           <ListView {...v} />
         ) : layout === 'kanban' ? (
@@ -236,7 +214,6 @@ export function IssuesPage() {
         )}
       </div>
       {peek && <PeekDrawer id={peek} onClose={() => setPeek(null)} customer={customer} />}
-      <CreateIssueModal open={creating} onClose={() => setCreating(false)} ctx={ctx} />
       <Modal
         open={saving !== null}
         onClose={() => setSaving(null)}

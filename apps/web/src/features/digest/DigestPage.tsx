@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, EmptyState, Lozenge, PageHeader, Skeleton } from '../../ui'
+import { Button, EmptyState, Lozenge, PageHeader, Skeleton, buttonClass } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useActions, useCustomerView } from '../../data'
 import { digestApi, type DigestApi, type DigestDataT } from './digestApi'
@@ -143,7 +143,7 @@ export function DigestPage({ api }: { api?: DigestApi | undefined }) {
                 {q.data.report.status === 'read' ? 'Okundu' : 'Okudum'}
               </Button>
             )}
-            <Link className="btn" to="/raporlar?k=haftalik">Tüm özetler</Link>
+            <Link className={buttonClass({ variant: 'link' })} to="/raporlar?k=haftalik">Tüm özetler</Link>
           </>
         }
       />

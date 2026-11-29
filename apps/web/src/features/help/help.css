@@ -3,7 +3,7 @@
 .help-toc{position:sticky;top:0;align-self:start;max-height:calc(100vh - 120px);overflow:auto;display:grid;gap:12px;padding-right:4px}
 @media (max-width:860px){.help-toc{position:static;max-height:none}}
 .help-guides,.help-sections,.help-hits{list-style:none;margin:0;padding:0}
-.help-guide{display:block;padding:6px 8px;border-radius:var(--r);color:var(--text);text-decoration:none;font-weight:500}
+.help-guide{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r);color:var(--text);text-decoration:none;font-weight:500}
 .help-guide:hover{background:var(--bg-hover)}
 .help-guide.on{background:var(--bg-selected);color:var(--brand)}
 .help-sections{margin:2px 0 8px 8px;border-left:1px solid var(--border)}
@@ -35,3 +35,50 @@
 .help-table th,.help-table td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--border)}
 .help-table th{background:var(--bg-sunken);font-weight:600}
 .help-repo{border-bottom:1px dotted var(--text-subtlest);cursor:help}
+/* Kılavuz kartları (/yardim) */
+.help-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.help-card{display:grid;gap:6px;align-content:start;height:100%;padding:16px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);color:var(--text);text-decoration:none}
+.help-card:hover{border-color:var(--brand);background:var(--bg-hover)}
+.help-card b{font-size:15px}
+.help-card-ic{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--brand-soft);color:var(--brand)}
+/* Başlık simgesi */
+.help-hi{display:inline-flex;vertical-align:-4px;margin-right:8px;color:var(--brand)}
+/* Adım kartları (numaralı liste) */
+.help-md ol.help-steps{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+.help-steps>li{display:flex;align-items:center;gap:12px;margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface)}
+.help-step-n{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--brand);color:var(--text-inverse);font-weight:600;font-size:13px}
+.help-step-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.help-step-i{flex:none;color:var(--text-subtlest);display:inline-flex}
+/* Simgeli madde işaretleri */
+.help-md ul.help-iconlist{list-style:none;padding-left:0}
+.help-iconlist>li{display:flex;gap:10px;align-items:flex-start}
+.help-li-i{flex:none;color:var(--brand);display:inline-flex;margin-top:3px}
+/* Bilgi kutuları */
+.help-callout{display:flex;gap:12px;align-items:flex-start;margin:12px 0;padding:12px 14px;border-radius:var(--r-lg);border:1px solid var(--border)}
+.help-callout>svg{flex:none;margin-top:1px}
+.help-callout p{margin:0;min-width:0;overflow-wrap:anywhere}
+.help-callout.tip{background:var(--success-soft);border-color:var(--success-bold)}
+.help-callout.tip>svg{color:var(--success)}
+.help-callout.warn{background:var(--warning-soft);border-color:var(--warning-bold)}
+.help-callout.warn>svg{color:var(--warning)}
+.help-callout.info{background:var(--info-soft);border-color:var(--info-bold)}
+.help-callout.info>svg{color:var(--info)}
+/* Akış şeması */
+.help-md ol.help-flow{list-style:none;padding:0;margin:16px 0;display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.help-flow>li{display:flex;align-items:center;gap:8px;margin:0}
+.help-flow-card{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:110px;max-width:170px;padding:12px;text-align:center;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);font-weight:500}
+.help-flow-ic{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--brand-soft);color:var(--brand)}
+.help-flow-arrow{flex:none;color:var(--text-subtlest)}
+@media (max-width:560px){
+  .help-md ol.help-flow{flex-direction:column;align-items:stretch}
+  .help-flow>li{flex-direction:column;align-items:stretch}
+  .help-flow-card{max-width:none;flex-direction:row;text-align:left}
+  .help-flow-arrow{transform:rotate(90deg);align-self:center}
+}
+/* Teknik ayrıntı (kapalı bölüm) */
+.help-details{margin:24px 0 8px;border:1px dashed var(--border-bold);border-radius:var(--r-lg);background:var(--bg-sunken)}
+.help-details>summary{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;font-weight:600;color:var(--text-subtle);list-style:none}
+.help-details>summary::-webkit-details-marker{display:none}
+.help-details>summary:hover{color:var(--text)}
+.help-details[open]>summary{border-bottom:1px dashed var(--border-bold)}
+.help-details-body{padding:4px 14px 14px;min-width:0}

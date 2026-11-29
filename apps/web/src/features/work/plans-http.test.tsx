@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -24,8 +24,6 @@ const I2 = uid(92)
 const ITEM = uid(93)
 const CDOC = uid(94)
 const TDOC = uid(95)
-let created: unknown = null
-let ensured = 0
 let set: Record<string, unknown>
 
 const summary = {
@@ -49,8 +47,6 @@ const item = { id: ITEM, projectId: P1, position: 0, title: 'Giriş ekranı tesl
 ] }
 
 beforeEach(() => {
-  created = null
-  ensured = 0
   set = { projectId: P1, customerDocId: CDOC, technicalDocId: TDOC, customerDocKey: 'SR-DOK1', technicalDocKey: 'SR-DOK2', items: [item] }
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
@@ -64,12 +60,8 @@ beforeEach(() => {
     http.get(`${B}/agents`, () => HttpResponse.json([])),
     http.get(`${B}/projects/${P1}/plans`, () => HttpResponse.json(set)),
     http.get(`${B}/projects/${P1}/plans/customer-summary`, () => HttpResponse.json(summary)),
-    http.post(`${B}/projects/${P1}/plans\\:ensure`, () => {
-      ensured++
-      return HttpResponse.json(set)
-    }),
-    http.post(`${B}/projects/${P1}/plans/items`, async ({ request }) => {
-      created = await request.json()
+    http.post(`${B}/projects/${P1}/plans\\:ensure`, () => HttpResponse.json(set)),
+    http.post(`${B}/projects/${P1}/plans/items`, async () => {
       return HttpResponse.json({ ...item, id: uid(96), title: 'Yeni kalem', links: [] }, { status: 201 })
     }),
     http.delete(`${B}/plans/items/${ITEM}`, () => new HttpResponse(null, { status: 204 })),
@@ -104,25 +96,21 @@ describe('Plan sayfası (http): iki ayrı plan', () => {
     expect(dl.getAttribute('href')).toBe(`${B}/projects/${P1}/plans/customer-export?format=html&download=1`)
   })
 
-  it('kalemler teknik kayıtlara bağlı (iş bağlantısı, iç hedef işaretli); kalem ekle ve sil ağ çağrısı yapar', async () => {
+  it('kalemler teknik kayıtlara bağlı (iş bağlantısı, iç hedef işaretli); kalem ekleme/silme arayüzü yoktur', async () => {
     await mount('/plan?plan=musteri')
     const list = await screen.findByRole('list', { name: 'Kalemler' })
     expect(within(list).getByRole('link', { name: 'Teknik kayıt SR-1' }).getAttribute('href')).toBe(`/isler/${I1}`)
     expect(within(list).getByText('(iç)')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Kalem başlığı'), { target: { value: 'Yeni kalem' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Kalem ekle' }))
-    await waitFor(() => expect(created).toEqual({ title: 'Yeni kalem', detail: '', links: [] }))
-    let deleted = false
-    server.use(http.delete(`${B}/plans/items/${ITEM}`, () => ((deleted = true), new HttpResponse(null, { status: 204 }))))
-    fireEvent.click(screen.getByRole('button', { name: 'Giriş ekranı teslimi kalemini sil' }))
-    await waitFor(() => expect(deleted).toBe(true))
+    expect(screen.queryByLabelText('Kalem başlığı')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Kalem ekle' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Giriş ekranı teslimi kalemini sil' })).toBeNull()
   })
 
-  it('plan belgeleri yoksa "Plan belgelerini aç" ensure çağırır', async () => {
+  it('plan belgeleri yoksa "Plan belgelerini aç" düğmesi yoktur (belgeleri ajanlar açar)', async () => {
     set = { projectId: P1, customerDocId: null, technicalDocId: null, customerDocKey: null, technicalDocKey: null, items: [] }
     await mount('/plan?plan=musteri')
-    fireEvent.click(await screen.findByRole('button', { name: 'Plan belgelerini aç' }))
-    await waitFor(() => expect(ensured).toBe(1))
+    expect(await screen.findByText('Plan belgeleri henüz açılmadı')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Plan belgelerini aç' })).toBeNull()
   })
 
   it('teknik plan sekmesi: yol haritası + müşteri planı eşleşmesi, çapraz bağlar ve geri dönüş', async () => {

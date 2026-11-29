@@ -57,6 +57,10 @@ export const Decision = z
     /** WP-18: kaynak sorunun anahtarı (liste "Kaynak soru" bağlantısı tüm soruları çekmesin). */
     sourceQuestionKey: z.string().nullable().optional(),
     comments: z.array(Comment),
+    /** ADR-0009: kaynak sistemde (BookStack) verilmiş karar; kaynak ve zamanı. */
+    decided: z.strictObject({ source: z.string(), at: z.string().nullable() }).nullable().optional(),
+    /** Başlığı gövdeden türetilen karar için özgün başlık (örn. "Karar Kaydı"). */
+    originalTitle: z.string().nullable().optional(),
   })
   .openapi('Decision')
 

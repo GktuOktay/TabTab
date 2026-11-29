@@ -5,13 +5,17 @@ export const ADMIN = { username: 'ceo', password: 'kirmizi-armut-12-gece' } as c
 
 /** Sihirbazın ilk adımı: "Süper admin oluştur" formunu doldurur ve gönderir; oturum açılır. */
 export async function createAdminViaUi(page: Page, creds: { username: string; password: string } = ADMIN): Promise<void> {
+  // Karşılama ekranı varsa "Başlayalım" ile süper admin adımına geç.
+  const start = page.getByRole('button', { name: 'Başlayalım' })
+  await expect(start.or(page.getByRole('heading', { name: 'Süper admin oluştur' }))).toBeVisible({ timeout: 20_000 })
+  if (await start.isVisible()) await start.click()
   await expect(page.getByRole('heading', { name: 'Süper admin oluştur' })).toBeVisible({ timeout: 20_000 })
   await page.getByLabel('Kullanıcı adı').fill(creds.username)
   await page.getByLabel(/^Parola(?! \(tekrar\))/).fill(creds.password)
   await page.getByLabel('Parola (tekrar)').fill(creds.password)
   await page.getByRole('button', { name: 'Süper admin oluştur' }).click()
-  // Oluşunca sihirbaz otomatik sıradaki (bekleyen) adıma, Ortam kontrolüne geçer.
-  await expect(page.getByRole('heading', { name: 'Ortam kontrolü' })).toBeVisible({ timeout: 20_000 })
+  // Oluşunca aynı ekranda onay görünür ("Devam" ile yedek bilgi ekranına geçilir).
+  await expect(page.getByText(/Süper admin oluşturuldu/)).toBeVisible({ timeout: 20_000 })
 }
 
 /** Giriş ekranından kullanıcı adı + parola ile oturum açar. */

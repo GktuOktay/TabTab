@@ -25,12 +25,11 @@ Olaylar mevcut tablolardan türetilir (yeni tetikleyici/olay tablosu yok):
 | Olay | Kaynak |
 |---|---|
 | `question_answered` | ajanın sorusu cevaplandı / karara dönüştü |
-| `clarification_requested` | ajanın spec'inde CEO değişiklik istedi |
+| `clarification_requested` | ajanın spec'inde CEO değişiklik istedi ya da ajanın sorusunda CEO netleştirme (karşı soru) istedi; metin = CEO yorumu |
 | `issue_assigned` / `issue_available` | atanmış / atamasız, kilitsiz, duraklatılmamış `todo` iş |
 | `diagram_mark` | ajanın diyagramına CEO işareti |
 | `approval_decided` | ajanın istediği onay (git eylemi dahil) karara bağlandı |
-| `chat_mention` | ajanın DM kanalı ya da `@ajan` bahsi |
-| `comment` | ajanın iş/soru/spec'ine CEO yorumu |
+| `comment` | ajanın iş/spec'ine CEO yorumu (netleştirme bekleyen sorudaki yorum `comment` değil, `clarification_requested` olur). Sohbet kaynaklı olay yoktur: sohbet ürün yüzeyinden kaldırıldı (HTTP `/chat` uçları ve tablolar geriye dönük durur, ajan görmez) |
 
 Süzülenler: okuma, ajanın kendi yazdıkları, "Yaptım / Tamam / Teşekkürler / 👍" gibi eyleme dönüşmeyen onay iletileri (`isAck`), kill switch kapalıyken her şey, listede olmayan projeler, ajanın kapsamı dışındaki projeler.
 
@@ -42,11 +41,18 @@ Aynı iş kaydının olayları ilk olaydan itibaren `debounceMinutes` (varsayıl
 
 ## 5. Oturum eşlemesi (`runner_session`)
 
-İş kaydı (issue/question/spec/diagram/approval/chat) → Claude oturum kimliği, son kullanım, bağlam büyüklüğü tahmini, özet. Karar (`decideSession`):
+İş kaydı (issue/question/spec/diagram/approval) → Claude oturum kimliği, son kullanım, bağlam büyüklüğü tahmini, özet. Karar (`decideSession`):
 
 - aynı iş **ve** `lastUsedAt` ≤ önbellek TTL (varsayılan 55 dk) **ve** bağlam ≤ eşik (varsayılan 80 000 token) → `claude -p --resume <id>`;
 - aksi halde **taze** başlangıç: kayıtlı özet (≤ 800 token) + yeni olaylar. Yeni iş her zaman yeni oturumdur;
 - sürdürme başarısız olursa bir kez taze denenir; ikisi de ölçülür.
+
+**Oturum anahtarı soruyu soran konuşmadır.** CEO'nun cevabı, soruyu soran konuşmada (aynı Claude oturumu) işlenir; soru başına yeni bağlam açılmaz. Sunucu olayın `itemKind/itemId` alanını gelen kutusunda anahtara çevirir (`subjectKey` = asıl soru/onay anahtarı):
+
+- **Soru** (`question_answered`, `clarification_requested`, sorudaki `comment`): sorunun `relatedTo` ile verilen üst kaydı (issue/spec/diagram, `question.parent_kind/parent_id`); yoksa soruyu soran çalışmanın anahtarı (`question.origin_session_key`, soru açıldığında ajanın `runner_active` kaydından yazılır: runner `runs/start` ile çalışmayı bildirir, bitişte `recordRun` siler); ikisi de yoksa sorunun kendisi.
+- **Onay** (`approval_decided`): `specId` ile bağlıysa o spec; değilse onayın kendisi.
+- Karar TTL/bağlam eşiği kuralları aynıdır; taze başlangıçta üst kaydın özeti (`save_work_summary`) kullanılır.
+- Debounce çözümlenmiş anahtara göre gruplar: aynı işteki birkaç cevap tek çalışma olur.
 
 Ajan, çalışmasının sonunda MCP `save_work_summary {item, summary}` ile özeti yazar (≤ 3200 karakter ≈ 800 token; yalnız kendi projelerindeki kayıt; denetlenir).
 
@@ -56,7 +62,7 @@ Ajan, çalışmasının sonunda MCP `save_work_summary {item, summary}` ile öze
 
 ## 7. İstem
 
-Asgari: iş anahtarı, olaylar (güvenilmez, çitli), kurallar (TabTab MCP, `claim_issue` → iş → `release_claim`, graphify ile gezin, CEO adına eylem yok, sonda `save_work_summary`). Taze başlangıçta ek olarak özet. İstem stdin'den gider.
+Asgari: iş anahtarı, olaylar (güvenilmez, çitli), kuralların kısa işaretçisi: önce `get_agent_guide` (kaynak [ajan standardı](../kilavuz/ajan-standardi.md)), sonra `claim_issue`, kira süresinin yarısı dolmadan `renew_claim`, işi `move_issue` / `create_report` ile ilerlet, bitince `release_claim`; CEO adına eylem yok, sonda `save_work_summary`. Sohbet araçları yoktur. Taze başlangıçta ek olarak özet. İstem stdin'den gider.
 
 ## 8. Sınırlar
 

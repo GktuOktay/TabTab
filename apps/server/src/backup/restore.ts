@@ -1,4 +1,6 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
+import { createGunzip } from 'node:zlib'
+import { chmodSync, closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Logger } from 'pino'
 import type { IdGen, Clock as DomainClock } from '@tabtab/domain'
@@ -57,6 +59,20 @@ export interface RestoreDeps {
   logger?: Logger
 }
 
+async function gunzipIfNeeded(path: string): Promise<void> {
+  const fd = openSync(path, 'r')
+  const head = Buffer.alloc(2)
+  try {
+    readSync(fd, head, 0, 2, 0)
+  } finally {
+    closeSync(fd)
+  }
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return
+  const out = `${path}.unz`
+  await pipeline(createReadStream(path), createGunzip(), createWriteStream(out, { mode: 0o600 }))
+  renameSync(out, path)
+}
+
 export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
   if (!existsSync(d.file)) throw new RestoreError('file_missing', `yedek bulunamadı: ${d.file}`)
   mkdirSync(d.backupDir, { recursive: true, mode: 0o700 })
@@ -70,6 +86,8 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
       await d.decryptor.decrypt(d.file, candidate, d.identityFile)
     } else copyFileSync(d.file, candidate)
     chmodSync(candidate, 0o600)
+    // Sıkıştırılmış yedek (gzip sihirli baytları 1f 8b) yerinde açılır; eski sıkıştırılmamış yedekler olduğu gibi kalır.
+    await gunzipIfNeeded(candidate)
 
     // 2) Salt okur doğrulama: bütünlük, zincir, çapa.
     const ro = openDatabase(candidate, { readonly: true })

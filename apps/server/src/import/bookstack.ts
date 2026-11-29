@@ -11,6 +11,8 @@ import type { QuestionRow } from '../questions/repo.js'
 import type { ProjectService } from '../work/projects.js'
 import type { ProjectRow } from '../work/rows.js'
 import { auditDiff } from '../work/common.js'
+import { attachReviewToSpec } from './link.js'
+import { decisionVerdict, deriveDecisionTitle, externalSignature, isReviewPage, pageSourceDate, reviewedSpecNo, specNoOfName } from './classify.js'
 
 // BookStack aktarımı (spec-0003 S-8, kabul 5). Girdi bir dump (raf → kitap → sayfa → yorum); `fetchBookStackDump` canlı
 // BookStack API'sinden aynı biçimi üretir. İdempotent: her kaynak nesne tek kayıt (`import_map` / `document.source_path`);
@@ -61,6 +63,9 @@ export interface BsPage {
   revisions?: BsRevision[]
   images?: BsImage[]
   attachments?: BsAttachment[]
+  /** BookStack sayfa zamanları (ISO); aktarılan kaydın "kaynak tarihi" için (yoksa revizyon/yorum tarihi kullanılır). */
+  created_at?: string
+  updated_at?: string
 }
 export interface BsBook {
   id: string | number
@@ -101,6 +106,8 @@ export interface ImportReport {
   comments: { added: number }
   skipped: { index: number; other: number }
   specs: { created: number; unchanged: number; conflict: number }
+  /** BookStack'te imzalı/imzalanabilir görünen, `external_*` işaretiyle alınan spec sayısı (imza oluşmaz). */
+  externalSigned: number
   decisions: { created: number; unchanged: number }
   files: { created: number; reused: number; failed: number }
   revisions: { added: number }
@@ -238,6 +245,11 @@ const tagsLine = (p: BsPage): string => {
 /** Belge/spec/karar gövdesi: sayfa + Ekler bölümü + etiket satırı (TabTab'ta belge etiket alanı yok). */
 const fullBody = (p: BsPage, assets?: PageAssets): string => `${pageBody(p, assets)}${assets?.attachmentsMd ?? ''}${tagsLine(p)}`.trim()
 const commentText = (c: BsComment): string => (c.text ?? (c.html !== undefined ? htmlToText(c.html) : '')).trim()
+/** İnceleme raporuna eklenen "BookStack yorumları" bölümü (boşsa ''). */
+export const reviewComments = (p: BsPage): string => {
+  const cs = (p.comments ?? []).map((c) => ({ c, t: commentText(c) })).filter((x) => x.t !== '')
+  return cs.length ? `\n\n## BookStack yorumları\n\n${cs.map(({ c, t }) => `- **${c.author}**${c.created_at ? ` (${c.created_at.slice(0, 10)})` : ''}: ${t.replace(/\n+/g, ' ')}`).join('\n')}` : ''
+}
 
 /** Sayfanın hangi kayda dönüştüğü (aktarım ve `import-verify` aynı kuralı kullanır). */
 export function classifyPage(book: BsBook, page: BsPage): 'index' | 'question' | 'expectation' | 'spec' | 'decision' | 'requirement' | 'report' | 'document' {
@@ -245,6 +257,8 @@ export function classifyPage(book: BsBook, page: BsPage): 'index' | 'question' |
   if (Q_TITLE.test(page.name)) return 'question'
   if (B_TITLE.test(page.name)) return 'expectation'
   const k = kindOfPage(book.name, parseMasa(rawOf(page)))
+  // Spec kitabındaki inceleme/eleştiri/görüş sayfaları spec değil rapordur (ADR-0009).
+  if (k === 'spec' && isReviewPage(page.name)) return 'report'
   return k === 'spec' || k === 'decision' || k === 'requirement' || k === 'report' ? k : 'document'
 }
 
@@ -320,6 +334,7 @@ export class ImportService {
       revisions: { added: 0 },
       tags: { recorded: 0 },
       archived: 0,
+      externalSigned: 0,
       requirements: { created: 0, unchanged: 0 },
       reports: { created: 0, unchanged: 0 },
       changes: [],
@@ -405,7 +420,10 @@ export class ImportService {
       this.d.uow.write({ principal: IMPORT_PRINCIPAL, requestId: null }, (tx) => {
         this.mapSet('shelf', shelf.id, 'project', project.id)
         const before = writes(report)
+        this.specByNo.clear()
+        this.pendingReviews.length = 0
         for (const book of shelf.books) for (const page of book.pages) this.importPage(tx, project, book, page, opts, report)
+        this.linkReviews(project, report)
         if (writes(report) !== before || created) {
           tx.audit({
             via: 'cli',
@@ -420,6 +438,28 @@ export class ImportService {
       })
     }
     return report
+  }
+
+  /** Rapor olarak aktarılan inceleme sayfaları (raf sonunda spec'lerine bağlanır) ve spec numarası → spec kimliği. */
+  private readonly pendingReviews: Array<{ reportId: string; name: string; body: string }> = []
+  private readonly specByNo = new Map<number, string>()
+
+  /** İnceleme → konu spec: önce sayfa başlığındaki numaranın spec sayfası (anahtar çakışmasına dayanıklı), yoksa aynı projede anahtar. */
+  private linkReviews(project: ProjectRow, r: ImportReport): void {
+    for (const rv of this.pendingReviews) {
+      const no = reviewedSpecNo(rv.name, rv.body)
+      let spec: { id: string; key: string } | undefined
+      if (no !== null) {
+        const id = this.specByNo.get(no)
+        spec = id ? (this.d.db.prepare('SELECT id, key FROM spec WHERE id = ?').get(id) as { id: string; key: string } | undefined) : (this.d.db.prepare('SELECT id, key FROM spec WHERE key = ? AND project_id = ?').get(keyFor.spec(no), project.id) as { id: string; key: string } | undefined)
+      }
+      if (!spec) {
+        r.warnings.push(`${project.code}/${rv.name}: incelenen spec belirlenemedi; rapor bağsız kaldı`)
+        continue
+      }
+      attachReviewToSpec(this.d.db, { reportId: rv.reportId, specId: spec.id, specKey: spec.key, linkId: this.d.ids.next('lk'), by: ACTOR, at: this.d.clock.nowIso() })
+    }
+    this.pendingReviews.length = 0
   }
 
   private phaseOf(project: ProjectRow, faz: string | undefined, r: ImportReport): string | null {
@@ -443,7 +483,8 @@ export class ImportService {
     if (q) return this.importQuestion(project, book, page, Number(q[1]), q[2]!.trim(), opts, meta, r)
     if (b) return this.importExpectation(project, page, Number(b[1]), b[2]!.trim(), meta, r)
     const kind = kindOfPage(book.name, meta)
-    if (kind === 'spec') return this.importSpec(project, page, meta, assets, r)
+    if (kind === 'spec' && isReviewPage(page.name)) return this.importPlanRecord('report', project, page, meta, assets, r, true)
+    if (kind === 'spec') return this.importSpec(project, page, meta, assets, opts, r)
     if (kind === 'decision') return this.importDecision(project, page, meta, assets, r)
     if (kind === 'requirement') return this.importPlanRecord('requirement', project, page, meta, assets, r)
     if (kind === 'report') return this.importPlanRecord('report', project, page, meta, assets, r)
@@ -453,7 +494,7 @@ export class ImportService {
   /* ----- ister / rapor (WP-3) ----- */
 
   /** İsterler → `requirement` (yapıldı/teslim durumu `delivered`, yoksa `new`), Raporlar → `report` (okunmuş). Tekrar aktarım kaydı değiştirmez. */
-  private importPlanRecord(kind: 'requirement' | 'report', project: ProjectRow, page: BsPage, meta: Meta, assets: PageAssets | undefined, r: ImportReport): void {
+  private importPlanRecord(kind: 'requirement' | 'report', project: ProjectRow, page: BsPage, meta: Meta, assets: PageAssets | undefined, r: ImportReport, review = false): void {
     const counts = kind === 'requirement' ? r.requirements : r.reports
     if (this.mapGet('page', page.id)) {
       counts.unchanged++
@@ -464,7 +505,9 @@ export class ImportService {
     const key = keyFor[kind](project.code, n)
     const id = this.d.ids.next(kind === 'requirement' ? 'rq' : 'rp')
     const title = page.name.slice(0, 200) || 'Başlıksız'
-    const body = sanitizeMarkdown(fullBody(page, assets)).text.slice(0, 100_000)
+    let body = sanitizeMarkdown(fullBody(page, assets)).text.slice(0, 100_000)
+    // İnceleme raporlarında BookStack yorumları gövdenin sonuna işlenir (rapor kaydında yorum alanı yok).
+    if (review) body = sanitizeMarkdown(`${body}${reviewComments(page)}`).text.slice(0, 100_000)
     const phase = this.phaseOf(project, meta.faz, r)
     if (kind === 'requirement') {
       const delivered = /yap[ıi]ld[ıi]|teslim|tamam/i.test(norm(meta.durum ?? '').toLowerCase())
@@ -484,7 +527,8 @@ export class ImportService {
     }
     this.mapSet('page', page.id, kind, id, sha256(`${page.name}\n${body}`))
     counts.created++
-    r.changes.push(`yeni ${kind === 'requirement' ? 'ister' : 'rapor'}: ${key} ${title}`)
+    r.changes.push(`yeni ${kind === 'requirement' ? 'ister' : 'rapor'}: ${key} ${title}${review ? ' (inceleme)' : ''}`)
+    if (review) this.pendingReviews.push({ reportId: id, name: page.name, body })
   }
 
   /* ----- belge ----- */
@@ -542,14 +586,16 @@ export class ImportService {
     }
   }
 
-  private importSpec(project: ProjectRow, page: BsPage, meta: Meta, assets: PageAssets | undefined, r: ImportReport): void {
+  private importSpec(project: ProjectRow, page: BsPage, meta: Meta, assets: PageAssets | undefined, opts: ImportOptions, r: ImportReport): void {
     const { specs, ids, clock } = this.d
     const m = /^\s*spec\s*-?\s*(\d+)\s*(?:[·\-–—:.]|\s)\s*(.+)$/i.exec(page.name)
     const title = (m?.[2] ?? page.name).trim().slice(0, 200) || 'Başlıksız'
     const body = sanitizeMarkdown(fullBody(page, assets)).text.slice(0, 100_000)
     const srcHash = sha256(`${page.name}\n${body}`)
     const prev = this.mapGet('page', page.id)
+    const no = specNoOfName(page.name)
     if (prev) {
+      if (no !== null) this.specByNo.set(no, prev.record_id)
       this.addRecordComments('spec', prev.record_id, page, r)
       if (prev.content_hash === srcHash) r.specs.unchanged++
       else {
@@ -567,11 +613,15 @@ export class ImportService {
     specs.insertVersion({ spec_id: id, n: 1, label: '0.1', body, body_hash: hashBody(body), summary: 'BookStack aktarımı', author: ACTOR, author_token_id: null, created_at: now })
     for (const g of defaultGates(lane)) specs.upsertGate(id, g.name, g.status !== 'na', 'lane')
     this.mapSet('page', page.id, 'spec', id, srcHash)
+    if (no !== null) this.specByNo.set(no, id)
     r.specs.created++
     r.changes.push(`yeni spec: ${keyFor.spec(n)} ${title}`)
     if ((page.tags ?? []).length) r.tags.recorded++
-    if (/imzal|signed/i.test(meta.durum ?? '')) {
-      // Geçmiş imza taşınmaz; imza TabTab'ta yeniden atılır.
+    const ext = externalSignature(page, meta, opts.ceoName ? { ceoName: opts.ceoName } : {})
+    if (ext) {
+      // Geçmiş imza taşınmaz (durum `draft`, imza satırı yok); yalnız bilgi amaçlı işaret yazılır (ADR-0009), imza TabTab'ta yeniden atılır.
+      this.d.db.prepare('UPDATE spec SET external_status = ?, external_source = ?, external_at = ? WHERE id = ?').run(ext.status, SOURCE, ext.at, id)
+      r.externalSigned++
       this.d.repo.insertComment({ id: ids.next('cm'), record_type: 'spec', record_id: id, author: ACTOR, text: "BookStack'te imzalı görünüyordu; imza taşınmadı, TabTab'ta yeniden imzalanmalı.", at: now, visibility: 'internal' })
     }
     this.addRecordComments('spec', id, page, r)
@@ -591,12 +641,17 @@ export class ImportService {
     const key = (num: number): string => keyFor.decision(project.code, num)
     const n = this.nextKeyNumber(project.id, 'decision', m ? Number(m[1]) : null, (num) => this.d.db.prepare('SELECT 1 FROM decision WHERE project_id = ? AND key = ?').get(project.id, key(num)) !== undefined)
     const now = clock.nowIso()
-    const accepted = /kabul|accepted|onayland/i.test(meta.durum ?? '') || /(?:^|\n)\s*(?:\*\*)?(?:durum|status)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(?:kabul|accepted)/i.test(context)
+    // BookStack'te kayıtlı karar verilmiş karardır (accepted, kaynak zamanıyla); kaynak açıkça "öneri/taslak" diyorsa proposed kalır.
+    const verdict = decisionVerdict(page, meta, context)
+    const accepted = verdict === 'accepted'
+    if (verdict === 'other') r.warnings.push(`${project.code}/${page.name}: karar BookStack'te reddedilmiş/geçersiz görünüyor; "önerildi" bırakıldı, gözden geçirin`)
+    const derived = deriveDecisionTitle(title, context)
     const id = ids.next('dc')
-    questions.insertDecision({ id, key: key(n), project_id: project.id, phase_id: this.phaseOf(project, meta.faz, r), title, status: accepted ? 'accepted' : 'proposed', visibility: 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: ACTOR, context, chosen_option_id: null, superseded_by: null, question_id: null })
+    questions.insertDecision({ id, key: key(n), project_id: project.id, phase_id: this.phaseOf(project, meta.faz, r), title: derived ?? title, status: accepted ? 'accepted' : 'proposed', visibility: 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: ACTOR, context, chosen_option_id: null, superseded_by: null, question_id: null })
+    if (accepted || derived) this.d.db.prepare('UPDATE decision SET decided_source = ?, decided_at = ?, original_title = ? WHERE id = ?').run(accepted ? SOURCE : null, accepted ? (pageSourceDate(page) ?? now) : null, derived ? title : null, id)
     this.mapSet('page', page.id, 'decision', id)
     r.decisions.created++
-    r.changes.push(`yeni karar: ${key(n)} ${title}`)
+    r.changes.push(`yeni karar: ${key(n)} ${derived ?? title}`)
     if ((page.tags ?? []).length) r.tags.recorded++
     this.addRecordComments('decision', id, page, r)
   }
@@ -712,7 +767,16 @@ export interface FetchOptions {
 }
 
 export async function fetchBookStackDump(o: FetchOptions): Promise<BsDump> {
-  const f = o.fetchFn ?? fetch
+  const raw = o.fetchFn ?? fetch
+  /** BookStack dakikalık istek sınırı (429): Retry-After kadar (yoksa 10 sn) bekleyip yeniden dener. */
+  const f: typeof fetch = async (input, init) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await raw(input, init)
+      if (res.status !== 429 || attempt >= 8) return res
+      const wait = Number(res.headers.get('retry-after')) || 10
+      await new Promise((r) => setTimeout(r, wait * 1000))
+    }
+  }
   const base = o.baseUrl.replace(/\/+$/, '')
   const get = async <T>(path: string): Promise<T> => {
     const res = await f(`${base}/api/${path}`, { headers: { authorization: `Token ${o.tokenId}:${o.tokenSecret}`, accept: 'application/json' } })
@@ -771,7 +835,7 @@ export async function fetchBookStackDump(o: FetchOptions): Promise<BsDump> {
       const pageIds = (bd.contents ?? []).flatMap((c) => (c.type === 'page' ? [c.id] : (c.pages ?? []).map((p) => p.id)))
       const pages: BsPage[] = []
       for (const id of pageIds) {
-        const pg = await get<{ id: number; name: string; html?: string; markdown?: string; tags?: Array<{ name: string; value?: string }> }>(`pages/${id}`)
+        const pg = await get<{ id: number; name: string; html?: string; markdown?: string; created_at?: string; updated_at?: string; tags?: Array<{ name: string; value?: string }> }>(`pages/${id}`)
         let comments: BsComment[] = []
         try {
           const cs = await list<{ id: number; html?: string; text?: string; created_at?: string; created_by?: { name?: string } | number }>(`comments?filter[commentable_id]=${id}&filter[commentable_type]=page`)
@@ -782,7 +846,7 @@ export async function fetchBookStackDump(o: FetchOptions): Promise<BsDump> {
         const tags = (pg.tags ?? []).map((t) => ({ name: t.name, ...(t.value ? { value: t.value } : {}) }))
         const images = await fetchImages(pg.markdown || pg.html || '', pg.id)
         const attachments = await fetchAttachments(pg.id)
-        pages.push({ id: pg.id, name: pg.name, ...(pg.markdown ? { markdown: pg.markdown } : {}), ...(pg.html ? { html: pg.html } : {}), comments, ...(tags.length ? { tags } : {}), ...(images.length ? { images } : {}), ...(attachments.length ? { attachments } : {}) })
+        pages.push({ id: pg.id, name: pg.name, ...(pg.markdown ? { markdown: pg.markdown } : {}), ...(pg.html ? { html: pg.html } : {}), ...(pg.created_at ? { created_at: pg.created_at } : {}), ...(pg.updated_at ? { updated_at: pg.updated_at } : {}), comments, ...(tags.length ? { tags } : {}), ...(images.length ? { images } : {}), ...(attachments.length ? { attachments } : {}) })
       }
       books.push({ id: b.id, name: b.name, pages })
     }

@@ -1,0 +1,106 @@
+/* Mimari ekranı: xyflow renkleri token'a bağlı. Düz kutu, ince kenar, durum rengi yalnız sol şeritte. */
+.arch-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px}
+.arch-side-l{display:flex;flex-direction:column;gap:8px;min-width:0;align-items:flex-start}
+.arch-list{display:flex;flex-direction:column;gap:2px;width:100%}
+.arch-li{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r);background:transparent;color:var(--text-subtle);font:inherit;text-align:left;cursor:pointer}
+.arch-li:hover{background:var(--bg-hover)}
+.arch-li[aria-current="true"]{background:var(--bg-selected);color:var(--text);font-weight:600}
+.arch-li:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.arch-li-t{flex:1;min-width:0}
+.arch-main{min-width:0}
+.arch-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.arch-bar-r{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.arch-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:10px}
+.arch-canvas{position:relative;height:max(520px,calc(100dvh - 230px));border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--bg-sunken)}
+.arch-body.side-off{grid-template-columns:minmax(0,1fr)}
+.arch-side[hidden]{display:none}
+.arch .arch-mini{background:var(--surface);opacity:.85;margin:0 12px 12px 0}
+.arch-defs{position:absolute;width:0;height:0}
+.arch-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.arch-sec{padding:12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface)}
+.arch-sec h3{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:14px}
+.arch-sec p{margin:0 0 8px}
+.arch-sug{border-left:3px solid var(--success-bold)}
+.arch-btns{display:flex;gap:8px;flex-wrap:wrap}
+.arch-ok{color:var(--success);font-size:12px;margin-top:8px}
+.arch-reqs{margin:8px 0 0;padding-left:16px;font-size:13px}
+.arch-legend{display:flex;align-items:center;gap:6px;font-size:12px}
+.lg{display:inline-block;width:16px;height:0;border-top:2px dashed}
+.lg.add{border-color:var(--success-bold)}.lg.del{border-color:var(--danger-bold);margin-left:8px}
+.arch-code pre{margin:0 0 12px;padding:12px;overflow:auto;background:var(--bg-sunken);border:1px solid var(--border);border-radius:var(--r-lg);font-size:13px}
+.arch-pop{position:absolute;z-index:10;width:328px;max-width:calc(100% - 16px);padding:12px;background:var(--surface-overlay);border:1px solid var(--border);border-left:3px solid var(--teal-bold);border-radius:var(--r-lg);box-shadow:var(--shadow-overlay);max-height:calc(100% - 16px);overflow:auto}
+.arch-pop-h{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+.arch-pop-h span{flex:1;min-width:0;font-weight:600}
+
+/* xyflow token bağları */
+.arch .react-flow{
+  --xy-background-color:var(--bg-sunken);
+  --xy-background-pattern-color:var(--border);
+  --xy-node-background-color:var(--surface);
+  --xy-node-color:var(--text);
+  --xy-node-border:1px solid var(--border-bold);
+  --xy-node-border-radius:var(--r-lg);
+  --xy-node-boxshadow-hover:none;
+  --xy-node-boxshadow-selected:none;
+  --xy-edge-stroke:var(--text-subtlest);
+  --xy-edge-stroke-selected:var(--brand);
+  --xy-edge-label-color:var(--text-subtle);
+  --xy-edge-label-background-color:var(--bg-sunken);
+  --xy-handle-background-color:var(--border-bold);
+  --xy-handle-border-color:var(--surface);
+  --xy-minimap-background-color:var(--surface);
+  --xy-minimap-node-background-color:var(--border-bold);
+  --xy-minimap-mask-background-color:var(--bg-neutral);
+  --xy-controls-button-background-color:var(--surface);
+  --xy-controls-button-background-color-hover:var(--bg-hover);
+  --xy-controls-button-color:var(--text);
+  --xy-controls-button-border-color:var(--border);
+  --xy-controls-box-shadow:var(--shadow-raised);
+}
+.arch .react-flow__node:focus-visible .an,.arch .react-flow__node:focus .an{outline:2px solid var(--focus);outline-offset:1px}
+.arch .react-flow__handle{opacity:0;pointer-events:none}
+.arch .react-flow__controls-button svg{fill:currentColor}
+.arch .react-flow__minimap{border:1px solid var(--border);border-radius:var(--r-lg)}
+.arch .react-flow__edge-textbg{fill:var(--bg-sunken)}
+.arch .react-flow__edge-text{fill:var(--text-subtle);font-size:11px}
+.an{min-width:180px;padding:8px 12px;background:var(--surface);color:var(--text);border:1px solid var(--border-bold);border-left:3px solid var(--border-bold);border-radius:var(--r-lg);font-size:13px;transition:opacity var(--d),border-color var(--d)}
+.an.s-done{border-left-color:var(--success-bold)}
+.an.s-doing{border-left-color:var(--info-bold)}
+.an.s-blocked{border-left-color:var(--danger-bold)}
+.an.k-karar{border-style:dashed;border-left-style:solid}
+.an.sel{border-color:var(--brand)}
+.an.dim{opacity:.35}
+.an.hi{border-color:var(--brand)}
+.an.m-added{border-style:dashed;border-color:var(--success-bold);border-left-color:var(--success-bold);background:var(--success-soft)}
+.an.m-removed{border-style:dashed;border-color:var(--danger-bold);border-left-color:var(--danger-bold);background:var(--danger-soft)}
+.an.m-removed .an-label{text-decoration:line-through}
+.an-label{font-weight:600}
+.an-foot{display:flex;align-items:center;gap:6px;margin-top:4px;min-height:16px}
+.an-st{font-size:11px;color:var(--text-subtlest)}
+.an-issue{color:var(--link);text-decoration:none;border-radius:var(--r-sm)}
+.an-issue:hover{text-decoration:underline}
+.an-issue:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.an-note{display:inline-flex;color:var(--text-subtle)}
+.an-pin{margin-left:auto;border:0;padding:0 6px;height:18px;border-radius:var(--r-full);background:var(--teal);color:var(--text-inverse);font:600 11px/18px ui-monospace,Menlo,monospace;cursor:pointer}
+.an-pin.done{background:var(--teal-soft);color:var(--teal)}
+.an-pin:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.arch .react-flow__edge.ae path.react-flow__edge-path{stroke:var(--text-subtlest);stroke-width:1.25}
+.arch .react-flow__edge.ae-hi path.react-flow__edge-path{stroke:var(--brand);stroke-width:2}
+.arch .react-flow__edge.ae-added path.react-flow__edge-path{stroke:var(--success-bold);stroke-dasharray:6 4;stroke-width:2}
+.arch .react-flow__edge.ae-removed path.react-flow__edge-path{stroke:var(--danger-bold);stroke-dasharray:6 4;stroke-width:2}
+.arch .react-flow__edge.ae-dim{opacity:.3}
+.am-sub{fill:var(--text-subtlest)}.am-hi{fill:var(--brand)}.am-added{fill:var(--success-bold)}.am-removed{fill:var(--danger-bold)}
+
+@media (max-width:900px){
+  .arch-grid{grid-template-columns:minmax(0,1fr)}
+  .arch-list{flex-direction:row;overflow-x:auto}
+  .arch-li{flex:none}
+  .arch-body{grid-template-columns:minmax(0,1fr)}
+  .arch-canvas{height:420px}
+  .arch .arch-mini{display:none}
+}
+.arch-code-in textarea{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;white-space:pre}
+.arch-code .field{margin-bottom:12px}
+.arch-pinform{margin-top:12px}
+.arch-fs{position:absolute;top:8px;right:8px;z-index:5;background:var(--bg)}
+.arch-body.dv-fs .arch-canvas{height:auto}

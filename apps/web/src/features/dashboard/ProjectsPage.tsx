@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus } from 'lucide-react'
-import { Button, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
+import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, Segmented, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
 import { useScope } from '../../mocks/scope'
 import type { Project } from '@tabtab/domain'
-import { useOverlays } from '../../app/overlays'
 import { PROJECT_STATUS, PROJECT_TONE, useProjectStats, type ProjectStats } from './mocks'
 import { useProjects } from '../../data'
 import { ProjectDot } from './parts'
 import { ProjectCard } from './ProjectInfo'
 import './dashboard.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 type Row = Project & { sum: ProjectStats }
 type View = 'cards' | 'list'
@@ -33,7 +32,6 @@ const FACETS: FacetDef[] = [
 export function ProjectsPage() {
   const { data: projectList, status, error } = useProjects()
   const nav = useNavigate()
-  const { openProjectForm } = useOverlays()
   const [view, setView] = useState<View>('cards')
   const { projects } = useScope()
   const [filter, setFilter] = useUrlFilter()
@@ -60,7 +58,7 @@ export function ProjectsPage() {
   ]
   return (
     <>
-      <PageHeader title="Projeler" description="Tüm projeler, faz ilerlemesi ve bekleyenlerle." actions={<><Button variant="primary" onClick={() => openProjectForm()}><Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Yeni proje</Button><Segmented<View> aria-label="Görünüm" value={view} onChange={setView} options={[{ value: 'cards', label: 'Kartlar' }, { value: 'list', label: 'Liste' }]} /></>} />
+      <PageHeader meta={<PageGuideButton id="projeler" />} title="Projeler" description="Tüm projeler, faz ilerlemesi ve bekleyenlerle." actions={<><Segmented<View> aria-label="Görünüm" value={view} onChange={setView} options={[{ value: 'cards', label: 'Kartlar' }, { value: 'list', label: 'Liste' }]} /></>} />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} searchLabel="Projelerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
       <div className="u-margin-top-12">
         {view === 'list' ? (

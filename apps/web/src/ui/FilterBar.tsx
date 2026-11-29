@@ -3,7 +3,8 @@ import { ChevronDown, Eye, Filter, Plus, Search, X, type LucideIcon } from 'luci
 import { Button } from './Button'
 import { Popover } from './Popover'
 import { Menu } from './Menu'
-import { DatePicker, Input, Select } from './Form'
+import { Checkbox, DatePicker, Input, Select } from './Form'
+import { ToggleChip } from './ToggleChip'
 import { CONDITION_OPS, emptyFilter, isFilterActive, type Condition, type ConditionOp, type FilterState } from './filter'
 import type { ScopeProject } from './ScopePicker'
 import { cx } from './cx'
@@ -17,6 +18,8 @@ export interface FacetDef {
   key: string
   label: string
   options: FacetOption[]
+  /** Menü açılmak üzereyken (tıklama/odak) çağrılır: seçenekleri gerektiğinde yüklemek için. */
+  onOpen?: () => void
 }
 export interface QuickDef {
   key: string
@@ -68,7 +71,7 @@ function FacetChip({ def, selected, onChange }: { def: FacetDef; selected: strin
     <Popover
       label={def.label}
       trigger={(p) => (
-        <button type="button" className={cx('chip', selected.length > 0 && 'on')} {...p}>
+        <button type="button" className={cx('chip', selected.length > 0 && 'on')} {...p} onFocus={def.onOpen} onPointerDown={def.onOpen}>
           {def.label}
           {selected.length > 0 && ` (${selected.length})`}
           <ChevronDown className="i" size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -79,15 +82,17 @@ function FacetChip({ def, selected, onChange }: { def: FacetDef; selected: strin
       <Input aria-label={`${def.label} ara`} placeholder={`${def.label} ara`} value={q} onChange={(e) => setQ(e.target.value)} icon={<Search className="i" size={14} strokeWidth={1.75} aria-hidden="true" />} boxClassName="u-min-height-32" />
       <div className="list" role="group" aria-label={def.label}>
         {shown.map((o) => (
-          <label key={o.value} className="check">
-            <input
-              type="checkbox"
-              checked={selected.includes(o.value)}
-              onChange={(e) => onChange(e.target.checked ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
-            />
-            <span className="grow">{o.label ?? o.value}</span>
-            {o.count !== undefined && <span className="subtlest small">{o.count}</span>}
-          </label>
+          <Checkbox
+            key={o.value}
+            checked={selected.includes(o.value)}
+            onChange={(e) => onChange(e.target.checked ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
+            label={
+              <>
+                <span className="grow">{o.label ?? o.value}</span>
+                {o.count !== undefined && <span className="subtlest small">{o.count}</span>}
+              </>
+            }
+          />
         ))}
         {shown.length === 0 && <div className="subtle small u-padding-6">Eşleşme yok</div>}
       </div>
@@ -212,10 +217,10 @@ export function FilterBar({ value, onChange, facets: facetsProp = [], quick = []
           const on = value.quick.includes(q.key)
           const Icon = q.icon
           return (
-            <button key={q.key} type="button" className={cx('chip', on && 'on')} aria-pressed={on} onClick={() => set({ quick: on ? value.quick.filter((x) => x !== q.key) : [...value.quick, q.key] })}>
+            <ToggleChip key={q.key} pressed={on} onClick={() => set({ quick: on ? value.quick.filter((x) => x !== q.key) : [...value.quick, q.key] })}>
               {Icon && <Icon className="i" size={14} strokeWidth={1.75} aria-hidden="true" />}
               {q.label}
-            </button>
+            </ToggleChip>
           )
         })}
         {advancedFields && advancedFields.length > 0 && (

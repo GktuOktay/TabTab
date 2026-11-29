@@ -181,7 +181,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   importBundle: C(),
   analyzeImport: C({ audited: false }),
   readTransfer: C({ mutating: false, audited: false }),
-  // WP-3 (planlama kayıtları): faz, iş paketi, amaç yalnız CEO; ister, risk, teslim, rapor ajan da açar.
+  // WP-3 (planlama kayıtları): faz, iş paketi, amaç yalnız CEO; ister, risk, teslim ajan da açar ve günceller (CEO kararı olan durumlar hariç), rapor açar.
   createPhase: C(),
   updatePhase: C(),
   createWorkPackage: C(),
@@ -189,11 +189,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   upsertGoal: C(),
   updateGoal: C(),
   createRequirement: A('write:questions'),
-  updateRequirement: C(),
+  updateRequirement: A('write:questions'), // ajan: rejected/delivered CEO'nun (servis `agentStatusGuard`)
   createRisk: A('write:issues'),
-  updateRisk: C(),
+  updateRisk: A('write:issues'), // ajan: accepted CEO'nun
   createDelivery: A('write:issues'),
-  updateDelivery: C(),
+  updateDelivery: A('write:issues'), // ajan: delivered (nihai kabul) CEO'nun
   createReport: A('write:docs'),
   createQuickRequest: C(),
   addRepository: C(),

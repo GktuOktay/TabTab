@@ -26,12 +26,15 @@ interface StepDef {
   skippable: boolean
 }
 
-/** Sıra = sihirbaz sırası. `proje` gerekli ama atlanabilir (içe aktarılacaksa). */
+/**
+ * Çekirdek kurulum yalnız süper admindir (+ isteğe bağlı yedek bilgisi + bitti). Gerisi "Sonraki adımlar" ekranındaki
+ * isteğe bağlı sihirbazlardır; hiçbiri uygulamayı kilitlemez (proje yoksa da kurulum biter).
+ */
 export const STEP_DEFS: readonly StepDef[] = [
   { id: 'admin', required: true, skippable: false },
-  { id: 'ortam', required: true, skippable: false },
-  { id: 'yedek', required: true, skippable: false },
-  { id: 'proje', required: true, skippable: true },
+  { id: 'ortam', required: false, skippable: true },
+  { id: 'yedek', required: false, skippable: true },
+  { id: 'proje', required: false, skippable: true },
   { id: 'ajan', required: false, skippable: true },
   { id: 'bildirim', required: false, skippable: true },
   { id: 'aktarim', required: false, skippable: true },
@@ -238,12 +241,15 @@ export class SetupService {
     const steps: Array<z.infer<typeof SetupStep>> = []
     for (const def of STEP_DEFS) {
       const r = rows.get(def.id)
+      const verified = await this.verify(def.id, rows)
+      // Proje adımı: en az bir proje varsa (sihirbazdan geçilmemiş, atlanmış ya da içe aktarılmış olsa da) tamamlanmış sayılır.
+      const status = def.id === 'proje' && verified === true ? 'done' : (r?.status ?? 'pending')
       steps.push({
         id: def.id,
         required: def.required,
         skippable: def.skippable,
-        status: r?.status ?? 'pending',
-        verified: await this.verify(def.id, rows),
+        status,
+        verified,
         data: r ? (JSON.parse(r.data_json) as Record<string, unknown>) : {},
         completedAt: r?.completed_at ?? null,
       })
@@ -257,7 +263,7 @@ export class SetupService {
       nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
       steps,
       importers: { bookstack: moduleExists('import/bookstack'), plane: moduleExists('import/plane') },
-      runnerPresent: moduleExists('runner'),
+      runnerPresent: moduleExists('runner/service'),
       credentialCount,
     }
   }
@@ -309,17 +315,14 @@ export class SetupService {
       }).immediate()
     }
     const rows = this.rows()
-    for (const id of ['admin', 'ortam', 'yedek'] as const) {
-      if (rows.get(id)?.status !== 'done') this.upsert(id, 'done', null)
-    }
-    if (!rows.get('proje') || rows.get('proje')?.status === 'pending') this.upsert('proje', 'skipped', null)
+    if (rows.get('admin')?.status !== 'done') this.upsert('admin', 'done', null)
   }
 
   /** Adımı sunucuda yeniden doğrular ve tamamlar (istemcinin "doğrulandı" demesi yetmez). */
   async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
     const rows = this.rows()
-    if (def.id === 'runner' && !moduleExists('runner')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
+    if (def.id === 'runner' && !moduleExists('runner/service')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
     if (def.id === 'bitti') {
       const st = await this.status()
       if (!st.complete) throw conflict('step_not_verified', 'Gerekli adımlar bitmeden kurulum bitirilemez.')

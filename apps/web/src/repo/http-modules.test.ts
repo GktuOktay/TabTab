@@ -6,7 +6,7 @@ import { createHttpRepo } from './http'
 import { toIssuePatch } from './http-modules'
 import { QUESTION_STATUS_FROM_API } from './http-map'
 import { createCsrfStore } from './http-client'
-import { AT, HASH, P1, P2, approvalRec, assertionJson, decision, expectationRec, issueFull, issueSummary, notificationRec, page, problemResponse, project, question, specRec, uid } from '../test/fixtures'
+import { AT, HASH, P1, P2, approvalRec, assertionJson, decision, expectationRec, issueFull, issueSummary, notificationRec, page, problemResponse, question, specRec, uid } from '../test/fixtures'
 
 vi.mock('./webauthn', () => ({
   webauthnGet: vi.fn(async () => ({ id: 'a', rawId: 'a', type: 'public-key', response: { clientDataJSON: 'x', authenticatorData: 'y', signature: 'z' } })),
@@ -187,15 +187,12 @@ describe('HttpRepo issues', () => {
     expect((await repo.issues.addComment(ID.i1, 'merhaba')).ok).toBe(true)
   })
 
-  it('meta: projelerin durum, etiket, cycle ve modülleri birleşir', async () => {
-    server.use(
-      http.get(`${B}/projects`, () => HttpResponse.json(page([project(P1), project(P2, { key: 'IA', short: 'IA' })]))),
-      http.get(`${B}/projects/:id/states`, ({ params }) => HttpResponse.json([{ id: `${String(params.id)}-todo`, projectId: params.id, slug: 'todo', name: 'Yapılacak', group: 'unstarted', color: '#fff', order: 1 }])),
-      http.get(`${B}/projects/:id/labels`, () => HttpResponse.json([])),
-      http.get(`${B}/projects/:id/cycles`, () => HttpResponse.json([])),
-      http.get(`${B}/projects/:id/modules`, () => HttpResponse.json([])),
-    )
+  it('meta: tek çağrıda (`/projects/meta`) tüm projelerin durum, etiket, cycle ve modülleri', async () => {
+    let calls = 0
+    const st = (p: string) => ({ id: `${p}-todo`, projectId: p, slug: 'todo', name: 'Yapılacak', group: 'unstarted', color: '#fff', order: 1 })
+    server.use(http.get(`${B}/projects/meta`, () => (calls++, HttpResponse.json({ states: [st(P1), st(P2)], labels: [], cycles: [], modules: [] }))))
     const r = await make().issues.meta()
+    expect(calls).toBe(1)
     expect(r.ok && r.data.states.map((s) => s.projectId)).toEqual([P1, P2])
   })
 

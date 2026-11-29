@@ -31,7 +31,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
       ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
       ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
-      ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
+      ['get', '/projects/meta'], ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
       ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],
       ['post', '/issues/{id}:set-parent'], ['post', '/issues/{id}/relations'], ['delete', '/issues/{id}/relations/{targetId}'], ['post', '/issues/{id}/comments'],
@@ -85,7 +85,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // Taşıma paketi (spec-0008)
       ['post', '/exports'], ['get', '/exports/{id}'], ['get', '/exports/{id}/events'], ['get', '/exports/{id}/download'], ['post', '/imports'], ['get', '/imports/{id}'], ['post', '/imports/{id}/apply'], ['get', '/imports/{id}/events'], ['get', '/imports/{id}/job'], ['delete', '/imports/{id}'],
       // İlk kurulum sihirbazı (setup)
-      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'],
+      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'], ['post', '/setup/claude-connect'], ['get', '/setup/claude-install'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)

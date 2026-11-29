@@ -62,6 +62,9 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return projects.list(principalOf(request), parse(PageQuery, request.query))
   })
 
+  // Statik yol `/projects/:id` parametrikinden önceliklidir; proje kimlikleri/kodları büyük harf ya da ULID olduğundan `meta` ile çakışmaz.
+  app.get('/projects/meta', { config: READ('project') }, async (request) => projects.meta(principalOf(request)))
+
   app.post('/projects', { config: { action: 'createProject', recordType: 'project', idem: 'optional' } }, async (request, reply) => {
     const w = projects.create(writeCtx(request), parse(CreateProjectInput, request.body))
     const body = audited(reply, w)

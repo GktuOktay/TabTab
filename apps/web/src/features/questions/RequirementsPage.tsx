@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, SortMenu, applyFilter, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
-import { ChatWithClaudeButton } from '../chatdock/RecordChat'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { usePlanRecords, useRefs } from '../../data'
 import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
@@ -13,6 +12,7 @@ import type { Requirement } from '@tabtab/domain'
 import { REQUIREMENT_SORT, SORT_KEYS } from './hooks'
 import { REQUIREMENT_STATUS, keyNumber } from './labels'
 import './questions.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const REQ_SERVER_SORT = ['updated', 'created', 'name', 'key']
 
@@ -146,7 +146,7 @@ export function RequirementsPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="isterler" />}
         crumbs={[{ label: 'Müşteri isterleri' }]}
         title="Müşteri isterleri"
         description="Her istek için durum, bağlı hedef ve hangi teslimde olduğu. Satıra tıklayınca kabul ölçütleri açılır."
@@ -196,7 +196,6 @@ export function RequirementsPage() {
         {open && (
           <div className="qa-req">
             <h3>{open.title}</h3>
-            <ChatWithClaudeButton recordType="requirement" recordId={open.id} onOpened={() => setOpenId(null)} />
             <p>
               <Lozenge tone={REQUIREMENT_STATUS[open.status].tone}>{REQUIREMENT_STATUS[open.status].label}</Lozenge>
             </p>

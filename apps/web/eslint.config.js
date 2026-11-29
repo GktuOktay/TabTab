@@ -29,6 +29,21 @@ export default [
           ],
         },
       },
+      // UI denetimi (2026-11-28): ui/ dışında çıplak input/select/textarea yok; ui/Form'daki Input, Select, Combobox, Checkbox, Toggle, FileInput kullanılır.
+      // Meşru istisna (ör. mono editör) için satır başına `eslint-disable-next-line no-restricted-syntax -- gerekçe`.
+      // Bu blok yukarıdakini ui/ ve test dışı dosyalar için ezer; style kuralları burada da yinelenir.
+      {
+        files: ['src/**/*.{ts,tsx}'],
+        ignores: ['**/*.test.{ts,tsx}', 'src/ui/**'],
+        rules: {
+          'no-restricted-syntax': [
+            'error',
+            { selector: "JSXAttribute[name.name='style']", message: "Satır içi style yasak (CSP style-src 'self'): sınıf ya da dyn() (ui/dyn.ts) kullan." },
+            { selector: "JSXSpreadAttribute > ObjectExpression Property[key.name='style']", message: 'style prop yasak (CSP).' },
+            { selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^(input|select|textarea)$/]", message: 'Çıplak <input>/<select>/<textarea> yasak: ui içindeki Input, Textarea, Select, Combobox, Checkbox, Radio, Toggle, FileInput, DatePicker kullanın.' },
+          ],
+        },
+      },
       // T-28 / spec-0001 §12.1: taşınan modüllerde bileşenler `useStore`'u doğrudan import edemez; veri `src/data` kancalarıyla gelir
       // (mock: store, http: TanStack Query). B2 ekranları (sohbet, belge, diyagram, git, ajan işleri) kapsam dışıdır ve mock'ta kalır.
       {

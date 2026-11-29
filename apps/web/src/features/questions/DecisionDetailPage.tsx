@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, Lock } from 'lucide-react'
-import { Button, DetailLayout, Input, Lozenge, Modal, Radio, Textarea } from '../../ui'
+import { Button, DetailLayout, Lozenge, Radio, LoadingState } from '../../ui'
 import { useActions, useCustomerView, useDecision, useQuestion, useQuestions, useRefs, useSpecs } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import type { Decision } from '@tabtab/domain'
@@ -74,33 +74,13 @@ function bestOption(d: Decision): string {
 
 function DecisionPanel({ d }: { d: Decision }) {
   const scopedTo = useScopedTo()
-  const navigate = useNavigate()
-  const { acceptDecision, supersedeDecision, createSpecFromDecision } = useActions()
+  const { acceptDecision } = useActions()
   const [busy, setBusy] = useState(false)
   const [signErr, setSignErr] = useState('')
   const st = DECISION_STATUS[d.status]
   const [choice, setChoice] = useState(bestOption(d))
-  const [open, setOpen] = useState(false)
-  const [title, setTitle] = useState('')
-  const [reason, setReason] = useState('')
-  const [err, setErr] = useState('')
   const chosen = d.options.find((o) => o.id === d.chosenOptionId)
 
-  const submitSupersede = async () => {
-    if (!title.trim()) return setErr('Yeni kararın başlığını yazın.')
-    setBusy(true)
-    const r = await supersedeDecision(d.id, { title, reason })
-    setBusy(false)
-    if (!r.ok) return setErr(r.reason)
-    setOpen(false)
-    navigate(scopedTo(`/kararlar/${r.data.id}`))
-  }
-  const makeSpec = async () => {
-    setBusy(true)
-    const r = await createSpecFromDecision(d.id)
-    setBusy(false)
-    if (r.ok) navigate(scopedTo(`/specler/${r.data.id}`))
-  }
   const accept = async () => {
     setBusy(true)
     setSignErr('')
@@ -143,35 +123,11 @@ function DecisionPanel({ d }: { d: Decision }) {
           </div>
         </div>
       )}
-      {d.status === 'accepted' && (
-        <Button loading={busy} onClick={() => void makeSpec()}>Spec taslağı aç</Button>
-      )}
       {d.status === 'superseded' && (
         <div className="qa-locked">
           <Lock size={14} strokeWidth={1.75} aria-hidden="true" /> Yerini aldı. {d.supersededBy && <Link to={scopedTo(`/kararlar/${d.supersededBy}`)}>Yeni karara git</Link>}
         </div>
       )}
-      {d.status !== 'superseded' && <Button onClick={() => setOpen(true)}>Yerini al</Button>}
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={`${d.key} yerine yeni karar`}
-        size="sm"
-        footer={
-          <>
-            <Button variant="subtle" onClick={() => setOpen(false)}>
-              Vazgeç
-            </Button>
-            <Button variant="primary" loading={busy} onClick={() => void submitSupersede()}>
-              Yeni karar öner
-            </Button>
-          </>
-        }
-      >
-        <p className="qa-muted">Eski karar silinmez; "yerini aldı" olarak işaretlenir ve yeni karara bağlanır.</p>
-        <Input label="Yeni kararın başlığı" required value={title} onChange={(e) => setTitle(e.target.value)} error={err || undefined} />
-        <Textarea label="Neden değişiyor?" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-      </Modal>
     </div>
   )
 }
@@ -200,10 +156,9 @@ export function DecisionDetailPage() {
   const nav = useRecordNav('decisions', id)
   const specIds = useDecisionSpecIds(d)
   const customerView = useCustomerView()
-  const { addDecisionComment } = useActions()
   const phase = usePhaseName(d?.phaseId ?? null, d?.projectId)
   const back = `/kararlar${search}`
-  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
+  if (status === 'loading') return <LoadingState />
   if (!d || !isVisible(d, { customerView })) return <NotFound what="Karar" back={back} />
   const st = DECISION_STATUS[d.status]
   const from = [...new Set([...d.links.from, ...(d.sourceQuestionId ? [d.sourceQuestionId] : [])])]
@@ -222,11 +177,11 @@ export function DecisionDetailPage() {
               {!customerView && <Lozenge>{DECISION_KIND[d.kind]}</Lozenge>}
             </>
           ),
-          description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}`,
+          description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}${d.decided ? ` · BookStack'te karara bağlanmış${d.decided.at ? ` (${fullDate(d.decided.at)})` : ''}` : ''}${d.originalTitle ? ` · özgün başlık: ${d.originalTitle}` : ''}`,
         }}
         actions={customerView ? undefined : <DecisionPanel key={`${d.id}-${d.status}`} d={d} />}
         links={<CauseChain from={from} to={to} />}
-        comments={<CommentList comments={d.comments} readOnly={customerView} onAdd={(t) => addDecisionComment(d.id, t).then((r) => r.ok)} />}
+        comments={<CommentList comments={d.comments} readOnly />}
       >
         <h3 className="qa-h">Bağlam</h3>
         <Prose text={d.context} hideCode={customerView} />

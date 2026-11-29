@@ -7,16 +7,16 @@ TabTab'ın tamamı (sunucu + ön yüz, **runner**, **çapa toplayıcı**, isteğ
 ```sh
 git clone <depo> && cd TabTab
 echo 'TABTAB_BACKUP_PUBKEY=age1...' > .env     # önerilir: yedek alıcı AÇIK anahtarı (age-keygen; aşağıda). Yoksa yedekler şifrelenemez, uyarı basılır
-docker compose up -d --build                    # http://localhost:3000 -> /baslangic sihirbazı süper admin oluşturur
-docker compose run --rm -T runner set-token < token.txt       # ajan token'ı (arayüzde Ajanlar'dan üretilir); runner o ana dek bekler
-docker compose run --rm -it runner claude login               # runner'daki Claude Code girişi (ya da .env: ANTHROPIC_API_KEY)
+docker compose up -d --build                    # http://localhost:7300 -> /baslangic sihirbazı süper admin oluşturur
+docker exec -i tabtab-single-runner-1 /usr/local/bin/runner-entrypoint set-token < token.txt       # ajan token'ı (arayüzde Ajanlar'dan üretilir); runner o ana dek bekler
+docker exec -it tabtab-single-runner-1 claude login               # runner'daki Claude Code girişi (ya da .env: ANTHROPIC_API_KEY)
 docker compose --profile tls up -d              # isteğe bağlı: Caddy + TLS (deploy/pki gerekir; .env: TABTAB_ORIGIN=https://tabtab.home.arpa TABTAB_RP_ID=tabtab.home.arpa)
 ```
 
 | Servis | Rol | Kullanıcı / sınır |
 |---|---|---|
 | `init` | tek seferlik: hacim sahipliği, `backup.pub` (`TABTAB_BACKUP_PUBKEY`'den) | root, yalnız CHOWN/FOWNER/DAC_OVERRIDE, sonra çıkar |
-| `tabtab` | sunucu + web, `127.0.0.1:3000` | 10001, salt okunur kök, tüm yetkiler atılı |
+| `tabtab` | sunucu + web, `127.0.0.1:7300` | 10001, salt okunur kök, tüm yetkiler atılı |
 | `anchor` | spool -> çapa günlüğü (`deploy/container/anchor-collect.sh`) | 10002, `network_mode: none` |
 | `runner` | ajanı uyandırır (Claude Code + git, `apps/runner`) | 10003, salt okunur kök, yetkisiz; Docker soketi YOK |
 | `caddy` (profil `tls`) | TLS, CSP, Host doğrulama | stok imaj, digest sabit |
@@ -33,7 +33,7 @@ Güvenlik farkları (ana makine runner'ına göre, bilerek):
 
 İmzalı sürüm yolu ve macOS sertleştirmesi aşağıdadır (değişmedi).
 
-Bu dizin Docker yığınını tanımlar (`compose.yaml`, `compose.local.yaml`, `Caddyfile`, `stack`). Her Docker ana makinesinde çalışır (Linux, macOS, Windows WSL; ADR-0008). **Yerel mod:** `TABTAB_LOCAL=1 ./stack up` → `http://localhost:3000` (TLS/Caddy yok, yalnız 127.0.0.1). `compose.yaml` ise macOS sertleştirmeli yığındır (Colima, Caddy + ad kısıtlı CA, `/Library/TabTab` çapa dizinleri); `./stack` komutları ikisinde de aynıdır.
+Bu dizin Docker yığınını tanımlar (`compose.yaml`, `compose.local.yaml`, `Caddyfile`, `stack`). Her Docker ana makinesinde çalışır (Linux, macOS, Windows WSL; ADR-0008). **Yerel mod:** `TABTAB_LOCAL=1 ./stack up` → `http://localhost:7300` (TLS/Caddy yok, yalnız 127.0.0.1). `compose.yaml` ise macOS sertleştirmeli yığındır (Colima, Caddy + ad kısıtlı CA, `/Library/TabTab` çapa dizinleri); `./stack` komutları ikisinde de aynıdır.
 
 Host kurulumu (Colima, ad kısıtlı CA, `pf`, çapa, ajan kullanıcısı, sınır kanıtı): [`host/KURULUM.md`](host/KURULUM.md).
 
@@ -54,7 +54,7 @@ chmod 600 ~/tabtab-backup.key
 ```sh
 cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TABTAB_VERSION, TABTAB_COMMIT
 ./stack up                              # cosign verify -> compose up
-# tarayıcıda http://localhost:3000 (yerel) ya da https://tabtab.home.arpa; sihirbaz /baslangic süper admin oluşturmanızı ister
+# tarayıcıda http://localhost:7300 (yerel) ya da https://tabtab.home.arpa; sihirbaz /baslangic süper admin oluşturmanızı ister
 ./stack doctor                          # salt okunur ortam denetimi (Docker, portlar; macOS'ta Colima/CA/ajan kullanıcısı da) + sıradaki adımlar
 ./stack reset-password                  # parola unutuldu: tek kullanımlık kod (10 dk); giriş ekranında "Parolamı unuttum"
 ./stack recover                         # isteğe bağlı passkey için kurtarma kodu
@@ -71,7 +71,8 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 |---|---|---|
 | `NODE_ENV` | `production` | `development`/`test` çapa, yedek dizinlerini kapatır |
 | `HOST`, `PORT` | `0.0.0.0`, `3000` | Dinleme adresi (yalnız Compose ağında yayınlanır) |
-| `TABTAB_ORIGIN` | `https://tabtab.home.arpa` | WebAuthn ve CSRF `Origin` karşılaştırması; yol içermez |
+| `TABTAB_PORT` | `7300` | Yalnız ANA MAKİNE portu (`127.0.0.1:<port>`); konteyner içi port 3000 kalır. 3000 başka projelerle (ör. Plane, başka bir frontend) çakışabildiği için varsayılan 7300; `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`. Eski bir `tabtab` yığını 3000'de kaldıysa aynı komut onu yeniden oluşturur; `./stack doctor` portu başka bir işlem tutuyorsa uyarır |
+| `TABTAB_ORIGIN` | `https://tabtab.home.arpa` (yerel: `http://localhost:${TABTAB_PORT}`) | WebAuthn ve CSRF `Origin` karşılaştırması; yol içermez |
 | `TABTAB_SESSION_IDLE_HOURS` | `12` | Oturum boşta kalma süresi (saat, kayan); mutlak süre 7 gün |
 | `TABTAB_RP_ID` | `tabtab.home.arpa` (yerel modda `localhost`) | İsteğe bağlı passkey için WebAuthn rp.id; boşsa `TABTAB_ORIGIN` ana makine adı. Dondurulmuş: değişirse tüm passkey'ler geçersiz olur |
 | `TABTAB_TRUSTED_PROXY` | `172.30.0.2/32` | Yalnız Caddy'nin Compose ağı adresi; `true`/loopback/geniş blok reddedilir |

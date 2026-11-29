@@ -54,6 +54,10 @@ export const Spec = z
     authorTokenId: Ulid.nullable().optional(),
     gateTokens: z.partialRecord(GateName, Ulid).optional(),
     decisionId: Ulid.nullable().optional(),
+    /** ADR-0009: dış sistemde (BookStack) imzalı/imzalanabilir görünen, TabTab'ta İMZALI SAYILMAYAN spec. Bilgi amaçlıdır; imza kapılarını etkilemez. */
+    externalSigned: z.strictObject({ status: z.enum(['signed', 'signable']), source: z.string(), at: z.string().nullable() }).nullable().optional(),
+    /** Başka türe taşınmış kayıt (örn. spec olarak aktarılmış inceleme → rapor): eski adres bu kayda yönlenir. */
+    movedTo: z.strictObject({ type: z.literal('report'), id: z.string(), key: z.string() }).nullable().optional(),
     /** Kapıyı yazan ajan id'si (gate -> agent). */
     gateAgents: z.partialRecord(GateName, z.string()).optional(),
     /** KR-1 / KA-35: sunucuda hesaplanır (`independent|same_token|same_os_user`). */

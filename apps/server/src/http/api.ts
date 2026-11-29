@@ -82,7 +82,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   app.decorateRequest('session', null)
 
   const limit = rateLimiters(app)
-  const ceoLimit = limit.make({ name: 'ceo', max: 600, windowMs: 60_000 })
+  const ceoLimit = limit.make({ name: 'ceo', max: config.ceoRatePerMin, windowMs: 60_000 })
   const tokenLimit = limit.make({ name: 'token', max: 120, windowMs: 60_000 })
   const tokenWriteLimit = limit.make({ name: 'token-write', max: 30, windowMs: 60_000 })
   const bearerAllowed = bearerSources(config.bearerSources)
