@@ -6862,7 +6862,6 @@
               "soru",
               "onay",
               "bildirim",
-              "sohbet",
               "bahsedilme",
               "ajan_raporu",
               "rapor"
@@ -7066,9 +7065,6 @@
               "bildirim": {
                 "$ref": "#/components/schemas/ChannelDelivery"
               },
-              "sohbet": {
-                "$ref": "#/components/schemas/ChannelDelivery"
-              },
               "bahsedilme": {
                 "$ref": "#/components/schemas/ChannelDelivery"
               },
@@ -7083,7 +7079,6 @@
               "soru",
               "onay",
               "bildirim",
-              "sohbet",
               "bahsedilme",
               "ajan_raporu"
             ],
@@ -7099,9 +7094,6 @@
                 "$ref": "#/components/schemas/ExternalDelivery"
               },
               "bildirim": {
-                "$ref": "#/components/schemas/ExternalDelivery"
-              },
-              "sohbet": {
                 "$ref": "#/components/schemas/ExternalDelivery"
               },
               "bahsedilme": {
@@ -7127,10 +7119,6 @@
                 "email": false,
                 "ntfy": false
               },
-              "sohbet": {
-                "email": false,
-                "ntfy": false
-              },
               "bahsedilme": {
                 "email": false,
                 "ntfy": false
@@ -7148,7 +7136,6 @@
               "soru",
               "onay",
               "bildirim",
-              "sohbet",
               "bahsedilme",
               "ajan_raporu"
             ],

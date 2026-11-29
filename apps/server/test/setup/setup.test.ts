@@ -193,6 +193,25 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
     }
   })
 
+  it('proje varsa proje adımı sihirbaz yapılmasa ve atlanmış olsa bile done sayılır (yüzdeye yansır); runner kartı için runnerPresent', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      type S = { percent: number; runnerPresent: boolean; steps: Array<{ id: string; status: string }> }
+      const st = async () => body<S>(await w.ceo('GET', '/setup'))
+      const before = await st()
+      expect(before.steps.find((x) => x.id === 'proje')?.status).toBe('pending')
+      expect(before.runnerPresent).toBe(true)
+      expect((await w.ceo('POST', '/setup/steps/proje:skip', { body: {} })).statusCode).toBe(200)
+      expect((await st()).steps.find((x) => x.id === 'proje')?.status).toBe('skipped')
+      await w.project('SR')
+      const after = await st()
+      expect(after.steps.find((x) => x.id === 'proje')?.status).toBe('done')
+      expect(after.percent).toBeGreaterThan(before.percent)
+    } finally {
+      await w.close()
+    }
+  })
+
   it('runner kodu yoksa tamamlanamaz (atlanır); importers/runner varlığı raporlanır', async () => {
     const w = await workEnv(layout().cfg)
     try {

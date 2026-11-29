@@ -93,7 +93,7 @@ describe('yapılandırılmamış: özellik kapalı', () => {
     const at = new Date('2026-11-18T12:00:00Z')
     expect(decideDelivery(p, { channel: 'soru', projectId: null, urgentApproval: false, at })).toMatchObject({ email: false, ntfy: false })
     expect(decideDelivery(p, { channel: 'onay', projectId: null, urgentApproval: true, at })).toMatchObject({ email: true, ntfy: true })
-    expect(decideDelivery(prefs({ external: external() }), { channel: 'sohbet', projectId: null, urgentApproval: false, at })).toMatchObject({ email: false, ntfy: false })
+    expect(decideDelivery(prefs({ external: external() }), { channel: 'bildirim', projectId: null, urgentApproval: false, at })).toMatchObject({ email: false, ntfy: false })
   })
 })
 
