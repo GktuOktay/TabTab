@@ -5,7 +5,7 @@ import { CircleHelp, FileText, Folder, Network, Pin, Scale, Search, SquareCheck,
 import { useAllProjects, useCustomerView } from '../../data'
 import { unwrap } from '../../data/records'
 import { DATA_SOURCE, repo, type SearchHitInfo, type SearchHitType } from '../../repo'
-import { Button, cx, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton } from '../../ui'
+import { Button, Combobox, cx, DateRange, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton, ToggleChip } from '../../ui'
 import { Marked, stripMarks } from './marked'
 import './search.css'
 
@@ -200,16 +200,15 @@ export function SearchPage() {
       </form>
 
       <div className="sr-filters" role="group" aria-label="Süzgeçler">
-        <Select
+        <Combobox
           label="Proje"
-          placeholder="Tüm projeler"
+          emptyLabel="Tüm projeler"
           value={project}
-          onChange={(e) => set({ project: e.target.value || null })}
+          onChange={(v) => set({ project: v || null })}
           options={projects.map((p) => ({ value: p.id, label: p.title }))}
         />
         <Select label="Durum" placeholder="Tüm durumlar" value={status} onChange={(e) => set({ status: e.target.value || null })} options={STATUS_OPTIONS} />
-        <Input label="Başlangıç" type="date" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value || null })} />
-        <Input label="Bitiş" type="date" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value || null })} />
+        <DateRange className="sr-dates" from={from} to={to} onChange={(r) => set({ from: r.from || null, to: r.to || null })} />
         <Select
           label="Sıralama"
           value={sort}
@@ -227,13 +226,13 @@ export function SearchPage() {
       </div>
 
       <div className="sr-types" role="group" aria-label="Tür">
-        <button type="button" className={cx('sr-chip', types.length === 0 && 'on')} aria-pressed={types.length === 0} onClick={() => set({ type: null })}>
+        <ToggleChip pressed={types.length === 0} onClick={() => set({ type: null })}>
           Tümü <span className="sr-n">{enabled ? sum : 0}</span>
-        </button>
+        </ToggleChip>
         {TYPE_ORDER.map((t) => (
-          <button key={t} type="button" className={cx('sr-chip', types.length === 1 && types[0] === t && 'on')} aria-pressed={types.length === 1 && types[0] === t} onClick={() => set({ type: t })}>
+          <ToggleChip key={t} pressed={types.length === 1 && types[0] === t} onClick={() => set({ type: t })}>
             {TYPES[t].plural} <span className="sr-n">{counts[t] ?? 0}</span>
-          </button>
+          </ToggleChip>
         ))}
       </div>
 

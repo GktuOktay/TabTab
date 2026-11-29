@@ -11,6 +11,7 @@ import type { Diagram, DiagramNode, DiagramNodeStatus as NodeStatus } from '@tab
 import { effectiveGraph, proposalToShow, type Mark } from './diagrams'
 import './arch.css'
 import { useScope } from '../../mocks/scope'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const STATUS_LABEL: Record<NodeStatus, string> = { done: 'Bitti', doing: 'Sürüyor', todo: 'Bekliyor', blocked: 'Engelli' }
 
@@ -423,7 +424,7 @@ export function ArchitecturePage() {
 
   return (
     <div className="arch">
-      <PageHeader title="Mimari" description="Diyagramlar: canvas, mermaid kodu, anlatım modu ve ajan önerileri." />
+      <PageHeader meta={<PageGuideButton id="mimari" />} title="Mimari" description="Diyagramlar: canvas, mermaid kodu, anlatım modu ve ajan önerileri." />
       {list.length === 0 || !current ? (
         <EmptyState title="Bu kapsamda diyagram yok" description={customerView ? 'Müşteri görünümünde yalnız müşteriye açık diyagramlar görünür.' : 'Ajan bir diyagram çizince burada listelenir.'} />
       ) : (

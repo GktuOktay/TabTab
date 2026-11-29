@@ -2,7 +2,7 @@ import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
-import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle } from '../../ui'
+import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle, buttonClass, LoadingState } from '../../ui'
 import { useActions, useCustomerView, useQuestion } from '../../data'
 import type { Question } from '@tabtab/domain'
 import { usePreferences } from '../../app/preferences'
@@ -118,14 +118,14 @@ function RoundProgress({ q }: { q: Question }) {
       </Link>
       <div className="qa-round-nav">
         {prev ? (
-          <Link className="btn subtle sm" to={to(prev)} rel="prev">
+          <Link className={buttonClass({ variant: 'ghost', size: 'sm' })} to={to(prev)} rel="prev">
             <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" /> Önceki
           </Link>
         ) : (
           <span />
         )}
         {next && (
-          <Link className="btn subtle sm" to={to(next)} rel="next">
+          <Link className={buttonClass({ variant: 'ghost', size: 'sm' })} to={to(next)} rel="next">
             Sonraki <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
           </Link>
         )}
@@ -212,7 +212,7 @@ function AnswerPanel({ q }: { q: Question }) {
           {q.status !== 'withdrawn' && <AnswerBand q={q} />}
           {q.status !== 'withdrawn' && <ChangeReports q={q} />}
           {q.status === 'decided' && q.decisionId && (
-            <Link className="btn" to={scopedTo(`/kararlar/${q.decisionId}`)}>
+            <Link className={buttonClass()} to={scopedTo(`/kararlar/${q.decisionId}`)}>
               Kararı aç
             </Link>
           )}
@@ -307,7 +307,7 @@ export function QuestionDetailPage() {
   const { addQuestionComment } = useActions()
   const phase = usePhaseName(q?.phaseId ?? null, q?.projectId)
   const back = `/sorular${search}`
-  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
+  if (status === 'loading') return <LoadingState />
   if (!q || !isVisible(q, { customerView })) return <NotFound what="Soru" back={back} />
   const st = QUESTION_STATUS[q.status]
   const links = {

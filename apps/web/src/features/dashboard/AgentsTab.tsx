@@ -4,7 +4,7 @@ import { Copy, KeyRound, ShieldAlert } from 'lucide-react'
 import type { Scope } from '@tabtab/domain'
 import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '../../data'
 import type { AgentAccount, AgentToken } from '../../repo'
-import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag } from '../../ui'
+import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag, LoadingState } from '../../ui'
 import { fullDate } from '../../mocks/format'
 import { AgentKitCard } from './AgentKitCard'
 import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenState } from './agentsLib'
@@ -40,7 +40,7 @@ export function AgentsTab() {
         <Link to="/yardim/mcp-baglantisi#token">Token kılavuzu</Link>
       </p>
       {status === 'error' && <div className="dash-warn" role="alert">{error ?? 'Ajanlar yüklenemedi.'}</div>}
-      {status === 'loading' && <p role="status" className="subtle">Yükleniyor…</p>}
+      {status === 'loading' && <LoadingState />}
       {agents.map((a) => (
         <Card key={a.id} aria-label={`Ajan ${a.displayName}`}>
           <div className="u-display-flex_gap-8_align-items-center_flex-wrap-wrap">
@@ -121,7 +121,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
                   <td><Lozenge tone={st.tone}>{st.label}</Lozenge></td>
                   <td>
                     {!t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
-                    {st.label === 'Etkin' && <Button size="sm" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
+                    {st.label === 'Etkin' && <Button size="sm" variant="danger" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
                     {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`${t.prefix} iptal et`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
                   </td>
                 </tr>
@@ -137,7 +137,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
         footer={
           <>
             <Button variant="subtle" onClick={() => setPausing(null)}>Vazgeç</Button>
-            <Button loading={busy} onClick={() => void pause()}>Duraklat</Button>
+            <Button variant="danger" loading={busy} onClick={() => void pause()}>Duraklat</Button>
           </>
         }
       >

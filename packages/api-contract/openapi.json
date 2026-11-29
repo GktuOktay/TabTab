@@ -4712,6 +4712,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "relatedTo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
         },
         "required": [
@@ -5028,6 +5033,34 @@
             "items": {
               "$ref": "#/components/schemas/Comment"
             }
+          },
+          "decided": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "at"
+            ],
+            "additionalProperties": false
+          },
+          "originalTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5492,6 +5525,62 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "externalSigned": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "signed",
+                  "signable"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "source",
+              "at"
+            ],
+            "additionalProperties": false
+          },
+          "movedTo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "report"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "key"
+            ],
+            "additionalProperties": false
           },
           "gateAgents": {
             "type": "object",
@@ -11953,6 +12042,10 @@
               "type": "string"
             }
           },
+          "subjectKey": {
+            "type": "string",
+            "maxLength": 80
+          },
           "untrusted": {
             "type": "object",
             "properties": {
@@ -16306,6 +16399,82 @@
         "required": [
           "data"
         ],
+        "additionalProperties": false
+      },
+      "ClaudeConnectResult": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "tokenId": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "ULID",
+            "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "command": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          }
+        },
+        "required": [
+          "agentId",
+          "tokenId",
+          "command",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "ClaudeConnectInput": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write:issues",
+                "write:questions",
+                "write:specs",
+                "write:comments",
+                "write:docs",
+                "write:approvals",
+                "gate:spec-critic",
+                "gate:appsec",
+                "gate:architecture-board"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "*"
+                ]
+              }
+            ]
+          },
+          "ttlDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
         "additionalProperties": false
       },
       "DecisionTimeline": {
@@ -43289,6 +43458,128 @@
             }
           },
           "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/claude-connect": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Claude'u tek tıkla bağla",
+        "description": "Ajanı (claude-code) ve token'ı oluşturur; düz token dönmez. Yanıttaki komut 10 dk geçerli, tek kullanımlık kodla kurulum betiğini indirir.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeConnectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeConnectResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/claude-install": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Claude kurulum betiği (tek kullanımlık)",
+        "description": "Kod tek kullanımlık ve 10 dk geçerlidir; ikinci istek ya da süre sonrası 404.",
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 20,
+              "maxLength": 80
+            },
+            "required": true,
+            "name": "code",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "description": "text/x-shellscript; token betiğin içindedir"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

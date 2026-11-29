@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Button, Input } from '../../ui'
+import { Button, Input, buttonClass } from '../../ui'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { AuthLayout } from './AuthLayout'
@@ -37,7 +37,7 @@ export function RecoveryPage() {
     return (
       <AuthLayout title="Parola sıfırlandı">
         <p className="auth-done" role="status">Yeni parolanız kaydedildi; tüm oturumlar kapatıldı. Şimdi giriş yapabilirsiniz.</p>
-        <Link className="btn" to="/giris">Girişe git</Link>
+        <Link className={buttonClass({ variant: 'primary' })} to="/giris">Girişe git</Link>
       </AuthLayout>
     )
   return (

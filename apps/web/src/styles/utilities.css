@@ -1,7 +1,5 @@
 /* Otomatik üretilen yardımcı sınıflar (T-33): satır içi style yerine. !important: satır içi stilin öncelik davranışını korur. */
 .u-align-self-center{align-self:center !important}
-.u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-6_align-items-center{all:unset !important;cursor:pointer !important;font-weight:500 !important;display:inline-flex !important;gap:6px !important;align-items:center !important}
-.u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-8_align-items-center{all:unset !important;cursor:pointer !important;font-weight:500 !important;display:inline-flex !important;gap:8px !important;align-items:center !important}
 .u-background-var-warning-bold{background:var(--warning-bold) !important}
 .u-color-var-brand{color:var(--brand) !important}
 .u-cursor-default{cursor:default !important}

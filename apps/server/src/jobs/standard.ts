@@ -112,7 +112,7 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
       schedule: { kind: 'daily', hour: 2, minute: 30 },
       run: async () => {
         const r = await backup.run()
-        return { ok: true, detail: { file: r.file, weeklyFile: r.weeklyFile, bytes: r.bytes, pruned: r.pruned } }
+        return { ok: true, detail: { file: r.file, weeklyFile: r.weeklyFile, monthlyFile: r.monthlyFile, bytes: r.bytes, pruned: r.pruned } }
       },
     })
   }

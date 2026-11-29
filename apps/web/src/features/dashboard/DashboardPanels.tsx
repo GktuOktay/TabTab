@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, Checkbox, ConfirmDialog, Lozenge, ProjectBadge, RelativeTime, Segmented, cx } from '../../ui'
 import { usePreferences } from '../../app/preferences'
@@ -38,9 +38,25 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
   const truncated = !!d.totals && grand > all.length
 
   const visibleItems = items.slice(0, shown)
+  // Cevaptan sonra kuyruk yeniden yüklenir ve onay penceresi kapanırken odağı tetikleyen satıra geri verir; tek rAF bu ikisinden
+  // önce çalışıp kaybolabilir. Hedef saklanır ve her render'dan sonra (satır yerindeyken ve odak orada değilken) yeniden uygulanır.
+  const wantFocus = useRef<{ id: string } | null>(null)
+  const applyFocus = () => {
+    const w = wantFocus.current
+    if (!w) return
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-qid="${CSS.escape(w.id)}"]`)
+    if (!el || document.querySelector('[role="dialog"]')) return
+    el.focus()
+    if (document.activeElement === el) wantFocus.current = null // bir kez yerleşti; kullanıcının sonraki odak hareketine karışma
+  }
+  useEffect(applyFocus)
   const focusRow = (id: string | null) => {
     if (!id) return
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`)?.focus())
+    const w = { id }
+    wantFocus.current = w
+    requestAnimationFrame(applyFocus)
+    window.setTimeout(applyFocus, 100)
+    window.setTimeout(() => { if (wantFocus.current === w) wantFocus.current = null }, 1500)
   }
   /** Tab / "Öneriyi seç": öneri tek seçimde şık, diğer türlerde önerilen değer (çoklu seçim, sıra, evet/hayır, sayı, tarih). */
   const answerRecommended = (q: NonNullable<QueueItem['question']>) => {
@@ -107,11 +123,11 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
     }
     if (x.approval) {
       const a = x.approval
-      if (a.type === 'imza' && a.specId) return <Button size="sm" variant="warn" aria-label={`İmzala: ${x.key}`} onClick={() => nav(x.to)}>İmzala</Button>
+      if (a.type === 'imza' && a.specId) return <Button size="sm" variant="primary" aria-label={`İmzala: ${x.key}`} onClick={() => nav(x.to)}>İmzala</Button>
       return (
         <>
           <Button size="sm" variant="primary" aria-label={`${a.title} onayla`} onClick={() => void decideApproval(a.id, 'approved')}>Onayla</Button>
-          <Button size="sm" aria-label={`${a.title} reddet`} onClick={() => onReject({ id: a.id, title: a.title })}>Reddet</Button>
+          <Button size="sm" variant="danger" aria-label={`${a.title} reddet`} onClick={() => onReject({ id: a.id, title: a.title })}>Reddet</Button>
         </>
       )
     }

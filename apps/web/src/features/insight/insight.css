@@ -21,3 +21,9 @@
 .gl-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .gl-form{display:flex;flex-direction:column;gap:8px;max-width:640px;margin-bottom:16px}
 .gl-form input,.gl-form textarea{font:inherit;width:100%;box-sizing:border-box}
+
+.ins-viz{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:4px 0}
+.ins-ring{margin:0;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:56px}
+.ins-ring figcaption{font:400 11px/14px Inter;color:var(--text-subtle);text-align:center}
+.ins-none{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;border:2px dashed var(--border);color:var(--text-subtlest)}
+.ins-claims{flex:1;min-width:120px;display:flex;flex-direction:column;gap:4px}

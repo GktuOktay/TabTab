@@ -1,5 +1,5 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, PageHeader } from '../ui'
+import { EmptyState, PageHeader, buttonClass } from '../ui'
 import { useProject } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
@@ -51,7 +51,7 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
         title={`${what} bulunamadı`}
         description="Adres yanlış olabilir ya da kayıt silinmiş olabilir."
         action={
-          <Link className="btn" to="/">
+          <Link className={buttonClass()} to="/">
             Sizi bekleyenlere dön
           </Link>
         }

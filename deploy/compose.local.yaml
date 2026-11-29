@@ -1,17 +1,19 @@
 # TabTab yerel mod (ADR-0008): tek makine, TLS ve Caddy YOK. Docker çalıştıran her makinede (Linux, macOS, Windows WSL) çalışır;
 # macOS'a özgü hiçbir şey gerekmez (Colima, /Library/TabTab, ayrı kullanıcı, pf: hepsi isteğe bağlı sertleştirmedir, host/KURULUM.md).
 #
-#   TABTAB_LOCAL=1 ./stack up        # compose.yaml + bu dosya; tarayıcıda http://localhost:3000
+#   TABTAB_LOCAL=1 ./stack up        # compose.yaml + bu dosya; tarayıcıda http://localhost:7300 (TABTAB_PORT ile değişir)
 #
 # Güvenlik: yayın YALNIZ 127.0.0.1'e bağlanır (başka cihaz erişemez). Başka cihazdan erişecekseniz Caddy ile TLS ekleyin (compose.yaml).
 # Not: Compose >= 2.24 gerekir (`!override`). Çapa günlüğü bu modda adlandırılmış hacimdedir: ana makinede root'un yazdığı BAĞIMSIZ çapa
 # yoktur; denetim zinciri kendi içinde doğrulanır ama dışarıdan kanıtlanmaz (macOS sertleştirmesi bunu ekler).
+# Proje adı değişmez (hacimler adlandırılmış: tabtab_tabtab-data ...). Eski sürümden kalan bir `tabtab` yığını 3000'de dinliyorsa
+# `TABTAB_LOCAL=1 ./stack up` onu yeni portla yeniden oluşturur (--remove-orphans); eski konteyner 3000'i tutmaz.
 name: tabtab
 
 services:
   tabtab:
     environment:
-      TABTAB_ORIGIN: http://localhost:3000
+      TABTAB_ORIGIN: http://localhost:${TABTAB_PORT:-7300}
       # WebAuthn rp.id (isteğe bağlı passkey): localhost. Değişirse kayıtlı passkey'ler geçersiz olur.
       TABTAB_RP_ID: localhost
       # Docker, 127.0.0.1 yayınında bağlantıyı ağ geçidi adresinden (172.30.0.1) gösterir; ajan (MCP) yerel istemciden gelir.
@@ -25,7 +27,7 @@ services:
       - tabtab-anchor-spool:/anchor-spool
       - tabtab-anchors:/anchors
     ports: !override
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${TABTAB_PORT:-7300}:3000"
     expose: !reset []
 
   caddy:

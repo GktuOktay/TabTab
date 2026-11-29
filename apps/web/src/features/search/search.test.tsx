@@ -120,7 +120,8 @@ describe('/ara (http)', () => {
     await screen.findByRole('listbox')
     fireEvent.change(screen.getByLabelText('Durum'), { target: { value: 'done' } })
     fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-11-01' } })
-    fireEvent.change(screen.getByLabelText('Proje'), { target: { value: P1 } })
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Proje' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Sunucu Projesi' }))
     fireEvent.click(await screen.findByRole('button', { name: /Belgeler/ }))
     await waitFor(() => {
       const last = calls.at(-1)!

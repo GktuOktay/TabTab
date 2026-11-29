@@ -4,6 +4,7 @@ import { Drawer } from './Drawer'
 import { Button } from './Button'
 import { Tabs } from './Tabs'
 import { EmptyState } from './EmptyState'
+import { ToggleChip } from './ToggleChip'
 import { cx } from './cx'
 
 export type NotificationKind = 'soru' | 'onay' | 'bildirim'
@@ -90,17 +91,17 @@ export function NotificationCenter({ open, onClose, items, tab, onTabChange, onR
           />
         </div>
         <div className="row u-padding-8-12_flex-wrap-wrap">
-          <button type="button" className={cx('chip', unreadOnly && 'on')} aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
+          <ToggleChip pressed={unreadOnly} onPressedChange={setUnreadOnly}>
             Okunmamış
-          </button>
+          </ToggleChip>
           {projectScope && (
-            <button type="button" className={cx('chip', projectScope.active && 'on')} aria-pressed={projectScope.active} onClick={projectScope.onToggle}>
+            <ToggleChip pressed={projectScope.active} onClick={projectScope.onToggle}>
               {projectScope.label}
-            </button>
+            </ToggleChip>
           )}
-          <button type="button" className={cx('chip', urgentOnly && 'on')} aria-pressed={urgentOnly} onClick={() => setUrgentOnly((v) => !v)}>
+          <ToggleChip pressed={urgentOnly} onPressedChange={setUrgentOnly}>
             Acil
-          </button>
+          </ToggleChip>
         </div>
         {shown.length === 0 ? (
           <EmptyState icon={Check} title="Hepsi bu kadar" description="Yeni bir şey gelince burada görürsünüz." />

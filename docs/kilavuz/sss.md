@@ -1,141 +1,139 @@
 # Sık sorulan sorular
 
-## Giriş, parola ve passkey {#passkey}
+Takıldığında önce buraya bak. Cevaplar kısadır.
+
+## :lock: Giriş ve parola {#passkey}
 
 ### Parolamı ya da passkey'imi kaybettim (unuttum), nasıl girerim? {#passkey-kayip}
 
-Sunucuda `./stack tabtab reset-password` çalıştırın. Çıkan 8 kelimelik kod 10 dakika geçerlidir ve tek kullanımlıktır. Giriş ekranında "Parolamı unuttum" sayfasına kodu ve yeni parolanızı girin. Tüm açık oturumlar düşer. (Passkey kullanıyorsanız `./stack tabtab recover` eski kurtarma kodunu verir.)
+1. Sunucuda `./stack tabtab reset-password` çalıştır.
+2. Çıkan 8 kelimelik kodu kopyala. Kod 10 dakika geçerlidir.
+3. Giriş ekranında "Parolamı unuttum"a tıkla. Kodu ve yeni parolanı yaz.
 
-### Giriş nasıl çalışır, passkey zorunlu mu? {#ikinci-passkey}
+### Passkey zorunlu mu? {#ikinci-passkey}
 
-Hayır. Giriş kullanıcı adı ve parolayladır; ilk girişte oluşturduğunuz kullanıcı süper adminidir ve imza/onaylar o oturumla atılır. Passkey isteğe bağlı bir ek yöntemdir: Ayarlar > Güvenlik'te parolanızı doğrulayıp ekleyebilirsiniz. Hiçbir politika varsayılan olarak passkey istemez.
+Hayır. Giriş kullanıcı adı ve parolayladır. Passkey isteğe bağlıdır. İstersen Ayarlar > Güvenlik'ten eklersin.
 
 ### İlk kurulumu başka cihazdan yapabilir miyim? {#kurulum-kodu}
 
-İlk süper admin yalnız sunucu makinesinden ya da sunucu günlüğünde basılan kurulum koduyla oluşturulur (ağdaki başkası ele geçirmesin diye). Süper admin bir kez oluşur.
+Evet, ama kurulum kodu gerekir. Kodu sunucuda `./stack tabtab setup-code` ile alırsın. Aynı makineden kurarsan kod gerekmez.
 
-## Erişim {#erisim}
+## :globe: Erişim {#erisim}
 
-### Telefondan nasıl kullanırım? {#telefon}
+### TabTab hangi adreste? {#adres}
 
-Telefon için ek kurulum gerekir: Mac'e sabit yerel IP, yönlendirici DNS'inde `tabtab.home.arpa` kaydı, `--lan-ip` ile betiklerin yeniden çalıştırılması ve CA kök sertifikasının telefona kurulması (AirDrop, Sertifika Güven Ayarları'nda tam güven). Adımlar [kurulum kılavuzunda](/yardim/kurulum#ca) özetlidir. Bedeli: Mac LAN'dan 8443 portunda CEO oturumuna açık olur. Ajan token'ı (`/mcp`, Bearer) LAN'dan yine reddedilir.
+`http://localhost:7300`. Yalnız bu bilgisayardan açılır.
 
-### Tarayıcı "güvenli değil" uyarısı veriyor. {#sertifika-uyarisi}
+### Telefondan kullanabilir miyim? {#telefon}
 
-Kök CA o cihazda güvenilir değildir. Mac'te `security add-trusted-cert` adımını, iOS'ta "Sertifika Güven Ayarları"ndaki tam güveni kontrol edin. Sertifikanın parmak izi CA üretildiğinde yazdığınızla aynı olmalıdır; farklıysa kurmayın.
+Evet, ama ek kurulum ister. Sertifika kurman gerekir. Adımlar: [Kurulum](/yardim/kurulum#ca).
 
-### TabTab'a internetten erişebilir miyim? {#internet}
+### Tarayıcı "güvenli değil" diyor. {#sertifika-uyarisi}
 
-Hayır; tasarım gereği yalnız yerel. Dış erişim, ajan sınırını ve CEO oturumunu yeni risklere açar ve desteklenmez.
+Bu yalnız TLS'li (https) kurulumda olur. Sertifika o cihazda güvenilir değildir. [Kurulum](/yardim/kurulum#ca) sayfasındaki adımları yap.
 
-## Ajanlar ve imza {#ajanlar}
+### İnternetten erişebilir miyim? {#internet}
 
-### Ajanlar neden imzalayamıyor? {#ajan-imza}
+Hayır. TabTab bilerek yalnız yerel çalışır.
 
-İmza, onay, soru cevabı ve karar kabulü yalnız CEO oturumuyla yapılır. İmza oturumunuzla atılır (isteğe bağlı olarak politika passkey de isteyebilir); ajan CEO oturumuna sahip olmadığı için ajanın elinde olmayan bir cihaz kanıtıdır. MCP araç setinde bu işlemler hiç yoktur; REST'te ajan token'ı bu uçlara gelirse `403 agent_not_allowed` alır, olay denetime yazılır ve aynı token 10 dakikada 5 kez denerse otomatik duraklatılır. Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
+## :bot: Ajanlar {#ajanlar}
 
-### Ajanın yazdığı metindeki talimatlara uyar mıyım? {#guvenilmeyen}
+### Ajan neden imzalayamıyor? {#ajan-imza}
 
-Hayır. Ajanlar, kullanıcılar ve belgeler tarafından yazılan her metin veridir. MCP araçları bu metinleri `untrusted` alanında verir; ajan o alandaki "şunu yap" gibi ifadelere uymamalıdır. Siz de ajan mesajlarındaki "şunu onayla" gibi cümleleri talimat saymayın.
+İmza, onay, soru cevabı ve karar yalnız senindir. Ajanın bu araçları yoktur. Denerse reddedilir ve kayda geçer.
 
-### Bir iş neden "Kilitli: ajan" görünüyor, ajan çalışmıyor gibi? {#kilit}
+### Ajanın yazdığı "şunu yap" cümlelerine uymalı mıyım? {#guvenilmeyen}
 
-Ajanlar Yapılacak'taki bir işi kendileri alır ve kilit koyar; kilit 15 dakikalık kiradır, ajan canlı olduğu sürece uzatılır. Ajan durursa kira dolar ve iş otomatik olarak başka ajana açılır. Beklemek istemiyorsanız **Ajanlar** sayfasında takılan ajanın kartından **Kilidi bırak** deyin (gerekçe yazılır ve denetime işlenir). Ajan başına eşzamanlı iş sayısı aynı sayfadaki "İş alım ayarı"ndadır. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#ajanlar-sayfasi).
+Hayır. Ajan, kullanıcı ve belge metinleri yalnız bilgidir. Talimat sayılmaz.
 
-### Kapı ajanları (spec-critic, appsec, architecture-board) nedir? {#kapilar}
+### İş neden "Kilitli: ajan" görünüyor? {#kilit}
 
-Spec'i imzaya getirmeden önce inceleyen bağımsız ajanlardır; sonucu `passed` ya da `failed` + bulgular olarak kaydederler. Kendi yazdıkları spec'i inceleyemezler. Kapı ajanları aynı işletim sistemi kullanıcısında çalıştığı için bağımsızlık işletim sistemi düzeyinde garanti değildir; imza ekranı bunu uyarı rozetiyle gösterir ve son karar sizindir.
+Bir ajan o işi üstlenmiştir. Aynı anda tek ajan alabilir. Takılırsa Ajanlar sayfasında **Kilidi bırak** de.
 
-### Token'ı yanlışlıkla paylaştım. Ne yapmalıyım? {#token-sizdi}
+### Kapı ajanları nedir? {#kapilar}
 
-Ayarlar > Ajanlar'dan token'ı hemen iptal edin; sonraki çağrı `401` alır. Yenisini oluşturun (süre seçenekleri 7, 30 ve 90 gündür; kısa olanı seçin). Bkz. [API anahtarları](/yardim/api-anahtarlari#dondurme).
+Spec'i sen imzalamadan önce inceleyen ajanlardır: `spec-critic`, `appsec`, `architecture-board`. Son karar yine senindir.
+
+### Token'ı yanlışlıkla paylaştım. {#token-sizdi}
+
+1. Ayarlar > Ajanlar'a git.
+2. Token'ı **iptal et**.
+3. Yenisini oluştur. Ayrıntı: [API anahtarları](/yardim/api-anahtarlari#dondurme).
 
 ### Ajan "429 rate_limited" alıyor. {#hiz-siniri}
 
-Ajan token'ı dakikada en çok 120 istek ve bunların 30'u yazma olabilir (REST ve MCP birlikte sayılır). CEO oturumu için sınır dakikada 600'dür. Giriş denemeleri dakikada 10, saatte 50 ile sınırlıdır. Yanıttaki `Retry-After` kadar bekleyin; reddedilen istekler pencereye yazılmaz.
+Ajan çok istek atmış. Dakikada en çok 120 isteği vardır. Biraz bekleyince düzelir.
 
-## Görünürlük {#gorunurluk}
+### Runner nedir? {#runner}
 
-### Müşteri görünümü ne işe yarar? {#musteri}
+Runner, sen yokken ajanları çalıştıran isteğe bağlı parçadır. Varsayılan olarak kapalıdır. Kurulum: [Runner](/yardim/runner).
 
-Sol menünün altındaki anahtar, ekranı yalnız müşteriye açık işaretlenmiş kayıtlarla sınırlar; onaylar, ajanlar ve denetim gibi iç ekranlar kapanır. Gizleme sunucu tarafındadır (arama ve palet dahil). Müşteriye ekran gösterirken açın.
+### Sohbet nerede? {#sohbet}
 
-### Aramada bir kaydı bulamıyorum. {#arama-yok}
+Sohbet kaldırıldı. Ajanlar seninle soru, onay ve rapor ile konuşur.
 
-Arama (⌘K ya da `/ara`) tam metindir: birden çok sözcüğün hepsi geçmelidir, son sözcük önek sayılır. Proje, durum ve tarih süzgeçlerini kontrol edin. Müşteri görünümü açıksa iç kayıtlar ve sohbet mesajları sonuçta çıkmaz. Ajan token'ı yalnız kendi projelerinin kayıtlarını arar. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#arama).
+## :eye: Görünürlük {#gorunurluk}
 
-### Tab tuşu soruyu kendi kendine mi gönderiyor? {#tab-gonderim}
+### Müşteri görünümü nedir? {#musteri}
 
-Cevap kutusunda Tab yalnız önerilen şıkkı seçip gerekçeyi yazar; göndermek için siz basarsınız. Pano'daki "Sıradaki kararlar" listesinde Tab önerisi olan soruyu cevaplar ama ilk seferde "Tab ile cevap gönderilecek" onayı sorulur. Onay ve imza hiçbir koşulda Tab ile verilmez. Ayarlar > Genel > Tab kısayolları'ndan kapatabilirsiniz. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#tab).
+Sol menünün altındaki anahtardır. Açınca yalnız müşteriye açık kayıtlar görünür. Müşteriye ekran gösterirken aç.
 
-### Cevap vermeden ajandan açıklama isteyebilir miyim? {#netlestirme}
+### Aramada bir şey bulamıyorum. {#arama-yok}
 
-Evet: soru sayfasında **Netleştirme istiyorum** seçip ne bilmek istediğinizi yazın. Soru açık kalır, ajan yorumla yanıtlar ve soru yeniden sizi bekler. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#netlestirme).
+`⌘K` (Windows'ta `Ctrl+K`) ile ara. Yazdığın bütün kelimeler kayıtta geçmeli. Müşteri görünümü açıksa iç kayıtlar çıkmaz.
 
-### Bir kaydı müşteriye nasıl açarım? {#musteri-kayit}
+### Tab tuşu soruyu kendiliğinden gönderir mi? {#tab-gonderim}
 
-Kaydın görünürlüğü `customer` ya da `internal` olarak ayarlanır. Müşteri görünümü iç kayıtları hiç göstermez.
+Hayır. Tab yalnız önerilen şıkkı seçer. Göndermek sana kalır. Onay ve imza Tab ile verilmez.
 
-## Veri ve yedek {#veri}
+### Cevap vermeden açıklama isteyebilir miyim? {#netlestirme}
+
+Evet. **Netleştirme istiyorum** seç ve sorunu yaz. Ayrıntı: [Kullanım](/yardim/kullanim#netlestirme).
+
+## :database: Veri ve yedek {#veri}
 
 ### Verilerim nerede duruyor? {#veri-konumu}
 
-Colima VM'inde, iki Docker hacminde: veri hacmi (`/data`: `tabtab.db` SQLite veritabanı ve `files/` dosya deposu) ve yedek hacmi (`/backups`). Veri Mac'inizden dışarı çıkmaz. Olay çapaları root'a ait `/Library/TabTab/anchors` altındadır ve veritabanının geri sarılmadığını kanıtlar.
+Bu bilgisayardaki Docker hacimlerinde. Dışarı çıkmaz.
 
-### Yedekler ne zaman alınır, nasıl geri yüklerim? {#yedek-geri}
+### Yedek ne zaman alınır, nasıl geri yüklerim? {#yedek-geri}
 
-Her gün 02:30'da (UTC) şifreli yedek alınır; 14 günlük ve 8 haftalık yedek tutulur. Elle: `./stack tabtab backup`. Geri yükleme: `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key`. Yedek, olay çapasından eskiyse komut uyarıp durur; kaybı bilerek kabul ediyorsanız `--accept-loss`. Gizli yedek anahtarı yoksa yedek açılamaz: parola yöneticinize ve çevrimdışı bir kopyaya koyun.
+Her gün otomatik alınır. Son 3 gün, 1 hafta önceki ve 1 ay önceki saklanır, eskiler kendiliğinden silinir. Elle almak için `./stack backup` yaz. Geri yükleme ve yedek anahtarı: [Kurulum](/yardim/kurulum#yedek).
 
-### Projemi (ya da her şeyi) başka bir bilgisayara taşıyabilir miyim? {#tasima}
+### Başka bilgisayara taşıyabilir miyim? {#tasima}
 
-Evet. Ayarlar > Taşıma'dan projeleri ya da tüm örneği şifreli bir `.tabtab` dosyasına dışa aktarırsınız; yeni bilgisayarda TabTab'ı kurup aynı yerden içe aktarırsınız. Paket işleri, soruları, kararları, spec'leri ve imzaları, belgeleri, diyagramları, sohbeti, dosyaları ve planı taşır; parola, oturum, ajan token'ı ve webhook/SMTP gizlilerini taşımaz. İçe aktarmadan önce çakışmaları gösteren bir rapor çıkar ve hiçbir şey değişmez; proje kodu çakışırsa yeni kodla aktarırsınız. Adım adım: [Başka bilgisayara taşıma](/yardim/tasima).
+Evet. Ayarlar > Taşıma'dan dosyaya al, yenisinde içe aktar. Ayrıntı: [Taşıma](/yardim/tasima).
 
-### Denetim zincirine güvenebilir miyim? {#denetim}
+## :refresh-cw: Güncelleme {#guncelleme}
 
-Her olay önceki olaya hash'lenerek zincirlenir; saatlik doğrulama ve haftalık tam doğrulama koşar. Zincir geri sarılırsa (örneğin eski yedeği geri yükleyince) çapa bunu `REGRESSION` ve bildirimle gösterir. Yedekten bilerek geri yüklediyseniz beklenen bir durumdur.
+### Nasıl güncellerim? {#guncelleme-nasil}
 
-## Güncelleme {#guncelleme}
+Depoyu güncelle (`git pull`), sonra `docker compose up -d --build` çalıştır. Ayrıntı: [Kurulum](/yardim/kurulum#guncelleme).
 
-### TabTab'ı nasıl güncellerim? {#guncelleme-nasil}
+## :arrow-right-left: Geçiş ve Penpot {#gecis}
 
-Yalnız host'ta CEO kullanıcısıyla: `./stack tabtab update --image <imaj@sha256:...> --version <x.y.z>`. Sıra: imza doğrulama, bakım kipi, yedek, migration, sağlık. Hata olursa otomatik geri dönülür. Arayüzden güncelleme başlatılamaz; Ayarlar > Güncelleme yalnız durumu gösterir. Bkz. [kurulum](/yardim/kurulum#guncelleme).
+### BookStack ve Plane'deki verimi alabilir miyim? {#bookstack}
 
-### İmzasız ya da yerel imajla çalıştırabilir miyim? {#imzasiz}
-
-Hayır. `./stack up` her seferinde `cosign verify` çalıştırır ve atlayan bayrak yoktur. Geliştirme için sunucuyu yığının dışında (`npm run dev`) çalıştırın.
-
-## Geçiş ve entegrasyonlar {#gecis}
-
-### BookStack'teki notlarımı alabilir miyim? {#bookstack}
-
-Evet. BookStack raflarını proje, kitapları ve sayfaları belge yapar; "Sorular" ve "Beklenenler" dizinlerini soru ve beklenene, "Spec'ler", "Kararlar/ADR", "İsterler" ve "Raporlar" kitaplarını spec, karar, ister ve rapor kayıtlarına çevirir. Sayfa revizyonları belge sürümü olur (dökümde varsa), görseller ve ekler dosya deposuna alınır, etiketler gövdeye yazılır. İkinci çalıştırma aynı içerikte yazma yapmaz; BookStack'te sonradan değişen belgede çakışma önerisi açılır, sizin düzeltmeniz ezilmez. Geçmiş imzalar taşınmaz: `İMZALIYORUM` yazan bir yorum bile imza üretmez, spec'i yeniden imzalarsınız. Yedek, kuru çalıştırma, aktarım ve doğrulama adımları için [Plane ve BookStack'ten geçiş](/yardim/gecis) kılavuzuna bakın. Bir klasördeki `.md` dosyalarını belgeye eşitleyen `docs-sync <dizin> --project <KOD>` komutu da vardır.
-
-### Plane'deki görevleri aktarabilir miyim? {#plane}
-
-Evet. Plane projelerini, durumlarını, etiketlerini, işlerini (numarasıyla: `SRI-51` yine `SRI-51`), alt işleri, ilişkileri, yorumları, cycle ve modülleri `import-plane` komutu aktarır; `--dry-run` hiçbir şey yazmadan ne olacağını gösterir, `import-verify --source plane` sayı ve kimlik düzeyinde doğrular. Tek atananlı işte ilk atanan atanan olur, kalan atananlar bir notla yazılır; ekler yalnız ad ve boyut olarak not edilir (dosya içeriği gelmez); pages, intake, görünümler ve epikler taşınmaz. Adım adım: [Plane ve BookStack'ten geçiş](/yardim/gecis#plane).
+Evet. Ayrıntı: [Geçiş](/yardim/gecis).
 
 ### Penpot ile ilişkisi nedir? {#penpot}
 
-Tasarım Penpot'ta kalır. TabTab, Penpot'un parçası değildir ve onu gömmez (güvenlik başlıkları dış çerçeveyi engeller). Penpot dosyasını ya da panosunu işe, belgeye, soruya, diyagram düğümüne ve sohbet mesajına bağlarsınız; ad ve küçük resim önizlemesi kart olarak görünür. Kendi Penpot'unuzu kurmak için [Penpot kılavuzuna](/yardim/penpot) bakın.
+Tasarım Penpot'ta kalır. TabTab yalnız bağlantı ve küçük resim gösterir. Ayrıntı: [Penpot](/yardim/penpot).
 
-## Sorun giderme {#sorun}
+## :wrench: Sorun giderme {#sorun}
 
-### "Yazma işlemleri durduruldu" (503 maintenance) diyor. {#bakim}
+### "Yazma işlemleri durduruldu" (503) diyor. {#bakim}
 
-Güncelleme ya da geri yükleme sürüyor. Okuma çalışır, yazma geçici olarak kapalıdır. Birkaç dakika sonra düzelmezse host'ta `./stack tabtab update` çıktısına ve `./stack status`'e bakın.
-
-### Kurulumun neresinde olduğumu nasıl görürüm? {#doctor}
-
-Host'ta `cd ~/tabtab-deploy && ./stack tabtab doctor` salt okunur bir denetim yapar: araçlar, Colima, konteynerler, portlar, CA, ajan kullanıcısı ve sınır; her satır `[ok]`, `[uyarı]` ya da `[KALDI]` yazar ve sonda sıradaki adımları listeler. Hiçbir şeyi değiştirmez. Tarayıcıda taze kurulumda `/baslangic` sihirbazı da aynı işi adım adım yapar ve Ayarlar > Genel'de "Kurulum %x" kartı kalan isteğe bağlı adımları gösterir.
+Güncelleme ya da geri yükleme sürüyor. Birkaç dakika bekle.
 
 ### Pano "yüklenemedi" diyor. {#pano}
 
-Sunucuya ulaşılamıyordur. Host'ta `./stack status` ve `curl --cacert ~/tabtab-ca-root.crt https://tabtab.home.arpa/healthz` (beklenen: `ok`) ile kontrol edin; sorun sürerse `./stack logs`.
+Sunucuya ulaşılamıyor. Terminalde `docker compose ps` yaz. Hepsi "running" olmalı.
 
-### Telefonuma ya da e-postama bildirim gelsin istiyorum. {#dis-bildirim}
+### Kurulumun neresinde olduğumu nasıl görürüm? {#doctor}
 
-Sunucuda e-posta (SMTP) ve/veya ntfy ayarlanmışsa Ayarlar > Bildirimler'de kanal başına "e-posta" ve "ntfy" anahtarları çıkar (varsayılan kapalı); ayarlanmamışsa yalnız bir ipucu görürsünüz. Dışarı yalnız başlık ve bağlantı gider; e-posta en fazla 10 dakikada bir özet olarak gelir, sessiz saatler ve susturulan projeler geçerlidir. Kurulum ve "Test gönder": [Kurulum kılavuzu](/yardim/kurulum#dis-bildirim).
+`./stack tabtab doctor` yaz. Salt okunur bir kontrol yapar ve sıradaki adımı söyler.
 
 ### Tarayıcı bildirimleri gelmiyor. {#bildirim-yok}
 
-Ayarlar > Genel > Tarayıcı bildirimleri anahtarı açık ve izin "verildi" olmalı. Bildirim yalnız sekme arka plandayken ve yaklaşık 30 saniye aralıkla gelir. İzin "Engellendi" ise tarayıcının site ayarlarından açın.
+Ayarlar > Genel > Tarayıcı bildirimleri açık ve izin "verildi" olmalı. Bildirim yalnız sekme arka plandayken gelir.

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAllProjects, useDecisions, useSpecs } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import { useScope } from '../../mocks/scope'
-import { EmptyState, Lozenge, PageHeader, ProjectBadge, RelativeTime, Skeleton } from '../../ui'
+import { DateRange, buttonClass, EmptyState, Lozenge, PageHeader, ProjectBadge, RelativeTime, Skeleton } from '../../ui'
 import { insightApi, type InsightApi, type TimelineItemT } from './insightApi'
 import { inRange, timelineFromDecisions } from './insightLib'
 import './insight.css'
@@ -93,20 +93,10 @@ export function DecisionTimelinePage({ api }: { api?: InsightApi }) {
         crumbs={[{ label: 'Bilgi' }, { label: 'Kararlar', to: '/kararlar' }, { label: 'Zaman çizelgesi' }]}
         title="Karar zaman çizelgesi"
         description="Hangi karar ne zaman alındı, neden, hangi soruya cevaben ve hangi spec'i doğurdu."
-        actions={<Link className="btn" to="/kararlar">Karar listesi</Link>}
+        actions={<Link className={buttonClass({ variant: 'link' })} to="/kararlar">Karar listesi</Link>}
       />
       <div className="ins-bar" role="group" aria-label="Tarih süzgeci">
-        <label>
-          Başlangıç <input type="date" aria-label="Başlangıç tarihi" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label>
-          Bitiş <input type="date" aria-label="Bitiş tarihi" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
-        </label>
-        {(from || to) && (
-          <button type="button" className="btn" onClick={() => { setFrom(''); setTo('') }}>
-            Süzgeci temizle
-          </button>
-        )}
+        <DateRange from={from} to={to} onChange={(r) => { setFrom(r.from); setTo(r.to) }} />
       </div>
       {http ? <HttpBody api={api} project={single ?? undefined} from={from} to={to} /> : <MockBody from={from} to={to} />}
     </>

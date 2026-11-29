@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChartColumn } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Issue } from '@tabtab/domain'
-import { Button, CsvExportButton, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
+import { Button, CsvExportButton, buttonClass, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedTo } from '../../mocks/scope'
 import { usePreferences } from '../../app/preferences'
@@ -17,6 +17,7 @@ import { IssueTabs, PeekDrawer } from './shell'
 import { saveIssuesView, useIssuesViewSync } from './viewPref'
 import { CalendarView, TableView, TimelineView } from './views2'
 import './issues.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const BUILTIN: SavedView[] = [
   { id: 'b-mine', label: 'Bana atanan', pinned: true, state: { q: '', facets: { assignee: ['ceo'] }, days: null, from: '', to: '', quick: [], conditions: [] } },
@@ -136,14 +137,14 @@ export function IssuesPage() {
   ]
 
   const header = (
-    <PageHeader
+    <PageHeader meta={<PageGuideButton id="isler" />}
       crumbs={[{ label: single ? scope.projects[0]!.title : 'Çalışma' }, { label: 'İşler' }]}
       title="İşler"
       description={data.unfiltered !== undefined ? `${shown.length} iş${data.unfiltered !== shown.length ? ` (toplam ${data.unfiltered})` : ''}` : `${data.total} iş${shown.length < data.total && !data.columns ? ` (${shown.length} yüklü)` : ''}`}
       actions={
         <>
           <LayoutSwitch value={layout} onChange={chooseLayout} />
-          {!customer && <Link className="btn" to={to('/raporlar')}><ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />Analitik</Link>}
+          {!customer && <Link className={buttonClass({ variant: 'link' })} to={to('/raporlar')}><ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />Analitik</Link>}
         </>
       }
     />
@@ -162,7 +163,7 @@ export function IssuesPage() {
     <>
       {header}
       <IssueTabs active="issues" />
-      <div className={`is-toolbar${layout === 'kanban' ? ' compact' : ''}`}>
+      <div className="is-toolbar compact">
         <FilterBar
           compact
           value={filter}

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Check, TriangleAlert } from 'lucide-react'
-import { Button, Card, Lozenge } from '../../ui'
+import { Button, Card, Lozenge, buttonClass } from '../../ui'
 import { Confetti, DoneBadge } from './art'
 import { STEP_ICON } from './panels'
 import type { SetupStatusT } from './setupApi'
@@ -54,7 +54,7 @@ export function NextStepsPanel({ status, onFinish, busy }: { status: SetupStatus
               <p className="sw-card-d">{c.text}</p>
               <div className="sw-card-f">
                 {s?.status === 'done' ? <Lozenge tone="done">Tamamlandı</Lozenge> : s?.status === 'skipped' ? <Lozenge tone="warn">Atlandı</Lozenge> : <Lozenge>Yapılmadı</Lozenge>}
-                <Link className="btn sm" to={c.to} aria-label={`${c.title}: ${s?.status === 'done' ? 'tekrar aç' : 'başla'}`}>{s?.status === 'done' ? 'Aç' : 'Başla'}</Link>
+                <Link className={buttonClass({ size: 'sm' })} to={c.to} aria-label={`${c.title}: ${s?.status === 'done' ? 'tekrar aç' : 'başla'}`}>{s?.status === 'done' ? 'Aç' : 'Başla'}</Link>
               </div>
             </li>
           )

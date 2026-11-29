@@ -1,79 +1,92 @@
 # API anahtarları ve token'lar
 
-TabTab'a iki tür kimlikle erişilir: sizin için **oturum çerezi**, ajanlar için **ajan Bearer token'ı**. Bu sayfa ikisini, token'ların nasıl oluşturulduğunu, saklandığını ve iptal edildiğini, git webhook gizli anahtarını ve REST kullanımını anlatır. Ajanı MCP ile bağlamak için [MCP bağlantısı](/yardim/mcp-baglantisi) sayfasına bakın.
+**Token**, Claude'un TabTab'a girmek için kullandığı anahtardır. Sen parolanla girersin. Ajanlar token ile girer.
 
-## Kimlik türleri {#turler}
+:::flow
+:user-round: Sen: parola
+:key-round: Ajan: token
+:shield-check: TabTab kontrol eder
+:::
+
+> ⚠️ Token bir parola gibidir. Sohbete, e-postaya, ekran görüntüsüne ya da repoya koyma.
+
+## :key-round: Token oluştur {#olusturma}
+
+Normalde bunu [Claude'u bağla](/yardim/mcp-baglantisi#baglan) düğmesi senin yerine yapar. Elle yapmak istersen:
+
+1. Ayarlar > **Ajanlar**'ı aç.
+2. Ajanı seç. Yoksa "Ajan ekle" de.
+3. **Token oluştur**'a bas.
+4. Süreyi seç. Kısa olan daha güvenlidir.
+5. Token'ı hemen kopyala. **Yalnız bir kez** gösterilir.
+
+> 💡 Token'ı kaybedersen geri getirilemez. Yenisini oluşturursun.
+
+## :lock: Nerede saklanır {#saklama}
+
+- Sende: yalnız senin okuyabileceğin bir dosyada ya da parola yöneticinde.
+- TabTab'ta: yalnız özeti. Düz hali hiçbir yerde yoktur.
+
+## :refresh-cw: Yenile (düzenli yap) {#dondurme}
+
+1. Aynı ajan için yeni bir token oluştur.
+2. Ajanın token dosyasını yeni değerle değiştir.
+3. `claude mcp list` yaz. **connected** görmelisin.
+4. Eski token'ı **iptal et**.
+
+## :trash-2: Sızdı mı? {#sizdi}
+
+1. Hemen eski token'ı **iptal et**. İptal kalıcıdır.
+2. Yenisini oluştur.
+
+> 💡 **Duraklat** geçicidir, geri açılır. **İptal** kalıcıdır.
+
+## :eye: Kim ne yaptı? {#denetim}
+
+Ayarlar > **Denetim**'de her token olayı ve ajanın her yazması kayıtlıdır. Token'ın kendisi görünmez, yalnız başı görünür.
+
+:::details Teknik ayrıntı
+### Kimlik türleri {#turler}
 
 | Tür | Kimin | Nasıl alınır | Ne yapabilir |
 |---|---|---|---|
-| **Oturum çerezi** (`__Host-tt_sid`) | CEO | Parola ile giriş (`/giris`; passkey isteğe bağlı) | Her şey: cevap, karar, imza, onay, ayarlar |
-| **Ajan Bearer token'ı** (`tt_agent_…`) | Ajan | Ayarlar > Ajanlar > Token oluştur | Yalnız verilen kapsam ve projelerde; CEO eylemleri hiçbir zaman |
+| **Oturum çerezi** (`__Host-tt_sid`) | CEO | Parola ile giriş (`/giris`) | Her şey |
+| **Ajan Bearer token'ı** (`tt_agent_…`) | Ajan | Ayarlar > Ajanlar > Token oluştur | Yalnız verilen kapsam ve projelerde. CEO eylemleri hiçbir zaman |
 
-Oturum çerezi `HttpOnly`'dir ve tarayıcıya aittir; betikler için tasarlanmamıştır. Yazma isteklerinde `X-CSRF-Token` ve tam eşit bir `Origin` başlığı gerekir. Betik ve ajan erişimi için Bearer token kullanılır. Bir istekte hem çerez hem Bearer gönderilirse `400 ambiguous_auth` döner. `/api/v1/auth/*` uçları Bearer kabul etmez.
+Oturum çerezi `HttpOnly`'dir. Yazma isteklerinde `X-CSRF-Token` ve eşit bir `Origin` ister. Bir istekte hem çerez hem Bearer varsa `400 ambiguous_auth` döner. Token biçimi: `tt_agent_<ULID>_<43 karakter>`.
 
-## Token oluşturma {#olusturma}
+Kapsam tablosu: [MCP bağlantısı](/yardim/mcp-baglantisi#kapsamlar). Kapsam ve proje sonradan değişmez. Farklı yetki için yeni token oluşturulur.
 
-Token oluşturma yalnız arayüzden ve **CEO oturumuyla** yapılır (ajan token'ı başka token üretemez); `curl` ile oluşturulamaz.
+### İzinli kaynaklar {#kaynaklar}
 
-1. Ayarlar > Ajanlar'da ajanı açın (yoksa "Ajan ekle").
-2. **Token oluştur**: kapsamları, projeleri ve süreyi seçin (arayüz 7, 30 ve 90 gün sunar; varsayılan 7; sunucu üst sınırı da 90 gündür).
-3. Oluştur'a basın (oturumunuz onay yerine geçer; politika/ek passkey seçtiyseniz tarayıcı passkey de ister).
-4. Düz token **yalnız o pencerede bir kez** gösterilir. Biçim: `tt_agent_<ULID>_<43 karakter>`. Belgelerde ve örneklerde hep `tt_agent_…` yazılır; gerçek bir değeri sohbete, issue'ya ya da repoya yapıştırmayın.
+Bearer token yalnız `TABTAB_BEARER_SOURCES` içindeki adreslerden kabul edilir (varsayılan `127.0.0.1,::1`). Kaynak listede değilse yanıt `401`'dir. Listeyi genişletmek ajan sınırını zayıflatır. Ayrıntı: `deploy/README.md`.
 
-Kapsam listesi için [MCP kılavuzundaki tabloya](/yardim/mcp-baglantisi#kapsamlar) bakın. Kapsam ve proje değiştirilemez; farklı yetki için yeni token oluşturulur.
+### Saklama ayrıntısı {#saklama-ayrinti}
 
-## Saklama {#saklama}
+Sunucuda token'ın SHA-256 özeti ve ilk 12 karakteri saklanır. Ajan tarafında dosya yolu `~/.config/tabtab/<ajan>.token`, izin 600. Sızıntı taraması: `npm run secrets:scan` ve CI'daki gitleaks `tabtab-agent-token` kuralı.
 
-- **Sunucuda** token'ın yalnız SHA-256 özeti ve görüntüleme öneki (ilk 12 karakter, listede görünür) saklanır. Düz token hiçbir yere yazılmaz; kaybolursa geri getirilemez.
-- **Ajan tarafında** token, yalnız sahibine açık bir dosyada (`~/.config/tabtab/<ajan>.token`, izin 600) ya da parola yöneticisinde durur. Komut satırına, ortam değişkenine kalıcı olarak, repoya, `.mcp.json` dosyasına ya da sohbete yazılmaz.
-- Depodaki bir sızıntı taraması (`npm run secrets:scan`, CI'daki gitleaks `tabtab-agent-token` kuralı) `tt_agent_` desenini arar.
+### Otomatik duraklatma {#otomatik}
 
-## İzinli kaynaklar (BEARER_SOURCES) {#kaynaklar}
+Aynı token 10 dakikada 5 kez bir CEO eylemini denerse sistem onu duraklatır.
 
-Bearer token'lar yalnız `TABTAB_BEARER_SOURCES` içindeki kaynak adreslerinden kabul edilir. Değer virgülle ayrılmış IPv4/IPv6 adresleri ya da CIDR bloklarıdır; varsayılan `127.0.0.1,::1`. Yani token çalınsa bile LAN'daki başka bir cihazdan kullanılamaz. Kaynak listede değilse yanıt, token yanlışmış gibi `401`'dir (hangi nedenle reddedildiği sızdırılmaz). Aynı liste git webhook'unu da sınırlar. CEO oturumu bu listeye bağlı değildir.
+### Webhook gizli anahtarı (git) {#webhook}
 
-Listeyi genişletmek ajan sınırını zayıflatır; `compose.yaml` içindeki değeri yalnız bilerek ve yalnız yerel adreslerle değiştirin. Ayrıntı: `deploy/README.md`.
+Git eşitlemesi Webhook modundaysa bağlantı kurulurken 64 karakterlik bir gizli anahtar üretilir. Yalnız bir kez gösterilir (Proje > Git sekmesi). Sunucu gövdenin HMAC-SHA256 değerini `X-TabTab-Signature` ile karşılaştırır.
 
-## Döndürme ve iptal {#dondurme}
+- Uç: `POST /api/v1/projects/<proje>/git/webhook`
+- Başlıklar: `X-TabTab-Signature: sha256=<hex>`, `X-GitHub-Event: push`, `Content-Type: application/json`
+- Gövde en çok 256 KB. Yanıt: `204`, imza yanlışsa `401`, kaynak izinsizse `403`.
 
-Token'ları düzenli yenileyin; süre dolunca zaten geçersiz olur. Döndürme adımları:
+Anahtar sızarsa depoyu yeniden bağla.
 
-1. Aynı ajan için yeni bir token oluşturun.
-2. Ajanın token dosyasını yeni değerle güncelleyin (dosya izni 600).
-3. Ajanın çalıştığını doğrulayın (`claude mcp list` → connected).
-4. Eski token'ı **iptal** edin (gerekçe yazılır).
+### REST kullanımı {#rest}
 
-Sızıntıdan şüpheleniyorsanız önce eski token'ı iptal edin, sonra yenisini oluşturun. İptal kalıcıdır; sonraki her çağrı `401` alır. **Duraklatma** geçicidir ve geri alınabilir. Aynı token 10 dakikada 5 kez CEO eylemi denerse sistem onu otomatik duraklatır.
-
-## Denetim {#denetim}
-
-Her token oluşturma, duraklatma, devam ve iptal olayı ile ajanın yaptığı her yazma (ve reddedilen deneme) değiştirilemez denetim zincirine yazılır: Ayarlar > **Denetim**. Kayıtlar token'ı önekiyle (örn. `tt_agent_01J9…`) gösterir, değerini asla göstermez. `GET /api/v1/audit` ve ajanın kendi kayıtları için MCP'de `get_my_audit` aynı veriyi verir. Zincir doğrulaması: `GET /api/v1/audit/verify`.
-
-## Webhook gizli anahtarı (git) {#webhook}
-
-Bir projeye git deposu bağlarken eşitleme **Yoklama** (5 dakikada bir) ya da **Webhook** olabilir. Webhook modunda bağlantı kurulurken 64 karakterlik bir gizli anahtar üretilir ve **yalnız bir kez** gösterilir (Proje > Git sekmesi). Sunucu, istek gövdesinin HMAC-SHA256 değerini bu anahtarla hesaplayıp `X-TabTab-Signature` başlığıyla karşılaştırır.
-
-- Uç: `POST /api/v1/projects/<proje>/git/webhook` (`<proje>` kimlik ya da proje kodu)
-- Başlıklar: `X-TabTab-Signature: sha256=<hex>`, `X-GitHub-Event: push` (ya da PR olayı), `Content-Type: application/json`
-- Kaynak: yalnız `TABTAB_BEARER_SOURCES` içindeki adresler; gövde en çok 256 KB
-- Yanıt: `204` başarıda; imza yanlışsa `401`; kaynak izinsizse `403`
-
-Anahtar sızarsa depoyu yeniden bağlayıp yeni anahtar üretin. Anahtarı repoya yazmayın.
-
-## REST kullanımı {#rest}
-
-Taban adres `https://tabtab.home.arpa/api/v1`. Örnekler yerel CA sertifikasını (`~/tabtab-ca.crt`) kullanır ve token'ı komut satırına yazmaz: `printf` kabuk yerleşiğidir, `curl -K -` yapılandırmayı standart girdiden okur.
+Taban adres `/api/v1`. Örnekler token'ı komut satırına yazmaz: `printf` kabuk yerleşiğidir, `curl -K -` yapılandırmayı standart girdiden okur.
 
 ```sh
-# Projeler (read kapsamı)
 printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/tabtab/backend-engineer.token)" \
   | curl -sS --cacert ~/tabtab-ca.crt -K - https://tabtab.home.arpa/api/v1/projects
 
-# İşler; sayfalama: yanıttaki nextCursor değerini cursor olarak geri verin
-printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/tabtab/backend-engineer.token)" \
-  | curl -sS --cacert ~/tabtab-ca.crt -K - 'https://tabtab.home.arpa/api/v1/issues?cursor=<nextCursor>'
-
-# İş oluşturma (write:issues kapsamı; ajan oluşturmalarında Idempotency-Key zorunlu)
 printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/tabtab/backend-engineer.token)" \
   | curl -sS --cacert ~/tabtab-ca.crt -K - -X POST https://tabtab.home.arpa/api/v1/issues \
       -H 'Content-Type: application/json' \
@@ -81,14 +94,13 @@ printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/tabtab/backend-e
       -d '{"projectId":"<proje-kimliği>","title":"Örnek iş"}'
 ```
 
-Notlar:
+- `Idempotency-Key`: 8-128 görünür ASCII karakter. Aynı anahtarla farklı gövde `422 idempotency_mismatch`, anahtarsız ajan oluşturması `428 idempotency_required` verir.
+- Güncelleme uçları `If-Match` ister (`ETag` başlığından).
+- Hatalar `application/problem+json` olarak gelir. Sık kodlar: `401`, `403 scope_missing`, `403 agent_not_allowed`, `404`, `422`, `429`, `503`.
+- Ajan token'ı dakikada 120 istek (30'u yazma), CEO oturumu 600 istekle sınırlıdır.
+- Token ile **yapılamayanlar**: soru cevaplama, karar kabulü, imza, onay kararı, silme, ajan ve token yönetimi.
 
-- `Idempotency-Key`: 8-128 görünür ASCII karakter. Aynı anahtarla aynı istek yeniden denenebilir; aynı anahtarla farklı gövde `422 idempotency_mismatch` verir; ajan oluşturmasında anahtar yoksa `428 idempotency_required`.
-- Güncelleme ve eylem uçları `If-Match` ister (`ETag` yanıt başlığından); uyuşmazlıkta `412`/`409 version_conflict`.
-- Hatalar `application/problem+json` (RFC 9457) olarak gelir; `code` alanı makine okunur koddur. Sık kodlar: `401 unauthenticated`, `403 scope_missing`, `403 agent_not_allowed`, `404 not_found` (proje kapsamı dışındaki kayıtlar da 404 verir), `422 validation_failed`, `429 rate_limited`, `503 maintenance`.
-- Ajan token'ı dakikada 120 istek (30'u yazma), CEO oturumu 600 istek ile sınırlıdır; `429` yanıtında `Retry-After` başlığına uyun.
-- Token ile **yapılamayanlar**: soru cevaplama, karar kabulü, imza, onay kararı, silme, ajan/token yönetimi. Bunlar `403 agent_not_allowed` döner ve denetime yazılır.
-- Git webhook imzası örneği (anahtar yerel bir dosyada; imza hesaplanırken anahtar kısa süre o sürecin argümanlarında görünür, bu yüzden yalnız kendi makinenizde deneyin):
+Git webhook imzası örneği:
 
 ```sh
 body='{"ref":"refs/heads/main"}'
@@ -97,12 +109,11 @@ curl -sS --cacert ~/tabtab-ca.crt -X POST https://tabtab.home.arpa/api/v1/projec
   -H 'Content-Type: application/json' -H 'X-GitHub-Event: push' -H "X-TabTab-Signature: sha256=$sig" -d "$body"
 ```
 
-## OpenAPI şeması {#openapi}
+### OpenAPI şeması {#openapi}
 
-Tüm uçlar, istek ve yanıt şemaları depoda `packages/api-contract/openapi.json` dosyasındadır (OpenAPI 3.1, taban `/api/v1`). Sunucu bu dosyayı HTTP ile sunmaz. Güncel haline şu komutla yeniden üretirsiniz:
+Şema depoda `packages/api-contract/openapi.json` dosyasındadır (OpenAPI 3.1). Yeniden üretmek için:
 
 ```sh
 npm run openapi -w packages/api-contract
 ```
-
-Şemayı Swagger UI, Postman ya da bir istemci üreticisine verebilirsiniz; `cookieAuth` ve `csrfToken` şemaları CEO oturumunu, `agentBearer` şeması ajan token'ını tanımlar.
+:::

@@ -2,7 +2,7 @@
 .topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-h);display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--border);z-index:40}
 .logo{display:flex;align-items:center;gap:8px;font:600 16px Inter,system-ui,sans-serif;color:var(--text);text-decoration:none;padding:4px 6px;border-radius:var(--r)}
 .logo:hover{background:var(--bg-hover)}
-.logo .tile{width:24px;height:24px;border-radius:var(--r);background:var(--brand);display:grid;place-items:center;color:#fff}
+.logo .tile{width:24px;height:24px;border-radius:var(--r);background:var(--brand);display:grid;place-items:center;color:var(--text-inverse)}
 .switch{display:flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:var(--r);cursor:pointer;font-weight:500;color:var(--text);border:0;background:none;font-size:14px}
 .switch:hover{background:var(--bg-hover)}
 .gsearch{flex:1;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:1px solid var(--border-input);border-radius:var(--r);color:var(--text-subtlest);background:var(--surface);cursor:text;font:14px Inter,system-ui,sans-serif;text-align:left}
@@ -29,7 +29,7 @@
 .nav.on{background:var(--bg-selected);color:var(--brand)}
 .nav .cnt{margin-left:auto}
 .side .grp-items .nav .cnt,.side-bottom .nav .cnt{background:var(--bg-neutral);color:var(--text-subtle)}
-.side .nav.on .cnt{background:var(--brand);color:#fff}
+.side .nav.on .cnt{background:var(--brand);color:var(--text-inverse)}
 .side-bottom{margin-top:auto;padding-top:16px;display:flex;flex-direction:column}
 .side-foot{margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .app.collapsed .side .txt,.app.collapsed .side .cnt{display:none}
@@ -77,6 +77,14 @@ a.sb{cursor:pointer}
 @media (max-width:480px){.topbar{gap:4px;padding:0 8px}.topbar .hide-xs{display:none!important}}
 
 /* Tab turu ipucu */
-.tab-tour{max-width:720px;margin:0 0 16px;padding:12px 14px;background:var(--surface-raised,var(--surface,#fff));border:1px solid var(--border);border-radius:8px;font-size:13px}
+.tab-tour{max-width:720px;margin:0 0 16px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:8px;font-size:13px}
 .tab-tour ul{margin:6px 0 10px;padding-left:18px}
 .tab-tour kbd{font:inherit;padding:0 4px;border:1px solid var(--border);border-radius:4px}
+
+/* dokunmatik: görsel boyut korunur, isabet alanı 44px (kabuk öğeleri, girdi kutuları) */
+@media (pointer:coarse),(max-width:640px){
+  .ibtn::after{content:"";position:absolute;inset:-6px}
+  .nav{height:auto;min-height:44px}
+  .input{min-height:44px}
+  .input input{align-self:stretch}
+}

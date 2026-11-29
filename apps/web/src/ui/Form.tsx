@@ -69,7 +69,11 @@ export function Field({ label, required, help, error, ok, className, children, h
 
 /* ---------- Input ---------- */
 
+export type FormSize = 'sm' | 'md'
+
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'>, FieldProps {
+  /** `sm`: yan panel için kompakt (≈28px). */
+  size?: FormSize
   /** Soldaki ikon (lucide). */
   icon?: ReactNode
   /** Girdi kutusuna ek sınıf. */
@@ -77,11 +81,11 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   /** Kutu için satır içi genişlik vb. */
 }
 
-export function Input({ label, required, help, error, ok, icon, className, boxClassName, id: idProp, disabled, ...rest }: InputProps) {
+export function Input({ label, required, help, error, ok, icon, className, boxClassName, size = 'md', id: idProp, disabled, ...rest }: InputProps) {
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
-        <div className={cx('input', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
+        <div className={cx('input', size === 'sm' && 'sm', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
           {icon}
           <input id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
         </div>
@@ -100,15 +104,17 @@ export function DatePicker(props: Omit<InputProps, 'type'>) {
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement>, FieldProps, Pick<AutoTextareaProps, 'ghost' | 'onAcceptGhost'> {
   /** maxLength verilmişse sağ altta "n / max" sayacı gösterilir. */
   counter?: boolean
+  /** `sm`: yan panel için kompakt. */
+  size?: FormSize
 }
 
-export function Textarea({ label, required, help, error, ok, className, counter, id: idProp, value, maxLength, disabled, ...rest }: TextareaProps) {
+export function Textarea({ label, required, help, error, ok, className, counter, size = 'md', id: idProp, value, maxLength, disabled, ...rest }: TextareaProps) {
   const len = typeof value === 'string' ? value.length : 0
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
         <>
-          <div className={cx('input', invalid && 'invalid', disabled && 'disabled')}>
+          <div className={cx('input', size === 'sm' && 'sm', invalid && 'invalid', disabled && 'disabled')}>
             <AutoTextarea id={id} value={value} maxLength={maxLength} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
           </div>
           {counter && maxLength && (
@@ -132,16 +138,18 @@ export interface SelectOption {
 
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'>, FieldProps {
   boxClassName?: string
+  /** `sm`: yan panel için kompakt (≈28px). */
+  size?: FormSize
   options: SelectOption[]
   /** Boş seçenek metni (ör. "Seçin"). */
   placeholder?: string
 }
 
-export function Select({ label, required, help, error, ok, options, placeholder, className, boxClassName, id: idProp, disabled, ...rest }: SelectProps) {
+export function Select({ label, required, help, error, ok, options, placeholder, className, boxClassName, size = 'md', id: idProp, disabled, ...rest }: SelectProps) {
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
-        <div className={cx('input', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
+        <div className={cx('input', size === 'sm' && 'sm', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
           <select id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest}>
             {placeholder !== undefined && <option value="">{placeholder}</option>}
             {options.map((o) => (
@@ -159,19 +167,21 @@ export function Select({ label, required, help, error, ok, options, placeholder,
 
 /* ---------- Checkbox / Radio / Toggle ---------- */
 
-export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   label: ReactNode
   /** Kısmen seçili görünüm (toplu seçim başlığı için). */
   indeterminate?: boolean
+  /** `sm`: yan panel için kompakt. */
+  size?: FormSize
 }
 
-export function Checkbox({ label, indeterminate, className, ...rest }: CheckboxProps) {
+export function Checkbox({ label, indeterminate, size = 'md', className, ...rest }: CheckboxProps) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = Boolean(indeterminate)
   }, [indeterminate])
   return (
-    <label className={cx('check', className)}>
+    <label className={cx('check', size === 'sm' && 'sm', className)}>
       <input ref={ref} type="checkbox" aria-checked={indeterminate ? 'mixed' : undefined} {...rest} />
       <span>{label}</span>
     </label>

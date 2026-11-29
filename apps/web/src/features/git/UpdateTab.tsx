@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DATA_SOURCE } from '../../repo'
-import { Card, EmptyState, Lozenge, type LozengeTone } from '../../ui'
+import { Card, EmptyState, Lozenge, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitApi, type UpdateStatusT } from './gitApi'
 import '../dashboard/dashboard.css'
 
@@ -28,7 +28,7 @@ export function UpdateTab({ api }: { api?: GitApi }) {
 
   if (!a) return <EmptyState title="Güncelleme durumu yalnız sunucu modunda" description="Bu sekme gerçek sunucuya bağlıyken çalışır." />
   if (error) return <div className="dash-warn" role="alert">{error}</div>
-  if (!st) return <p role="status" className="subtle">Yükleniyor…</p>
+  if (!st) return <LoadingState />
 
   return (
     <div className="dash-grid">

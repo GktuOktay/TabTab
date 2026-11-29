@@ -1,185 +1,170 @@
 # Kurulum kılavuzu
 
-Bu sayfa kurulumun özetidir. Komutların tamamı, beklenen çıktıları ve geri alma adımları depodaki asıl belgededir: [`deploy/host/KURULUM.md`](../../deploy/host/KURULUM.md). Özetle ilerleyin, ayrıntı gerektiğinde o belgeye bakın. Betikleri **siz** çalıştırırsınız; her betik `--dry-run` ile önce ne yapacağını yazar.
+TabTab'ı bilgisayarına kurmak tek komuttur. Bir kez yaparsın.
 
-## Tek komutla kurulum {#tek-komut}
+:::flow
+:download: Docker'ı kur
+:terminal: Tek komutu çalıştır
+:globe: Tarayıcıda aç
+:::
 
-TabTab'ın tamamı (sunucu, ön yüz, runner, çapa toplayıcı, isteğe bağlı Caddy) depo kökündeki tek `compose.yaml` içindedir. Başka bir bilgisayara taşımak için depoyu klonlayıp şunu çalıştırmanız yeterlidir:
+## :list-checks: Özet {#ozet}
+
+- :download: Docker lazım.
+- :terminal: `docker compose up -d --build` komutu yeter.
+- :user-round: Tarayıcıda admin hesabını oluşturursun.
+- :archive: Yedek anahtarı önerilir.
+- :plug: Sonra Claude'u bağlarsın.
+
+## :rocket: Kur {#tek-komut}
+
+1. **Docker'ı** kur ve aç. Mac ve Windows için [Docker Desktop](https://www.docker.com/products/docker-desktop/), Linux için Docker Engine.
+2. TabTab klasöründe bir terminal aç.
+3. Bu komutu yapıştır. İlk seferde birkaç dakika sürer.
+4. Tarayıcıda `http://localhost:7300` adresini aç.
+5. Karşılama sihirbazında kullanıcı adı ve parola seç. Parola en az 12 karakter olmalı. Bu hesap süper admindir.
 
 ```sh
 docker compose up -d --build
 ```
 
-Kaynaktan derler; kayıt defteri, cosign, ana makine yolu, Colima ya da launchd gerekmez. Tüm durum adlandırılmış Docker hacimlerindedir, yayın yalnız `127.0.0.1:3000` adresindedir. Tarayıcıda `http://localhost:3000` açın; kurulum sihirbazı süper admin oluşturmanızı ister.
+> 💡 Her şey yalnız bu bilgisayarda çalışır. Ağdaki başka cihazlar erişemez.
 
-- **Yedek anahtarı (önerilir):** `age-keygen` ile anahtar üretin, açık anahtarı (`age1...`) depo kökündeki `.env` dosyasına `TABTAB_BACKUP_PUBKEY=age1...` olarak yazın, gizli anahtarı parola yöneticinize koyun. Yazmazsanız yığın yine başlar ama yedekler şifrelenemez ve alınmaz; sihirbaz ve günlük bunu uyarır.
-- **Runner (ajan):** arayüzde Ajanlar'dan token üretin; `docker compose run --rm -T runner set-token < token.txt` ile runner'a verin (token ortam değişkenine konmaz, hacimde 0600 dosyadır). Claude girişi: `docker compose run --rm -it runner claude login` (ya da `.env` içine `ANTHROPIC_API_KEY`). Token gelene dek runner bekler; sunucudaki Runner anahtarı varsayılan kapalıdır.
-- **TLS (isteğe bağlı):** `deploy/pki` hazırsa `docker compose --profile tls up -d` ve `.env` içine `TABTAB_ORIGIN=https://tabtab.home.arpa`, `TABTAB_RP_ID=tabtab.home.arpa`.
-- **Çapa:** toplayıcı ayrı bir konteynerdir. Ana makinedeki root çapasına göre bağımsızlığı daha zayıftır (Docker erişimi olan hacmi değiştirebilir); haftalık özeti (`tabtab-anchors` hacmindeki `weekly-*.txt`) başka bir yere kopyalamanız önerilir.
-- Aynı portları kullandığı için eski `./stack` yığınıyla aynı anda çalıştırmayın. Güvenlik farklarının tam listesi: [`deploy/README.md`](../../deploy/README.md).
+## :archive: Yedek anahtarı (önerilir) {#yedek}
 
-Aşağıdaki Colima, CA, `pf` ve ajan kullanıcısı adımları yalnız ana makine sertleştirmeli, imzalı sürüm yolunu (`./stack`) isteyenler içindir.
+Yedek anahtarı yoksa TabTab yedek **almaz**. Bir kez ayarla.
 
-## Gereksinimler {#gereksinimler}
+1. Terminalde `age-keygen` komutunu çalıştır.
+2. Çıkan **açık** anahtarı (`age1...`) TabTab klasöründeki `.env` dosyasına şöyle yaz: `TABTAB_BACKUP_PUBKEY=age1...`
+3. **Gizli** anahtarı parola yöneticine kaydet.
+4. Komutu yeniden çalıştır: `docker compose up -d --build`
 
-- Docker çalıştıran herhangi bir makine: Linux (Docker Engine), macOS, Windows (WSL + Docker Desktop). macOS şart değildir (ADR-0008).
-- Compose 2.24+, `age`, `cosign`; güncelleyici için Node 24 (`npm run build -w apps/server`).
-- **Hızlı yerel kurulum (önerilen):** `TABTAB_LOCAL=1 ./stack up`, tarayıcıda `http://localhost:3000`. TLS/Caddy yok, yayın yalnız `127.0.0.1`. Ağdaki başka cihazlar erişemez.
-- **İsteğe bağlı sertleştirme (macOS):** ayrı yönetici olmayan kullanıcı (`tabtab-agent`), Colima, `pf`, çapa dizinleri, ad kısıtlı CA ile `https://tabtab.home.arpa`. Aşağıdaki Colima/CA/çapa adımları yalnız bunu isteyenler içindir; Homebrew: `colima docker docker-compose age cosign openssl jq`; Docker Desktop'sız çalışmak bu modda önerilir.
-- Telefondan ya da başka cihazdan erişmek isterseniz TLS (Caddy) ve sabit yerel IP gerekir.
-- TabTab imajı GitHub'daki `release` iş akışından çıkan imzalı imajdır; imza doğrulanmadan yığın başlamaz.
+> ⚠️ Gizli anahtarı kaybedersen yedekler açılamaz.
 
-## Yerel derleme {#yerel-derleme}
+Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz.
 
-Henüz imzalı bir imaj yayımlanmadıysa (ya da yalnızca denemek istiyorsanız) imajı depodan kendi makinenizde derleyebilirsiniz. Docker ve Compose 2.24+ yeterlidir; `release.env`, `cosign` ve `age` gerekmez.
+Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir.
+
+## :user-check: Passkey (isteğe bağlı) {#passkey}
+
+Parola yeter. Passkey zorunlu değildir. İstersen Ayarlar > **Güvenlik**'ten eklersin.
+
+## :plug: Claude'u bağla {#claude}
+
+1. `http://localhost:7300/baslangic?s=ajan` adresini aç.
+2. **Claude'u bağla** düğmesine bas.
+3. Çıkan komutu kopyala ve terminale yapıştır.
+
+Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
+
+## :refresh-cw: Güncelleme {#guncelleme}
+
+1. TabTab klasöründe depoyu güncelle: `git pull`
+2. Aynı kurulum komutunu yeniden çalıştır.
+
+```sh
+docker compose up -d --build
+```
+
+Verilerin silinmez.
+
+## :wrench: Sorun giderme {#sorun-giderme}
+
+| Ne oluyor | Ne yap |
+|---|---|
+| Sayfa açılmıyor | `docker compose ps` yaz. Hepsi "running" olmalı. Değilse komutu yeniden çalıştır. |
+| Parolamı unuttum | `./stack tabtab reset-password` çalıştır. Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. |
+| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `./stack tabtab setup-code` çalıştır. Çıkan kodu yaz. |
+| Port 7300 dolu | Teknik ayrıntıdaki "Port" bölümüne bak. |
+| Her şey karışık | `./stack tabtab doctor` salt okunur bir kontrol yapar. Neyin eksik olduğunu yazar. |
+
+:::details Teknik ayrıntı
+### Port, TLS ve çapa {#port}
+
+- **Port:** varsayılan `7300`. Değiştirmek için: `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`.
+- **TLS (isteğe bağlı):** `deploy/pki` hazırsa `docker compose --profile tls up -d`. `.env` içine `TABTAB_ORIGIN=https://tabtab.home.arpa` ve `TABTAB_RP_ID=tabtab.home.arpa` yaz.
+- **Çapa:** olay zincirinin kanıtını tutan ayrı bir konteynerdir. Haftalık özeti (`tabtab-anchors` hacmindeki `weekly-*.txt`) başka bir yere kopyala.
+- Eski `./stack` yığınıyla aynı anda çalıştırma. Aynı portları kullanırlar. Tam liste: `deploy/README.md`.
+
+### Gereksinimler {#gereksinimler}
+
+Docker çalıştıran her makine olur: Linux, macOS, Windows (WSL ve Docker Desktop). Compose 2.24 ya da üstü gerekir.
+
+### Yerel derleme {#yerel-derleme}
+
+Henüz imzalı bir imaj yoksa imaj depodan derlenir:
 
 ```sh
 cd deploy
-TABTAB_LOCAL=1 TABTAB_BUILD=1 ./stack up      # imajı derler (tabtab:local), başlatır, sağlık denetimini bekler
-./stack tabtab logs                            # son satırda "İlk kurulum" kodu (süper admin için)
+TABTAB_LOCAL=1 TABTAB_BUILD=1 ./stack up
+./stack tabtab logs
 ```
 
-Sonra tarayıcıda `http://localhost:3000` adresini açın; kurulum sihirbazı süper admin oluşturmanızı ister. Aynı makineden kod gerekmez, başka cihazdan kurarsanız günlükteki kod gerekir. Sonraki komutlarda (`down`, `status`, `logs`) da `TABTAB_LOCAL=1 TABTAB_BUILD=1` ön ekini kullanın.
+Bu modda imza doğrulaması yoktur. Yalnız kendi makinende dene. Başkasına dağıtma.
 
-- **İmza doğrulaması yoktur.** `./stack` her seferinde "yerel derleme: imza doğrulaması YOK, yalnız bu makine" uyarısını basar. Bu mod yalnız kendi makinenizde denemek içindir; ağa açmayın, başkasına dağıtmayın. Üretim için imzalı imaj kullanın.
-- **Yedek anahtarı:** `deploy/backup.pub` yoksa `age-keygen` (ana makinede yoksa derlenen imajdakiyle) ile bir anahtar çifti üretilir; **gizli anahtar `deploy/backup.key` dosyasına** yazılır (yalnız sahibine açık, git dışı). Bu dosyayı güvenli bir yere taşıyın; yedekleri yalnız o açar. Anahtar üretilemezse boş bir yer tutucu bağlanır ve kurulum sihirbazı yedek adımını uyarı olarak gösterir; yığın yine başlar.
-- **Veri hacmi:** `/data` adlandırılmış Docker hacmidir (Docker Desktop, Colima ve Linux'ta aynı); sahiplik imajdan gelir, elle `chown` gerekmez. Hacmi ana makine klasörüne bağlamayın.
-- **Güncelleme:** depoyu güncelleyip aynı komutu yeniden çalıştırın; imaj yeniden derlenir, veri hacmi kalır.
+### Süper admin ve kurulum kodu {#admin}
 
-## Mimari {#mimari}
+Süper admin bir kez oluşur. Aynı makineden kod gerekmez. Başka cihazdan kuruyorsan sunucu günlüğündeki kodu gir: `./stack tabtab logs tabtab | grep "kurulum kodu"`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
 
-TabTab tek bir yerel yığındır (yerel modda tek konteyner, `http://localhost:3000`). macOS sertleştirmeli kurulumda Colima sanal makinesinde iki konteyner (TabTab sunucusu ve Caddy) çalışır. Caddy `https://tabtab.home.arpa` adresini sunar. Adres yalnız bu Mac'ten (`127.0.0.1`) erişilir, ad kısıtlı bir yerel CA ile imzalanır. Veri (SQLite, dosyalar, şifreli yedekler) VM'deki hacimlerde durur. Ajanlar yalnız `/mcp` ve REST API'ye kendi token'larıyla bağlanır; Docker soketine ve CEO dosyalarına erişemez.
+### Mimari {#mimari}
 
-## Adımların özeti {#ozet}
+Yerel modda tek yığındır: sunucu, ön yüz, runner ve çapa toplayıcı. Tüm veri adlandırılmış Docker hacimlerindedir. Ajanlar yalnız `/mcp` ve REST API'ye kendi token'larıyla bağlanır.
 
-Numaralar asıl belgedeki bölümlerdir.
+### Sertleştirilmiş macOS kurulumu {#colima}
 
-1. **Ön koşullar** (0): Homebrew paketleri. **Docker Desktop'ı kaldırın** (1).
-2. **Çapa dizinleri** (2, sudo): `install-anchor.sh` olay zincirinin dışarıda kanıtlanmasını sağlar. Colima'dan önce yapılır.
-3. **Colima** (3): `apply-colima-config.sh` ve `colima start`. Telefon istiyorsanız `--lan-ip` verirsiniz.
-4. **Ad kısıtlı CA** (4): `deploy/host/ca/make-intermediate-ca.sh`; ardından `test-name-constraints.sh` dört satırın hepsini GEÇTİ vermeli.
-5. **CA'yı güvenilir yapma** (5): Mac anahtar zincirine (`security add-trusted-cert`) ve telefona.
-6. **Ad çözümleme ve 443 yönlendirmesi** (6, sudo): `install-hosts.sh` ve `install-pf.sh`.
-7. **Yedek anahtarı** (7): `age-keygen`; açık anahtar `deploy/backup.pub` olur, gizli anahtarı parola yöneticinize koyun.
-8. **Yığını başlatma** (8): `./stack up`. Her seferinde `cosign verify` çalışır; atlayan bayrak yoktur.
-9. **Sınır zamanlayıcısı** (9) ve **ajan kullanıcısı** (10, sudo).
-10. **Süper admin** (sihirbazın 1. adımı), **ajan token'ı** (12) ve (macOS sertleştirmesinde) **sınır kanıtı** (13). Sihirbaz (`/baslangic`) çekirdekte yalnız karşılama, süper admin ve (isteğe bağlı) yedek bilgisidir. Proje, Claude bağlantısı (tek tıkla, tüm projeler, 1 yıl), bildirimler, sistem kontrolü ve runner "Sonraki adımlar" kartlarından açılan isteğe bağlı sihirbazlardır; veri aktarımı (`/baslangic/aktarim`, [geçiş kılavuzu](/yardim/gecis)) ve Penpot (`/baslangic/penpot`) kendi ayrı sihirbazlarıdır. Hiç proje oluşturmadan da kurulum tamamlanır.
-11. Her aşamada `./stack tabtab doctor` eksikleri ve sıradaki adımı listeler.
+İsteyen için: Colima, ayrı yönetici olmayan `tabtab-agent` kullanıcısı, `pf` ve ad kısıtlı CA ile `https://tabtab.home.arpa`. Adımlar ve geri alma komutları `deploy/host/KURULUM.md` dosyasındadır. Betikler `--dry-run` ile önce ne yapacağını yazar. Her adımda `./stack tabtab doctor` sıradaki adımı söyler.
 
-## Colima ve ayrı ajan kullanıcısı {#colima}
+### Telefon ve sertifika (CA) {#ca}
 
-Colima, Docker'ı bir VM içinde çalıştırır; soket (`~/.colima/default/docker.sock`) yalnız CEO kullanıcısına aittir. Bu yüzden `./stack` komutlarını yalnız CEO kullanıcısı çalıştırır ve ajan kullanıcısı konteynerleri durduramaz, veritabanına dokunamaz. Colima yalnız `127.0.0.1` üzerinde dinlemelidir: `lsof -nP -iTCP -sTCP:LISTEN` çıktısında `*:` ya da `0.0.0.0` görmemelisiniz.
-
-`tabtab-agent` kullanıcısı `create-agent-user.sh` ile açılır: yönetici değildir, sudo yetkisi yoktur, ev dizini 0700'dür. Claude Code **yalnız bu kullanıcıda** kurulur ve çalışır. Sınır, `verify-boundary.sh` ile iki modda (CEO ve ajan oturumundan) kanıtlanır; ajan oturumundan `docker ps` hata vermeli, CEO yolları okunamamalıdır.
-
-## Caddy CA'sı ve telefon {#ca}
-
-`make-intermediate-ca.sh`, yalnız `tabtab.home.arpa` adı için sertifika verebilen bir kök ve ara CA üretir (`example.com` gibi başka bir ad için geçerli sertifika çıkmaz). Dosyalar `~/tabtab-deploy/pki/` altındadır ve Caddy'ye salt okunur bağlanır; bu dizin yoksa Caddy ve `./stack up` başlamaz.
-
-Mac'te kök sertifika yalnız TLS için güvenilir yapılır:
+Telefonda kullanmak için TLS ve sabit yerel IP gerekir. Kök sertifika Mac'te şöyle güvenilir yapılır:
 
 ```sh
 security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db ~/tabtab-ca-root.crt
 ```
 
-**Telefon (iOS):** `~/tabtab-ca-root.crt` dosyasını AirDrop ile gönderin; Ayarlar'da "Profil indirildi" > Yükle; sonra Ayarlar > Genel > Hakkında > Sertifika Güven Ayarları'ndan kökü tam güvenilir yapın. Sertifikanın SHA-256 parmak izi, CA üretilirken yazdığınız değerle **birebir** aynı olmalıdır. Telefon için ayrıca `--lan-ip` ile Colima, `pf` ve sınır kontrolü betiklerini yeniden çalıştırmak ve yönlendirici DNS'ine `tabtab.home.arpa` kaydı eklemek gerekir; bedeli, Mac'in LAN'dan 8443 portunda CEO oturumuna açık olmasıdır (`/mcp` ve Bearer'lı istekler LAN'dan reddedilir).
+iOS'ta sertifikayı AirDrop ile gönder, Ayarlar > Genel > Hakkında > Sertifika Güven Ayarları'ndan tam güven ver. Parmak izi, CA üretirken yazdığın değerle aynı olmalıdır.
 
-## İlk giriş: süper admin {#admin}
-
-Tarayıcıda adresi açın (yerel mod: `http://localhost:3000`): taze kurulumda sizi **kurulum sihirbazı** (`/baslangic`) karşılar. 1. adım **Süper admin oluştur**: kullanıcı adı ve parola (en az 12 karakter) belirleyin. Oluşturduğunuz kullanıcı süper adminidir; imza ve onaylar bu oturumla yapılır. İlk kurulum yalnız sunucunun bulunduğu makineden yapılabilir; başka bir cihazdan kuruyorsanız sunucu günlüğünün başında basılan **kurulum kodunu** girin (sunucuda `./stack tabtab setup-code`; kod ayrıca günlükte de yazar: `./stack tabtab logs tabtab | grep "kurulum kodu"`). Kod veri hacminde `/data/setup-code.txt` dosyasına da yazılır; tek kullanımlıktır ve süper admin oluşunca silinir. Sihirbaz bu komutu sayfada kopyalanabilir olarak gösterir. Süper admin yalnız bir kez oluşturulur.
-
-Parolanızı unutursanız sunucuda `./stack tabtab reset-password` çalıştırın; verdiği 8 kelimelik kodu (10 dk, tek kullanım) giriş ekranındaki "Parolamı unuttum" sayfasında yeni parolayla girin (tüm oturumlar düşer).
-
-Kurulumun neresinde olduğunuzu ve sıradaki adımı görmek için istediğiniz an `./stack tabtab doctor` çalıştırın: salt okunur bir denetimdir (araçlar, Colima, konteynerler, portlar, CA, ajan kullanıcısı), Docker'ı ve portları denetler (macOS'ta ayrıca isteğe bağlı Colima/CA/ajan kullanıcısı; diğer sistemlerde bunlar atlanır); `[ok]`, `[uyarı]` ya da `[KALDI]` basar ve sıradaki adımları listeler; hiçbir şeyi değiştirmez.
-
-**Passkey isteğe bağlıdır:** istersen Ayarlar > **Güvenlik** sekmesinde parolanı yeniden doğrulayıp passkey ekleyebilirsin; girişte ek seçenek olur, onay politikalarında "passkey ile onay" kipi seçilebilir. Hiçbir yerde zorunlu değildir. Ayrıntı: [kullanım kılavuzu](/yardim/kullanim#guvenlik), karar kaydı `docs/mimari/ADR-0008-parola-girisi-super-admin.md`.
-
-## Passkey (isteğe bağlı) {#passkey}
-
-Passkey zorunlu değildir (ADR-0008). Eklemek için Ayarlar > Güvenlik: parolanızı doğrulayın, cihazı kaydedin. Passkey'ler `TABTAB_RP_ID` alan adına bağlıdır (yerel kullanımda `localhost`, TLS'li kurulumda `tabtab.home.arpa`); değişirse kayıtlı passkey'ler geçersiz olur, parola girişi etkilenmez. Tarayıcı passkey için güvenli bağlam (https ya da `localhost`) ister.
-
-## Yedek {#yedek}
-
-Yedekler `age` ile şifrelenir; yalnız açık anahtar (`deploy/backup.pub`) sunucuya gider. Gizli anahtar (`~/tabtab-backup.key`) sizde kalır: parola yöneticinize ve çevrimdışı bir kopyaya koyun. Kaybederseniz yedekler açılamaz.
-
-- Sunucu her gün 02:30'da (UTC) otomatik yedek alır; 14 günlük ve 8 haftalık yedek tutulur.
-- Elle yedek: `./stack backup`
-- Dosyalar `tabtab-backups` hacmindeki `/backups` içinde, `daily-YYYYMMDD.db.age` adıyla durur.
-
-## Güncelleme ve geri yükleme {#guncelleme}
-
-Güncelleme yalnız host'ta, CEO kullanıcısıyla yapılır; arayüz yalnız durumu gösterir. Yeni sürümün imaj adresini GitHub release özetinden alın:
+### İmzalı güncelleme ve geri yükleme {#imzali-guncelleme}
 
 ```sh
 ./stack tabtab update --image ghcr.io/<sahip>/<repo>/tabtab@sha256:<digest> --version <x.y.z>
-```
-
-Sıra: imza doğrulama, bakım kipi (yazma 503), şifreli yedek ve geri dönüş anlık görüntüsü, imaj çekme, migration, başlatma, sağlık denetimi. Çıkış kodları: 0 kuruldu; 1 imza/politika reddi (hiçbir şey değişmedi); 2 otomatik geri dönüldü; 3 geri dönüş de başarısız (bakım açık kalır, `/backups/pre-update-*.db` dosyası silinmez, elle müdahale gerekir).
-
-Geri yükleme:
-
-```sh
 ./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key
 ```
 
-Olay çapası yedekten ilerideyse komut önce uyarır ve hiçbir şeyi değiştirmez; kaybı bilerek kabul ediyorsanız `--accept-loss` ekleyin.
+Güncelleme sırası: imza doğrulama, bakım kipi, yedek, migration, sağlık denetimi. Hata olursa otomatik geri dönülür. Olay çapası yedekten ilerideyse `restore` önce uyarır. Kaybı bilerek kabul edersen `--accept-loss` ekle.
 
-## Dış bildirim: e-posta ve ntfy (isteğe bağlı) {#dis-bildirim}
+### Dış bildirim: e-posta ve ntfy {#dis-bildirim}
 
-Varsayılan olarak bildirimler yalnız uygulama içinde ve tarayıcıda gelir. Dışarıya (e-posta ya da ntfy) bildirim yalnız sunucuda yapılandırırsanız çalışır; yapılandırmazsanız Ayarlar > Bildirimler'de yalnız bir ipucu görünür, anahtarlar çıkmaz.
-
-Ayarlar host'taki ortam dosyasında (`~/tabtab-deploy/.env`, Compose bunu okur) durur; **parola ve belirteç değer olarak değil, dosya yolu olarak verilir**:
+Varsayılan olarak bildirimler yalnız uygulama içinde ve tarayıcıdadır. E-posta ya da ntfy için host'taki `.env` dosyasına ayar yazılır. Parola ve belirteç değer olarak değil, dosya yolu olarak verilir:
 
 ```sh
-# E-posta (SMTP). TLS zorunludur: smtps:// ya da STARTTLS'li 587. Düz bağlantı yalnız localhost için kabul edilir.
 TABTAB_SMTP_HOST=smtp.example.com
 TABTAB_SMTP_PORT=587
 TABTAB_SMTP_USER=tabtab@example.com
-TABTAB_SMTP_PASS_FILE=/run/secrets/tabtab/smtp-pass   # tek satır, yalnız parola
+TABTAB_SMTP_PASS_FILE=/run/secrets/tabtab/smtp-pass
 TABTAB_MAIL_FROM=tabtab@example.com
-TABTAB_MAIL_TO=ben@example.com                        # virgülle birden çok alıcı
-# (ya da tek satırda: TABTAB_SMTP_URL=smtps://kullanici@smtp.example.com:465)
-
-# ntfy. Adres https olmalı (düz http yalnız localhost).
+TABTAB_MAIL_TO=ben@example.com
 TABTAB_NTFY_URL=https://ntfy.example.com
 TABTAB_NTFY_TOPIC=tabtab-gizli-konu
-TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token  # isteğe bağlı
+TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token
 ```
 
-Sır dosyalarını konteynere salt okunur bağlamak için `compose.override.yaml` içine `tabtab` servisi altında `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ekleyin (`chmod 600`). Sonra `./stack up`.
+Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `./stack up`. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
 
-Nasıl çalışır:
-
-- Ayarlar > Bildirimler'de kanal başına (Sorular, Onaylar, Sohbet vb.) **e-posta** ve **ntfy** anahtarı çıkar; ikisi de varsayılan **kapalı**dır.
-- **Sessiz saatler** ve **susturulan proje** dış bildirimi de keser; "acil onaylar aşsın" anahtarı açıksa acil geri alınamaz onaylar yine gelir.
-- İçerik asgaridir: yalnız bildirim başlığı ve bağlantısı. Ajanların yazdığı serbest metin, ek ve gizli bilgi dışarı çıkmaz.
-- E-posta **özet** olarak gelir: en fazla 10 dakikada bir tek e-posta, içinde biriken başlıklar. ntfy her bildirim için ayrı gider.
-- Gönderim hatasında 1 dk ve 5 dk sonra yeniden denenir (toplam 3 deneme); sonra "başarısız" kalır. Son teslimler aynı ekranda görünür.
-- **Test gönder** düğmesi yapılandırılmış kanallara tek bir deneme iletisi yollar (dakikada en fazla bir; denetim kaydına yazılır).
-
-## Sınırı doğrulama {#verify-boundary}
+### Sınırı doğrulama {#verify-boundary}
 
 ```sh
 ~/tabtab-deploy/verify-boundary.sh --ceo --out ~/tabtab-deploy/verify-ceo-$(date +%Y%m%d).txt
 ```
 
-Tüm satırlar GEÇTİ olmalı ve çıkış kodu 0 olmalıdır. CEO hesabında Claude Code çalışırken betik bilerek KALIR (ajan süreçleri CEO kullanıcısında olmamalıdır). Ajan oturumunda `~/verify-boundary.sh --agent --ceo-user <KULLANICI>` çalıştırılır. Betik her 30 dakikada bir zamanlayıcıyla da koşar (`install-boundary-check.sh`). CA bitişine 30 gün kala UYARI verir.
+Tüm satırlar GEÇTİ olmalı. CEO hesabında Claude Code çalışırken betik bilerek KALIR.
 
-## Sorun giderme {#sorun-giderme}
+### Ek sorun giderme {#sorun-giderme-ek}
 
-| Belirti | Neden ve çözüm |
+| Belirti | Çözüm |
 |---|---|
-| `pki/ eksik` | Ad kısıtlı CA üretilmemiş: `deploy/host/ca/make-intermediate-ca.sh` çalıştırın. |
-| `backup.pub yok` | Yedek alıcı anahtarı yok: `age-keygen -y ... > deploy/backup.pub`. |
-| `imza doğrulanamadı; yığın BAŞLATILMADI` | `release` işi bitmemiş ya da `release.env` içindeki `TABTAB_REPO`/`TABTAB_IMAGE` yanlış. Etiket değil, `@sha256:` digest'i gerekir. Doğru davranıştır, atlanamaz. |
-| `release.env yok` | `deploy/release.env.example` dosyasını `~/tabtab-deploy/release.env` olarak kopyalayıp doldurun. |
-| Tarayıcı sertifika uyarısı veriyor | Kök CA anahtar zincirinde güvenilir değil (adım 5) ya da telefonda "tam güven" açılmadı. |
-| `/mcp` Bearer'sız 401 yerine 403 dönüyor | Caddy kaynağı listede olmayan bir adresten görüyor: `./stack logs caddy` içinde `remote_ip` değerine bakın, yalnız VM/ağ geçidi adresini `Caddyfile` listesine ekleyin (LAN adresi asla). |
-| Kaynak IP yanlış çözülüyor / oran sınırı herkese aynı | Caddy'nin Compose ağı adresi 172.30.0.2 değil. `./stack down`, `docker network rm tabtab_tabtab-net`, `./stack up`. |
-| Sunucu açılmıyor, çıkış kodu 78 | Geçersiz ortam değişkeni (ör. `TABTAB_TRUSTED_PROXY` geniş blok). Mesajı okuyun; ayrıntı için `deploy/README.md`. |
-| Yazma işlemleri 503 `maintenance` veriyor | Güncelleme sürüyor ya da yarım kalmış; `./stack tabtab update` çıktısına bakın. |
-| `verify-boundary.sh --ceo` KALIYOR | CEO kullanıcısında Claude Code gibi ajan süreci çalışıyor; ajan işlerini `tabtab-agent` kullanıcısına taşıyın. |
-| Parolamı unuttum | `./stack tabtab reset-password` kodu + giriş ekranındaki "Parolamı unuttum". |
-| İlk kurulumda "yalnız bu makineden ya da kurulum koduyla" | Başka cihazdan kuruyorsunuz: sunucu günlüğündeki kurulum kodunu girin ya da sunucu makinesinden kurun. |
-
-Tam geri alma sırası ve her adımın geri alma komutu asıl belgenin sonundadır.
+| `imza doğrulanamadı; yığın BAŞLATILMADI` | `release.env` içindeki `TABTAB_REPO` ve `TABTAB_IMAGE` yanlış olabilir. Etiket değil `@sha256:` digest'i gerekir. |
+| Sunucu çıkış kodu 78 | Geçersiz ortam değişkeni. Mesajı oku, ayrıntı `deploy/README.md` dosyasındadır. |
+| Yazma 503 `maintenance` | Güncelleme sürüyor. `./stack tabtab update` çıktısına bak. |
+| Tarayıcı sertifika uyarısı veriyor | Kök CA güvenilir değil. Yukarıdaki CA bölümüne bak. |
+:::

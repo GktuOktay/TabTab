@@ -6,9 +6,11 @@ import { DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, So
 import { onlySortable } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import { SPEC_STATUS } from './mocks'
+import { ExternalSignedBadge } from './externalSigned'
 import { projectColumn, SPEC_SORT, sortKeys } from './scoped'
 import { SPEC_SERVER_SORT, useSpecRows } from './rows'
 import './specs.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const gateSummary = (s: Spec) => {
   const need = s.gates.filter((g) => g.status !== 'na')
@@ -39,7 +41,7 @@ export function SpecsListPage() {
       ),
     },
     ...projectColumn<Spec>(projects, multi),
-    { key: 'status', header: 'Durum', sortValue: (s) => s.status, render: (s) => <Lozenge tone={SPEC_STATUS[s.status].tone}>{SPEC_STATUS[s.status].label}</Lozenge> },
+    { key: 'status', header: 'Durum', sortValue: (s) => s.status, render: (s) => <><Lozenge tone={SPEC_STATUS[s.status].tone}>{SPEC_STATUS[s.status].label}</Lozenge>{s.externalSigned && <> <ExternalSignedBadge spec={s} /></>}</> },
     { key: 'version', header: 'Sürüm', render: (s) => `v${s.version}`, hideOnSmall: true },
     { key: 'lane', header: 'Hat', sortValue: (s) => s.lane, render: (s) => `Lane ${s.lane}`, hideOnSmall: true },
     { key: 'gates', header: 'Kapılar', render: gateSummary, hideOnSmall: true },
@@ -50,7 +52,7 @@ export function SpecsListPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="specler" />}
         title="Spec'ler"
         description="Taslak, kapı incelemeleri, imza bekliyor, imzalandı. İmza yalnız bu ekrandan, oturumlu süper admin tarafından atılır."
       />
