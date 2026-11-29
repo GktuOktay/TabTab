@@ -6,9 +6,11 @@ import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Pag
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import type { Risk } from '@tabtab/domain'
 import { riskLevel } from './mocks'
+import { HeatMatrix, StackedBar } from '../../ui/charts'
 import './dashboard.css'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { ProjectDot } from './parts'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const STATUS = { open: 'Açık', mitigating: 'Önlem sürüyor', accepted: 'Kabul edildi', closed: 'Kapandı' } as const
 const TONE = { Yüksek: 'err', Orta: 'warn', Düşük: 'def' } as const
@@ -72,8 +74,19 @@ export function RisksPage() {
   ]
   return (
     <>
-      <PageHeader title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
+      <PageHeader meta={<PageGuideButton id="riskler" />} title="Riskler" description="Olasılık ve etkiye göre; satıra tıklayınca ayrıntı açılır." />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} dateFilter searchLabel="Risklerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
+      <div className="risk-sum">
+        <StackedBar
+          label="Risk seviyeleri"
+          empty="Özetlenecek risk yok."
+          segments={[
+            { label: 'Yüksek', value: rows.filter((r) => riskLevel(r) === 'Yüksek').length, tone: 'danger' },
+            { label: 'Orta', value: rows.filter((r) => riskLevel(r) === 'Orta').length, tone: 'warning' },
+            { label: 'Düşük', value: rows.filter((r) => riskLevel(r) === 'Düşük').length, tone: 'success' },
+          ]}
+        />
+      </div>
       <div className="list-tools">
         <SavedViewsMenu list="riskler" />
         <CsvExportButton filename="riskler" columns={csvColumns} rows={rows} />
@@ -91,7 +104,7 @@ export function RisksPage() {
                   const v = p * i
                   return (
                     <div key={i} className={`cell ${v >= 15 ? 'h' : v >= 8 ? 'm' : 'l'}`}>
-                      {here.map((r) => <button key={r.id} aria-label={`${r.key} ${r.title} ayrıntısı`} onClick={() => setOpen(r.id)}>{r.key.replace('RİSK-', 'R')}</button>)}
+                      {here.map((r) => <button key={r.id} type="button" aria-label={`${r.key} ${r.title} ayrıntısı`} onClick={() => setOpen(r.id)}>{r.key.replace('RİSK-', 'R')}</button>)}
                     </div>
                   )
                 })}
@@ -109,6 +122,7 @@ export function RisksPage() {
             {multi && (<><dt>Proje</dt><dd><ProjectDot projectId={sel.projectId} name /></dd></>)}
             <dt>Seviye</dt><dd><Lozenge tone={TONE[riskLevel(sel)]}>{riskLevel(sel)}</Lozenge> ({sel.probability} × {sel.impact})</dd>
             <dt>Durum</dt><dd>{STATUS[sel.status]}</dd>
+            <dt>Konum</dt><dd><HeatMatrix items={[sel]} label="Bu riskin matristeki yeri" cell={20} /></dd>
             <dt>Önlem</dt><dd>{sel.mitigation}</dd>
             <dt>Sahip</dt><dd>{sel.ownerId ?? 'Atanmadı'}</dd>
             <dt>Güncellenme</dt><dd><RelativeTime value={sel.updatedAt} /></dd>

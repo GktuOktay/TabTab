@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { type BrowserContext, type Page } from '@playwright/test'
+import { expect, test as base } from './no-tour.js'
 import { CeoApi } from './ceo-api.js'
 import { CEO_RATE_PER_MIN } from './stack.js'
 

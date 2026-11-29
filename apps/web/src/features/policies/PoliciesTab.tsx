@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
-import { Button, Card, EmptyState, Lozenge, Modal, Select, type LozengeTone } from '../../ui'
+import { Button, Card, EmptyState, Lozenge, Modal, Select, type LozengeTone, LoadingState } from '../../ui'
 import { policyApi, type PolicyApi, type PolicyKindT, type PolicyListT, type PolicyModeT, type PolicyT } from './policyApi'
 import '../dashboard/dashboard.css'
 
@@ -73,7 +73,7 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
   if (!a) return <EmptyState title="Onay politikaları yalnız sunucu modunda" description="Bu sekme gerçek sunucuya bağlıyken çalışır." />
   if (error) return <div className="dash-warn" role="alert">{error}</div>
   const list = loaded?.scope === scope ? loaded.list : null
-  if (!list) return <p role="status" className="subtle">Yükleniyor…</p>
+  if (!list) return <LoadingState />
 
   const proj = projects.find((p) => p.id === scope)
   const open = (p: PolicyT) => {

@@ -11,7 +11,7 @@ import { encodeQr } from './qr'
 import { SetupGate } from './SetupGate'
 import { SetupResumeCard } from './SetupResumeCard'
 import { SetupWizard } from './SetupWizard'
-import { createMockSetupApi, type ClaudeConnectOptions, type SetupApi, type SetupEnvironmentT, type SetupStatusT } from './setupApi'
+import { createMockSetupApi, type SetupApi, type SetupEnvironmentT, type SetupStatusT } from './setupApi'
 import { SETUP_DONE_KEY } from './setupText'
 
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data })
@@ -252,7 +252,7 @@ describe('Sihirbaz', () => {
   })
 
   it('Claude tek düğme: tüm projeler + 365 gün istenir, komutta düz token yok, bağlantı kendiliğinden izlenir', async () => {
-    const claudeConnect = vi.fn((_o?: ClaudeConnectOptions) => ok({ agentId: 'claude-code', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', command: "curl -fsSL 'http://localhost:7300/api/v1/setup/claude-install?code=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG' | sh", expiresAt: '2026-11-23T10:10:00.000Z' }))
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => ok({ agentId: 'claude-code', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', command: "curl -fsSL 'http://localhost:7300/api/v1/setup/claude-install?code=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG' | sh", expiresAt: '2026-11-23T10:10:00.000Z' }))
     const watch = vi.fn((_id: string, cb: (e: 'connected') => void) => {
       setTimeout(() => cb('connected'), 10)
       return () => undefined
@@ -273,7 +273,7 @@ describe('Sihirbaz', () => {
   })
 
   it('Özelleştir: süre ve proje kapsamı; seçili projeler boşken bağlama kapalı; sunucu hatası gösterilir', async () => {
-    const claudeConnect = vi.fn((_o?: ClaudeConnectOptions) => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkiniz yok.', status: 403 }))
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkiniz yok.', status: 403 }))
     renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
     await screen.findByRole('heading', { name: "Claude'u bağla" })
     fireEvent.click(screen.getByText('Özelleştir'))

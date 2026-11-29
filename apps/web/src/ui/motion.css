@@ -1,0 +1,52 @@
+/* Hareket katmanı: hafif, hızlı, anlamlı. Token'lar styles/tokens.css'te (--dur-*, --ease-*, --elev-*).
+   "Hareketi azalt" (OS) ve Ayarlar > Hareket (Azaltılmış/Kapalı) tokens.css'teki kurallarla bu dosyayı da susturur. */
+
+/* rota girişi: sayfanın doğrudan çocukları hafifçe belirir; ilk altısı kademeli */
+@keyframes mo-in{from{opacity:0;transform:translateY(6px)}}
+.content>:not(.cv-banner):not(.scrim):not(.drawer):not([role="dialog"]):not([role="alert"]):not([role="status"]){animation:mo-in var(--dur-slow) var(--ease-out) backwards}
+.content>:nth-child(3){animation-delay:30ms}
+.content>:nth-child(4){animation-delay:60ms}
+.content>:nth-child(5){animation-delay:90ms}
+.content>:nth-child(n+6){animation-delay:120ms}
+
+/* liste öğelerinde kademeli giriş: en çok ilk 12 öğe (gerisi gecikmesiz) */
+@keyframes mo-item{from{opacity:0;transform:translateY(8px)}}
+.stagger>*,.kpi-grid>*,.is-cards-grid>*,.ins-scores>*,.dash-prj>*,.cht-grid>*{animation:mo-item var(--dur-slow) var(--ease-out) backwards}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(2){animation-delay:30ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(3){animation-delay:60ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(4){animation-delay:90ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(5){animation-delay:120ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(6){animation-delay:150ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(7){animation-delay:180ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(8){animation-delay:210ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(9){animation-delay:240ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(10){animation-delay:270ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(11){animation-delay:300ms}
+:is(.stagger,.kpi-grid,.is-cards-grid,.ins-scores,.dash-prj,.cht-grid)>:nth-child(n+12){animation-delay:330ms}
+
+/* modal, çekmece, menü: yaylı ama kısa */
+@keyframes mo-pop{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+@keyframes mo-modal{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@keyframes mo-scrim{from{opacity:0}}
+.scrim.on{animation:mo-scrim var(--dur) var(--ease-out)}
+.modal{animation:mo-modal var(--dur-slow) var(--ease-spring);box-shadow:var(--elev-4)}
+.drawer{box-shadow:var(--elev-4);transition:transform var(--dur-slow) var(--ease-out)}
+.drawer.enter{animation:slidein var(--dur-slow) var(--ease-out)}
+.menu{animation:mo-pop var(--dur) var(--ease-out);transform-origin:top left;box-shadow:var(--elev-3)}
+
+/* kart hover yükselmesi (yalnız tıklanabilir kartlar; dokunmatikte hover yok sayılır) */
+.lift{transition:transform var(--dur) var(--ease-out),box-shadow var(--dur) var(--ease-out),border-color var(--dur)}
+@media (hover:hover){
+  .lift:hover,a.kpi:hover,.pcard:hover,.ins-score:hover{transform:translateY(-2px);box-shadow:var(--elev-2)}
+}
+a.kpi,.pcard,.ins-score{transition:transform var(--dur) var(--ease-out),box-shadow var(--dur) var(--ease-out)}
+a.kpi:active,.lift:active{transform:translateY(0);box-shadow:var(--elev-1)}
+
+/* sayı değişimi: yeni değer hafifçe girer */
+@keyframes mo-num{from{opacity:.4;transform:translateY(3px)}}
+.num-tick{animation:mo-num var(--dur) var(--ease-out)}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* Azaltılmış mod: giriş hareketleri tamamen kapalı (geçişler token'larla kısalır) */
+:root[data-motion="reduced"] :is(.content>*,.stagger>*,.kpi-grid>*,.is-cards-grid>*,.ins-scores>*,.dash-prj>*,.cht-grid>*,.modal,.menu,.num-tick){animation:none!important}
+:root[data-motion="reduced"] :is(.lift,a.kpi,.pcard,.ins-score):hover{transform:none}

@@ -10,6 +10,7 @@ import { ExternalSignedBadge } from './externalSigned'
 import { projectColumn, SPEC_SORT, sortKeys } from './scoped'
 import { SPEC_SERVER_SORT, useSpecRows } from './rows'
 import './specs.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const gateSummary = (s: Spec) => {
   const need = s.gates.filter((g) => g.status !== 'na')
@@ -51,7 +52,7 @@ export function SpecsListPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="specler" />}
         title="Spec'ler"
         description="Taslak, kapı incelemeleri, imza bekliyor, imzalandı. İmza yalnız bu ekrandan, oturumlu süper admin tarafından atılır."
       />

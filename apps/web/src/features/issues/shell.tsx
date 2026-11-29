@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Maximize2 } from 'lucide-react'
-import { Drawer, Tabs } from '../../ui'
+import { Drawer, Tabs, buttonClass } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
 import { useIssue } from '../../data'
 import { mdToHtml } from './IssueEditor'
@@ -43,7 +43,7 @@ export function PeekDrawer({ id, onClose, customer }: { id: string | null; onClo
       title={issue.key}
       width={520}
       actions={
-        <Link className="btn sm" to={`/isler/${issue.id}`} onClick={onClose}>
+        <Link className={buttonClass({ size: 'sm' })} to={`/isler/${issue.id}`} onClick={onClose}>
           <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" /> Tam sayfa
         </Link>
       }

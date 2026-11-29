@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { Lock, Pause, Play } from 'lucide-react'
 import { useCustomerView } from '../../data'
 import type { AgentDeskInfo, AgentTokenStateT, AgentWorkStatusT, IssueClaimInfo, WaitingItemInfo } from '../../repo'
-import { Avatar, Button, Card, EmptyState, Input, Lozenge, Modal, PageHeader, RelativeTime, Skeleton, Textarea, pushFlag, type LozengeTone } from '../../ui'
+import { Avatar, Button, buttonClass, Card, EmptyState, Input, Lozenge, Modal, PageHeader, RelativeTime, Skeleton, Textarea, pushFlag, type LozengeTone } from '../../ui'
 import { RunnerCard } from './RunnerCard'
 import { useAgentDesk, useAgentWorkActions, useAgentWorkSettings } from './agentWorkHooks'
 import './work.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 // Ajanlar (http modu, WP-4; F-64, F-102, F-103): ajan başına durum, alınan iş (kilit), CEO'yu bekleyenler, son etkinlik, token durumu.
 // Ajanlar işi MCP `claim_issue` ile kendisi alır; CEO yalnız izler, duraklatır, takılan kilidi zorla bırakır ve ayarı yönetir.
@@ -34,7 +35,7 @@ export function AgentsHttpPage() {
   const customerView = useCustomerView()
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar işi kendisi alır: Yapılacak'taki uygun işe kilit koyar, bitince bırakır. Burası canlı izleme ve müdahale ekranıdır." actions={!customerView && <Link className="btn" to="/ajanlar/karne">Ajan karnesi</Link>} />
+      <PageHeader meta={<PageGuideButton id="ajanlar" />} crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar' }]} title="Ajanlar" description="Ajanlar işi kendisi alır: Yapılacak'taki uygun işe kilit koyar, bitince bırakır. Burası canlı izleme ve müdahale ekranıdır." actions={!customerView && <Link className={buttonClass({ variant: 'link' })} to="/ajanlar/karne">Ajan karnesi</Link>} />
       {customerView ? <EmptyState title="Ajan ekranı müşteri görünümünde gizli" description="Müşteri görünümünü kapatınca ajan masası görünür." /> : <Content />}
     </>
   )
@@ -49,7 +50,7 @@ function Content() {
   return (
     <>
       {agents.length === 0 ? (
-        <EmptyState title="Henüz ajan yok" description="Ayarlar > Ajanlar'dan ajan ve token oluşturun; ajan bağlanınca burada görünür." action={<Link className="btn" to="/ayarlar">Ayarlar</Link>} />
+        <EmptyState title="Henüz ajan yok" description="Ayarlar > Ajanlar'dan ajan ve token oluşturun; ajan bağlanınca burada görünür." action={<Link className={buttonClass({ variant: 'primary' })} to="/ayarlar">Ayarlar</Link>} />
       ) : (
         <div className="wk-agents" role="list" aria-label="Ajan masası">
           {agents.map((a) => (

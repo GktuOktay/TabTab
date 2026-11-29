@@ -113,8 +113,8 @@ export function ApprovalsPage() {
                 {busyId === a.id && <p className="sp-note" role="status">Karar kaydediliyor…</p>}
                 {a.status === 'pending' ? (
                   <div className="ap-acts">
-                    <Button disabled={busyId === a.id} onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
-                    <Button disabled={busyId === a.id} variant={a.type === 'imza' ? 'warn' : a.type === 'silme' ? 'danger' : 'primary'} onClick={() => approve(a)} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
+                    <Button variant="danger" disabled={busyId === a.id} onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
+                    <Button disabled={busyId === a.id} variant={a.type === 'silme' ? 'danger' : 'primary'} onClick={() => approve(a)} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
                       {a.type === 'imza' ? 'İmzala' : 'Onayla'}
                     </Button>
                   </div>

@@ -5,9 +5,6 @@
 .sr-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; align-items: end; margin-bottom: 12px; }
 .sr-filters > * { min-width: 0; }
 .sr-types { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-.sr-chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--bg); color: var(--text-subtle); cursor: pointer; font: inherit; font-size: 13px; }
-.sr-chip:hover { background: var(--bg-hover); color: var(--text); }
-.sr-chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 .sr-n { font-size: 12px; opacity: 0.85; font-variant-numeric: tabular-nums; }
 .sr-results { min-width: 0; }
 .sr-list { display: flex; flex-direction: column; gap: 16px; }
@@ -33,3 +30,4 @@
   .sr-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .sr-keys { display: none; }
 }
+.sr-filters .sr-dates { grid-column: 1 / -1; }

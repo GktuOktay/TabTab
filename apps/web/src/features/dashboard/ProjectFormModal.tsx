@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { Avatar, Button, DatePicker, Input, LogoUpload, Modal, Select, TagInput, Textarea, cx } from '../../ui'
+import { Avatar, Button, DatePicker, Input, LogoUpload, Modal, Select, TagInput, Textarea, ToggleChip, cx } from '../../ui'
 import type { ProjectInput } from '../../mocks/store'
 import { useActions, useAgentList, useProject } from '../../data'
 import { PROJECT_COLORS, PROJECT_STATUS, shortOf } from '../../mocks/projects'
@@ -133,11 +133,10 @@ function ProjectForm({ project, onClose, onCreated }: { project?: Project; onClo
           <legend>Sorumlu ajanlar</legend>
           <div className="pform-ag">
             {agents.map((a) => (
-              <label key={a.id} className={cx('chip-check', d.agents.includes(a.id) && 'on')}>
-                <input type="checkbox" checked={d.agents.includes(a.id)} onChange={() => toggleAgent(a.id)} />
+              <ToggleChip key={a.id} pressed={d.agents.includes(a.id)} onClick={() => toggleAgent(a.id)}>
                 <Avatar label={a.short} color={a.color} size="sm" />
                 {a.role}
-              </label>
+              </ToggleChip>
             ))}
           </div>
         </fieldset>

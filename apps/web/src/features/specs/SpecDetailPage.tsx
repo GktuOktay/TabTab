@@ -5,7 +5,7 @@ import { useActions, useAgentAccounts, useCustomerView, useDecisions, useIssues,
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
 import { fullDate } from '../../mocks/format'
-import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, RelativeTime, Select, TabPanel, Tabs } from '../../ui'
+import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, RelativeTime, Select, TabPanel, Tabs, LoadingState } from '../../ui'
 import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, linkedIssuesOf, useSpecsLocal } from './mocks'
 import { ReasonModal, SignModal, SpecStepper } from './parts'
 import { gateWriters } from './signHelpers'
@@ -60,7 +60,7 @@ export function SpecDetailPage() {
   const fromBody = useSpecVersionBody(spec?.id, versions.find((v) => v.version === fromV)?.n).data
   const toBody = useSpecVersionBody(spec?.id, versions.find((v) => v.version === toV)?.n).data
 
-  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
+  if (status === 'loading') return <LoadingState />
   if (!spec || !isVisible(spec, { customerView })) {
     return (
       <>

@@ -9,8 +9,10 @@ import { fullDate } from '../../mocks/format'
 import type { Cycle, Module, Phase, Project, Task } from '@tabtab/domain'
 import { moduleIdsOf } from '../issues/model'
 import { axisScale, axisTicks, barPx, completion, cycleHref, isOverdue, labelFits, moduleHref, monthSegments, pxPerDay, roadmapRange, toMs, type RoadZoom } from './model'
+import { PhaseSummary } from './PhaseSummary'
 import './work.css'
 import { dyn, px, pc } from '../../ui/dyn'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const STATUS_LABEL = { planned: 'Planlandı', active: 'Devam ediyor', done: 'Tamamlandı', upcoming: 'Yaklaşan', completed: 'Tamamlandı' } as const
@@ -39,7 +41,7 @@ export function PlanPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="plan" />}
         crumbs={[{ label: 'Çalışma' }, { label: 'Plan' }]}
         title="Plan"
         description={showCustomer ? 'Müşteri planı: ne teslim edilecek, ne zaman, hangi aşamada.' : 'Teknik plan: kapsamdaki projelerin fazları ve cycle\'ları. İşler için fazı ya da cycle\'ı açın.'}
@@ -356,6 +358,7 @@ function CustomerPlan() {
   if (phases.length === 0) return <EmptyState title="Müşteri planı henüz yok" description="Faz eklenince müşteri diliyle burada görünür." />
   return (
     <div>
+      <PhaseSummary phases={phases} />
       {phases.map((p) => {
         const pr = projects.find((x) => x.id === p.projectId)
         const mine = tasks.filter((t) => t.phaseId === p.id)
