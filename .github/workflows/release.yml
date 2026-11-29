@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "geçersiz etiket: $TAG"; exit 1; }
-          git fetch --no-tags origin main
+          # checkout fetch-depth: 0 ile origin/main zaten var; persist-credentials: false iken yeniden fetch kimlik ister.
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "etiket main dalının soyunda değil"; exit 1; }
 
