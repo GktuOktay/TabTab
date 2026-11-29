@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { AT, P1, page, project, uid } from '../../test/fixtures'
-import { parseMarked } from './marked'
+import { parseMarked } from './marked.lib'
 
 vi.setConfig({ testTimeout: 30_000 })
 

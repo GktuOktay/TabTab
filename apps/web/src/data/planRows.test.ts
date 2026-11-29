@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { emptyFilter } from '../ui'
-import { riskParams } from '../features/dashboard/RisksPage'
-import { reportParams } from '../features/specs/ReportsPage'
-import { requirementParams } from '../features/questions/RequirementsPage'
-import { deliveryParams } from '../features/work/DeliveriesPage'
+import { riskParams } from '../features/dashboard/riskParams'
+import { reportParams } from '../features/specs/reportParams'
+import { requirementParams } from '../features/questions/requirementParams'
+import { deliveryParams } from '../features/work/deliveryParams'
 import { planDates } from './planRows'
 
 // WP-18: planlama liste süzgeçlerinin sunucu sorgu parametrelerine çevrilmesi (saf işlevler).

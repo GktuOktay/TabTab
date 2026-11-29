@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
-import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { onlySortable } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type CsvColumn, type FacetDef, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
@@ -10,9 +10,9 @@ import { HeatMatrix, StackedBar } from '../../ui/charts'
 import './dashboard.css'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { ProjectDot } from './parts'
+import { STATUS, riskParams } from './riskParams'
 import { PageGuideButton } from '../tour/PageGuideButton'
 
-const STATUS = { open: 'Açık', mitigating: 'Önlem sürüyor', accepted: 'Kabul edildi', closed: 'Kapandı' } as const
 const TONE = { Yüksek: 'err', Orta: 'warn', Düşük: 'def' } as const
 const SPEC: FilterSpec<Risk> = { search: (r) => `${r.key} ${r.title} ${r.mitigation}`, facets: { status: (r) => r.status, level: (r) => riskLevel(r), project: (r) => r.projectId }, date: (r) => r.createdAt }
 const ACC = { updated: (r: Risk) => r.updatedAt, created: (r: Risk) => r.createdAt, due: () => undefined, priority: (r: Risk) => r.probability * r.impact, name: (r: Risk) => r.title }
@@ -22,16 +22,6 @@ const FACETS: FacetDef[] = [
 ]
 
 const RISK_SERVER_SORT = ['updated', 'created', 'name', 'priority', 'k']
-const LEVEL_PARAM: Record<string, string> = { Yüksek: 'high', Orta: 'medium', Düşük: 'low' }
-
-export function riskParams(f: FilterState, sort: SortState | null, scope: readonly string[]): Params | null {
-  const st = (f.facets.status ?? []).filter((s) => s in STATUS)
-  const lv = (f.facets.level ?? []).filter((s) => s in LEVEL_PARAM)
-  if (((f.facets.status ?? []).length && !st.length) || ((f.facets.level ?? []).length && !lv.length)) return null
-  const projects = f.facets.project?.length ? f.facets.project : [...scope]
-  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.status': csv(st), 'f.level': csv(lv.map((l) => LEVEL_PARAM[l]!)), ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title', priority: 'priority', k: 'key' }) }
-}
-
 function useMockRiskRows(f: FilterState, sort: SortState): PlanListRows<Risk> {
   const all = useScopedRecords('risks')
   const rows = useMemo(() => sortRows(applyFilter(all, f, SPEC), sort, ACC), [all, f, sort])

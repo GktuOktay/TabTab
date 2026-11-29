@@ -1,4 +1,5 @@
-export { DataProvider, createQueryClient } from './DataProvider'
+export { DataProvider } from './DataProvider'
+export { createQueryClient } from './queryClient'
 export { useSession, type SessionState } from './session'
 export { useProjects } from './projects'
 export { useAllProjects, useActiveProject, useProject, useRawProjects } from './allProjects'
