@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../support/no-tour.js'
 import { startStack, type Stack } from '../support/stack.js'
 import { ADMIN, createAdminViaUi, loginViaUi } from '../support/admin.js'
 
@@ -51,11 +51,11 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(darkBg)
     // 1280x720: sayfa kaydırılabilir (alt düğmeye ulaşılır).
     await page.setViewportSize({ width: 1280, height: 720 })
-    await page.getByRole('button', { name: 'Devam', exact: true }).scrollIntoViewIfNeeded()
+    await page.getByRole('button', { name: 'Sonraki adım', exact: true }).scrollIntoViewIfNeeded()
     // Admin ikinci kez oluşturulamaz (yalnız bir kez): API 409.
     const again = await page.request.post(`${stack.origin}/api/v1/auth/setup-admin`, { headers: { origin: stack.origin }, data: { username: 'baska', password: 'bambaska-parola-77-zeytin' } })
     expect(again.status()).toBe(409)
-    await page.getByRole('button', { name: 'Devam', exact: true }).click()
+    await page.getByRole('button', { name: 'Sonraki adım', exact: true }).click()
 
     // Yedek bilgisi: nereye gittiği yazılı; test yedeği isteğe bağlı (sahte age).
     await expect(page.getByRole('heading', { name: 'Yedekleriniz nereye gider?' })).toBeVisible()

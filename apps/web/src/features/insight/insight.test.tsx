@@ -67,7 +67,7 @@ describe('karar zaman çizelgesi (F-74)', () => {
     expect(within(li).getByText(/Tek yazıcı yeter <b>kalın<\/b>/)).toBeTruthy() // HTML yorumlanmaz
     expect(within(li).getByRole('link', { name: 'SR-S1' }).getAttribute('href')).toBe(`/sorular/${U}`)
     expect(within(li).getByRole('link', { name: 'SR-P1' }).getAttribute('href')).toBe(`/specler/${U}`)
-    fireEvent.change(screen.getByLabelText('Başlangıç tarihi'), { target: { value: '2026-11-01' } })
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-11-01' } })
     await waitFor(() => expect(timeline).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-11-01' })))
   })
 

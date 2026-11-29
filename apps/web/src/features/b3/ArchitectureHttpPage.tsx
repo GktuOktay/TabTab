@@ -9,6 +9,7 @@ import { ProposalList, VersionPicker } from './DocsHttpPage'
 import { DiagramCanvas } from './DiagramCanvas'
 import { useDiagram, useDiagramDiff, useDiagramList, useDiagramProposals, useDiagramVersions, useDocActions } from './hooks'
 import './b3.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 // Mimari (http modu, spec-0003 S-10): diyagram listesi, salt okunur tuval (@xyflow), sürüm geçmişi + yapısal fark, ajan önerileri.
 // Etiketler düz metindir. İnsan için YALNIZ OKUNUR: oluşturma, düzenleme, not/iğne yoktur (değişiklikleri ajanlar sunucu/MCP
@@ -102,7 +103,7 @@ export function ArchitectureHttpPage() {
   const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   return (
     <>
-      <PageHeader title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir. Bu sayfa yalnız okunur; yalnız ajan önerilerini kabul ya da reddedersiniz." />
+      <PageHeader meta={<PageGuideButton id="mimari" />} title="Mimari" description="Sürümlü diyagramlar: her değişiklik yeni sürümdür, ajan değişiklikleri öneri olarak gelir. Bu sayfa yalnız okunur; yalnız ajan önerilerini kabul ya da reddedersiniz." />
       <div className="b3-split">
         <nav aria-label="Diyagram listesi">
           {list.isPending ? (

@@ -48,20 +48,20 @@
 .sw-art .a-brand { fill: var(--brand); }
 .sw-art .a-ok { fill: var(--success-soft); stroke: var(--success); stroke-width: 2; }
 .sw-art .a-warnfill { fill: var(--warning); }
-.sw-art .a-dot { fill: rgba(255, 255, 255, .7); }
-.sw-art .a-dot.r { fill: #ef4444; } .sw-art .a-dot.y { fill: #f59e0b; } .sw-art .a-dot.g { fill: #22c55e; }
+.sw-art .a-dot { fill: var(--text-inverse); opacity: .7; }
+.sw-art .a-dot.r { fill: var(--danger-bold); opacity: 1; } .sw-art .a-dot.y { fill: var(--warning-bold); opacity: 1; } .sw-art .a-dot.g { fill: var(--success-bold); opacity: 1; }
 .sw-art .a-tick { fill: none; stroke: var(--success); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 .sw-art .a-line { fill: var(--bg-neutral); }
 .sw-art .a-line-s { fill: none; stroke: var(--text-subtle); stroke-width: 2; }
 .sw-art .a-spark { fill: var(--warning); }
 .sw-art .a-spark.b { fill: var(--brand); }
-.sw-art .a-term { fill: #0f172a; }
-.sw-art .a-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e2e8f0; }
-.sw-art .a-mono.dim { fill: #94a3b8; }
-.sw-art .a-mono.code { fill: #0f172a; font-size: 12px; }
+.sw-art .a-term { fill: var(--text); }
+.sw-art .a-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--bg); }
+.sw-art .a-mono.dim { fill: var(--border-input); }
+.sw-art .a-mono.code { fill: var(--text); font-size: 12px; }
 .sw-art .a-mono.sm { fill: var(--text); font-size: 10px; }
-.sw-art .a-code { fill: #fde68a; }
-.sw-art .a-cursor { fill: #e2e8f0; animation: sw-blink 1s steps(1) infinite; }
+.sw-art .a-code { fill: var(--warning-bold); }
+.sw-art .a-cursor { fill: var(--bg); animation: sw-blink 1s steps(1) infinite; }
 .sw-art .a-arrow { fill: none; stroke: var(--text-subtle); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .sw-art .a-lock { fill: var(--success); }
 .sw-art .a-lock-s { fill: none; stroke: var(--success); stroke-width: 4; stroke-linecap: round; }
@@ -106,12 +106,12 @@
 .sw-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .sw-conf { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; opacity: 0; animation: sw-fall 2.6s ease-in forwards; }
 .sw-conf:nth-child(odd) { width: 10px; height: 10px; border-radius: 50%; }
-.sw-conf:nth-child(1) { left: 6%; background: #2563eb; } .sw-conf:nth-child(2) { left: 14%; background: #16a34a; animation-delay: .2s; }
-.sw-conf:nth-child(3) { left: 22%; background: #f59e0b; animation-delay: .1s; } .sw-conf:nth-child(4) { left: 30%; background: #db2777; animation-delay: .35s; }
-.sw-conf:nth-child(5) { left: 38%; background: #7c3aed; animation-delay: .05s; } .sw-conf:nth-child(6) { left: 46%; background: #0ea5e9; animation-delay: .25s; }
-.sw-conf:nth-child(7) { left: 54%; background: #f59e0b; animation-delay: .4s; } .sw-conf:nth-child(8) { left: 62%; background: #16a34a; animation-delay: .15s; }
-.sw-conf:nth-child(9) { left: 70%; background: #db2777; animation-delay: .3s; } .sw-conf:nth-child(10) { left: 78%; background: #2563eb; animation-delay: .08s; }
-.sw-conf:nth-child(11) { left: 86%; background: #7c3aed; animation-delay: .45s; } .sw-conf:nth-child(12) { left: 94%; background: #0ea5e9; animation-delay: .18s; }
+.sw-conf:nth-child(1) { left: 6%; background: var(--brand); } .sw-conf:nth-child(2) { left: 14%; background: var(--success-bold); animation-delay: .2s; }
+.sw-conf:nth-child(3) { left: 22%; background: var(--warning-bold); animation-delay: .1s; } .sw-conf:nth-child(4) { left: 30%; background: var(--danger-bold); animation-delay: .35s; }
+.sw-conf:nth-child(5) { left: 38%; background: var(--purple-bold, var(--info-bold)); animation-delay: .05s; } .sw-conf:nth-child(6) { left: 46%; background: var(--teal-bold); animation-delay: .25s; }
+.sw-conf:nth-child(7) { left: 54%; background: var(--warning-bold); animation-delay: .4s; } .sw-conf:nth-child(8) { left: 62%; background: var(--success-bold); animation-delay: .15s; }
+.sw-conf:nth-child(9) { left: 70%; background: var(--danger-bold); animation-delay: .3s; } .sw-conf:nth-child(10) { left: 78%; background: var(--brand); animation-delay: .08s; }
+.sw-conf:nth-child(11) { left: 86%; background: var(--purple-bold, var(--info-bold)); animation-delay: .45s; } .sw-conf:nth-child(12) { left: 94%; background: var(--teal-bold); animation-delay: .18s; }
 @keyframes sw-fall { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(420px) rotate(540deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .sw-conf { animation: none; display: none; }

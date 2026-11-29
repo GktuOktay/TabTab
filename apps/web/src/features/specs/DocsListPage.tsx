@@ -4,11 +4,12 @@ import { FileText, Folder, Plus } from 'lucide-react'
 import { useStore } from '../../mocks/store'
 import { useScope, useScopedRecords, useScopedTo } from '../../mocks/scope'
 import type { Doc, Project } from '@tabtab/domain'
-import { applyFilter, Button, DataTable, EmptyState, FilterBar, isFilterActive, Lozenge, Modal, PageHeader, ProjectBadge, RelativeTime, Select, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
+import { applyFilter, Button, DataTable, EmptyState, FilterBar, isFilterActive, Lozenge, Modal, PageHeader, ProjectBadge, RelativeTime, Combobox, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec } from '../../ui'
 import { DOC_KINDS, DOC_TEMPLATE_BODY, docKind } from './mocks'
 import { DOC_SORT, sortKeys } from './scoped'
 import { docAccessors, docTreeRows, PROJECT_PREFIX } from './docTree'
 import './specs.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const SPEC: FilterSpec<Doc> = {
   search: (d) => `${d.key} ${d.title} ${d.body}`,
@@ -107,7 +108,7 @@ export function DocsListPage() {
       render: (r) => {
         if (r.project) {
           return (
-            <button type="button" className="sp-folder u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-8_align-items-center" onClick={(e) => { e.stopPropagation(); open(r.id) }}>
+            <button type="button" className="sp-folder proj" onClick={(e) => { e.stopPropagation(); open(r.id) }}>
               <ProjectBadge short={r.project.short} color={r.project.color} />
               {r.project.title}
             </button>
@@ -115,7 +116,7 @@ export function DocsListPage() {
         }
         const d = r.doc!
         return d.isFolder ? (
-          <button type="button" className="sp-folder u-all-unset_cursor-pointer_font-weight-500_display-inline-flex_gap-6_align-items-center" onClick={(e) => { e.stopPropagation(); open(d.id) }}>
+          <button type="button" className="sp-folder" onClick={(e) => { e.stopPropagation(); open(d.id) }}>
             <Folder size={16} strokeWidth={1.75} aria-hidden="true" />
             {d.title}
           </button>
@@ -145,7 +146,7 @@ export function DocsListPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader meta={<PageGuideButton id="belgeler" />}
         crumbs={crumbs.length > 1 ? crumbs : undefined}
         title={folder ? folder.title : currentProject && multi ? currentProject.title : 'Belgeler'}
         description="Kılavuzlar, analizler ve teknik notlar. Ajan aynı belgeleri MCP'den okur ve yazar."
@@ -153,7 +154,7 @@ export function DocsListPage() {
       />
       {(folder || (multi && projectId)) && !flat && (
         <p className="u-margin-top-0">
-          <button type="button" className="btn subtle sm" onClick={up}>{folder ? '← Üst klasör' : '← Projeler'}</button>
+          <Button variant="ghost" size="sm" onClick={up}>{folder ? '← Üst klasör' : '← Projeler'}</Button>
         </p>
       )}
       <FilterBar
@@ -191,7 +192,7 @@ export function DocsListPage() {
           </>
         }
       >
-        <Select label="Proje" value={pick ?? ''} onChange={(e) => setPick(e.target.value)} options={projects.map((p) => ({ value: p.id, label: p.title }))} />
+        <Combobox label="Proje" value={pick ?? ''} onChange={setPick} options={projects.map((p) => ({ value: p.id, label: p.title }))} />
       </Modal>
     </>
   )

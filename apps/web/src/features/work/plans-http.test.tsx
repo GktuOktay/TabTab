@@ -24,7 +24,6 @@ const I2 = uid(92)
 const ITEM = uid(93)
 const CDOC = uid(94)
 const TDOC = uid(95)
-let ensured = 0
 let set: Record<string, unknown>
 
 const summary = {
@@ -48,7 +47,6 @@ const item = { id: ITEM, projectId: P1, position: 0, title: 'Giriş ekranı tesl
 ] }
 
 beforeEach(() => {
-  ensured = 0
   set = { projectId: P1, customerDocId: CDOC, technicalDocId: TDOC, customerDocKey: 'SR-DOK1', technicalDocKey: 'SR-DOK2', items: [item] }
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
@@ -62,10 +60,7 @@ beforeEach(() => {
     http.get(`${B}/agents`, () => HttpResponse.json([])),
     http.get(`${B}/projects/${P1}/plans`, () => HttpResponse.json(set)),
     http.get(`${B}/projects/${P1}/plans/customer-summary`, () => HttpResponse.json(summary)),
-    http.post(`${B}/projects/${P1}/plans\\:ensure`, () => {
-      ensured++
-      return HttpResponse.json(set)
-    }),
+    http.post(`${B}/projects/${P1}/plans\\:ensure`, () => HttpResponse.json(set)),
     http.post(`${B}/projects/${P1}/plans/items`, async () => {
       return HttpResponse.json({ ...item, id: uid(96), title: 'Yeni kalem', links: [] }, { status: 201 })
     }),

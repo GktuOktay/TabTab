@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { Avatar, Button, EmptyState, Lozenge, ProjectBadge, RelativeTime, Textarea } from '../../ui'
+import { Avatar, Button, EmptyState, Lozenge, ProjectBadge, RelativeTime, Textarea, buttonClass } from '../../ui'
 import { useAgentList, useCustomerView } from '../../data'
 import type { Comment } from '@tabtab/domain'
 import type { Project } from '@tabtab/domain'
@@ -115,7 +115,7 @@ export function RecordNavButtons({
         {index + 1} / {total}
       </span>
       {prev ? (
-        <Link className="btn subtle sm icon" to={to(prev.id)} aria-label={`Listede bir yukarıdaki ${noun}`} rel="prev">
+        <Link className={buttonClass({ variant: 'ghost', size: 'sm', icon: true })} to={to(prev.id)} aria-label={`Listede bir yukarıdaki ${noun}`} rel="prev">
           <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
         </Link>
       ) : (
@@ -124,7 +124,7 @@ export function RecordNavButtons({
         </Button>
       )}
       {next ? (
-        <Link className="btn subtle sm icon" to={to(next.id)} aria-label={`Listede bir aşağıdaki ${noun}`} rel="next">
+        <Link className={buttonClass({ variant: 'ghost', size: 'sm', icon: true })} to={to(next.id)} aria-label={`Listede bir aşağıdaki ${noun}`} rel="next">
           <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
         </Link>
       ) : (

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Button } from '../ui'
 import { usePreferences } from './preferences'
+import { useTour } from '../features/tour/tourStore'
 
 export const TAB_TOUR_MS = 30_000
 
@@ -8,7 +9,11 @@ export const TAB_TOUR_MS = 30_000
 export function TabTour() {
   const { enabled, tourSeen } = usePreferences((p) => p.tab)
   const setTab = usePreferences((p) => p.setTab)
-  const show = enabled && !tourSeen
+  const starterSeen = usePreferences((p) => p.starterTourSeen)
+  const tourOpen = useTour((t) => t.open)
+  // Başlangıç turu bitmeden (ya da açıkken) Tab turu beklesin; ikisi üst üste binmesin.
+  const starterPending = !starterSeen && import.meta.env.MODE !== 'test'
+  const show = enabled && !tourSeen && !starterPending && !tourOpen
   useEffect(() => {
     if (!show) return
     const t = window.setTimeout(() => setTab({ tourSeen: true }), TAB_TOUR_MS)

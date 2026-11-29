@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CHANNEL_LABEL, NOTIFY_CHANNELS, type ExternalDelivery, type NotifyChannelId, type NotifyPrefsValue } from '@tabtab/domain'
+import { Button, Checkbox } from '../../ui'
 import { repo } from '../../repo'
 import type { ExternalNotifyStatusView } from '../../repo/types'
 
@@ -75,16 +76,12 @@ export function ExternalNotifyPrefs({ prefs, onChange }: Props) {
                 <td>{CHANNEL_LABEL[c]}</td>
                 {email && (
                   <td>
-                    <label className="check u-justify-content-center">
-                      <input type="checkbox" aria-label={`${CHANNEL_LABEL[c]}: e-posta`} checked={prefs.external[c].email} onChange={(e) => set(c, 'email', e.target.checked)} />
-                    </label>
+                    <Checkbox className="u-justify-content-center" label={<span className="sr-only">{`${CHANNEL_LABEL[c]}: e-posta`}</span>} aria-label={`${CHANNEL_LABEL[c]}: e-posta`} checked={prefs.external[c].email} onChange={(e) => set(c, 'email', e.target.checked)} />
                   </td>
                 )}
                 {ntfy && (
                   <td>
-                    <label className="check u-justify-content-center">
-                      <input type="checkbox" aria-label={`${CHANNEL_LABEL[c]}: ntfy`} checked={prefs.external[c].ntfy} onChange={(e) => set(c, 'ntfy', e.target.checked)} />
-                    </label>
+                    <Checkbox className="u-justify-content-center" label={<span className="sr-only">{`${CHANNEL_LABEL[c]}: ntfy`}</span>} aria-label={`${CHANNEL_LABEL[c]}: ntfy`} checked={prefs.external[c].ntfy} onChange={(e) => set(c, 'ntfy', e.target.checked)} />
                   </td>
                 )}
               </tr>
@@ -93,7 +90,7 @@ export function ExternalNotifyPrefs({ prefs, onChange }: Props) {
         </table>
       </div>
       <div className="u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap">
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void test()}>Test gönder</button>
+        <Button size="sm" disabled={busy} onClick={() => void test()}>Test gönder</Button>
         {email && <span className="subtle m">Alıcı: {st?.email.to.join(', ')}</span>}
         {msg && <span role="status" className="subtle m">{msg}</span>}
       </div>
