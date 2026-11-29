@@ -3,14 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CheckCheck, FileBarChart } from 'lucide-react'
 import { useActions, useAgentList, useCustomerView } from '../../data'
 import { GenerateDigestButton } from '../digest/GenerateDigestButton'
-import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
-import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { onlySortable } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import type { Report } from '@tabtab/domain'
 import { applyFilter, Button, DataTable, Drawer, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, sortRows, SortMenu, useUrlFilter, useUrlSort, type Column, type FilterSpec, type FilterState, type SortState } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { mdToHtml } from './md'
+import { reportParams } from './reportParams'
 import { StackedBar } from '../../ui/charts'
 import './specs.css'
 import { projectColumn, REPORT_SORT, reportAccessors, sortKeys } from './scoped'
@@ -24,11 +25,6 @@ const SPEC: FilterSpec<Report> = {
 }
 
 const REPORT_SERVER_SORT = ['updated', 'created', 'name']
-
-export function reportParams(f: FilterState, sort: SortState | null, scope: readonly string[], unreadOnly: boolean, digestOnly = false): Params {
-  const projects = f.facets.project?.length ? f.facets.project : [...scope]
-  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.author': csv(f.facets.yazar), 'f.status': unreadOnly ? 'unread' : undefined, 'f.kind': digestOnly ? 'haftalik_ozet' : undefined, ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title' }) }
-}
 
 function useMockReportRows(f: FilterState, sort: SortState, unreadOnly: boolean, digestOnly: boolean): PlanListRows<Report> {
   const all = useScopedRecords('reports')

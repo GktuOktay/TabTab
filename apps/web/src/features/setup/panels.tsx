@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Archive, Bell, Check, ClipboardCopy, Copy, Cpu, Database, FolderPlus, Gauge, KeyRound, Palette, PartyPopper, Server, Sparkles, Terminal, TriangleAlert, UserRound, X, type LucideIcon } from 'lucide-react'
+import { Archive, Check, ClipboardCopy, Copy, KeyRound, Sparkles, Terminal, TriangleAlert, UserRound, X, type LucideIcon } from 'lucide-react'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { Button, Card, Input, Lozenge, Toggle, pushFlag } from '../../ui'
+import { STEP_ICON } from './panels.lib'
 import { BrowserNotifyPrefs } from '../dashboard/BrowserNotifyPrefs'
 import { ProjectFormModal } from '../dashboard/ProjectFormModal'
 import { copyText } from '../dashboard/agentsLib'
 import { PhoneCa } from './PhoneCa'
 import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, SetupStatusT, SetupStepT } from './setupApi'
 import { BackupArt, TerminalArt, WelcomeArt } from './art'
-import { BACKUP_CODE_TEXT, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS, type StepKey } from './setupText'
+import { BACKUP_CODE_TEXT, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS } from './setupText'
 
 /** Sihirbazın adım paneline verdiği bağlam. */
 export interface Ctx {
@@ -31,9 +32,6 @@ export interface Ctx {
 }
 
 /* ---------- ortak çerçeve ---------- */
-
-/** Adım başlığındaki simge (renkli yuvarlak). */
-export const STEP_ICON: Record<StepKey, LucideIcon> = { admin: UserRound, ortam: Gauge, yedek: Archive, proje: FolderPlus, ajan: Cpu, bildirim: Bell, aktarim: Database, penpot: Palette, runner: Server, bitti: PartyPopper }
 
 export function StepFrame({ ctx, canContinue, continueLabel = 'Devam', note, art, onContinue, hideSkip, children }: { ctx: Ctx; canContinue: boolean; continueLabel?: string; note?: ReactNode; art?: ReactNode; onContinue?: () => void; hideSkip?: boolean; children: ReactNode }) {
   const info = STEPS[ctx.step.id]

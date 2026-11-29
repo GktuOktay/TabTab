@@ -3,6 +3,7 @@ import { File as FileIcon, UploadCloud, X } from 'lucide-react'
 import { Button } from './Button'
 import { Field, type FieldProps } from './Form'
 import { cx } from './cx'
+import { formatBytes } from './FileInput.lib'
 
 export interface FileInputProps extends FieldProps {
   value: File | null
@@ -16,13 +17,6 @@ export interface FileInputProps extends FieldProps {
   className?: string
   /** Bırakma alanındaki yönerge. */
   hint?: string
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
-  return `${(n / 1024 ** 3).toFixed(2)} GB`
 }
 
 function accepted(file: File, accept: string | undefined): boolean {

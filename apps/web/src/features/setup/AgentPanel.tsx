@@ -6,11 +6,9 @@ import { useAllProjects } from '../../data'
 import { Button, Checkbox, Radio, Select } from '../../ui'
 import { SCOPES, TTL_OPTIONS, TTL_WIZARD } from '../dashboard/agentsLib'
 import { CopyBlock, StepFrame, type Ctx } from './panels'
+import { DEFAULT_CLAUDE_SCOPES } from './AgentPanel.lib'
 import type { ClaudeConnectT } from './setupApi'
 
-/** Claude için varsayılan kapsamlar: okuma + tüm yazmalar (kapı kapsamları değil: onlar inceleme ajanlarına aittir). */
-export const DEFAULT_CLAUDE_SCOPES: Scope[] = SCOPES.filter((s) => !s.value.startsWith('gate:')).map((s) => s.value)
-export const CLAUDE_AGENT_ID = 'claude-code'
 const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
 type Watch = 'idle' | 'waiting' | 'connected' | 'timeout' | 'error'
 /** Her SSE bekleyişi en çok 2 dk; kurulum kodu 10 dk geçerli olduğundan en çok 5 kez yeniden beklenir. */

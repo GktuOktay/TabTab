@@ -1,13 +1,7 @@
 import type { Cycle, Issue } from '@tabtab/domain'
-import { GROUP_NAME, diffDays, parseYmd, todayStr, type Ctx } from './model'
+import { GROUP_NAME, diffDays, todayStr, type Ctx } from './model'
+import { doneDate, rangeLabel } from './chartLib'
 import { dyn, pc } from '../../ui/dyn'
-
-const MONTH = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
-export const rangeLabel = (a: string, b: string) => {
-  const x = parseYmd(a)
-  const y = parseYmd(b)
-  return `${x.getDate()} ${MONTH[x.getMonth()]} – ${y.getDate()} ${MONTH[y.getMonth()]} ${y.getFullYear()}`
-}
 
 export function Progress({ done, total, label = 'İlerleme' }: { done: number; total: number; label?: string }) {
   const pct = total ? Math.round((done / total) * 100) : 0
@@ -46,12 +40,6 @@ export function DistributionCounts({ counts }: { counts: Record<string, number> 
       </ul>
     </div>
   )
-}
-
-/** İşin tamamlanma günü: etkinlikteki son "Tamam" geçişi, yoksa güncellenme. */
-export function doneDate(i: Issue): string {
-  const a = [...i.activity].reverse().find((x) => x.field === 'Durum' && x.to === 'Tamam')
-  return (a?.at ?? i.updatedAt).slice(0, 10)
 }
 
 /** Basit burndown: ideal çizgi ve gerçek kalan iş sayısı (bugüne kadar). */

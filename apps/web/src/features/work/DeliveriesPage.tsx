@@ -5,13 +5,14 @@ import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Pag
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useCustomerView, useDeliveryContext, useGit, useIssues, useSource } from '../../data'
 import { useHttpPlanRows, type PlanListRows } from '../../data/planRows'
-import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { onlySortable } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { pullRequestOfDelivery } from '../../mocks/selectors'
 import type { Delivery } from '@tabtab/domain'
 import { MiniDonut, StackedBar } from '../../ui/charts'
 import './work.css'
+import { CI, STATUS, deliveryParams } from './deliveryParams'
 import { PageGuideButton } from '../tour/PageGuideButton'
 
 const DELIVERY_SORT: SortState = { key: 'due', dir: 'desc' }
@@ -21,8 +22,6 @@ const DELIVERY_SORT_OPTIONS: SortOption[] = [
   { key: 'name', label: 'Ad' },
 ]
 
-const STATUS: Record<Delivery['status'], string> = { planned: 'Planlandı', in_review: 'İncelemede', delivered: 'Teslim edildi', failed: 'Başarısız' }
-const CI: Record<Delivery['ci'], string> = { passed: 'Geçti', failed: 'Kaldı', running: 'Çalışıyor', none: 'Yok' }
 const ciTone = (c: Delivery['ci']) => (c === 'passed' ? 'done' : c === 'failed' ? 'err' : c === 'running' ? 'prog' : 'def')
 
 const SPEC: FilterSpec<Delivery> = {
@@ -32,14 +31,6 @@ const SPEC: FilterSpec<Delivery> = {
 }
 
 const DELIVERY_SERVER_SORT = ['due', 'created', 'name']
-
-export function deliveryParams(f: FilterState, sort: SortState | null, scope: readonly string[], customerView: boolean): Params | null {
-  const st = (f.facets.durum ?? []).filter((s) => s in STATUS)
-  const ci = customerView ? [] : (f.facets.ci ?? []).filter((s) => s in CI)
-  if (((f.facets.durum ?? []).length && !st.length) || (!customerView && (f.facets.ci ?? []).length && !ci.length)) return null
-  const projects = f.facets.project?.length ? f.facets.project : [...scope]
-  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.status': csv(st), 'f.ci': csv(ci), sort: sortParam(sort, { due: 'updated', created: 'created', name: 'title' }) }
-}
 
 function useMockDeliveryRows(f: FilterState, sort: SortState): PlanListRows<Delivery> {
   const all = useScopedRecords('deliveries') as Delivery[]

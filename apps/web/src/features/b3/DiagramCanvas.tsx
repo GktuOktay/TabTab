@@ -9,7 +9,8 @@ import { Button, Checkbox, Input, Lozenge, Select, Textarea, RelativeTime, cx, i
 import { addNode, addStep, connect, groupNodes, moveNode, moveStep, overlayView, parseProposal, patchNode, removeEdges, removeNodes, removeStep, sameDraft, ungroup, type Draft } from './canvasModel'
 import { useCanvasActions, useDocActions } from './hooks'
 import { PenpotLinks } from '../penpot/PenpotLinks'
-import { edgeVisual, TOPO_NODE_VIEWS, TopoEdgeInspector, TopoLegend, TopoNodeInspector, TopoPalette } from './TopoParts'
+import { TopoEdgeInspector, TopoLegend, TopoNodeInspector, TopoPalette } from './TopoParts'
+import { edgeVisual, TOPO_NODE_VIEWS } from './topoVisual'
 import { addTopoNode, autoEdgeLabel, isTopologyDraft, isZoneType } from './topoModel'
 import type { TopoType } from '@tabtab/domain'
 

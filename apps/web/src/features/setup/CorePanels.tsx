@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { Check, TriangleAlert } from 'lucide-react'
 import { Button, Card, Lozenge, buttonClass } from '../../ui'
 import { Confetti, DoneBadge } from './art'
-import { STEP_ICON } from './panels'
+import { STEP_ICON } from './panels.lib'
 import type { SetupStatusT } from './setupApi'
 import { NEXT_CARDS, STEPS } from './setupText'
 

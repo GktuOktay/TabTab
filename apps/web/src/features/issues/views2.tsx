@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, DataTable, EmptyState, ProjectBadge, RelativeTime, type Column, type SortState } from '../../ui'
 import type { Issue } from '@tabtab/domain'
-import { PRIORITY_COLOR, PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, moduleIdsOf, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
+import { PRIORITY_LABEL, PRIORITY_RANKS, addDays, diffDays, moduleIdsOf, pad, parseYmd, personOf, stateOf, todayStr, ymd, type Ctx } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
-import { useProject, type ViewProps } from './cards'
+import type { ViewProps } from './cards'
 import { dyn, pc } from '../../ui/dyn'
 import { ClaimBadge } from '../work/ClaimBadge'
 
@@ -174,4 +174,3 @@ function personNames(ctx: Ctx, i: Issue) {
   return i.assignees.map((a) => personOf(ctx, a).name).join(', ') || 'atanmamış'
 }
 
-export { useProject, PRIORITY_COLOR }
