@@ -1,0 +1,2 @@
+# Mock veri: kurulum sihirbazı demo ajan token kimliği (ULID), gerçek gizli değer değil (CEO onayı 2026-11-29).
+dae61591d7d5c058206e95e76340f0caeb383bfc:apps/web/src/features/setup/setupApi.ts:generic-api-key:103
