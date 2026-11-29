@@ -1,0 +1,40 @@
+/* Başlangıç turu: karartılmış arka plan + hedefte delik (spotlight) + yanında kart.
+   Konum değerleri CSSOM ile --tr-* değişkenlerine yazılır (CSP: satır içi style yok).
+   Süreler tokens.css'teki --dur / --ease-out'tan gelir; "Hareketi azalt" ve Ayarlar > Hareket bunları kısar. */
+.tour{position:fixed;inset:0;z-index:90}
+.tour-veil{position:absolute;inset:0}
+.tour-veil.solid{background:var(--scrim,rgba(9,30,66,.54));animation:tour-fade var(--dur) var(--ease-out)}
+.tour-hole{position:absolute;top:var(--tr-y,50%);left:var(--tr-x,50%);width:var(--tr-w,0);height:var(--tr-h,0);border-radius:8px;opacity:0;pointer-events:none;
+  box-shadow:0 0 0 9999px var(--scrim,rgba(9,30,66,.54)),0 0 0 2px var(--brand);
+  transition:top var(--dur-slow) var(--ease-out),left var(--dur-slow) var(--ease-out),width var(--dur-slow) var(--ease-out),height var(--dur-slow) var(--ease-out),opacity var(--dur) var(--ease-out)}
+.tour-hole.on{opacity:1}
+.tour-pop{position:absolute;box-sizing:border-box;width:min(380px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px 16px;background:var(--surface-overlay);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:var(--elev-4,0 8px 24px rgba(9,30,66,.3));animation:tour-pop var(--dur-slow) var(--ease-spring)}
+.tour-pop.placed{left:var(--tr-px);top:var(--tr-py,auto);bottom:var(--tr-pb,auto)}
+.tour-pop.mid{left:50%;top:50%;translate:-50% -50%;animation-name:tour-fade}
+.tour-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.tour-count{font-size:12px;font-weight:600;color:var(--text-subtle);letter-spacing:.04em}
+.tour-title{margin:0 0 4px;font-size:16px;line-height:22px}
+.tour-body{margin:0 0 8px;color:var(--text-subtle)}
+.tour-does{margin:0 0 8px;padding:8px 10px;background:var(--brand-soft);border-radius:8px;font-size:13px}
+.tour-list{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:4px;font-size:13px}
+.tour-list b{display:inline-block;min-width:76px}
+.tour-list span{color:var(--text-subtle)}
+.tour-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px}
+.tour-dots{list-style:none;display:flex;gap:5px;margin:0;padding:0}
+.tour-dots li{width:7px;height:7px;border-radius:50%;background:var(--bg-pressed);transition:background var(--dur) var(--ease-out),width var(--dur) var(--ease-out)}
+.tour-dots li.done{background:var(--brand)}
+.tour-dots li.on{background:var(--brand);width:18px;border-radius:4px}
+.tour-btns{display:flex;gap:8px}
+@keyframes tour-fade{from{opacity:0}}
+@keyframes tour-pop{from{opacity:0;transform:translateY(6px) scale(.98)}}
+@media (max-width:639px){
+  /* dar ekran: kart altta tabaka; hedef delikle yine vurgulanır */
+  .tour-pop,.tour-pop.placed,.tour-pop.mid{left:12px;right:12px;top:auto;bottom:12px;width:auto;translate:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .tour-hole,.tour-dots li,.tour-pop,.tour-veil{transition:none;animation:none}
+}
+/* sayfa başlığı yanındaki "?" açıklaması */
+.pg-pop{width:min(320px,calc(100vw - 32px));padding:12px 14px}
+.pg-pop p{margin:0 0 6px}
+.pg-btn{margin-left:4px;vertical-align:middle}

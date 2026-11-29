@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
-import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Select, type LozengeTone } from '../../ui'
+import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Select, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitActionT, type GitApi, type GitBranchT, type GitCommitT, type GitConnectionT, type GitPullT } from './gitApi'
 import '../dashboard/dashboard.css'
 
@@ -51,7 +51,7 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
 
   if (!a) return <EmptyState title="Git bağlantısı yalnız sunucu modunda" description="Bu sekme gerçek sunucuya bağlıyken çalışır." />
   if (error) return <div className="dash-warn" role="alert">{error}</div>
-  if (!data) return <p role="status" className="subtle">Yükleniyor…</p>
+  if (!data) return <LoadingState />
 
   const connect = async () => {
     setBusy(true)

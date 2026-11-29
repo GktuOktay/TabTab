@@ -1,14 +1,13 @@
 // WP-13: bildirim tercihleri ve teslim kararı (F-119). Saf kural: sunucu yazım anında, tarayıcı (arka plan bildirimi) okuma
 // anında AYNI işlevi çağırır. Sözleşme şeması `@tabtab/api-contract` (notify-prefs.ts) içindedir; kanal listesi iki yerde aynıdır (test denetler).
 
-export const NOTIFY_CHANNELS = ['soru', 'onay', 'bildirim', 'sohbet', 'bahsedilme', 'ajan_raporu', 'rapor'] as const
+export const NOTIFY_CHANNELS = ['soru', 'onay', 'bildirim', 'bahsedilme', 'ajan_raporu', 'rapor'] as const
 export type NotifyChannelId = (typeof NOTIFY_CHANNELS)[number]
 
 export const CHANNEL_LABEL: Record<NotifyChannelId, string> = {
   soru: 'Sorular',
   onay: 'Onaylar ve imzalar',
   bildirim: 'Bildirimler ve beklenenler',
-  sohbet: 'Sohbet',
   bahsedilme: 'Bahsedilme (@ceo)',
   ajan_raporu: 'Ajan raporları',
   rapor: 'Haftalık özet',
@@ -52,7 +51,6 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefsValue = {
     soru: { badge: true, push: true, browser: true },
     onay: { badge: true, push: true, browser: true },
     bildirim: { badge: true, push: true, browser: false },
-    sohbet: { badge: true, push: true, browser: true },
     bahsedilme: { badge: true, push: true, browser: true },
     ajan_raporu: { badge: true, push: true, browser: false },
     rapor: { badge: true, push: true, browser: false },
@@ -61,7 +59,6 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefsValue = {
     soru: { email: false, ntfy: false },
     onay: { email: false, ntfy: false },
     bildirim: { email: false, ntfy: false },
-    sohbet: { email: false, ntfy: false },
     bahsedilme: { email: false, ntfy: false },
     ajan_raporu: { email: false, ntfy: false },
     rapor: { email: false, ntfy: false },

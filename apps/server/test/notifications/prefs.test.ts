@@ -20,6 +20,8 @@ const ALL_DAY = { enabled: true, start: '00:00', end: '23:59', timezone: 'UTC' }
 describe('decideDelivery (saf kural)', () => {
   it('kanal listesi sözleşme ve domain\'de aynı; bozuk kayıt varsayılanla tamamlanır', () => {
     expect([...CONTRACT_CHANNELS]).toEqual([...NOTIFY_CHANNELS])
+    expect(NOTIFY_CHANNELS).not.toContain('sohbet') // sohbet ürün dışı
+    expect(normalizePrefs({ channels: { sohbet: { badge: false } } }).channels).not.toHaveProperty('sohbet')
     expect(normalizePrefs(null)).toEqual(DEFAULT_NOTIFY_PREFS)
     expect(normalizePrefs({ quiet: { enabled: true, start: 'x', timezone: 'Mars/Olympus' }, urgentBypass: 'evet' })).toMatchObject({ quiet: { enabled: true, start: '22:00', timezone: 'Europe/Istanbul' }, urgentBypass: true })
   })
@@ -126,7 +128,7 @@ describe('WP-13 bahsedilme ve rapor', () => {
     const proj = chs.find((c) => c.kind === 'project')!
     const send = (text: string, id = proj.id) => a.req('POST', `/chat/channels/${id}/messages`, { body: { text }, headers: idem() })
     expect((await send('günaydın, durum iyi')).statusCode).toBe(201)
-    expect(rows("channel IN ('bahsedilme','sohbet')")).toEqual([])
+    expect(rows("channel = 'bahsedilme'")).toEqual([])
     expect((await send('Karar için @ceo bakar mısın? gizli-ayrıntı')).statusCode).toBe(201)
     const m = rows("channel='bahsedilme'")
     expect(m).toEqual([expect.objectContaining({ kind: 'bildirim', badge: 1, push: 1, browser: 1, record_type: 'message' })])
@@ -139,7 +141,9 @@ describe('WP-13 bahsedilme ve rapor', () => {
     const dm = chs.find((c) => c.kind === 'dm')
     if (dm) {
       expect((await send('selam', dm.id)).statusCode).toBe(201)
-      expect(rows("channel='sohbet'")).toHaveLength(1)
+      // Sohbet kanalı ürün dışı: DM bildirimi 'bildirim' kanalına düşer, 'sohbet' değeri yazılmaz.
+      expect(rows("channel='sohbet'")).toEqual([])
+      expect(rows("channel='bildirim'")).toHaveLength(1)
     }
   })
 

@@ -28,6 +28,7 @@ import { QUESTION_SORT, SORT_KEYS, useCarrySearch } from './hooks'
 import { RECORD_SERVER_SORT, useQuestionRows } from './rows'
 import { QUESTION_STATUS, keyNumber } from './labels'
 import './questions.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 const STORE_KEY = 'tabtab-sorular-gorunumler'
 const PINNED: SavedView[] = [
@@ -208,7 +209,7 @@ export function QuestionsListPage() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Sorular' }]} title="Sorular" description="Kararınızı bekleyen ve cevaplanmış sorular, son güncellenen üstte." />
+      <PageHeader meta={<PageGuideButton id="sorular" />} crumbs={[{ label: 'Sorular' }]} title="Sorular" description="Kararınızı bekleyen ve cevaplanmış sorular, son güncellenen üstte." />
       <FilterBar
         value={filter}
         onChange={(f) => {

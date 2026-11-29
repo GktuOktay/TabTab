@@ -10,15 +10,18 @@ test('Yardım: /yardim açılır, MCP kılavuzuna gidilir, derin bağlantı baş
 
   await ceo.goto('/yardim')
   await expect(ceo.getByRole('heading', { level: 1, name: 'Yardım' })).toBeVisible()
+  // /yardim kılavuz kartlarını gösterir; kullanım kılavuzu karttan açılır.
+  await ceo.getByRole('region', { name: 'Kılavuzlar' }).getByRole('link', { name: /Kullanım kılavuzu/ }).click()
+  await expect(ceo).toHaveURL(/\/yardim\/kullanim$/)
   await expect(ceo.getByRole('heading', { level: 2, name: 'TabTab kullanım kılavuzu' })).toBeVisible()
 
   // İçindekilerden MCP kılavuzu.
   await ceo.getByRole('navigation', { name: 'Yardım içindekiler' }).getByRole('link', { name: 'MCP bağlantısı' }).click()
   await expect(ceo).toHaveURL(/\/yardim\/mcp-baglantisi$/)
   await expect(ceo.getByRole('heading', { level: 2, name: 'MCP bağlantısı' })).toBeVisible()
-  // Gerçek token biçimi yok; yer tutucu var.
+  // Gerçek token biçimi yok; yer tutucu (<ULID>) var.
   await expect(ceo.locator('.help-md')).not.toContainText(/tt_agent_[0-9A-Z]{26}_/)
-  await expect(ceo.locator('.help-md')).toContainText('tt_agent_…')
+  await expect(ceo.locator('.help-md')).toContainText('tt_agent_<ULID>_<43 karakter>')
 
   // Derin bağlantı.
   await ceo.goto('/yardim/mcp-baglantisi#token')

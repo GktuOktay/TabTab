@@ -23,12 +23,12 @@ test('WP-8: müşteri planını aç, kalem + bağ, HTML dışa aktar — iç kay
 
   // Çok projeli kapsamda Plan sayfası proje seçici gösterir (tek projede göstermez): bu testin projesi seçilir.
   const pick = async () => {
-    const box = ceo.getByLabel('Proje', { exact: true })
+    const box = ceo.getByRole('combobox', { name: 'Proje', exact: true })
     await expect(ceo.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible({ timeout: 30_000 })
     await ceo.waitForLoadState('networkidle')
     if ((await box.count()) > 0) {
-      await expect(box.locator('option', { hasText: `Plan projesi ${code}` })).toBeAttached({ timeout: 30_000 })
-      await box.selectOption({ label: `${code.slice(0, 2)} · Plan projesi ${code}` })
+      await box.click()
+      await ceo.getByRole('option', { name: `${code.slice(0, 2)} · Plan projesi ${code}` }).click()
     }
   }
 

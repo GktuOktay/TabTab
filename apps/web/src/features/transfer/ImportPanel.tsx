@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Lozenge, Select } from '../../ui'
+import { Button, Checkbox, FileInput, Input, Lozenge, Select } from '../../ui'
 import { ACTION_LABEL, fmtBytes, SUMMARY_TABLES, TABLE_LABEL } from './format'
 import { transferApi, type Action, type Analysis, type Job, type MappingInput, type TransferApi } from './transferApi'
 import '../dashboard/dashboard.css'
@@ -73,11 +73,7 @@ export function ImportPanel({ api }: { api?: TransferApi }) {
   return (
     <div className="dash-grid">
       <div className="dash-grid dash-2">
-        <div className="field">
-          <label htmlFor="imp-file">Taşıma paketi (.tabtab)</label>
-          <input id="imp-file" type="file" accept=".tabtab,application/octet-stream" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          <span className="help">Dosya sunucuya yüklenir ve çözümlenir; bu aşamada hiçbir kayıt değişmez.</span>
-        </div>
+        <FileInput label="Taşıma paketi (.tabtab)" accept=".tabtab,application/octet-stream" value={file} onChange={setFile} hint=".tabtab paketini buraya sürükleyin" help="Dosya sunucuya yüklenir ve çözümlenir; bu aşamada hiçbir kayıt değişmez." />
         <Input label="Paket parolası (şifreliyse)" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} help={needPass ? 'Bu paket parolayla şifreli.' : undefined} />
       </div>
       <div>

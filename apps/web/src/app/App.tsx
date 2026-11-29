@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { DataProvider } from '../data'
+import { LoadingState } from '../ui'
 import { AuthGate } from '../features/auth/AuthGate'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RecoveryPage } from '../features/auth/CodeFlowPage'
@@ -22,10 +23,10 @@ export function AppTree() {
         {/* Eski adres: ilk kurulum artık sihirbazın ilk adımıdır (süper admin oluştur). */}
         <Route path="kurulum" element={<Navigate replace to="/baslangic" />} />
         <Route path="kurtarma" element={<RecoveryPage />} />
-        <Route path="baslangic" element={<Suspense fallback={<p role="status">Yükleniyor…</p>}><SetupWizard /></Suspense>} />
+        <Route path="baslangic" element={<Suspense fallback={<LoadingState />}><SetupWizard /></Suspense>} />
         {/* Ayrı isteğe bağlı sihirbazlar: çekirdek kurulumdan bağımsız, "Sonraki adımlar" kartlarından açılır. */}
-        <Route path="baslangic/aktarim" element={<Suspense fallback={<p role="status">Yükleniyor…</p>}><ImportWizard /></Suspense>} />
-        <Route path="baslangic/penpot" element={<Suspense fallback={<p role="status">Yükleniyor…</p>}><PenpotWizard /></Suspense>} />
+        <Route path="baslangic/aktarim" element={<Suspense fallback={<LoadingState />}><ImportWizard /></Suspense>} />
+        <Route path="baslangic/penpot" element={<Suspense fallback={<LoadingState />}><PenpotWizard /></Suspense>} />
         {/* Yardım kurulum bitmeden ve oturumsuz (süper admin öncesi) da açık: sihirbazın Rehber bağlantıları buraya gider. */}
         <Route path="yardim" element={<HelpPage />} />
         <Route path="yardim/:slug" element={<HelpPage />} />

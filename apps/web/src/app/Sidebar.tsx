@@ -8,10 +8,10 @@ import { useScope, useScopedTo } from '../mocks/scope'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ id: gid, title, children }: { id: string; title: string; children: React.ReactNode }) {
   const id = useId()
   return (
-    <div className="grp-wrap" role="group" aria-labelledby={id}>
+    <div className="grp-wrap" role="group" aria-labelledby={id} data-tour={`nav-${gid}`}>
       <div className="grp" id={id}>{title}</div>
       <div className="grp-items">{children}</div>
     </div>
@@ -51,15 +51,15 @@ export function Sidebar() {
     <>
       {mobSideOpen && <div className="side-scrim" onClick={closeMobSide} aria-hidden="true" />}
       <nav className="side" id="sidebar" aria-label="Ana menü" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button.nav')) closeMobSide() }}>
-        <div className="side-scope">
+        <div className="side-scope" data-tour="scope">
           <ScopePicker className="scope-wrap" projects={projects} value={scope.scope} onChange={scope.setScope} />
         </div>
-        <NavLink to={scoped('/')} end className={({ isActive }) => cx('nav', isActive && 'on')} title="Pano">
+        <NavLink to={scoped('/')} end className={({ isActive }) => cx('nav', isActive && 'on')} title="Pano" data-tour="nav-pano">
           <LayoutDashboard className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="txt">Pano</span>
         </NavLink>
         {NAV_GROUPS.filter((g) => g.id !== 'projeler').map((g) => (
-          <Group key={g.id} title={g.title}>
+          <Group key={g.id} id={g.id} title={g.title}>
             {g.items.map(({ to, label, icon: Icon, count }) => (
               <NavLink key={to} to={scoped(to)} className={({ isActive }) => cx('nav', navOn(to, isActive) && 'on')} title={label}>
                 <Icon className="i" size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -76,7 +76,7 @@ export function Sidebar() {
               <span className="txt">{projectsItem.label}</span>
             </NavLink>
           )}
-        <div className="side-foot">
+        <div className="side-foot" data-tour="nav-foot">
           <CustomerViewToggle checked={customerView} onChange={setCustomerView} />
           <NavLink to="/ayarlar" className={({ isActive }) => cx('nav', isActive && 'on')} title="Ayarlar">
             <Settings className="i" size={16} strokeWidth={1.75} aria-hidden="true" />

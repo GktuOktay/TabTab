@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card } from '../../ui'
+import { Card, buttonClass } from '../../ui'
 import { dyn } from '../../ui/dyn'
 import { DATA_SOURCE } from '../../repo'
 import type { SetupApi, SetupStatusT } from './setupApi'
@@ -35,7 +35,7 @@ export function SetupResumeCard({ api }: { api?: SetupApi }) {
       ) : (
         <p className="subtle">Tüm adımlar tamam; kurulumu bitirmek için sihirbazı açın.</p>
       )}
-      <Link className="btn" to={to}>Kuruluma devam et</Link>
+      <Link className={buttonClass({ variant: 'primary' })} to={to}>Kuruluma devam et</Link>
     </Card>
   )
 }

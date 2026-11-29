@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented } from '../../ui'
+import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, buttonClass, LoadingState } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
 import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/selectors'
 import { useCustomerView, useGit, useIssue, useSubIssues } from '../../data'
@@ -66,12 +66,12 @@ export function IssueDetailPage() {
   const { data: issue, status } = useIssue(id)
   const customer = useCustomerView()
   const to = useScopedTo()
-  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
+  if (status === 'loading') return <LoadingState />
   if (!issue || issue.archived || !isVisible(issue, { customerView: customer })) {
     return (
       <>
         <PageHeader title="İş bulunamadı" />
-        <EmptyState title="İş bulunamadı" description="Adres yanlış olabilir ya da iş arşivlenmiş olabilir." action={<Link className="btn" to={to('/isler')}>İşlere dön</Link>} />
+        <EmptyState title="İş bulunamadı" description="Adres yanlış olabilir ya da iş arşivlenmiş olabilir." action={<Link className={buttonClass()} to={to('/isler')}>İşlere dön</Link>} />
       </>
     )
   }

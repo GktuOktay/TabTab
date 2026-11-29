@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAgentList, useCustomerView, useIssues } from '../../data'
 import { DATA_SOURCE } from '../../repo'
-import { EmptyState, Lozenge, PageHeader, Skeleton } from '../../ui'
+import { Button, EmptyState, buttonClass, Lozenge, PageHeader, Skeleton } from '../../ui'
+import { ProgressRing, StackedBar } from '../../ui/charts'
 import { insightApi, type InsightApi, type ScorecardT } from './insightApi'
 import { fmtHours, fmtPct, fmtTokens, scorecardFromMock } from './insightLib'
 import './insight.css'
@@ -22,6 +23,35 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   )
 }
 
+/** Oranlar: kapı geçme ve soru cevap halkaları, iş alma dağılımı. Veri yoksa halka yerine "veri yok". */
+function Viz({ c }: { c: ScorecardT }) {
+  const gateTotal = c.gates.passed + c.gates.failed
+  const { total, released, expired, forced } = c.claims
+  const open = Math.max(0, total - released - expired - forced)
+  return (
+    <div className="ins-viz">
+      <figure className="ins-ring">
+        {gateTotal > 0 && c.gates.passRate !== null ? <ProgressRing value={c.gates.passRate * 100} size={52} label="Kapı geçme oranı" tone={c.gates.passRate >= 0.8 ? 'success' : c.gates.passRate >= 0.5 ? 'warning' : 'danger'} /> : <span className="ins-none" aria-label="Kapı geçme oranı: veri yok">-</span>}
+        <figcaption>Kapı geçme</figcaption>
+      </figure>
+      <figure className="ins-ring">
+        {c.questions.asked > 0 ? <ProgressRing value={(c.questions.answered / c.questions.asked) * 100} size={52} label="Cevaplanan soru oranı" tone="teal" /> : <span className="ins-none" aria-label="Cevaplanan soru oranı: veri yok">-</span>}
+        <figcaption>Soru cevap</figcaption>
+      </figure>
+      <div className="ins-claims">
+        <StackedBar
+          label="İş alma dağılımı"
+          legend={false}
+          height={8}
+          empty="İş alma yok."
+          segments={[{ label: 'Bırakıldı', value: released, tone: 'success' }, { label: 'Sürüyor', value: open, tone: 'brand' }, { label: 'Süresi doldu', value: expired, tone: 'warning' }, { label: 'Zorla', value: forced, tone: 'danger' }]}
+        />
+        <span className="small subtle">İş alma dağılımı</span>
+      </div>
+    </div>
+  )
+}
+
 function Card({ c }: { c: ScorecardT }) {
   const t = c.tokens
   return (
@@ -31,6 +61,7 @@ function Card({ c }: { c: ScorecardT }) {
         <span className="mono small">{c.agentId}</span>
         {c.paused && <Lozenge tone="warn">Duraklatıldı</Lozenge>}
       </div>
+      <Viz c={c} />
       <dl className="ins-stats">
         <Stat label="Tamamlanan iş" value={String(c.completedIssues)} />
         <Stat label="Ort. çevrim süresi" value={fmtHours(c.avgCycleHours)} hint="İşi alma ile bırakma arası ortalama" />
@@ -87,7 +118,7 @@ export function AgentScorecardPage({ api }: { api?: InsightApi }) {
         crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar', to: '/ajanlar' }, { label: 'Karne' }]}
         title="Ajan karnesi"
         description="Ajan başına iş, süre, soru, kapı ve harcama özeti. Salt okunur."
-        actions={<Link className="btn" to="/ajanlar">Ajan masası</Link>}
+        actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar">Ajan masası</Link>}
       />
       {customerView ? (
         <EmptyState title="Ajan karnesi müşteri görünümünde gizli" />
@@ -95,9 +126,9 @@ export function AgentScorecardPage({ api }: { api?: InsightApi }) {
         <>
           <div className="ins-bar" role="group" aria-label="Dönem">
             {PERIODS.map((p) => (
-              <button key={p} type="button" className="btn" aria-pressed={days === p} onClick={() => setDays(p)}>
+              <Button key={p} selected={days === p} aria-pressed={days === p} onClick={() => setDays(p)}>
                 Son {p} gün
-              </button>
+              </Button>
             ))}
           </div>
           {http ? <HttpBody api={api} days={days} /> : <MockBody />}

@@ -53,10 +53,6 @@
 .pform-fs{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .pform-fs legend{font-weight:600;font-size:13px;padding:0 0 6px}
 .pform-ag{display:flex;flex-wrap:wrap;gap:6px}
-.chip-check{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border:1px solid var(--border-bold);border-radius:var(--r-full);font-size:13px;cursor:pointer;background:var(--surface)}
-.chip-check.on{background:var(--bg-selected);border-color:var(--brand)}
-.chip-check input{position:absolute;opacity:0;pointer-events:none}
-.chip-check:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .pform-link{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:start;width:100%}
 @media (max-width:560px){.pform-row{grid-template-columns:1fr}.pform-link{grid-template-columns:1fr auto}.pform-link>:nth-child(2){grid-column:1}}
 .pinfo{display:flex;flex-direction:column;gap:12px}
@@ -96,19 +92,9 @@
 .ag-right{margin-left:auto}
 
 /* Pano: KPI kartları, karar kuyruğu, proje sağlığı */
-.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
-@media (max-width:1100px){.kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:560px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.kpi{--kc:var(--border-bold);display:flex;flex-direction:column;gap:4px;padding:16px;background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--kc);border-radius:var(--r-lg);text-decoration:none;color:var(--text)}
-.kpi:hover{box-shadow:var(--shadow-overlay)}
-.kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.kpi.q{--kc:var(--teal-bold)}
-.kpi.w{--kc:var(--warning-bold)}
-.kpi.e{--kc:var(--danger-bold)}
-.kpi.n{--kc:var(--border-bold)}
-.kpi-n{font-size:28px;font-weight:700;line-height:32px}
-.kpi.zero .kpi-n{color:var(--text-subtlest)}
-.kpi-l{font-size:12px;color:var(--text-subtle);display:flex;gap:4px;align-items:center}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:16px 0}
+@media (max-width:1100px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.kpi-grid{gap:12px}}
 .dash-cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-top:16px;align-items:start}
 @media (max-width:960px){.dash-cols{grid-template-columns:1fr}}
 .dash-q-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -138,3 +124,28 @@
 .dash-tabbar{margin:0 0 8px;font-size:12px;color:var(--text-subtle)}
 .dash-tabbar kbd{font:inherit;padding:0 5px;border:1px solid var(--border);border-radius:4px}
 .dash-tri>li:focus-visible{outline:2px solid var(--focus,var(--brand,#0c66e4));outline-offset:-2px;border-radius:4px}
+
+/* Ayarlar > Güvenlik */
+.sec-form{max-width:480px}
+.sec-form .pw-toggle{order:2;margin-right:-4px}
+.pw-meter{display:flex;align-items:center;gap:8px;margin-top:6px}
+.pw-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;flex:1;max-width:200px}
+.pw-bars i{height:4px;border-radius:var(--r-full);background:var(--bg-pressed);transition:background var(--d) var(--ease-in)}
+.pw-meter.l1 .pw-bars i:nth-child(-n+1){background:var(--danger-bold)}
+.pw-meter.l2 .pw-bars i:nth-child(-n+2){background:var(--warning-bold)}
+.pw-meter.l3 .pw-bars i:nth-child(-n+3){background:var(--info-bold)}
+.pw-meter.l4 .pw-bars i:nth-child(-n+4){background:var(--success-bold)}
+.pw-meter-t{color:var(--text-subtle)}
+@media (prefers-reduced-motion:reduce){.pw-bars i{transition:none}}
+
+/* dokunmatik: risk matrisi düğmeleri 44px */
+@media (pointer:coarse),(max-width:640px){
+  .dash-matrix button{min-width:44px;height:44px}
+}
+
+/* proje kartı: ilerleme halkası */
+.pcard-prog{display:flex;align-items:center;gap:12px}
+.pcard-prog .pt{min-width:0;display:flex;flex-direction:column;gap:2px}
+.pcard-prog .pt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.risk-sum{max-width:480px;margin:12px 0 4px}

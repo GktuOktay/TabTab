@@ -8,6 +8,7 @@ import { useProjects } from '../../data'
 import { ProjectDot } from './parts'
 import { ProjectCard } from './ProjectInfo'
 import './dashboard.css'
+import { PageGuideButton } from '../tour/PageGuideButton'
 
 type Row = Project & { sum: ProjectStats }
 type View = 'cards' | 'list'
@@ -57,7 +58,7 @@ export function ProjectsPage() {
   ]
   return (
     <>
-      <PageHeader title="Projeler" description="Tüm projeler, faz ilerlemesi ve bekleyenlerle." actions={<><Segmented<View> aria-label="Görünüm" value={view} onChange={setView} options={[{ value: 'cards', label: 'Kartlar' }, { value: 'list', label: 'Liste' }]} /></>} />
+      <PageHeader meta={<PageGuideButton id="projeler" />} title="Projeler" description="Tüm projeler, faz ilerlemesi ve bekleyenlerle." actions={<><Segmented<View> aria-label="Görünüm" value={view} onChange={setView} options={[{ value: 'cards', label: 'Kartlar' }, { value: 'list', label: 'Liste' }]} /></>} />
       <FilterBar value={filter} onChange={setFilter} facets={FACETS} projects={projects} searchLabel="Projelerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
       <div className="u-margin-top-12">
         {view === 'list' ? (

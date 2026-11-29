@@ -1,5 +1,5 @@
 import { CalendarDays, Circle, CircleCheck, CircleDashed, CircleDotDashed, CircleX, Layers, SignalHigh, SignalLow, SignalMedium, TriangleAlert, Minus, type LucideIcon } from 'lucide-react'
-import { Avatar } from '../../../ui'
+import { Avatar, formatDay } from '../../../ui'
 import { dyn } from '../../../ui/dyn'
 import type { Issue, Priority } from '@tabtab/domain'
 import type { ReactNode } from 'react'
@@ -57,15 +57,17 @@ export function KbPriorityChip({ issue }: { issue: Issue }) {
 
 export function KbAssigneeChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
   const p = issue.assignees[0] ? personOf(ctx, issue.assignees[0]) : null
+  if (!p) return null
   return (
     <Chip label="Atanan">
-      {p ? <Avatar size="sm" label={p.short} color={p.color} title={p.name} /> : <Avatar size="sm" label="?" color="var(--text-subtlest)" />}
+      <Avatar size="sm" label={p.short} color={p.color} title={p.name} />
     </Chip>
   )
 }
 
 export function KbModuleChip({ issue }: { ctx?: Ctx; issue: Issue }) {
   const ids = moduleIdsOf(issue)
+  if (ids.length === 0) return null
   return (
     <Chip label="Modül">
       <Layers size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -76,9 +78,10 @@ export function KbModuleChip({ issue }: { ctx?: Ctx; issue: Issue }) {
 
 export function KbCycleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
   const c = ctx.cycles.find((x) => x.id === issue.cycleId)
+  if (!c) return null
   return (
     <Chip label="Cycle">
-      <span className="kb-chip-t">{c?.name ?? 'Cycle yok'}</span>
+      <span className="kb-chip-t">{c.name}</span>
     </Chip>
   )
 }
@@ -86,31 +89,27 @@ export function KbCycleChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
 /** Etiket çipleri: renkli nokta + ad; en çok 2 görünür, kalanı "+n". */
 export function KbLabelsChip({ ctx, issue }: { ctx: Ctx; issue: Issue }) {
   const ls = ctx.labels.filter((l) => issue.labelIds.includes(l.id))
+  if (ls.length === 0) return null
   return (
     <Chip label="Etiket">
-      {ls.length === 0 ? (
-        <span className="kb-chip-t subtle">Etiket</span>
-      ) : (
-        <>
-          {ls.slice(0, 2).map((l) => (
-            <span key={l.id} className="kb-lbl">
-              <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': l.color })} aria-hidden="true" />
-              <span className="kb-chip-t">{l.name}</span>
-            </span>
-          ))}
-          {ls.length > 2 && <span className="kb-more">+{ls.length - 2}</span>}
-        </>
-      )}
+      {ls.slice(0, 2).map((l) => (
+        <span key={l.id} className="kb-lbl">
+          <span className="is-dot dv-bg" ref={dyn({ '--dv-bg': l.color })} aria-hidden="true" />
+          <span className="kb-chip-t">{l.name}</span>
+        </span>
+      ))}
+      {ls.length > 2 && <span className="kb-more">+{ls.length - 2}</span>}
     </Chip>
   )
 }
 
-const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
+const fmt = (d: string) => formatDay(d, 'short')
 
 /** Tarih aralığı çipi (başlangıç – bitiş). Bitiş geçmişse kırmızı. */
 export function KbDateChip({ issue }: { issue: Issue }) {
+  if (!issue.startDate && !issue.dueDate) return null
   const late = !!issue.dueDate && issue.dueDate < todayStr() && issue.status !== 'done' && issue.status !== 'canceled'
-  const text = issue.startDate && issue.dueDate ? `${fmt(issue.startDate)} – ${fmt(issue.dueDate)}` : issue.dueDate ? fmt(issue.dueDate) : issue.startDate ? `${fmt(issue.startDate)} –` : 'Tarih'
+  const text = issue.startDate && issue.dueDate ? `${fmt(issue.startDate)} – ${fmt(issue.dueDate)}` : issue.dueDate ? fmt(issue.dueDate) : `${fmt(issue.startDate!)} –`
   return (
     <Chip label="Tarihler" late={late}>
       <CalendarDays size={12} strokeWidth={1.75} aria-hidden="true" />

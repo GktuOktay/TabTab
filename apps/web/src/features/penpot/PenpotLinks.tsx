@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, Trash2 } from 'lucide-react'
 import { DATA_SOURCE } from '../../repo'
-import { Button } from '../../ui'
+import { Button, Input, Select } from '../../ui'
 import { penpotApi, safeHref, type PenpotApi, type PenpotLinkT, type PenpotRecordTypeT } from './penpotApi'
 import './penpot.css'
 
@@ -123,16 +123,9 @@ export function PenpotLinks({ recordType, recordId, anchor, options, hidden, hea
           void add()
         }}
       >
-        <input aria-label="Penpot adresi" placeholder="Penpot dosya ya da pano adresini yapıştırın" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
+        <Input aria-label="Penpot adresi" placeholder="Penpot dosya ya da pano adresini yapıştırın" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
         {options && options.length > 0 && (
-          <select aria-label="Seçenek (isteğe bağlı)" value={opt} onChange={(e) => setOpt(e.target.value)} disabled={busy}>
-            <option value="">Soruya bağla</option>
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <Select aria-label="Seçenek (isteğe bağlı)" value={opt} onChange={(e) => setOpt(e.target.value)} disabled={busy} placeholder="Soruya bağla" options={options.map((o) => ({ value: o.id, label: o.label }))} />
         )}
         <Button type="submit" size="sm" disabled={busy || !url.trim()}>
           Bağla

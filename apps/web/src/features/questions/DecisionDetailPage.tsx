@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, Lock } from 'lucide-react'
-import { Button, DetailLayout, Lozenge, Radio } from '../../ui'
+import { Button, DetailLayout, Lozenge, Radio, LoadingState } from '../../ui'
 import { useActions, useCustomerView, useDecision, useQuestion, useQuestions, useRefs, useSpecs } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import type { Decision } from '@tabtab/domain'
@@ -158,7 +158,7 @@ export function DecisionDetailPage() {
   const customerView = useCustomerView()
   const phase = usePhaseName(d?.phaseId ?? null, d?.projectId)
   const back = `/kararlar${search}`
-  if (status === 'loading') return <p role="status" className="subtle">Yükleniyor…</p>
+  if (status === 'loading') return <LoadingState />
   if (!d || !isVisible(d, { customerView })) return <NotFound what="Karar" back={back} />
   const st = DECISION_STATUS[d.status]
   const from = [...new Set([...d.links.from, ...(d.sourceQuestionId ? [d.sourceQuestionId] : [])])]

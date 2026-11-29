@@ -1,0 +1,41 @@
+/* FileInput, Combobox, DateRange, ToggleChip, States ve kopya toggle/checkbox uyarlamaları. Yalnız tema belirteçleri. */
+
+/* FileInput */
+.fdrop{border:1px dashed var(--border-bold);border-radius:var(--r);background:var(--surface);padding:12px;transition:background var(--d-fast),border-color var(--d-fast)}
+.fdrop.over{background:var(--bg-selected);border-color:var(--brand)}
+.fdrop.invalid{border-color:var(--danger-bold)}
+.fdrop.disabled{opacity:.6}
+.fdrop-empty,.fdrop-file{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.fdrop-empty .i,.fdrop-file .i{color:var(--text-subtlest);flex:none}
+.fdrop-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+
+/* Combobox */
+.cbx{position:relative}
+.cbx input{cursor:text}
+.cbx-list{position:absolute;left:-1px;right:-1px;top:calc(100% + 4px);z-index:60;max-height:240px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--surface-overlay);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow-overlay)}
+.cbx-opt{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r-sm);cursor:pointer;color:var(--text)}
+.cbx-opt.act{background:var(--bg-hover)}
+.cbx-opt[aria-selected=true]{color:var(--brand);font-weight:600}
+.cbx-opt[aria-disabled=true]{color:var(--text-disabled);cursor:default}
+.cbx-none{padding:8px;color:var(--text-subtlest);font-size:13px}
+@media (pointer:coarse){.cbx-opt{min-height:44px}}
+
+/* DateRange */
+.drange{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;min-width:0}
+.drange>.field{min-width:140px}
+.drange-presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+
+/* ToggleChip: aria-pressed da .on gibi görünür; ajan çipinde avatar + ad */
+.chip[aria-pressed=true]{background:var(--bg-selected);border-color:var(--brand);color:var(--brand)}
+.chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.chip .sr-n{font-size:12px;opacity:.85;font-variant-numeric:tabular-nums}
+
+/* Durumlar */
+.loading-state{padding:8px 0;max-width:480px}
+.err-state .ei{color:var(--danger)}
+@media (prefers-reduced-motion:reduce){:root:not([data-motion="full"]) .skel{animation:none}}
+
+/* Toggle/Checkbox kullanan kopya yerleşimleri (Müşteri görünümü, kapsam, filtre) */
+.cvt>.toggle{order:2;margin-left:auto}
+.cvt>span:last-child{display:flex;align-items:center;gap:10px;min-width:0}
+.scope-pop .check>span,.fpop .check>span{display:flex;align-items:center;gap:8px;flex:1;min-width:0}

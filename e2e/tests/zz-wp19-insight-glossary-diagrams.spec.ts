@@ -18,7 +18,7 @@ test('F-74 + F-106: karar zaman çizelgesi ve ajan karnesi açılır', async ({ 
   await expect(row).toBeVisible()
   await expect(row.getByText('Kabul edildi')).toBeVisible()
   await expect(row.getByRole('link', { name: /-S\d+$/ })).toBeVisible() // kaynak soru
-  await ceo.getByLabel('Başlangıç tarihi').fill('2999-01-01')
+  await ceo.getByLabel('Başlangıç', { exact: true }).fill('2999-01-01')
   await expect(ceo.getByText('Bu aralıkta karar yok')).toBeVisible()
 
   await ceo.goto('/ajanlar/karne')
