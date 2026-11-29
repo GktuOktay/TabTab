@@ -12,7 +12,7 @@
 .tour-pop.placed{left:var(--tr-px);top:var(--tr-py,auto);bottom:var(--tr-pb,auto)}
 .tour-pop.mid{left:50%;top:50%;translate:-50% -50%;animation-name:tour-fade}
 .tour-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
-.tour-count{font-size:12px;font-weight:600;color:var(--text-subtlest);letter-spacing:.04em}
+.tour-count{font-size:12px;font-weight:600;color:var(--text-subtle);letter-spacing:.04em}
 .tour-title{margin:0 0 4px;font-size:16px;line-height:22px}
 .tour-body{margin:0 0 8px;color:var(--text-subtle)}
 .tour-does{margin:0 0 8px;padding:8px 10px;background:var(--brand-soft);border-radius:8px;font-size:13px}

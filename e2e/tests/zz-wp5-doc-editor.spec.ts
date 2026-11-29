@@ -18,7 +18,10 @@ test('WP-5: belge görünümü, [[bağ]] ve geri bağlantı, mermaid + dot — k
   const problems: string[] = []
   let step = 'başlangıç'
   ceo.on('console', (m) => {
-    if (m.type() === 'error') problems.push(`[${step}] console: ${m.text().slice(0, 90)}`)
+    // /me her sayfa yüklemesinde CSRF belirtecini yeniler; API yardımcısının belge PATCH'i bir kez 403 csrf alıp yeniden dener
+    // (beklenen, tarayıcı konsola yazar). Yalnız /documents isteğindeki 403 yok sayılır; başka 403'ler yine hata.
+    const csrfRetry = /status of 403/.test(m.text()) && /\/api\/v1\/documents\//.test(m.location().url)
+    if (m.type() === 'error' && !csrfRetry) problems.push(`[${step}] console: ${m.text().slice(0, 90)}`)
   })
   ceo.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
   await ceo.addInitScript(() => {

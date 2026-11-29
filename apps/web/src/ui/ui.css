@@ -33,6 +33,7 @@
 .btn.btn-danger:hover{filter:brightness(.92)}
 .btn.btn-danger:active{filter:brightness(.85)}
 :root[data-theme="dark"] .btn.btn-danger{color:#1D2125}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.btn-danger{color:#1D2125}}
 .btn.btn-link{height:auto;padding:0 2px;background:transparent;color:var(--link);text-decoration:underline;text-underline-offset:3px;border-radius:var(--r-sm)}
 .btn.btn-link:hover{background:transparent;color:var(--brand-hover);text-decoration-thickness:2px}
 .btn.btn-link:active{background:transparent;transform:none}

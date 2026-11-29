@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../support/no-tour.js'
 import { ADMIN, createAdminViaUi } from '../support/admin.js'
 import { startStack, type Stack } from '../support/stack.js'
 import { addAuthenticator } from '../support/webauthn.js'

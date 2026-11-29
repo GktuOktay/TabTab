@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createElement, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { Compass } from 'lucide-react'
 import { Button, EmptyState, Input, PageHeader, cx } from '../../ui'
@@ -12,8 +12,7 @@ import { searchGuides } from './search'
 import './help.css'
 
 function GuideIcon({ name, size }: { name: string; size: number }) {
-  const I = iconOf(name)
-  return <I size={size} strokeWidth={1.75} aria-hidden="true" />
+  return createElement(iconOf(name), { size, strokeWidth: 1.75, 'aria-hidden': 'true' })
 }
 
 /** Kurulum tamamlanmadıysa (sihirbazdan gelinmiş olabilir) sihirbaza dönüş bağlantısı. */

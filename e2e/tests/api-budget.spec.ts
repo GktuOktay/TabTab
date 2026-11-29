@@ -19,6 +19,8 @@ const BUDGET_SPA = 17
 const BUDGET_FIRST = 29
 const LIST_PAGES = new Set(['Pano', 'Sorular', 'Kararlar', 'Specler', 'Onaylar', 'Bildirimler'])
 const LIST_BUDGET_SPA = 2
+// Bilinçli istisna (her istek tek ve ayrı): Pano haftalık özet kartı için +1 (/digests/this-week); Sorular soran süzgeci için +1 (/agents).
+const LIST_SPA_EXTRA: Record<string, number> = { Pano: 3, Sorular: 3 }
 const LIST_BUDGET_FIRST = 11 // +1: GET /views (kayıtlı görünümler menüsü) Sorular/Kararlar listelerinde
 const SUMMARY_PAGES = new Set(['Plan', 'Projeler', 'Proje', 'Riskler', 'İsterler', 'Teslimler', 'Raporlar'])
 const SUMMARY_BUDGET_SPA = 6
@@ -102,7 +104,7 @@ test('API istek bütçesi: ana rotalar', async ({ ceo, api }) => {
   mkdirSync(join(import.meta.dirname, '..', 'reports'), { recursive: true })
   writeFileSync(join(import.meta.dirname, '..', 'reports', 'api-calls.md'), md)
 
-  const budgetSpa = (n: string) => (LIST_PAGES.has(n) ? LIST_BUDGET_SPA : SUMMARY_PAGES.has(n) ? SUMMARY_BUDGET_SPA : BUDGET_SPA)
+  const budgetSpa = (n: string) => (LIST_PAGES.has(n) ? (LIST_SPA_EXTRA[n] ?? LIST_BUDGET_SPA) : SUMMARY_PAGES.has(n) ? SUMMARY_BUDGET_SPA : BUDGET_SPA)
   const budgetFirst = (n: string) => (LIST_PAGES.has(n) ? LIST_BUDGET_FIRST : SUMMARY_PAGES.has(n) ? SUMMARY_BUDGET_FIRST : BUDGET_FIRST)
   const overSpa = rows.filter((r) => r.spa.length > budgetSpa(r.name)).map((r) => `${r.name}: ${r.spa.length}`)
   const overFirst = rows.filter((r) => r.first.length > budgetFirst(r.name)).map((r) => `${r.name}: ${r.first.length}`)

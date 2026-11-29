@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { createElement, Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Info, Lightbulb, TriangleAlert, Wrench } from 'lucide-react'
 import { classifyHref, type Block, type Tone } from './parse'
@@ -38,8 +38,7 @@ const CALLOUT_ICON = { tip: Lightbulb, warn: TriangleAlert, info: Info } as cons
 const CALLOUT_LABEL: Record<Tone, string> = { tip: 'İpucu', warn: 'Dikkat', info: 'Bilgi' }
 
 function Icon({ name, size = 18 }: { name?: string; size?: number }) {
-  const I = iconOf(name)
-  return <I size={size} strokeWidth={1.75} aria-hidden="true" />
+  return createElement(iconOf(name), { size, strokeWidth: 1.75, 'aria-hidden': 'true' })
 }
 
 /** Ağacı React öğelerine çevirir. */
