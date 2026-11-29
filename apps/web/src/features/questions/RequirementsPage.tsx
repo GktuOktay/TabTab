@@ -5,23 +5,17 @@ import { CsvExportButton, DataTable, Drawer, EmptyState, FilterBar, Lozenge, Pag
 import { SavedViewsMenu } from '../views/SavedViewsMenu'
 import { useScope, useScopedRecords } from '../../mocks/scope'
 import { usePlanRecords, useRefs } from '../../data'
-import { planDates, useHttpPlanRows, type PlanListRows } from '../../data/planRows'
-import { csv, onlySortable, sortParam, type Params } from '../../data/serverFilter'
+import { useHttpPlanRows, type PlanListRows } from '../../data/planRows'
+import { onlySortable } from '../../data/serverFilter'
 import { DATA_SOURCE } from '../../repo'
 import type { Requirement } from '@tabtab/domain'
 import { REQUIREMENT_SORT, SORT_KEYS } from './hooks'
 import { REQUIREMENT_STATUS, keyNumber } from './labels'
 import './questions.css'
+import { requirementParams } from './requirementParams'
 import { PageGuideButton } from '../tour/PageGuideButton'
 
 const REQ_SERVER_SORT = ['updated', 'created', 'name', 'key']
-
-export function requirementParams(f: FilterState, sort: SortState | null, scope: readonly string[]): Params | null {
-  const st = (f.facets.status ?? []).filter((s) => s in REQUIREMENT_STATUS)
-  if ((f.facets.status ?? []).length && !st.length) return null
-  const projects = f.facets.project?.length ? f.facets.project : [...scope]
-  return { project: csv(projects), 'f.q': f.q.trim() || undefined, 'f.status': csv(st), ...planDates(f), sort: sortParam(sort, { updated: 'updated', created: 'created', name: 'title', key: 'key' }) }
-}
 
 const REQ_SPEC: FilterSpec<Requirement> = {
   search: (r) => `${r.key} ${r.title}`,

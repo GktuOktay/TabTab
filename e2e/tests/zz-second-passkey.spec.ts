@@ -44,6 +44,9 @@ test('Ayarlar > Güvenlik: parola değişir, isteğe bağlı passkey eklenir/gir
     await page.getByLabel('Mevcut parola').fill(ADMIN.password)
     await page.getByRole('button', { name: 'Parolayı değiştir' }).click()
     await expect(page.getByText('Parola değiştirildi').first()).toBeVisible({ timeout: 20_000 })
+    // Bildirim fare üstündeyken kapanmaz (FlagHost onMouseEnter) ve altındaki "Passkey ekle"yi örter: fareyi çek, kapanmasını bekle.
+    await page.mouse.move(0, 0)
+    await expect(page.locator('#flags .flag')).toHaveCount(0, { timeout: 20_000 })
 
     // Passkey ekle: parola yeniden doğrulaması (yanlış parola 401), sonra #1'e kayıt.
     await page.getByLabel('Ad (isteğe bağlı)').fill('Bilgisayar')

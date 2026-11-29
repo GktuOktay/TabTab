@@ -4,6 +4,7 @@ import { ProjectBadge } from '../../ui'
 import type { Issue } from '@tabtab/domain'
 import { groupIssues, type Ctx, type DisplayLike, type Group, type PropKey } from './model'
 import { AssigneeChip, CycleChip, DateChip, LabelsChip, ModuleChip, PriorityChip, StateChip } from './pickers'
+import { useProject } from './useProject'
 import { dyn } from '../../ui/dyn'
 import { ClaimBadge } from '../work/ClaimBadge'
 
@@ -17,10 +18,6 @@ export interface ViewProps {
   /** Kanban sütunu başına sunucu toplamı ve "daha fazla" (yalnız http, durum grubu). */
   colTotals?: Record<string, number> | undefined
   onMoreCol?: ((id: string) => void) | undefined
-}
-
-export function useProject(ctx: Ctx, id: string) {
-  return ctx.projects.find((p) => p.id === id)
 }
 
 const show = (props: PropKey[], k: PropKey) => props.includes(k)

@@ -1,4 +1,4 @@
-import { Handle, MarkerType, Position, type EdgeMarker, type NodeProps, type NodeTypes } from '@xyflow/react'
+import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Bot, Cloud, Container, Cpu, Database, HardDrive, Laptop, ListOrdered, Network, Server, Shield, Smartphone, User, Waypoints, type LucideIcon } from 'lucide-react'
 import type { DiagramEdge, DiagramNode, TopoEdgeInfo, TopoNodeInfo, TopoType } from '@tabtab/domain'
 import { Button, Checkbox, Input, Select } from '../../ui'
@@ -37,7 +37,7 @@ interface TopoData extends Record<string, unknown> {
   topo: TopoNodeInfo
 }
 
-function TopoNodeView({ data }: NodeProps) {
+export function TopoNodeView({ data }: NodeProps) {
   const d = data as TopoData
   const s = sub(d.topo)
   return (
@@ -53,7 +53,7 @@ function TopoNodeView({ data }: NodeProps) {
   )
 }
 
-function TopoZoneView({ data }: NodeProps) {
+export function TopoZoneView({ data }: NodeProps) {
   const d = data as TopoData
   return (
     <div className="tz-head">
@@ -64,19 +64,6 @@ function TopoZoneView({ data }: NodeProps) {
   )
 }
 
-export const TOPO_NODE_VIEWS: NodeTypes = { topo: TopoNodeView, topoZone: TopoZoneView }
-
-/** Kenar çizgisi: şifreli düz, şifresiz kesik; yön oklarla. */
-export function edgeVisual(t?: TopoEdgeInfo): { style?: { strokeDasharray: string }; className: string; markerEnd?: EdgeMarker; markerStart?: EdgeMarker } {
-  const arrow: EdgeMarker = { type: MarkerType.ArrowClosed }
-  const dir = t?.direction ?? 'forward'
-  return {
-    className: t?.encrypted === true ? 'te-enc' : t?.encrypted === false ? 'te-plain' : '',
-    ...(t?.encrypted === false ? { style: { strokeDasharray: '6 4' } } : {}),
-    ...(dir !== 'none' ? { markerEnd: arrow } : {}),
-    ...(dir === 'both' ? { markerStart: arrow } : {}),
-  }
-}
 
 /* ---------- palet ---------- */
 

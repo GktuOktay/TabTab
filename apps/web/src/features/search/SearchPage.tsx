@@ -6,7 +6,8 @@ import { useAllProjects, useCustomerView } from '../../data'
 import { unwrap } from '../../data/records'
 import { DATA_SOURCE, repo, type SearchHitInfo, type SearchHitType } from '../../repo'
 import { Button, Combobox, cx, DateRange, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton, ToggleChip } from '../../ui'
-import { Marked, stripMarks } from './marked'
+import { Marked } from './marked'
+import { stripMarks } from './marked.lib'
 import './search.css'
 
 // Genel arama (`/ara?q=`): sunucu FTS5 araması; görünürlük ve proje kapsamı sunucuda uygulanır.
@@ -21,7 +22,7 @@ interface TypeDef {
   to: (h: SearchHitInfo) => string
 }
 /** Sohbet mesajları arayüzde yok (sohbet arayüzden kaldırıldı); sunucu araması onları döndürse de gösterilmez. */
-export const TYPES: Record<Exclude<SearchHitType, 'chat'>, TypeDef> = {
+const TYPES: Record<Exclude<SearchHitType, 'chat'>, TypeDef> = {
   issue: { label: 'İş', plural: 'İşler', icon: SquareCheck, to: (h) => `/isler/${h.id}` },
   question: { label: 'Soru', plural: 'Sorular', icon: CircleHelp, to: (h) => `/sorular/${h.id}` },
   decision: { label: 'Karar', plural: 'Kararlar', icon: Scale, to: (h) => `/kararlar/${h.id}` },
@@ -33,7 +34,7 @@ export const TYPES: Record<Exclude<SearchHitType, 'chat'>, TypeDef> = {
 const TYPE_ORDER = Object.keys(TYPES) as Array<Exclude<SearchHitType, 'chat'>>
 const isType = (s: string): s is SearchHitType => s in TYPES
 
-export const STATUS_LABEL: Record<string, string> = {
+const STATUS_LABEL: Record<string, string> = {
   backlog: 'Backlog',
   todo: 'Yapılacak',
   doing: 'Sürüyor',

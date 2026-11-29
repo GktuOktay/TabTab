@@ -7,7 +7,7 @@ import { DiagramViewer } from '../../ui'
 import { renderDiagram, type DiagramKind } from './diagramRender'
 import { buildResolver, wikiToMarkdown, type WikiTarget } from './wiki'
 import type { GlossaryTermT } from '../glossary/glossaryApi'
-import { buildMatcher, highlightChildren } from '../glossary/glossaryLib'
+import { buildMatcher, highlightChildren } from '../glossary/glossaryMatch'
 
 // WP-5: süzülmüş markdown görünümü. Ham HTML yorumlanmaz (rehype-raw yok), çıktı ayrıca rehype-sanitize'dan geçer; `[[bağ]]` uygulama bağına,
 // ```mermaid / ```dot blokları süzülmüş SVG görüntüsüne dönüşür.

@@ -10,7 +10,8 @@ import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLi
 import { ReasonModal, SignModal, SpecStepper } from './parts'
 import { gateWriters } from './signHelpers'
 import { SpecBody } from './SpecBody'
-import { ExternalSignedBadge, externalLabel } from './externalSigned'
+import { ExternalSignedBadge } from './externalSigned'
+import { externalLabel } from './externalLabel'
 import './specs.css'
 
 export function SpecDetailPage() {

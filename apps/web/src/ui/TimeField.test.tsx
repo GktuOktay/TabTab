@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { TimeField, TimeRange, rangeHint } from './TimeField'
+import { TimeField, TimeRange } from './TimeField'
+import { rangeHint } from './TimeField.lib'
 
 function Host({ initial = '09:30' }: { initial?: string }) {
   const [v, setV] = useState(initial)

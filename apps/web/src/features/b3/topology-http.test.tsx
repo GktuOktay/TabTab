@@ -7,7 +7,7 @@ import { AT, HASH, P1, page, project, uid } from '../../test/fixtures'
 import type { DiagramNode } from '@tabtab/domain'
 import { addTopoNode, autoEdgeLabel, descendants, orderNodes, patchEdgeTopo, setParent, setTopoProp, setTopoType } from './topoModel'
 import type { Draft } from './canvasModel'
-import { edgeVisual } from './TopoParts'
+import { edgeVisual } from './topoVisual'
 
 vi.setConfig({ testTimeout: 30_000 })
 

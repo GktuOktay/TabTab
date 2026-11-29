@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
 import { MarkdownView } from '../b3/MarkdownView'
 import type { GlossaryTermT } from './glossaryApi'
-import { buildMatcher, highlightText } from './glossaryLib'
+import { buildMatcher, highlightText } from './glossaryMatch'
 
 const term = (over: Partial<GlossaryTermT> = {}): GlossaryTermT => ({
   id: 'gl-1',
