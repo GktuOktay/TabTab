@@ -1,5 +1,5 @@
 {
-  "note": "T-4 tabanı: ce2d3b4 (T-2 öncesi) sayımı. Dosya yolları o tarihteki yollardır; taşınan/değişen testler changed listesinde. Silinen test yok. Yer tutucu example.test.ts dosyaları (T-1 iskeleti, 1 test) tabana dahil değildir.",
+  "note": "T-4 tabanı: ce2d3b4 (T-2 öncesi) sayımı. Dosya yolları o tarihteki yollardır; taşınan/değişen testler changed listesinde. Silinen testler gerekçesiyle changed listesinde; --check onları tabandan düşer. Yer tutucu example.test.ts dosyaları (T-1 iskeleti, 1 test) tabana dahil değildir.",
   "baselineRef": "ce2d3b4",
   "baseline": {
     "apps/web/src/app/AppShell.test.tsx": 10,
@@ -31,7 +31,12 @@
     "apps/web/src/ui/sort.test.tsx": 6
   },
   "baselineTotal": 276,
-  "changed": [],
+  "changed": [
+    {
+      "path": "apps/web/src/features/chat/chat.test.tsx",
+      "reason": "Sohbet arayüzü üründen kaldırıldı (7cf1962); test edilen kod artık yok."
+    }
+  ],
   "current": {
     "apps/server/test/app.test.ts": 28,
     "apps/server/test/config.test.ts": 5,

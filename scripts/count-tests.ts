@@ -3,7 +3,7 @@
  *   node scripts/count-tests.ts            güncel sayımı yazdırır
  *   node scripts/count-tests.ts --write    scripts/test-tabani.json içindeki `current` bölümünü günceller
  *   node scripts/count-tests.ts --check    taban dosyalarının hiçbirinde sayı azalmadıysa 0, aksi halde 1 ile çıkar
- * Taban (`baseline`) elle değişmez: T-4 başında bugünkü (ce2d3b4) sayımdır; silinen test yoktur.
+ * Taban (`baseline`) elle değişmez: T-4 başında bugünkü (ce2d3b4) sayımdır. Kaldırılan testler `changed` listesine gerekçesiyle yazılır.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -42,7 +42,15 @@ if (mode === '--write') {
   writeFileSync(BASELINE_FILE, JSON.stringify(file, null, 2) + '\n')
   console.log(`yazıldı: ${file.currentTotal} test (taban ${file.baselineTotal})`)
 } else if (mode === '--check') {
-  const { baseline, baselineTotal } = JSON.parse(readFileSync(BASELINE_FILE, 'utf8')) as { baseline: Record<string, number>; baselineTotal: number }
+  const file = JSON.parse(readFileSync(BASELINE_FILE, 'utf8')) as {
+    baseline: Record<string, number>
+    baselineTotal: number
+    changed?: { path: string; reason: string }[]
+  }
+  // Gerekçesiyle kaldırılan testler (changed) karşılaştırmadan ve toplam tabandan düşülür.
+  const retired = new Set((file.changed ?? []).map((c) => c.path))
+  const baseline = Object.fromEntries(Object.entries(file.baseline).filter(([f]) => !retired.has(f)))
+  const baselineTotal = file.baselineTotal - [...retired].reduce((a, f) => a + (file.baseline[f] ?? 0), 0)
   const bad = Object.entries(baseline).filter(([f, n]) => (current[f] ?? 0) < n)
   for (const [f, n] of bad) console.error(`AZALDI ${f}: ${n} -> ${current[f] ?? 0}`)
   if (sum(current) < baselineTotal) console.error(`TOPLAM azaldı: ${baselineTotal} -> ${sum(current)}`)
