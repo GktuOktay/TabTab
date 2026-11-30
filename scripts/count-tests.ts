@@ -1,7 +1,7 @@
 /**
  * Test sayımı (spec-0001 §17.1, KA-29). `it(`/`test(` çağrılarını dosya başına sayar.
  *   node scripts/count-tests.ts            güncel sayımı yazdırır
- *   node scripts/count-tests.ts --write    docs/specs/spec-0001-test-tabani.json içindeki `current` bölümünü günceller
+ *   node scripts/count-tests.ts --write    scripts/test-tabani.json içindeki `current` bölümünü günceller
  *   node scripts/count-tests.ts --check    taban dosyalarının hiçbirinde sayı azalmadıysa 0, aksi halde 1 ile çıkar
  * Taban (`baseline`) elle değişmez: T-4 başında bugünkü (ce2d3b4) sayımdır; silinen test yoktur.
  */
@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
-const BASELINE_FILE = join(root, 'docs/specs/spec-0001-test-tabani.json')
+const BASELINE_FILE = join(root, 'scripts/test-tabani.json')
 const TEST_RE = /\.test\.(ts|tsx)$/
 const CALL_RE = /^\s*(?:it|test)(?:\.(?:each|skip|only))?\s*\(/gm
 

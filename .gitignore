@@ -13,3 +13,14 @@ deploy/backup.pub
 
 # Compose yerel ayarları (gizli değer içerir)
 /.env
+
+# Yerel çalışma belgeleri (spec, denetim, tanıtım): repoya girmez
+/_yerel/
+/demo/
+/docs/specs/
+/docs/denetim/
+/docs/checklists/
+/docs/tasarim/ui-denetim*
+/docs/degerlendirme*
+/docs/musteri-isterleri.md
+/docs/PROTOTIP.md
