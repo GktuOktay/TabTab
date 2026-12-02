@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, PenLine, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, FileX, PenLine, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useActions, useAgentAccounts } from '../../data'
 import type { SpecView } from '../../repo'
 import { pushFlag } from '../../ui/flags'
 import { Button, Lozenge, Modal } from '../../ui'
 import { GATE_STATUS, diffLines, useSpecsLocal } from './mocks'
-import { gateWriters, needsOsNotice, previousSigned } from './signHelpers'
+import { gateWriters, gateReportHash, needsOsNotice, previousSigned } from './signHelpers'
 import './specs.css'
 
 /**
@@ -81,11 +81,15 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
           <div>
             {spec.gates.map((g) => {
               const w = writers.find((x) => x.gate === g.name)
+              const rh = gateReportHash(g)
               return (
                 <div className="sp-kv" key={g.name}>
                   <span>{g.name}</span>
                   <span className="u-display-flex_gap-8_align-items-center_flex-wrap-wrap">
                     {w && <small className="subtle" title={`token ${w.tokenId}`}>{w.agent ?? 'ajan'} · {w.prefix}</small>}
+                    {rh.missing
+                      ? <small className="subtle"><FileX className="i" size={14} strokeWidth={1.75} aria-hidden="true" /> rapor özeti yok</small>
+                      : <small className="subtle" title={g.reportSha256 ?? undefined}>rapor <code>{rh.prefix}</code>…</small>}
                     {w?.shared && <Lozenge tone="warn">Aynı token (KR-1)</Lozenge>}
                     <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
                   </span>

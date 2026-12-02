@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plug } from 'lucide-react'
+import { Check, Plug, TriangleAlert } from 'lucide-react'
 import type { Scope } from '@tabtab/domain'
 import { useAllProjects } from '../../data'
 import { Button, Checkbox, Radio, Select } from '../../ui'
 import { SCOPES, TTL_OPTIONS, TTL_WIZARD } from '../dashboard/agentsLib'
 import { CopyBlock, StepFrame, type Ctx } from './panels'
-import { DEFAULT_CLAUDE_SCOPES } from './AgentPanel.lib'
+import { AGENCY_GATE_DEFAULT_SCOPES, AGENCY_GATE_TTL_DAYS, DEFAULT_CLAUDE_SCOPES, agencyGateExpiry, connectErrorText, type ConnectRole } from './AgentPanel.lib'
 import type { ClaudeConnectT } from './setupApi'
 
 const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
@@ -25,14 +25,17 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
   const [picked, setPicked] = useState<string[]>([])
   const [ttl, setTtl] = useState(String(TTL_WIZARD))
   const [issued, setIssued] = useState<ClaudeConnectT | null>(null)
+  const [role, setRole] = useState<ConnectRole>('claude-code')
+  const [issuedAt, setIssuedAt] = useState(0)
   const [making, setMaking] = useState(false)
   const [formErr, setFormErr] = useState('')
   const [watch, setWatch] = useState<Watch>('idle')
   const stop = useRef<(() => void) | null>(null)
   const tokenId = issued?.tokenId ?? (typeof ctx.step.data.tokenId === 'string' ? ctx.step.data.tokenId : undefined)
-  const days = Number(ttl)
-  const customOk = scopes.length > 0 && (allProjects || picked.length > 0)
-  const summary = `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
+  const gate = role === 'agency-gate'
+  const days = gate ? AGENCY_GATE_TTL_DAYS : Number(ttl)
+  const customOk = gate || (scopes.length > 0 && (allProjects || picked.length > 0))
+  const summary = gate ? `Tüm projeler · ${days} gün geçerli · ${AGENCY_GATE_DEFAULT_SCOPES.length} izin` : `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
 
   useEffect(() => () => stop.current?.(), [])
 
@@ -50,10 +53,11 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
     if (!customOk) return setFormErr('En az bir izin ve (tümü değilse) en az bir proje seçin.')
     setFormErr('')
     setMaking(true)
-    const r = await ctx.api.claudeConnect({ scopes, projects: allProjects ? '*' : picked, ttlDays: days })
+    const r = await ctx.api.claudeConnect(gate ? { role, scopes: AGENCY_GATE_DEFAULT_SCOPES, projects: '*', ttlDays: AGENCY_GATE_TTL_DAYS } : { scopes, projects: allProjects ? '*' : picked, ttlDays: days })
     setMaking(false)
-    if (!r.ok) return setFormErr(r.reason)
+    if (!r.ok) return setFormErr(connectErrorText(r.code, r.reason))
     setIssued(r.data)
+    setIssuedAt(Date.now())
     await ctx.saveData({ agentId: r.data.agentId, tokenId: r.data.tokenId })
     startWatch(r.data.tokenId)
   }
@@ -63,13 +67,25 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
     <StepFrame ctx={ctx} canContinue={verified} continueLabel="Bağlandı, devam">
       <ol className="sw-steps-list">
         <li>
+          <fieldset className="qa-opts">
+            <legend className="qa-legend">Rol</legend>
+            <Radio name="sw-tk-role" label="Claude Code" checked={!gate} onChange={() => { setRole('claude-code'); setIssued(null); setFormErr('') }} />
+            <Radio name="sw-tk-role" label="Agency gate (kapı sonuçlarını yazar)" checked={gate} onChange={() => { setRole('agency-gate'); setIssued(null); setFormErr('') }} />
+          </fieldset>
           <b>Bağlayın.</b> Tek tıkla: <span className="subtle">{summary}.</span>
           <div className="sw-quick">
             <Button variant="primary" loading={making} disabled={!customOk} onClick={() => void connect()}>
-              <Plug size={14} strokeWidth={1.75} aria-hidden="true" /> {issued ? 'Yeni komut üret' : "Claude'u bağla"}
+              <Plug size={14} strokeWidth={1.75} aria-hidden="true" /> {issued ? 'Yeni komut üret' : gate ? "Agency gate'i bağla" : "Claude'u bağla"}
             </Button>
           </div>
           {formErr && <p className="qa-error" role="alert">{formErr}</p>}
+          {gate ? (
+            <fieldset className="qa-opts">
+              <legend className="qa-legend">İzinler (sabit)</legend>
+              {SCOPES.filter((s) => AGENCY_GATE_DEFAULT_SCOPES.includes(s.value)).map((s) => <Checkbox key={s.value} label={s.label} checked disabled onChange={() => undefined} />)}
+              <p className="subtle small">Süre {AGENCY_GATE_TTL_DAYS} gün; tüm projeler. Eski anahtar, yenisi kurulunca iptal edilir.</p>
+            </fieldset>
+          ) : (
           <details className="sw-conn sw-custom">
             <summary>Özelleştir</summary>
             <div className="u-display-grid_gap-12">
@@ -92,6 +108,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
               </fieldset>
             </div>
           </details>
+          )}
         </li>
         <li>
           <b>Komutu terminalde çalıştırın.</b>{' '}
@@ -99,6 +116,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
             <>
               Komut bu bilgisayarda bir kez çalışır: anahtarı <code>~/.config/tabtab</code> altına (yalnız sizin okuyabileceğiniz dosyaya) yazar, Claude Code'a <code>tabtab</code> MCP sunucusunu ekler ve Docker'da runner varsa ona da yazar. Komut <b>10 dakika</b> geçerlidir ve yalnız bir kez çalışır; anahtar komutta ya da adreste yoktur.
               <CopyBlock label="Kurulum komutu" text={issued.command} />
+              {gate && <GateTokenRow expiresAt={new Date(issuedAt + days * 86_400_000).toISOString()} />}
             </>
           ) : (
             <span className="subtle">Düğmeye basınca komut burada çıkar.</span>
@@ -119,5 +137,17 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
         </li>
       </ol>
     </StepFrame>
+  )
+}
+
+/** Token satırı (REQ-11): son kullanma, ≤ 14 gün kala uyarı ve aynı kullanıcı notu. */
+function GateTokenRow({ expiresAt }: { expiresAt: string }) {
+  const e = agencyGateExpiry(expiresAt)
+  return (
+    <div className="u-display-grid_gap-12">
+      <p>Son kullanma: <b>{expiresAt.slice(0, 10)}</b> ({e.expired ? 'süresi doldu' : `${e.daysLeft} gün kaldı`})</p>
+      {e.warn && <p className="qa-error" role="alert"><TriangleAlert size={14} aria-hidden="true" /> Anahtarın süresi {e.expired ? 'doldu' : 'yakında doluyor'}: yeni komut üretin.</p>}
+      <p className="subtle small">Not: anahtar dosyasını aynı kullanıcıdaki programlar okuyabilir.</p>
+    </div>
   )
 }

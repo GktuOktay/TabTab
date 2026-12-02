@@ -113,6 +113,38 @@ Doğrulama: `claude mcp list` içinde `tabtab ... connected` görünmeli. `stat 
 
 Yedek yol yalnız `headersHelper` çalışmıyorsa: `claude mcp add --transport http tabtab https://tabtab.home.arpa/mcp --header 'Authorization: Bearer <token>' --scope user`, sonra `chmod 600 ~/.claude.json`. Bu yolda token düz yazılır. Kullandıktan sonra token'ı iptal et.
 
+### Kapı ajanı: `agency-gate` rolü {#agency-gate}
+
+Ayarlar > Ajanlar > **Claude'u bağla**'da rol olarak `agency-gate` seçilirse TabTab, `agency-gate` adlı ayrı bir ajan için token verir (yoksa ajanı oluşturur). Bu kimlik yalnız kapı raporlarını yazar; `claude-code` kimliğinden ayrıdır, böylece bir ajan kendi işini onaylayamaz.
+
+- **Kapsam (sabit):** `read`, `write:comments` ve `gate:<kapı>`. Başka kapsam reddedilir; `read` zorunludur. `claude-code` rolü `gate:*` kapsamı alamaz.
+- **Süre:** 1 ile 90 gün; varsayılan 90.
+- **Projeler:** `*`. Yani token sonradan açılan projeler dahil her projenin iç kayıtlarını okuyabilir. Bu bilinçli kabul edildi (iki dokunuşta Pilot B hedefi). Sınırı: süre, yenileme ve aşağıdaki iptal adımları.
+- **Script:** yalnız token dosyasını ve başlık yardımcısını yazar, sonra başarıyı bildirir.
+- **Düz `http`:** loopback dışındaki `http` kaynağında `agency-gate` rolü reddedilir.
+- **Süre uyarısı:** token 14 gün içinde bitecekse Ajan paneli uyarır.
+
+#### Yenileme {#agency-gate-yenileme}
+
+1. Ajan panelinde `agency-gate` ile yeniden bağlan; komutu terminalde çalıştır.
+2. Kod kullanılınca bekleyen diğer `agency-gate` kodları düşer, onaylanmamış diğer kurulum token'ları iptal olur (`superseded`).
+3. Script başarıyı bildirince (confirm) eski `agency-gate` token'ları iptal olur (`rotated`). Önce değil: script yarıda kalırsa eski token çalışmaya devam eder.
+4. `claude-code` token'larına dokunulmaz.
+
+#### Bilinen sınır {#agency-gate-sinir}
+
+Aynı kullanıcıyla çalışan herhangi bir program token dosyasını okuyup `/mcp`'yi çağırabilir. Engeller: ajan kuralı (A-dep-1) şirketin ajanlarının dosyayı Read ve Bash ile okumasını kapatır; her kapı sonucu `reportSha256` ile bir rapora bağlanır ve imza kartında görünür, raporu sen yeniden hesaplayabilirsin. Kalan risk: kararlı bir aynı-kullanıcı programı (başka araç, yorumlayıcı, kopyalanmış dosya) token'ı kullanıp sahte raporun hash'ini gönderebilir; TabTab bunu ayırt edemez. Tam olarak durdurulmuş değil. Tespit: denetimdeki tokenId, kartın hash'i, senin rastgele kontrolün.
+
+#### İptal runbook'u {#agency-gate-iptal}
+
+Token sızdı ya da şüphelisin:
+
+1. Ayarlar > **Ajanlar** > `agency-gate` token'ı > **İptal**, gerekçe yaz.
+2. Ajanın bir sonraki çağrısı `401` döner; süresi dolmuş ya da yenilenmiş token için yanıt nedeni adıyla söyler. Kapı çalışması durur, bu beklenen davranıştır.
+3. Ajan panelinden `agency-gate` ile yeniden bağlan, komutu çalıştır, script'in başarıyı bildirdiğini (confirm) gör.
+4. Ayarlar > **Denetim**'de `agentTokenRevoked` satırını kontrol et: iptal ettiğin token için gerekçeyle bir kayıt olmalı; yenilemede `rotated` satırı da görünür.
+5. Sızıntı süresince yazılmış kapı sonuçlarına ve yorumlara bak: imza kartındaki hash ve tokenId ile doğrula.
+
 ### Ajan kiti {#ajan-kiti}
 
 Ajanın çalışma kuralları [Ajan standardı](/yardim/ajan-standardi) sayfasındadır. Hazır paket: `CLAUDE.md`, `mcp.json.example`, `headers.sh.example`, `ajan-kontrol-listesi.md`. Ayarlar > Ajanlar ve Ayarlar > Bağlanma'dan her proje için **Ajan kitini indir** (zip). Kitte token yoktur. API: `GET /projects/{id}/agent-kit` ve `GET /projects/{id}/agent-kit.zip`. Ajan tarafında `get_agent_guide` aynı metni verir.
