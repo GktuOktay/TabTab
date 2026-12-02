@@ -118,6 +118,7 @@
               "idempotency_required",
               "rate_limited",
               "internal_error",
+              "upstream_error",
               "maintenance",
               "not_ready"
             ]
@@ -140,7 +141,10 @@
               "claim_conflict",
               "claim_limit",
               "claim_unavailable",
-              "lease_expired"
+              "lease_expired",
+              "git_not_connected",
+              "git_ref_missing",
+              "git_read_failed"
             ]
           },
           "detail": {
@@ -35597,6 +35601,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -35703,6 +35717,16 @@
             }
           },
           "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

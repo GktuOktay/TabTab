@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import type { GitApi, RepoSpecItemT, RepoSpecListT } from './gitApi'
+import { messageFor } from '../../repo/messages'
 import { GitTab } from './GitTab'
 import { RepoSpecs } from './RepoSpecs'
 
@@ -52,6 +53,21 @@ describe('Depo spec görünümü (AC-30)', () => {
     unmount()
     view(api({ repoSpecs: () => bad(409, 'rule_violation') }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/bağlı değil|dal yok/i)
+  })
+
+  it('409 alt kodları ayrı metin gösterir; sunucu ayrıntısı sızmaz', async () => {
+    const sub = (status: number, code: string, subcode: 'git_not_connected' | 'git_ref_missing' | 'git_read_failed') =>
+      Promise.resolve({ ok: false as const, code, reason: messageFor(status, { code: code as 'rule_violation', subcode }), status })
+    const texts: string[] = []
+    for (const [st, code, sc] of [[409, 'rule_violation', 'git_not_connected'], [409, 'rule_violation', 'git_ref_missing'], [502, 'upstream_error', 'git_read_failed']] as const) {
+      const { unmount } = view(api({ repoSpecs: () => sub(st, code, sc) }))
+      texts.push((await screen.findByRole('alert')).textContent ?? '')
+      unmount()
+    }
+    expect(new Set(texts).size).toBe(3)
+    expect(texts[0]).toMatch(/bağlantı/i)
+    expect(texts[1]).toMatch(/dal/i)
+    expect(texts[2]).toMatch(/klon okunamadı/i)
   })
 
   it('yetkisiz/404: görünüm gizlenir', async () => {

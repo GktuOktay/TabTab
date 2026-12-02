@@ -12,6 +12,8 @@ export const ERROR_CODES_BY_STATUS = {
   422: ['validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid'],
   428: ['precondition_required', 'idempotency_required'],
   429: ['rate_limited'],
+  // Üst akış hatası: depo klonu okunamadı (`subcode` git_read_failed).
+  502: ['upstream_error'],
   503: ['maintenance', 'not_ready'],
   // Tabloda yok: işlenmemiş hata (sunucu iskeleti, 500). İç ayrıntı sızmaz.
   500: ['internal_error'],
@@ -37,6 +39,9 @@ export const RULE_VIOLATION_SUBCODES = [
   'claim_limit',
   'claim_unavailable',
   'lease_expired',
+  'git_not_connected',
+  'git_ref_missing',
+  'git_read_failed',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]
@@ -56,7 +61,7 @@ export const ProblemFieldError = z.strictObject({ path: z.string(), message: z.s
 
 /**
  * RFC 9457 application/problem+json (§8.1). `type` = `urn:tabtab:problem:<code>`.
- * `subcode` yalnız `409 rule_violation` için (§20.6 alt kod). Müşteri görünümünde recordId/auditId taşınmaz (B-7).
+ * `subcode`: `409 rule_violation` alt kodu (§20.6) ve `502 upstream_error` için `git_read_failed`. Müşteri görünümünde recordId/auditId taşınmaz (B-7).
  */
 export const Problem = z
   .strictObject({

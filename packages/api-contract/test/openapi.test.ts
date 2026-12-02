@@ -128,3 +128,11 @@ describe('openapi.json', () => {
     expect(committed).toEqual(JSON.parse(JSON.stringify(doc)))
   })
 })
+
+describe('git spec uçları 502 (Delta 3)', () => {
+  it('liste ve dosya uçları 502 Problem yanıtı bildirir', () => {
+    const doc = JSON.parse(JSON.stringify(generateOpenApiDocument())) as { paths: Record<string, { get: { responses: Record<string, unknown> } }> }
+    expect(doc.paths['/projects/{id}/git/specs']!.get.responses['502']).toBeDefined()
+    expect(doc.paths['/projects/{id}/git/specs/file']!.get.responses['502']).toBeDefined()
+  })
+})

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Card, Lozenge, LoadingState, type LozengeTone } from '../../ui'
+import { GIT_SUBCODE_TEXT } from '../../repo/messages'
 import type { RepoSpecItemT, RepoSpecListT, RepoSpecsApi } from './gitApi'
 
 // DRAFT (ux-writer): tüm Türkçe metinler taslaktır; İngilizce iki ifade spec AC-30'dan birebirdir.
@@ -15,9 +16,10 @@ const ERR_READ = 'Klon okunamadı. Depo yolunu ve sunucu erişimini kontrol edin
 const ERR_CONN = 'Git bağlı değil ya da varsayılan dal yok.' // DRAFT
 const ERR_OTHER = 'Spec listesi şu an alınamadı.' // DRAFT
 
-type Fail = { status: number }
-/** Teknik ayrıntı kullanıcıya gösterilmez; yalnız durum koduna göre sabit metin. */
-const errText = (r: Fail): string => (r.status === 502 ? ERR_READ : r.status === 409 ? ERR_CONN : ERR_OTHER)
+type Fail = { status: number; reason?: string }
+const KNOWN = new Set(Object.values(GIT_SUBCODE_TEXT))
+/** Teknik ayrıntı kullanıcıya gösterilmez; yalnız bilinen git alt kodu metni ya da durum koduna göre sabit metin. */
+const errText = (r: Fail): string => (r.reason && KNOWN.has(r.reason) ? r.reason : r.status === 502 ? ERR_READ : r.status === 409 ? ERR_CONN : ERR_OTHER)
 const hidden = (r: Fail): boolean => r.status === 404 || r.status === 401 || r.status === 403
 
 type View = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; msg: string } | { s: 'ok'; data: RepoSpecListT }

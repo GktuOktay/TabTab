@@ -26,6 +26,14 @@ const BY_CODE: Record<string, string> = {
   maintenance: 'Sunucu bakımda; biraz sonra yeniden deneyin.',
   not_ready: 'Sunucu henüz hazır değil.',
   internal_error: 'Sunucu hatası. Yeniden deneyin.',
+  upstream_error: 'Sunucu dış kaynağa ulaşamadı. Yeniden deneyin.', // DRAFT
+}
+
+/** DRAFT (ux-writer): git alt kodları; RepoSpecs bu metinleri tanır. */
+export const GIT_SUBCODE_TEXT: Record<string, string> = {
+  git_not_connected: 'Bu projede git bağlantısı yok.',
+  git_ref_missing: 'Varsayılan dal klonda yok.',
+  git_read_failed: 'Klon okunamadı. Depo yolunu ve sunucu erişimini kontrol edin.',
 }
 
 const BY_SUBCODE: Record<string, string> = {
@@ -55,6 +63,8 @@ const BY_FIELD: Record<string, string> = {
 
 export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> & { errors?: Array<{ message: string }> } | null): string {
   if (p) {
+    const git = p.subcode && GIT_SUBCODE_TEXT[p.subcode]
+    if (git) return git
     const field = p.errors?.map((e) => BY_FIELD[e.message]).find(Boolean)
     if (field) return field
     if (p.code === 'rule_violation') return (p.subcode && BY_SUBCODE[p.subcode]) || 'İşlem kurallara aykırı; reddedildi.'
