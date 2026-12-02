@@ -23,6 +23,23 @@ export const TOKEN_MAX_TTL_DAYS = 365
 
 export const ALL_SCOPES: readonly Scope[] = ScopeSchema.options
 
+/**
+ * Kapı sonuçlarını yazan ajan kimliği (D-5, REQ-1..3). İzin listesi BİLEREK elle yazılır: yeni bir kapı `GATE_NAMES`'e
+ * eklenince birim testi (AC-5) bu liste bilinçli güncellenene kadar düşer. Her token yolu (`createToken`) bu sınırı uygular.
+ */
+export const AGENCY_GATE_AGENT_ID = 'agency-gate'
+export const AGENCY_GATE_SCOPES: readonly Scope[] = ['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+export const AGENCY_GATE_MAX_TTL_DAYS = 90
+/** İstemciye adı verilen 401 nedenleri (REQ-10); yalnız agency-gate token'ları için, diğer redler tekdüze 401. */
+export type PublicBearerReason = 'expired' | 'rotated'
+const ROTATED_REASONS = new Set(['rotated', 'superseded'])
+
+/** agency-gate izin listesi ve süre sınırı (S-05). Satır yazılmadan önce çağrılır. */
+export function assertAgencyGateGrant(scopes: readonly string[], ttlDays: number): void {
+  if (!scopes.includes('read') || scopes.some((s) => !(AGENCY_GATE_SCOPES as readonly string[]).includes(s))) throw validationFailed('scopes', 'agency-gate scopes must include read and stay within the allow-list')
+  if (!Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays > AGENCY_GATE_MAX_TTL_DAYS) throw validationFailed('ttlDays', `ttlDays must be 1..${AGENCY_GATE_MAX_TTL_DAYS} for agency-gate`)
+}
+
 export interface TokenGrant {
   scopes: Scope[]
   projects: ProjectAccess
@@ -108,7 +125,7 @@ export interface AgentDeps {
   sign: SignRegistry
 }
 
-export type BearerResult = { ok: true; principal: Extract<Principal, { kind: 'agent' }> } | { ok: false; reason: string }
+export type BearerResult = { ok: true; principal: Extract<Principal, { kind: 'agent' }> } | { ok: false; reason: string; publicReason?: PublicBearerReason }
 
 export class AgentService {
   private readonly denials = new Map<string, number[]>()
@@ -225,6 +242,10 @@ export class AgentService {
     if (!principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     if (!this.exists(agentId)) throw notFound()
     const grant = normalizeGrant(input)
+    if (agentId === AGENCY_GATE_AGENT_ID) {
+      assertAgencyGateGrant(grant.scopes, grant.ttlDays)
+      if (grant.projects !== '*') throw validationFailed('projects', 'agency-gate tokens cover all projects')
+    }
     const sessionId = principal.sessionId
     await proveStep({
       require: false,
@@ -278,6 +299,28 @@ export class AgentService {
     this.denials.delete(tokenId)
   }
 
+  /**
+   * Ajanın `keep` dışındaki tüm etkin token'larını tek işlemde iptal eder (agency-gate döndürme, REQ-6/7); her biri için
+   * `agentTokenRevoked`. `only` verilirse yalnız o kimlikler. İptal edilen kimlikleri döndürür.
+   */
+  revokeActive(agentId: string, o: { keep?: string | null; only?: readonly string[] }, reason: string, principal: Principal, ctx: RequestCtx): string[] {
+    const done: string[] = []
+    this.d.db
+      .transaction(() => {
+        const now = this.d.clock.nowIso()
+        const rows = this.d.db.prepare('SELECT id FROM agent_token WHERE agent_id = ? AND revoked_at IS NULL ORDER BY created_at, id').all(agentId) as Array<{ id: string }>
+        for (const { id } of rows) {
+          if (id === o.keep || (o.only && !o.only.includes(id))) continue
+          this.d.db.prepare('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?').run(now, reason, id)
+          this.d.audit.append({ principal, action: 'agentTokenRevoked', recordType: 'agent_token', recordId: id, summary: `Token iptal edildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } }, { anchor: true })
+          done.push(id)
+        }
+      })
+      .immediate()
+    for (const id of done) this.denials.delete(id)
+    return done
+  }
+
   /** CEO elle duraklatır (C-22): gerekçe denetime düşer, token anında 401 alır. İptal edilmiş token duraklatılamaz. */
   pauseToken(agentId: string, tokenId: string, reason: string, principal: Principal, ctx: RequestCtx): void {
     this.d.db
@@ -312,14 +355,16 @@ export class AgentService {
     if (!m) return { ok: false, reason: 'malformed' }
     const r = this.d.db
       .prepare(
-        `SELECT t.id, t.agent_id, t.scopes, t.projects, t.expires_at, t.last_used_at, t.revoked_at, t.paused_at, a.paused_at AS agent_paused
+        `SELECT t.id, t.agent_id, t.scopes, t.projects, t.expires_at, t.last_used_at, t.revoked_at, t.revoked_reason, t.paused_at, a.paused_at AS agent_paused
          FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.token_hash = ?`,
       )
-      .get(sha256Hex(raw)) as (TokenRow & { agent_paused: string | null }) | undefined
+      .get(sha256Hex(raw)) as (TokenRow & { agent_paused: string | null; revoked_reason: string | null }) | undefined
     if (!r) return { ok: false, reason: 'unknown' }
     const now = this.d.clock.nowIso()
-    if (r.revoked_at !== null) return { ok: false, reason: 'revoked' }
-    if (r.expires_at <= now) return { ok: false, reason: 'expired' }
+    // Neden yalnız gerçek, süresi dolmuş/döndürülmüş agency-gate token'ı için istemciye söylenir (durum kehaneti, §8.10).
+    const gate = r.agent_id === AGENCY_GATE_AGENT_ID
+    if (r.revoked_at !== null) return gate && ROTATED_REASONS.has(r.revoked_reason ?? '') ? { ok: false, reason: 'revoked', publicReason: 'rotated' } : { ok: false, reason: 'revoked' }
+    if (r.expires_at <= now) return gate ? { ok: false, reason: 'expired', publicReason: 'expired' } : { ok: false, reason: 'expired' }
     if (r.paused_at !== null) return { ok: false, reason: 'token_paused' }
     if (r.agent_paused !== null) return { ok: false, reason: 'agent_paused' }
     const scopes = decodeScopes(r.scopes)

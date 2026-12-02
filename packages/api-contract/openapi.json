@@ -16420,6 +16420,9 @@
       "ClaudeConnectInput": {
         "type": "object",
         "properties": {
+          "role": {
+            "$ref": "#/components/schemas/ClaudeConnectRole"
+          },
           "scopes": {
             "type": "array",
             "items": {
@@ -16463,6 +16466,13 @@
           }
         },
         "additionalProperties": false
+      },
+      "ClaudeConnectRole": {
+        "type": "string",
+        "enum": [
+          "claude-code",
+          "agency-gate"
+        ]
       },
       "DecisionTimeline": {
         "type": "object",
@@ -43567,6 +43577,65 @@
             }
           },
           "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/agency-gate/confirm": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "agency-gate kurulumunu onayla",
+        "description": "Bearer = yeni agency-gate token'ı. Son tüketilen kurulumun token'ı ise diğer etkin agency-gate token'larını tek işlemde iptal eder (`rotated`). Aksi 409 `not_pending`.",
+        "security": [
+          {
+            "agentBearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

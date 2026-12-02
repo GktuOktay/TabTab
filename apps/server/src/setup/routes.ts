@@ -80,9 +80,15 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   // Kurulum betiği: kimlik YERİNE tek kullanımlık kod (10 dk). Token yalnız bu yanıtın gövdesindedir; URL'de/log'da değil.
   app.get('/setup/claude-install', { config: { auth: 'public' } }, async (request, reply) => {
     const { code } = parse(ClaudeInstallQuery, request.query)
-    const script = claudeConnect.consume(code)
+    const script = claudeConnect.consume(code, ctxOf(request))
     if (script === null) throw new AppError(404, 'not_found', 'Not found', 'The install code is invalid, used or expired.')
     return reply.header('cache-control', 'no-store').header('content-type', 'text/x-shellscript; charset=utf-8').send(script)
+  })
+
+  // agency-gate kurulum onayı (REQ-7): Bearer = yeni token; yalnız son tüketilen kurulum onaylanır, diğer etkin agency-gate token'ları iptal.
+  app.post('/setup/agency-gate/confirm', { config: { auth: 'any' } }, async (request, reply) => {
+    claudeConnect.confirm(request.principal!, ctxOf(request))
+    return reply.header('cache-control', 'no-store').code(204).send()
   })
 
   // Ajan bağlantı testi (SSE): token ilk kez kullanılınca `connected` olayı. Kullanım zamanı `agent_token.last_used_at`'tir
