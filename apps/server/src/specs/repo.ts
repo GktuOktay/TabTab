@@ -68,6 +68,7 @@ export interface GateResultRow {
   token_id: string | null
   at: string
   note: string | null
+  report_sha256: string | null
 }
 
 export interface FindingRow {
@@ -253,7 +254,7 @@ export class SpecRepo {
   }
 
   insertGateResult(r: GateResultRow): void {
-    this.db.prepare('INSERT INTO gate_result (id, spec_id, version_n, gate, status, by, token_id, at, note) VALUES (@id, @spec_id, @version_n, @gate, @status, @by, @token_id, @at, @note)').run(r)
+    this.db.prepare('INSERT INTO gate_result (id, spec_id, version_n, gate, status, by, token_id, at, note, report_sha256) VALUES (@id, @spec_id, @version_n, @gate, @status, @by, @token_id, @at, @note, @report_sha256)').run(r)
   }
 
   /** Sürüm ve kapı için son sonuç (geçerli sonuç = son satır, §6.2). */

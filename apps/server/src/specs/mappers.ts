@@ -74,7 +74,8 @@ export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row:
     versionN: row.current_version,
     versionLabel: row.version_label,
     lane: row.lane,
-    gates: agg.gates,
+    // REQ-13: kapı başına rapor özeti (yoksa anahtar yok; arayüz "rapor özeti yok" gösterir).
+    gates: agg.gates.map((g) => { const h = agg.results.get(g.name)?.report_sha256; return h ? { ...g, reportSha256: h } : g }),
     findings: agg.findings.map((f) => ({ id: f.id, gate: f.gate, severity: SEVERITY_FROM_DB[f.severity], text: f.text, open: f.open === 1, versionN: f.version_n })),
     signature: agg.active ? await signatureView(repo, agg, agg.active) : null,
     signatureHistory: await Promise.all(history.map(async (s) => ({ ...(await signatureView(repo, agg, s)), revokedAt: s.revoked_at!, reason: s.revoked_reason ?? '' }))),

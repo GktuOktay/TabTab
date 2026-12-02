@@ -134,8 +134,8 @@ export const recordGateResult = defineTool({
   write: true,
   recordId: (i) => i.specId,
   authzCtx: (i) => ({ gate: i.gate }),
-  handler: async (c, { specId, versionN, gate, status, findings, note }) => {
-    const w = await c.services.specs.passGate(wctx(c), specId, versionN, gate, { status, findings, ...(note !== undefined ? { note } : {}) })
+  handler: async (c, { specId, versionN, gate, status, findings, note, reportSha256 }) => {
+    const w = await c.services.specs.passGate(wctx(c), specId, versionN, gate, { status, findings, ...(note !== undefined ? { note } : {}), ...(reportSha256 !== undefined ? { reportSha256 } : {}) })
     const v = w.value.view
     return { value: { gateStatus: v.gates.find((g) => g.name === gate)?.status ?? 'pending', specStatus: v.status }, summary: `${v.key} ${gate}: ${status}`, auditId: w.auditId }
   },

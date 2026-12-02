@@ -1,4 +1,4 @@
-import { ChangeEntry, CreateIssueInput, CreateQuestionExtra, GateName, IssuePatch, IssueStatus, OptionExtra, QuestionKind, QuestionTypeSpec, Reason, Title } from '@tabtab/api-contract'
+import { ChangeEntry, CreateIssueInput, CreateQuestionExtra, GateName, IssuePatch, IssueStatus, OptionExtra, QuestionKind, ReportSha256, QuestionTypeSpec, Reason, Title } from '@tabtab/api-contract'
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../idempotency.js'
 
@@ -313,6 +313,7 @@ export const RecordGateResultInput = z
     status: z.enum(['passed', 'failed']),
     findings: z.array(z.object({ severity: z.enum(['low', 'medium', 'high']), text: z.string().trim().min(1).max(2000) }).strict()).max(50).default([]),
     note: Reason.optional(),
+    reportSha256: ReportSha256.optional(),
     ...OptIdem,
   })
   .strict()

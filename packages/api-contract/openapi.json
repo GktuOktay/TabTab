@@ -5438,6 +5438,13 @@
                     "failed",
                     "na"
                   ]
+                },
+                "reportSha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{64}$"
                 }
               },
               "required": [
@@ -6078,6 +6085,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "reportSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
           }
         },
         "required": [

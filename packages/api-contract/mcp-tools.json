@@ -1,8 +1,8 @@
 {
   "version": 1,
   "toolCount": 68,
-  "sha256": "43354a3863b4b411b5d572bcdfa4b4f86492c3590873d27397c9bcc89886d1d1",
-  "totalSchemaBytes": 122555,
+  "sha256": "7eeacfc36eb364c0f730632463bebfcb621920a4a1f2c938f4fc3491964836e7",
+  "totalSchemaBytes": 122615,
   "tools": [
     {
       "name": "ack_answers",
@@ -319,8 +319,8 @@
     {
       "name": "record_gate_result",
       "readOnly": false,
-      "inputSchemaSha": "c4a4e623e40cb988bf348ec03fb8e2814965f76ae9ebb8d07ebe4a8d2e1f771d",
-      "schemaBytes": 1496
+      "inputSchemaSha": "2401b6ae69b30890f55f455790b6350170bb4dd9f1f25b7a13aead5a3bd4ee81",
+      "schemaBytes": 1556
     },
     {
       "name": "release_claim",

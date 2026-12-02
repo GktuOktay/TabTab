@@ -32,6 +32,7 @@ import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import { AGENCY_GATE_AGENT_ID } from '../agents/service.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { actorLabel, auditDiff } from '../work/common.js'
 import { diffLines, type DiffLine } from './diff.js'
@@ -312,17 +313,20 @@ export class SpecService {
       const who = actorLabel(ctx.principal)
       // K-8(a) genişletmesi: güncel sürümü yazan ajan da kapı yazamaz (revize eden `spec.author`'dan farklı olabilir).
       if (agg.ver.author === who) throw new AppError(403, 'self_review', 'Forbidden', `${who} yazdığı ${cur.key} için kapı sonucu yazamaz.`)
+      // REQ-12: agency-gate sonucu rapor özetsiz reddedilir (422, yazım yok).
+      const isAgencyGate = ctx.principal.kind === 'agent' && ctx.principal.agentId === AGENCY_GATE_AGENT_ID
+      if (isAgencyGate && !input.reportSha256) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'reportSha256', message: 'required for agency-gate (64 lowercase hex)' }] })
       const plan = unwrap(planGate(toDomain(agg), { gate, result: input.status, ...(input.findings ? { findings: input.findings } : {}), expectedVersion: String(versionN) }, ctx.principal, ids))
       const now = clock.nowIso()
       const resultId = ids.next('gr')
-      specs.insertGateResult({ id: resultId, spec_id: cur.id, version_n: cur.current_version, gate, status: input.status, by: who, token_id: tokenOf(ctx.principal), at: now, note: input.note ?? null })
+      specs.insertGateResult({ id: resultId, spec_id: cur.id, version_n: cur.current_version, gate, status: input.status, by: who, token_id: tokenOf(ctx.principal), at: now, note: input.note ?? null, report_sha256: input.reportSha256 ?? null })
       specs.closeGateFindings(cur.id, gate, resultId, now)
       for (const f of (input.findings ?? []).filter((x) => x.text.trim())) specs.insertFinding({ id: ids.next('fd'), spec_id: cur.id, version_n: cur.current_version, gate, severity: SEVERITY_TO_DB[f.severity], text: f.text.trim(), open: 1 })
       specs.update(cur.id, plan.complete ? { status: 'awaiting_signature' } : {}, now)
       const ap = plan.complete ? this.openSignApproval(cur, cur.current_version, who) : null
       // KA-35: farklı token'larla yazılmış spec + kapı aynı OS kullanıcısındadır (B-1); uyarı satırı.
       const authorToken = agg.ver.author_token_id
-      if (authorToken && ctx.principal.kind === 'agent' && ctx.principal.tokenId !== authorToken) {
+      if (!isAgencyGate && authorToken && ctx.principal.kind === 'agent' && ctx.principal.tokenId !== authorToken) {
         tx.audit({ action: 'gateTokenWarning', recordType: 'spec', recordId: cur.id, summary: `${cur.key}: spec ve ${gate} kapısı farklı token'larla yazıldı (aynı OS kullanıcısı)`, payload: { gate, gateTokenId: ctx.principal.tokenId, authorTokenId: authorToken } })
       }
       tx.audit({
@@ -331,7 +335,7 @@ export class SpecService {
         recordId: cur.id,
         ...auditDiff({ [gate]: plan.previous, status: cur.status }, { [gate]: input.status, status: plan.status }),
         summary: `${cur.key} ${gate}: ${input.status}${plan.complete ? ' (imza bekliyor)' : ''}`,
-        payload: { versionN: cur.current_version, findings: (input.findings ?? []).length, ...(ap ? { approval: ap.key } : {}) },
+        payload: { versionN: cur.current_version, findings: (input.findings ?? []).length, ...(input.reportSha256 ? { reportSha256: input.reportSha256 } : {}), ...(ap ? { approval: ap.key } : {}) },
       })
       return specs.rawSpec(cur.id)!
     })
