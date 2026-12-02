@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Plug, TriangleAlert } from 'lucide-react'
 import type { Scope } from '@tabtab/domain'
-import { useAllProjects } from '../../data'
+import { useAgentAccounts, useAllProjects } from '../../data'
 import { Button, Checkbox, Radio, Select } from '../../ui'
 import { SCOPES, TTL_OPTIONS, TTL_WIZARD } from '../dashboard/agentsLib'
 import { CopyBlock, StepFrame, type Ctx } from './panels'
@@ -27,12 +27,14 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
   const [issued, setIssued] = useState<ClaudeConnectT | null>(null)
   const [role, setRole] = useState<ConnectRole>('claude-code')
   const [issuedAt, setIssuedAt] = useState(0)
+  const accounts = useAgentAccounts().data
   const [making, setMaking] = useState(false)
   const [formErr, setFormErr] = useState('')
   const [watch, setWatch] = useState<Watch>('idle')
   const stop = useRef<(() => void) | null>(null)
   const tokenId = issued?.tokenId ?? (typeof ctx.step.data.tokenId === 'string' ? ctx.step.data.tokenId : undefined)
   const gate = role === 'agency-gate'
+  const gateTokens = (accounts.find((a) => a.id === 'agency-gate')?.tokens ?? []).filter((t) => t.revokedAt === null)
   const days = gate ? AGENCY_GATE_TTL_DAYS : Number(ttl)
   const customOk = gate || (scopes.length > 0 && (allProjects || picked.length > 0))
   const summary = gate ? `Tüm projeler · ${days} gün geçerli · ${AGENCY_GATE_DEFAULT_SCOPES.length} izin` : `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
@@ -116,12 +118,18 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
             <>
               Komut bu bilgisayarda bir kez çalışır: anahtarı <code>~/.config/tabtab</code> altına (yalnız sizin okuyabileceğiniz dosyaya) yazar, Claude Code'a <code>tabtab</code> MCP sunucusunu ekler ve Docker'da runner varsa ona da yazar. Komut <b>10 dakika</b> geçerlidir ve yalnız bir kez çalışır; anahtar komutta ya da adreste yoktur.
               <CopyBlock label="Kurulum komutu" text={issued.command} />
-              {gate && <GateTokenRow expiresAt={new Date(issuedAt + days * 86_400_000).toISOString()} />}
+              {gate && issued && !gateTokens.some((t) => t.id === issued.tokenId) && <GateTokenRow expiresAt={new Date(issuedAt + days * 86_400_000).toISOString()} />}
             </>
           ) : (
             <span className="subtle">Düğmeye basınca komut burada çıkar.</span>
           )}
         </li>
+        {gate && gateTokens.length > 0 && (
+          <li>
+            <b>Bağlı agency-gate anahtarları.</b>
+            {gateTokens.map((t) => <GateTokenRow key={t.id} expiresAt={t.expiresAt} />)}
+          </li>
+        )}
         <li>
           <b>Bağlantı kendiliğinden sınanır.</b> Claude Code'u açıp bir TabTab aracı kullandığınızda ya da <code>claude mcp list</code> çalıştırdığınızda ilk istek burada görünür (canlı).{' '}
           <Button size="sm" loading={watch === 'waiting'} disabled={!tokenId} onClick={() => tokenId && startWatch(tokenId)}>Bağlantıyı test et</Button>
