@@ -72,15 +72,17 @@ async function listTree(repo: string, commit: string, bin: string): Promise<Entr
   return out
 }
 
-/** `cat-file --batch`: nesne kimlikleri → ham bayt. Çıktı parçalara bölünür (bellek sınırı). */
-async function readBlobs(repo: string, oids: Array<{ oid: string; size: number }>, bin: string): Promise<Map<string, Buffer>> {
-  const got = new Map<string, Buffer>()
+/** `cat-file --batch`: nesne kimlikleri → ham bayt. Çıktı parçalara bölünür; her nesne `each`'e verilir ve parça hemen
+ * bırakılır (S-12: tüm blob'lar bellekte tutulmaz, çağıran yalnız türetilmiş küçük özeti saklar). */
+async function readBlobs(repo: string, oids: Array<{ oid: string; size: number }>, bin: string, each: (oid: string, raw: Buffer) => void): Promise<void> {
+  const seen = new Set<string>()
   let i = 0
   while (i < oids.length) {
     const group: string[] = []
     let bytes = 0
     while (i < oids.length && (group.length === 0 || bytes + oids[i]!.size <= BATCH_BYTES)) {
-      if (!got.has(oids[i]!.oid) && !group.includes(oids[i]!.oid)) {
+      if (!seen.has(oids[i]!.oid)) {
+        seen.add(oids[i]!.oid)
         group.push(oids[i]!.oid)
         bytes += oids[i]!.size
       }
@@ -98,11 +100,26 @@ async function readBlobs(repo: string, oids: Array<{ oid: string; size: number }
       const len = Number(h[2])
       const end = nl + 1 + len
       if (end + 1 > r.stdout.length) throw new RepoReadError('read_failed')
-      got.set(oid, Buffer.from(r.stdout.subarray(nl + 1, end)))
+      each(oid, r.stdout.subarray(nl + 1, end))
       pos = end + 1
     }
   }
-  return got
+}
+
+/** S-12: süreç başına en çok 2 eşzamanlı depo spec okuması (her biri birkaç git süreci + 4 MiB'a kadar parça). */
+const MAX_CONCURRENT_READS = 2
+let active = 0
+const waiting: Array<() => void> = []
+async function withReadSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= MAX_CONCURRENT_READS) await new Promise<void>((res) => waiting.push(res))
+  else active++
+  try {
+    return await fn()
+  } finally {
+    const next = waiting.shift()
+    if (next) next() // yuva doğrudan devredilir: active değişmez
+    else active--
+  }
 }
 
 function meta(text: string): { title: string | null; status: string | null } {
@@ -112,28 +129,38 @@ function meta(text: string): { title: string | null; status: string | null } {
   return { title: t ? t[1]!.slice(0, 200) : null, status: status !== null && status.length <= 40 ? status : null }
 }
 
-function signature(specPath: string, specRaw: Buffer | null, sigEntry: Entry | undefined, blobs: Map<string, Buffer>): RepoSpecItem['signature'] {
-  if (!sigEntry) return { state: 'none', sigPath: null }
-  const sigPath = sigEntry.path
-  const bad = { state: 'unreadable' as const, sigPath }
-  if (sigEntry.type !== 'blob' || sigEntry.mode === '120000' || sigEntry.size > MAX_SIG_BYTES) return bad
-  const raw = blobs.get(sigEntry.oid)
-  if (!raw) return bad
+type SigBody = { spec: string; sha256: string } | null
+
+function parseSig(raw: Buffer): SigBody {
   let j: unknown
   try {
     j = JSON.parse(raw.toString('utf8'))
   } catch {
-    return bad
+    return null
   }
-  if (typeof j !== 'object' || j === null) return bad
+  if (typeof j !== 'object' || j === null) return null
   const { spec, sha256: h } = j as { spec?: unknown; sha256?: unknown }
-  if (typeof spec !== 'string' || typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)) return bad
-  if (spec !== specPath) return { state: 'path_mismatch', sigPath }
-  if (!specRaw) return bad // spec çok büyük: özet doğrulanamaz
-  return { state: sha256(specRaw) === h ? 'content_matches' : 'content_changed', sigPath }
+  if (typeof spec !== 'string' || typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)) return null
+  return { spec, sha256: h }
 }
 
-export async function readRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
+function signature(specPath: string, specHash: string | null, sigEntry: Entry | undefined, sigs: Map<string, SigBody>): RepoSpecItem['signature'] {
+  if (!sigEntry) return { state: 'none', sigPath: null }
+  const sigPath = sigEntry.path
+  const bad = { state: 'unreadable' as const, sigPath }
+  if (sigEntry.type !== 'blob' || sigEntry.mode === '120000' || sigEntry.size > MAX_SIG_BYTES) return bad
+  const j = sigs.get(sigEntry.oid)
+  if (!j) return bad
+  if (j.spec !== specPath) return { state: 'path_mismatch', sigPath }
+  if (specHash === null) return bad // spec çok büyük: özet doğrulanamaz
+  return { state: specHash === j.sha256 ? 'content_matches' : 'content_changed', sigPath }
+}
+
+export function readRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
+  return withReadSlot(() => listRepoSpecs(repo, branch, bin))
+}
+
+async function listRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
   const commit = await resolveCommit(repo, branch, bin)
   const entries = await listTree(repo, commit, bin)
   let skipped = 0
@@ -152,24 +179,41 @@ export async function readRepoSpecs(repo: string, branch: string, bin = 'git'): 
   const truncated = specs.length > MAX_ITEMS
   const shown = specs.slice(0, MAX_ITEMS)
   const want: Array<{ oid: string; size: number }> = []
+  const specOids = new Set<string>()
+  const sigOids = new Set<string>()
   for (const s of shown) {
-    if (s.size <= MAX_SPEC_BYTES) want.push(s)
+    if (s.size <= MAX_SPEC_BYTES) {
+      want.push(s)
+      specOids.add(s.oid)
+    }
     const g = sigs.get(sigPathFor(s.path))
-    if (g && g.type === 'blob' && g.mode !== '120000' && g.size <= MAX_SIG_BYTES) want.push(g)
+    if (g && g.type === 'blob' && g.mode !== '120000' && g.size <= MAX_SIG_BYTES) {
+      want.push(g)
+      sigOids.add(g.oid)
+    }
   }
-  const blobs = await readBlobs(repo, want, bin)
+  // Her blob okunduğu anda özetlenir (başlık, status, sha256 / imza gövdesi); ham bayt tutulmaz.
+  const specMeta = new Map<string, { title: string | null; status: string | null; hash: string }>()
+  const sigBody = new Map<string, SigBody>()
+  await readBlobs(repo, want, bin, (oid, raw) => {
+    if (specOids.has(oid)) specMeta.set(oid, { ...meta(raw.toString('utf8')), hash: sha256(raw) })
+    if (sigOids.has(oid)) sigBody.set(oid, parseSig(raw))
+  })
   const items = shown.map((s): RepoSpecItem => {
     const tooLarge = s.size > MAX_SPEC_BYTES
-    const raw = tooLarge ? null : (blobs.get(s.oid) ?? null)
+    const d = tooLarge ? null : (specMeta.get(s.oid) ?? null)
     const num = /^(\d{4})(?!\d)/.exec(s.path.slice(s.path.lastIndexOf('/') + 1))
-    const { title, status } = raw ? meta(raw.toString('utf8')) : { title: null, status: null }
-    return { path: s.path, number: num ? Number(num[1]) : null, title, status, sizeBytes: s.size, tooLarge, signature: signature(s.path, raw, sigs.get(sigPathFor(s.path)), blobs) }
+    return { path: s.path, number: num ? Number(num[1]) : null, title: d?.title ?? null, status: d?.status ?? null, sizeBytes: s.size, tooLarge, signature: signature(s.path, d?.hash ?? null, sigs.get(sigPathFor(s.path)), sigBody) }
   })
   return { branch, commit, items, truncated, skipped }
 }
 
 /** Tek spec dosyası (commit nesnesinden). Çağıran `SPEC_FILE_RE` ve `..` yasağını doğrular; burada bir kez daha. */
-export async function readRepoSpecFile(repo: string, branch: string, path: string, bin = 'git'): Promise<{ path: string; commit: string; content: string }> {
+export function readRepoSpecFile(repo: string, branch: string, path: string, bin = 'git'): Promise<{ path: string; commit: string; content: string }> {
+  return withReadSlot(() => readOneSpec(repo, branch, path, bin))
+}
+
+async function readOneSpec(repo: string, branch: string, path: string, bin: string): Promise<{ path: string; commit: string; content: string }> {
   if (!SPEC_FILE_RE.test(path) || path.split('/').includes('..')) throw new RepoReadError('not_found')
   const commit = await resolveCommit(repo, branch, bin)
   const tree = await gitBytes(repo, ['ls-tree', '-z', '--long', commit, '--', path], bin)
@@ -178,8 +222,10 @@ export async function readRepoSpecFile(repo: string, branch: string, path: strin
   const m = /^(\d{6}) (\w+) ([0-9a-f]{40,64}) +(\d+|-)\t(.*)$/s.exec(rec)
   if (!m || m[2] !== 'blob' || m[1] === '120000' || m[5] !== path) throw new RepoReadError('not_found')
   if (Number(m[4]) > MAX_SPEC_BYTES) throw new RepoReadError('too_large')
-  const blobs = await readBlobs(repo, [{ oid: m[3]!, size: Number(m[4]) }], bin)
-  const raw = blobs.get(m[3]!)
-  if (!raw) throw new RepoReadError('read_failed')
-  return { path, commit, content: raw.toString('utf8') }
+  let content: string | null = null
+  await readBlobs(repo, [{ oid: m[3]!, size: Number(m[4]) }], bin, (_oid, raw) => {
+    content = raw.toString('utf8')
+  })
+  if (content === null) throw new RepoReadError('read_failed')
+  return { path, commit, content }
 }

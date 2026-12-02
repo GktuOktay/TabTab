@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { readRepoSpecFile, readRepoSpecs } from '../../src/git/repo-specs.js'
 import { body, problem } from '../work/env.js'
 import { git, gitEnv, type GitEnv } from './helpers.js'
 
@@ -167,5 +168,79 @@ describe('AC-28 repo specs rotalar', () => {
     expect(r2.statusCode).toBe(502)
     expect(problem(r2).subcode).toBe('git_read_failed')
     rmSync(outside, { recursive: true, force: true })
+  })
+
+  it('klon kök dışındaki GERÇEK bir klona (.git dizini, aynı dal) symlink olursa 502 git_read_failed (yalnız kök denetimi yakalar)', async () => {
+    const { p, dir } = await connected({ 'specs/0001-a.md': '# A\n' })
+    expect((await w.ceo('GET', `/projects/${p.id}/git/specs`)).statusCode).toBe(200)
+    const outside = mkdtempSync(join(tmpdir(), 'tabtab-outside-clone-'))
+    const clone = join(outside, 'sr')
+    renameSync(dir, clone) // kök dışında, geçerli `.git` dizini ve `main` dalı olan gerçek klon
+    symlinkSync(clone, dir)
+    try {
+      const r1 = await w.ceo('GET', `/projects/${p.id}/git/specs`)
+      expect(r1.statusCode).toBe(502)
+      expect(problem(r1).subcode).toBe('git_read_failed')
+      const r2 = await w.ceo('GET', `/projects/${p.id}/git/specs/file?path=specs/0001-a.md`)
+      expect(r2.statusCode).toBe(502)
+    } finally {
+      rmSync(dir)
+      renameSync(clone, dir)
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('S-12 repo spec okuma: parça parça, en çok 2 eşzamanlı', () => {
+  it('4 MiB parça sınırını aşan dal: her spec ve imzası doğru özetlenir', async () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 20; i++) {
+      const path = `specs/${String(1000 + i)}-big.md`
+      const text = `# Büyük ${i}\n- Status: Signed\n${'x'.repeat(250_000)}\n`
+      files[path] = text
+      files[sigName(path)] = JSON.stringify({ spec: path, sha256: i === 7 ? '0'.repeat(64) : sha(text) })
+    }
+    const { p } = await connected(files)
+    const r = await list(p.id)
+    expect(r.items).toHaveLength(20)
+    r.items.forEach((it, i) => {
+      expect(it.title).toBe(`Büyük ${i}`)
+      expect(it.status).toBe('Signed')
+      expect(it.signature.state).toBe(i === 7 ? 'content_changed' : 'content_matches')
+    })
+  })
+
+  it('süreç başına en çok 2 okuma aynı anda git çalıştırır; hepsi tamamlanır', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'tabtab-sem-'))
+    try {
+      const repo = join(base, 'r')
+      mkdirSync(join(repo, 'specs'), { recursive: true })
+      git(repo, 'init', '-q')
+      git(repo, 'checkout', '-q', '-b', 'main')
+      writeFileSync(join(repo, 'specs', '0001-a.md'), '# A\n')
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'a')
+      const log = join(base, 'LOG')
+      const wrap = join(base, 'git-slow.sh')
+      writeFileSync(wrap, `#!/bin/sh\necho S >> ${log}\nsleep 0.15\ngit "$@"\nrc=$?\necho E >> ${log}\nexit $rc\n`)
+      chmodSync(wrap, 0o755)
+      const jobs = [
+        ...Array.from({ length: 4 }, () => readRepoSpecs(repo, 'main', wrap)),
+        ...Array.from({ length: 2 }, () => readRepoSpecFile(repo, 'main', 'specs/0001-a.md', wrap)),
+      ]
+      const out = await Promise.all(jobs)
+      expect(out).toHaveLength(6)
+      let now = 0
+      let peak = 0
+      for (const l of readFileSync(log, 'utf8').trim().split('\n')) {
+        now += l === 'S' ? 1 : -1
+        peak = Math.max(peak, now)
+      }
+      expect(now).toBe(0)
+      expect(peak).toBeGreaterThan(1)
+      expect(peak).toBeLessThanOrEqual(2)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })
