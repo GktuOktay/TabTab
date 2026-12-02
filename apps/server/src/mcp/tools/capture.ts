@@ -1,4 +1,4 @@
-import { DocKind } from '@tabtab/api-contract'
+import { DocKind, GitRef } from '@tabtab/api-contract'
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../../idempotency.js'
 import { defineTool, type ToolDef } from '../registry.js'
@@ -27,6 +27,8 @@ export const createProject = defineTool({
       customerName: S.trim().max(200).optional(),
       startDate: Date10,
       targetDate: Date10,
+      repoPath: S.trim().min(1).max(500).optional().describe('Optional: absolute path of a git clone under the server git root; connected to the new project on approval. An unusable path fails with a generic invalid_repo_path.'),
+      defaultBranch: GitRef.optional().describe('Branch of that clone (default main).'),
       idempotencyKey: IdemKey,
     })
     .strict(),

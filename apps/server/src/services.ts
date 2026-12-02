@@ -188,6 +188,7 @@ export function createServices(d: ServicesDeps): Services {
   const questions = new QuestionService(core)
   const gitReader = d.gitReader ?? new GitCliReader()
   const gitCi = new GitCiService(core, new GitRepo(d.db), d.gitCiFetcher ?? new GithubCiFetcher(d.config.githubApi, d.config.githubTokenFile))
+  const git = new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi })
   return {
     audit: d.audit,
     notifications: d.notifications,
@@ -214,7 +215,7 @@ export function createServices(d: ServicesDeps): Services {
     planning,
     dashboard: new DashboardService(core, { questions, approvals, misc, planning }),
     summary: new SummaryService(core),
-    git: new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi }),
+    git,
     updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
     chat: new ChatService(core, { questions, misc, approvals, issues, docs }),
@@ -235,7 +236,7 @@ export function createServices(d: ServicesDeps): Services {
     glossary: new GlossaryService(core),
     agentKit: new AgentKitService(d.config, projects),
     runner: new RunnerService(core),
-    capture: new CaptureService(core, { projects, issues, misc, docs, approvals }),
+    capture: new CaptureService(core, { projects, issues, misc, docs, approvals, git }),
     gitCi,
     releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
     plans: new PlansService(core, docs),

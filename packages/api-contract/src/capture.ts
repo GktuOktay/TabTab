@@ -1,4 +1,5 @@
 import { z, Ulid, IsoDate, IsoDateTime, Title, Visibility } from './common.js'
+import { GitRef } from './git.js'
 import { ProjectCode } from './projects.js'
 
 // Hızlı yakalama ve proje açılışı (WP-10; F-29, F-31, F-109, F-110). Yakalama CEO eylemidir: tek metin + sayfa bağlamı
@@ -78,5 +79,8 @@ export const RequestProjectInput = z
     customerName: z.string().trim().max(200).optional(),
     startDate: IsoDate,
     targetDate: IsoDate,
+    /** D-3: verilirse onayla birlikte bu klon bağlanır (`poll`, ürün değil); yol onayda yeniden doğrulanır. */
+    repoPath: z.string().trim().min(1).max(500).optional(),
+    defaultBranch: GitRef.optional(),
   })
   .openapi('RequestProjectInput')

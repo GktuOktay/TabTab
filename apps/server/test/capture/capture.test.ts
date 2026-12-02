@@ -1,4 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadConfig } from '../../src/config.js'
+import { FakeGitExecutor, GitCliReader } from '../../src/git/cli.js'
+import { git } from '../git/helpers.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem } from '../work/env.js'
 
@@ -180,5 +186,221 @@ describe('WP-10 MCP: create_project (onaylı), create_document, create_expectati
     const onlyRead = await m.agent('ro', ['read'])
     const ro = await call(await m.client(onlyRead.token), 'create_document', { projectId: p.id, title: 'x', idempotencyKey: idem() })
     expect(ro.isError).toBe(true)
+  })
+})
+
+/* ===================== Delta 2: iç içe Uow (SAVEPOINT) ===================== */
+
+describe('Uow.write iç içe (SAVEPOINT)', () => {
+  const sys = { principal: { kind: 'system', job: 'tx-test' } as const, requestId: null }
+  const entry = (id: string) => ({ action: 'createProject' as const, recordType: 'project_request', recordId: id, summary: `s-${id}` })
+  const rows = () => m.env.auditRows("record_type = 'project_request'")
+
+  it('en dıştaki davranış aynı: bir işlem, bir denetim satırı, auditId döner; hata ROLLBACK eder ve fırlatır', async () => {
+    m = await mcpEnv()
+    const w = m.env.services.uow.write(sys, (tx) => tx.audit(entry('a')).id)
+    expect(w.auditId).toBe(w.value)
+    expect(rows()).toHaveLength(1)
+    expect(() => m.env.services.uow.write(sys, (tx) => { tx.audit(entry('b')); throw new Error('boom') })).toThrow('boom')
+    expect(rows()).toHaveLength(1)
+    expect(m.env.db.inTransaction).toBe(false)
+    expect(m.env.services.uow.write(sys, () => 1).auditId).toBeNull()
+  })
+
+  it('iç başarılı: tek COMMIT, olay dağıtımı (flush) yalnız en dışta, auditId son satır', async () => {
+    m = await mcpEnv()
+    const flush = vi.spyOn(m.env.services.events, 'flush')
+    const w = m.env.services.uow.write(sys, (tx) => {
+      tx.audit(entry('a'))
+      return m.env.services.uow.write(sys, (t2) => t2.audit(entry('b')).id)
+    })
+    expect(rows()).toHaveLength(2)
+    expect(w.auditId).toBe(w.value.value)
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(m.env.db.inTransaction).toBe(false)
+  })
+
+  it('iç hata dışta yakalanırsa yalnız iç kısım geri alınır; dış devam eder ve işlenir', async () => {
+    m = await mcpEnv()
+    const flush = vi.spyOn(m.env.services.events, 'flush')
+    m.env.services.uow.write(sys, (tx) => {
+      tx.audit(entry('outer-1'))
+      expect(() => m.env.services.uow.write(sys, (t2) => { t2.audit(entry('inner')); throw new Error('inner-fail') })).toThrow('inner-fail')
+      tx.audit(entry('outer-2'))
+    })
+    expect(rows().map((r) => (r as { record_id: string }).record_id).sort()).toEqual(['outer-1', 'outer-2'])
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(m.env.db.inTransaction).toBe(false)
+  })
+
+  it('iç hata dışta yakalanmazsa tamamı geri alınır, olay dağıtılmaz', async () => {
+    m = await mcpEnv()
+    const flush = vi.spyOn(m.env.services.events, 'flush')
+    expect(() => m.env.services.uow.write(sys, (tx) => {
+      tx.audit(entry('outer'))
+      m.env.services.uow.write(sys, (t2) => { t2.audit(entry('inner')); throw new Error('inner-fail') })
+    })).toThrow('inner-fail')
+    expect(rows()).toHaveLength(0)
+    expect(flush).not.toHaveBeenCalled()
+    expect(m.env.db.inTransaction).toBe(false)
+    // sonraki yazma temiz çalışır (derinlik sıfırlandı)
+    m.env.services.uow.write(sys, (tx) => tx.audit(entry('after')))
+    expect(rows()).toHaveLength(1)
+  })
+})
+
+describe('TABTAB_GIT_DENYLIST', () => {
+  it('virgüllü mutlak yollar okunur; göreli yol reddedilir; varsayılan boş', () => {
+    expect(loadConfig({ TABTAB_GIT_DENYLIST: '/srv/tabtab, /srv/product' }).gitDenylist).toEqual(['/srv/tabtab', '/srv/product'])
+    expect(loadConfig({}).gitDenylist).toEqual([])
+    expect(() => loadConfig({ TABTAB_GIT_DENYLIST: 'relative/x' })).toThrow()
+  })
+})
+
+/* ===================== D-3: proje + git, tek işlem (AC-21..25) ===================== */
+
+describe('D-3 create_project + repoPath', () => {
+  let root = ''
+  let denied = ''
+  afterEach(() => {
+    if (root) rmSync(root, { recursive: true, force: true })
+    root = ''
+  })
+  const env = async () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'tabtab-d3-')))
+    denied = join(root, 'tabtab-self')
+    m = await mcpEnv({ TABTAB_GIT_ROOT: root, TABTAB_GIT_DENYLIST: denied }, { gitExecutor: new FakeGitExecutor(), gitReader: new GitCliReader() })
+    const home = await m.project('SR')
+    const a = await m.agent('arch', ALL_SCOPES)
+    const c = await m.client(a.token)
+    return { home, c }
+  }
+  const clone = (name: string): string => {
+    const dir = join(root, name)
+    mkdirSync(dir, { recursive: true })
+    git(dir, 'init', '-q')
+    git(dir, 'checkout', '-q', '-b', 'main')
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'ilk')
+    return dir
+  }
+  const approve = async (approvalId: string) => {
+    const cur = await m.ceo('GET', `/approvals/${approvalId}`)
+    const s = await m.signedFor({ subjectType: 'approval', subjectId: approvalId, bind: { decision: 'approved' } })
+    return m.ceoMatch('POST', `/approvals/${approvalId}/decide`, etagOf(cur), { decision: 'approved', ...s })
+  }
+  const req = (c: Awaited<ReturnType<typeof env>>['c'], home: { id: string }, code: string, extra: Record<string, unknown>) => call(c, 'create_project', { anchorProjectId: home.id, code, title: `Proje ${code}`, ...D, ...extra, idempotencyKey: idem() })
+  const conns = () => m.env.db.prepare('SELECT repo_path, mode, is_product FROM git_connection').all() as Array<{ repo_path: string; mode: string; is_product: number }>
+
+  it('AC-21: etki satırı `repo: <realpath> @ <dal>`; onayla proje + poll bağlantısı tek işlemde; bildirim', async () => {
+    const { home, c } = await env()
+    const dir = clone('app')
+    const r = await req(c, home, 'NEO', { repoPath: dir, defaultBranch: 'main' })
+    expect(r.isError, r.text).toBe(false)
+    const ap = body(await m.ceo('GET', `/approvals/${r.s.approvalId}`))
+    expect(ap.impact).toContain(`repo: ${dir} @ main`)
+    expect((await approve(r.s.approvalId)).statusCode).toBe(200)
+    const created = m.env.db.prepare("SELECT id FROM project WHERE code = 'NEO'").get() as { id: string }
+    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'created', projectId: created.id })
+    expect(conns()).toEqual([{ repo_path: dir, mode: 'poll', is_product: 0 }])
+    expect(m.env.auditRows("action = 'connectGit'")).toHaveLength(1)
+    expect(m.env.auditRows("action = 'createProject' AND record_type = 'project_request'")).toHaveLength(1)
+  })
+
+  it('AC-26 + dal yalnız packed-refs içinde: yine geçerli (git süreci yok, salt dosya yoklaması)', async () => {
+    const { home, c } = await env()
+    const dir = clone('packed')
+    git(dir, 'pack-refs', '--all')
+    const r = await req(c, home, 'PCK', { repoPath: dir })
+    expect(r.isError, r.text).toBe(false)
+    const plain = await req(c, home, 'PLN', {})
+    expect(plain.isError).toBe(false)
+  })
+
+  it('AC-22/23/S-07/S-09: geçersiz yollar ajana yalnız genel invalid_repo_path verir; alt kod sızmaz, onay açılmaz, CEO bildirimi alt kodu söyler', async () => {
+    const { home, c } = await env()
+    const ok = clone('ok')
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'tabtab-out-')))
+    mkdirSync(join(outside, '.git'))
+    const gitFile = join(root, 'gitfile')
+    mkdirSync(gitFile)
+    writeFileSync(join(gitFile, '.git'), 'gitdir: /elsewhere\n')
+    const gitLink = join(root, 'gitlink')
+    mkdirSync(gitLink)
+    symlinkSync(join(ok, '.git'), join(gitLink, '.git'))
+    const esc = join(root, 'escape')
+    symlinkSync(outside, esc)
+    mkdirSync(join(denied, '.git'), { recursive: true })
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ['dışarıda', { repoPath: outside }, 'outside_git_root'],
+      ['symlink kaçışı', { repoPath: esc }, 'outside_git_root'],
+      ['klon değil', { repoPath: root }, 'outside_git_root'],
+      ['.git dosya', { repoPath: gitFile }, 'not_a_clone'],
+      ['.git symlink', { repoPath: gitLink }, 'not_a_clone'],
+      ['yok', { repoPath: join(root, 'yok') }, 'not_found'],
+      ['yasak liste', { repoPath: denied }, 'denylisted'],
+      ['dal yok', { repoPath: ok, defaultBranch: 'olmayan' }, 'ref_missing'],
+    ]
+    for (const [label, extra, sub] of cases) {
+      const r = await req(c, home, 'BAD', extra)
+      expect(r.isError, label).toBe(true)
+      expect(r.text, label).toContain('invalid_repo_path')
+      expect(r.text, label).not.toContain(sub)
+      expect(r.text, label).not.toContain(root)
+      expect(m.env.db.prepare("SELECT COUNT(*) AS n FROM project_request").get(), label).toEqual({ n: 0 })
+      const n = m.env.db.prepare("SELECT COUNT(*) AS n FROM notification WHERE title LIKE ?").get(`%${sub}%`) as { n: number }
+      expect(n.n, label).toBeGreaterThan(0)
+    }
+    rmSync(outside, { recursive: true, force: true })
+    expect((await req(c, home, 'DSH', { repoPath: ok, defaultBranch: '-x' })).isError).toBe(true)
+  })
+
+  it('AC-24: onay anında yol geçersizse proje de bağlantı da yok; istek failed / git:invalid_repo_path; CEO alt kodu görür', async () => {
+    const { home, c } = await env()
+    const dir = clone('gone')
+    const r = await req(c, home, 'NEO', { repoPath: dir })
+    rmSync(join(dir, '.git'), { recursive: true })
+    await approve(r.s.approvalId)
+    expect(m.count('project', "code = 'NEO'")).toBe(0)
+    expect(conns()).toEqual([])
+    expect(m.env.db.prepare('SELECT status, result FROM project_request').get()).toEqual({ status: 'failed', result: 'git:invalid_repo_path' })
+    expect((m.env.db.prepare("SELECT COUNT(*) AS n FROM notification WHERE title LIKE '%not_a_clone%'").get() as { n: number }).n).toBe(1)
+  })
+
+  it('AC-24: connectGit fırlatırsa (enjekte) proje, bağlantı, denetim ve plan belgeleri kalmaz', async () => {
+    const { home, c } = await env()
+    const dir = clone('inj')
+    const r = await req(c, home, 'NEO', { repoPath: dir })
+    const spy = vi.spyOn(m.env.services.git, 'connect').mockImplementation(() => { throw new Error('enjekte') })
+    await approve(r.s.approvalId)
+    spy.mockRestore()
+    expect(m.count('project', "code = 'NEO'")).toBe(0)
+    expect(m.count('document', "kind = 'plan' AND title = 'Teknik plan'")).toBe(0)
+    expect(conns()).toEqual([])
+    expect(m.env.auditRows("action = 'createProject' AND record_type = 'project_request'")).toHaveLength(0)
+    expect(m.env.db.prepare('SELECT status, result FROM project_request').get()).toEqual({ status: 'failed', result: 'git:invalid_repo_path' })
+    expect(m.env.db.inTransaction).toBe(false)
+  })
+
+  it('AC-25: aynı repoPath, iki istek: sırayla ve paralel onayda tek proje + tek bağlantı, öbürü failed', async () => {
+    for (const mode of ['seri', 'paralel'] as const) {
+      const { home, c } = await env()
+      const dir = clone('shared')
+      const a = await req(c, home, 'AAA', { repoPath: dir })
+      const b = await req(c, home, 'BBB', { repoPath: dir })
+      expect(a.isError && b.isError, mode).toBe(false)
+      if (mode === 'seri') {
+        await approve(a.s.approvalId)
+        await approve(b.s.approvalId)
+      } else {
+        await Promise.all([approve(a.s.approvalId), approve(b.s.approvalId)])
+      }
+      const st = ['AAA', 'BBB'].map((k) => m.count('project', 'code = ?', k))
+      expect(st[0]! + st[1]!, mode).toBe(1)
+      expect(conns(), mode).toHaveLength(1)
+      const states = (m.env.db.prepare('SELECT status FROM project_request ORDER BY status').all() as Array<{ status: string }>).map((x) => x.status)
+      expect(states, mode).toEqual(['created', 'failed'])
+      await m.close()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative, isAbsolute, sep } from 'node:path'
 import type { z } from 'zod'
 import type { ConnectGitInput, RequestGitActionInput, GitWebhookPayload } from '@tabtab/api-contract'
@@ -32,6 +32,28 @@ export interface GitDeps {
   executor: GitExecutor
   /** WP-11: CI sonucu (webhook ve yoklama). */
   ci?: GitCiService
+}
+
+export type RepoSubcode = 'not_found' | 'outside_git_root' | 'not_a_clone' | 'denylisted' | 'in_use' | 'ref_missing'
+
+/** Dal var mı: salt okunur dosya yoklaması (`refs/heads/<b>` ve `packed-refs`); git süreci başlatılmaz. */
+function branchExists(real: string, branch: string): boolean {
+  if (branch.split('/').some((seg) => seg === '' || seg === '.' || seg === '..' || seg.startsWith('.'))) return false
+  const gitDir = join(real, '.git')
+  try {
+    const st = lstatSync(join(gitDir, 'refs', 'heads', ...branch.split('/')))
+    if (st.isFile()) return true
+  } catch {
+    /* gevşek ref yok: packed-refs'e bak */
+  }
+  try {
+    const st = lstatSync(join(gitDir, 'packed-refs'))
+    if (!st.isFile() || st.size > 8 * 1024 * 1024) return false
+    const want = `refs/heads/${branch}`
+    return readFileSync(join(gitDir, 'packed-refs'), 'utf8').split('\n').some((l) => !l.startsWith('#') && !l.startsWith('^') && l.slice(l.indexOf(' ') + 1).trim() === want)
+  } catch {
+    return false
+  }
 }
 
 const noConnection = (): AppError => new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
@@ -90,20 +112,48 @@ export class GitService {
     return this.view(c)
   }
 
-  /** Yol `TABTAB_GIT_ROOT` altında gerçek (symlink çözülmüş) bir klon olmalı; aynı klon iki projeye bağlanamaz (ürün/proje depoları karışmaz). */
-  private resolveRepoPath(input: string): string {
+  /**
+   * Yol `TABTAB_GIT_ROOT` altında gerçek (symlink çözülmüş) bir klon olmalı; `.git` gerçek bir DİZİN olmalı (S-09: dosya ya da
+   * symlink olamaz); yasak liste ve ürün depoları reddedilir. Her çağrıda realpath yeniden çözülür. Hata: alt kod (yalnız CEO'ya gösterilir).
+   */
+  inspectRepo(input: string, opts: { branch?: string; ignoreProject?: string; skipProduct?: boolean } = {}): { ok: true; path: string } | { ok: false; subcode: RepoSubcode } {
     let real: string
     let root: string
     try {
       real = realpathSync(input)
       root = realpathSync(this.d.config.gitRoot)
     } catch {
-      throw validation({ path: 'repoPath', code: 'not_found' })
+      return { ok: false, subcode: 'not_found' }
     }
     const rel = relative(root, real)
-    if (rel === '' || rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) throw validation({ path: 'repoPath', code: 'outside_git_root' })
-    if (!existsSync(join(real, '.git'))) throw validation({ path: 'repoPath', code: 'not_a_clone' })
-    return real
+    if (rel === '' || rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) return { ok: false, subcode: 'outside_git_root' }
+    try {
+      if (!lstatSync(join(real, '.git')).isDirectory()) return { ok: false, subcode: 'not_a_clone' }
+    } catch {
+      return { ok: false, subcode: 'not_a_clone' }
+    }
+    const banned = [...this.d.config.gitDenylist, ...(opts.skipProduct ? [] : this.repo.productPaths())]
+    for (const b of banned) {
+      let rb = b
+      try {
+        rb = realpathSync(b)
+      } catch {
+        /* var olmayan yasak yol yazıldığı gibi karşılaştırılır */
+      }
+      if (real === rb || real.startsWith(rb + sep)) return { ok: false, subcode: 'denylisted' }
+    }
+    const other = this.repo.connectionByPath(real)
+    if (other && other.project_id !== opts.ignoreProject) return { ok: false, subcode: 'in_use' }
+    if (opts.branch !== undefined && !branchExists(real, opts.branch)) return { ok: false, subcode: 'ref_missing' }
+    return { ok: true, path: real }
+  }
+
+  private resolveRepoPath(input: string): string {
+    const r = this.inspectRepo(input, { skipProduct: true })
+    if (r.ok) return r.path
+    // `in_use` bağlantı kuralında ayrı (409); öbür alt kodlar tek doğrulama hatası.
+    if (r.subcode === 'in_use') return realpathSync(input)
+    throw validation({ path: 'repoPath', code: r.subcode })
   }
 
   connect(ctx: WriteCtx, ref: string, input: Input<typeof ConnectGitInput>): Written<ReturnType<GitService['view']>> {
