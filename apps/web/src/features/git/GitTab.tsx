@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Select, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitActionT, type GitApi, type GitBranchT, type GitCommitT, type GitConnectionT, type GitPullT } from './gitApi'
+import { RepoSpecs } from './RepoSpecs'
 import '../dashboard/dashboard.css'
 
 const ACTION_TONE: Record<GitActionT['status'], LozengeTone> = { requested: 'warn', approved: 'prog', rejected: 'err', running: 'prog', succeeded: 'done', failed: 'err' }
@@ -145,6 +146,7 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
               </ul>
             )}
           </Card>
+          {a.repoSpecs && a.repoSpecFile && <RepoSpecs projectId={projectId} api={{ repoSpecs: a.repoSpecs, repoSpecFile: a.repoSpecFile }} />}
           <Card aria-labelledby="git-actions">
             <h2 id="git-actions" className="dash-card-h u-font-size-14">Git eylemleri</h2>
             {data.actions.length === 0 ? <p className="subtle">Ajan henüz eylem istemedi.</p> : (
