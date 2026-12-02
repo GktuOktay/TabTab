@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { appendFileSync, lstatSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit } from './ports.js'
@@ -9,8 +10,10 @@ import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit
 const TIMEOUT_MS = 60_000
 const MAX_BUFFER = 8 * 1024 * 1024
 
-/** TabTab'ın kullandığı taşıma protokolleri (yerel yol, https, ssh); geri kalanı (`ext::`, `fd::`, `git://`) kapalı (S-10). */
-const PROTOCOLS = ['file', 'https', 'ssh'] as const
+/** TabTab'ın kullandığı taşıma protokolleri (https, ssh); geri kalanı kapalı (S-10). Yerel yol / `file://` S-14'ten beri kapalı. */
+const PROTOCOLS = ['https', 'ssh'] as const
+/** Açıkça kapatılanlar: depo-yerel `protocol.<ad>.allow` genel `protocol.allow`'u yenerdi (S-13); izin listesi bunu reddeder, bu ikinci katman. */
+const CLOSED_PROTOCOLS = ['ext', 'file', 'fd', 'git', 'http', 'ftp', 'ftps'] as const
 
 /** Depo yapılandırmasının komut çalıştırabildiği ama `-c` ile ezilebilen anahtarlar (S-02, S-10). */
 const HARDENING: readonly string[] = [
@@ -24,14 +27,22 @@ const HARDENING: readonly string[] = [
   'commit.gpgSign=false',
   'tag.gpgSign=false',
   'core.attributesFile=/dev/null',
+  ...CLOSED_PROTOCOLS.map((p) => `protocol.${p}.allow=never`),
+  'push.recurseSubmodules=no', // S-16
+  'submodule.recurse=false', // S-16
+  'log.showSignature=false', // S-17
+  'gpg.program=false', // S-17
+  'gpg.ssh.program=false',
+  'gpg.x509.program=false',
+  'diff.external=',
 ]
 
 /** Her git çağrısının ortak öneki (S-02, S-10): depo yapılandırmasındaki hook, ssh/askpass/credential komutu, imza programı, fsmonitor ve yabancı protokoller etkisiz kalır. */
 export const gitArgs = (repoPath: string, args: string[]): string[] => ['-c', `safe.directory=${repoPath}`, ...HARDENING.flatMap((h) => ['-c', h]), '-C', repoPath, ...args]
 
-export const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? 'TabTab', GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? 'tabtab@localhost', GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? 'TabTab', GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? 'tabtab@localhost' })
+export const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? 'TabTab', GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? 'tabtab@localhost', GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? 'TabTab', GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? 'tabtab@localhost' })
 
-function git(repoPath: string, args: string[], bin = 'git'): Promise<{ code: number; stdout: string; stderr: string }> {
+function gitRaw(repoPath: string, args: string[], bin = 'git'): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((ok) => {
     execFile(bin, gitArgs(repoPath, args), { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: gitEnv() }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
@@ -72,11 +83,14 @@ export function gitBytes(repoPath: string, args: string[], bin = 'git', input?: 
 
 const clip = (s: string): string => (s.length > 2000 ? `${s.slice(0, 2000)}…` : s)
 
+const git = gitRaw
+
 /** Yerel klonu okur: `for-each-ref` ve `log`. Ağ erişimi (fetch/pull) yoktur; klonu güncel tutmak CEO'nun/ajanın işidir. */
 export class GitCliReader implements GitReader {
   constructor(readonly bin = 'git') {}
 
   async branches(repoPath: string): Promise<RawBranch[]> {
+    await assertRepoConfig(repoPath, this.bin) // S-17: okuyucu da izin listesini uygular
     const r = await git(repoPath, ['for-each-ref', '--format=%(refname:short)%09%(objectname)', 'refs/heads'], this.bin)
     if (r.code !== 0) throw new Error(`git for-each-ref başarısız: ${clip(r.stderr)}`)
     return r.stdout
@@ -89,6 +103,7 @@ export class GitCliReader implements GitReader {
   }
 
   async log(repoPath: string, opts: { limit: number }): Promise<RawCommit[]> {
+    await assertRepoConfig(repoPath, this.bin) // S-17: okuyucu da izin listesini uygular
     const fmt = '%H%x1f%an%x1f%aI%x1f%s%x1f%b%x1f%S%x1e'
     const r = await git(repoPath, ['log', '--all', '--source', `-n${Math.max(1, Math.min(opts.limit, 2000))}`, `--format=${fmt}`], this.bin)
     if (r.code !== 0) throw new Error(`git log başarısız: ${clip(r.stderr)}`)
@@ -103,6 +118,7 @@ export class GitCliReader implements GitReader {
   }
 
   async range(repoPath: string, from: string, to: string, opts: { limit: number }): Promise<RawCommit[]> {
+    await assertRepoConfig(repoPath, this.bin) // S-17: okuyucu da izin listesini uygular
     // Ref adlarını önce doğrularız (varlık + commit); aralık `a..b` tek argüman, `--` ile yol ayrılır.
     for (const ref of [from, to]) {
       const v = await git(repoPath, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], this.bin)
@@ -131,8 +147,105 @@ export class UnsafeRepoConfigError extends Error {
   }
 }
 
-/** Anahtar adları git'in `--list` çıktısındaki gibi küçük harfe indirilerek eşlenir (alt bölüm adı korunur ama burada önemsiz). */
-const UNSAFE_KEYS: readonly RegExp[] = [/^filter\./, /^merge\..+\.driver$/, /^include\./, /^includeif\./, /^gpg\.(.+\.)?program$/, /^remote\..+\.(receivepack|uploadpack)$/, /^core\.gitproxy$/]
+/**
+ * S-13..S-17: depo-yerel (local/worktree) yapılandırma için İZİN LİSTESİ; başka her anahtar depoyu reddettirir (fail closed).
+ * Anahtarlar `--list` çıktısındaki gibi: bölüm ve ad küçük harf, alt bölüm olduğu gibi. TabTab'ın kendisi depo yapılandırmasına
+ * hiçbir şey yazmaz; liste `git init`/`git clone`'un yazdıkları + origin + dal izleme anahtarlarıdır.
+ */
+const ALLOWED_KEYS: ReadonlySet<string> = new Set(['core.repositoryformatversion', 'core.bare', 'core.filemode', 'core.ignorecase', 'core.precomposeunicode', 'core.logallrefupdates', 'remote.origin.url', 'remote.origin.fetch'])
+const ALLOWED_BRANCH = /^branch\..+\.(remote|merge)$/
+
+/** Origin yalnız `https://`, `ssh://` ya da scp benzeri `[kullanıcı@]host:yol` olabilir; yerel yol, `file://`, `ext::` vb. yok (S-13, S-14). */
+export function isAllowedOriginUrl(u: string): boolean {
+  if (u.length === 0 || u.length > 2048 || /[\s\0]/.test(u)) return false
+  if (/^(https|ssh):\/\//.test(u)) {
+    let p: URL
+    try {
+      p = new URL(u)
+    } catch {
+      return false
+    }
+    return (p.protocol === 'https:' || p.protocol === 'ssh:') && p.hostname !== '' && !p.hostname.startsWith('-') && p.pathname.length > 1
+  }
+  // scp benzeri: host'ta `/` ya da `:` yok; yol `:` ile başlamaz (`ext::`, `fd::`, `<x>::` transport sözdizimi dışlanır).
+  // `://` içeren her şey git için URL'dir (`file://`, `git://`, `git+ssh://` ...): yukarıdaki iki şema dışında ret.
+  if (u.includes('://')) return false
+  return /^(?:[A-Za-z0-9._~+-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*:[^:]/.test(u)
+}
+
+type Snapshot = string
+
+/** Yapılandırma dosyalarının parmak izi (S-18): inode, boyut, mtime ve sha256. `.git` gerçek dizin olmalı; dosya düzenli dosya ya da yok. */
+function configSnapshot(repoPath: string): Snapshot | null {
+  const gitDir = join(repoPath, '.git')
+  try {
+    const d = lstatSync(gitDir)
+    if (!d.isDirectory()) return null
+    const parts = [`dir:${d.ino}`]
+    for (const name of ['config', 'config.worktree']) {
+      let st
+      try {
+        st = lstatSync(join(gitDir, name))
+      } catch {
+        parts.push(`${name}:absent`)
+        continue
+      }
+      if (!st.isFile()) return null
+      parts.push(`${name}:${st.ino}:${st.size}:${st.mtimeMs}:${createHash('sha256').update(readFileSync(join(gitDir, name))).digest('hex')}`)
+    }
+    return parts.join('|')
+  } catch {
+    return null
+  }
+}
+
+/** İzin listesi + origin URL (yapılandırılan ve insteadOf sonrası etkin). Döner: bulgular ve taramanın tutarlı olduğu parmak izi. */
+async function configScan(repoPath: string, bin: string): Promise<{ findings: string[]; snapshot: Snapshot | null }> {
+  const before = configSnapshot(repoPath)
+  if (before === null) return { findings: ['git_dir_unreadable'], snapshot: null } // .git yok, dizin değil ya da config düzenli dosya değil
+  const found: string[] = []
+  const cfg = await gitBytes(repoPath, ['config', '--list', '--show-origin', '--show-scope', '-z'], bin)
+  if (cfg.code !== 0) return { findings: ['config_unreadable'], snapshot: null }
+  const rec = cfg.stdout.toString('utf8').split('\0')
+  const urls: string[] = []
+  for (let i = 0; i + 2 < rec.length; i += 3) {
+    const scope = rec[i]!
+    if (scope === 'command') continue // TabTab'ın kendi -c bayrakları
+    const kv = rec[i + 2]!
+    const nl = kv.indexOf('\n')
+    const key = nl < 0 ? kv : kv.slice(0, nl)
+    const value = nl < 0 ? '' : kv.slice(nl + 1)
+    if (scope !== 'local') {
+      found.push(`${scope}:${key}`) // worktree / global / system / bilinmeyen kapsam: fail closed
+      continue
+    }
+    if (ALLOWED_KEYS.has(key)) {
+      if (key === 'remote.origin.url') urls.push(value)
+    } else if (ALLOWED_BRANCH.test(key)) {
+      if (key.endsWith('.remote') && value !== 'origin' && value !== '.') found.push(`${key}=${value.slice(0, 40)}`)
+    } else found.push(key)
+  }
+  if (urls.length > 1) found.push('remote.origin.url:multiple')
+  for (const u of urls) if (!isAllowedOriginUrl(u)) found.push('remote.origin.url:transport')
+  if (urls.length === 1 && found.length === 0) {
+    // Etkin URL (insteadOf / pushInsteadOf sonrası), sertleştirilmiş argümanlarla.
+    for (const extra of [[], ['--push']]) {
+      const r = await gitBytes(repoPath, ['remote', 'get-url', ...extra, 'origin'], bin)
+      const eff = r.stdout.toString('utf8').trim()
+      if (r.code !== 0 || eff.includes('\n') || !isAllowedOriginUrl(eff)) found.push(`remote.origin.url:effective${extra.join('')}`)
+    }
+  }
+  const after = configSnapshot(repoPath)
+  if (after === null || after !== before) found.push('config_changed')
+  return { findings: found, snapshot: after }
+}
+
+/** Okuyucu ve depo spec okuyucusu için: izin listesi dışı yapılandırmada `UnsafeRepoConfigError` (S-17). */
+export async function assertRepoConfig(repoPath: string, bin = 'git'): Promise<void> {
+  const { findings } = await configScan(repoPath, bin)
+  if (findings.length > 0) throw new UnsafeRepoConfigError(findings)
+}
+
 const ATTR_DRIVER = /(^|\s)(filter|merge)=/
 const MAX_ATTR_BYTES = 256 * 1024
 
@@ -146,23 +259,15 @@ const attrFindings = (where: string, text: string): string[] =>
 
 /** Yerel (ve worktree) yapılandırma + çalışma ağacı / `info/attributes` / ilgili dalların `.gitattributes` dosyaları. Okunamazsa reddeder (fail closed). */
 export async function unsafeRepoFindings(repoPath: string, refs: string[], bin = 'git'): Promise<string[]> {
-  const found: string[] = []
-  const cfg = await gitBytes(repoPath, ['config', '--list', '--show-origin', '--show-scope', '-z'], bin)
-  if (cfg.code !== 0) return ['config_unreadable']
-  const rec = cfg.stdout.toString('utf8').split('\0')
-  for (let i = 0; i + 2 < rec.length; i += 3) {
-    const scope = rec[i]!
-    if (scope !== 'local' && scope !== 'worktree') continue
-    const kv = rec[i + 2]!
-    const nl = kv.indexOf('\n')
-    const key = (nl < 0 ? kv : kv.slice(0, nl)).toLowerCase()
-    const value = nl < 0 ? '' : kv.slice(nl + 1)
-    if (UNSAFE_KEYS.some((re) => re.test(key))) found.push(key)
-    else if (/ext::/i.test(key) || /^\s*ext::/i.test(value)) found.push(`${key}=ext::`)
-  }
+  return (await scanRepo(repoPath, refs, bin)).findings
+}
+
+async function scanRepo(repoPath: string, refs: string[], bin: string): Promise<{ findings: string[]; snapshot: Snapshot | null }> {
+  const { findings: found, snapshot } = await configScan(repoPath, bin)
+  if (snapshot === null) return { findings: found, snapshot }
   // Çalışma ağacındaki (izlenen + izlenmeyen) `.gitattributes` dosyaları; symlink ve büyük dosya okunmaz, reddedilir.
   const ls = await gitBytes(repoPath, ['ls-files', '-z', '--cached', '--others', '--', ':(glob)**/.gitattributes'], bin)
-  if (ls.code !== 0) return [...found, 'attributes_unreadable']
+  if (ls.code !== 0) return { findings: [...found, 'attributes_unreadable'], snapshot }
   const files = new Set(ls.stdout.toString('utf8').split('\0').filter(Boolean))
   const info = await gitBytes(repoPath, ['rev-parse', '--git-path', 'info/attributes'], bin)
   const infoPath = info.stdout.toString('utf8').trim()
@@ -190,7 +295,7 @@ export async function unsafeRepoFindings(repoPath: string, refs: string[], bin =
       else found.push(...attrFindings(`${ref}:${path}`, b.stdout.toString('utf8')))
     }
   }
-  return found
+  return { findings: found, snapshot }
 }
 
 /** Gerçek yürütücü: push / merge / tag. Deploy bu sürümde yapılandırılmamıştır ve açıkça başarısız olur (spec-0004 §4.5). */
@@ -200,10 +305,18 @@ export class GitCliExecutor implements GitExecutor {
   async run(a: GitRun): Promise<GitRunResult> {
     const p = a.params
     const out = (r: { code: number; stdout: string; stderr: string }): GitRunResult => ({ ok: r.code === 0, output: clip((r.stdout + r.stderr).trim()) })
+    let snap: Snapshot | null = null
     if (a.kind !== 'deploy') {
       const refs = a.kind === 'merge' ? [p.into!, p.from!] : a.kind === 'tag' ? [p.ref ?? 'HEAD'] : [`refs/heads/${p.branch}`]
-      const findings = await unsafeRepoFindings(a.repoPath, refs, this.bin)
-      if (findings.length > 0) throw new UnsafeRepoConfigError(findings)
+      const scan = await scanRepo(a.repoPath, refs, this.bin)
+      if (scan.findings.length > 0) throw new UnsafeRepoConfigError(scan.findings)
+      snap = scan.snapshot
+    }
+    // S-18: her çağrıdan hemen önce yapılandırma dosyaları taramadakiyle aynı olmalı; değiştiyse hiçbir şey başlatılmaz.
+    // Kalan boşluk: bu denetim ile git'in dosyayı okuması arasındaki (milisaniye altı) pencere; aynı kullanıcı yetkisinde bir yarışçı gerektirir.
+    const git = (repoPath: string, args: string[], bin: string): ReturnType<typeof gitRaw> => {
+      if (configSnapshot(repoPath) !== snap) throw new UnsafeRepoConfigError(['config_changed'])
+      return gitRaw(repoPath, args, bin)
     }
     switch (a.kind) {
       case 'push':

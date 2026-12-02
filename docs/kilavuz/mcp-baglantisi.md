@@ -188,7 +188,19 @@ Sunucu ortam değişkenleri (dağıtımda `.env` dosyasına yazılır):
 | `TABTAB_GIT_DENYLIST` | Virgülle ayrılmış **mutlak** yollar. Bu yollar ve altları hiçbir projeye bağlanamaz (`denylisted`). TabTab'ın kendi deposunu ve ürün depolarını buraya yazın. Göreli yol verilirse sunucu açılmaz. | `/srv/tabtab/app,/srv/tabtab/repos/urun` |
 | `TABTAB_GIT_EXECUTOR` | `real` (varsayılan) ya da `fake` (yalnız geliştirme/test; üretimde reddedilir). | `real` |
 
-Push, merge ve tag'den önce sunucu klonun yerel yapılandırmasını ve `.gitattributes` dosyalarını denetler. Komut çalıştırabilecek bir ayar varsa (`filter.*`, `merge.*.driver`, `include.*`, `includeIf.*`, `gpg.program`, `remote.*.receivepack`/`uploadpack`, `core.gitProxy`, `ext::` adresi, attributes içinde `filter=`/`merge=`) eylem hiç başlamaz ve `unsafe_repo_config` hatasıyla başarısız olur. Ayarı klondan kaldırıp eylemi yeniden isteyin.
+Sunucu klonun yerel yapılandırmasını bir **izin listesine** göre denetler. Bu denetim push, merge ve tag'den önce, ayrıca her okumada (dallar, commit geçmişi, depo spec görünümü) yapılır. Klonun yerel (`.git/config`) yapılandırmasında yalnız şu anahtarlar bulunabilir:
+
+- `core.repositoryformatversion`, `core.bare`, `core.filemode`, `core.ignorecase`, `core.precomposeunicode`, `core.logallrefupdates` (`git init`/`git clone` bunları yazar)
+- `remote.origin.url` (tek değer), `remote.origin.fetch`
+- `branch.<dal>.remote` (değeri `origin` ya da `.`), `branch.<dal>.merge`
+
+Bunların dışındaki her anahtar (ör. `user.name`, `pull.rebase`, `url.*.insteadOf`, `core.worktree`, `core.hooksPath`, `diff.*`, `submodule.*`, `gpg.*`, `push.*`, `protocol.*`) ya da worktree kapsamlı her ayar klonu reddettirir. TabTab kendisi klonun yapılandırmasına hiçbir şey yazmaz. Kişisel ayarlarınızı klona değil, kendi genel `~/.gitconfig` dosyanıza yazın. TabTab'ın git çağrıları genel ve sistem yapılandırmasını okumaz (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`).
+
+**Origin yalnız `https://` ya da ssh olabilir** (`ssh://kullanıcı@host/yol` ya da `git@host:yol`). Yerel yol, `file://`, `ext::`, `git://`, `http://` ve diğer taşıma biçimleri reddedilir. Hem yazılı adres hem de `git remote get-url origin` ile okunan etkin adres denetlenir.
+
+Ayrıca `.gitattributes` dosyalarında (çalışma ağacı, `info/attributes`, merge'de her iki dal) `filter=`/`merge=` varsa eylem başlamaz. Denetimden sonra ve her git çağrısından hemen önce `.git/config` dosyasının inode, boyut, mtime ve sha256 değerleri yeniden karşılaştırılır; değişiklik varsa eylem durur. Kalan boşluk: bu son karşılaştırma ile git'in dosyayı okuması arasındaki çok kısa penceredir ve aynı işletim sistemi kullanıcısıyla çalışan bir yarışçı gerektirir. Okumalarda bu yeniden karşılaştırma yapılmaz; okumalar zaten `-c` bayraklarıyla sertleştirilmiştir.
+
+Reddedilen bir klonda işlem `unsafe_repo_config` hatasıyla başarısız olur. Hata, sorunlu anahtarları adlarıyla listeler. Ayarı `git config --unset <anahtar>` ile kaldırıp işlemi yeniden isteyin.
 
 ### Güvenilmeyen metin kuralı {#untrusted}
 

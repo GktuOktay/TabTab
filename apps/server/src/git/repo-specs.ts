@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { gitBytes } from './cli.js'
+import { assertRepoConfig, gitBytes } from './cli.js'
 
 // D-2 (spec agency-bridge-deps): varsayılan dalın spec dosyaları ve imza kayıtları, YALNIZ git nesnelerinden okunur
 // (çalışma ağacı yok, klon değişmez). Depo içeriği güvenilmezdir: boyut sınırlı, symlink atlanır, imza "doğrulanmadı" etiketi alır.
@@ -161,6 +161,7 @@ export function readRepoSpecs(repo: string, branch: string, bin = 'git'): Promis
 }
 
 async function listRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
+  await assertRepoConfig(repo, bin) // S-17: depo spec okuyucusu da yapılandırma izin listesini uygular
   const commit = await resolveCommit(repo, branch, bin)
   const entries = await listTree(repo, commit, bin)
   let skipped = 0
@@ -214,6 +215,7 @@ export function readRepoSpecFile(repo: string, branch: string, path: string, bin
 }
 
 async function readOneSpec(repo: string, branch: string, path: string, bin: string): Promise<{ path: string; commit: string; content: string }> {
+  await assertRepoConfig(repo, bin)
   if (!SPEC_FILE_RE.test(path) || path.split('/').includes('..')) throw new RepoReadError('not_found')
   const commit = await resolveCommit(repo, branch, bin)
   const tree = await gitBytes(repo, ['ls-tree', '-z', '--long', commit, '--', path], bin)

@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { GitCliExecutor, GitCliReader, UnsafeRepoConfigError } from '../../src/git/cli.js'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { GitCliExecutor, GitCliReader, isAllowedOriginUrl, UnsafeRepoConfigError, unsafeRepoFindings } from '../../src/git/cli.js'
 import { readRepoSpecs } from '../../src/git/repo-specs.js'
 import { git } from './helpers.js'
 
@@ -22,7 +22,22 @@ const script = (path: string, marker: string): void => {
   chmodSync(path, 0o755)
 }
 
-const HARDENED = ['protocol.allow=never', 'protocol.file.allow=always', 'protocol.https.allow=always', 'protocol.ssh.allow=always', 'credential.helper=', 'core.askPass=', 'commit.gpgSign=false', 'tag.gpgSign=false', 'core.attributesFile=/dev/null']
+// Sahte `ssh` PATH'in başında: `ssh://localhost/<bare>` uzak komutunu yerelde çalıştırır (ağ yok). Origin artık yalnız https/ssh olabilir (S-14).
+let fakeBin = ''
+let oldPath: string | undefined
+beforeAll(() => {
+  fakeBin = mkdtempSync(join(tmpdir(), 'tabtab-ssh-'))
+  writeFileSync(join(fakeBin, 'ssh'), '#!/bin/sh\nfor a; do last="$a"; done\nexec sh -c "$last"\n')
+  chmodSync(join(fakeBin, 'ssh'), 0o755)
+  oldPath = process.env.PATH
+  process.env.PATH = `${fakeBin}:${oldPath ?? ''}`
+})
+afterAll(() => {
+  process.env.PATH = oldPath
+  rmSync(fakeBin, { recursive: true, force: true })
+})
+
+const HARDENED = ['protocol.allow=never', 'protocol.https.allow=always', 'protocol.ssh.allow=always', 'protocol.ext.allow=never', 'protocol.file.allow=never', 'push.recurseSubmodules=no', 'submodule.recurse=false', 'log.showSignature=false', 'gpg.program=false', 'diff.external=', 'credential.helper=', 'core.askPass=', 'commit.gpgSign=false', 'tag.gpgSign=false', 'core.attributesFile=/dev/null']
 
 /** main + feat (ff olmayan) + bare origin; döner: depo, bare, işaret dosyası, işaret betiği. */
 function fixture(): { base: string; repo: string; bare: string; marker: string; evil: string } {
@@ -37,8 +52,8 @@ function fixture(): { base: string; repo: string; bare: string; marker: string; 
   writeFileSync(join(repo, 'a.txt'), 'a')
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'ilk')
-  git(repo, 'remote', 'add', 'origin', bare)
-  git(repo, 'push', '-q', 'origin', 'main')
+  git(repo, 'push', '-q', bare, 'main')
+  git(repo, 'remote', 'add', 'origin', `ssh://localhost${bare}`)
   git(repo, 'checkout', '-q', '-b', 'feat')
   writeFileSync(join(repo, 'b.txt'), 'b')
   git(repo, 'add', '-A')
@@ -72,6 +87,24 @@ const HOSTILE: Array<{ name: string; arm: (f: ReturnType<typeof fixture>) => voi
   { name: '.gitattributes filter=', arm: (f) => { writeFileSync(join(f.repo, '.gitattributes'), '* filter=evil\n'); git(f.repo, 'add', '.gitattributes'); git(f.repo, 'commit', '-q', '-m', 'attr') } },
   { name: '.gitattributes merge=', arm: (f) => { writeFileSync(join(f.repo, '.gitattributes'), '*.txt merge=evil\n'); git(f.repo, 'add', '.gitattributes'); git(f.repo, 'commit', '-q', '-m', 'attr') } },
   { name: 'info/attributes filter=', arm: (f) => writeFileSync(join(f.repo, '.git', 'info', 'attributes'), '* filter=evil\n') },
+  // S-13: insteadOf bir ext:: URL'sini gizler; protocol.ext.allow=always, protocol.allow=never'ı yener.
+  { name: 'S-13 insteadOf + protocol.ext.allow', arm: (f) => { git(f.repo, 'config', 'protocol.ext.allow', 'always'); git(f.repo, 'config', 'url.ex.insteadOf', 'Q'); git(f.repo, 'config', 'remote.origin.url', `Qt::sh -c ${f.evil}`) } },
+  // S-14: origin yerel bir bare depo; hooks/pre-receive push'ta çalışır.
+  { name: 'S-14 yerel yol origin + pre-receive', arm: (f) => { script(join(f.bare, 'hooks', 'pre-receive'), f.marker); git(f.repo, 'config', 'remote.origin.url', f.bare) } },
+  { name: 'S-14 file:// origin', arm: (f) => { script(join(f.bare, 'hooks', 'pre-receive'), f.marker); git(f.repo, 'config', 'remote.origin.url', `file://${f.bare}`) } },
+  // S-15: core.worktree merge'ün depo dışına yazmasını sağlar.
+  { name: 'S-15 core.worktree', arm: (f) => { const out = join(f.base, 'outside'); mkdirSync(out); git(f.repo, 'config', 'core.worktree', out) } },
+  // S-16: push.recurseSubmodules + alt modül.
+  { name: 'S-16 push.recurseSubmodules', arm: (f) => { git(f.repo, 'config', 'push.recurseSubmodules', 'on-demand'); git(f.repo, 'config', 'submodule.sub.url', f.bare) } },
+  // Yeni izin listesi dışı, -c ile etkisiz olsa bile reddedilir (fail closed).
+  { name: 'diff.*.textconv + diff.external', arm: (f) => { writeFileSync(join(f.repo, '.git', 'info', 'attributes'), '* diff=tc\n'); git(f.repo, 'config', 'diff.tc.textconv', f.evil); git(f.repo, 'config', 'diff.external', f.evil) } },
+  { name: 'core.hooksPath', arm: (f) => { const h = join(f.base, 'hooks'); mkdirSync(h); for (const n of ['pre-push', 'post-merge', 'post-checkout', 'pre-merge-commit']) script(join(h, n), f.marker); git(f.repo, 'config', 'core.hooksPath', h) } },
+  { name: 'core.fsmonitor', arm: (f) => git(f.repo, 'config', 'core.fsmonitor', f.evil) },
+  { name: 'core.sshCommand', arm: (f) => git(f.repo, 'config', 'core.sshCommand', f.evil) },
+  { name: 'bilinmeyen anahtar (user.name)', arm: (f) => git(f.repo, 'config', 'user.name', 'x') },
+  { name: 'branch.*.remote başka uzak', arm: (f) => git(f.repo, 'config', 'branch.main.remote', `ext::${f.evil}`) },
+  { name: 'remote.origin.url iki değer', arm: (f) => git(f.repo, 'config', '--add', 'remote.origin.url', 'https://example.test/x.git') },
+  { name: 'worktree kapsamı (extensions.worktreeConfig)', arm: (f) => git(f.repo, 'config', 'extensions.worktreeConfig', 'true') },
 ]
 
 describe('S-10 tehlikeli depo yapılandırması: ret, işaret yok', () => {
@@ -90,44 +123,133 @@ describe('S-10 tehlikeli depo yapılandırması: ret, işaret yok', () => {
         expect(err, `${h.name} ${r.kind}`).toBeInstanceOf(UnsafeRepoConfigError)
         expect((err as UnsafeRepoConfigError).code).toBe('unsafe_repo_config')
       }
+      // S-17: okuyucu da aynı yapılandırma denetimini yapar (attributes okuyucuyu etkilemez).
+      if (!h.name.includes('attributes')) {
+        const rd = new GitCliReader()
+        for (const read of [() => rd.branches(f.repo), () => rd.log(f.repo, { limit: 5 }), () => rd.range(f.repo, 'feat', 'main', { limit: 5 }), () => readRepoSpecs(f.repo, 'main')]) {
+          await expect(read(), `${h.name} reader`).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+        }
+      }
       expect(existsSync(f.marker), existsSync(f.marker) ? readFileSync(f.marker, 'utf8') : '').toBe(false)
+      expect(existsSync(join(f.base, 'outside', 'b.txt'))).toBe(false)
       expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
       expect(git(f.bare, 'rev-parse', 'main').trim()).toBe(remote)
       expect(git(f.repo, 'tag', '-l').trim()).toBe('')
     })
   }
 
-  it('reddedilmeyen ama komut çalıştırabilecek anahtarlar -c ile etkisiz: gpgSign, credential.helper, askPass, attributesFile', async () => {
+  it('izin listesi dışı ama -c ile de etkisiz anahtarlar (gpgSign, credential.helper, askPass, attributesFile) artık reddedilir; temiz depoda merge/tag/push çalışır', async () => {
     const f = fixture()
-    // Sahte `gpg` PATH'in başında: -c commit/tag.gpgSign=false olmasa merge commit ve tag onu çağırırdı.
+    // Sahte `gpg` PATH'in başında: imza yolu açılsaydı merge commit ve tag onu çağırırdı.
     const bin = join(f.base, 'bin')
     mkdirSync(bin)
     script(join(bin, 'gpg'), f.marker)
-    git(f.repo, 'config', 'commit.gpgSign', 'true')
-    git(f.repo, 'config', 'tag.gpgSign', 'true')
-    git(f.repo, 'config', 'credential.helper', f.evil)
-    git(f.repo, 'config', 'core.askPass', f.evil)
-    const attrs = join(f.base, 'attrs')
-    writeFileSync(attrs, '* filter=evil\n')
-    git(f.repo, 'config', 'core.attributesFile', attrs)
     const oldPath = process.env.PATH
     process.env.PATH = `${bin}:${oldPath ?? ''}`
     try {
       const ex = new GitCliExecutor()
+      // Önce temiz depo: yalnız izinli anahtarlar, origin ssh → üç eylem de başarılı.
       for (const r of [RUNS[1]!, RUNS[2]!, RUNS[0]!]) {
         const res = await ex.run({ actionId: `ok-${r.kind}`, kind: r.kind, params: r.params, repoPath: f.repo })
         expect(res.ok, `${r.kind}: ${res.output}`).toBe(true)
       }
+      expect(git(f.bare, 'rev-parse', 'main').trim()).toBe(git(f.repo, 'rev-parse', 'main').trim())
+      const head = git(f.repo, 'rev-parse', 'main').trim()
+      git(f.repo, 'config', 'commit.gpgSign', 'true')
+      git(f.repo, 'config', 'tag.gpgSign', 'true')
+      git(f.repo, 'config', 'credential.helper', f.evil)
+      git(f.repo, 'config', 'core.askPass', f.evil)
+      const attrs = join(f.base, 'attrs')
+      writeFileSync(attrs, '* filter=evil\n')
+      git(f.repo, 'config', 'core.attributesFile', attrs)
+      for (const r of RUNS) {
+        await expect(ex.run({ actionId: `no-${r.kind}`, kind: r.kind, params: { ...r.params, tag: 'v2' }, repoPath: f.repo })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+      }
+      expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
     } finally {
       process.env.PATH = oldPath
     }
     expect(existsSync(f.marker), existsSync(f.marker) ? readFileSync(f.marker, 'utf8') : '').toBe(false)
-    expect(git(f.bare, 'rev-parse', 'main').trim()).toBe(git(f.repo, 'rev-parse', 'main').trim())
+  })
+
+  it('QA survivor: filter=/merge= içeren .gitattributes yalnız merge `from` dalında → merge reddedilir', async () => {
+    const f = fixture()
+    git(f.repo, 'checkout', '-q', 'feat')
+    writeFileSync(join(f.repo, '.gitattributes'), '* filter=evil merge=evil\n')
+    git(f.repo, 'add', '.gitattributes')
+    git(f.repo, 'commit', '-q', '-m', 'attr')
+    git(f.repo, 'checkout', '-q', 'main')
+    const head = git(f.repo, 'rev-parse', 'main').trim()
+    expect(await unsafeRepoFindings(f.repo, ['main'])).toEqual([])
+    expect(await unsafeRepoFindings(f.repo, ['main', 'feat'])).toEqual(['attributes:feat:.gitattributes'])
+    const err = await new GitCliExecutor().run({ actionId: 'm', kind: 'merge', params: { from: 'feat', into: 'main' }, repoPath: f.repo }).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(UnsafeRepoConfigError)
+    expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
+    expect(existsSync(f.marker)).toBe(false)
+  })
+
+  it('S-17: okuyucu log.showSignature + gpg.program ile imzalı commit okurken programı çalıştırmaz (ret)', async () => {
+    const f = fixture()
+    const c = git(f.repo, 'cat-file', 'commit', 'HEAD').replace(/\n\n/, '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n -----END PGP SIGNATURE-----\n\n')
+    writeFileSync(join(f.base, 'c.txt'), c)
+    const oid = git(f.repo, 'hash-object', '-t', 'commit', '-w', join(f.base, 'c.txt')).trim()
+    git(f.repo, 'update-ref', 'refs/heads/main', oid)
+    git(f.repo, 'config', 'log.showSignature', 'true')
+    git(f.repo, 'config', 'gpg.program', f.evil)
+    await expect(new GitCliReader().log(f.repo, { limit: 5 })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(f.marker)).toBe(false)
+  })
+
+  it('S-16: push.recurseSubmodules + alt modülün receivepack yapılandırması → push reddedilir, işaret yok', async () => {
+    const f = fixture()
+    const sub = join(f.base, 'sub.git')
+    git(f.base, 'init', '-q', '--bare', sub)
+    const src = join(f.base, 'subsrc')
+    git(f.base, 'clone', '-q', sub, src)
+    writeFileSync(join(src, 's'), 's')
+    git(src, 'add', 's')
+    git(src, 'commit', '-q', '-m', 's')
+    git(src, 'push', '-q', 'origin', 'HEAD:main')
+    git(f.repo, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', '-b', 'main', sub, 'sub')
+    git(f.repo, 'commit', '-q', '-m', 'sub')
+    writeFileSync(join(f.repo, 'sub', 't'), 't')
+    git(join(f.repo, 'sub'), 'add', 't')
+    git(join(f.repo, 'sub'), 'commit', '-q', '-m', 't')
+    git(f.repo, 'add', 'sub')
+    git(f.repo, 'commit', '-q', '-m', 'bump')
+    git(f.repo, 'config', 'push.recurseSubmodules', 'on-demand')
+    git(join(f.repo, 'sub'), 'config', 'remote.origin.receivepack', `${f.evil}; git-receive-pack`)
+    await expect(new GitCliExecutor().run({ actionId: 'p', kind: 'push', params: { branch: 'main' }, repoPath: f.repo })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(f.marker)).toBe(false)
+  })
+
+  it('S-18 TOCTOU: tarama ile çalıştırma arasında yapılandırma değişirse yürütücü reddeder', async () => {
+    const f = fixture()
+    const out = join(f.base, 'outside')
+    mkdirSync(out)
+    // Sarmalayıcı: ilk `config --list` (tarama) bittikten sonra depoya core.worktree ekler (saldırganın yarışı).
+    const wrap = join(f.base, 'git-race.sh')
+    const flag = join(f.base, 'raced')
+    writeFileSync(wrap, `#!/bin/sh\ngit "$@"\nrc=$?\ncase "$*" in *"config --list"*) if [ ! -e ${flag} ]; then touch ${flag}; git config --file ${f.repo}/.git/config core.worktree ${out}; fi;; esac\nexit $rc\n`)
+    chmodSync(wrap, 0o755)
+    const head = git(f.repo, 'rev-parse', 'main').trim()
+    const err = await new GitCliExecutor(wrap).run({ actionId: 't', kind: 'merge', params: { from: 'feat', into: 'main' }, repoPath: f.repo }).then(() => null, (e: unknown) => e)
+    expect(existsSync(flag)).toBe(true)
+    expect(err).toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(join(out, 'b.txt'))).toBe(false)
+    expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
+  })
+})
+
+describe('origin URL izin listesi (S-13, S-14)', () => {
+  it('yalnız https ve ssh (scp benzeri ya da ssh://)', () => {
+    for (const u of ['https://github.com/o/r.git', 'ssh://git@github.com/o/r.git', 'ssh://localhost/tmp/x.git', 'git@github.com:o/r.git', 'host:path/r.git']) expect(isAllowedOriginUrl(u), u).toBe(true)
+    for (const u of ['/tmp/x.git', './x', '../x.git', 'file:///tmp/x.git', 'ext::sh -c touch% /tmp/p', 'Qt::sh', 'fd::3', 'git://h/r.git', 'http://h/r.git', 'ftp://h/r', 'git+ssh://h/r', 'ssh://-oProxyCommand=x/r', '-oProxyCommand=x:r', 'https://', 'x', '', 'https://h/r .git']) expect(isAllowedOriginUrl(u), u).toBe(false)
   })
 })
 
 describe('AC-29 git sertleştirme', () => {
-  it('hostile hooksPath/sshCommand/fsmonitor: okuma + merge + push sonrası işaret yok; her çağrıda bayraklar var', async () => {
+  it('varsayılan .git/hooks içindeki betikler: okuma + merge + push sonrası işaret yok; her çağrıda bayraklar var (hooksPath/fsmonitor/sshCommand yapılandırması artık reddedilir: S-10 listesi)', async () => {
     const base = tmp()
     const marker = join(base, 'MARKER')
     const argLog = join(base, 'ARGS')
@@ -142,23 +264,17 @@ describe('AC-29 git sertleştirme', () => {
     writeFileSync(join(repo, 'specs', '0001-a.md'), '# A\n')
     git(repo, 'add', '-A')
     git(repo, 'commit', '-q', '-m', 'ilk')
-    git(repo, 'remote', 'add', 'origin', bare)
+    git(repo, 'remote', 'add', 'origin', `ssh://localhost${bare}`)
     git(repo, 'checkout', '-q', '-b', 'feat')
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'feat')
     git(repo, 'checkout', '-q', 'main')
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'main ilerledi') // ff değil: merge commit
 
     // Hostile yapılandırma: bundan sonra yalnız TabTab çağrıları çalışır.
-    const hooks = join(base, 'hooks')
-    mkdirSync(hooks)
+    // Yapılandırma gerekmeyen saldırı yüzeyi: klonun kendi .git/hooks dizini (-c core.hooksPath=/dev/null etkisiz bırakır).
+    const hooks = join(repo, '.git', 'hooks')
+    mkdirSync(hooks, { recursive: true })
     for (const h of ['pre-commit', 'commit-msg', 'post-commit', 'post-merge', 'pre-merge-commit', 'pre-push', 'reference-transaction', 'post-checkout']) script(join(hooks, h), marker)
-    const fsm = join(base, 'fsmon.sh')
-    const ssh = join(base, 'ssh.sh')
-    script(fsm, marker)
-    script(ssh, marker)
-    git(repo, 'config', 'core.hooksPath', hooks)
-    git(repo, 'config', 'core.fsmonitor', fsm)
-    git(repo, 'config', 'core.sshCommand', ssh)
 
     // Argüman kaydeden `git` sarmalayıcısı.
     const wrap = join(base, 'git-wrap.sh')
