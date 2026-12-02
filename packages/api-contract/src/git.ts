@@ -127,3 +127,28 @@ export const GitWebhookPayload = z
       .optional(),
   })
   .openapi('GitWebhookPayload')
+
+/* ---------- D-2: depo spec görünümü (spec agency-bridge-deps) ---------- */
+
+/** İmza kaydı etiketi; TabTab imzayı doğrulamaz, "onay" demez. */
+export const RepoSpecSigState = z.enum(['none', 'content_matches', 'content_changed', 'path_mismatch', 'unreadable'])
+
+export const RepoSpecItem = z
+  .strictObject({
+    path: z.string(),
+    number: z.number().int().min(0).nullable(),
+    title: z.string().nullable(),
+    status: z.string().nullable(),
+    sizeBytes: z.number().int().min(0),
+    tooLarge: z.boolean(),
+    signature: z.strictObject({ state: RepoSpecSigState, sigPath: z.string().nullable() }),
+  })
+  .openapi('RepoSpecItem')
+
+export const RepoSpecList = z
+  .strictObject({ branch: z.string(), commit: z.string(), items: z.array(RepoSpecItem), truncated: z.boolean(), skipped: z.number().int().min(0) })
+  .openapi('RepoSpecList')
+
+export const RepoSpecFileQuery = z.strictObject({ path: z.string().max(300).regex(/^specs\/[A-Za-z0-9._/-]+\.md$/).refine((s) => !s.split('/').includes('..'), { message: 'invalid path' }) })
+
+export const RepoSpecFile = z.strictObject({ path: z.string(), commit: z.string(), content: z.string() }).openapi('RepoSpecFile')

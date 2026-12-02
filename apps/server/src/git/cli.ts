@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit } from './ports.js'
@@ -9,13 +9,47 @@ import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit
 const TIMEOUT_MS = 60_000
 const MAX_BUFFER = 8 * 1024 * 1024
 
+/** Her git çağrısının ortak öneki (S-02): depo yapılandırmasındaki hook, ssh komutu ve fsmonitor etkisiz kalır. */
+export const gitArgs = (repoPath: string, args: string[]): string[] => ['-c', `safe.directory=${repoPath}`, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-C', repoPath, ...args]
+
+export const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? 'TabTab', GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? 'tabtab@localhost', GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? 'TabTab', GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? 'tabtab@localhost' })
+
 function git(repoPath: string, args: string[], bin = 'git'): Promise<{ code: number; stdout: string; stderr: string }> {
-  const full = ['-c', `safe.directory=${repoPath}`, '-c', 'core.fsmonitor=false', '-C', repoPath, ...args]
   return new Promise((ok) => {
-    execFile(bin, full, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/nonexistent', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? 'TabTab', GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? 'tabtab@localhost', GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? 'TabTab', GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? 'tabtab@localhost' } }, (err, stdout, stderr) => {
+    execFile(bin, gitArgs(repoPath, args), { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: gitEnv() }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
       ok({ code, stdout: String(stdout), stderr: String(stderr) })
     })
+  })
+}
+
+/** Ham bayt çıktılı çağrı (blob okuma, hash için); stdin isteğe bağlı. Aynı önek ve ortam. */
+export function gitBytes(repoPath: string, args: string[], bin = 'git', input?: Buffer, maxBuffer = MAX_BUFFER): Promise<{ code: number; stdout: Buffer }> {
+  return new Promise((ok) => {
+    const child = spawn(bin, gitArgs(repoPath, args), { env: gitEnv(), stdio: ['pipe', 'pipe', 'ignore'] })
+    const chunks: Buffer[] = []
+    let size = 0
+    let over = false
+    const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS)
+    child.stdout.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > maxBuffer) {
+        over = true
+        child.kill('SIGKILL')
+        return
+      }
+      chunks.push(c)
+    })
+    child.on('error', () => {
+      clearTimeout(timer)
+      ok({ code: 1, stdout: Buffer.alloc(0) })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      ok({ code: over ? 1 : (code ?? 1), stdout: Buffer.concat(chunks) })
+    })
+    child.stdin.on('error', () => undefined)
+    child.stdin.end(input)
   })
 }
 
@@ -23,7 +57,7 @@ const clip = (s: string): string => (s.length > 2000 ? `${s.slice(0, 2000)}…` 
 
 /** Yerel klonu okur: `for-each-ref` ve `log`. Ağ erişimi (fetch/pull) yoktur; klonu güncel tutmak CEO'nun/ajanın işidir. */
 export class GitCliReader implements GitReader {
-  constructor(private readonly bin = 'git') {}
+  constructor(readonly bin = 'git') {}
 
   async branches(repoPath: string): Promise<RawBranch[]> {
     const r = await git(repoPath, ['for-each-ref', '--format=%(refname:short)%09%(objectname)', 'refs/heads'], this.bin)

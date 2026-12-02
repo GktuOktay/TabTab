@@ -13,6 +13,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
 import type { GitExecutor, GitReader } from './ports.js'
+import { readRepoSpecFile, readRepoSpecs, RepoReadError } from './repo-specs.js'
 import { GitRepo, type ActionRow, type ConnectionRow } from './repo.js'
 import { CheckRunPayload, WorkflowRunPayload } from '@tabtab/api-contract'
 import type { GitCiService } from './ci.js'
@@ -110,6 +111,48 @@ export class GitService {
     const c = this.repo.connection(proj.id)
     if (!c) throw notFound()
     return this.view(c)
+  }
+
+  /* ===================== depo spec görünümü (D-2, salt okunur) ===================== */
+
+  /** Her okumada: realpath kök altında, kayıtlı yola eşit, `.git` gerçek dizin; değilse 502 `git_read_failed`. */
+  private readableClone(p: Principal, ref: string): { repo: string; branch: string } {
+    const proj = this.project(p, ref)
+    const c = this.repo.connection(proj.id)
+    if (!c) throw noConnection()
+    const fail = (): AppError => new AppError(502, 'upstream_error', 'Bad gateway', 'The clone could not be read.', { subcode: 'git_read_failed' })
+    try {
+      const real = realpathSync(c.repo_path)
+      const root = realpathSync(this.d.config.gitRoot)
+      const rel = relative(root, real)
+      if (real !== c.repo_path || rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw fail()
+      if (!lstatSync(join(real, '.git')).isDirectory()) throw fail()
+    } catch (e) {
+      throw e instanceof AppError ? e : fail()
+    }
+    return { repo: c.repo_path, branch: c.default_branch }
+  }
+
+  private async fromRepo<T>(read: (repo: string, branch: string, bin: string) => Promise<T>, p: Principal, ref: string): Promise<T> {
+    const { repo, branch } = this.readableClone(p, ref)
+    try {
+      return await read(repo, branch, (this.git.reader as { bin?: string }).bin ?? 'git')
+    } catch (e) {
+      if (e instanceof RepoReadError) {
+        if (e.kind === 'ref_missing') throw new AppError(409, 'rule_violation', 'Rule violation', 'The default branch does not exist in the clone.', { subcode: 'git_ref_missing' })
+        if (e.kind === 'not_found') throw notFound()
+        if (e.kind === 'too_large') throw validation({ path: 'path', code: 'too_large' })
+      }
+      throw new AppError(502, 'upstream_error', 'Bad gateway', 'The clone could not be read.', { subcode: 'git_read_failed' })
+    }
+  }
+
+  repoSpecs(p: Principal, ref: string) {
+    return this.fromRepo((repo, branch, bin) => readRepoSpecs(repo, branch, bin), p, ref)
+  }
+
+  repoSpecFile(p: Principal, ref: string, path: string) {
+    return this.fromRepo((repo, branch, bin) => readRepoSpecFile(repo, branch, path, bin), p, ref)
   }
 
   /**
