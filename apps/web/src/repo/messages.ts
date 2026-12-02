@@ -26,14 +26,14 @@ const BY_CODE: Record<string, string> = {
   maintenance: 'Sunucu bakımda; biraz sonra yeniden deneyin.',
   not_ready: 'Sunucu henüz hazır değil.',
   internal_error: 'Sunucu hatası. Yeniden deneyin.',
-  upstream_error: 'Sunucu dış kaynağa ulaşamadı. Yeniden deneyin.', // DRAFT
+  upstream_error: 'Sunucu bir dış hizmete ulaşamadı. Biraz sonra yeniden deneyin.',
 }
 
-/** DRAFT (ux-writer): git alt kodları; RepoSpecs bu metinleri tanır. */
+/** Git alt kodları; RepoSpecs bu metinleri tanır (KNOWN buradan türetilir). */
 export const GIT_SUBCODE_TEXT: Record<string, string> = {
-  git_not_connected: 'Bu projede git bağlantısı yok.',
-  git_ref_missing: 'Varsayılan dal klonda yok.',
-  git_read_failed: 'Klon okunamadı. Depo yolunu ve sunucu erişimini kontrol edin.',
+  git_not_connected: 'Bu projede git bağlantısı yok. Önce bağlantıyı kurun.',
+  git_ref_missing: 'Varsayılan dal depoda bulunamadı. Git bağlantısını kontrol edin.',
+  git_read_failed: 'Depo okunamadı. Depo yolunu ve sunucu erişimini kontrol edin.',
 }
 
 const BY_SUBCODE: Record<string, string> = {

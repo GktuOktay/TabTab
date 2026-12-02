@@ -50,12 +50,12 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
   }
 
   const connect = async () => {
-    if (!customOk) return setFormErr('En az bir izin ve (tümü değilse) en az bir proje seçin.')
+    if (!customOk) return setFormErr('En az bir izin seçin. Tüm projeler seçili değilse en az bir proje de seçin.')
     setFormErr('')
     setMaking(true)
     const r = await ctx.api.claudeConnect(gate ? { role, scopes: AGENCY_GATE_DEFAULT_SCOPES, projects: '*', ttlDays: AGENCY_GATE_TTL_DAYS } : { scopes, projects: allProjects ? '*' : picked, ttlDays: days })
     setMaking(false)
-    if (!r.ok) return setFormErr(connectErrorText(r.code, r.reason))
+    if (!r.ok) return setFormErr(connectErrorText(r.code))
     setIssued(r.data)
     setIssuedAt(Date.now())
     await ctx.saveData({ agentId: r.data.agentId, tokenId: r.data.tokenId })
@@ -83,7 +83,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
             <fieldset className="qa-opts">
               <legend className="qa-legend">İzinler (sabit)</legend>
               {SCOPES.filter((s) => AGENCY_GATE_DEFAULT_SCOPES.includes(s.value)).map((s) => <Checkbox key={s.value} label={s.label} checked disabled onChange={() => undefined} />)}
-              <p className="subtle small">Süre {AGENCY_GATE_TTL_DAYS} gün; tüm projeler. Eski anahtar, yenisi kurulunca iptal edilir.</p>
+              <p className="subtle small">Süre {AGENCY_GATE_TTL_DAYS} gün, tüm projeler. Eski anahtar, kurulum onaylanınca iptal edilir.</p>
             </fieldset>
           ) : (
           <details className="sw-conn sw-custom">
@@ -146,8 +146,8 @@ function GateTokenRow({ expiresAt }: { expiresAt: string }) {
   return (
     <div className="u-display-grid_gap-12">
       <p>Son kullanma: <b>{expiresAt.slice(0, 10)}</b> ({e.expired ? 'süresi doldu' : `${e.daysLeft} gün kaldı`})</p>
-      {e.warn && <p className="qa-error" role="alert"><TriangleAlert size={14} aria-hidden="true" /> Anahtarın süresi {e.expired ? 'doldu' : 'yakında doluyor'}: yeni komut üretin.</p>}
-      <p className="subtle small">Not: anahtar dosyasını aynı kullanıcıdaki programlar okuyabilir.</p>
+      {e.warn && <p className="qa-error" role="alert"><TriangleAlert size={14} aria-hidden="true" /> {e.expired ? 'Anahtarın süresi doldu. Yeni komut üretin.' : 'Anahtarın süresi yakında doluyor. Yeni komut üretin.'}</p>}
+      <p className="subtle small">Not: Aynı kullanıcıyla çalışan programlar anahtar dosyasını okuyabilir.</p>
     </div>
   )
 }

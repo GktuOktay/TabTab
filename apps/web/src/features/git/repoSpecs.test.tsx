@@ -23,13 +23,13 @@ describe('Depo spec görünümü (AC-30)', () => {
 
   it('başarı: yol, Status ve imza durumu metin olarak; "signature not verified by TabTab" görünür', async () => {
     view(api({ repoSpecs: () => ok(list([item({ signature: { state: 'content_matches', sigPath: 'approvals/x.sig.json' } }), item({ path: 'specs/active/0017.md', number: 17, signature: { state: 'content_changed', sigPath: 'approvals/y.sig.json' } }), item({ path: 'specs/active/0018.md', signature: { state: 'path_mismatch', sigPath: null } }), item({ path: 'specs/active/0019.md', signature: { state: 'unreadable', sigPath: null } }), item({ path: 'specs/active/0020.md' })])) }))
-    const ul = await screen.findByRole('list', { name: 'Depo spec\'leri' })
+    const ul = await screen.findByRole('list', { name: 'Depo spec\'leri listesi' })
     expect(within(ul).getByText('specs/active/0016-desk.md')).toBeTruthy()
     expect(within(ul).getAllByText('active').length).toBeGreaterThan(0)
     expect(within(ul).getByText('hash matches (unverified)')).toBeTruthy()
-    expect(within(ul).getByText(/content_changed|içerik değişti/i)).toBeTruthy()
-    expect(within(ul).getByText(/path_mismatch|yol uyuşmuyor/i)).toBeTruthy()
-    expect(within(ul).getByText(/unreadable|okunamadı/i)).toBeTruthy()
+    expect(within(ul).getByText(/imzadan sonra içerik değişti/)).toBeTruthy()
+    expect(within(ul).getByText(/imzadaki yol dosya yoluyla uyuşmuyor/)).toBeTruthy()
+    expect(within(ul).getByText(/imza okunamadı/)).toBeTruthy()
     expect(screen.getByText(/signature not verified by TabTab/)).toBeTruthy()
     expect(screen.queryByText(/^(approved|verified|onaylandı|doğrulandı)$/i)).toBeNull()
   })
@@ -45,14 +45,14 @@ describe('Depo spec görünümü (AC-30)', () => {
     expect(screen.getByText(/3 dosya atlandı/)).toBeTruthy()
   })
 
-  it('502 -> klon okunamadı (alert), teknik ayrıntı sızmaz; 409 -> bağlantı/dal mesajı', async () => {
+  it('502 -> depo okunamadı (alert), teknik ayrıntı sızmaz; 409 -> bağlantı/dal mesajı', async () => {
     const { unmount } = view(api({ repoSpecs: () => bad(502, 'upstream_error') }))
     const a = await screen.findByRole('alert')
-    expect(a.textContent).toMatch(/klon okunamadı/i)
+    expect(a.textContent).toMatch(/depo okunamadı/i)
     expect(a.textContent).not.toMatch(/teknik ayrıntı/)
     unmount()
     view(api({ repoSpecs: () => bad(409, 'rule_violation') }))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/bağlı değil|dal yok/i)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/bağlantısı yok ya da varsayılan dal bulunamadı/i)
   })
 
   it('409 alt kodları ayrı metin gösterir; sunucu ayrıntısı sızmaz', async () => {
@@ -67,7 +67,7 @@ describe('Depo spec görünümü (AC-30)', () => {
     expect(new Set(texts).size).toBe(3)
     expect(texts[0]).toMatch(/bağlantı/i)
     expect(texts[1]).toMatch(/dal/i)
-    expect(texts[2]).toMatch(/klon okunamadı/i)
+    expect(texts[2]).toMatch(/depo okunamadı/i)
   })
 
   it('yetkisiz/404: görünüm gizlenir', async () => {
@@ -94,13 +94,13 @@ describe('Depo spec görünümü (AC-30)', () => {
   it('içerik okunamazsa alert', async () => {
     view(api({ repoSpecFile: () => bad(502, 'upstream_error') }))
     fireEvent.click(await screen.findByRole('button', { name: /çeriği göster/i }))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/klon okunamadı/i)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/depo okunamadı/i)
   })
 
   it('GitTab bağlıyken bölümü gösterir', async () => {
     const conn = { id: ULID, projectId: ULID, repoPath: '/r', defaultBranch: 'main', mode: 'poll' as const, isProduct: false, lastSyncAt: null, lastError: null, commitCount: 0, rowVersion: 1 }
     const g: GitApi = { connection: () => ok(conn), connect: () => bad(500), sync: () => bad(500), commits: () => ok([]), branches: () => ok([]), pulls: () => ok([]), actions: () => ok([]), updateStatus: () => bad(500), ...api() }
     render(<MemoryRouter><GitTab projectId={ULID} api={g} /></MemoryRouter>)
-    expect(await screen.findByRole('list', { name: 'Depo spec\'leri' })).toBeTruthy()
+    expect(await screen.findByRole('list', { name: 'Depo spec\'leri listesi' })).toBeTruthy()
   })
 })

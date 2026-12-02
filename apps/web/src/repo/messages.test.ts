@@ -9,6 +9,6 @@ describe('messageFor git alt kodları', () => {
     expect(new Set([a, b, c]).size).toBe(3)
     expect(a).toMatch(/bağlantı/i)
     expect(b).toMatch(/dal/i)
-    expect(c).toMatch(/klon okunamadı/i)
+    expect(c).toMatch(/depo okunamadı/i)
   })
 })

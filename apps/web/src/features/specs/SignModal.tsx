@@ -89,7 +89,7 @@ function SignModalBody({ spec, onClose, onSigned }: { spec: SpecView; onClose: (
                     {w && <small className="subtle" title={`token ${w.tokenId}`}>{w.agent ?? 'ajan'} · {w.prefix}</small>}
                     {rh.missing
                       ? <small className="subtle"><FileX className="i" size={14} strokeWidth={1.75} aria-hidden="true" /> rapor özeti yok</small>
-                      : <small className="subtle" title={g.reportSha256 ?? undefined}>rapor <code>{rh.prefix}</code>…</small>}
+                      : <small className="subtle" title={g.reportSha256 ?? undefined}>rapor özeti <code>{rh.prefix}</code>…</small>}
                     {w?.shared && <Lozenge tone="warn">Aynı token (KR-1)</Lozenge>}
                     <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
                   </span>

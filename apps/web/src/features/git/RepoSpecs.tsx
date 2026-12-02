@@ -3,20 +3,21 @@ import { Card, Lozenge, LoadingState, type LozengeTone } from '../../ui'
 import { GIT_SUBCODE_TEXT } from '../../repo/messages'
 import type { RepoSpecItemT, RepoSpecListT, RepoSpecsApi } from './gitApi'
 
-// DRAFT (ux-writer): tüm Türkçe metinler taslaktır; İngilizce iki ifade spec AC-30'dan birebirdir.
+// İngilizce iki ifade (hash matches, signature not verified) spec AC-30'dan birebirdir.
 const SIG: Record<RepoSpecItemT['signature']['state'], { label: string; tone: LozengeTone; icon: string }> = {
   none: { label: 'imza kaydı yok', tone: 'def', icon: '○' },
   content_matches: { label: 'hash matches (unverified)', tone: 'prog', icon: '◐' },
-  content_changed: { label: 'içerik değişti (content_changed)', tone: 'warn', icon: '△' },
-  path_mismatch: { label: 'yol uyuşmuyor (path_mismatch)', tone: 'warn', icon: '△' },
-  unreadable: { label: 'okunamadı (unreadable)', tone: 'err', icon: '✕' },
+  content_changed: { label: 'imzadan sonra içerik değişti', tone: 'warn', icon: '△' },
+  path_mismatch: { label: 'imzadaki yol dosya yoluyla uyuşmuyor', tone: 'warn', icon: '△' },
+  unreadable: { label: 'imza okunamadı', tone: 'err', icon: '✕' },
 }
 const NOTE = 'signature not verified by TabTab' // spec AC-30, birebir
-const ERR_READ = 'Klon okunamadı. Depo yolunu ve sunucu erişimini kontrol edin.' // DRAFT
-const ERR_CONN = 'Git bağlı değil ya da varsayılan dal yok.' // DRAFT
-const ERR_OTHER = 'Spec listesi şu an alınamadı.' // DRAFT
+const ERR_READ = GIT_SUBCODE_TEXT.git_read_failed! // aynı neden, aynı metin: tek kaynak
+const ERR_CONN = 'Git bağlantısı yok ya da varsayılan dal bulunamadı. Git bağlantısını kontrol edin.'
+const ERR_OTHER = 'Spec listesi alınamadı. Biraz sonra yeniden deneyin.'
 
 type Fail = { status: number; reason?: string }
+/** Alt kod metinleri GIT_SUBCODE_TEXT'ten türetilir (Result alt kodu taşımaz): metin değişince burası kendiliğinden eşlenir. */
 const KNOWN = new Set(Object.values(GIT_SUBCODE_TEXT))
 /** Teknik ayrıntı kullanıcıya gösterilmez; yalnız bilinen git alt kodu metni ya da durum koduna göre sabit metin. */
 const errText = (r: Fail): string => (r.reason && KNOWN.has(r.reason) ? r.reason : r.status === 502 ? ERR_READ : r.status === 409 ? ERR_CONN : ERR_OTHER)
@@ -57,23 +58,23 @@ export function RepoSpecs({ projectId, api }: { projectId: string; api: RepoSpec
         <>
           <p className="subtle small">{NOTE} · {view.data.branch} @ {view.data.commit.slice(0, 7)}</p>
           {(view.data.truncated || view.data.skipped > 0) && (
-            <p className="subtle small">{view.data.truncated ? 'Liste kısaltıldı. ' : ''}{view.data.skipped > 0 ? `${view.data.skipped} dosya atlandı.` : ''}</p>
+            <p className="subtle small">{[view.data.truncated ? 'Liste kısaltıldı.' : '', view.data.skipped > 0 ? `${view.data.skipped} dosya atlandı.` : ''].filter(Boolean).join(' ')}</p>
           )}
           {view.data.items.length === 0 ? (
             <p className="subtle">Depoda spec bulunamadı.</p>
           ) : (
-            <ul className="dash-list" aria-label="Depo spec'leri">
+            <ul className="dash-list" aria-label="Depo spec'leri listesi">
               {view.data.items.map((it) => {
                 const sig = SIG[it.signature.state]
                 return (
                   <li key={it.path}>
                     <div className="t">
                       <code>{it.path}</code> {it.title}
-                      <div className="m">{it.status ?? '-'}{it.tooLarge ? ' · çok büyük' : ''}</div>
+                      <div className="m">{it.status ?? <span aria-label="durum yok">-</span>}{it.tooLarge ? ' · çok büyük, gösterilmiyor' : ''}</div>
                     </div>
                     <span className="u-display-flex_gap-8">
                       <Lozenge tone={sig.tone}><span aria-hidden="true">{sig.icon} </span>{sig.label}</Lozenge>
-                      {!it.tooLarge && <button type="button" className="btn sm" onClick={() => void show(it.path)}>İçeriği göster</button>}
+                      {!it.tooLarge && <button type="button" className="btn sm" aria-label={`İçeriği göster: ${it.path}`} onClick={() => void show(it.path)}>İçeriği göster</button>}
                     </span>
                   </li>
                 )

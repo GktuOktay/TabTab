@@ -17,9 +17,9 @@ export function agencyGateExpiry(expiresAt: string, now: number = Date.now()): {
   return { daysLeft, warn: daysLeft <= AGENCY_GATE_WARN_DAYS, expired: daysLeft < 0 }
 }
 
-/** Bağlantı hatası metni: kod → CEO'ya anlaşılır (sunucunun ham gerekçesi yedek). */
-export function connectErrorText(code: string, reason: string): string {
-  if (code === 'insecure_origin') return 'Güvensiz adres: https ya da localhost kullanın.'
-  if (code === 'unauthorized') return 'Oturum gerekli: giriş yapıp yeniden deneyin.'
-  return reason
+/** Bağlantı hatası metni: yalnız bilinen kodlar eşlenir; sunucunun ham gerekçesi hiç gösterilmez. */
+export function connectErrorText(code: string): string {
+  if (code === 'insecure_origin') return 'Adres güvenli değil. https ya da localhost kullanın.'
+  if (code === 'unauthorized') return 'Oturumunuz kapalı. Giriş yapıp yeniden deneyin.'
+  return 'Bağlantı kurulamadı. Yeniden deneyin.'
 }
