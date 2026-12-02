@@ -85,7 +85,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // Taşıma paketi (spec-0008)
       ['post', '/exports'], ['get', '/exports/{id}'], ['get', '/exports/{id}/events'], ['get', '/exports/{id}/download'], ['post', '/imports'], ['get', '/imports/{id}'], ['post', '/imports/{id}/apply'], ['get', '/imports/{id}/events'], ['get', '/imports/{id}/job'], ['delete', '/imports/{id}'],
       // İlk kurulum sihirbazı (setup)
-      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'], ['post', '/setup/claude-connect'], ['get', '/setup/claude-install'],
+      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'], ['post', '/setup/claude-connect'], ['get', '/setup/claude-install'], ['post', '/setup/agency-gate/confirm'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)
