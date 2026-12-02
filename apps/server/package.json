@@ -11,6 +11,8 @@
   },
   "scripts": {
     "build": "tsc -b",
+    "tools:manifest": "tsc -b && node dist/cli/tools-manifest.js",
+    "tools:manifest:check": "tsc -b && node dist/cli/tools-manifest.js --check",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run"

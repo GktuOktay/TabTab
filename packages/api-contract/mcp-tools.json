@@ -1,0 +1,416 @@
+{
+  "version": 1,
+  "toolCount": 68,
+  "sha256": "43354a3863b4b411b5d572bcdfa4b4f86492c3590873d27397c9bcc89886d1d1",
+  "totalSchemaBytes": 122555,
+  "tools": [
+    {
+      "name": "ack_answers",
+      "readOnly": true,
+      "inputSchemaSha": "65b09ea369307e390a214763012159ebdb4df14cd2a6b0f098a4feaa00abf2f9",
+      "schemaBytes": 709
+    },
+    {
+      "name": "answer_pin",
+      "readOnly": false,
+      "inputSchemaSha": "7f2f3e6e7c3e7dda210ad0f343bfb7b7b9d6b0fb457a86d6d741e71db2b4c77b",
+      "schemaBytes": 1136
+    },
+    {
+      "name": "ask_question",
+      "readOnly": false,
+      "inputSchemaSha": "9447d71eceda7f734c5fc846b8d36c16706c843713f867fce8990fecbb8274ac",
+      "schemaBytes": 3663
+    },
+    {
+      "name": "attach_penpot_link",
+      "readOnly": false,
+      "inputSchemaSha": "bd6fef4982664976d35ca5f0b5e6c5d9ee6b4e0b2a67084a569fea6aa7d13fa3",
+      "schemaBytes": 2089
+    },
+    {
+      "name": "claim_issue",
+      "readOnly": false,
+      "inputSchemaSha": "708c779d5cb593d5a42ebc60cc5a1b18e023127e47679c27885b937d2c150692",
+      "schemaBytes": 1605
+    },
+    {
+      "name": "close_finding",
+      "readOnly": false,
+      "inputSchemaSha": "e59440f297650dcfb0f410245123f0c21f70d34a325b6477469143676014ab09",
+      "schemaBytes": 942
+    },
+    {
+      "name": "comment",
+      "readOnly": false,
+      "inputSchemaSha": "9998009a2ada5e37a91297d8e5b2899f86f9266e401db47faba0aa8f1dfe81c9",
+      "schemaBytes": 816
+    },
+    {
+      "name": "create_delivery",
+      "readOnly": false,
+      "inputSchemaSha": "4f5aba6cee35b1676c8319ae813343d9ffdd27e8fe0d237a414648d512f1c4b9",
+      "schemaBytes": 1558
+    },
+    {
+      "name": "create_document",
+      "readOnly": false,
+      "inputSchemaSha": "3ca67c18cb45670457038afb5e57833964af163540a0dc5cec4839c43841bc2b",
+      "schemaBytes": 1419
+    },
+    {
+      "name": "create_expectation",
+      "readOnly": false,
+      "inputSchemaSha": "340778cfd69e6f8338f16777d3328ef8736ba0e365e5b3aaffc8b83893ba32b6",
+      "schemaBytes": 1531
+    },
+    {
+      "name": "create_issue",
+      "readOnly": false,
+      "inputSchemaSha": "ed8d688d9eb65dd3d0e6897a92614555984191643472c8b79e47a04f3e71c7d4",
+      "schemaBytes": 2245
+    },
+    {
+      "name": "create_project",
+      "readOnly": false,
+      "inputSchemaSha": "65ddb4d69ad376e0222f972d8af3ba8d9baf6f7a723200923f6a06a1a7242b5e",
+      "schemaBytes": 1907
+    },
+    {
+      "name": "create_report",
+      "readOnly": false,
+      "inputSchemaSha": "07aca7fab47baa942141b3a8e9aecd19ac86577d631b4ba8772a66d69fff5f4a",
+      "schemaBytes": 1267
+    },
+    {
+      "name": "create_requirement",
+      "readOnly": false,
+      "inputSchemaSha": "3d0412d2d48558f4aff3201e41023f9eb2c8a8df655fc19dd926bc195c804d83",
+      "schemaBytes": 1482
+    },
+    {
+      "name": "create_risk",
+      "readOnly": false,
+      "inputSchemaSha": "3d1d084242588d5b9b03e0873ae050730c93d4e5acf06bb4481685d9fedb1f9e",
+      "schemaBytes": 1274
+    },
+    {
+      "name": "create_spec_from_decision",
+      "readOnly": false,
+      "inputSchemaSha": "4d0433d9e1b9e3d69ceb2ab83d92ff941fdd7ac32e245ab569e5dc8724b3ab4a",
+      "schemaBytes": 1309
+    },
+    {
+      "name": "get_agent_guide",
+      "readOnly": true,
+      "inputSchemaSha": "1aeb028d41bb199aa395df48852cb55d49cec4da57711cb3d0fa2ff9ff434774",
+      "schemaBytes": 965
+    },
+    {
+      "name": "get_answers_since",
+      "readOnly": true,
+      "inputSchemaSha": "db3e1147eab2e968dfce97628b0f64a11c892c9d7a818eca66a957571b00f179",
+      "schemaBytes": 3089
+    },
+    {
+      "name": "get_approval",
+      "readOnly": true,
+      "inputSchemaSha": "93ae34ce829e37750af30f2eaeaab00ed428dc609f2fd63d4fe7c1dc5a97fbb1",
+      "schemaBytes": 1047
+    },
+    {
+      "name": "get_approval_policy",
+      "readOnly": true,
+      "inputSchemaSha": "6197dfa052823217994b59564df8ea3d0fda1073b89d1bd97ea8a9f1ce5f2f79",
+      "schemaBytes": 1235
+    },
+    {
+      "name": "get_context",
+      "readOnly": true,
+      "inputSchemaSha": "5cb0e9098c8b911a666f5cfffa445fc1b6c3ad75de5cc17f41947e8b4b980b50",
+      "schemaBytes": 4386
+    },
+    {
+      "name": "get_decision",
+      "readOnly": true,
+      "inputSchemaSha": "e896b69916170f5474b5f337665500a4a0e905f32a75472f95dbad59989b04c0",
+      "schemaBytes": 2002
+    },
+    {
+      "name": "get_goal",
+      "readOnly": true,
+      "inputSchemaSha": "03d557cb87553f64c8ae4fb4144eba5406c016ffc4aabe3c879bf5e419d440f9",
+      "schemaBytes": 1587
+    },
+    {
+      "name": "get_issue",
+      "readOnly": true,
+      "inputSchemaSha": "5192547f18d7af3218c0915620a014d7a0dc988f8d85bdba8d63d049dee2dd49",
+      "schemaBytes": 2371
+    },
+    {
+      "name": "get_my_audit",
+      "readOnly": true,
+      "inputSchemaSha": "12b58244b5bf8a7d63d9d1306061d5a6a62030919ef6945c58e12af18f6dd30d",
+      "schemaBytes": 1087
+    },
+    {
+      "name": "get_project",
+      "readOnly": true,
+      "inputSchemaSha": "88a2dbbeebaa80fb28589e92359e79854955b939a7ec7199c6f494bbe5b791b6",
+      "schemaBytes": 2994
+    },
+    {
+      "name": "get_question",
+      "readOnly": true,
+      "inputSchemaSha": "e896b69916170f5474b5f337665500a4a0e905f32a75472f95dbad59989b04c0",
+      "schemaBytes": 4239
+    },
+    {
+      "name": "get_spec",
+      "readOnly": true,
+      "inputSchemaSha": "c05a4b121fdd6afed316b180e3533f2e4ac8ee73668e0fde0626f3ec3a811731",
+      "schemaBytes": 2559
+    },
+    {
+      "name": "list_available_work",
+      "readOnly": true,
+      "inputSchemaSha": "6a9e856fbc8ee943a0f15c59d490f4c652b7eb70f374fb4896dc1d6b1212583d",
+      "schemaBytes": 1275
+    },
+    {
+      "name": "list_commits",
+      "readOnly": true,
+      "inputSchemaSha": "991efd99d348cff66cc499a696fb9081a485e5994cc7fc2df768f4fd81ab2831",
+      "schemaBytes": 1344
+    },
+    {
+      "name": "list_cycles_modules",
+      "readOnly": true,
+      "inputSchemaSha": "05948747e81961d4694edf6591ef92fd15c6007d32c3b2ac39e952834ca1b77a",
+      "schemaBytes": 2249
+    },
+    {
+      "name": "list_decisions",
+      "readOnly": true,
+      "inputSchemaSha": "cc3f6cc79c15853cce7e297c0177f276773257c990ff41fe2a2d491a4921f8e9",
+      "schemaBytes": 1368
+    },
+    {
+      "name": "list_deliveries",
+      "readOnly": true,
+      "inputSchemaSha": "23102097411317d2b671a06517915f02683f01af3db635539de1c4b0457de42b",
+      "schemaBytes": 1734
+    },
+    {
+      "name": "list_diagrams",
+      "readOnly": true,
+      "inputSchemaSha": "b4cef404e85f0118da1b5ed31d5ddb74321d89ac4bbb822b01ff90e8f097a402",
+      "schemaBytes": 1613
+    },
+    {
+      "name": "list_documents",
+      "readOnly": true,
+      "inputSchemaSha": "6d61ece0895a20d65408b69956086612156e1a955441c01477592fac00162ca5",
+      "schemaBytes": 1764
+    },
+    {
+      "name": "list_expectations",
+      "readOnly": true,
+      "inputSchemaSha": "bea409c9d402998af760deea753737c53210dca1c6df9face4ccec69333e647a",
+      "schemaBytes": 1438
+    },
+    {
+      "name": "list_glossary",
+      "readOnly": true,
+      "inputSchemaSha": "cc3777918dda50d9f27fe8b61abc32a19631161922b9e0555fd036eaf1f4dd2c",
+      "schemaBytes": 1373
+    },
+    {
+      "name": "list_issues",
+      "readOnly": true,
+      "inputSchemaSha": "c4a5ca73d8edac78696d6bdd3121d5c09a574994bee7fcc120121db5e0ba481f",
+      "schemaBytes": 2355
+    },
+    {
+      "name": "list_notifications",
+      "readOnly": true,
+      "inputSchemaSha": "c76c4a5ce42bba1dc29bd53bd0244b98d3c795f00ba50286a86bd20315dfbdc8",
+      "schemaBytes": 1412
+    },
+    {
+      "name": "list_penpot_links",
+      "readOnly": true,
+      "inputSchemaSha": "28ddba059bb8f385c37a3e1ed1322a2078d49f417fff0c5db62cb6d594ba34c4",
+      "schemaBytes": 1829
+    },
+    {
+      "name": "list_phases",
+      "readOnly": true,
+      "inputSchemaSha": "de2522fbdf4b6d52529180e55e8ada026d7b1087cd73cc0db8697b7de3e0cb7e",
+      "schemaBytes": 1658
+    },
+    {
+      "name": "list_projects",
+      "readOnly": true,
+      "inputSchemaSha": "f973399805c1c233633f5196cf8e2ad40ee100b94996d711dcd030813b671bc5",
+      "schemaBytes": 874
+    },
+    {
+      "name": "list_reports",
+      "readOnly": true,
+      "inputSchemaSha": "f48174291bd12cbbdff4fcd3b655f36e44d6720ef082c8103bff7635e46a1afb",
+      "schemaBytes": 1579
+    },
+    {
+      "name": "list_requirements",
+      "readOnly": true,
+      "inputSchemaSha": "77a5bd7e8509bc5218ee6b88d7c512c67b7f6bfaf581dc10e05f21bbfca75ac6",
+      "schemaBytes": 1919
+    },
+    {
+      "name": "list_risks",
+      "readOnly": true,
+      "inputSchemaSha": "b3322d21425b2fc3e68ff838d8dd914235de9969a00130cd056c92c2399b3457",
+      "schemaBytes": 1758
+    },
+    {
+      "name": "list_work_packages",
+      "readOnly": true,
+      "inputSchemaSha": "de2522fbdf4b6d52529180e55e8ada026d7b1087cd73cc0db8697b7de3e0cb7e",
+      "schemaBytes": 1639
+    },
+    {
+      "name": "move_issue",
+      "readOnly": false,
+      "inputSchemaSha": "d6de0ae8fe892ad0b84118b9774fb2ec953c9c620bc6f6d0c4e621981918341c",
+      "schemaBytes": 1232
+    },
+    {
+      "name": "propose_diagram_change",
+      "readOnly": false,
+      "inputSchemaSha": "74bd11137dcaad798a3adb284e4e71c1610af1a24ee3d5fe5583cbb7b6938a13",
+      "schemaBytes": 4000
+    },
+    {
+      "name": "propose_document_change",
+      "readOnly": false,
+      "inputSchemaSha": "ce3af7879c0c2b7dc74c32d26b3f3f0019695370361f47a85573418a4b908db7",
+      "schemaBytes": 1248
+    },
+    {
+      "name": "read_diagram",
+      "readOnly": true,
+      "inputSchemaSha": "c05a4b121fdd6afed316b180e3533f2e4ac8ee73668e0fde0626f3ec3a811731",
+      "schemaBytes": 6055
+    },
+    {
+      "name": "read_document",
+      "readOnly": true,
+      "inputSchemaSha": "c05a4b121fdd6afed316b180e3533f2e4ac8ee73668e0fde0626f3ec3a811731",
+      "schemaBytes": 1858
+    },
+    {
+      "name": "read_report",
+      "readOnly": true,
+      "inputSchemaSha": "5192547f18d7af3218c0915620a014d7a0dc988f8d85bdba8d63d049dee2dd49",
+      "schemaBytes": 1291
+    },
+    {
+      "name": "record_gate_result",
+      "readOnly": false,
+      "inputSchemaSha": "c4a4e623e40cb988bf348ec03fb8e2814965f76ae9ebb8d07ebe4a8d2e1f771d",
+      "schemaBytes": 1496
+    },
+    {
+      "name": "release_claim",
+      "readOnly": false,
+      "inputSchemaSha": "4b87825ad9b7996074da20c4cc2b031b489117da8048720e325fe1bb371006b7",
+      "schemaBytes": 817
+    },
+    {
+      "name": "renew_claim",
+      "readOnly": false,
+      "inputSchemaSha": "6ddfdb387d8f809a954bcf6538a335090fff39e86fbf728c192bdff8c4baf50e",
+      "schemaBytes": 797
+    },
+    {
+      "name": "reply_to_question",
+      "readOnly": false,
+      "inputSchemaSha": "01385ed56d9f5373190bd566c951cd73ad555311e1a423a3ac7e317077464105",
+      "schemaBytes": 1646
+    },
+    {
+      "name": "report_change_from_answer",
+      "readOnly": false,
+      "inputSchemaSha": "ba059ce8d105b88329f632778abf55e6d7517c845bb2479051bd85c88151ac4a",
+      "schemaBytes": 1835
+    },
+    {
+      "name": "request_approval",
+      "readOnly": false,
+      "inputSchemaSha": "3d608f86e1b381c55cf8491e28d65b1b5e48b390a4f93836c65aea010d9983da",
+      "schemaBytes": 1503
+    },
+    {
+      "name": "request_git_action",
+      "readOnly": false,
+      "inputSchemaSha": "491e316b314f9b70b51d5e823c6633b8504e8d57820685f4754650546f80fae2",
+      "schemaBytes": 1930
+    },
+    {
+      "name": "revise_spec",
+      "readOnly": false,
+      "inputSchemaSha": "f968dbfdd9106c879eb3b65dd635da16766632504340ac3f8c2f5946fd48acb6",
+      "schemaBytes": 1500
+    },
+    {
+      "name": "save_work_summary",
+      "readOnly": false,
+      "inputSchemaSha": "ebacd7968fd6be40d02cf58a2ea2501d25f688a6d6387461daf0746b76867cb6",
+      "schemaBytes": 1190
+    },
+    {
+      "name": "search_records",
+      "readOnly": true,
+      "inputSchemaSha": "5db384fd89e98374b47f07286689ee9486c2a40065ce835c68fee227e96aca9d",
+      "schemaBytes": 1461
+    },
+    {
+      "name": "submit_spec",
+      "readOnly": false,
+      "inputSchemaSha": "d6fdbb72b8d38df54b88d48abbcb548c889e3a2abe0d4f4111158d024052b9ef",
+      "schemaBytes": 1048
+    },
+    {
+      "name": "update_delivery",
+      "readOnly": false,
+      "inputSchemaSha": "4c54496a40d72c44bd77ff11b250723c81b3710745d95a96b91873544f2b3cf5",
+      "schemaBytes": 2013
+    },
+    {
+      "name": "update_issue",
+      "readOnly": false,
+      "inputSchemaSha": "cc462b174e08dd9d40c0b22e4e08efb781066537f1a18daf051fede8e618b206",
+      "schemaBytes": 2897
+    },
+    {
+      "name": "update_requirement",
+      "readOnly": false,
+      "inputSchemaSha": "fe0d7890ba7c2bd7b4161f70f6006f01c041ca6fd21600216515d52131e64133",
+      "schemaBytes": 2043
+    },
+    {
+      "name": "update_risk",
+      "readOnly": false,
+      "inputSchemaSha": "6429b11aaca76662729b90e4842d05fbee21ea0fd3a401027e1c57011364813c",
+      "schemaBytes": 1833
+    },
+    {
+      "name": "withdraw_question",
+      "readOnly": false,
+      "inputSchemaSha": "775c25972748d5b8fab5c2973a4abe69218d2399c5d7046474c42d2e386bc035",
+      "schemaBytes": 1168
+    }
+  ]
+}

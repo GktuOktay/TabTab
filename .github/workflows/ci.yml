@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -45,6 +46,14 @@ jobs:
         run: npx vitest run test/jobs/restore.test.ts test/update
         working-directory: apps/server
       - run: npm run build
+      # AC-20: committed MCP tool manifest must equal tools/list; a stale file fails naming the tool.
+      - name: MCP tool manifest current
+        run: npm run tools:manifest:check -w apps/server
+      # REQ-16: one notice naming added, removed and changed tools versus main (absent on main -> "manifest introduced").
+      - name: MCP tool manifest diff notice
+        run: |
+          git show origin/main:packages/api-contract/mcp-tools.json > "$RUNNER_TEMP/base-tools.json" 2>/dev/null || : > "$RUNNER_TEMP/base-tools.json"
+          node apps/server/dist/cli/tools-manifest-diff.js "$RUNNER_TEMP/base-tools.json" packages/api-contract/mcp-tools.json
 
   # Gizli değer taraması (KA-23, S-1): gitleaks sabit sürüm + sağlama toplamı doğrulamalı ikili; tüm geçmiş taranır, yapılandırma .gitleaks.toml.
   secrets:
