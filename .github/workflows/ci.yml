@@ -33,7 +33,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
       - run: npm audit signatures
-      - run: npm audit --omit=dev
+      - run: node scripts/audit-gate.mjs
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

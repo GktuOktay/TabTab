@@ -59,7 +59,7 @@ beforeEach(() => {
     http.get(`${B}/agents`, () =>
       customerView
         ? problemResponse(404, 'not_found')
-        : HttpResponse.json([{ id: 'backend-engineer', displayName: 'Backend Engineer', pausedAt: null, tokens: [{ id: T1, prefix: 'tt_agent_01J9Z3', scopes: ['read'], projects: '*', expiresAt: '2026-12-01T00:00:00.000Z', lastUsedAt: null, revokedAt: null, pausedAt: null }] }]),
+        : HttpResponse.json([{ id: 'backend-engineer', displayName: 'Backend Engineer', pausedAt: null, tokens: [{ id: T1, prefix: 'tt_agent_01J9Z3', scopes: ['read'], projects: '*', expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), lastUsedAt: null, revokedAt: null, pausedAt: null }] }]),
     ),
     http.get(`${B}/specs`, () => HttpResponse.json(page([specRec(S1)]))),
     http.get(`${B}/specs/${S1}`, () =>
