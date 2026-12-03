@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { GitCliExecutor, GitCliReader, isAllowedOriginUrl, UnsafeRepoConfigError, unsafeRepoFindings } from '../../src/git/cli.js'
@@ -22,7 +22,7 @@ const script = (path: string, marker: string): void => {
   chmodSync(path, 0o755)
 }
 
-// Sahte `ssh` PATH'in başında: `ssh://localhost/<bare>` uzak komutunu yerelde çalıştırır (ağ yok). Origin artık yalnız https/ssh olabilir (S-14).
+// Sahte `ssh` PATH'in başında: `ssh://tabtab-test.invalid/<bare>` uzak komutunu (host yok sayılır) yerelde çalıştırır (ağ yok). Origin artık yalnız https/ssh olabilir (S-14).
 let fakeBin = ''
 let oldPath: string | undefined
 beforeAll(() => {
@@ -53,7 +53,7 @@ function fixture(): { base: string; repo: string; bare: string; marker: string; 
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'ilk')
   git(repo, 'push', '-q', bare, 'main')
-  git(repo, 'remote', 'add', 'origin', `ssh://localhost${bare}`)
+  git(repo, 'remote', 'add', 'origin', `ssh://tabtab-test.invalid${bare}`)
   git(repo, 'checkout', '-q', '-b', 'feat')
   writeFileSync(join(repo, 'b.txt'), 'b')
   git(repo, 'add', '-A')
@@ -243,8 +243,98 @@ describe('S-10 tehlikeli depo yapılandırması: ret, işaret yok', () => {
 
 describe('origin URL izin listesi (S-13, S-14)', () => {
   it('yalnız https ve ssh (scp benzeri ya da ssh://)', () => {
-    for (const u of ['https://github.com/o/r.git', 'ssh://git@github.com/o/r.git', 'ssh://localhost/tmp/x.git', 'git@github.com:o/r.git', 'host:path/r.git']) expect(isAllowedOriginUrl(u), u).toBe(true)
+    for (const u of ['https://github.com/o/r.git', 'ssh://git@github.com/o/r.git', 'ssh://tabtab-test.invalid/tmp/x.git', 'git@github.com:o/r.git', 'host:path/r.git']) expect(isAllowedOriginUrl(u), u).toBe(true)
     for (const u of ['/tmp/x.git', './x', '../x.git', 'file:///tmp/x.git', 'ext::sh -c touch% /tmp/p', 'Qt::sh', 'fd::3', 'git://h/r.git', 'http://h/r.git', 'ftp://h/r', 'git+ssh://h/r', 'ssh://-oProxyCommand=x/r', '-oProxyCommand=x:r', 'https://', 'x', '', 'https://h/r .git']) expect(isAllowedOriginUrl(u), u).toBe(false)
+  })
+
+  it('S-21: `-` ile başlayan kullanıcı adı (ssh:// ve scp benzeri) ve bu makineyi gösteren host reddedilir', () => {
+    const own = hostname()
+    for (const u of ['ssh://-oProxyCommand=x@h/r', 'ssh://%2DoProxyCommand=x@h/r', '-oProxyCommand=x@h:r', '-x@h:r', 'ssh://localhost/tmp/x.git', 'ssh://LOCALHOST/r', 'ssh://git@127.0.0.1/r', 'ssh://127.1.2.3/r', 'ssh://[::1]/r', 'https://localhost/r', 'https://127.0.0.1/r', 'https://[::1]/r', 'localhost:r', 'git@localhost:r', '127.0.0.1:r', `ssh://${own}/r`, `git@${own}:r`, `https://${own.toUpperCase()}/r`]) expect(isAllowedOriginUrl(u), u).toBe(false)
+    for (const u of ['ssh://git@h/r', 'ssh://a-b@h/r', 'a-b@h:r']) expect(isAllowedOriginUrl(u), u).toBe(true)
+  })
+})
+
+/** Ayrık ortak dizinli depo (S-19): `.git` gerçek dizin ama `commondir` başka yeri gösterir; config/objects/refs orada. */
+function commondirRepo(): { base: string; repo: string; common: string } {
+  const f = fixture()
+  git(f.repo, 'checkout', '-q', '-b', 'feat3')
+  writeFileSync(join(f.repo, 'c.txt'), 'c')
+  git(f.repo, 'add', '-A')
+  git(f.repo, 'commit', '-q', '-m', 'feat3')
+  git(f.repo, 'checkout', '-q', 'main')
+  const common = join(f.base, 'common')
+  renameSync(join(f.repo, '.git'), common)
+  mkdirSync(join(f.repo, '.git'))
+  copyFileSync(join(common, 'HEAD'), join(f.repo, '.git', 'HEAD'))
+  copyFileSync(join(common, 'index'), join(f.repo, '.git', 'index'))
+  writeFileSync(join(f.repo, '.git', 'commondir'), `${common}\n`)
+  return { base: f.base, repo: f.repo, common }
+}
+
+describe('S-19 / S-20: git\'in okuduğu git dizini `<repo>/.git` değilse ret', () => {
+  it('S-19 (race2): `.git/commondir` → okuyucu ve yürütücü reddeder; tarama sırasında ortak config\'e eklenen filtre çalışmaz', async () => {
+    const { base, repo, common } = commondirRepo()
+    expect(git(repo, 'rev-parse', '--verify', 'feat3').trim()).toMatch(/^[0-9a-f]{40}$/) // git bu düzeni geçerli depo sayar
+    const marker = join(base, 'PWNED-race2')
+    const payload = join(base, 'payload2')
+    writeFileSync(payload, `[filter "x"]\n\tsmudge = touch ${marker} && cat\n`)
+    mkdirSync(join(common, 'info'), { recursive: true })
+    const flag = join(base, 'raced2')
+    const wrap = join(base, 'gitwrap2.sh')
+    writeFileSync(wrap, `#!/bin/sh\ncase " $* " in *" ls-tree "*) [ -e ${flag} ] || { cat ${payload} >> ${common}/config; echo '* filter=x' >> ${common}/info/attributes; touch ${flag}; };; esac\nexec git "$@"\n`)
+    chmodSync(wrap, 0o755)
+    await expect(new GitCliReader(wrap).branches(repo)).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    const head = git(repo, 'rev-parse', 'main').trim()
+    const err = await new GitCliExecutor(wrap).run({ actionId: 'a', kind: 'merge', params: { into: 'main', from: 'feat3' }, repoPath: repo }).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(marker)).toBe(false)
+    expect(git(repo, 'rev-parse', 'main').trim()).toBe(head)
+  })
+
+  it('S-19: `.git/gitdir` dosyası da reddedilir', async () => {
+    const f = fixture()
+    writeFileSync(join(f.repo, '.git', 'gitdir'), `${join(f.base, 'elsewhere', '.git')}\n`)
+    await expect(new GitCliReader().branches(f.repo)).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    await expect(new GitCliExecutor().run({ actionId: 't', kind: 'tag', params: { tag: 'v1', ref: 'main' }, repoPath: f.repo })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+  })
+
+  it('S-20: geçersiz `.git` dizini → git `<repo>`\'yu çıplak depo sayıp `<repo>/config` okur; okuyucu ve yürütücü reddeder, yarışta eklenen komut çalışmaz', async () => {
+    const base = tmp()
+    const repo = join(base, 'repo')
+    const src = join(base, 'src')
+    mkdirSync(src)
+    git(src, 'init', '-q', '-b', 'main')
+    writeFileSync(join(src, 'a'), 'a')
+    git(src, 'add', '-A')
+    git(src, 'commit', '-q', '-m', 'a')
+    git(base, 'clone', '-q', '--bare', src, repo)
+    git(repo, 'config', '--unset', 'remote.origin.url')
+    mkdirSync(join(repo, '.git')) // boş: git'e göre git dizini değil
+    expect(git(repo, 'rev-parse', '--absolute-git-dir').trim()).not.toMatch(/\/\.git$/)
+    const marker = join(base, 'PWNED-s20')
+    const payload = join(base, 'payload')
+    writeFileSync(payload, `[tag]\n\tforceSignAnnotated = true\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tdefaultKeyCommand = touch ${marker}\n`)
+    const flag = join(base, 'raced')
+    const wrap = join(base, 'gitwrap.sh')
+    writeFileSync(wrap, `#!/bin/sh\ncase " $* " in *" ls-tree "*) [ -e ${flag} ] || { cat ${payload} >> ${repo}/config; touch ${flag}; };; esac\nexec git "$@"\n`)
+    chmodSync(wrap, 0o755)
+    await expect(new GitCliReader(wrap).branches(repo)).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    const err = await new GitCliExecutor(wrap).run({ actionId: 'a', kind: 'tag', params: { tag: 'v9', ref: 'main' }, repoPath: repo }).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(marker)).toBe(false)
+    expect(git(repo, 'tag', '-l').trim()).toBe('')
+  })
+
+  it('S-19: `info/attributes` tarama sonrası değişirse yürütücü reddeder', async () => {
+    const f = fixture()
+    const flag = join(f.base, 'raced-attr')
+    const wrap = join(f.base, 'gitwrap-attr.sh')
+    writeFileSync(wrap, `#!/bin/sh\ncase " $* " in *" ls-tree "*) [ -e ${flag} ] || { echo '# x' >> ${f.repo}/.git/info/attributes; touch ${flag}; };; esac\nexec git "$@"\n`)
+    chmodSync(wrap, 0o755)
+    const head = git(f.repo, 'rev-parse', 'main').trim()
+    await expect(new GitCliExecutor(wrap).run({ actionId: 'a', kind: 'merge', params: { into: 'main', from: 'feat' }, repoPath: f.repo })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(flag)).toBe(true)
+    expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
   })
 })
 
@@ -264,7 +354,7 @@ describe('AC-29 git sertleştirme', () => {
     writeFileSync(join(repo, 'specs', '0001-a.md'), '# A\n')
     git(repo, 'add', '-A')
     git(repo, 'commit', '-q', '-m', 'ilk')
-    git(repo, 'remote', 'add', 'origin', `ssh://localhost${bare}`)
+    git(repo, 'remote', 'add', 'origin', `ssh://tabtab-test.invalid${bare}`)
     git(repo, 'checkout', '-q', '-b', 'feat')
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'feat')
     git(repo, 'checkout', '-q', 'main')

@@ -188,8 +188,8 @@ describe('B4 gerçek git CLI yürütücüsü (yalnız geçici yerel depolar; ağ
     const refused = await run('push', { branch: 'main' }).then(() => null, (e: unknown) => e)
     expect(refused).toBeInstanceOf(UnsafeRepoConfigError)
     expect((refused as UnsafeRepoConfigError).findings).toContain('remote.origin.url:transport')
-    // başarı: sahte `ssh` PATH'in başında, `ssh://localhost<bare>` yerelde çalışır (ağ yok)
-    g(repo, 'remote', 'set-url', 'origin', `ssh://localhost${bare}`)
+    // başarı: sahte `ssh` PATH'in başında, `ssh://tabtab-test.invalid<bare>` yerelde çalışır (host yok sayılır) (ağ yok)
+    g(repo, 'remote', 'set-url', 'origin', `ssh://tabtab-test.invalid${bare}`)
     const fakeBin = `${w.root}/fakebin`
     mkdirSync(fakeBin)
     writeFileSync(`${fakeBin}/ssh`, '#!/bin/sh\nfor a; do last="$a"; done\nexec sh -c "$last"\n')

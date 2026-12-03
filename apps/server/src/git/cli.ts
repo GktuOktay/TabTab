@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, lstatSync, readFileSync } from 'node:fs'
+import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit } from './ports.js'
 
@@ -165,33 +166,71 @@ export function isAllowedOriginUrl(u: string): boolean {
     } catch {
       return false
     }
-    return (p.protocol === 'https:' || p.protocol === 'ssh:') && p.hostname !== '' && !p.hostname.startsWith('-') && p.pathname.length > 1
+    let user: string
+    try {
+      user = decodeURIComponent(p.username)
+    } catch {
+      return false
+    }
+    // S-21: `-` ile başlayan kullanıcı adı ssh'a seçenek olarak geçebilir (`ssh://-oProxyCommand=x@h/r`).
+    if (p.username.startsWith('-') || user.startsWith('-')) return false
+    return (p.protocol === 'https:' || p.protocol === 'ssh:') && p.hostname !== '' && !p.hostname.startsWith('-') && !isOwnHost(p.hostname) && p.pathname.length > 1
   }
   // scp benzeri: host'ta `/` ya da `:` yok; yol `:` ile başlamaz (`ext::`, `fd::`, `<x>::` transport sözdizimi dışlanır).
   // `://` içeren her şey git için URL'dir (`file://`, `git://`, `git+ssh://` ...): yukarıdaki iki şema dışında ret.
   if (u.includes('://')) return false
-  return /^(?:[A-Za-z0-9._~+-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*:[^:]/.test(u)
+  const m = /^(?:[A-Za-z0-9._~+][A-Za-z0-9._~+-]*@)?([A-Za-z0-9][A-Za-z0-9.-]*):[^:]/.exec(u)
+  return m !== null && !isOwnHost(m[1]!)
 }
 
-type Snapshot = string
+/**
+ * S-21 (INFO): origin bu makineyi gösteremez; aksi halde push bu makinedeki bir depoya (ve onun hook'larına) gider.
+ * `localhost`, `*.localhost`, `127.*`, `::1`, `0.0.0.0`, tek sayı IPv4 yazımları ve makinenin kendi adı. DNS ile loopback'e
+ * çözülen başka adlar burada görülemez.
+ */
+function isOwnHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  const own = hostname().toLowerCase().replace(/\.$/, '')
+  return h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1' || /^::ffff:(127\.|7f)/.test(h) || h === '0.0.0.0' || /^(0x[0-9a-f]+|\d+)$/.test(h) || (own !== '' && (h === own || h === own.split('.')[0]))
+}
 
-/** Yapılandırma dosyalarının parmak izi (S-18): inode, boyut, mtime ve sha256. `.git` gerçek dizin olmalı; dosya düzenli dosya ya da yok. */
-function configSnapshot(repoPath: string): Snapshot | null {
+/** Taramanın tutarlı olduğu durum (S-18, S-19): parmak izi alınan dosyalar, değerleri ve yeniden okunacak çalışma ağacı attributes yolları. */
+interface Snapshot {
+  readonly files: readonly string[]
+  readonly value: string
+  readonly attrs: readonly string[]
+}
+
+const present = (p: string): boolean => {
+  try {
+    lstatSync(p)
+    return true
+  } catch (e) {
+    return (e as { code?: unknown }).code !== 'ENOENT' // okunamayan = var say (fail closed)
+  }
+}
+
+/**
+ * Parmak izi (S-18, S-19): `.git` gerçek dizin (inode), `commondir`/`gitdir` yok; her dosya için inode, boyut, mtime ve sha256
+ * (yoksa `absent`). Dosya düzenli dosya değilse ya da durum bozuksa null.
+ */
+function snapshotValue(repoPath: string, files: readonly string[]): string | null {
   const gitDir = join(repoPath, '.git')
   try {
     const d = lstatSync(gitDir)
-    if (!d.isDirectory()) return null
+    if (!d.isDirectory() || present(join(gitDir, 'commondir')) || present(join(gitDir, 'gitdir'))) return null
     const parts = [`dir:${d.ino}`]
-    for (const name of ['config', 'config.worktree']) {
+    for (const f of files) {
       let st
       try {
-        st = lstatSync(join(gitDir, name))
-      } catch {
-        parts.push(`${name}:absent`)
+        st = lstatSync(f)
+      } catch (e) {
+        if ((e as { code?: unknown }).code !== 'ENOENT') return null
+        parts.push(`${f}:absent`)
         continue
       }
       if (!st.isFile()) return null
-      parts.push(`${name}:${st.ino}:${st.size}:${st.mtimeMs}:${createHash('sha256').update(readFileSync(join(gitDir, name))).digest('hex')}`)
+      parts.push(`${f}:${st.ino}:${st.size}:${st.mtimeMs}:${createHash('sha256').update(readFileSync(f)).digest('hex')}`)
     }
     return parts.join('|')
   } catch {
@@ -199,10 +238,66 @@ function configSnapshot(repoPath: string): Snapshot | null {
   }
 }
 
+/** Çalışma ağacı `.gitattributes` dosyaları checkout ile meşru olarak değişir: eşitlik değil, içerik yeniden denetlenir (sürücü yok, düzenli dosya). */
+function worktreeAttrsSafe(repoPath: string, attrs: readonly string[]): boolean {
+  for (const rel of attrs) {
+    const full = join(repoPath, rel)
+    let st
+    try {
+      st = lstatSync(full)
+    } catch (e) {
+      if ((e as { code?: unknown }).code === 'ENOENT') continue
+      return false
+    }
+    if (!st.isFile() || st.size > MAX_ATTR_BYTES) return false
+    if (attrFindings(rel, readFileSync(full, 'utf8')).length > 0) return false
+  }
+  return true
+}
+
+const snapshotHolds = (repoPath: string, s: Snapshot): boolean => snapshotValue(repoPath, s.files) === s.value && worktreeAttrsSafe(repoPath, s.attrs)
+
+/**
+ * S-19, S-20: git'in okuduğu git dizini ve ortak dizin tam olarak `realpath(<repo>/.git)` olmalı. `.git/commondir` ya da
+ * `.git/gitdir` varsa (config başka yerden okunur) ya da `.git` geçersiz olduğu için git `<repo>`'yu çıplak depo sayıyorsa ret.
+ */
+async function gitDirFindings(repoPath: string, bin: string): Promise<string[]> {
+  const gitDir = join(repoPath, '.git')
+  let real: string
+  try {
+    if (!lstatSync(gitDir).isDirectory()) return ['git_dir_unreadable']
+    real = realpathSync(gitDir)
+  } catch {
+    return ['git_dir_unreadable']
+  }
+  const found = ['commondir', 'gitdir'].filter((n) => present(join(gitDir, n))).map((n) => `git_dir:${n}`)
+  if (found.length > 0) return found
+  const abs = await gitBytes(repoPath, ['rev-parse', '--absolute-git-dir'], bin)
+  if (abs.code !== 0 || abs.stdout.toString('utf8') !== `${real}\n`) found.push('git_dir:mismatch')
+  const common = await gitBytes(repoPath, ['rev-parse', '--path-format=absolute', '--git-common-dir'], bin)
+  if (common.code !== 0 || common.stdout.toString('utf8') !== `${real}\n`) found.push('git_dir:common_mismatch')
+  return found
+}
+
 /** İzin listesi + origin URL (yapılandırılan ve insteadOf sonrası etkin). Döner: bulgular ve taramanın tutarlı olduğu parmak izi. */
 async function configScan(repoPath: string, bin: string): Promise<{ findings: string[]; snapshot: Snapshot | null }> {
-  const before = configSnapshot(repoPath)
-  if (before === null) return { findings: ['git_dir_unreadable'], snapshot: null } // .git yok, dizin değil ya da config düzenli dosya değil
+  const dirFound = await gitDirFindings(repoPath, bin)
+  if (dirFound.length > 0) return { findings: dirFound, snapshot: null }
+  // S-19: git'in gerçekten okuduğu yerel yapılandırma dosyaları (include dahil) + info/attributes parmak izine girer.
+  const gitDir = join(repoPath, '.git')
+  const fileSet = new Set([join(gitDir, 'config'), join(gitDir, 'config.worktree'), join(gitDir, 'info', 'attributes')])
+  const origins = await gitBytes(repoPath, ['config', '--list', '--show-origin', '--local', '-z'], bin)
+  if (origins.code !== 0) return { findings: ['config_unreadable'], snapshot: null }
+  const orec = origins.stdout.toString('utf8').split('\0')
+  for (let i = 0; i + 1 < orec.length; i += 2) {
+    const o = orec[i]!
+    if (!o.startsWith('file:')) return { findings: [`config_origin:${o.slice(0, 40)}`], snapshot: null }
+    const f = o.slice(5)
+    fileSet.add(isAbsolute(f) ? f : join(repoPath, f))
+  }
+  const files = [...fileSet]
+  const before = snapshotValue(repoPath, files)
+  if (before === null) return { findings: ['git_dir_unreadable'], snapshot: null } // .git dizin değil ya da dosya düzenli dosya değil
   const found: string[] = []
   const cfg = await gitBytes(repoPath, ['config', '--list', '--show-origin', '--show-scope', '-z'], bin)
   if (cfg.code !== 0) return { findings: ['config_unreadable'], snapshot: null }
@@ -235,9 +330,9 @@ async function configScan(repoPath: string, bin: string): Promise<{ findings: st
       if (r.code !== 0 || eff.includes('\n') || !isAllowedOriginUrl(eff)) found.push(`remote.origin.url:effective${extra.join('')}`)
     }
   }
-  const after = configSnapshot(repoPath)
+  const after = snapshotValue(repoPath, files)
   if (after === null || after !== before) found.push('config_changed')
-  return { findings: found, snapshot: after }
+  return { findings: found, snapshot: after === null ? null : { files, value: after, attrs: ['.gitattributes'] } }
 }
 
 /** Okuyucu ve depo spec okuyucusu için: izin listesi dışı yapılandırmada `UnsafeRepoConfigError` (S-17). */
@@ -269,6 +364,7 @@ async function scanRepo(repoPath: string, refs: string[], bin: string): Promise<
   const ls = await gitBytes(repoPath, ['ls-files', '-z', '--cached', '--others', '--', ':(glob)**/.gitattributes'], bin)
   if (ls.code !== 0) return { findings: [...found, 'attributes_unreadable'], snapshot }
   const files = new Set(ls.stdout.toString('utf8').split('\0').filter(Boolean))
+  const attrs = new Set<string>(['.gitattributes', ...files])
   const info = await gitBytes(repoPath, ['rev-parse', '--git-path', 'info/attributes'], bin)
   const infoPath = info.stdout.toString('utf8').trim()
   for (const [where, full] of [...[...files].map((f) => [f, join(repoPath, f)] as const), ...(info.code === 0 && infoPath ? [['info/attributes', isAbsolute(infoPath) ? infoPath : join(repoPath, infoPath)] as const] : [])]) {
@@ -290,12 +386,13 @@ async function scanRepo(repoPath: string, refs: string[], bin: string): Promise<
     if (t.code !== 0) continue // ref yoksa asıl komut zaten başarısız olur
     for (const path of t.stdout.toString('utf8').split('\0')) {
       if (path !== '.gitattributes' && !path.endsWith('/.gitattributes')) continue
+      attrs.add(path)
       const b = await gitBytes(repoPath, ['cat-file', 'blob', `${ref}:${path}`], bin, undefined, MAX_ATTR_BYTES)
       if (b.code !== 0) found.push(`attributes:${ref}:${path}:unreadable`)
       else found.push(...attrFindings(`${ref}:${path}`, b.stdout.toString('utf8')))
     }
   }
-  return { findings: found, snapshot }
+  return { findings: found, snapshot: { ...snapshot, attrs: [...attrs] } }
 }
 
 /** Gerçek yürütücü: push / merge / tag. Deploy bu sürümde yapılandırılmamıştır ve açıkça başarısız olur (spec-0004 §4.5). */
@@ -313,9 +410,10 @@ export class GitCliExecutor implements GitExecutor {
       snap = scan.snapshot
     }
     // S-18: her çağrıdan hemen önce yapılandırma dosyaları taramadakiyle aynı olmalı; değiştiyse hiçbir şey başlatılmaz.
-    // Kalan boşluk: bu denetim ile git'in dosyayı okuması arasındaki (milisaniye altı) pencere; aynı kullanıcı yetkisinde bir yarışçı gerektirir.
+    // S-19: dosyalar = git'in okuduğu yerel yapılandırma dosyaları + info/attributes; çalışma ağacı .gitattributes içerikçe yeniden denetlenir.
+    // Kalan boşluk: bu denetim ile git'in dosyaları okuması arasındaki (milisaniye altı) pencere; aynı kullanıcı yetkisinde bir yarışçı gerektirir.
     const git = (repoPath: string, args: string[], bin: string): ReturnType<typeof gitRaw> => {
-      if (configSnapshot(repoPath) !== snap) throw new UnsafeRepoConfigError(['config_changed'])
+      if (snap === null || !snapshotHolds(repoPath, snap)) throw new UnsafeRepoConfigError(['config_changed'])
       return gitRaw(repoPath, args, bin)
     }
     switch (a.kind) {
