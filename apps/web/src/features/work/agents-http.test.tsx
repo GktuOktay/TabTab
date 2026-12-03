@@ -14,6 +14,7 @@ const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterAll(() => server.close())
 afterEach(() => {
+  vi.useRealTimers()
   server.resetHandlers()
   vi.unstubAllEnvs()
   sessionStorage.clear()
@@ -31,6 +32,8 @@ const claim = { id: C1, issueId: I1, issueKey: 'SR-7', projectId: P1, agentId: '
 const agent = (id: string, over: Record<string, unknown> = {}) => ({ agentId: id, displayName: id, status: 'bekliyor', pausedAt: null, claims: [], waiting: [], lastActivityAt: AT, token: { state: 'gecerli', expiresAt: '2027-01-01T00:00:00.000Z', lastUsedAt: AT }, ...over })
 
 beforeEach(() => {
+  // Pin only Date (not timers) so fixture dates (AT, token expiries) are time-independent.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(AT) })
   pauseCalls = []
   released = null
   patched = null
