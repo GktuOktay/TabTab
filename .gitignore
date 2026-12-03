@@ -24,3 +24,5 @@ deploy/backup.pub
 /docs/degerlendirme*
 /docs/musteri-isterleri.md
 /docs/PROTOTIP.md
+
+.DS_Store
