@@ -1,9 +1,9 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { hostname, tmpdir } from 'node:os'
+import { hostname, networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { GitCliExecutor, GitCliReader, isAllowedOriginUrl, UnsafeRepoConfigError, unsafeRepoFindings } from '../../src/git/cli.js'
-import { readRepoSpecs } from '../../src/git/repo-specs.js'
+import { readRepoSpecFile, readRepoSpecs } from '../../src/git/repo-specs.js'
 import { git } from './helpers.js'
 
 // WP-7 (AC-29, S-02): her git çağrısı hostile repo yapılandırmasını (hooksPath, sshCommand, fsmonitor) etkisiz bırakır.
@@ -393,5 +393,109 @@ describe('AC-29 git sertleştirme', () => {
     expect(calls.some((c) => /^.* push --receive-pack=git-receive-pack /.test(c))).toBe(true)
     for (const c of calls.filter((c) => / push /.test(c))) expect(c).toContain('--receive-pack=git-receive-pack')
     expect(git(bare, 'rev-parse', 'main').trim()).toBe(git(repo, 'rev-parse', 'main').trim())
+  })
+})
+
+// QA survivor'ları ve S-22: her koruma tek başına denetlenir (tek katman kaldırılınca bir test kırmızıya döner).
+const wrapGit = (f: { base: string }, name: string, body: string): string => {
+  const w = join(f.base, name)
+  writeFileSync(w, `#!/bin/sh\n${body}\nexec git "$@"\n`)
+  chmodSync(w, 0o755)
+  return w
+}
+
+describe('QA survivor: tek katman testleri', () => {
+  it('etkin URL: ham URL izinli, insteadOf onu kötü şemaya çevirir → `remote.origin.url:effective` (yalnız eff denetimiyle)', async () => {
+    const f = fixture()
+    git(f.repo, 'remote', 'set-url', 'origin', 'ssh://allowed.example/r.git')
+    // insteadOf yalnız komut kapsamında (-c): yapılandırma dosyasında olsa izin listesi zaten reddederdi.
+    const w = wrapGit(f, 'git-inst.sh', `set -- -c 'url.file:///tmp/evil/.insteadOf=ssh://allowed.example/' "$@"`)
+    expect(git(f.repo, '-c', 'url.file:///tmp/evil/.insteadOf=ssh://allowed.example/', 'remote', 'get-url', 'origin').trim()).toBe('file:///tmp/evil/r.git')
+    expect(isAllowedOriginUrl('ssh://allowed.example/r.git')).toBe(true)
+    expect(await unsafeRepoFindings(f.repo, [], w)).toEqual(['remote.origin.url:effective', 'remote.origin.url:effective--push'])
+  })
+
+  it('isOwnHost sayısal IPv4 dalı: ondalık / onaltılık / sekizlik tek sayı origin reddedilir', () => {
+    for (const u of ['ssh://2130706433/r', 'ssh://0x7f000001/r', 'ssh://017700000001/r', '2130706433:r', 'git@0x7f000001:r']) expect(isAllowedOriginUrl(u), u).toBe(false)
+  })
+
+  it('assertRepoConfig readRepoSpecFile içinde: tehlikeli yapılandırma → UnsafeRepoConfigError (yol ve dal geçerli olsa bile)', async () => {
+    const f = fixture()
+    mkdirSync(join(f.repo, 'specs'))
+    writeFileSync(join(f.repo, 'specs', '0001-a.md'), '# a\n')
+    git(f.repo, 'add', '-A')
+    git(f.repo, 'commit', '-q', '-m', 'spec')
+    expect((await readRepoSpecFile(f.repo, 'main', 'specs/0001-a.md')).content).toBe('# a\n')
+    git(f.repo, 'config', 'core.hooksPath', '/tmp/evil')
+    await expect(readRepoSpecFile(f.repo, 'main', 'specs/0001-a.md')).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+  })
+
+  it('snapshotHolds → worktreeAttrsSafe: tarama sonrası, çağrıdan önce eklenen filter= .gitattributes yürütücüyü durdurur (config dosyaları aynı)', async () => {
+    const f = fixture()
+    const flag = join(f.base, 'raced-wattr')
+    const w = wrapGit(f, 'git-wattr.sh', `case " $* " in *" ls-tree "*) [ -e ${flag} ] || { echo '* filter=evil' > ${f.repo}/.gitattributes; touch ${flag}; };; esac`)
+    const head = git(f.repo, 'rev-parse', 'main').trim()
+    await expect(new GitCliExecutor(w).run({ actionId: 'a', kind: 'merge', params: { into: 'main', from: 'feat' }, repoPath: f.repo })).rejects.toBeInstanceOf(UnsafeRepoConfigError)
+    expect(existsSync(flag)).toBe(true)
+    expect(git(f.repo, 'rev-parse', 'main').trim()).toBe(head)
+  })
+
+  it('commondir katmanı 1 (varlık): `.git/commondir` = `.` git dizinini değiştirmez, yine de reddedilir', async () => {
+    const f = fixture()
+    writeFileSync(join(f.repo, '.git', 'commondir'), '.\n')
+    expect(git(f.repo, 'rev-parse', '--absolute-git-dir').trim()).toBe(git(f.repo, 'rev-parse', '--git-common-dir').trim()) // mismatch katmanları bunu görmez
+    expect(await unsafeRepoFindings(f.repo, [])).toEqual(['git_dir:commondir'])
+  })
+
+  it('commondir katmanı 2 (git_dir:mismatch): yalnız --absolute-git-dir başka yeri gösterir', async () => {
+    const f = fixture()
+    const w = wrapGit(f, 'git-abs.sh', `case " $* " in *" --absolute-git-dir "*) echo /elsewhere/.git; exit 0;; esac`)
+    expect(await unsafeRepoFindings(f.repo, [], w)).toEqual(['git_dir:mismatch'])
+  })
+
+  it('commondir katmanı 3 (git_dir:common_mismatch): yalnız --git-common-dir başka yeri gösterir', async () => {
+    const f = fixture()
+    const w = wrapGit(f, 'git-common.sh', `case " $* " in *" --git-common-dir "*) echo /elsewhere/.git; exit 0;; esac`)
+    expect(await unsafeRepoFindings(f.repo, [], w)).toEqual(['git_dir:common_mismatch'])
+  })
+})
+
+describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () => {
+  const own: string[] = []
+  for (const list of Object.values(networkInterfaces())) for (const i of list ?? []) if (i.family === 'IPv4' || i.family === 'IPv6') own.push(i.address)
+  const dec = (a: string): string => String(a.split('.').reduce((n, x) => n * 256 + Number(x), 0))
+
+  it('IPv4 biçimleri (ssh:// ve scp benzeri): onaltılık, sekizlik, kısa, ondalık, sıfır', () => {
+    const hosts = ['127.0.0.1', '127.1', '127.0.1', '0x7f.1', '0x7f.0.0.1', '0X7F.0.0.0x1', '0177.0.0.1', '0177.1', '2130706433', '0x7f000001', '017700000001', '0', '0.0', '0.0.0', '0.0.0.0', '0x0', '00', '0x', '0.0.0.0.', '127.255.255.254', '0.1.2.3']
+    for (const h of hosts) {
+      expect(isAllowedOriginUrl(`ssh://${h}/r`), `ssh://${h}/r`).toBe(false)
+      expect(isAllowedOriginUrl(`${h}:r`), `${h}:r`).toBe(false)
+      expect(isAllowedOriginUrl(`git@${h}:r`), `git@${h}:r`).toBe(false)
+    }
+  })
+
+  it('IPv6 biçimleri: ::, ::1, v4-eşlenmiş / v4-uyumlu loopback ve belirtilmemiş, bölge kimliği', () => {
+    const hosts = ['::', '::1', '0:0:0:0:0:0:0:1', '::ffff:0:0', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:7f00:0001', '::ffff:0.0.0.0', '::ffff:0:1', '::127.0.0.1', '::0.0.0.0', '0000::0001', '::1%lo0']
+    for (const h of hosts) {
+      expect(isAllowedOriginUrl(`ssh://[${h}]/r`), `ssh://[${h}]/r`).toBe(false)
+      expect(isAllowedOriginUrl(`https://[${h}]/r`), `https://[${h}]/r`).toBe(false)
+    }
+  })
+
+  it('makinenin kendi arayüz adresleri (IPv4 noktalı/ondalık/onaltılık, IPv6, v4-eşlenmiş) reddedilir', () => {
+    const v4 = own.filter((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a))
+    expect(own.length).toBeGreaterThan(0)
+    for (const a of v4) {
+      const hex = '0x' + Number(dec(a)).toString(16)
+      for (const h of [a, dec(a), hex, `::ffff:${a}`]) expect(isAllowedOriginUrl(h.includes(':') ? `ssh://[${h}]/r` : `ssh://${h}/r`), h).toBe(false)
+    }
+    for (const a of own.filter((x) => x.includes(':'))) expect(isAllowedOriginUrl(`ssh://[${a}]/r`), a).toBe(false)
+  })
+
+  it('genel adresler ve geçersiz sayısal biçimler (ad olarak) hâlâ izinli', () => {
+    for (const u of ['ssh://8.8.8.8/r', 'ssh://0x08080808/r', 'ssh://[2001:db8::1]/r', 'https://[2001:4860:4860::8888]/r', 'ssh://128.0.0.1/r', 'ssh://0xg.example/r', 'ssh://1.2.3.4.5/r', 'ssh://256.1/r', 'ssh://08.1/r', 'git@8.8.8.8:r', 'ssh://[::ffff:8.8.8.8]/r', 'ssh://[2::2]/r']) {
+      if (own.some((a) => u.includes(a))) continue
+      expect(isAllowedOriginUrl(u), u).toBe(true)
+    }
   })
 })

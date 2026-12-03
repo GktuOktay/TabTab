@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { hostname } from 'node:os'
+import { isIP } from 'node:net'
+import { hostname, networkInterfaces } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit } from './ports.js'
 
@@ -183,15 +184,76 @@ export function isAllowedOriginUrl(u: string): boolean {
   return m !== null && !isOwnHost(m[1]!)
 }
 
+/** inet_aton parçası: `0x`/`0X` onaltılık, baştaki `0` sekizlik, aksi halde onluk; geçersizse null. */
+function inetPart(s: string): number | null {
+  let v: number
+  if (/^0x[0-9a-f]*$/i.test(s)) v = s.length === 2 ? 0 : parseInt(s.slice(2), 16)
+  else if (/^0[0-7]*$/.test(s)) v = s === '0' ? 0 : parseInt(s, 8)
+  else if (/^[1-9][0-9]*$/.test(s)) v = parseInt(s, 10)
+  else return null
+  return Number.isSafeInteger(v) && v <= 0xffffffff ? v : null
+}
+
+/** inet_aton biçimi: 1-4 parça (a, a.b, a.b.c, a.b.c.d); son parça kalan baytları doldurur. Sayısal IPv4 değilse null. */
+function inetAton(h: string): number | null {
+  const parts = h.split('.')
+  if (parts.length > 4) return null
+  const n = parts.map(inetPart)
+  if (n.some((x) => x === null)) return null
+  const v = n as number[]
+  const last = v[v.length - 1]!
+  if (last >= 2 ** (8 * (5 - v.length))) return null
+  if (v.slice(0, -1).some((x) => x > 255)) return null
+  let r = last
+  v.slice(0, -1).forEach((x, i) => {
+    r += x * 2 ** (8 * (3 - i))
+  })
+  return r
+}
+
+/** Geçerli (net.isIP === 6) IPv6 metnini 8 gruba açar; bölge kimliği (`%eth0`) atılır, sondaki noktalı IPv4 iki gruba çevrilir. */
+function ip6Groups(addr: string): number[] {
+  let s = addr.replace(/%.*$/, '')
+  const m = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(s)
+  if (m) {
+    const v = inetAton(m[2]!) ?? 0
+    s = `${m[1]}${(v >>> 16).toString(16)}:${(v & 0xffff).toString(16)}`
+  }
+  const [head = '', tail] = s.split('::')
+  const h = head === '' ? [] : head.split(':')
+  const t = tail === undefined || tail === '' ? [] : tail.split(':')
+  const mid = tail === undefined ? [] : Array<string>(8 - h.length - t.length).fill('0')
+  return [...h, ...mid, ...t].map((x) => parseInt(x, 16))
+}
+
+const isBlockedV4 = (v: number): boolean => v >>> 24 === 127 || v >>> 24 === 0 || ownV4().has(v)
+
+function ownV4(): Set<number> {
+  const out = new Set<number>()
+  for (const list of Object.values(networkInterfaces())) for (const i of list ?? []) if (i.family === 'IPv4') out.add(inetAton(i.address) ?? -1)
+  return out
+}
+
 /**
- * S-21 (INFO): origin bu makineyi gösteremez; aksi halde push bu makinedeki bir depoya (ve onun hook'larına) gider.
- * `localhost`, `*.localhost`, `127.*`, `::1`, `0.0.0.0`, tek sayı IPv4 yazımları ve makinenin kendi adı. DNS ile loopback'e
- * çözülen başka adlar burada görülemez.
+ * S-21 (INFO), S-22: origin bu makineyi gösteremez; aksi halde push bu makinedeki bir depoya (ve onun hook'larına) gider.
+ * Reddedilenler: `localhost`, `*.localhost`, makinenin kendi adı; her inet_aton yazımındaki (`127.1`, `0x7f.1`, `2130706433`, sekizlik)
+ * loopback (127/8) ve belirtilmemiş/"bu ağ" (0/8) IPv4; `::`, `::1`, v4-eşlenmiş/uyumlu biçimleri; makinenin arayüz adresleri.
+ * ssh ve scp benzeri URL'ler "special" olmadığından WHATWG sayısal host'u normalleştirmez: burada yapılır. DNS ile loopback'e
+ * çözülen başka adlar görülemez.
  */
 function isOwnHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   const own = hostname().toLowerCase().replace(/\.$/, '')
-  return h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1' || /^::ffff:(127\.|7f)/.test(h) || h === '0.0.0.0' || /^(0x[0-9a-f]+|\d+)$/.test(h) || (own !== '' && (h === own || h === own.split('.')[0]))
+  if (h === 'localhost' || h.endsWith('.localhost') || (own !== '' && (h === own || h === own.split('.')[0]))) return true
+  if (isIP(h) === 6) {
+    const g = ip6Groups(h)
+    if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 0xffff)) return isBlockedV4(g[6]! * 65536 + g[7]!) // ::, ::1, ::a.b.c.d, ::ffff:a.b.c.d
+    const key = g.join(':')
+    for (const list of Object.values(networkInterfaces())) for (const i of list ?? []) if (i.family === 'IPv6' && isIP(i.address) === 6 && ip6Groups(i.address).join(':') === key) return true
+    return false
+  }
+  const v = inetAton(h)
+  return v !== null && isBlockedV4(v)
 }
 
 /** Taramanın tutarlı olduğu durum (S-18, S-19): parmak izi alınan dosyalar, değerleri ve yeniden okunacak çalışma ağacı attributes yolları. */
