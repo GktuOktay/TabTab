@@ -82,6 +82,9 @@ export class GitRepo {
   connectionByPath(repoPath: string): ConnectionRow | null {
     return (this.db.prepare('SELECT * FROM git_connection WHERE repo_path = ?').get(repoPath) as ConnectionRow | undefined) ?? null
   }
+  productPaths(): string[] {
+    return (this.db.prepare('SELECT repo_path FROM git_connection WHERE is_product = 1').all() as Array<{ repo_path: string }>).map((r) => r.repo_path)
+  }
   pollable(): ConnectionRow[] {
     return this.db.prepare("SELECT * FROM git_connection WHERE mode = 'poll' ORDER BY created_at").all() as ConnectionRow[]
   }

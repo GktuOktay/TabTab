@@ -1,4 +1,4 @@
-import { GitAction, GitBranch, GitCommit, GitConnection, GitPull, GitSyncResult, UpdateStatus, z } from '@tabtab/api-contract'
+import { GitAction, GitBranch, GitCommit, GitConnection, GitPull, GitSyncResult, RepoSpecFile, RepoSpecItem, RepoSpecList, UpdateStatus, z } from '@tabtab/api-contract'
 import { HttpClient } from '../../repo/http-client'
 import type { Result } from '../../repo/types'
 
@@ -11,6 +11,9 @@ export type GitBranchT = z.infer<typeof GitBranch>
 export type GitPullT = z.infer<typeof GitPull>
 export type GitActionT = z.infer<typeof GitAction>
 export type GitSyncResultT = z.infer<typeof GitSyncResult>
+export type RepoSpecItemT = z.infer<typeof RepoSpecItem>
+export type RepoSpecListT = z.infer<typeof RepoSpecList>
+export type RepoSpecFileT = z.infer<typeof RepoSpecFile>
 export type UpdateStatusT = z.infer<typeof UpdateStatus>
 
 export interface ConnectInput {
@@ -19,7 +22,13 @@ export interface ConnectInput {
   isProduct: boolean
 }
 
-export interface GitApi {
+/** D-2: salt okunur depo spec görünümü. GitApi'de isteğe bağlı: yoksa bölüm gösterilmez. */
+export interface RepoSpecsApi {
+  repoSpecs(projectId: string): Promise<Result<RepoSpecListT>>
+  repoSpecFile(projectId: string, path: string): Promise<Result<RepoSpecFileT>>
+}
+
+export interface GitApi extends Partial<RepoSpecsApi> {
   /** Bağlantı yoksa `data: null`. */
   connection(projectId: string): Promise<Result<GitConnectionT | null>>
   connect(projectId: string, input: ConnectInput): Promise<Result<GitConnectionT>>
@@ -50,6 +59,8 @@ export function createGitApi(client: HttpClient): GitApi {
     branches: (id) => list(`/projects/${id}/git/branches`, GitBranch),
     pulls: (id) => list(`/projects/${id}/git/pulls`, GitPull),
     actions: (id) => list(`/projects/${id}/git/actions`, GitAction),
+    repoSpecs: (id) => client.request('GET', `/projects/${id}/git/specs`, { schema: RepoSpecList }),
+    repoSpecFile: (id, path) => client.request('GET', `/projects/${id}/git/specs/file?path=${encodeURIComponent(path)}`, { schema: RepoSpecFile }),
     updateStatus: () => client.request('GET', '/system/update', { schema: UpdateStatus }),
   }
 }

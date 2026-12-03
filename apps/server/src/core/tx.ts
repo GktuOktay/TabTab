@@ -32,8 +32,16 @@ export interface Written<T> {
   auditId: string | null
 }
 
+interface Frame {
+  last: SealedAudit | null
+  touched: Map<string, { type: string; id: string }>
+}
+
 export class Uow {
   private sp = 0
+  /** İç içe `write` derinliği (0 = dışta). Dıştaki çağrı BEGIN/COMMIT, içtekiler SAVEPOINT/RELEASE/ROLLBACK TO kullanır. */
+  private depth = 0
+  private frame: Frame | null = null
 
   constructor(
     private readonly db: Db,
@@ -43,14 +51,40 @@ export class Uow {
     private readonly events?: EventService,
   ) {}
 
-  write<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
-    let last: SealedAudit | null = null
-    const touched = new Map<string, { type: string; id: string }>()
-    const tx: Tx = {
+  /**
+   * İç içe çağrı (spec Delta 2): SAVEPOINT açar; denetim satırı, olay ve COMMIT yalnız en dıştadır. İçteki hata yalnız iç kısmı
+   * geri alır ve yeniden fırlatılır; dıştaki yakalamazsa tamamı geri alınır.
+   */
+  private writeNested<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
+    const frame = this.frame!
+    const name = `uow${++this.sp}`
+    const lastBefore = frame.last
+    const touchedBefore = new Map(frame.touched)
+    const tx = this.makeTx(ctx, frame)
+    this.db.exec(`SAVEPOINT ${name}`)
+    this.depth++
+    try {
+      const value = fn(tx)
+      this.db.exec(`RELEASE ${name}`)
+      return { value, auditId: frame.last ? frame.last.id : null }
+    } catch (e) {
+      this.db.exec(`ROLLBACK TO ${name}`)
+      this.db.exec(`RELEASE ${name}`)
+      frame.last = lastBefore
+      frame.touched.clear()
+      for (const [k, v] of touchedBefore) frame.touched.set(k, v)
+      throw this.translate(e)
+    } finally {
+      this.depth--
+    }
+  }
+
+  private makeTx(ctx: WriteCtx, frame: Frame): Tx {
+    return {
       ctx,
       audit: (entry, opts) => {
-        touched.set(`${entry.recordType}:${entry.recordId}`, { type: entry.recordType, id: entry.recordId })
-        return (last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts))
+        frame.touched.set(`${entry.recordType}:${entry.recordId}`, { type: entry.recordType, id: entry.recordId })
+        return (frame.last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts))
       },
       attempt: (f) => {
         const name = `sp${++this.sp}`
@@ -66,7 +100,16 @@ export class Uow {
         }
       },
     }
+  }
+
+  write<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
+    if (this.depth > 0) return this.writeNested(ctx, fn)
+    const frame: Frame = { last: null, touched: new Map() }
+    const touched = frame.touched
+    const tx: Tx = this.makeTx(ctx, frame)
     this.db.exec('BEGIN IMMEDIATE')
+    this.frame = frame
+    this.depth = 1
     try {
       const value = fn(tx)
       if (this.events && touched.size > 0) {
@@ -76,11 +119,14 @@ export class Uow {
       }
       this.db.exec('COMMIT')
       this.events?.flush()
-      return { value, auditId: last ? (last as SealedAudit).id : null }
+      return { value, auditId: frame.last ? frame.last.id : null }
     } catch (e) {
       if (this.db.inTransaction) this.db.exec('ROLLBACK')
       this.events?.discard()
       throw this.translate(e)
+    } finally {
+      this.frame = null
+      this.depth = 0
     }
   }
 

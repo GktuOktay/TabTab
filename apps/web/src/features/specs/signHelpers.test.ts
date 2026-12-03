@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gateWriters, needsOsNotice } from './signHelpers'
+import { gateReportHash, gateWriters, needsOsNotice } from './signHelpers'
 
 describe('gateWriters (sunucudan gelen KR-1 alanları)', () => {
   const accounts = [{ id: 'appsec', tokens: [{ id: 'T1', prefix: 'tt_agent_01J9Z3' }] }]
@@ -18,5 +18,15 @@ describe('gateWriters (sunucudan gelen KR-1 alanları)', () => {
     expect(needsOsNotice({ gateIndependence: 'same_token' })).toBe(true)
     expect(needsOsNotice({ gateIndependence: 'independent' })).toBe(false)
     expect(needsOsNotice({})).toBe(false)
+  })
+})
+
+describe('gateReportHash (AC-15)', () => {
+  const hex = 'ab12cd34ef56' + '0'.repeat(52)
+  it('64 hex -> ilk 12 hane, eksik degil', () => {
+    expect(gateReportHash({ reportSha256: hex })).toEqual({ prefix: 'ab12cd34ef56', missing: false })
+  })
+  it('anahtar yok (sunucu null gondermez), null veya bos -> eksik', () => {
+    for (const g of [{}, { reportSha256: null }, { reportSha256: '' }]) expect(gateReportHash(g)).toEqual({ prefix: null, missing: true })
   })
 })

@@ -109,6 +109,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       const r = s.agents.authenticateBearer(bearer, 'rest')
       if (!r.ok) {
         request.log.warn({ reason: r.reason }, 'bearer rejected')
+        // agency-gate: süresi dolmuş/döndürülmüş token nedenini görür (REQ-10); diğer her red tekdüze.
+        if (r.publicReason) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', { reason: r.publicReason })
         throw unauthenticated()
       }
       reply.removeHeader('www-authenticate')

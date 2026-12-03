@@ -335,7 +335,7 @@ export interface Spec extends BaseRecord {
   status: 'draft' | 'review' | 'awaiting_signature' | 'signed' | 'changes_requested' | 'rejected'
   version: string
   lane: 0 | 1 | 2 | 3
-  gates: Array<{ name: GateName; status: GateStatus }>
+  gates: Array<{ name: GateName; status: GateStatus; reportSha256?: string | null }>
   findings: SpecFinding[]
   signature: SpecSignature | null
   /** Düşen imzalar (en yeni sonda). */

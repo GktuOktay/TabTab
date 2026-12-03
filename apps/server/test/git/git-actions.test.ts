@@ -1,6 +1,7 @@
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { call } from '../mcp/env.js'
-import { GitCliExecutor } from '../../src/git/cli.js'
+import { GitCliExecutor, UnsafeRepoConfigError } from '../../src/git/cli.js'
 import { body, etagOf, idemKey, problem } from '../work/env.js'
 import { git as g, gitEnv, type GitEnv } from './helpers.js'
 
@@ -180,12 +181,27 @@ describe('B4 gerçek git CLI yürütücüsü (yalnız geçici yerel depolar; ağ
     const conflict = await run('merge', { from: 'yok-dal', into: 'main' })
     expect(conflict.ok).toBe(false)
     expect((await run('push', { branch: 'main' })).ok).toBe(false) // origin tanımlı değil
-    // yerel çıplak uzak
+    // yerel çıplak uzak: yerel yol origin'i artık reddedilir (S-14)
     const bare = `${w.root}/uzak.git`
     g(w.root, 'init', '-q', '--bare', bare)
     g(repo, 'remote', 'add', 'origin', bare)
-    const pushed = await run('push', { branch: 'main' })
-    expect(pushed.ok, pushed.output).toBe(true)
+    const refused = await run('push', { branch: 'main' }).then(() => null, (e: unknown) => e)
+    expect(refused).toBeInstanceOf(UnsafeRepoConfigError)
+    expect((refused as UnsafeRepoConfigError).findings).toContain('remote.origin.url:transport')
+    // başarı: sahte `ssh` PATH'in başında, `ssh://tabtab-test.invalid<bare>` yerelde çalışır (host yok sayılır) (ağ yok)
+    g(repo, 'remote', 'set-url', 'origin', `ssh://tabtab-test.invalid${bare}`)
+    const fakeBin = `${w.root}/fakebin`
+    mkdirSync(fakeBin)
+    writeFileSync(`${fakeBin}/ssh`, '#!/bin/sh\nfor a; do last="$a"; done\nexec sh -c "$last"\n')
+    chmodSync(`${fakeBin}/ssh`, 0o755)
+    const oldPath = process.env.PATH
+    process.env.PATH = `${fakeBin}:${oldPath ?? ''}`
+    try {
+      const pushed = await run('push', { branch: 'main' })
+      expect(pushed.ok, pushed.output).toBe(true)
+    } finally {
+      process.env.PATH = oldPath
+    }
     expect(g(bare, 'rev-parse', 'main').trim()).toBe(g(repo, 'rev-parse', 'main').trim())
     expect((await ex.run({ actionId: 'ga2', kind: 'deploy', params: { target: 'staging', ref: 'main' }, repoPath: repo })).output).toMatch(/deploy_not_configured/)
   })

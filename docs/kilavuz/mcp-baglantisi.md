@@ -113,6 +113,38 @@ Doğrulama: `claude mcp list` içinde `tabtab ... connected` görünmeli. `stat 
 
 Yedek yol yalnız `headersHelper` çalışmıyorsa: `claude mcp add --transport http tabtab https://tabtab.home.arpa/mcp --header 'Authorization: Bearer <token>' --scope user`, sonra `chmod 600 ~/.claude.json`. Bu yolda token düz yazılır. Kullandıktan sonra token'ı iptal et.
 
+### Kapı ajanı: `agency-gate` rolü {#agency-gate}
+
+Ayarlar > Ajanlar > **Claude'u bağla**'da rol olarak `agency-gate` seçilirse TabTab, `agency-gate` adlı ayrı bir ajan için token verir (yoksa ajanı oluşturur). Bu kimlik yalnız kapı raporlarını yazar; `claude-code` kimliğinden ayrıdır, böylece bir ajan kendi işini onaylayamaz.
+
+- **Kapsam (sabit):** `read`, `write:comments` ve `gate:<kapı>`. Başka kapsam reddedilir; `read` zorunludur. `claude-code` rolü `gate:*` kapsamı alamaz.
+- **Süre:** 1 ile 90 gün; varsayılan 90.
+- **Projeler:** `*`. Yani token sonradan açılan projeler dahil her projenin iç kayıtlarını okuyabilir. Bu bilinçli kabul edildi (iki dokunuşta Pilot B hedefi). Sınırı: süre, yenileme ve aşağıdaki iptal adımları.
+- **Script:** yalnız token dosyasını ve başlık yardımcısını yazar, sonra başarıyı bildirir.
+- **Düz `http`:** loopback dışındaki `http` kaynağında `agency-gate` rolü reddedilir.
+- **Süre uyarısı:** token 14 gün içinde bitecekse Ajan paneli uyarır.
+
+#### Yenileme {#agency-gate-yenileme}
+
+1. Ajan panelinde `agency-gate` ile yeniden bağlan; komutu terminalde çalıştır.
+2. Kod kullanılınca bekleyen diğer `agency-gate` kodları düşer, onaylanmamış diğer kurulum token'ları iptal olur (`superseded`).
+3. Script başarıyı bildirince (confirm) eski `agency-gate` token'ları iptal olur (`rotated`). Önce değil: script yarıda kalırsa eski token çalışmaya devam eder.
+4. `claude-code` token'larına dokunulmaz.
+
+#### Bilinen sınır {#agency-gate-sinir}
+
+Aynı kullanıcıyla çalışan herhangi bir program token dosyasını okuyup `/mcp`'yi çağırabilir. Engeller: ajan kuralı (A-dep-1) şirketin ajanlarının dosyayı Read ve Bash ile okumasını kapatır; her kapı sonucu `reportSha256` ile bir rapora bağlanır ve imza kartında görünür, raporu sen yeniden hesaplayabilirsin. Kalan risk: kararlı bir aynı-kullanıcı programı (başka araç, yorumlayıcı, kopyalanmış dosya) token'ı kullanıp sahte raporun hash'ini gönderebilir; TabTab bunu ayırt edemez. Tam olarak durdurulmuş değil. Tespit: denetimdeki tokenId, kartın hash'i, senin rastgele kontrolün.
+
+#### İptal runbook'u {#agency-gate-iptal}
+
+Token sızdı ya da şüphelisin:
+
+1. Ayarlar > **Ajanlar** > `agency-gate` token'ı > **İptal**, gerekçe yaz.
+2. Ajanın bir sonraki çağrısı `401` döner; süresi dolmuş ya da yenilenmiş token için yanıt nedeni adıyla söyler. Kapı çalışması durur, bu beklenen davranıştır.
+3. Ajan panelinden `agency-gate` ile yeniden bağlan, komutu çalıştır, script'in başarıyı bildirdiğini (confirm) gör.
+4. Ayarlar > **Denetim**'de `agentTokenRevoked` satırını kontrol et: iptal ettiğin token için gerekçeyle bir kayıt olmalı; yenilemede `rotated` satırı da görünür.
+5. Sızıntı süresince yazılmış kapı sonuçlarına ve yorumlara bak: imza kartındaki hash ve tokenId ile doğrula.
+
 ### Ajan kiti {#ajan-kiti}
 
 Ajanın çalışma kuralları [Ajan standardı](/yardim/ajan-standardi) sayfasındadır. Hazır paket: `CLAUDE.md`, `mcp.json.example`, `headers.sh.example`, `ajan-kontrol-listesi.md`. Ayarlar > Ajanlar ve Ayarlar > Bağlanma'dan her proje için **Ajan kitini indir** (zip). Kitte token yoktur. API: `GET /projects/{id}/agent-kit` ve `GET /projects/{id}/agent-kit.zip`. Ajan tarafında `get_agent_guide` aynı metni verir.
@@ -145,6 +177,30 @@ Ayarlar > **Bağlanma** aynı adımları elle yapmak isteyenler için komutları
 - `claim_issue` yalnız Yapılacak durumundaki, engelsiz ve kimsenin üstlenmediği işi kilitler. Kira varsayılan 900 saniyedir. `renew_claim` ile uzatılır, `release_claim` ile bırakılır.
 - Netleştirme: `get_answers_since` bunu `kind: "clarification"` ile verir. Ajan `reply_to_question` ile yanıtlar.
 - Ajanın **olmayan** araçları: soru cevaplama, karar kabul etme, imza, onay kararı, silme, belge ya da diyagram değişikliğini uygulama. TabTab'ın ajan yüzeyinde sohbet aracı da yoktur.
+
+### Git deposu bağlama ayarları {#git-ortam}
+
+Sunucu ortam değişkenleri (dağıtımda `.env` dosyasına yazılır):
+
+| Değişken | Ne yapar | Örnek |
+|---|---|---|
+| `TABTAB_GIT_ROOT` | Klonların kökü. Bir proje yalnız bu dizinin altındaki bir klona bağlanabilir. | `/srv/tabtab/repos` |
+| `TABTAB_GIT_DENYLIST` | Virgülle ayrılmış **mutlak** yollar. Bu yollar ve altları hiçbir projeye bağlanamaz (`denylisted`). TabTab'ın kendi deposunu ve ürün depolarını buraya yazın. Göreli yol verilirse sunucu açılmaz. | `/srv/tabtab/app,/srv/tabtab/repos/urun` |
+| `TABTAB_GIT_EXECUTOR` | `real` (varsayılan) ya da `fake` (yalnız geliştirme/test; üretimde reddedilir). | `real` |
+
+Sunucu klonun yerel yapılandırmasını bir **izin listesine** göre denetler. Bu denetim push, merge ve tag'den önce, ayrıca her okumada (dallar, commit geçmişi, depo spec görünümü) yapılır. Klonun yerel (`.git/config`) yapılandırmasında yalnız şu anahtarlar bulunabilir:
+
+- `core.repositoryformatversion`, `core.bare`, `core.filemode`, `core.ignorecase`, `core.precomposeunicode`, `core.logallrefupdates` (`git init`/`git clone` bunları yazar)
+- `remote.origin.url` (tek değer), `remote.origin.fetch`
+- `branch.<dal>.remote` (değeri `origin` ya da `.`), `branch.<dal>.merge`
+
+Bunların dışındaki her anahtar (ör. `user.name`, `pull.rebase`, `url.*.insteadOf`, `core.worktree`, `core.hooksPath`, `diff.*`, `submodule.*`, `gpg.*`, `push.*`, `protocol.*`) ya da worktree kapsamlı her ayar klonu reddettirir. TabTab kendisi klonun yapılandırmasına hiçbir şey yazmaz. Kişisel ayarlarınızı klona değil, kendi genel `~/.gitconfig` dosyanıza yazın. TabTab'ın git çağrıları genel ve sistem yapılandırmasını okumaz (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`).
+
+**Origin yalnız `https://` ya da ssh olabilir** (`ssh://kullanıcı@host/yol` ya da `git@host:yol`). Yerel yol, `file://`, `ext::`, `git://`, `http://` ve diğer taşıma biçimleri reddedilir. `-` ile başlayan kullanıcı adı ve bu makineyi gösteren host (`localhost`, `127.*`, `::1`, makinenin kendi adı) da reddedilir. Hem yazılı adres hem de `git remote get-url origin` ile okunan etkin adres denetlenir.
+
+Ayrıca `.gitattributes` dosyalarında (çalışma ağacı, `info/attributes`, merge'de her iki dal) `filter=`/`merge=` varsa eylem başlamaz. Git dizini tam olarak `<klon>/.git` olmalıdır: `.git/commondir` ya da `.git/gitdir` varsa, ya da sertleştirilmiş `git rev-parse --absolute-git-dir` / `--git-common-dir` başka bir dizin gösteriyorsa (ör. `.git` geçersiz olduğu için git klon kökünü çıplak depo sayıp `<klon>/config` dosyasını okuyorsa) klon okumada da eylemde de reddedilir. Denetimden sonra ve her git çağrısından hemen önce git'in okuduğu yerel yapılandırma dosyaları (`git config --list --show-origin --local` çıktısındaki her dosya ile `.git/config` ve `.git/config.worktree`) ve `.git/info/attributes` dosyasının inode, boyut, mtime ve sha256 değerleri yeniden karşılaştırılır; çalışma ağacındaki `.gitattributes` dosyaları da `filter=`/`merge=` için yeniden okunur. Değişiklik varsa eylem durur. Kalan boşluk: bu son karşılaştırma ile git'in dosyaları okuması arasındaki çok kısa pencere ve bu sırada yeni açılan, önceden bilinmeyen iç içe bir `.gitattributes` dosyasıdır; ikisi de aynı işletim sistemi kullanıcısıyla çalışan bir yarışçı gerektirir. Okumalarda bu yeniden karşılaştırma yapılmaz; okumalar zaten `-c` bayraklarıyla sertleştirilmiştir.
+
+Reddedilen bir klonda işlem `unsafe_repo_config` hatasıyla başarısız olur. Hata, sorunlu anahtarları adlarıyla listeler. Ayarı `git config --unset <anahtar>` ile kaldırıp işlemi yeniden isteyin.
 
 ### Güvenilmeyen metin kuralı {#untrusted}
 

@@ -86,7 +86,7 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
     if (bearer !== undefined && hasCookie(request)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
     // Çerez yok sayılır; Bearer yoksa 401.
     if (bearer === undefined) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', {}, { 'www-authenticate': 'Bearer' })
-    const invalid = (): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', {}, { 'www-authenticate': 'Bearer error="invalid_token"' })
+    const invalid = (reason?: string): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', reason ? { reason } : {}, { 'www-authenticate': 'Bearer error="invalid_token"' })
     if (bearer === null) throw invalid()
     if (!sourceAllowed(request.ip)) {
       request.log.warn({ ip: request.ip }, 'mcp bearer rejected: source not allowed')
@@ -96,7 +96,8 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
     const r = services.agents.authenticateBearer(bearer, 'mcp')
     if (!r.ok) {
       request.log.warn({ reason: r.reason }, 'mcp bearer rejected')
-      throw invalid()
+      // agency-gate: süresi dolmuş/döndürülmüş token nedenini görür (REQ-10); diğer her red tekdüze.
+      throw invalid(r.publicReason)
     }
     request.mcpPrincipal = r.principal
     reply.header('cache-control', 'no-store')

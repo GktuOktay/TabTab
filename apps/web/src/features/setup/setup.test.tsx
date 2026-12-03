@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import type { AgentAccount } from '../../repo'
 import { ImportWizard } from './ImportWizard'
 import { PenpotWizard } from './PenpotWizard'
 import { SetupCodeHelp } from './panels'
@@ -11,6 +12,7 @@ import { encodeQr } from './qr'
 import { SetupGate } from './SetupGate'
 import { SetupResumeCard } from './SetupResumeCard'
 import { SetupWizard } from './SetupWizard'
+import { agencyGateExpiry, AGENCY_GATE_DEFAULT_SCOPES } from './AgentPanel.lib'
 import { createMockSetupApi, type SetupApi, type SetupEnvironmentT, type SetupStatusT } from './setupApi'
 import { SETUP_DONE_KEY } from './setupText'
 
@@ -18,6 +20,9 @@ const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data })
 
 const ENV_OK: SetupEnvironmentT = { ok: true, production: false, origin: 'http://localhost:5173', rpId: 'localhost', checks: [{ id: 'proxy', status: 'ok', code: 'ok' }, { id: 'tls', status: 'warn', code: 'origin_local_http' }, { id: 'rpid', status: 'ok', code: 'ok' }, { id: 'data', status: 'ok', code: 'ok' }, { id: 'backups', status: 'ok', code: 'ok' }, { id: 'anchors', status: 'ok', code: 'ok' }] }
 const ENV_BAD: SetupEnvironmentT = { ...ENV_OK, ok: false, checks: ENV_OK.checks.map((c) => (c.id === 'rpid' ? { ...c, status: 'fail' as const, code: 'rpid_mismatch' } : c)) }
+
+const accounts = vi.hoisted(() => ({ list: [] as unknown[] }))
+vi.mock('../../data', async (orig) => ({ ...(await orig<typeof import('../../data')>()), useAgentAccounts: () => ({ data: accounts.list as AgentAccount[], status: 'ready', error: null }) }))
 
 /** Mock API'yi geçersiz kılar; durum kaynağı mock'un belleğidir. */
 function api(over: Partial<SetupApi> = {}): SetupApi {
@@ -380,5 +385,95 @@ describe('sihirbaz yerleşimi', () => {
     expect(css).toMatch(/@media \(max-width: 760px\)[\s\S]*\.sw-tiles \{ grid-template-columns: minmax\(0, 1fr\)/)
     const auth = readFileSync('src/features/auth/auth.css', 'utf8')
     expect(/\.auth-page\s*\{([^}]*)\}/.exec(auth)![1]).toMatch(/overflow-y:\s*auto/)
+  })
+})
+
+describe('Ajan paneli: agency-gate (AC-12 UI, AC-18)', () => {
+  const GATE_OK = { agentId: 'agency-gate', tokenId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', command: "curl -fsSL 'http://localhost:7300/api/v1/setup/agency-gate-install?code=abc' | sh", expiresAt: '2026-11-23T10:10:00.000Z' }
+  const pick = async (a: SetupApi) => {
+    renderWizard(a, '/baslangic?s=ajan')
+    fireEvent.click(await screen.findByRole('radio', { name: /Agency gate/ }))
+  }
+  it('varsayilan: bes izin, kapi izinleri kapali (tiklanamaz), TTL 90', async () => {
+    expect(AGENCY_GATE_DEFAULT_SCOPES).toEqual(['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board'])
+    await pick(api())
+    expect(screen.getByText(/Tüm projeler · 90 gün geçerli · 5 izin/)).toBeTruthy()
+    for (const n of [/Kapı: appsec/, /Kapı: spec-critic/, /Kapı: architecture-board/]) expect((screen.getByRole('checkbox', { name: n }) as HTMLInputElement).disabled).toBe(true)
+  })
+  it('baglan: role agency-gate, 90 gun, tum projeler; basari: komut + kod suresi, token degeri yok', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => ok(GATE_OK))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    expect(await screen.findByText(/agency-gate-install/)).toBeTruthy()
+    expect(claudeConnect.mock.calls[0]![0]).toMatchObject({ role: 'agency-gate', projects: '*', ttlDays: 90, scopes: AGENCY_GATE_DEFAULT_SCOPES })
+    expect(screen.getByText(/10 dakika/)).toBeTruthy()
+    expect(screen.queryByText(/tt_agent_/)).toBeNull()
+  })
+  it('yukleniyor: dugme loading iken tekrar basilamaz', async () => {
+    let release!: () => void
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => new Promise((r) => { release = () => r(ok(GATE_OK)) }))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    await waitFor(() => expect((screen.getByRole('button', { name: /Agency gate'i bağla/ }) as HTMLButtonElement).disabled).toBe(true))
+    release()
+    await screen.findByText(/agency-gate-install/)
+  })
+  it('hata: insecure_origin -> "https ya da localhost" ve form korunur', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'insecure_origin', reason: 'x', status: 422 }))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    expect(((await screen.findByRole('alert')).textContent ?? '')).toMatch(/adres güvenli değil\. https ya da localhost/i)
+    expect(screen.getByRole('radio', { name: /Agency gate/ })).toHaveProperty('checked', true)
+  })
+  it('yetkisiz (401): giris istenir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'unauthorized', reason: 'x', status: 401 }))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    expect(((await screen.findByRole('alert')).textContent ?? '')).toMatch(/Oturumunuz kapalı\. Giriş yapıp yeniden deneyin\./)
+  })
+  it('forbidden (403): sabit "Yetkiniz yok." metni; ham gerekçe gösterilmez', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'SECRET-INTERNAL-DETAIL', status: 403 }))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    const t = (await screen.findByRole('alert')).textContent ?? ''
+    expect(t).toMatch(/Yetkiniz yok\./)
+    expect(t).not.toMatch(/SECRET-INTERNAL-DETAIL/)
+  })
+  it('önceden bağlanmış agency-gate token: gerçek bitiş ve 14 gün uyarısı listelenir; iptal edilmiş gösterilmez', async () => {
+    const day = 86_400_000
+    const tok = (id: string, d: number, over: Record<string, unknown> = {}) => ({ id, prefix: `tt_agent_${id}`, scopes: ['read'], projects: '*', expiresAt: new Date(Date.now() + d * day).toISOString(), lastUsedAt: null, revokedAt: null, pausedAt: null, ...over })
+    accounts.list = [{ id: 'agency-gate', displayName: 'Agency gate', pausedAt: null, tokens: [tok('old1', 5), tok('old2', 60), tok('gone', 3, { revokedAt: new Date().toISOString() })] }]
+    try {
+      await pick(api())
+      expect(await screen.findAllByText(/Son kullanma/)).toHaveLength(2)
+      expect(screen.getByText(/\(5 gün kaldı\)/)).toBeTruthy()
+      expect(screen.getByText(/\(60 gün kaldı\)/)).toBeTruthy()
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(screen.getByRole('alert').textContent).toMatch(/yakında doluyor/)
+    } finally {
+      accounts.list = []
+    }
+  })
+  it('bilinmeyen kod: genel metin, sunucu gerekçesi gösterilmez', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'weird', reason: 'SECRET-INTERNAL-DETAIL', status: 500 }))
+    await pick(api({ claudeConnect }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    const t = (await screen.findByRole('alert')).textContent ?? ''
+    expect(t).toMatch(/Bağlantı kurulamadı\. Yeniden deneyin\./)
+    expect(t).not.toMatch(/SECRET-INTERNAL-DETAIL/)
+  })
+  it('token satiri: son kullanma + ayni kullanici notu', async () => {
+    await pick(api({ claudeConnect: () => ok(GATE_OK) }))
+    fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
+    await screen.findByText(/agency-gate-install/)
+    expect(screen.getByText(/Son kullanma/)).toBeTruthy()
+    expect(screen.getByText(/aynı kullanıcıyla çalışan programlar/i)).toBeTruthy()
+  })
+  it('uyari 14 gunde baslar, 15te degil', () => {
+    const now = Date.parse('2026-12-01T00:00:00Z')
+    const at = (d: number) => new Date(now + d * 86_400_000).toISOString()
+    expect(agencyGateExpiry(at(15), now).warn).toBe(false)
+    expect(agencyGateExpiry(at(14), now).warn).toBe(true)
+    expect(agencyGateExpiry(at(-1), now)).toMatchObject({ warn: true, expired: true })
   })
 })

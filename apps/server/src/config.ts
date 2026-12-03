@@ -107,6 +107,12 @@ const schema = z.object({
   TABTAB_WEB_DIR: z.string().min(1).optional(),
   /** Git klonlarının kökü (salt okunur bağlanır); bağlantı yolları bunun altında olmalı. */
   TABTAB_GIT_ROOT: z.string().min(1).optional(),
+  /** D-3 (S-07): virgülle ayrılmış mutlak yollar; bu yollar (ve altları) bir projeye bağlanamaz (TabTab'ın kendi deposu, ürün depoları). */
+  TABTAB_GIT_DENYLIST: z
+    .string()
+    .transform((s) => s.split(',').map((p) => p.trim()).filter(Boolean))
+    .refine((l) => l.every((p) => p.startsWith('/')), { message: 'TABTAB_GIT_DENYLIST: mutlak yol listesi olmalı' })
+    .default([]),
   /** `fake`: yalnız geliştirme/test (üretimde reddedilir); eylemler yürütülmez, kayıt dosyasına yazılır. */
   TABTAB_GIT_EXECUTOR: z.enum(['real', 'fake']).default('real'),
   /** WP-9: Penpot adresi (kurulum sihirbazındaki ayarın üstüne geçer). Belirteç: ya dosya yolu ya ortam değişkeni; API'den asla dönmez. */
@@ -164,6 +170,8 @@ export type Config = Readonly<{
   digest: { enabled: boolean; day: number; hour: number; minute: number; timezone: string }
   webDir?: string
   gitRoot: string
+  /** Bağlanması yasak yollar (`TABTAB_GIT_DENYLIST`). */
+  gitDenylist: string[]
   gitExecutor: 'real' | 'fake'
   penpotUrl?: string
   penpotTokenFile?: string
@@ -242,6 +250,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     digest: { enabled: v.TABTAB_DIGEST === 'on', day: v.TABTAB_DIGEST_DAY, hour: Number(v.TABTAB_DIGEST_TIME.slice(0, 2)), minute: Number(v.TABTAB_DIGEST_TIME.slice(3, 5)), timezone: v.TABTAB_DIGEST_TZ },
     ...(v.TABTAB_WEB_DIR !== undefined ? { webDir: v.TABTAB_WEB_DIR } : {}),
     gitRoot: v.TABTAB_GIT_ROOT ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/repos`,
+    gitDenylist: v.TABTAB_GIT_DENYLIST,
     gitExecutor: v.TABTAB_GIT_EXECUTOR,
     ...(v.TABTAB_PENPOT_URL !== undefined ? { penpotUrl: v.TABTAB_PENPOT_URL } : {}),
     ...(v.TABTAB_PENPOT_TOKEN_FILE !== undefined ? { penpotTokenFile: v.TABTAB_PENPOT_TOKEN_FILE } : {}),

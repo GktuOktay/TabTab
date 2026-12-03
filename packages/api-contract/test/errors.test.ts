@@ -8,7 +8,7 @@ const SPEC_20_6 = [
   'not_found', 'rule_violation', 'version_conflict', 'idempotency_in_flight', 'idempotent_replay_secret', 'enroll_used',
   'precondition_failed', 'unsupported_media_type',
   'validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid',
-  'precondition_required', 'idempotency_required', 'rate_limited', 'maintenance', 'not_ready',
+  'precondition_required', 'idempotency_required', 'rate_limited', 'maintenance', 'not_ready', 'upstream_error',
 ]
 
 describe('§20.6 hata kodları', () => {
@@ -22,15 +22,23 @@ describe('§20.6 hata kodları', () => {
     expect(STATUS_BY_CODE.precondition_failed).toBe(412)
     expect(STATUS_BY_CODE.idempotency_required).toBe(428)
     expect(STATUS_BY_CODE.not_ready).toBe(503)
+    expect(STATUS_BY_CODE.upstream_error).toBe(502)
     for (const [status, codes] of Object.entries(ERROR_CODES_BY_STATUS)) for (const c of codes) expect(STATUS_BY_CODE[c]).toBe(Number(status))
   })
   it('rule_violation alt kodları tabloyla aynı', () => {
     expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
-      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired'].sort(),
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed'].sort(),
     )
   })
   it('ErrorCode bilinmeyen kodu reddeder', () => {
     expect(ErrorCode.safeParse('nope').success).toBe(false)
+  })
+})
+
+describe('Problem şeması: git alt kodları', () => {
+  it('502 upstream_error + git_read_failed kabul edilir', () => {
+    const p = { type: 'urn:tabtab:problem:upstream_error', title: 'Bad gateway', status: 502, code: 'upstream_error', subcode: 'git_read_failed', detail: 'x' }
+    expect(Problem.safeParse(p).success).toBe(true)
   })
 })
 

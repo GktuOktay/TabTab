@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { ConnectGitInput, CreateReleaseNotesInput, ListGitCommitsQuery, RequestGitActionInput, SetGithubRepoInput } from '@tabtab/api-contract'
+import { ConnectGitInput, CreateReleaseNotesInput, ListGitCommitsQuery, RepoSpecFileQuery, RequestGitActionInput, SetGithubRepoInput } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -26,6 +26,8 @@ export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return { items: git.commits(principalOf(request), param(request), q) }
   })
   app.get(`${P}/branches`, { config: G('git_branch') }, async (request) => ({ items: git.branches(principalOf(request), param(request)) }))
+  app.get(`${P}/specs`, { config: G('git_spec') }, async (request) => git.repoSpecs(principalOf(request), param(request)))
+  app.get(`${P}/specs/file`, { config: G('git_spec') }, async (request) => git.repoSpecFile(principalOf(request), param(request), parse(RepoSpecFileQuery, request.query).path))
   app.get(`${P}/pulls`, { config: G('git_pull') }, async (request) => ({ items: git.pulls(principalOf(request), param(request)) }))
   app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: git.actions(principalOf(request), param(request)) }))
   app.post(`${P}/actions`, { config: { action: 'requestGitAction', recordType: 'git_action', idem: 'create' } }, async (request, reply) => {

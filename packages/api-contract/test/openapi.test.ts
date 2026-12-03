@@ -47,7 +47,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/notification-prefs'], ['put', '/notification-prefs'], ['get', '/notification-external'], ['post', '/notification-external/test'], ['get', '/dashboard/summary'], ['get', '/projects/summary'], ['get', '/projects/{id}/overview'], ['get', '/cycles/summary'], ['get', '/modules/summary'], ['get', '/plan/summary'], ['get', '/questions/{id}/neighbors'], ['get', '/decisions/{id}/neighbors'], ['get', '/refs'], ['get', '/deliveries/{id}/context'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
       ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects', 'requirements', 'risks', 'deliveries', 'reports', 'goals', 'work-packages'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
       ['get', '/projects/{id}/git'], ['put', '/projects/{id}/git'], ['delete', '/projects/{id}/git'], ['post', '/projects/{id}/git/sync'], ['get', '/projects/{id}/git/commits'], ['get', '/projects/{id}/git/branches'],
-      ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
+      ['get', '/projects/{id}/git/specs'], ['get', '/projects/{id}/git/specs/file'], ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
       ...['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries', 'reports'].flatMap((t) => [['get', `/${t}`], ['get', `/${t}/{id}`], ['post', `/${t}`]] as Array<[string, string]>),
       ...['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries'].map((t) => ['patch', `/${t}/{id}`] as [string, string]),
       ['post', '/reports/{id}:mark-read'],
@@ -85,7 +85,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // Taşıma paketi (spec-0008)
       ['post', '/exports'], ['get', '/exports/{id}'], ['get', '/exports/{id}/events'], ['get', '/exports/{id}/download'], ['post', '/imports'], ['get', '/imports/{id}'], ['post', '/imports/{id}/apply'], ['get', '/imports/{id}/events'], ['get', '/imports/{id}/job'], ['delete', '/imports/{id}'],
       // İlk kurulum sihirbazı (setup)
-      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'], ['post', '/setup/claude-connect'], ['get', '/setup/claude-install'],
+      ['get', '/setup'], ['get', '/setup/environment'], ['get', '/setup/backup'], ['post', '/setup/backup:test'], ['post', '/setup/steps/{id}:complete'], ['post', '/setup/steps/{id}:skip'], ['put', '/setup/steps/{id}/data'], ['get', '/setup/agent-test'], ['post', '/setup/claude-connect'], ['get', '/setup/claude-install'], ['post', '/setup/agency-gate/confirm'],
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)
@@ -126,5 +126,13 @@ describe('openapi.json', () => {
     const { readFileSync } = await import('node:fs')
     const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8')) as unknown
     expect(committed).toEqual(JSON.parse(JSON.stringify(doc)))
+  })
+})
+
+describe('git spec uçları 502 (Delta 3)', () => {
+  it('liste ve dosya uçları 502 Problem yanıtı bildirir', () => {
+    const doc = JSON.parse(JSON.stringify(generateOpenApiDocument())) as { paths: Record<string, { get: { responses: Record<string, unknown> } }> }
+    expect(doc.paths['/projects/{id}/git/specs']!.get.responses['502']).toBeDefined()
+    expect(doc.paths['/projects/{id}/git/specs/file']!.get.responses['502']).toBeDefined()
   })
 })

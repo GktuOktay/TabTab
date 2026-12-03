@@ -6,6 +6,8 @@ import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import { AppError } from '../http/problem.js'
+import type { GitService } from '../git/service.js'
 import type { DocsService } from '../docs/service.js'
 import type { MiscService } from '../misc/service.js'
 import type { IssueService } from '../work/issues.js'
@@ -36,10 +38,17 @@ const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim(
 /** Gösterilen rota yalnız yoldur: sorgu ve parça (belirteç taşıyabilir) atılır. */
 const cleanRoute = (r: string): string => r.split(/[?#]/)[0]!.slice(0, 300)
 
+/** D-3: depo aşamasında hata; alt kod yalnız CEO bildirimine gider. */
+class RepoPhaseError extends Error {
+  constructor(readonly subcode: string) {
+    super(`git:${subcode}`)
+  }
+}
+
 export class CaptureService {
   constructor(
     private readonly d: CoreDeps,
-    private readonly x: { projects: ProjectService; issues: IssueService; misc: MiscService; docs: DocsService; approvals: ApprovalService },
+    private readonly x: { projects: ProjectService; issues: IssueService; misc: MiscService; docs: DocsService; approvals: ApprovalService; git: GitService },
   ) {
     x.approvals.onEnvelopeDecided((id, decision) => this.onDecided(id, decision))
   }
@@ -138,11 +147,22 @@ export class CaptureService {
   request(ctx: WriteCtx, anchorProject: string, input: z.infer<typeof RequestProjectInput>): Written<{ requestId: string; approvalId: string; approvalKey: string }> {
     const anchor = mustProject(this.d.repo, Scope.of(ctx.principal), anchorProject)
     unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, this.d.repo.takenProjectCodes()))
+    // D-3 (S-07): ajana yalnız genel `invalid_repo_path` döner (dosya sistemi yoklaması yok); alt kod CEO bildirimindedir.
+    let repoLine = ''
+    if (input.repoPath !== undefined) {
+      const branch = input.defaultBranch ?? 'main'
+      const r = this.x.git.inspectRepo(input.repoPath, { branch })
+      if (!r.ok) {
+        this.d.notifications.notify({ event: 'info', title: `Proje isteği reddedildi (${input.code}): geçersiz depo yolu, ${r.subcode}`, projectId: anchor.id, toPath: '/projeler', record: null })
+        throw new AppError(422, 'invalid_repo_path', 'Invalid repository path', 'The repository path cannot be used.')
+      }
+      repoLine = ` repo: ${r.path} @ ${branch}`
+    }
     const requestId = this.d.ids.next('pq')
     const by = actorLabel(ctx.principal)
     const w = this.x.approvals.create(
       ctx,
-      { projectId: anchor.id, type: 'push', action: `Yeni proje aç: ${input.code} — ${oneLine(input.title, 80)}`, impact: `${input.code} kodlu yeni proje açılır (yedi durum, etiketler, ilk faz, müşteri ve teknik plan taslağı). Silinemez, arşivlenebilir.`, reversible: false, evidence: [`project_request:${requestId}`, `code:${input.code}`, `by:${by}`] },
+      { projectId: anchor.id, type: 'push', action: `Yeni proje aç: ${input.code} — ${oneLine(input.title, 80)}`, impact: `${input.code} kodlu yeni proje açılır (yedi durum, etiketler, ilk faz, müşteri ve teknik plan taslağı). Silinemez, arşivlenebilir.${repoLine}`, reversible: false, evidence: [`project_request:${requestId}`, `code:${input.code}`, `by:${by}`] },
       (_tx, ap) => {
         const now = this.d.clock.nowIso()
         this.d.db.prepare('INSERT INTO project_request (id, approval_id, params_json, status, project_id, result, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)').run(requestId, ap.id, JSON.stringify(input), 'requested', by, now, now)
@@ -167,15 +187,36 @@ export class CaptureService {
       return
     }
     const sys: WriteCtx = { principal: { kind: 'system', job: 'project-request' } satisfies Principal, requestId: null }
+    const input = JSON.parse(pr.params_json) as z.infer<typeof RequestProjectInput>
+    // D-3: proje + git bağlantısı + durum + denetim TEK işlemde; hata hepsini geri alır (AC-24). Bildirim COMMIT sonrası.
     try {
-      const input = JSON.parse(pr.params_json) as z.infer<typeof RequestProjectInput>
-      const r = this.init(sys, { ...input, withPlanDocs: true })
-      set('created', r.value.projectId, null)
-      this.d.uow.write(sys, (tx) => {
-        tx.audit({ action: 'createProject', recordType: 'project_request', recordId: pr.id, summary: `Proje isteği onaylandı ve açıldı: ${r.value.code}`, payload: { projectId: r.value.projectId } })
-        this.d.notifications.notify({ event: 'info', title: `Proje açıldı: ${r.value.code}`, projectId: r.value.projectId, toPath: '/projeler', record: null })
+      const r = this.d.uow.write(sys, (tx) => {
+        let repoPath: string | undefined
+        const branch = input.defaultBranch ?? 'main'
+        if (input.repoPath !== undefined) {
+          const chk = this.x.git.inspectRepo(input.repoPath, { branch })
+          if (!chk.ok) throw new RepoPhaseError(chk.subcode)
+          repoPath = chk.path
+        }
+        const out = this.init(sys, { ...input, withPlanDocs: true })
+        if (repoPath !== undefined) {
+          try {
+            this.x.git.connect(sys, out.value.projectId, { repoPath, defaultBranch: branch, mode: 'poll', isProduct: false })
+          } catch (e) {
+            throw new RepoPhaseError(e instanceof AppError && typeof e.extra?.['subcode'] === 'string' ? (e.extra['subcode'] as string) : 'connect_failed')
+          }
+        }
+        if (!set('created', out.value.projectId, null)) throw new Error('request_not_pending')
+        tx.audit({ action: 'createProject', recordType: 'project_request', recordId: pr.id, summary: `Proje isteği onaylandı ve açıldı: ${out.value.code}`, payload: { projectId: out.value.projectId } })
+        return out.value
       })
+      this.d.notifications.notify({ event: 'info', title: `Proje açıldı: ${r.value.code}`, projectId: r.value.projectId, toPath: '/projeler', record: null })
     } catch (e) {
+      if (e instanceof RepoPhaseError) {
+        set('failed', null, 'git:invalid_repo_path')
+        this.d.notifications.notify({ event: 'info', title: `Proje isteği başarısız (${input.code}): depo bağlanamadı, ${e.subcode}`, projectId: null, toPath: '/projeler', record: null })
+        return
+      }
       set('failed', null, (e instanceof Error ? e.message : 'error').slice(0, 300))
     }
   }

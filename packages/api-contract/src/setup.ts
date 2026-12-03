@@ -81,9 +81,16 @@ export const SetupSkipInput = z.strictObject({ reason: z.string().trim().max(300
 
 /* ---------- Claude tek tık bağlantısı ---------- */
 
-/** Tüm alanlar isteğe bağlı: boşsa tüm projeler, 365 gün, kapı olmayan tüm izinler. */
+/** Bağlantı rolü: `claude-code` (varsayılan) ya da kapı sonuçlarını yazan `agency-gate` kimliği. */
+export const ClaudeConnectRole = z.enum(['claude-code', 'agency-gate']).openapi('ClaudeConnectRole')
+
+/**
+ * Tüm alanlar isteğe bağlı. `claude-code`: boşsa tüm projeler, 365 gün, kapı olmayan tüm izinler; kapı izni 422.
+ * `agency-gate`: izinler sabit listenin alt kümesi ve `read` içerir (varsayılan tümü), süre 1..90 (90), projeler `*`; http + loopback dışı origin 422 `insecure_origin`.
+ */
 export const ClaudeConnectInput = z
   .strictObject({
+    role: ClaudeConnectRole.optional(),
     scopes: z.array(Scope).min(1).max(16).optional(),
     projects: ProjectAccess.optional(),
     ttlDays: z.number().int().min(1).max(365).optional(),

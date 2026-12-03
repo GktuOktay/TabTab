@@ -7,6 +7,8 @@ import { Comment } from './questions.js'
 export const SpecStatus = z.enum(['draft', 'review', 'awaiting_signature', 'signed', 'changes_requested', 'rejected'])
 /** `session`: oturumlu süper admin imzası (ADR-0008); `passkey`: isteğe bağlı WebAuthn; `demo`: örnek (geçerli sayılmaz). */
 export const SignatureMethod = z.enum(['session', 'passkey', 'demo'])
+/** REQ-12: rapor özeti, 64 küçük harf hex (SHA-256). */
+export const ReportSha256 = z.string().regex(/^[0-9a-f]{64}$/, 'reportSha256 must be 64 lowercase hex')
 export const GateIndependence = z.enum(['independent', 'same_token', 'same_os_user'])
 export const Severity = z.enum(['low', 'medium', 'high'])
 export const BODY_HASH_PATTERN = /^[0-9a-f]{64}$/
@@ -42,7 +44,7 @@ export const Spec = z
     versionN: z.number().int().min(1),
     versionLabel: z.string(),
     lane: Lane,
-    gates: z.array(z.strictObject({ name: GateName, status: GateStatus })),
+    gates: z.array(z.strictObject({ name: GateName, status: GateStatus, reportSha256: ReportSha256.nullable().optional() })),
     findings: z.array(SpecFinding),
     signature: SpecSignatureView.nullable(),
     signatureHistory: z.array(RevokedSignatureView),
@@ -82,7 +84,7 @@ export const ReviseSpecResponse = z
 const GateFinding = z.strictObject({ severity: Severity, text: z.string().trim().min(1).max(2000) })
 /** `passed` bulgu taşıyamaz, `failed` en az bir bulgu ister (K-7). */
 export const GateResultInput = z
-  .strictObject({ status: z.enum(['passed', 'failed']), findings: z.array(GateFinding).max(50).optional(), note: Reason.optional() })
+  .strictObject({ status: z.enum(['passed', 'failed']), findings: z.array(GateFinding).max(50).optional(), note: Reason.optional(), reportSha256: ReportSha256.optional() })
   .superRefine((v, ctx) => {
     const n = v.findings?.length ?? 0
     if (v.status === 'passed' && n > 0) ctx.addIssue({ code: 'custom', message: 'passed bulgu taşıyamaz', path: ['findings'] })

@@ -34,3 +34,9 @@ export const needsOsNotice = (spec: Pick<SpecView, 'gateIndependence'>): boolean
 export const previousSigned = (spec: Pick<SpecView, 'signatureHistory' | 'version' | 'versionN'>) =>
   spec.versionN > 1 ? ([...spec.signatureHistory].reverse().find((h) => h.version !== spec.version) ?? null) : null
 
+
+/** Imza kartı: kapı raporunun SHA-256 öneki (AC-15). Sunucu karma yoksa `reportSha256` anahtarını hiç göndermez; null/boş da eksik sayılır. */
+export function gateReportHash(g: { reportSha256?: string | null }): { prefix: string | null; missing: boolean } {
+  const h = g.reportSha256
+  return typeof h === 'string' && h.length > 0 ? { prefix: h.slice(0, 12), missing: false } : { prefix: null, missing: true }
+}

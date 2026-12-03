@@ -12,7 +12,7 @@ export type SetupEnvironmentT = z.infer<typeof SetupEnvironment>
 export type SetupBackupT = z.infer<typeof SetupBackup>
 export type SetupBackupTestT = z.infer<typeof SetupBackupTestResult>
 export type ClaudeConnectT = z.infer<typeof ClaudeConnectResult>
-export interface ClaudeConnectOptions { scopes?: string[]; projects?: string[] | '*'; ttlDays?: number }
+export interface ClaudeConnectOptions { role?: 'claude-code' | 'agency-gate'; scopes?: string[]; projects?: string[] | '*'; ttlDays?: number }
 export type AgentWatchEvent = 'connected' | 'timeout' | 'error'
 
 export interface SetupApi {

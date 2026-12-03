@@ -1,0 +1,1 @@
+{"version":1,"toolCount":3,"sha256":"y","totalSchemaBytes":32,"tools":[{"name":"alpha","readOnly":true,"inputSchemaSha":"a1","schemaBytes":10},{"name":"beta","readOnly":true,"inputSchemaSha":"b2","schemaBytes":12},{"name":"delta","readOnly":false,"inputSchemaSha":"d1","schemaBytes":10}]}
