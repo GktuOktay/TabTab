@@ -474,6 +474,11 @@ describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () 
     }
   })
 
+  it('S-22a: 32 bit üstü sayısal parçalar (macOS çözücüsü sarar) fail closed reddedilir; 16843009 izinli', () => {
+    for (const u of ['ssh://git@6425673729/r.git', 'git@6425673729:r.git', 'ssh://0x17f000001/r', 'ssh://4294967296/r', 'ssh://040000000001/r', 'ssh://0x10000007f000001/r']) expect(isAllowedOriginUrl(u), u).toBe(false)
+    expect(isAllowedOriginUrl('ssh://16843009/r')).toBe(true)
+  })
+
   it('IPv6 biçimleri: ::, ::1, v4-eşlenmiş / v4-uyumlu loopback ve belirtilmemiş, bölge kimliği', () => {
     const hosts = ['::', '::1', '0:0:0:0:0:0:0:1', '::ffff:0:0', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:7f00:0001', '::ffff:0.0.0.0', '::ffff:0:1', '::127.0.0.1', '::0.0.0.0', '0000::0001', '::1%lo0']
     for (const h of hosts) {
