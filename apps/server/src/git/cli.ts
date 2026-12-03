@@ -257,17 +257,9 @@ function isOwnHost(host: string): boolean {
   return isBlockedV4(v)
 }
 
-/** Tüm parçalar sayısal (`0x..`/onluk/sekizlik) ve en az biri 32 bit'e sığmıyor: çözücü sarıp loopback'e çevirebilir. */
+/** S-22a: tüm parçalar sayısal görünüyor ama inetAton çözemedi (32 bit taşması, geçersiz sekizlik, 5+ parça): çözücü sarabilir, fail closed. */
 function overflowsInet(h: string): boolean {
-  const parts = h.split('.')
-  if (parts.length > 4 || !parts.every((x) => /^(0x[0-9a-f]*|\d+)$/i.test(x))) return false
-  return parts.some((x) => {
-    try {
-      return BigInt(/^0x$/i.test(x) ? 0 : /^0x/i.test(x) ? x : /^0\d*$/.test(x) && x.length > 1 ? '0o' + x.slice(1) : x) > 0xffffffffn
-    } catch {
-      return false // 8/9 içeren sekizlik (`08.1`): geçersiz biçim, taşma değil; mevcut davranış (ad) korunur
-    }
-  })
+  return h.split('.').every((x) => /^(0x[0-9a-f]*|\d+)$/i.test(x))
 }
 
 /** Taramanın tutarlı olduğu durum (S-18, S-19): parmak izi alınan dosyalar, değerleri ve yeniden okunacak çalışma ağacı attributes yolları. */

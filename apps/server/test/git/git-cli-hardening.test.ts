@@ -475,7 +475,7 @@ describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () 
   })
 
   it('S-22a: 32 bit üstü sayısal parçalar (macOS çözücüsü sarar) fail closed reddedilir; 16843009 izinli', () => {
-    for (const u of ['ssh://git@6425673729/r.git', 'git@6425673729:r.git', 'ssh://0x17f000001/r', 'ssh://4294967296/r', 'ssh://040000000001/r', 'ssh://0x10000007f000001/r']) expect(isAllowedOriginUrl(u), u).toBe(false)
+    for (const u of ['ssh://git@6425673729/r.git', 'git@6425673729:r.git', 'ssh://0x17f000001/r', 'ssh://4294967296/r', 'ssh://040000000001/r', 'ssh://0x10000007f000001/r', 'ssh://256.1/r', 'ssh://08.1/r', 'ssh://1.2.3.4.5/r']) expect(isAllowedOriginUrl(u), u).toBe(false)
     expect(isAllowedOriginUrl('ssh://16843009/r')).toBe(true)
   })
 
@@ -498,7 +498,7 @@ describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () 
   })
 
   it('genel adresler ve geçersiz sayısal biçimler (ad olarak) hâlâ izinli', () => {
-    for (const u of ['ssh://8.8.8.8/r', 'ssh://0x08080808/r', 'ssh://[2001:db8::1]/r', 'https://[2001:4860:4860::8888]/r', 'ssh://128.0.0.1/r', 'ssh://0xg.example/r', 'ssh://1.2.3.4.5/r', 'ssh://256.1/r', 'ssh://08.1/r', 'git@8.8.8.8:r', 'ssh://[::ffff:8.8.8.8]/r', 'ssh://[2::2]/r']) {
+    for (const u of ['ssh://8.8.8.8/r', 'ssh://0x08080808/r', 'ssh://[2001:db8::1]/r', 'https://[2001:4860:4860::8888]/r', 'ssh://128.0.0.1/r', 'ssh://0xg.example/r', 'git@8.8.8.8:r', 'ssh://[::ffff:8.8.8.8]/r', 'ssh://[2::2]/r']) {
       if (own.some((a) => u.includes(a))) continue
       expect(isAllowedOriginUrl(u), u).toBe(true)
     }
