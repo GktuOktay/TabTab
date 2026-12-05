@@ -4,7 +4,7 @@ import { Nonce, AssertionResponse } from './system.js'
 // Onay politikaları (WP-14, F-111). Türler ve kipler `@tabtab/domain` kural dosyasıyla aynıdır (sunucu testi eşitliği doğrular).
 // Politikayı yalnız CEO değiştirir (oturum yeter; ADR-0008); ajan yalnız okur (`GET /approval-policies`, MCP `get_approval_policy`).
 
-export const PolicyKind = z.enum(['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change']).openapi('PolicyKind')
+export const PolicyKind = z.enum(['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change', 'agent_project_create']).openapi('PolicyKind')
 /** session = CEO oturum onayı (varsayılan), webauthn = isteğe bağlı ek sıkılık (passkey şart), auto = onay gerekmez. */
 export const PolicyMode = z.enum(['webauthn', 'session', 'auto']).openapi('PolicyMode')
 
