@@ -68,6 +68,8 @@ Kaynak: `specs/done/0010-yerel-http-oturum-cerezi.md` (spec 25 KB sınırı: §2
 | A-4 | INFO | Belirsiz (400) istekte de aday oturumların son görülme zamanı yenilenebilir; 4 değer sınırı bunu sınırlar | Kabul |
 | S-10 | INFO | >4 değer → 400, yalnız istemcinin kendini kilitlemesi | Kabul (AppSec) |
 | Q-1 | INFO | /mcp'de değer sınırı yok; orada çerez kimlik için kullanılmıyor, DB sorgusu yok | Kabul (QA) |
-| A-6 | INFO | Sunucu test takımında bir kez görülen başarısızlık | Tekrarlanmadı: 21fb428 üzerinde 10 tam koşu + 2 karışık sıra koşusu yeşil, son 30 CI koşusunda sunucu testi hatası yok. Şüpheli (doğrulanmadı): test/audit/verify-job.test.ts:122-131 zamanlamaya duyarlı. Tekrarlarsa dosya adı yakalanacak. Kapatıldı (izleniyor) |
+| A-6 | INFO | Sunucu test takımında bir kez görülen başarısızlık | Tekrarlanmadı: 21fb428 üzerinde 10 tam koşu + 2 karışık sıra koşusu yeşil, son 30 CI koşusunda sunucu testi hatası yok. Şüpheli (doğrulanmadı): test/audit/verify-job.test.ts:122-131 zamanlamaya duyarlı. Tekrarlarsa dosya adı yakalanacak. Kapatıldı (izleniyor). Sertleştirme: ee601b3 (olay döngüsü testi setImmediate sayacıyla belirlenimci; 20 ardışık koşu yeşil) |
 | A-7 | INFO | backend-mimarisi.md "passkey; parola yok" ifadesi ADR-0008 ile çelişiyor (0010 öncesi) | Kapatıldı (6e78de6) |
 | E2E | INFO | tab-shortcuts.spec.ts:42 main'de de başarısız (0f54708) | Kapsam dışı, ayrı iş |
+
+A-6 (WebKit CI'da yok) çözüldü: 381c263 ile `webkit` projesi CI e2e matrisine eklendi.
