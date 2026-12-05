@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
 import { identityEnv, type Env, type OptionsBody } from './env.js'
 
@@ -34,7 +33,7 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
     const v = await env.req('POST', '/auth/register/verify', { body: { nonce, attestation: auth.attestation(options.challenge) } })
     expect(v.statusCode).toBe(200)
     expect(v.json()).toMatchObject({ credentialId: auth.id, csrfToken: expect.any(String) })
-    const c = v.cookies.find((x) => x.name === COOKIE_NAME)!
+    const c = v.cookies.find((x) => x.name === env.config.sessionCookie.name)!
     expect(c).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
     expect(c.domain).toBeUndefined()
 

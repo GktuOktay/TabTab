@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import {
   AuthStatus,
   ChangePasswordRequest,
@@ -20,15 +20,9 @@ import { AppError, denyToError } from '../http/problem.js'
 import type { RateLimiters } from '../http/rate-limit.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
 import { isLoopbackIp } from './password-auth.js'
-import { COOKIE_NAME, ABSOLUTE_MS } from './sessions.js'
+import { clear as clearSessionCookie, issue as issueSessionCookie } from './session-cookie.js'
 
 // Kimlik uçları (spec-0001 §8.2 "Sistem ve kimlik", §10, §20.4; ADR-0008 parola girişi): /auth/*, /me, /credentials, /sign/options.
-
-const cookieOpts = { path: '/', httpOnly: true, secure: true, sameSite: 'strict' as const }
-
-function setSessionCookie(reply: FastifyReply, id: string): void {
-  reply.setCookie(COOKIE_NAME, id, { ...cookieOpts, maxAge: Math.floor(ABSOLUTE_MS / 1000) })
-}
 
 export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: RateLimiters): void {
   const { identity, sign, sessions, password, setup } = deps.services
@@ -66,7 +60,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     if (access !== 'ok') throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
     const created = await password.createAdmin({ username: body.username, password: body.password }, ctxOf(request))
     setup.markAdminDone()
-    setSessionCookie(reply, created.id)
+    issueSessionCookie(reply, deps.config, created.id)
     return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
   })
 
@@ -74,7 +68,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     await verifyBuckets(request, `ip:${request.ip}`)
     const body = parse(PasswordLoginRequest, request.body)
     const created = await password.login(body, request.session?.idHash ?? null, ctxOf(request))
-    setSessionCookie(reply, created.id)
+    issueSessionCookie(reply, deps.config, created.id)
     return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
   })
 
@@ -120,7 +114,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     const r = await identity.registerVerify(body, request.principal, ctxOf(request))
     reply.header('cache-control', 'no-store')
     if (r.session) {
-      setSessionCookie(reply, r.session.id)
+      issueSessionCookie(reply, deps.config, r.session.id)
       return { credentialId: r.credentialId, csrfToken: r.session.csrfToken }
     }
     return { credentialId: r.credentialId }
@@ -141,7 +135,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     await verifyBuckets(request, known ? `cred:${body.assertion.id}` : `ip:${request.ip}`)
     const previous = request.session?.idHash ?? null
     const created = await identity.loginVerify(body, previous, ctxOf(request))
-    setSessionCookie(reply, created.id)
+    issueSessionCookie(reply, deps.config, created.id)
     // Spec "204 + gövdede csrfToken" çelişkisi: gövde taşındığı için 200 (sözleşme `LoginVerifyResponse`).
     return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
   })
@@ -149,7 +143,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
   app.post('/auth/logout', { config: { auth: 'any' } }, async (request, reply) => {
     const p = ceoOf(request)
     if (p.sessionId) sessions.revoke(p.sessionId)
-    reply.clearCookie(COOKIE_NAME, cookieOpts)
+    clearSessionCookie(reply, deps.config)
     return reply.code(204).send()
   })
 

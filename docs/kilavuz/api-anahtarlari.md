@@ -50,10 +50,20 @@ Ayarlar > **Denetim**'de her token olayı ve ajanın her yazması kayıtlıdır.
 
 | Tür | Kimin | Nasıl alınır | Ne yapabilir |
 |---|---|---|---|
-| **Oturum çerezi** (`__Host-tt_sid`) | CEO | Parola ile giriş (`/giris`) | Her şey |
+| **Oturum çerezi** (ağ kipi: `__Host-tt_sid`; yerel kip: `tt_sid_<port>`) | CEO | Parola ile giriş (`/giris`) | Her şey |
 | **Ajan Bearer token'ı** (`tt_agent_…`) | Ajan | Ayarlar > Ajanlar > Token oluştur | Yalnız verilen kapsam ve projelerde. CEO eylemleri hiçbir zaman |
 
 Oturum çerezi `HttpOnly`'dir. Yazma isteklerinde `X-CSRF-Token` ve eşit bir `Origin` ister. Bir istekte hem çerez hem Bearer varsa `400 ambiguous_auth` döner. Token biçimi: `tt_agent_<ULID>_<43 karakter>`.
+
+### Yerel kipte oturum çerezi
+
+Çerez, ağ kipi (https veya yerel olmayan adres) için `__Host-tt_sid` adıyla, `Secure` olarak verilir. Yerel kip, adresin `localhost`, `127.0.0.1` veya `[::1]` olduğu `http` kurulumudur. Orada çerez `tt_sid_<port>` adını taşır ve `Secure` değildir; bazı tarayıcılar (WebKit/Safari) `http` üzerinde `Secure` çerezi saklamaz. `<port>`, `TABTAB_ORIGIN` adresindeki porttur (yoksa 80). Port eki, aynı makinedeki iki TabTab kurulumunun aynı `localhost` çerez kabında birbirini çıkış yaptırmasını önler. Sunucu yalnız kendi kipinin adını okur; öteki kipin çerezi yok sayılır.
+
+Yerel kip güven varsayımı yalnız süreçleri değil, bu makinede herhangi bir loopback portunda sunulan her web uygulamasını (ve onun XSS'ini) kapsar; bu uygulamalardan biri istek başlıklarını yansıtıyorsa oturum çalınabilir. Chromium/Firefox'ta bugün de böyle; WebKit için yeni. Paylaşımlı makinede ağ kipi (https) önerilir.
+
+Kip değişince açık oturumlar geçerli kalır (boşta 12 sa); kip değiştiren kullanıcıya tüm oturumları kapatması önerilir.
+
+Giriş döngüsü: yerel kipte aynı makinedeki başka bir uygulama aynı adlı çerezin üzerine yazabilir; giriş yapınca hemen yine giriş ekranı gelir. Bu yalnız hizmeti engeller, oturum çalmaz. Çözüm: tarayıcıda `localhost` (veya kullandığın adres) için site verisini temizle, sonra yeniden giriş yap. Ağ kipinde `__Host-` öneki bunu engeller.
 
 Kapsam tablosu: [MCP bağlantısı](/yardim/mcp-baglantisi#kapsamlar). Kapsam ve proje sonradan değişmez. Farklı yetki için yeni token oluşturulur.
 

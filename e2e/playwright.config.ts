@@ -18,9 +18,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', testIgnore: [/perf\//, /mobile\//], use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', testIgnore: [/perf\//, /mobile\//, /webkit\//], use: { ...devices['Desktop Chrome'] } },
     // Mobil: iPhone 13 görünüm alanı ve dokunma, ama yalnız Chromium (kurulu tarayıcı; WebKit kurulu değil).
     { name: 'mobile', testMatch: /mobile\/.*\.spec\.ts/, use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, userAgent: devices['iPhone 13'].userAgent, deviceScaleFactor: 3, isMobile: true, hasTouch: true } },
+    // Spec 0010: WebKit/Safari yerel (http) oturum çerezi; yalnız webkit/ altındaki testler.
+    { name: 'webkit', testMatch: /webkit\/.*\.spec\.ts/, use: { ...devices['Desktop Safari'] } },
     // Q-1 (spec-0001 kapı raporu): 5 bin kayıtlı Pano ölçümü. Ayrı proje; öteki testlerin sayaçlarını bozmasın diye onlardan sonra koşar.
     { name: 'perf', testMatch: /perf\/.*\.spec\.ts/, dependencies: process.env.E2E_PERF_ONLY ? [] : ['chromium'], use: { ...devices['Desktop Chrome'] } },
   ],

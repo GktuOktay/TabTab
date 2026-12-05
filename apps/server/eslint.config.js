@@ -1,8 +1,37 @@
 import globals from 'globals'
 import { base, boundaries } from '../../eslint.base.js'
 
+
+const COOKIE_RULES = [
+  { selector: "CallExpression[callee.property.name=/^(setCookie|clearCookie)$/]", message: 'Oturum çerezi yalnız auth/session-cookie.ts ile verilir/silinir (spec 0010 REQ-8).' },
+  { selector: "Identifier[name='COOKIE_NAME']", message: 'COOKIE_NAME kalktı: config.sessionCookie.name (spec 0010).' },
+  { selector: "MemberExpression[property.name='cookies']", message: 'request.cookies okunmaz: sessionCandidates(request.headers, config.sessionCookie.name) (spec 0010).' },
+  { selector: "MemberExpression[property.name='cookie']", message: 'Ham cookie başlığı yalnız sessionCandidates/hasSessionCookie çağrısına verilir (spec 0010).' },
+  { selector: "MemberExpression[computed=true][property.value='cookie']", message: 'Ham cookie başlığı yalnız sessionCandidates/hasSessionCookie çağrısına verilir (spec 0010).' },
+  { selector: "CallExpression[callee.property.name='header'][arguments.0.value=/^set-cookie$/i]", message: 'Set-Cookie başlığı elle yazılmaz: auth/session-cookie.ts (spec 0010 REQ-8).' },
+]
+
 export default [
   ...base({ patterns: boundaries.server, globals: globals.node }),
+  // Spec 0010 AC-9: çerez verme/silme/okuma tek yerde. Düz yapılandırmada sonraki blok öncekini ezer: `src/work/**` bloğu kuralı yineler.
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/auth/session-cookie.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...COOKIE_RULES] },
+  },
+  // `session-cookie.ts` kipi yalnız yapılandırmadan alır: istek, protokol, ana makine, `cookie` paketi yasak.
+  {
+    files: ['src/auth/session-cookie.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: "MemberExpression[object.name=/^(request|req)$/]", message: 'session-cookie.ts istek okumaz (spec 0010 REQ-8).' },
+        { selector: "MemberExpression[property.name=/^(protocol|hostname|host|origin)$/]", message: 'session-cookie.ts protokol/ana makine okumaz (spec 0010 REQ-8).' },
+        { selector: "Literal[value=/^x-forwarded-/i]", message: 'session-cookie.ts x-forwarded-* okumaz (spec 0010 REQ-8).' },
+      ],
+      'no-restricted-imports': ['error', { patterns: [...boundaries.server, { group: ['cookie', '@fastify/cookie'], message: 'session-cookie.ts cookie paketi import etmez (spec 0010).' }] }],
+    },
+  },
   // T-15 (§20.7): görünürlük süzgeci repository düzeyindedir. Çekirdek kaynak servisleri SQL yazamaz; sorgular yalnız
   // `src/work/repo.ts` içinde ve `Scope` parametresiyle yazılır (süzgeçsiz sorgu yalnız `system` kapsamıyla).
   {
@@ -11,6 +40,7 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...COOKIE_RULES,
         { selector: "CallExpression[callee.property.name='prepare']", message: 'Çekirdek kaynak servisleri SQL yazamaz; sorguyu repo.ts içinde Scope ile yazın (§20.7).' },
         { selector: "CallExpression[callee.property.name='exec']", message: 'Çekirdek kaynak servisleri SQL yazamaz; işlem sarmalayıcısı için core/tx.ts kullanın.' },
       ],

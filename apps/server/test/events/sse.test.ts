@@ -1,6 +1,5 @@
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
 
 // KA-39, KA-40, KA-41: gerçek dinleyen sunucuda SSE akışı.
@@ -80,7 +79,7 @@ async function setup() {
   w = await workEnv()
   await w.env.app.listen({ port: 0, host: '127.0.0.1' })
   base = `http://127.0.0.1:${(w.env.app.server.address() as AddressInfo).port}`
-  const cookie = { cookie: `${COOKIE_NAME}=${w.session.cookie}` }
+  const cookie = { cookie: `__Host-tt_sid=${w.session.cookie}` }
   const p = await w.project('SR')
   return { cookie, p }
 }
