@@ -1,6 +1,6 @@
 # spec-0010 · Taşınan kanıt ve katlama tabloları
 
-Kaynak: `specs/active/0010-yerel-http-oturum-cerezi.md` (spec 25 KB sınırı: §2 kod kanıtı ve tur 1 katlama tablosu buraya taşındı). Satır numaraları 2026-12-05 başında kodda doğrulandı.
+Kaynak: `specs/done/0010-yerel-http-oturum-cerezi.md` (spec 25 KB sınırı: §2 kod kanıtı ve tur 1 katlama tablosu buraya taşındı). Satır numaraları 2026-12-05 başında kodda doğrulandı.
 
 ## 2. Mevcut durum (kod kanıtı)
 
