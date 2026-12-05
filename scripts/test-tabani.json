@@ -52,11 +52,13 @@
     "apps/server/test/audit/audit-service.test.ts": 8,
     "apps/server/test/audit/verify-job.test.ts": 11,
     "apps/server/test/auth/agents.test.ts": 21,
+    "apps/server/test/auth/cookie-sites.test.ts": 3,
     "apps/server/test/auth/dev-login.test.ts": 13,
     "apps/server/test/auth/identity.test.ts": 28,
     "apps/server/test/auth/origin-local.test.ts": 13,
     "apps/server/test/auth/password-auth.test.ts": 13,
     "apps/server/test/auth/rate-limit.test.ts": 4,
+    "apps/server/test/auth/session-cookie.test.ts": 17,
     "apps/server/test/auth/words.test.ts": 4,
     "apps/server/test/b3/bookstack-ext.test.ts": 7,
     "apps/server/test/b3/bookstack.test.ts": 9,
@@ -80,7 +82,7 @@
     "apps/server/test/chat/chat-service.test.ts": 8,
     "apps/server/test/chat/record-chat.test.ts": 5,
     "apps/server/test/cli.test.ts": 6,
-    "apps/server/test/config.test.ts": 6,
+    "apps/server/test/config.test.ts": 7,
     "apps/server/test/dashboard/summary.test.ts": 1,
     "apps/server/test/db/core-schema.test.ts": 18,
     "apps/server/test/db/migrate.test.ts": 14,
@@ -280,5 +282,5 @@
     "packages/domain/test/rules-specs.test.ts": 27,
     "packages/domain/test/sortkey.test.ts": 4
   },
-  "currentTotal": 1907
+  "currentTotal": 1928
 }
