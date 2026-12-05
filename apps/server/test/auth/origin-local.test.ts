@@ -127,7 +127,7 @@ describe('AC-9 WebAuthn değişmez', () => {
       body: { nonce: l.nonce, assertion: auth.assertion(l.options.challenge, { origin: 'http://127.0.0.1:7300' }) },
     })
     expect(code(r)).not.toBe('origin')
-    expect([r.statusCode, code(r)]).toEqual([401, 'unauthenticated']) // spec AC-9 yazar 422; gerçek WebAuthn reddi 401 (identity.test.ts:236 ile aynı)
+    expect([r.statusCode, code(r)]).toEqual([401, 'unauthenticated']) // spec AC-9 (düzeltildi, CEO onayı 2026-12-05): beklenen 401 unauthenticated; gerçek WebAuthn reddi (identity.test.ts:236 ile aynı)
   })
 })
 

@@ -1,4 +1,5 @@
-Status: Signed (CEO, 2026-12-05, sohbet)
+Status: Done (PR #22 merged 2026-12-05, 94bb07d)
+- İmza: CEO, 2026-12-05, sohbet
 - AC-9 düzeltmesi (422 → 401 unauthenticated) CEO onayı: 2026-12-05, sohbet.
 Lane: 2
 Sensitive area: kimlik doğrulama sınırı (CSRF / Origin denetimi; oturum açma)
