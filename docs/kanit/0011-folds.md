@@ -36,3 +36,16 @@ K-a kod işgali/alias (AS-6), K-b `scope_missing` duraklatma sayacına girmez, K
 - Spec §7 K-a: `work/repo.ts:97-98` atfı eklendi (AS-6).
 - `0011-kanit.md`: "Geri alma" bölümü ve doğrulama tablosu eklendi (§10 buna atıf yapıyordu, bölüm yoktu).
 - Not: kanıttaki `repo.ts:97-98` yolu `apps/server/src/work/repo.ts`'dir (`projects/repo.ts` yok).
+
+## Kod incelemesi
+
+Kabul edilen artık risk:
+- AS-C-1 INFO: Unicode satır/bidi karakterleri tek satır kuralından geçer; markdown kaçışlıdır. Sonraki spec ile ele alınacak.
+- AS-C-2 INFO: `onDecided` kod denetimi işlem dışında; başlangıç denetimi ve `project_code_uq` ile kapsanır (K-e).
+- QA-3: gerçek tarayıcıda ekran görüntüsü yok (visual not verified).
+
+Notlar (INFO):
+- QA-4: AC-1 haritası `AgentPanel.lib.test.ts` adını veriyor; kapsam `agentsLib.test.ts`'te.
+- QA-6: tasarım taslağı hâlâ "N CEO kararı" diyor; yalnız tasarım belgesi, kod etkilenmez.
+
+Düzeltilen (tur 1): QA-1 (kurulum sihirbazı 422 alan hataları `tokenFieldError` ile), QA-2 (politika modu erişilebilir adı sr-only metinle).
