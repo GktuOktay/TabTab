@@ -267,6 +267,13 @@
       "when": 1763439004000,
       "tag": "3400_gate_report_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 3500,
+      "version": "6",
+      "when": 1763439005000,
+      "tag": "3500_agent_project_create",
+      "breakpoints": true
     }
   ]
 }

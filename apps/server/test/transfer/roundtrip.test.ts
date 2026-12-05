@@ -230,4 +230,19 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     expect(Object.keys(m.entries)).toContain('audit/events.jsonl')
     void INSTANCE_GROUP
   })
+  it('spec-0011 AC-13: agent_project_create politikası pakete girmez; ajan projesinin created_by\'ı korunur', async () => {
+    p = await pair()
+    const s = await seed(p.src)
+    p.src.env.db.prepare("INSERT OR REPLACE INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES ('global', 'agent_project_create', 'session', '2026-12-05T00:00:00Z', 'ceo')").run()
+    p.src.env.db.prepare('UPDATE project SET created_by = ? WHERE id = ?').run('claude-code', s.project.id as string)
+    const path = await exportTo(p.src, p.dir, [s.project.id as string])
+    const z = await ZipReader.open(path)
+    const m = JSON.parse((await z.read('manifest.json')).toString('utf8')) as { entries: Record<string, unknown> }
+    expect(Object.keys(m.entries).filter((k) => k.includes('approval_policy'))).toEqual([])
+    const { res } = await apply(path, [], { dryRun: false, confirmMerge: false })
+    expect(res.filter((r) => r.status === 'failed'), JSON.stringify(res)).toEqual([])
+    const row = p.dst.env.db.prepare('SELECT created_by FROM project WHERE id = ?').get(s.project.id as string) as { created_by: string }
+    expect(row.created_by).toBe('claude-code')
+    expect(p.dst.env.db.prepare("SELECT COUNT(*) AS n FROM approval_policy WHERE kind = 'agent_project_create'").get()).toMatchObject({ n: 0 })
+  })
 })

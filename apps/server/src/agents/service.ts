@@ -30,6 +30,12 @@ export const ALL_SCOPES: readonly Scope[] = ScopeSchema.options
 export const AGENCY_GATE_AGENT_ID = 'agency-gate'
 export const AGENCY_GATE_SCOPES: readonly Scope[] = ['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
 export const AGENCY_GATE_MAX_TTL_DAYS = 90
+/**
+ * spec-0011 (ADR-0010): `write:projects` doğrudan proje açma yetkisidir. Yalnız tüm projeleri kapsayan ve en çok 90 gün yaşayan
+ * token'a verilir; kural `normalizeGrant` içindedir, böylece her verme yolu (createToken, challenge bind, claude-connect) ondan geçer.
+ */
+export const PROJECT_CREATE_SCOPE: Scope = 'write:projects'
+export const PROJECT_CREATE_MAX_TTL_DAYS = 90
 /** İstemciye adı verilen 401 nedenleri (REQ-10); yalnız agency-gate token'ları için, diğer redler tekdüze 401. */
 export type PublicBearerReason = 'expired' | 'rotated'
 const ROTATED_REASONS = new Set(['rotated', 'superseded'])
@@ -91,6 +97,10 @@ export function normalizeGrant(input: { scopes: readonly string[]; projects: rea
     projects = list
   }
   if (!Number.isInteger(input.ttlDays) || input.ttlDays < 1 || input.ttlDays > TOKEN_MAX_TTL_DAYS) throw validationFailed('ttlDays', `ttlDays must be 1..${TOKEN_MAX_TTL_DAYS}`)
+  if (scopes.includes(PROJECT_CREATE_SCOPE)) {
+    if (projects !== '*') throw validationFailed('scopes', 'write:projects requires projects "*"')
+    if (input.ttlDays > PROJECT_CREATE_MAX_TTL_DAYS) throw validationFailed('ttlDays', `ttlDays must be 1..${PROJECT_CREATE_MAX_TTL_DAYS} with write:projects`)
+  }
   return { scopes, projects, ttlDays: input.ttlDays }
 }
 

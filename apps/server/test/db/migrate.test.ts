@@ -196,4 +196,40 @@ describe('T-7 /readyz DB kontrolü', () => {
     await check.run()
     expect(calls).toBe(2)
   })
+  it('spec-0011 AC-13: 3500 approval_policy yeniden kurar; satırlar aynen, kısıtlar ve tetikleyici sayısı korunur', () => {
+    const KINDS = ['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change']
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const full = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
+    const tag = full.entries.at(-1)!.tag
+    expect(tag).toBe('3500_agent_project_create')
+    // 3400 DB: son girdi paketten çıkarılır
+    const old = join(dir, 'old')
+    cpSync(DEFAULT_MIGRATIONS_DIR, old, { recursive: true })
+    const j = JSON.parse(readFileSync(join(old, 'meta/_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }
+    j.entries = j.entries.filter((e) => e.tag !== tag)
+    writeFileSync(join(old, 'meta/_journal.json'), JSON.stringify(j))
+    rmSync(join(old, `${tag}.sql`))
+    const { db } = mk({ migrated: false })
+    migrate(db, { dir: old })
+    const ins = db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, ?, ?, '2026-12-01T00:00:00Z', 'ceo')")
+    for (const k of KINDS) {
+      ins.run('global', k, 'webauthn')
+      ins.run('P1', k, 'session')
+    }
+    const before = db.prepare('SELECT scope, kind, mode, updated_at, updated_by FROM approval_policy ORDER BY scope, kind').all()
+    const trig = (db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get() as { n: number }).n
+    expect(before).toHaveLength(20)
+    const r = migrate(db)
+    expect(r.applied).toEqual([tag])
+    expect(db.prepare('SELECT scope, kind, mode, updated_at, updated_by FROM approval_policy ORDER BY scope, kind').all()).toEqual(before)
+    expect((db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get() as { n: number }).n).toBe(trig)
+    expect(() => ins.run('global', 'git_push', 'auto')).toThrow(/UNIQUE|PRIMARY/)
+    expect(() => db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES ('global','deploy2','auto','x')").run()).toThrow(/CHECK/)
+    expect(() => db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES ('P1','agent_project_create','bogus','x')").run()).toThrow(/CHECK/)
+    db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES ('global','agent_project_create','auto','2026-12-05T00:00:00Z')").run()
+    expect(db.prepare("SELECT updated_by FROM approval_policy WHERE kind='agent_project_create'").get()).toEqual({ updated_by: 'ceo' })
+    expect(db.pragma('foreign_key_check')).toEqual([])
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name='project_code_uq'").get()).toBeDefined()
+  })
 })
