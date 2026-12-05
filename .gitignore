@@ -26,3 +26,6 @@ deploy/backup.pub
 /docs/PROTOTIP.md
 
 .DS_Store
+
+*.bak
+.claude/launch.json

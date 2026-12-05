@@ -3,9 +3,9 @@ name: ci
 # Tek dal: main. Her push ve main'e açılan her PR tam CI'dan geçer.
 on:
   push:
-    branches: [main]
+    branches: [main, test]
   pull_request:
-    branches: [main]
+    branches: [main, test]
 
 permissions:
   contents: read
