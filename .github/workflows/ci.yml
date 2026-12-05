@@ -92,7 +92,7 @@ jobs:
             perf_only: '1'
           - name: webkit
             args: --project=webkit
-            browser: webkit
+            browser: chromium webkit  # global-setup launches chromium
     steps:
       - uses: actions/checkout@v4
         with:
