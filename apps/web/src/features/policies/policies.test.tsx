@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import { t } from '../dashboard/copy'
+import { A11Y, t } from '../dashboard/copy'
 import { PoliciesTab } from './PoliciesTab'
 import type { PolicyApi, PolicyListT, PolicyT } from './policyApi'
 
@@ -91,6 +91,17 @@ describe('spec-0011 AC-14 (web): ajanın doğrudan proje açması satırı', () 
     unmount()
     renderTab(fakeApi({ list: () => ok(dc('webauthn')) }))
     expect(within(await li()).getByText(t('policies.directCreate.mode.gated'))).toBeTruthy()
+  })
+
+  it('mod göstergesinin erişilebilir adı tam cümledir (görünen metin ekran okuyucudan gizli, sr-only metin okunur)', async () => {
+    const { unmount } = renderTab(fakeApi({ list: () => ok(dc('auto')) }))
+    const el = within(await li()).getByText(A11Y['policies.directCreate.mode.auto'])
+    expect(el.className).toContain('sr-only')
+    expect(within(await li()).getByText(t('policies.directCreate.mode.auto')).getAttribute('aria-hidden')).toBe('true')
+    expect(within(await li()).queryByLabelText(A11Y['policies.directCreate.mode.auto'])).toBeNull()
+    unmount()
+    renderTab(fakeApi({ list: () => ok(dc('session')) }))
+    expect(within(await li()).getByText(A11Y['policies.directCreate.mode.gated'])).toBeTruthy()
   })
 
   it('genel kapsamda düzenlenir', async () => {

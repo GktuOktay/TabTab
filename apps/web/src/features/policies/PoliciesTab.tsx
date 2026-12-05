@@ -135,7 +135,7 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
                 </div>
                 {p.kind === DIRECT && scope && <div className="m" id="pol-direct-ro">{t('policies.directCreate.scope.readonly')}</div>}
               </div>
-              <Lozenge tone={MODE_TONE[p.mode]}>{p.kind === DIRECT ? <span aria-label={modeA11y(p.mode)}>{modeText(p.kind, p.mode)}</span> : MODE_LABEL[p.mode]}</Lozenge>
+              <Lozenge tone={MODE_TONE[p.mode]}>{p.kind === DIRECT ? <><span aria-hidden="true">{modeText(p.kind, p.mode)}</span><span className="sr-only">{modeA11y(p.mode)}</span></> : MODE_LABEL[p.mode]}</Lozenge>
               {p.kind === DIRECT && scope ? (
                 <Button size="sm" variant="subtle" disabled aria-describedby="pol-direct-ro" aria-label={`Değiştir: ${KIND_LABEL[p.kind]}`}>Değiştir</Button>
               ) : p.immutable ? (

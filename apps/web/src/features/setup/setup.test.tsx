@@ -10,6 +10,7 @@ import { SetupCodeHelp } from './panels'
 import { PhoneCa } from './PhoneCa'
 import { encodeQr } from './qr'
 import { SetupGate } from './SetupGate'
+import { t } from '../dashboard/copy'
 import { SetupResumeCard } from './SetupResumeCard'
 import { SetupWizard } from './SetupWizard'
 import { agencyGateExpiry, AGENCY_GATE_DEFAULT_SCOPES } from './AgentPanel.lib'
@@ -328,6 +329,33 @@ describe('Sihirbaz', () => {
     expect(await screen.findByText('Yetkiniz yok.')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: 'Seçili projeler' }))
     expect((screen.getByRole('button', { name: /Claude'u bağla/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Özelleştir: "Proje açma" işaretliyken 422 alan hatası ilgili alanın altında gösterilir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'validation', reason: 'ham sunucu metni', status: 422, fields: ['scopes'] }))
+    renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    const box = screen.getByRole('checkbox', { name: t('agents.token.scope.projects.label') })
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    const alert = await screen.findByText(t('agents.token.scope.projects.error.allProjects'))
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(box.getAttribute('aria-describedby')).toContain(alert.id)
+    expect(screen.queryByText('Bağlantı kurulamadı. Yeniden deneyin.')).toBeNull()
+    expect(document.body.textContent).not.toContain('ham sunucu metni')
+  })
+
+  it('Özelleştir: ttlDays 422 hatası süre alanının altında gösterilir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'validation', reason: 'x', status: 422, fields: ['ttlDays'] }))
+    renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    fireEvent.click(screen.getByRole('checkbox', { name: t('agents.token.scope.projects.label') }))
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    const alert = await screen.findByText(t('agents.token.scope.projects.error.ttl'))
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(screen.getByLabelText('Süre').getAttribute('aria-describedby')).toContain(alert.id)
   })
 
   it('izleme zaman aşımına uğrarsa kod süresi içinde kendiliğinden yeniden beklenir', async () => {
