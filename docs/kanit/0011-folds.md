@@ -40,12 +40,20 @@ K-a kod işgali/alias (AS-6), K-b `scope_missing` duraklatma sayacına girmez, K
 ## Kod incelemesi
 
 Kabul edilen artık risk:
-- AS-C-1 INFO: Unicode satır/bidi karakterleri tek satır kuralından geçer; markdown kaçışlıdır. Sonraki spec ile ele alınacak.
-- AS-C-2 INFO: `onDecided` kod denetimi işlem dışında; başlangıç denetimi ve `project_code_uq` ile kapsanır (K-e).
-- QA-3: gerçek tarayıcıda ekran görüntüsü yok (visual not verified).
+- AS-C-1 INFO: Unicode satır/bidi karakterleri tek satır kuralından geçer; markdown kaçışlıdır. Sonraki spec ile ele alınacak. Rapor: `docs/kanit/0011-appsec.md`.
+- AS-C-2 INFO: `onDecided` kod denetimi işlem dışında; başlangıç denetimi ve `project_code_uq` ile kapsanır (K-e). Rapor: `docs/kanit/0011-appsec.md`.
+- QA-3: gerçek tarayıcıda ekran görüntüsü yok (visual not verified). Rapor: `docs/kanit/0011-qa.md`.
 
 Notlar (INFO):
-- QA-4: AC-1 haritası `AgentPanel.lib.test.ts` adını veriyor; kapsam `agentsLib.test.ts`'te.
-- QA-6: tasarım taslağı hâlâ "N CEO kararı" diyor; yalnız tasarım belgesi, kod etkilenmez.
+- QA-4: AC-1 haritası `AgentPanel.lib.test.ts` adını veriyor; kapsam `agentsLib.test.ts`'te. Rapor: `docs/kanit/0011-qa.md`.
+- QA-6: tasarım taslağı hâlâ "N CEO kararı" diyor; yalnız tasarım belgesi, kod etkilenmez. Rapor: `docs/kanit/0011-qa.md`.
 
 Düzeltilen (tur 1): QA-1 (kurulum sihirbazı 422 alan hataları `tokenFieldError` ile), QA-2 (politika modu erişilebilir adı sr-only metinle).
+
+## Denetim (internal-auditor, cfc496a)
+
+| id | önem | bulgu | karar |
+|---|---|---|---|
+| IA-2 | LOW | AC-14 `check --fast` yok: repoda `harness/bin/check` bulunmuyor. | `npm run verify:quick` yerine kullanıldı; cfc496a üzerinde EXIT 0. |
+| IA-3 | LOW | Paket satırları dışında dosyalar: P1 `packages/domain/src/types.ts`; P2 `apps/server/src/work/rows.ts`; P3 `apps/web/src/repo/http-client.ts`, `repo/types.ts`, `features/dashboard/copy.ts`, `AgentsTab.tsx`; düzeltme turu `features/setup/AgentPanel.tsx`. | AC'lerin gerektirdiği asgari bağlantı; kapsam genişlemesi yok. Kabul. |
+| IA-4 | bilgi | QA-3 LOW olarak kalır (kabul edilen artık risk). | Açık LOW sayısı = 1, sınır 3 içinde; CEO'ya gitmez. QA-3/4/6 raporu `docs/kanit/0011-qa.md`, AS-C raporu `docs/kanit/0011-appsec.md`. |
