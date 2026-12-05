@@ -1,6 +1,6 @@
 # spec-0009 · Taşınan kanıt ve katlama tabloları
 
-Kaynak: `specs/active/0009-yerel-loopback-origin.md`. Aşağıdaki tablolar spec'ten aynen taşındı (spec 25 KB sınırı; §2 kod kanıtı ve §14 katlama tablosu).
+Kaynak: `specs/done/0009-yerel-loopback-origin.md`. Aşağıdaki tablolar spec'ten aynen taşındı (spec 25 KB sınırı; §2 kod kanıtı ve §14 katlama tablosu).
 
 ## 2. Mevcut durum (kanıt)
 
