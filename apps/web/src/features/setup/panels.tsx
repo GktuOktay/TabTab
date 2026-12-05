@@ -8,6 +8,8 @@ import { STEP_ICON } from './panels.lib'
 import { BrowserNotifyPrefs } from '../dashboard/BrowserNotifyPrefs'
 import { ProjectFormModal } from '../dashboard/ProjectFormModal'
 import { copyText } from '../dashboard/agentsLib'
+import { OriginNotice } from '../auth/originNotice'
+import { useAuthStatus } from '../auth/useAuthStatus'
 import { PhoneCa } from './PhoneCa'
 import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, SetupStatusT, SetupStepT } from './setupApi'
 import { BackupArt, TerminalArt, WelcomeArt } from './art'
@@ -200,29 +202,21 @@ export function SetupCodeHelp() {
   )
 }
 
-export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username: string; password: string; setupCode?: string }) => Promise<{ ok: true } | { ok: false; reason: string }> }) {
+export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username: string; password: string; setupCode?: string }) => Promise<{ ok: true } | { ok: false; reason: string; code?: string }> }) {
   const { refresh } = useSession()
   const [username, setUsername] = useState('')
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
   const [code, setCode] = useState('')
-  const [needCode, setNeedCode] = useState(false)
+  const [errCode, setErrCode] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const exists = ctx.status.phase === 'ready'
   const doCreate = create ?? ((i: { username: string; password: string; setupCode?: string }) => repo.auth.setupAdmin(i))
 
   // Loopback dışından gelirken sunucudaki kurulum kodu istenir (LAN'dan ele geçirmeyi önler).
-  useEffect(() => {
-    if (exists) return
-    let live = true
-    void repo.auth.status().then((r) => {
-      if (live && r.ok) setNeedCode(r.data.setupCodeRequired)
-    })
-    return () => {
-      live = false
-    }
-  }, [exists])
+  const auth = useAuthStatus(!exists)
+  const needCode = auth?.setupCodeRequired ?? false
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -233,9 +227,13 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
     if (needCode && code.trim().length < 8) return setErr('Kurulum kodunu girin (yukarıdaki komutla sunucuda okuyabilirsiniz).')
     setBusy(true)
     setErr('')
+    setErrCode(undefined)
     const r = await doCreate({ username: u, password: pw, ...(needCode ? { setupCode: code.trim() } : {}) })
     setBusy(false)
-    if (!r.ok) return setErr(r.reason)
+    if (!r.ok) {
+      setErrCode(r.code)
+      return setErr(r.reason)
+    }
     setPw('')
     setPw2('')
     setCode('')
@@ -256,7 +254,7 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
           <Input label="Kullanıcı adı" help="3-40 karakter: harf, rakam, nokta, tire, alt çizgi." value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} required />
           <Input label="Parola" type="password" help="En az 12 karakter. Parola yöneticisi kullanmanızı öneririz." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
           <Input label="Parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-          {err && <p className="auth-error" role="alert">{err}</p>}
+          {errCode === 'origin' ? <OriginNotice code={errCode} canonicalOrigin={auth?.canonicalOrigin} /> : err && <p className="auth-error" role="alert">{err}</p>}
           <div><Button variant="primary" type="submit" loading={busy}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Süper admin oluştur</Button></div>
         </form>
       ) : (

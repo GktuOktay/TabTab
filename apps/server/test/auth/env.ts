@@ -40,7 +40,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   const req = (method: InjectOptions['method'], path: string, o: { session?: Session | undefined; origin?: string | null; body?: unknown; headers?: Record<string, string>; remoteAddress?: string; csrf?: boolean } = {}): Promise<LightMyRequestResponse> => {
     const headers: Record<string, string> = { ...(o.headers ?? {}) }
-    if (o.origin !== null && (method !== 'GET' || o.origin !== undefined)) headers.origin = o.origin ?? ORIGIN
+    if (o.origin !== null && (method !== 'GET' || o.origin !== undefined)) headers.origin = o.origin ?? config.origin
     if (o.session) {
       headers.cookie = `${COOKIE_NAME}=${o.session.cookie}`
       if (o.csrf !== false && method !== 'GET') headers['x-csrf-token'] = o.session.csrf
@@ -75,7 +75,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
   }
 
   /** İlk kurulum: kod → seçenekler → attestation → doğrulama. */
-  async function enroll(auth = new FakeAuthenticator()): Promise<{ auth: FakeAuthenticator; session: Session }> {
+  async function enroll(auth = new FakeAuthenticator({ origin: config.origin, rpId: config.rpId })): Promise<{ auth: FakeAuthenticator; session: Session }> {
     const { code } = services.codes.issue('enroll')
     const o = await req('POST', '/auth/register/options', { body: { enrollCode: code } })
     if (o.statusCode !== 200) throw new Error(`register/options ${o.statusCode}: ${o.body}`)

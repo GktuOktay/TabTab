@@ -219,6 +219,10 @@
           },
           "passkeyLogin": {
             "type": "boolean"
+          },
+          "canonicalOrigin": {
+            "type": "string",
+            "format": "uri"
           }
         },
         "required": [

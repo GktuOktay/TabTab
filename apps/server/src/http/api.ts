@@ -37,6 +37,7 @@ import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
 import { AppError, denyToError, errorHandler } from './problem.js'
+import { originAccepted } from './origin.js'
 import { rateLimiters } from './rate-limit.js'
 import { isUnsafe } from './route-kit.js'
 import { bearerSources } from './sources.js'
@@ -71,6 +72,13 @@ export interface ApiDeps {
   config: Config
   clock: Clock
   services: Services
+}
+
+/** Node tekrarlı `Host`'un ilkini bırakıp kalanını atar; ham başlık listesinde birden çok `Host` varsa dizi döner (kabul edilmez, REQ-3). */
+function singleHost(rawHeaders: string[], host: string | undefined): string | string[] | undefined {
+  let n = 0
+  for (let i = 0; i < rawHeaders.length; i += 2) if (rawHeaders[i]!.toLowerCase() === 'host') n++
+  return n > 1 ? [host ?? ''] : host
 }
 
 const unauthenticated = (detail = 'Authentication required.'): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', detail)
@@ -125,7 +133,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
 
     // Origin: yazma isteği oturumla ya da `/auth/*` altındaysa zorunlu ve tam eşit (V4.2.2, `/auth/*/verify` dahil).
     if (isUnsafe(request.method) && (request.session || isAuthRoute)) {
-      if (request.headers.origin !== config.origin) {
+      if (!originAccepted(config, request.headers.origin, singleHost(request.raw.rawHeaders, request.headers.host))) {
         request.log.warn({ origin: request.headers.origin ?? null, route }, 'origin rejected')
         throw new AppError(403, 'origin', 'Origin rejected', 'The Origin header does not match.')
       }

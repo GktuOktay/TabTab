@@ -30,4 +30,15 @@ describe('config', () => {
   it('dar blok kabul edilir', () => {
     expect(loadConfig({ TABTAB_TRUSTED_PROXY: '172.30.0.2/32, 172.30.0.3' }).trustedProxy).toEqual(['172.30.0.2/32', '172.30.0.3'])
   })
+
+  it('yerel kip: localOrigins/localHosts (0009 REQ-2, AC-6)', () => {
+    const l = loadConfig({ TABTAB_ORIGIN: 'http://localhost:7300' })
+    expect(l.localOrigins).toEqual(['http://localhost:7300', 'http://127.0.0.1:7300', 'http://[::1]:7300'])
+    expect(l.localHosts).toEqual(['localhost:7300', '127.0.0.1:7300', '[::1]:7300'])
+    expect(l.localMode).toBe(true)
+    const p80 = loadConfig({ TABTAB_ORIGIN: 'http://localhost' })
+    expect(p80.localHosts).toEqual(['localhost', '127.0.0.1', '[::1]'])
+    const net = loadConfig({})
+    expect([net.localMode, net.localOrigins, net.localHosts]).toEqual([false, ['https://tabtab.home.arpa'], []])
+  })
 })

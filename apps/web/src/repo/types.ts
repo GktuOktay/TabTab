@@ -46,6 +46,8 @@ export interface AuthStatus {
   adminExists: boolean
   setupCodeRequired: boolean
   passkeyLogin: boolean
+  /** Yalnız yerel kipte: sunucunun kanonik adresi (spec-0009 §6). Ağ kipinde alan yoktur. */
+  canonicalOrigin?: string
 }
 
 export interface AuthRepo {

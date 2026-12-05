@@ -48,7 +48,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     await optionsLimit(request, `ip:${request.ip}`)
     const adminExists = password.adminExists()
     reply.header('cache-control', 'no-store')
-    return AuthStatus.parse({ adminExists, setupCodeRequired: !adminExists && !isLoopbackIp(request.ip), passkeyLogin: identity.activeCredentialCount() > 0 })
+    // canonicalOrigin yalnız yerel kipte (REQ-7); sabit yapılandırma değeri, istemci girdisi yansıtılmaz (REQ-11).
+    return AuthStatus.parse({
+      adminExists,
+      setupCodeRequired: !adminExists && !isLoopbackIp(request.ip),
+      passkeyLogin: identity.activeCredentialCount() > 0,
+      ...(deps.config.localMode ? { canonicalOrigin: deps.config.origin } : {}),
+    })
   })
 
   app.post('/auth/setup-admin', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
