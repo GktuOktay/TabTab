@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { z } from 'zod'
+import { sessionCookiePolicy } from './auth/session-cookie.js'
 
 // Ortam değişkenleri tek yerde, zod ile doğrulanır (spec-0001 §5 config.ts). Geçersizse süreç başlamaz.
 
@@ -157,6 +158,8 @@ export type Config = Readonly<{
   localOrigins: string[]
   /** Yerel kipte kabul edilen küçük harfli Host değerleri (port 80'de portsuz); ağ kipinde boş. */
   localHosts: string[]
+  /** Oturum çerezi adı/`Secure` (spec 0010): yalnız yapılandırmadan, `auth/session-cookie.ts`. */
+  sessionCookie: { name: string; secure: boolean }
   /** WebAuthn rp.id. */
   rpId: string
   trustedProxy: string[]
@@ -241,6 +244,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     logLevel: v.TABTAB_LOG_LEVEL,
     origin: v.TABTAB_ORIGIN,
     ...local,
+    sessionCookie: sessionCookiePolicy(v.TABTAB_ORIGIN, local.localMode),
     rpId: v.TABTAB_RP_ID ?? new URL(v.TABTAB_ORIGIN).hostname,
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
     bearerSources: v.TABTAB_BEARER_SOURCES,

@@ -3,7 +3,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Principal } from '@tabtab/domain'
 import { parseBearer } from '../agents/token.js'
-import { COOKIE_NAME } from '../auth/sessions.js'
+import { hasSessionCookie } from '../auth/session-cookie.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import { AppError, errorHandler, problemBody, sendProblem } from '../http/problem.js'
@@ -53,11 +53,6 @@ function sourceCheck(list: readonly string[]): (ip: string) => boolean {
   }
 }
 
-const hasCookie = (request: FastifyRequest): boolean => {
-  const c = request.headers.cookie
-  return typeof c === 'string' && c.split(';').some((p) => p.trim().startsWith(`${COOKIE_NAME}=`))
-}
-
 export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<void> {
   const { config, services } = deps
   const allowedHosts = new Set([hostName(new URL(config.origin).host), ...LOOPBACK_HOSTS])
@@ -83,7 +78,7 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
     }
 
     const bearer = parseBearer(request.headers.authorization)
-    if (bearer !== undefined && hasCookie(request)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+    if (bearer !== undefined && hasSessionCookie(request.headers, config.sessionCookie.name)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
     // Çerez yok sayılır; Bearer yoksa 401.
     if (bearer === undefined) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', {}, { 'www-authenticate': 'Bearer' })
     const invalid = (reason?: string): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.', reason ? { reason } : {}, { 'www-authenticate': 'Bearer error="invalid_token"' })

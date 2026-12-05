@@ -6,7 +6,6 @@ import { b64url, safeEqual, sha256Hex } from './crypto.js'
 // Oturum (spec-0001 §6.1 `session`, §11.1 V3): 32 bayt rastgele, DB'de yalnız sha256; boşta 12 sa (kayan), mutlak 7 gün.
 // Çerez değeri ham belirteçtir; `Principal.sessionId` DB'deki özettir (ham değer hiçbir yere yazılmaz).
 
-export const COOKIE_NAME = '__Host-tt_sid'
 export const IDLE_MS = 12 * 3600_000 // varsayılan; `TABTAB_SESSION_IDLE_HOURS` ile değişir (SessionService ctor)
 export const ABSOLUTE_MS = 7 * 24 * 3600_000
 /** `last_seen_at` en çok bu aralıkla güncellenir (her istekte yazma yok). */

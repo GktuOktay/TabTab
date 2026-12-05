@@ -2,7 +2,7 @@ import fastifyCookie from '@fastify/cookie'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isLoopbackHost, type Config } from '../config.js'
 import type { Services } from '../services.js'
-import { ABSOLUTE_MS, COOKIE_NAME } from './sessions.js'
+import { issue as issueSessionCookie } from './session-cookie.js'
 
 // YALNIZ YEREL GELİŞTİRME: `TABTAB_DEV_LOGIN=1` ile passkey'siz CEO oturumu (önizleme için). Üç kilit: config.ts bu bayrağı
 // development dışında ve loopback dışı adreste reddeder; burada aynı koşullar yeniden denetlenir; istek de loopback'ten gelmeli.
@@ -27,7 +27,7 @@ export async function devLoginPlugin(app: FastifyInstance, deps: { config: Confi
     }
     deps.services.setup.markRequiredDoneForDevLogin()
     const created = deps.services.sessions.create({ ip, userAgent: ua })
-    reply.setCookie(COOKIE_NAME, created.id, { path: '/', httpOnly: true, secure: true, sameSite: 'strict', maxAge: Math.floor(ABSOLUTE_MS / 1000) })
+    issueSessionCookie(reply, deps.config, created.id)
     reply.header('cache-control', 'no-store')
     return { csrfToken: created.csrfToken }
   }

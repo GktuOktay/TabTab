@@ -3,7 +3,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
 import { parseBearer } from '../agents/token.js'
 import { registerAgentRoutes } from '../agents/routes.js'
-import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
+import { sessionCandidates } from '../auth/session-cookie.js'
+import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
@@ -102,8 +103,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     const route = request.routeOptions.url ?? ''
     const isAuthRoute = route.startsWith('/api/v1/auth/')
     const bearer = parseBearer(request.headers.authorization)
-    const sid = request.cookies[COOKIE_NAME]
-    if (bearer !== undefined && sid !== undefined) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+    const sids = sessionCandidates(request.headers, config.sessionCookie.name)
+    if (bearer !== undefined && sids.length > 0) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
 
     if (bearer !== undefined) {
       reply.header('www-authenticate', 'Bearer error="invalid_token"')
@@ -123,8 +124,11 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       }
       reply.removeHeader('www-authenticate')
       request.principal = r.principal
-    } else if (sid !== undefined) {
-      const sess = s.sessions.authenticate(sid)
+    } else if (sids.length > 0) {
+      // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
+      const valid = sids.map((sid) => s.sessions.authenticate(sid)).filter((x): x is SessionInfo => x !== null)
+      if (valid.length > 1) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send a single valid session cookie.')
+      const sess = valid[0]
       if (sess) {
         request.session = sess
         request.principal = { kind: 'ceo', sessionId: sess.idHash, customerView: sess.customerView }

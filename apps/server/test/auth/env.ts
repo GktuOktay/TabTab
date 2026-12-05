@@ -6,7 +6,6 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { createServices, type ServicesDeps } from '../../src/services.js'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { fakeClock, memoryLogger, testConfig } from '../helpers.js'
 import { tempDb } from '../db/testdb.js'
 import { hashPassword } from '../../src/auth/password.js'
@@ -42,14 +41,14 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
     const headers: Record<string, string> = { ...(o.headers ?? {}) }
     if (o.origin !== null && (method !== 'GET' || o.origin !== undefined)) headers.origin = o.origin ?? config.origin
     if (o.session) {
-      headers.cookie = `${COOKIE_NAME}=${o.session.cookie}`
+      headers.cookie = `${config.sessionCookie.name}=${o.session.cookie}`
       if (o.csrf !== false && method !== 'GET') headers['x-csrf-token'] = o.session.csrf
     }
     return app.inject({ method, url: `${P}${path}`, headers, ...(o.body !== undefined ? { payload: o.body as object } : {}), ...(o.remoteAddress ? { remoteAddress: o.remoteAddress } : {}) })
   }
 
   const cookieOf = (r: LightMyRequestResponse): string => {
-    const c = r.cookies.find((x) => x.name === COOKIE_NAME)
+    const c = r.cookies.find((x) => x.name === config.sessionCookie.name)
     if (!c) throw new Error(`oturum çerezi yok (durum ${r.statusCode}: ${r.body})`)
     return c.value
   }
@@ -64,7 +63,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   /** `POST /auth/setup-admin` (HTTP yolu); oturum döner. */
   async function setupAdmin(o: { username?: string; password?: string; setupCode?: string; remoteAddress?: string } = {}): Promise<{ res: LightMyRequestResponse; session?: Session }> {
-    const res = await req('POST', '/auth/setup-admin', { origin: ORIGIN, ...(o.remoteAddress ? { remoteAddress: o.remoteAddress } : {}), body: { username: o.username ?? ADMIN.username, password: o.password ?? ADMIN.password, ...(o.setupCode ? { setupCode: o.setupCode } : {}) } })
+    const res = await req('POST', '/auth/setup-admin', { origin: config.origin, ...(o.remoteAddress ? { remoteAddress: o.remoteAddress } : {}), body: { username: o.username ?? ADMIN.username, password: o.password ?? ADMIN.password, ...(o.setupCode ? { setupCode: o.setupCode } : {}) } })
     return res.statusCode === 200 ? { res, session: { cookie: cookieOf(res), csrf: (res.json() as { csrfToken: string }).csrfToken } } : { res }
   }
 
@@ -103,7 +102,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   const auditRows = (where = '1=1', ...args: unknown[]) => t.db.prepare(`SELECT * FROM audit_event WHERE ${where} ORDER BY seq`).all(...args) as Array<Record<string, unknown> & { id: string; action: string; payload_json: string }>
 
-  return { ...t, clock, services, app, req, enroll, seedAdmin, setupAdmin, passwordLogin, login, signed, cookieOf, audit, notifications, spool, auditRows, logs: mem, close: async () => { await app.close(); t.cleanup() } }
+  return { ...t, clock, config, services, app, req, enroll, seedAdmin, setupAdmin, passwordLogin, login, signed, cookieOf, audit, notifications, spool, auditRows, logs: mem, close: async () => { await app.close(); t.cleanup() } }
 }
 
 export type Env = ReturnType<typeof identityEnv>
