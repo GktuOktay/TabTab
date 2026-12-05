@@ -58,7 +58,7 @@
     "apps/server/test/auth/origin-local.test.ts": 13,
     "apps/server/test/auth/password-auth.test.ts": 13,
     "apps/server/test/auth/rate-limit.test.ts": 4,
-    "apps/server/test/auth/session-cookie.test.ts": 19,
+    "apps/server/test/auth/session-cookie.test.ts": 21,
     "apps/server/test/auth/words.test.ts": 4,
     "apps/server/test/b3/bookstack-ext.test.ts": 7,
     "apps/server/test/b3/bookstack.test.ts": 9,
@@ -282,5 +282,5 @@
     "packages/domain/test/rules-specs.test.ts": 27,
     "packages/domain/test/sortkey.test.ts": 4
   },
-  "currentTotal": 1930
+  "currentTotal": 1932
 }

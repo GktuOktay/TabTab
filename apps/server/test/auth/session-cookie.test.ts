@@ -268,6 +268,37 @@ describe('AC-7 yeniden verme ve iptal', () => {
   })
 })
 
+describe('A-1 enroll ve dev-login önceki geçerli oturumu iptal etmez (istek önceki çerezi taşırken)', () => {
+  const sessOf = (r: LightMyRequestResponse) => ({ cookie: r.cookies[0]!.value, csrf: (r.json() as { csrfToken: string }).csrfToken })
+
+  it.each([LOCAL, NET])('%s: register/verify (ilk passkey)', async (origin) => {
+    const e = env({ TABTAB_ORIGIN: origin })
+    const first = (await e.setupAdmin()).session!
+    const { code } = e.services.codes.issue('enroll')
+    const o = await e.req('POST', '/auth/register/options', { session: first, body: { enrollCode: code } })
+    expect(o.statusCode, o.body).toBe(200)
+    const { nonce, options } = o.json() as { nonce: string; options: { challenge: string } }
+    const auth = new FakeAuthenticator({ origin: e.config.origin, rpId: e.config.rpId })
+    // Kayıt doğrulaması oturum çerezsiz: enroll challenge'ı oturuma bağlı değil, çerezli istek 422 verir (mevcut davranış).
+    const v = await e.req('POST', '/auth/register/verify', { body: { nonce, attestation: auth.attestation(options.challenge) } })
+    expect(v.statusCode).toBe(200)
+    const second = sessOf(v)
+    expect(second.cookie).not.toBe(first.cookie)
+    expect((await e.req('GET', '/me', { session: first })).statusCode).toBe(200)
+    expect((await e.req('GET', '/me', { session: second })).statusCode).toBe(200)
+  })
+
+  it.each([['http://localhost:5185'], [NET]])('%s: dev-login', async (origin) => {
+    const e = devEnv(origin)
+    const d1 = sessOf(await e.app.inject({ method: 'POST', url: '/dev/login' }))
+    const cookie = `${e.config.sessionCookie.name}=${d1.cookie}`
+    const d2 = sessOf(await e.app.inject({ method: 'POST', url: '/dev/login', headers: { cookie } }))
+    expect(d2.cookie).not.toBe(d1.cookie)
+    expect((await e.req('GET', '/me', { session: d1 })).statusCode).toBe(200)
+    expect((await e.req('GET', '/me', { session: d2 })).statusCode).toBe(200)
+  })
+})
+
 describe('AC-8 başka çerez yok', () => {
   it('giriş=1 çerez, /me=0, csrf gövdede', async () => {
     const e = local()
