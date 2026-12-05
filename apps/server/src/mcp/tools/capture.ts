@@ -1,23 +1,26 @@
-import { DocKind, GitRef } from '@tabtab/api-contract'
+import { DocKind, GitRef, ProjectCode } from '@tabtab/api-contract'
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../../idempotency.js'
 import { defineTool, type ToolDef } from '../registry.js'
 import { wctx } from './work.js'
 
-// WP-10 (F-29): proje, belge ve beklenen açma araçları. Ajan PROJE AÇAMAZ: `create_project` yalnız istek (zarf onayı) açar;
-// CEO passkey ile onaylayınca sunucu projeyi açar. Belge her zaman iç markdown TASLAĞI doğar; beklenen CEO'ya iş bırakır.
+// WP-10 (F-29): proje, belge ve beklenen açma araçları. `create_project` yalnız istek (zarf onayı) açar; CEO passkey ile
+// onaylayınca sunucu projeyi açar. Ajan projeyi yalnız `write:projects` kapsamlı, tüm projeleri kapsayan token ile ve
+// `create_project_direct` ile açar (spec-0011, ADR-0010; kota, kill switch, denetim). Belge her zaman iç markdown TASLAĞI doğar; beklenen CEO'ya iş bırakır.
 
 const S = z.string()
 const Id = S.trim().min(1).max(64)
 const IdemKey = z.string().regex(IDEMPOTENCY_KEY_RE).describe('Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result.')
-const Code = z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/).describe('Project code, 2-10 chars, A-Z and 0-9, starting with a letter (e.g. SRI).')
+const Code = ProjectCode.describe('Project code, 2-5 uppercase letters A-Z (e.g. SRI). Codes are permanent.')
+// eslint-disable-next-line no-control-regex -- tek satır kuralı: denetim karakterleri bilerek aranır (ajan kiti ve denetim satırı enjeksiyonu)
+const OneLine = /^[^\u0000-\u001F\u007F]*$/
 const Date10 = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
 export const createProject = defineTool({
   name: 'create_project',
   title: 'Request a new project (needs CEO approval)',
   description:
-    'Asks the CEO to open a new project. It does NOT create anything: it opens an envelope approval (filed under anchorProjectId, an existing project your token covers) that the CEO decides with a passkey; only then the server creates the project with its default states, labels, first phase and customer/technical plan drafts. idempotencyKey is required. Poll get_approval with approvalId; after approval the project shows in list_projects.',
+    'Asks the CEO to open a new project. It does NOT create anything: it opens an envelope approval (filed under anchorProjectId, an existing project your token covers) that the CEO decides with a passkey; only then the server creates the project with its default states, labels, first phase and customer/technical plan drafts. idempotencyKey is required. Poll get_approval with approvalId; after approval the project shows in list_projects. If your token has write:projects, use create_project_direct.',
   input: z
     .object({
       anchorProjectId: Id.describe('Existing project (id or code) the approval is filed under.'),
@@ -42,6 +45,37 @@ export const createProject = defineTool({
     void _k
     const w = c.services.capture.request(wctx(c), anchorProjectId, rest)
     return { value: { ...w.value, state: 'requested' as const }, summary: `${w.value.approvalKey} requested (project ${rest.code})`, auditId: w.auditId }
+  },
+})
+
+export const createProjectDirect = defineTool({
+  name: 'create_project_direct',
+  title: 'Create a new project immediately',
+  description:
+    'Creates the project immediately (no approval). Needs scope write:projects on an all-projects token. Text you send is stored as data. Codes are permanent: an archived project keeps its code. At most 3 projects per 24 hours per agent; the CEO can turn this off. idempotencyKey is required.',
+  input: z
+    .object({
+      code: Code,
+      title: S.trim().min(1).max(200).regex(OneLine, 'single line'),
+      description: S.max(5000).optional(),
+      customerName: S.trim().max(200).regex(OneLine, 'single line').optional(),
+      startDate: Date10,
+      targetDate: Date10,
+      idempotencyKey: IdemKey,
+    })
+    .strict(),
+  output: z
+    .object({ projectId: S, code: S, state: z.literal('created'), docs: z.array(z.object({ id: S, key: S, title: S, audience: z.enum(['customer', 'technical']) }).strict()) })
+    .strict(),
+  action: 'agentCreateProject',
+  recordType: 'project',
+  write: true,
+  recordId: (i) => i.code,
+  handler: (c, input) => {
+    const { idempotencyKey: _k, ...rest } = input
+    void _k
+    const w = c.services.capture.createDirect(wctx(c), rest)
+    return { value: w.value, summary: `project ${w.value.code} created`, auditId: w.auditId }
   },
 })
 
@@ -77,4 +111,4 @@ export const createExpectation = defineTool({
   },
 })
 
-export const CAPTURE_TOOLS = [createProject, createDocument, createExpectation] as unknown as readonly ToolDef[]
+export const CAPTURE_TOOLS = [createProject, createProjectDirect, createDocument, createExpectation] as unknown as readonly ToolDef[]
