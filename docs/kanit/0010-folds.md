@@ -50,3 +50,11 @@ Kaynak: `specs/active/0010-yerel-http-oturum-cerezi.md` (spec 25 KB sınırı: �
 | S-05 | Kip değişince açık oturumlar geçerli kalır (boşta 12 sa); kılavuz tüm oturumları kapatmayı önerir | §7, AC-15 |
 | S-06 | Kalıntı: başka porttan `GET /api/v1/me` CSRF'i döndürür (yalnız DoS); `GET /dev/login` login-CSRF yalnız dev; ikisi de mevcut | §8 kalıntı |
 | Lane (appsec) | Lane 2: yerel kip yalnız yapılandırmadan gelir | Lane satırı, §11 teslim zinciri |
+
+## Kod turu 1 (appsec stop B): bulgu -> değişiklik / test
+
+| Bulgu | Değişiklik | Test |
+|---|---|---|
+| S-07 (LOW) | `apps/server/eslint.config.js` COOKIE_RULES: `MemberExpression[property.name='cookie']`, `MemberExpression[computed=true][property.value='cookie']`, `CallExpression[callee.property.name='header'][arguments.0.value=/^set-cookie$/i]` (src/** ve src/work/** blokları aynı listeyi kullanır) | `npx eslint --stdin` ile `src/http/x.ts` ve `src/work/x.ts`: `r.headers['cookie']`, `const h=r.headers; h.cookie`, `reply.header('Set-Cookie',…)` hata verir; `npm run lint` temiz |
+| S-08 (INFO) | `session-cookie.ts`: tek `ownValues` tarayıcısı; `sessionCandidates` boş değeri de içerir, `hasSessionCookie` aynı kaynaktan; boş değer belirsizlik sayılır, geçerli oturum değildir (`SID_RE` reddeder) | `session-cookie.test.ts` "S-08": REST ve /mcp Bearer + `tt_sid_7300=` 400 ambiguous_auth; tek başına çerez 401 |
+| S-09 (INFO) | `tooManySessionValues` (ham sayı > `MAX_SESSION_VALUES`=4); `api.ts` onRequest'te DB aramasından önce 400 `ambiguous_auth` | `session-cookie.test.ts` "S-09": 5 değer 400, 4 değer 401 |

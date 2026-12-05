@@ -6,7 +6,9 @@ const COOKIE_RULES = [
   { selector: "CallExpression[callee.property.name=/^(setCookie|clearCookie)$/]", message: 'Oturum çerezi yalnız auth/session-cookie.ts ile verilir/silinir (spec 0010 REQ-8).' },
   { selector: "Identifier[name='COOKIE_NAME']", message: 'COOKIE_NAME kalktı: config.sessionCookie.name (spec 0010).' },
   { selector: "MemberExpression[property.name='cookies']", message: 'request.cookies okunmaz: sessionCandidates(request.headers, config.sessionCookie.name) (spec 0010).' },
-  { selector: "MemberExpression[object.property.name='headers'][property.name='cookie']", message: 'Ham cookie başlığı yalnız sessionCandidates/hasSessionCookie çağrısına verilir (spec 0010).' },
+  { selector: "MemberExpression[property.name='cookie']", message: 'Ham cookie başlığı yalnız sessionCandidates/hasSessionCookie çağrısına verilir (spec 0010).' },
+  { selector: "MemberExpression[computed=true][property.value='cookie']", message: 'Ham cookie başlığı yalnız sessionCandidates/hasSessionCookie çağrısına verilir (spec 0010).' },
+  { selector: "CallExpression[callee.property.name='header'][arguments.0.value=/^set-cookie$/i]", message: 'Set-Cookie başlığı elle yazılmaz: auth/session-cookie.ts (spec 0010 REQ-8).' },
 ]
 
 export default [

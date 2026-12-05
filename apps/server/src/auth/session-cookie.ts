@@ -34,27 +34,31 @@ export function clear(reply: FastifyReply, config: PolicyConfig): void {
   reply.clearCookie(config.sessionCookie.name, attrs(config.sessionCookie))
 }
 
-/** İstek başlıklarındaki ham `cookie` değerinden `name` adlı tüm değerler (yinelenenler tekilleştirilir); başka ad yok sayılır. */
-export function sessionCandidates(headers: IncomingHttpHeaders, name: string): string[] {
+export const MAX_SESSION_VALUES = 4
+
+/** Kendi adıyla gelen tüm ham değerler (boş değer dahil); ad eşleşmesi `name =v` biçimini de kapsar. */
+function ownValues(headers: IncomingHttpHeaders, name: string): string[] {
   const header = headers.cookie
   if (typeof header !== 'string') return []
-  const out = new Set<string>()
+  const out: string[] = []
   for (const p of header.split(';')) {
     const i = p.indexOf('=')
-    if (i > 0 && p.slice(0, i).trim() === name) {
-      const v = p.slice(i + 1).trim()
-      if (v !== '') out.add(v)
-    }
+    if (i > 0 && p.slice(0, i).trim() === name) out.push(p.slice(i + 1).trim())
   }
-  return [...out]
+  return out
 }
 
-/** Kendi adıyla en az bir çerez var mı (`ambiguous_auth` için; değer geçerliliği aranmaz). */
+/** Kendi adıyla gelen değerler (yinelenenler tekilleştirilir; boş değer dahil, geçerli oturum sayılmaz ama belirsizlik için vardır). */
+export function sessionCandidates(headers: IncomingHttpHeaders, name: string): string[] {
+  return [...new Set(ownValues(headers, name))]
+}
+
+/** Kendi adıyla `MAX_SESSION_VALUES`'tan fazla değer geldi mi (veritabanı aramasından önce 400). */
+export function tooManySessionValues(headers: IncomingHttpHeaders, name: string): boolean {
+  return ownValues(headers, name).length > MAX_SESSION_VALUES
+}
+
+/** Kendi adıyla en az bir çerez var mı (`ambiguous_auth` için; boş değer dahil, geçerlilik aranmaz). */
 export function hasSessionCookie(headers: IncomingHttpHeaders, name: string): boolean {
-  const header = headers.cookie
-  if (typeof header !== 'string') return false
-  return header.split(';').some((p) => {
-    const i = p.indexOf('=')
-    return i > 0 && p.slice(0, i).trim() === name
-  })
+  return ownValues(headers, name).length > 0
 }

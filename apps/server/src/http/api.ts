@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
 import { parseBearer } from '../agents/token.js'
 import { registerAgentRoutes } from '../agents/routes.js'
-import { sessionCandidates } from '../auth/session-cookie.js'
+import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.js'
 import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
@@ -103,6 +103,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     const route = request.routeOptions.url ?? ''
     const isAuthRoute = route.startsWith('/api/v1/auth/')
     const bearer = parseBearer(request.headers.authorization)
+    if (tooManySessionValues(request.headers, config.sessionCookie.name)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Too many session cookies.')
     const sids = sessionCandidates(request.headers, config.sessionCookie.name)
     if (bearer !== undefined && sids.length > 0) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
 

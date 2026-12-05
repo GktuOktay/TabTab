@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { LightMyRequestResponse } from 'fastify'
 import { loadConfig } from '../../src/config.js'
-import { hasSessionCookie, sessionCandidates, sessionCookiePolicy } from '../../src/auth/session-cookie.js'
+import { hasSessionCookie, sessionCandidates, sessionCookiePolicy, tooManySessionValues } from '../../src/auth/session-cookie.js'
 import { mcpEnv, type McpEnv } from '../mcp/env.js'
 import { ADMIN, identityEnv, type Env } from './env.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
@@ -182,6 +182,30 @@ describe('AC-5 ambiguous_auth ve ayrıştırma', () => {
     const a = await m.agent('claude-a', ['read'])
     expect((await m.raw({ cookie: `${own}=x`, authorization: `Bearer ${a.token}` })).status).toBe(400)
     expect((await m.raw({ cookie: `${other}=x`, authorization: `Bearer ${a.token}` })).status).toBe(200)
+  })
+
+  it('S-08 boş değer: REST ve /mcp Bearer + `ad=` 400 ambiguous_auth; çerez tek başına geçerli oturum değil', async () => {
+    const e = env({ TABTAB_ORIGIN: LOCAL })
+    const r = await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { authorization: 'Bearer tt_agent_nope', cookie: 'tt_sid_7300=' } })
+    expect(r.statusCode).toBe(400)
+    expect(r.json()).toMatchObject({ code: 'ambiguous_auth' })
+    expect((await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: 'tt_sid_7300=' } })).statusCode).toBe(401)
+    m = await mcpEnv({ TABTAB_ORIGIN: LOCAL })
+    const a = await m.agent('claude-a', ['read'])
+    expect((await m.raw({ cookie: 'tt_sid_7300=', authorization: `Bearer ${a.token}` })).status).toBe(400)
+    expect(hasSessionCookie({ cookie: 'tt_sid_7300=' }, 'tt_sid_7300')).toBe(true)
+    expect(sessionCandidates({ cookie: 'tt_sid_7300=' }, 'tt_sid_7300')).toEqual([''])
+  })
+
+  it('S-09 4 değer sınırı: 5 değer 400 ambiguous_auth (arama öncesi), 4 değer değil', async () => {
+    const e = env({ TABTAB_ORIGIN: LOCAL })
+    const five = ['a', 'b', 'c', 'd', 'e'].map((v) => `tt_sid_7300=${v}`).join('; ')
+    const r = await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: five } })
+    expect(r.statusCode).toBe(400)
+    expect(r.json()).toMatchObject({ code: 'ambiguous_auth' })
+    const four = ['a', 'b', 'c', 'd'].map((v) => `tt_sid_7300=${v}`).join('; ')
+    expect((await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: four } })).statusCode).toBe(401)
+    expect(tooManySessionValues({ cookie: 'tt_sid_7300=a; tt_sid_7300=a; tt_sid_7300=a; tt_sid_7300=a; tt_sid_7300=a' }, 'tt_sid_7300')).toBe(true)
   })
 
   it('ayrıştırma', () => {
