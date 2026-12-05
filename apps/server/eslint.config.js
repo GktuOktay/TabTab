@@ -28,6 +28,7 @@ export default [
         { selector: "MemberExpression[object.name=/^(request|req)$/]", message: 'session-cookie.ts istek okumaz (spec 0010 REQ-8).' },
         { selector: "MemberExpression[property.name=/^(protocol|hostname|host|origin)$/]", message: 'session-cookie.ts protokol/ana makine okumaz (spec 0010 REQ-8).' },
         { selector: "Literal[value=/^x-forwarded-/i]", message: 'session-cookie.ts x-forwarded-* okumaz (spec 0010 REQ-8).' },
+        { selector: "MemberExpression[computed=true][property.value=/^(host|origin|protocol|hostname|x-forwarded-.*|forwarded)$/i]", message: 'session-cookie.ts hesaplanmış host/x-forwarded-* okuması yapmaz (spec 0010 REQ-8).' },
       ],
       'no-restricted-imports': ['error', { patterns: [...boundaries.server, { group: ['cookie', '@fastify/cookie'], message: 'session-cookie.ts cookie paketi import etmez (spec 0010).' }] }],
     },
