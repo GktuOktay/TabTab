@@ -149,3 +149,11 @@ describe('denetim', () => {
     expect(m.env.auditRows()).toHaveLength(n)
   })
 })
+
+describe('0009 AC-11: MCP yerel loopback gevşemesinden etkilenmez', () => {
+  it('yerel yapılandırmada loopback Origin varyantı hâlâ 403', async () => {
+    m = await mcpEnv({ TABTAB_ORIGIN: 'http://localhost:7300' })
+    const a = await m.agent('claude-a', ['read'])
+    expect((await m.raw({ authorization: `Bearer ${a.token}`, origin: 'http://127.0.0.1:7300' })).status).toBe(403)
+  })
+})
