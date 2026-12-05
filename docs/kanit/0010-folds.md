@@ -58,3 +58,16 @@ Kaynak: `specs/active/0010-yerel-http-oturum-cerezi.md` (spec 25 KB sınırı: �
 | S-07 (LOW) | `apps/server/eslint.config.js` COOKIE_RULES: `MemberExpression[property.name='cookie']`, `MemberExpression[computed=true][property.value='cookie']`, `CallExpression[callee.property.name='header'][arguments.0.value=/^set-cookie$/i]` (src/** ve src/work/** blokları aynı listeyi kullanır) | `npx eslint --stdin` ile `src/http/x.ts` ve `src/work/x.ts`: `r.headers['cookie']`, `const h=r.headers; h.cookie`, `reply.header('Set-Cookie',…)` hata verir; `npm run lint` temiz |
 | S-08 (INFO) | `session-cookie.ts`: tek `ownValues` tarayıcısı; `sessionCandidates` boş değeri de içerir, `hasSessionCookie` aynı kaynaktan; boş değer belirsizlik sayılır, geçerli oturum değildir (`SID_RE` reddeder) | `session-cookie.test.ts` "S-08": REST ve /mcp Bearer + `tt_sid_7300=` 400 ambiguous_auth; tek başına çerez 401 |
 | S-09 (INFO) | `tooManySessionValues` (ham sayı > `MAX_SESSION_VALUES`=4); `api.ts` onRequest'te DB aramasından önce 400 `ambiguous_auth` | `session-cookie.test.ts` "S-09": 5 değer 400, 4 değer 401 |
+
+## Denetim sonrası kalıntılar (internal-auditor, f62af4c, 2026-12-05)
+
+| # | Önem | Konu | Karar |
+|---|---|---|---|
+| A-1 | LOW | AC-7: enroll'un önceki oturumu iptal etmediği ayrıca test edilmiyor; iptal kodu değişmedi | Kabul edilen kalıntı risk |
+| A-2 | INFO | session-cookie.ts yardımcıları tüm başlıkları alıyor; hesaplanmış `headers['host']` lint'ten kaçabilir; kip yalnız config'ten | Kabul |
+| A-4 | INFO | Belirsiz (400) istekte de aday oturumların son görülme zamanı yenilenebilir; 4 değer sınırı bunu sınırlar | Kabul |
+| S-10 | INFO | >4 değer → 400, yalnız istemcinin kendini kilitlemesi | Kabul (AppSec) |
+| Q-1 | INFO | /mcp'de değer sınırı yok; orada çerez kimlik için kullanılmıyor, DB sorgusu yok | Kabul (QA) |
+| A-6 | INFO | Sunucu test takımında bir kez görülen, tekrarlanmayan başarısızlık | Ayrı incelenecek |
+| A-7 | INFO | backend-mimarisi.md "passkey; parola yok" ifadesi ADR-0008 ile çelişiyor (0010 öncesi) | Kapsam dışı |
+| E2E | INFO | tab-shortcuts.spec.ts:42 main'de de başarısız (0f54708) | Kapsam dışı, ayrı iş |
