@@ -1,6 +1,6 @@
 # ADR-0003: Ajan güven sınırı ve MCP sunucusu
 
-- Durum: Önerildi (taslak) · Tarih: 2026-11-18 · Bağlam belgesi: [backend-mimarisi.md](backend-mimarisi.md)
+- Durum: Önerildi (taslak) · Kısmen değiştirildi: ADR-0010 (ajan proje açma; `write:projects` + `create_project_direct`) · Tarih: 2026-11-18 · Bağlam belgesi: [backend-mimarisi.md](backend-mimarisi.md)
 
 ## Bağlam
 N-2 ve spec-0004: ajanın DB'ye, koda, sunulan JS'e, Docker'a erişimi olmamalı; yalnız API. Ajanlar MCP ile çalışacak (3.6, 3.7). Kabul 6: Docker ya da dosya erişimiyle CEO adına eylem üretilemez.
