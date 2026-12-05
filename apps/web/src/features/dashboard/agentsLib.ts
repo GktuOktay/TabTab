@@ -1,5 +1,6 @@
 import type { Scope } from '@tabtab/domain'
 import type { AgentToken } from '../../repo'
+import { t, type CopyKey } from './copy'
 
 /** Token kapsamları (§9.2 `Scope`); `read` her token'da varsayılan seçili. */
 export const SCOPES: Array<{ value: Scope; label: string }> = [
@@ -10,6 +11,7 @@ export const SCOPES: Array<{ value: Scope; label: string }> = [
   { value: 'write:comments', label: 'Yorum yazma' },
   { value: 'write:docs', label: 'Belge/diyagram yazma' },
   { value: 'write:approvals', label: 'Onay isteme' },
+  { value: 'write:projects', label: t('agents.token.scope.projects.label') },
   { value: 'gate:spec-critic', label: 'Kapı: spec-critic' },
   { value: 'gate:appsec', label: 'Kapı: appsec' },
   { value: 'gate:architecture-board', label: 'Kapı: architecture-board' },
@@ -39,3 +41,11 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+
+/** 422 yanıtı -> alan hatası: yalnız "Proje açma" işaretliyken ve sunucu `scopes` / `ttlDays` yolunu işaretlediyse; ham sunucu metni gösterilmez. */
+export function tokenFieldError(r: { status: number; fields?: string[] }, scopes: Scope[]): { field: 'scopes' | 'ttlDays'; key: CopyKey } | null {
+  if (r.status !== 422 || !scopes.includes('write:projects')) return null
+  if (r.fields?.includes('scopes')) return { field: 'scopes', key: 'agents.token.scope.projects.error.allProjects' }
+  if (r.fields?.includes('ttlDays')) return { field: 'ttlDays', key: 'agents.token.scope.projects.error.ttl' }
+  return null
+}

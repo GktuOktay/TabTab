@@ -7,7 +7,8 @@ import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag, LoadingState } from '../../ui'
 import { fullDate } from '../../mocks/format'
 import { AgentKitCard } from './AgentKitCard'
-import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenState } from './agentsLib'
+import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenFieldError, tokenState } from './agentsLib'
+import { t, type CopyKey } from './copy'
 import './dashboard.css'
 
 /** Ayarlar > Ajanlar (§10.4, T-29): ajan listesi, token oluşturma, iptal, devam. Müşteri görünümünde gizli (sunucu 404). */
@@ -172,6 +173,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
   const [ttl, setTtl] = useState(String(TTL_DEFAULT))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErr, setFieldErr] = useState<{ field: 'scopes' | 'ttlDays'; key: CopyKey } | null>(null)
   const [issued, setIssued] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
@@ -182,9 +184,14 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
   const submit = async () => {
     setBusy(true)
     setError('')
+    setFieldErr(null)
     const r = await createToken(agent.id, { scopes, projects: all ? '*' : picked, ttlDays: days })
     setBusy(false)
-    if (!r.ok) return setError(r.reason)
+    if (!r.ok) {
+      const fe = tokenFieldError(r, scopes)
+      if (fe) return setFieldErr(fe)
+      return setError(r.reason)
+    }
     setIssued(r.data.token)
     onIssued?.(r.data)
   }
@@ -226,16 +233,29 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
       footer={
         <>
           <Button variant="subtle" onClick={onClose} disabled={busy}>Vazgeç</Button>
-          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error ? 'Yeniden dene' : 'Oluştur'}</Button>
+          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error || fieldErr ? 'Yeniden dene' : 'Oluştur'}</Button>
         </>
       }
     >
       <div className="u-display-grid_gap-12">
         <fieldset className="qa-opts">
           <legend className="qa-legend">Kapsam</legend>
-          {SCOPES.map((s) => (
-            <Checkbox key={s.value} label={s.label} checked={scopes.includes(s.value)} onChange={() => setScopes((cur) => toggle(cur, s.value))} />
-          ))}
+          {SCOPES.map((s) =>
+            s.value === 'write:projects' ? (
+              <div key={s.value}>
+                <Checkbox
+                  label={s.label}
+                  checked={scopes.includes(s.value)}
+                  aria-describedby={`tk-projects-help${fieldErr?.field === 'scopes' ? ' tk-projects-err' : ''}`}
+                  onChange={() => setScopes((cur) => toggle(cur, s.value))}
+                />
+                <p id="tk-projects-help" className="subtle u-margin-0">{t('agents.token.scope.projects.help')}</p>
+                {fieldErr?.field === 'scopes' && <p id="tk-projects-err" className="qa-error" role="alert">{t(fieldErr.key)}</p>}
+              </div>
+            ) : (
+              <Checkbox key={s.value} label={s.label} checked={scopes.includes(s.value)} onChange={() => setScopes((cur) => toggle(cur, s.value))} />
+            ),
+          )}
         </fieldset>
         <fieldset className="qa-opts">
           <legend className="qa-legend">Projeler</legend>
@@ -249,6 +269,7 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
           onChange={(e) => setTtl(e.target.value)}
           options={TTL_OPTIONS.map((d) => ({ value: String(d), label: `${d} gün${d === 365 ? ' (1 yıl)' : ''}${d === TTL_DEFAULT ? ' (varsayılan)' : ''}` }))}
           help={`En çok ${TTL_MAX} gün; süre dolunca token geçersiz olur.`}
+          error={fieldErr?.field === 'ttlDays' ? t(fieldErr.key) : undefined}
         />
         {error && <div className="sp-banner warn" role="alert"><span>{error}</span></div>}
         <p className="sp-note u-margin-0">Token yalnız sizin oturumunuzla oluşturulur; ajan başka token üretemez.</p>

@@ -273,6 +273,11 @@ export function createMockRepo(): Repo {
         succeed(st().agents.map((a) => ({ id: a.id, displayName: a.role, pausedAt: a.paused ? new Date().toISOString() : null, tokens: tokens.get(a.id) ?? [] }))),
       create: async (id, displayName) => succeed({ id, displayName, pausedAt: null, tokens: [] }),
       createToken: async (agentId, req) => {
+        // Sunucu kuralı (spec-0011 AC-2): write:projects yalnız tüm projeler + en çok 90 gün; ihlal 422 (`scopes` / `ttlDays`).
+        if (req.scopes.includes('write:projects')) {
+          if (req.projects !== '*') return fail('validation_failed', 'Doğrulama başarısız.', 422, ['scopes'])
+          if (req.ttlDays > 90) return fail('validation_failed', 'Doğrulama başarısız.', 422, ['ttlDays'])
+        }
         const id = ulid()
         const exp = new Date(Date.now() + req.ttlDays * 86_400_000).toISOString()
         const t: AgentToken = { id, prefix: `tt_agent_${id.slice(0, 6)}`, scopes: req.scopes, projects: req.projects, expiresAt: exp, lastUsedAt: null, revokedAt: null, pausedAt: null }

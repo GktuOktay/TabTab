@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { t } from '../dashboard/copy'
 import { PoliciesTab } from './PoliciesTab'
 import type { PolicyApi, PolicyListT, PolicyT } from './policyApi'
 
@@ -77,5 +78,43 @@ describe('Ayarlar > Onay politikaları (WP-14)', () => {
   it('mock modunda (api yok) açıklayıcı boş durum gösterir', () => {
     render(<MemoryRouter><PoliciesTab /></MemoryRouter>)
     expect(screen.getByText('Onay politikaları yalnız sunucu modunda')).toBeTruthy()
+  })
+})
+
+describe('spec-0011 AC-14 (web): ajanın doğrudan proje açması satırı', () => {
+  const dc = (mode: 'auto' | 'session' | 'webauthn'): PolicyListT => ({ ...base(), items: [...base().items, row({ kind: 'agent_project_create', mode, defaultMode: 'auto', floor: 'auto' })] })
+  const li = async () => (await screen.findByText(t('policies.directCreate.row.label'))).closest('li')!
+
+  it('auto -> "Açık"; session ve webauthn -> "Kapalı (ajan yalnız istek açar)"', async () => {
+    const { unmount } = renderTab(fakeApi({ list: () => ok(dc('auto')) }))
+    expect(within(await li()).getByText(t('policies.directCreate.mode.auto'))).toBeTruthy()
+    unmount()
+    renderTab(fakeApi({ list: () => ok(dc('webauthn')) }))
+    expect(within(await li()).getByText(t('policies.directCreate.mode.gated'))).toBeTruthy()
+  })
+
+  it('genel kapsamda düzenlenir', async () => {
+    renderTab(fakeApi({ list: () => ok(dc('auto')) }))
+    const b = within(await li()).getByRole('button', { name: new RegExp(t('policies.directCreate.row.label')) })
+    expect((b as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('proje kapsamında salt okunur: devre dışı denetim + not', async () => {
+    renderTab(fakeApi({ list: () => ok(dc('auto')) }))
+    await li()
+    fireEvent.change(screen.getByLabelText('Kapsam'), { target: { value: PID } })
+    await waitFor(() => expect(screen.getByText(t('policies.directCreate.scope.readonly'))).toBeTruthy())
+    const b = within(await li()).getByRole('button', { name: new RegExp(t('policies.directCreate.row.label')) }) as HTMLButtonElement
+    expect(b.disabled).toBe(true)
+  })
+
+  it('kaydetme hatası: mevcut durum korunur, hata gösterilir', async () => {
+    const set = vi.fn(() => Promise.resolve({ ok: false as const, code: 'x', reason: 'Kaydedilemedi.', status: 500 }))
+    renderTab(fakeApi({ list: () => ok(dc('auto')), set }))
+    fireEvent.click(within(await li()).getByRole('button'))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Kaydedilemedi.')
+    expect(within(await li()).getByText(t('policies.directCreate.mode.auto'))).toBeTruthy()
   })
 })
