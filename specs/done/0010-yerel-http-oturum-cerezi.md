@@ -1,5 +1,5 @@
-Status: Signed (CEO, 2026-12-05, sohbet; A-1, A-2, A-4, A-6 onaylandı)
-- İmza: yok
+Status: Done (PR #26 merged 2026-12-05, 880f18c)
+- İmza: CEO, 2026-12-05, sohbet; A-1, A-2, A-4, A-6 onaylandı
 Lane: 2 (AppSec kararı: yerel kip yalnız yapılandırmadan gelir, `config.ts:236,291-297`; istekten değil. İstemci kipi seçemez, yeni güven sınırı yok)
 Sensitive area: kimlik doğrulama sınırı (oturum çerezi; giriş/çıkış; CSRF/oturum yenileme)
 Unlocks: none
