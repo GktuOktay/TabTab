@@ -43,11 +43,11 @@ const gateText = (gate: string) => `${gate} kapısını geçirir ve bu kapının
 /** Her kapsam için açıklama; `Scope`a üye eklenirse `satisfies` derlemeyi kırar. */
 export const SCOPE_DESCRIPTION = {
   read: 'Kayıtları okur. Çalıştırıcı başlangıç ve çalışma kayıtlarını (recordRunnerStart, recordRunnerRun) ve iş özeti yazımını (saveWorkSummary) da bu kapsamla yapar. Salt okuma değildir.',
-  'write:issues': 'İş, görev, modül, etiket, döngü, risk ve teslim kayıtlarını oluşturur ve günceller. İş üstlenir.',
-  'write:questions': 'Soru açar, geri çeker ve yorumla yanıtlar. Cevaplama CEO\'dadır.',
-  'write:specs': 'Karardan spec oluşturur, gönderir ve revize eder. İmzalama CEO\'dadır.',
-  'write:comments': 'Soru ve iş kayıtlarına yorum ekler.',
-  'write:docs': 'Belge, diyagram ve rapor oluşturur, ekler, değişiklik önerir ve dosya yükler.',
+  'write:issues': 'İş, görev, modül, etiket, döngü, risk, teslim ve beklenti kayıtlarını oluşturur ve günceller. İş ilişkisi, PR bağlantısı ve CI durumu ekler. İş üstlenir, yeniler ve bırakır.',
+  'write:questions': 'Soru açar, geri çeker ve yorumla yanıtlar; gereksinim oluşturur ve günceller (reddetme ve teslim CEO\'dadır). Cevaplama CEO\'dadır.',
+  'write:specs': 'Karardan spec oluşturur, gönderir ve revize eder; kapı ekler (addGate). İmzalama CEO\'dadır.',
+  'write:comments': 'Soru ve iş kayıtlarına yorum ekler; mesaj gönderir (sendMessage), belgeye yorum yazar (addDocComment), diyagram pini yanıtlar (answerDiagramPin) ve diyagram isteğini işler (handleDiagramRequest).',
+  'write:docs': 'Belge, diyagram, diyagram pini, rapor ve sözlük terimi oluşturur; Penpot bağlantısı ekler, değişiklik önerir ve dosya yükler.',
   'write:approvals': 'Onay ister. Onayı CEO verir.',
   'write:projects': 'Ajan onay beklemeden proje açar. Yalnız tüm projeler erişimiyle verilebilir.',
   'gate:spec-critic': gateText('spec-critic'),

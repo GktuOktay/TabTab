@@ -50,6 +50,14 @@ describe('ayarlar > yetkiler (spec-0012)', () => {
     expect(screen.getByText(/Proje listesi: token tüm projelere/)).toBeTruthy()
   })
 
+  it('QA F1/F2/F5: kapsam açıklamaları atlanan eylemleri söyler', () => {
+    for (const a of ['sendMessage', 'addDocComment', 'answerDiagramPin', 'handleDiagramRequest']) expect(SCOPE_DESCRIPTION['write:comments']).toContain(a)
+    expect(SCOPE_DESCRIPTION['write:specs']).toContain('addGate')
+    expect(SCOPE_DESCRIPTION['write:questions']).toMatch(/gereksinim/)
+    expect(SCOPE_DESCRIPTION['write:issues']).toMatch(/beklenti/)
+    expect(SCOPE_DESCRIPTION['write:docs']).toMatch(/Penpot/)
+  })
+
   it('read kapsamı açıklaması çalıştırıcı kayıtlarını ve iş özeti yazımını açıkça söyler; terim "kapsam"', () => {
     expect(SCOPE_DESCRIPTION.read).toMatch(/recordRunnerStart/)
     expect(SCOPE_DESCRIPTION.read).toMatch(/recordRunnerRun/)
