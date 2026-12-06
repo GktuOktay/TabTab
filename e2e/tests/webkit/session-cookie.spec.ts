@@ -1,4 +1,6 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import type { Browser, BrowserContext, Page } from '@playwright/test'
+// Başlangıç turu diyaloğu geç açılıp Hesap menüsünü kapatıyordu (CI WebKit'te AC-12 asılıyordu): no-tour ile "görüldü" işaretli.
+import { test, expect } from '../../support/no-tour.js'
 import { ADMIN, loginViaUi } from '../../support/admin.js'
 
 // Spec 0010 AC-10..AC-12: WebKit, yerel http kipinde oturum çerezi. WebKit `Secure` çerezi http'de reddeder (`__Host-` ön eki dahil).
