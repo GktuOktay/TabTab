@@ -1,4 +1,4 @@
-Status: Signed
+Status: Done (PR #32 merged 2026-12-06, cb7835f)
 - İmza: CEO, 2026-12-06, sohbet; A-1..A-4 varsayılanları kabul edildi
 Lane: 2 (öneri; BA notu §0). Sensitive area: none
 Unlocks: none

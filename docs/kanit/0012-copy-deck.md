@@ -1,4 +1,4 @@
-Copy deck: specs/active/0012-yetki-kilavuzu.md §3 (+ §4 note, A-4) | Locales: TR (EN "-": apps/web has no EN locale) | Date: 2026-12-06
+Copy deck: specs/done/0012-yetki-kilavuzu.md §3 (+ §4 note, A-4) | Locales: TR (EN "-": apps/web has no EN locale) | Date: 2026-12-06
 
 Convention found: apps/web has no i18n library and no t() calls for these screens. Settings copy is inline TR (`SettingsPage.tsx`, `agentsLib.ts` scope labels) or a local const map. Keys below use `area.screen.element`; the engineer maps them to a local TR const object. Tests assert keys. No EN UI exists today. Action and tool identifiers (`ACTIONS` keys, MCP tool names, `title`, scope strings like `gate:a|gate:b`) are shown as-is, never translated (REQ-9, A-4).
 
