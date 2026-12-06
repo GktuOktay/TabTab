@@ -1,6 +1,6 @@
 # spec-0011 gate turu 1: katlama tablosu
 
-Spec: `specs/active/0011-ajan-dogrudan-proje-acma.md`. Kanıt: `docs/kanit/0011-kanit.md`. Yeni AC eklenmedi; var olanlara birleştirildi.
+Spec: `specs/done/0011-ajan-dogrudan-proje-acma.md`. Kanıt: `docs/kanit/0011-kanit.md`. Yeni AC eklenmedi; var olanlara birleştirildi.
 
 | finding id | section/AC changed | note |
 |---|---|---|

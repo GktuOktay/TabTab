@@ -1,4 +1,4 @@
-Status: Signed
+Status: Done (PR #30 merged 2026-12-06, 5d6b62d)
 - İmza: CEO, 2026-12-05, sohbet; A-1 (kota 3/24 sa, kill switch varsayılan auto, kalıcı silme kapsam dışı) ve §7 kalıntıları K-a..K-f kabul edildi
 Lane: 3 (yetki sınırı: ajana yeni kapsamlı eylem, ADR-0003'ü kısmen değiştirir (ADR-0010); yeni yazma yolu, migration)
 Sensitive area: yetki sınırı (ajan token kapsamı, proje oluşturma); kişisel veri (`customerName`, serbest metin)
