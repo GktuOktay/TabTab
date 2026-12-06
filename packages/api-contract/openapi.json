@@ -717,6 +717,7 @@
                     "write:comments",
                     "write:docs",
                     "write:approvals",
+                    "write:projects",
                     "gate:spec-critic",
                     "gate:appsec",
                     "gate:architecture-board"
@@ -984,6 +985,7 @@
                 "write:comments",
                 "write:docs",
                 "write:approvals",
+                "write:projects",
                 "gate:spec-critic",
                 "gate:appsec",
                 "gate:architecture-board"
@@ -1100,6 +1102,7 @@
                 "write:comments",
                 "write:docs",
                 "write:approvals",
+                "write:projects",
                 "gate:spec-critic",
                 "gate:appsec",
                 "gate:architecture-board"
@@ -1265,6 +1268,7 @@
                         "write:comments",
                         "write:docs",
                         "write:approvals",
+                        "write:projects",
                         "gate:spec-critic",
                         "gate:appsec",
                         "gate:architecture-board"
@@ -10848,7 +10852,8 @@
           "money",
           "permanent_delete",
           "dependency_add",
-          "prod_config_change"
+          "prod_config_change",
+          "agent_project_create"
         ]
       },
       "PolicyMode": {
@@ -16576,6 +16581,7 @@
                 "write:comments",
                 "write:docs",
                 "write:approvals",
+                "write:projects",
                 "gate:spec-critic",
                 "gate:appsec",
                 "gate:architecture-board"

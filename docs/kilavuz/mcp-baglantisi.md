@@ -82,6 +82,7 @@ Her token en az `read` ile başlar. Yazma izni ayrıca verilir.
 | `write:comments` | Yorum yazma |
 | `write:docs` | Belge ve diyagram **önerisi** yazma |
 | `write:approvals` | Onay ve git eylemi isteme |
+| `write:projects` | `create_project_direct` ile doğrudan proje açma (ADR-0010). Hiçbir varsayılan listede yok; CEO token oluştururken açıkça seçer, yalnız tüm projeler (`*`) tokenına verilir. Ajan başına 24 saatte 3 proje; kill switch: onay politikası `agent_project_create` |
 | `gate:spec-critic`, `gate:appsec`, `gate:architecture-board` | Kapı sonucunu yazma (yalnız kapı ajanlarına) |
 
 Token yalnız seçili projelerdeki kayıtları görür. Kapı ajanına yazma, yazar ajana kapı kapsamı verme.

@@ -1,6 +1,7 @@
 import type { z } from 'zod'
-import type { CreateCaptureInput, InitProjectInput, RequestProjectInput } from '@tabtab/api-contract'
+import { AGENT_ID_PATTERN, type CreateCaptureInput, type InitProjectInput, type RequestProjectInput } from '@tabtab/api-contract'
 import { checkCreateProject, type Principal } from '@tabtab/domain'
+import { effectivePolicyMode } from '../approvals/policy.js'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap } from '../core/errors.js'
@@ -15,6 +16,7 @@ import type { ProjectService } from '../work/projects.js'
 import { actorLabel, mustProject } from '../work/common.js'
 
 // WP-10 (F-29, F-31, F-109, F-110): hızlı yakalama, tek çağrıda proje açılışı, ajanın proje isteği (onay).
+// spec-0011 (ADR-0010): `createDirect`, `write:projects` kapsamlı ajanın projeyi onaysız açması (kota, kill switch, tek işlem).
 // Çekirdek servisler kendi işlemini açar (iç içe işlem yok): yakalama sırayla "kayıt" + "yakalama izi" yazar. Her adım denetlidir.
 
 type Ctx = z.infer<typeof CreateCaptureInput>['context']
@@ -32,6 +34,16 @@ const PLAN_DOCS = [
   { audience: 'customer', title: 'Müşteri planı', body: '# Müşteri planı\n\n## Amaç\n\n_Müşterinin gördüğü hedef, tek paragraf._\n\n## Kapsam\n\n- \n\n## Teslim takvimi\n\n| Aşama | Tarih |\n|---|---|\n|  |  |\n\n## Müşteriden beklenenler\n\n- \n' },
   { audience: 'technical', title: 'Teknik plan', body: '# Teknik plan\n\n## Mimari özet\n\n_Bileşenler ve aralarındaki bağlar._\n\n## Kararlar\n\n- \n\n## Riskler\n\n- \n\n## İş kırılımı\n\n- \n' },
 ] as const
+
+/** spec-0011: ajanın 24 saatte açabileceği proje sayısı (kayan pencere, arşivliler dahil). */
+export const PROJECT_QUOTA = 3
+const QUOTA_WINDOW_MS = 86_400_000
+type DirectOut = { projectId: string; code: string; state: 'created'; docs: Array<{ id: string; key: string; title: string; audience: 'customer' | 'technical' }> }
+
+/** `project.created_by` ajan etiketi mi (CEO, `system:` ve `import:` gibi etiketler değil). */
+const isAgentLabel = (by: string | undefined): boolean => by !== undefined && by !== 'ceo' && AGENT_ID_PATTERN.test(by)
+
+const codeTaken = (): AppError => new AppError(409, 'rule_violation', 'Rule violation', 'The project code is already in use.', { errors: [{ path: 'code', message: 'taken' }] })
 
 const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim().slice(0, max)
 
@@ -110,6 +122,8 @@ export class CaptureService {
     let created = false
     let auditId: string | null = null
     let proj = this.d.repo.projectByRef(scope, input.code)
+    // spec-0011: ajanın açtığı projeye CEO `init` (idempotent tamamlama) uygulanmaz; kod alınmıştır. CEO ve sistem projelerinde davranış aynı.
+    if (proj && isAgentLabel(proj.created_by)) throw codeTaken()
     if (!proj) {
       const w = this.x.projects.create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}), ...(input.visibility !== undefined ? { visibility: input.visibility } : {}) })
       created = true
@@ -138,10 +152,61 @@ export class CaptureService {
     }
   }
 
+  /* ===================== ajanın doğrudan proje açışı (spec-0011) ===================== */
+
+  /**
+   * `write:projects` kapsamlı, tüm projeleri kapsayan ajan token'ı projeyi onaysız açar. Tek işlem (`BEGIN IMMEDIATE`; iç yazmalar katılır):
+   * kill switch, kota (< 3 / kayan 24 sa) ve kod doluluğu işlem İÇİNDE okunur (yarış), sonra proje + iskelet + iki plan belgesi + çapalı denetim.
+   * `init()` kullanılmaz: dolu kod asla "tamamlama" olmaz (ajan CEO projesine yazamaz). Bildirim COMMIT sonrası, hatası işlemi etkilemez.
+   */
+  createDirect(ctx: WriteCtx, input: { code: string; title: string; description?: string | undefined; customerName?: string | undefined; startDate: string; targetDate: string }): Written<DirectOut> {
+    const p = ctx.principal
+    if (p.kind !== 'agent' || p.projects !== '*') throw new AppError(403, 'forbidden', 'Forbidden', 'Direct project creation needs an agent token that covers all projects.')
+    const by = actorLabel(p)
+    let w: Written<DirectOut>
+    try {
+      w = this.d.uow.write(ctx, (tx) => {
+        if (effectivePolicyMode(this.d.db, null, 'agent_project_create').mode !== 'auto') throw new AppError(409, 'direct_create_disabled', 'Direct project creation is disabled', 'The CEO turned off direct project creation by agents.')
+        const cutoff = new Date(Date.parse(this.d.clock.nowIso()) - QUOTA_WINDOW_MS).toISOString()
+        const used = (this.d.db.prepare('SELECT COUNT(*) AS n FROM project WHERE created_by = ? AND created_at > ?').get(by, cutoff) as { n: number }).n
+        if (used >= PROJECT_QUOTA) throw new AppError(429, 'project_quota', 'Project quota reached', `An agent may open ${PROJECT_QUOTA} projects per 24 hours.`)
+        const created = this.x.projects.create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}) })
+        const projectId = created.value.id
+        const docs: DirectOut['docs'] = []
+        for (const t of PLAN_DOCS) {
+          const d = this.x.docs.createDocument(ctx, { projectId, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
+          docs.push({ id: d.value.row.id, key: d.value.row.key, title: t.title, audience: t.audience })
+        }
+        tx.audit({ action: 'agentCreateProject', recordType: 'project', recordId: projectId, summary: `Ajan proje açtı: ${input.code} (${by})`, payload: { agentId: p.agentId, tokenId: p.tokenId, code: input.code, projectId } }, { anchor: true })
+        return { projectId, code: input.code, state: 'created' as const, docs }
+      })
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'project_quota') this.noteQuotaExceeded(by)
+      throw e
+    }
+    try {
+      this.d.notifications.notify({ event: 'info', title: `Ajan proje açtı: ${w.value.code} (${p.agentId})`, projectId: w.value.projectId, toPath: '/projeler', record: null })
+    } catch (e) {
+      this.d.logger.warn({ err: e }, 'agent project created notification failed')
+    }
+    return w
+  }
+
+  /** Kota aşımı: son 24 saatte bu ajanın önceki `project_quota` reddi yoksa CEO'ya bir kez haber (işlem dışında; bu çağrının `denied` satırı sonra yazılır). */
+  private noteQuotaExceeded(agentId: string): void {
+    try {
+      const since = new Date(Date.parse(this.d.clock.nowIso()) - QUOTA_WINDOW_MS).toISOString()
+      const prior = this.d.db.prepare("SELECT 1 FROM audit_event WHERE actor_id = ? AND action = 'agentCreateProject' AND result = 'denied' AND json_extract(payload_json, '$.code') = 'project_quota' AND at > ? LIMIT 1").get(agentId, since)
+      if (prior === undefined) this.d.notifications.notify({ event: 'info', title: `Ajan proje kotasını aştı: ${agentId}`, projectId: null, toPath: '/projeler', record: null })
+    } catch (e) {
+      this.d.logger.warn({ err: e }, 'project quota notification failed')
+    }
+  }
+
   /* ===================== ajanın proje isteği (onay) ===================== */
 
   /**
-   * Ajan proje AÇAMAZ: istek, bağlı olduğu mevcut projede zarf onayı açar; CEO passkey ile onaylayınca sunucu projeyi açar (init).
+   * `create_project` yalnız istek açar (onaysız açış `write:projects` ile `createDirect`): istek, bağlı olduğu mevcut projede zarf onayı açar; CEO passkey ile onaylayınca sunucu projeyi açar (init).
    * Kod ve tarihler istek anında doğrulanır; onay anında kod hâlâ boş olmalıdır.
    */
   request(ctx: WriteCtx, anchorProject: string, input: z.infer<typeof RequestProjectInput>): Written<{ requestId: string; approvalId: string; approvalKey: string }> {
@@ -188,6 +253,12 @@ export class CaptureService {
     }
     const sys: WriteCtx = { principal: { kind: 'system', job: 'project-request' } satisfies Principal, requestId: null }
     const input = JSON.parse(pr.params_json) as z.infer<typeof RequestProjectInput>
+    // spec-0011: istek ile doğrudan açış çakışabilir; kod bu arada alındıysa istek başarısız olur, projeye hiçbir şey yazılmaz.
+    if (this.d.repo.takenProjectCodes().includes(input.code)) {
+      set('failed', null, 'code_taken')
+      this.d.notifications.notify({ event: 'info', title: `Proje isteği başarısız (${input.code}): code_taken`, projectId: null, toPath: '/projeler', record: null })
+      return
+    }
     // D-3: proje + git bağlantısı + durum + denetim TEK işlemde; hata hepsini geri alır (AC-24). Bildirim COMMIT sonrası.
     try {
       const r = this.d.uow.write(sys, (tx) => {

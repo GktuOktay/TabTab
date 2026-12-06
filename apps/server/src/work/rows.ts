@@ -20,6 +20,8 @@ export interface ProjectRow {
   updated_at: string
   version: number
   archived_at: string | null
+  /** Açan etiket (`ceo`, ajan kimliği, `system:<iş>`); `SELECT p.*` ile gelir. */
+  created_by?: string
   /** B3: logo dosyasının sha256'sı (`file` satırı kapsam denetimi yapar). */
   logo_sha?: string | null
 }

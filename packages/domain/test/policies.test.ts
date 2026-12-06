@@ -21,6 +21,17 @@ describe('onay politikası (WP-14)', () => {
     }
   })
 
+  it('spec-0011 AC-10: agent_project_create varsayılan ve alt sınır auto; her kip kabul; policyKindFor onu döndürmez', () => {
+    expect(POLICY_KINDS).toContain('agent_project_create')
+    expect(POLICY_DEFAULT.agent_project_create).toBe('auto')
+    expect(POLICY_FLOOR.agent_project_create).toBe('auto')
+    expect(isImmutable('agent_project_create')).toBe(false)
+    expect(effectiveMode('agent_project_create')).toEqual({ mode: 'auto', source: 'default' })
+    expect(effectiveMode('agent_project_create', { global: 'session' })).toEqual({ mode: 'session', source: 'global' })
+    for (const m of POLICY_MODES) expect(checkPolicyChange('agent_project_create', m).ok).toBe(true)
+    for (const t of ['imza', 'push', 'deploy', 'silme'] as const) for (const g of [undefined, 'push', 'merge', 'tag', 'deploy'] as const) expect(policyKindFor(t, g)).not.toBe('agent_project_create')
+  })
+
   it('git etiketi oturum onayına ya da otomatiğe indirilebilir; push/merge/deploy otomatiğe inemez', () => {
     expect(checkPolicyChange('git_tag', 'session').ok).toBe(true)
     expect(checkPolicyChange('git_tag', 'auto').ok).toBe(true)

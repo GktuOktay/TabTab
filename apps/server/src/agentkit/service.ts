@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { AGENT_ID_PATTERN } from '@tabtab/api-contract'
 import { authorize, type Principal, type Scope } from '@tabtab/domain'
 import { sha256Hex } from '../auth/crypto.js'
 import type { Config } from '../config.js'
@@ -46,6 +47,10 @@ function template(name: string): string {
   return t
 }
 
+/** Ajan kaynaklı başlık: kontrol karakteri boşluk olur, markdown/HTML özel karakterleri ters bölüyle kaçar. */
+// eslint-disable-next-line no-control-regex -- denetim karakterleri bilerek aranır
+const escapeTitle = (t: string): string => t.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/[\\`*_[\]<>#|]/g, '\\$&')
+
 const fill = (tpl: string, v: Record<string, string>): string => tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k: string) => v[k] ?? m)
 
 /** Verilen kapsamlarla çağrılabilen MCP araçlarının adları (domain `authorize` ile). */
@@ -86,10 +91,11 @@ export class AgentKitService {
     return { project: { ...project, keyPrefix: project.code }, mcpUrl: v.MCP_URL, scopes: sc, tools, etag, files }
   }
 
-  /** CEO indirmesi: proje başlığı dahil. */
+  /** CEO indirmesi: proje başlığı dahil. Ajanın açtığı projede başlık serbest metindir: tek satır ve markdown kaçışlı (spec-0011). */
   forCeo(p: Principal, ref: string, scopes?: readonly Scope[]): Kit {
     const { row } = this.projects.get(p, ref)
-    return this.render({ id: row.id, code: row.code, name: row.title }, scopes)
+    const byAgent = row.created_by !== undefined && row.created_by !== 'ceo' && AGENT_ID_PATTERN.test(row.created_by)
+    return this.render({ id: row.id, code: row.code, name: byAgent ? escapeTitle(row.title) : row.title }, scopes)
   }
 
   /** Ajan yolu: başlık yerine kod (serbest metin yok); kapsamlar token'dan. */

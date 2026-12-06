@@ -246,6 +246,6 @@ export class HttpClient {
       this.csrf.set(null)
       this.onUnauthenticated?.()
     }
-    return fail(code, messageFor(res.status, p), res.status)
+    return fail(code, messageFor(res.status, p), res.status, p?.errors?.map((e) => e.path))
   }
 }
