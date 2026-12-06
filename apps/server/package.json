@@ -14,6 +14,7 @@
     "tools:manifest": "tsc -b && node dist/cli/tools-manifest.js",
     "tools:manifest:check": "tsc -b && node dist/cli/tools-manifest.js --check",
     "typecheck": "tsc -b",
+    "gen:mcp-tools": "tsc -b && node scripts/gen-mcp-tools.mjs",
     "lint": "eslint .",
     "test": "vitest run"
   },
