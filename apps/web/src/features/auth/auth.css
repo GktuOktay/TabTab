@@ -69,3 +69,6 @@
 }
 :root[data-motion="reduced"] .auth-art *, :root[data-motion="reduced"] .auth-enter .auth-card, :root[data-motion="reduced"] .auth-error { animation: none; }
 :root[data-motion="off"] .auth-art *, :root[data-motion="off"] .auth-enter .auth-card, :root[data-motion="off"] .auth-error { animation: none; }
+
+/* bulunamadı sayfası: küçük çizim (spec-0014 G-3) */
+.nf-art { width: 100%; max-width: 240px; margin-bottom: 8px; border-radius: var(--r-lg); }
