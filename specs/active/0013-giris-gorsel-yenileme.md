@@ -113,7 +113,7 @@ Yeni güven sınırı/girdi/dış çağrı yok. Riskler: (1) **gerileme**: giri�
 | AC-12 | Açık/koyu: (a) e2e: `emulateMedia({colorScheme:'dark'})` ve koyu OS'te `data-theme="light"`: panel arka planı iki temada farklı. (b) Unit `auth-contrast.test.ts`: `tokens.css` açık/koyu bloklarındaki opak token çiftleri, WCAG göreli parlaklık formülüyle: etiket/girdi metni, `auth-links` ve toggle simgesi rengi, her biri `--surface` üstünde, iki temada metin >= 4.5:1, simge >= 3:1 (alfalı değerler dışı). Çizim dekoratif, ölçüt dışı; "güzel" yargısı A-6 (kapı dışı) | e2e + unit |
 | AC-13 | `auth.css` `@keyframes` blokları yalnız `transform`, `opacity`, `stroke-dashoffset`, `stroke-dasharray` içerir; `transition`/`transition-property` bildiriminde `all` ve yerleşim özelliği yok. Ayrıştırıcı: testte elle yazılmış parantez sayan düzenli-ifade ayrıştırıcı (yeni bağımlılık yok) | unit `auth-css.test.ts` |
 | AC-14 | **G-2.** Unit (bekleyen `repo.auth.login`): gönderim sürerken düğme `aria-busy="true"`, `disabled`, içinde `.spin` (`aria-hidden`), ad `Bekleniyor...`; hata dönünce `aria-busy` yok, `.spin` yok, ad `Giriş yap`, etkin. Passkey (bekleyen `loginWithPasskey`, destek taklidi): gönder düğmesi gösterge+`Bekleniyor...`, passkey düğmesi `disabled`; bitince eski hal. E2E (gecikmeli 401): gösterge görünür, `emulateMedia reduce` altında da; bitince `getByRole('button',{name:'Giriş yap'})` tek eşleşme | unit `LoginControls.test.tsx`, e2e |
-| AC-15 | `harness/bin/check --fast` geçer; tam kontrol (e2e dahil) PR başında bir kez | check |
+| AC-15 | apps/web: `npx tsc -b`, `npm run lint` (0 hata), `npx vitest run`, `npm run build` geçer; kökte `npx playwright test --config e2e/playwright.config.ts` (chromium+webkit) geçer (CEO 2026-12-08: `harness/bin/check` bu repoda yok) | check |
 
 ## 8. Atomik iş paketleri
 
@@ -134,17 +134,17 @@ Toplam ~19 dosya; `LoginPage.tsx` P2a ve P2b'de ortak: P2a → P2b → P3 → P4
 - **A-2** Çizim yalnız `/giris` (CEO kabul). `CodeFlowPage`/`AuthGate` çizimsiz, animasyonsuz, dosyaları değişmez.
 - **A-3** **Çözüldü**: sanat yönü CEO onaylı (`0013-art-direction.md`).
 - **A-4** Çizimde yazı yok.
-- **A-5** `data-motion` mevcut `applyPreferences` ile yazılır; depo boşsa OS tercihi (`preferences.ts:70-89`, `MOTION_KEY='tabtab-hareket'`).
+- **A-5** `data-motion` mevcut `applyPreferences` ile yazılır; depo boşsa OS tercihi (`preferences.ts:70-89`).
 - **A-6** "Güzel" öznel; AC'ler ölçülebilir kısmı kapsar. Öznel bakış: P4 ekran görüntüleri, CEO (kapı değil).
-- **A-7** (BA, Type 2) Toggle adı sabit `Karakterleri göster` (durumu `aria-pressed` taşır; ad değişirse "gizle, basılı" çelişkisi doğar). `Parola...` adı `/^Parola/` sorgularını kırar. U1 daha iyi sabit ad önerirse AC-7 regex kısıtıyla değiştirebilir.
+- **A-7** (BA, Type 2) Toggle adı sabit `Karakterleri göster` (durumu `aria-pressed` taşır; ad değişirse "gizle, basılı" çelişkisi doğar). `Parola...` adı `/^Parola/` sorgularını kırar.
 - **A-8** (BA) Passkey akışı da `busy` kullanır; gönder düğmesi gösterge alır (REQ-15, AC-14).
-- **A-9** (Type 2, kabul) `SecurityTab` sekme sırası değişir (girdi → düğme; görsel konum aynı); yeniden gizleme/`spellCheck`/`::-ms-reveal` ona da uygulanır; ad ve test aynen.
+- **A-9** (Type 2, kabul) `SecurityTab` sekme sırası değişir (girdi → düğme; görsel konum aynı); yeniden gizleme/`spellCheck`/`::-ms-reveal` ona da uygulanır.
 - **Risk** WebKit `stroke-dashoffset` farkları: AC-1,3,6; gerekirse yalnız `transform`/`opacity`. `AuthLayout`/`Input` ortak kullanım: AC-8, AC-10. Parola yöneticisi `type=text` davranışı: AC-7 e2e.
 - **Geri alma:** tek PR geri alınır. **Dağıtım:** normal teslim yolu (feature → dev → test → main); web paketi.
 
 ## 10. Follow-up (ayrı Lane 1 hızlı spec; bu spec'te yapılmaz)
 
-Bu spec'ten çıkarıldı; `templates/spec-hizli.md` batch (5 iş: G-3..G-7).
+`templates/spec-hizli.md` batch (5 iş: G-3..G-7).
 
 | # | İş | Kanıt |
 |---|---|---|
