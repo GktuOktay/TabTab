@@ -49,7 +49,7 @@ export function LoginPage() {
     else fail(r)
   }
   return (
-    <AuthLayout title="Giriş" intro="Süper admin kullanıcı adı ve parolanızla giriş yapın.">
+    <AuthLayout title="Giriş" intro="Süper admin kullanıcı adı ve parolanızla giriş yapın." art enter>
       <form className="auth-form" onSubmit={(e) => void submit(e)}>
         <Input label="Kullanıcı adı" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} autoFocus required />
         <Input label="Parola" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
