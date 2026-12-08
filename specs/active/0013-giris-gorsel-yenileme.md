@@ -1,6 +1,6 @@
 Status: Approved
 - İmza: CEO, 2026-12-08, sohbet; A-2, A-3, A-7..A-9 ve G-1/G-2 eklemesi kabul edildi
-Lane: 2 (öneri; BA notu §0). Sensitive area: none (auth mantığı/güven sınırı değişmez; parola göster/gizle appsec PASS)
+Lane: 2. Sensitive area: none (parola göster/gizle appsec PASS)
 Unlocks: none
 
 # spec-0013 · Giriş ekranı görsel yenileme: çizim (illustration), giriş ve mikro animasyonlar, parola göster/gizle, düğme yükleme göstergesi
@@ -9,7 +9,7 @@ Unlocks: none
 
 ## 0. Sınıf notu (BA)
 
-Yeni ekran/akış yok, ama **görünür yeniden tasarım** var: Lane 1 sağlanmaz. Veri modeli, dış çağrı, bağımlılık, auth mantığı yok. Öneri: **Lane 2**. Kapılar: `spec-critic` + `appsec` (G-1 parolayı isteğe bağlı düz metin gösterir; §6), tur 1 bitti, bulgular işlendi. `architecture-board` gerekmez (A-1). `ux-writer`: yalnız yeni ad için (A-7, U1, haiku). >8 dosya: `delivery-manager` planı gerekir (§8).
+Yeni ekran/akış yok, ama **görünür yeniden tasarım** var: Lane 1 sağlanmaz. Veri modeli, dış çağrı, bağımlılık, auth mantığı yok. Öneri: **Lane 2**. Kapılar: `spec-critic` + `appsec` (G-1 parolayı isteğe bağlı düz metin gösterir; §6), `architecture-board` gerekmez (A-1). `ux-writer`: yalnız yeni ad için (A-7, U1, haiku). >8 dosya: `delivery-manager` planı gerekir (§8).
 ## Summary
 
 **Sorun.** CEO: "login sayfası çok basic". Bugün giriş ekranı gri zemin üstünde tek beyaz kart (`auth.css`, 10 satır). Çizim yok, animasyon yok; parola alanında göster/gizle yok; gönder düğmesinde yalnız metin `Bekleniyor...`.
@@ -109,7 +109,7 @@ Yeni güven sınırı/girdi/dış çağrı yok. Riskler: (1) **gerileme**: giri�
 | AC-8 | Auth mantığı değişmedi: (a) `LoginPage.test.tsx`, `AuthGate.test.tsx`, `CodeFlowPage.test.tsx`, `originNotice.test.tsx`, `SecurityTab` testi, `00-setup-wizard.spec.ts`, `webkit/session-cookie.spec.ts` **değiştirilmeden** geçer; (b) `LoginPage.tsx` farkı yalnız: `<AuthLayout ... art enter>`, `Input type=password` → `PasswordInput` (aynı `label`/`value`/`onChange`/`autoComplete`/`required` + ad prop'ları), `Button`'a `loading={busy}`; `repo.auth`, `useSession`, `useAuthStatus`, `Navigate`, `submit`, `passkey`, `fail`, `autoFocus`, metin satırları değişmez; (c) `git diff --name-only` yalnız §8 dosyaları (`docs/kanit/`, `docs/copy/`, bu spec hariç); `CodeFlowPage.tsx` ve `AuthGate.tsx` farkı **boş** | mevcut testler + QA diff (`qa-engineer`) |
 | AC-9 | Sekme sırası REQ-13: kullanıcı adı → parola → göster/gizle → `Giriş yap` (→ passkey) → `Parolamı unuttum` → `Kurulum`; kullanıcı adı/parola girdisi: sarmalayıcı `.input:focus-within` `box-shadow` odaksızdan farklı; düğme/bağlantı: `:focus-visible`te outline genişliği > 0 | e2e (klavye Tab) |
 | AC-10 | `AuthLayout` varsayılanı (prop yok): `.auth-art` ve `.auth-enter` yok; yalnız `art`: `.auth-art` var, `.auth-enter` yok; `art enter`: ikisi var. `CodeFlowPage.tsx`/`AuthGate.tsx` farkı boş (AC-8c): ikisi çizimsiz, animasyonsuz | unit `AuthLayout.test.tsx` + QA diff |
-| AC-11 | `/giris` yüklemesinde `image`/`font` istek sayısı 0; `package.json` ve `package-lock.json` farkı boş | e2e + QA diff |
+| AC-11 | `/giris` yüklemesinde `image` isteği 0; `font` istekleri yalnız uygulama genelindeki `@fontsource/inter` dosyaları (`inter-latin*`); `package.json` ve `package-lock.json` farkı boş (CEO 2026-12-08: d2c2715 font yüklemesi kapsam dışı) | e2e + QA diff |
 | AC-12 | Açık/koyu: (a) e2e: `emulateMedia({colorScheme:'dark'})` ve koyu OS'te `data-theme="light"`: panel arka planı iki temada farklı. (b) Unit `auth-contrast.test.ts`: `tokens.css` açık/koyu bloklarındaki opak token çiftleri, WCAG göreli parlaklık formülüyle: etiket/girdi metni, `auth-links` ve toggle simgesi rengi, her biri `--surface` üstünde, iki temada metin >= 4.5:1, simge >= 3:1 (alfalı değerler dışı). Çizim dekoratif, ölçüt dışı; "güzel" yargısı A-6 (kapı dışı) | e2e + unit |
 | AC-13 | `auth.css` `@keyframes` blokları yalnız `transform`, `opacity`, `stroke-dashoffset`, `stroke-dasharray` içerir; `transition`/`transition-property` bildiriminde `all` ve yerleşim özelliği yok. Ayrıştırıcı: testte elle yazılmış parantez sayan düzenli-ifade ayrıştırıcı (yeni bağımlılık yok) | unit `auth-css.test.ts` |
 | AC-14 | **G-2.** Unit (bekleyen `repo.auth.login`): gönderim sürerken düğme `aria-busy="true"`, `disabled`, içinde `.spin` (`aria-hidden`), ad `Bekleniyor...`; hata dönünce `aria-busy` yok, `.spin` yok, ad `Giriş yap`, etkin. Passkey (bekleyen `loginWithPasskey`, destek taklidi): gönder düğmesi gösterge+`Bekleniyor...`, passkey düğmesi `disabled`; bitince eski hal. E2E (gecikmeli 401): gösterge görünür, `emulateMedia reduce` altında da; bitince `getByRole('button',{name:'Giriş yap'})` tek eşleşme | unit `LoginControls.test.tsx`, e2e |

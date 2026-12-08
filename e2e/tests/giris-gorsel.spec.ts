@@ -244,15 +244,22 @@ test('AC-9b: passkey açıkken sıra Giriş yap -> Passkey -> Parolamı unuttum'
   await context.close()
 })
 
-test('AC-11: /giris yüklemesinde görsel ve yazı tipi isteği yok', async ({ browser }) => {
+test('AC-11: /giris yüklemesinde görsel isteği yok; font yalnız uygulama Inter', async ({ browser }) => {
   const context = await browser.newContext({ baseURL: process.env.E2E_ORIGIN })
   const page = await context.newPage()
-  const seen: string[] = []
-  page.on('request', (r) => { if (['image', 'font'].includes(r.resourceType())) seen.push(`${r.resourceType()} ${r.url()}`) })
+  const images: string[] = []
+  const fonts: string[] = []
+  page.on('request', (r) => {
+    if (r.resourceType() === 'image') images.push(r.url())
+    if (r.resourceType() === 'font') fonts.push(r.url())
+  })
   await page.goto('/giris')
   await expect(page.getByRole('heading', { name: 'Giriş', level: 1 })).toBeVisible({ timeout: 20_000 })
   await page.waitForLoadState('networkidle')
-  expect(seen).toEqual([])
+  expect(images).toEqual([])
+  // Gerçek dosya adları (probe): inter-latin-400-normal-<hash>.woff2, inter-latin-ext-500-normal-<hash>.woff2 vb.
+  const interFont = /\/assets\/inter-latin(-ext)?-\d{3}-normal[^/]*\.woff2$/
+  expect(fonts.filter((u) => !interFont.test(u))).toEqual([])
   await context.close()
 })
 

@@ -37,6 +37,7 @@ Note: the BA did not have the critic table text, only the main-session decision 
 | SC-10r2 | - | focus ring check: input wrapper `.input:focus-within` box-shadow; buttons/links outline width > 0 under `:focus-visible` | REQ-13, AC-9 |
 | SC-12a | - | Sensitive area: none, with one-line reason (no auth logic/trust boundary change; password toggle appsec PASS) | header line 3 |
 | Size | - | trimmed prose to stay <= 25 KB: Status line, Tarih line (context refs), §0 last sentence, Bulgu last bullet (list -> AC-8a) | header, Tarih, §0, Summary Bulgu |
+| AC-11 | CEO 2026-12-08 | font istisnası (@fontsource/inter, d2c2715) |
 
 Follow-up batch: G-3..G-7 (5 jobs, the batch cap): G-7 merges S-05 and UX-2.
 Size: spec kept under 25 KB by trimming prose (no AC removed); ACs = 15; Summary 18 lines.
