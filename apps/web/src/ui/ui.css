@@ -230,3 +230,6 @@ textarea.autota[data-ghost]::placeholder{opacity:.7;font-style:italic}
   .chip .x{min-width:28px;min-height:28px}
   a.btn{min-height:44px}
 }
+
+/* Parola girdisi: tarayıcının yerel göster/sil düğmesi gizli (çift düğme olmasın). */
+.input input::-ms-reveal,.input input::-ms-clear{display:none}

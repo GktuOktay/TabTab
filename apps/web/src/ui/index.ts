@@ -53,6 +53,7 @@ export {
   type SegmentedOption,
   type TagInputProps,
 } from './Form'
+export { PasswordInput, type PasswordInputProps } from './PasswordInput'
 export { TimeField, TimeRange, type TimeFieldProps, type TimeRangeProps } from './TimeField'
 export { rangeHint, parseTime } from './TimeField.lib'
 export { FilterBar, type FilterBarProps, type FacetDef, type FacetOption, type QuickDef, type SavedView } from './FilterBar'

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { Button, Input } from '../../ui'
+import { Button, Input, PasswordInput } from '../../ui'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { AuthLayout } from './AuthLayout'
@@ -52,9 +52,9 @@ export function LoginPage() {
     <AuthLayout title="Giriş" intro="Süper admin kullanıcı adı ve parolanızla giriş yapın." art enter>
       <form className="auth-form" onSubmit={(e) => void submit(e)}>
         <Input label="Kullanıcı adı" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} autoFocus required />
-        <Input label="Parola" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        <PasswordInput label="Parola" showLabel="Karakterleri göster" hideLabel="Karakterleri göster" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         {errorCode === 'origin' ? <OriginNotice code={errorCode} canonicalOrigin={auth?.canonicalOrigin} /> : error ? <p className="auth-error" role="alert">{error}</p> : null}
-        <Button variant="primary" type="submit" disabled={busy}>
+        <Button variant="primary" type="submit" loading={busy}>
           {busy ? 'Bekleniyor...' : 'Giriş yap'}
         </Button>
         {auth?.passkeyLogin ? (
