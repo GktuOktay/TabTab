@@ -1,16 +1,17 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
-import { act } from 'react'
 import { useDocumentTitle, useRouteDocumentTitle } from './useDocumentTitle'
 import { AuthLayout } from '../features/auth/AuthLayout'
 
-let go: (to: string) => void = () => {}
 function Probe() {
   useRouteDocumentTitle()
   const nav = useNavigate()
-  go = (to) => nav(to)
-  return null
+  return (
+    <button type="button" onClick={() => nav('/plan')}>
+      git
+    </button>
+  )
 }
 function at(path: string) {
   return render(
@@ -61,7 +62,7 @@ describe('document.title (spec-0014 G-4)', () => {
   it('AC-4: rota değişince başlık güncellenir', () => {
     at('/isler')
     expect(document.title).toBe('İşler · TabTab')
-    act(() => go('/plan'))
+    fireEvent.click(screen.getByRole('button', { name: 'git' }))
     expect(document.title).toBe('Plan · TabTab')
   })
 })
