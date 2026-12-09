@@ -3,6 +3,8 @@ import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useDocumentTitle, useRouteDocumentTitle } from './useDocumentTitle'
 import { AuthLayout } from '../features/auth/AuthLayout'
+import { SetupWizard } from '../features/setup/SetupWizard'
+import { createMockSetupApi } from '../features/setup/setupApi'
 
 function Probe() {
   useRouteDocumentTitle()
@@ -52,6 +54,15 @@ describe('document.title (spec-0014 G-4)', () => {
       </MemoryRouter>,
     )
     expect(document.title).toBe('Giriş · TabTab')
+  })
+
+  it('AC-3: /baslangic (SetupWizard) = Başlangıç · TabTab', () => {
+    render(
+      <MemoryRouter initialEntries={['/baslangic']}>
+        <SetupWizard api={createMockSetupApi()} />
+      </MemoryRouter>,
+    )
+    expect(document.title).toBe('Başlangıç · TabTab')
   })
 
   it('başlık yoksa TabTab', () => {

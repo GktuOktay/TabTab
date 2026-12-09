@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Archive, PartyPopper, Smile, UserRound } from 'lucide-react'
 import { useSession } from '../../data'
+import { useDocumentTitle } from '../../app/useDocumentTitle'
 import { AgentPanel } from './AgentPanel'
 import { DonePanel, NextStepsPanel } from './CorePanels'
 import { AdminPanel, BackupPanel, EnvPanel, NotifyPanel, ProjectPanel, RunnerPanel, WelcomePanel, type Ctx } from './panels'
@@ -51,6 +52,7 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { document.getElementById('sw-h')?.focus() }, [current, st === null])
 
+  useDocumentTitle('Başlangıç')
   const gate = loadState(st, loadErr, () => void load(), '/baslangic')
   if (gate || !st) return gate
 
