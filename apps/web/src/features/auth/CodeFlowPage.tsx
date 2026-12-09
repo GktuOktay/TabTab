@@ -4,6 +4,8 @@ import { Button, Input, buttonClass } from '../../ui'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { AuthLayout } from './AuthLayout'
+import { OriginNotice } from './originNotice'
+import { useAuthStatus } from './useAuthStatus'
 
 /**
  * Parola sıfırlama (ADR-0008): host konsolunda `./stack tabtab reset-password` ile üretilen tek kullanımlık kod + yeni parola.
@@ -17,6 +19,8 @@ export function RecoveryPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [errorCode, setErrorCode] = useState<string | undefined>()
+  const auth = useAuthStatus()
   if (status === 'authenticated' && !done) return <Navigate replace to="/" />
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -25,9 +29,13 @@ export function RecoveryPage() {
     if (pw !== pw2) return setError('Parolalar aynı değil.')
     setBusy(true)
     setError(null)
+    setErrorCode(undefined)
     const r = await repo.auth.resetPassword(code.trim(), pw)
     setBusy(false)
-    if (!r.ok) return setError(r.reason)
+    if (!r.ok) {
+      setErrorCode(r.code)
+      return setError(r.reason)
+    }
     setCode('')
     setPw('')
     setPw2('')
@@ -46,7 +54,7 @@ export function RecoveryPage() {
         <Input label="Sıfırlama kodu" help="Kod tek kullanımlıktır ve 10 dakika geçerlidir." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
         <Input label="Yeni parola" type="password" help="En az 12 karakter." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
         <Input label="Yeni parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-        {error ? <p className="auth-error" role="alert">{error}</p> : null}
+        {errorCode === 'origin' ? <OriginNotice code={errorCode} canonicalOrigin={auth?.canonicalOrigin} /> : error ? <p className="auth-error" role="alert">{error}</p> : null}
         <Button variant="primary" type="submit" disabled={busy}>
           {busy ? 'Bekleniyor...' : 'Parolayı sıfırla'}
         </Button>

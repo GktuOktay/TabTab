@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { problem } from '../work/env.js'
 import { body, idemKey, recEnv, type Json, type RecEnv } from '../records/env.js'
 
@@ -90,7 +89,7 @@ describe('T-22 KA-14: .strict(), Content-Type, ortak sınırlar', () => {
     w = await recEnv()
     const p = await w.project('CT')
     const raw = (ct: string, payload: string) =>
-      w.env.app.inject({ method: 'POST', url: '/api/v1/issues', headers: { 'content-type': ct, origin: 'https://tabtab.home.arpa', cookie: `${COOKIE_NAME}=${w.session.cookie}`, 'x-csrf-token': w.session.csrf }, payload })
+      w.env.app.inject({ method: 'POST', url: '/api/v1/issues', headers: { 'content-type': ct, origin: 'https://tabtab.home.arpa', cookie: `__Host-tt_sid=${w.session.cookie}`, 'x-csrf-token': w.session.csrf }, payload })
     for (const ct of ['text/plain', 'application/x-www-form-urlencoded']) {
       const r = await raw(ct, `projectId=${p.id}&title=x`)
       expect([r.statusCode, problem(r).code]).toEqual([415, 'unsupported_media_type'])

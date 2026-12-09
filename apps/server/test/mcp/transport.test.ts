@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { mcpEnv, type McpEnv } from './env.js'
 
 // T-23 (§9, KA-19, KA-21): SDK istemcisiyle uçtan uca. Token yok/iptal 401, yanlış Origin 403, kapsam süzgeci, denetim.
@@ -18,8 +17,8 @@ describe('kimlik (Bearer, her çağrıda)', () => {
     const none = await m.raw({})
     expect(none.status).toBe(401)
     expect(none.headers.get('www-authenticate')).toBe('Bearer')
-    expect((await m.raw({ cookie: `${COOKIE_NAME}=${m.session.cookie}` })).status).toBe(401)
-    const both = await m.raw({ cookie: `${COOKIE_NAME}=x`, authorization: `Bearer ${a.token}` })
+    expect((await m.raw({ cookie: `__Host-tt_sid=${m.session.cookie}` })).status).toBe(401)
+    const both = await m.raw({ cookie: `__Host-tt_sid=x`, authorization: `Bearer ${a.token}` })
     expect(both.status).toBe(400)
     expect(((await both.json()) as { code: string }).code).toBe('ambiguous_auth')
     const bad = await m.raw({ authorization: 'Bearer tt_agent_nope' })
@@ -147,5 +146,13 @@ describe('denetim', () => {
     await c.callTool({ name: 'list_projects', arguments: {} })
     await c.callTool({ name: 'get_issue', arguments: { idOrKey: i2.key } })
     expect(m.env.auditRows()).toHaveLength(n)
+  })
+})
+
+describe('0009 AC-11: MCP yerel loopback gevşemesinden etkilenmez', () => {
+  it('yerel yapılandırmada loopback Origin varyantı hâlâ 403', async () => {
+    m = await mcpEnv({ TABTAB_ORIGIN: 'http://localhost:7300' })
+    const a = await m.agent('claude-a', ['read'])
+    expect((await m.raw({ authorization: `Bearer ${a.token}`, origin: 'http://127.0.0.1:7300' })).status).toBe(403)
   })
 })

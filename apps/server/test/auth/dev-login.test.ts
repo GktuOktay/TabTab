@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ConfigError, isLoopbackHost, loadConfig } from '../../src/config.js'
-import { COOKIE_NAME } from '../../src/auth/sessions.js'
 import { identityEnv } from './env.js'
 
 // TABTAB_DEV_LOGIN: yalnız development + loopback; üretimde ve testte yol yoktur, loopback dışı adreste süreç başlamaz.
@@ -66,10 +65,10 @@ describe('/dev/login', () => {
     const e = env({ NODE_ENV: 'development', HOST: '127.0.0.1', TABTAB_DEV_LOGIN: '1', TABTAB_ORIGIN: 'http://localhost:5185' })
     const r = await e.app.inject({ method: 'POST', url: '/dev/login' })
     expect(r.statusCode).toBe(200)
-    const cookie = r.cookies.find((c) => c.name === COOKIE_NAME)
+    const cookie = r.cookies.find((c) => c.name === e.config.sessionCookie.name)
     expect(cookie?.value).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect((r.json() as { csrfToken: string }).csrfToken).toBeTruthy()
-    const me = await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: `${COOKIE_NAME}=${cookie!.value}` } })
+    const me = await e.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: `${e.config.sessionCookie.name}=${cookie!.value}` } })
     expect(me.statusCode).toBe(200)
     expect(me.json()).toMatchObject({ kind: 'ceo' })
   })
@@ -78,7 +77,7 @@ describe('/dev/login', () => {
     const e = env({ NODE_ENV: 'development', HOST: '127.0.0.1', TABTAB_DEV_LOGIN: '1' })
     const r = await e.app.inject({ method: 'POST', url: '/dev/login', remoteAddress: '203.0.113.9' })
     expect(r.statusCode).toBe(404)
-    expect(r.cookies.find((c) => c.name === COOKIE_NAME)).toBeUndefined()
+    expect(r.cookies.find((c) => c.name === e.config.sessionCookie.name)).toBeUndefined()
   })
 
   it('GET çerez verip ana sayfaya yönlendirir', async () => {
@@ -86,7 +85,7 @@ describe('/dev/login', () => {
     const r = await e.app.inject({ method: 'GET', url: '/dev/login' })
     expect(r.statusCode).toBe(302)
     expect(r.headers.location).toBe('/')
-    expect(r.cookies.find((c) => c.name === COOKIE_NAME)).toBeDefined()
+    expect(r.cookies.find((c) => c.name === e.config.sessionCookie.name)).toBeDefined()
   })
 
   it('development: giriş çekirdek kurulumu (süper admin) kapatır (sihirbaz yönlendirmez)', async () => {
@@ -95,8 +94,8 @@ describe('/dev/login', () => {
     expect(before.complete).toBe(false)
     const login = await e.app.inject({ method: 'POST', url: '/dev/login' })
     expect(login.statusCode).toBe(200)
-    const cookie = login.cookies.find((c) => c.name === COOKIE_NAME)!.value
-    const after = (await e.app.inject({ method: 'GET', url: '/api/v1/setup', headers: { cookie: `${COOKIE_NAME}=${cookie}` } })).json() as { complete: boolean; steps: Array<{ id: string; status: string }> }
+    const cookie = login.cookies.find((c) => c.name === e.config.sessionCookie.name)!.value
+    const after = (await e.app.inject({ method: 'GET', url: '/api/v1/setup', headers: { cookie: `${e.config.sessionCookie.name}=${cookie}` } })).json() as { complete: boolean; steps: Array<{ id: string; status: string }> }
     expect(after.complete).toBe(true)
     expect(after.steps.filter((s) => ['admin', 'ortam', 'yedek', 'proje'].includes(s.id)).map((s) => s.status)).toEqual(['done', 'pending', 'pending', 'pending']) // gerisi isteğe bağlı sihirbazlar
     // yer tutucu admin: parola girişi çalışmaz (özet geçersiz), ama imza geçerlilik kaydı var

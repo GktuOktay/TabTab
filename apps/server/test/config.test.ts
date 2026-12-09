@@ -30,4 +30,30 @@ describe('config', () => {
   it('dar blok kabul edilir', () => {
     expect(loadConfig({ TABTAB_TRUSTED_PROXY: '172.30.0.2/32, 172.30.0.3' }).trustedProxy).toEqual(['172.30.0.2/32', '172.30.0.3'])
   })
+
+  it('yerel kip: localOrigins/localHosts (0009 REQ-2, AC-6)', () => {
+    const l = loadConfig({ TABTAB_ORIGIN: 'http://localhost:7300' })
+    expect(l.localOrigins).toEqual(['http://localhost:7300', 'http://127.0.0.1:7300', 'http://[::1]:7300'])
+    expect(l.localHosts).toEqual(['localhost:7300', '127.0.0.1:7300', '[::1]:7300'])
+    expect(l.localMode).toBe(true)
+    const p80 = loadConfig({ TABTAB_ORIGIN: 'http://localhost' })
+    expect(p80.localHosts).toEqual(['localhost', '127.0.0.1', '[::1]'])
+    const net = loadConfig({})
+    expect([net.localMode, net.localOrigins, net.localHosts]).toEqual([false, ['https://tabtab.home.arpa'], []])
+  })
+})
+
+describe('config: oturum çerezi (spec 0010)', () => {
+  it.each([
+    ['http://localhost:7300', 'tt_sid_7300', false],
+    ['http://127.0.0.1:5186', 'tt_sid_5186', false],
+    ['http://[::1]:7300', 'tt_sid_7300', false],
+    ['http://localhost', 'tt_sid_80', false],
+    ['https://localhost:7300', '__Host-tt_sid', true],
+    ['http://192.168.1.5:7300', '__Host-tt_sid', true],
+    ['http://127.0.0.2:7300', '__Host-tt_sid', true],
+    ['https://tabtab.home.arpa', '__Host-tt_sid', true],
+  ])('%s -> %s', (origin, name, secure) => {
+    expect(loadConfig({ TABTAB_ORIGIN: origin }).sessionCookie).toEqual({ name, secure })
+  })
 })

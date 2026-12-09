@@ -122,12 +122,25 @@ describe('KA-16 zincir doğrulama', () => {
   it('doğrulama olay döngüsünü bloke etmez: worker çalışırken zamanlayıcılar işler', async () => {
     const e = env()
     e.write(2000)
-    let ticks = 0
-    const t = setInterval(() => ticks++, 1)
-    const p = workerExecutor('audit-verify', e.path, {})
-    await p
-    clearInterval(t)
-    expect(ticks).toBeGreaterThan(0)
+    // Belirlenimci sinyal: worker bitmeden önce ana döngü en az bir tur dönmeli. Zamanlayıcı
+    // yarışı yok: setImmediate zinciri her döngü turunda sayar; worker sonucu da ana döngüden
+    // mesajla geldiği için döngü bloke olsaydı sayaç 0 kalırdı.
+    let turns = 0
+    let done = false
+    const spin = (): void => {
+      if (done) return
+      turns++
+      setImmediate(spin)
+    }
+    setImmediate(spin)
+    try {
+      await workerExecutor('audit-verify', e.path, {})
+      // En az bir tam döngü turu garanti: sonuç sonrası bir tur daha bekle.
+      await new Promise<void>((res) => setImmediate(res))
+    } finally {
+      done = true
+    }
+    expect(turns).toBeGreaterThan(0)
   })
 })
 

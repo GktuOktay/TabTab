@@ -33,6 +33,18 @@ describe('K-1 yetki matrisi', () => {
     expect(authorize(agent(['write:issues']), 'createExpectation')).toMatchObject({ ok: true })
   })
 
+  it('spec-0011 AC-3: agentCreateProject yalnız write:projects kapsamlı ajan; createProject/initProject/updateProject CEO-only', () => {
+    expect(ACTIONS.agentCreateProject).toMatchObject({ agent: true, scope: 'write:projects', mutating: true, audited: true })
+    expect(AGENT_ACTIONS.has('agentCreateProject')).toBe(true)
+    expect(authorize(agent(WRITE), 'agentCreateProject')).toMatchObject({ ok: false, code: 'scope_missing', status: 403 })
+    expect(authorize(agent([...WRITE, 'write:projects']), 'agentCreateProject')).toMatchObject({ ok: true })
+    expect(authorize(CEO, 'agentCreateProject')).toMatchObject({ ok: true })
+    for (const a of ['createProject', 'initProject', 'updateProject']) {
+      expect(AGENT_ACTIONS.has(a), a).toBe(false)
+      expect(authorize(agent([...WRITE, 'write:projects']), a), a).toMatchObject({ ok: false, code: 'agent_not_allowed', status: 403 })
+    }
+  })
+
   it('bilinmeyen eylem herkes için 403 forbidden', () => {
     expect(authorize(CEO, 'yok')).toMatchObject({ ok: false, code: 'forbidden', status: 403 })
     expect(authorize(agent(WRITE), 'yok')).toMatchObject({ ok: false, code: 'forbidden' })

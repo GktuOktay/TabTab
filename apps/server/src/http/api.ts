@@ -3,7 +3,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authorize, classifyDenial, type ErrorCode, type Deny, type Principal } from '@tabtab/domain'
 import { parseBearer } from '../agents/token.js'
 import { registerAgentRoutes } from '../agents/routes.js'
-import { COOKIE_NAME, type SessionInfo } from '../auth/sessions.js'
+import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.js'
+import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
@@ -37,6 +38,7 @@ import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import type { Services } from '../services.js'
 import { AppError, denyToError, errorHandler } from './problem.js'
+import { originAccepted } from './origin.js'
 import { rateLimiters } from './rate-limit.js'
 import { isUnsafe } from './route-kit.js'
 import { bearerSources } from './sources.js'
@@ -73,6 +75,13 @@ export interface ApiDeps {
   services: Services
 }
 
+/** Node tekrarlı `Host`'un ilkini bırakıp kalanını atar; ham başlık listesinde birden çok `Host` varsa dizi döner (kabul edilmez, REQ-3). */
+function singleHost(rawHeaders: string[], host: string | undefined): string | string[] | undefined {
+  let n = 0
+  for (let i = 0; i < rawHeaders.length; i += 2) if (rawHeaders[i]!.toLowerCase() === 'host') n++
+  return n > 1 ? [host ?? ''] : host
+}
+
 const unauthenticated = (detail = 'Authentication required.'): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', detail)
 
 export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<void> {
@@ -94,8 +103,9 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     const route = request.routeOptions.url ?? ''
     const isAuthRoute = route.startsWith('/api/v1/auth/')
     const bearer = parseBearer(request.headers.authorization)
-    const sid = request.cookies[COOKIE_NAME]
-    if (bearer !== undefined && sid !== undefined) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
+    if (tooManySessionValues(request.headers, config.sessionCookie.name)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Too many session cookies.')
+    const sids = sessionCandidates(request.headers, config.sessionCookie.name)
+    if (bearer !== undefined && sids.length > 0) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send either a session cookie or a Bearer token, not both.')
 
     if (bearer !== undefined) {
       reply.header('www-authenticate', 'Bearer error="invalid_token"')
@@ -115,8 +125,11 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       }
       reply.removeHeader('www-authenticate')
       request.principal = r.principal
-    } else if (sid !== undefined) {
-      const sess = s.sessions.authenticate(sid)
+    } else if (sids.length > 0) {
+      // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
+      const valid = sids.map((sid) => s.sessions.authenticate(sid)).filter((x): x is SessionInfo => x !== null)
+      if (valid.length > 1) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send a single valid session cookie.')
+      const sess = valid[0]
       if (sess) {
         request.session = sess
         request.principal = { kind: 'ceo', sessionId: sess.idHash, customerView: sess.customerView }
@@ -125,7 +138,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
 
     // Origin: yazma isteği oturumla ya da `/auth/*` altındaysa zorunlu ve tam eşit (V4.2.2, `/auth/*/verify` dahil).
     if (isUnsafe(request.method) && (request.session || isAuthRoute)) {
-      if (request.headers.origin !== config.origin) {
+      if (!originAccepted(config, request.headers.origin, singleHost(request.raw.rawHeaders, request.headers.host))) {
         request.log.warn({ origin: request.headers.origin ?? null, route }, 'origin rejected')
         throw new AppError(403, 'origin', 'Origin rejected', 'The Origin header does not match.')
       }

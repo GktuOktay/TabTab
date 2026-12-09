@@ -209,7 +209,7 @@ Tek işlemde: yeni `spec_version` (n+1), `spec.current_version = n+1`, geçerli 
 | Okuma (customer görünürlüğü) | ✓ | ✓ | ✓ (yalnız kendi projesi, yalnız `visibility='customer'`; bildirim ve arama da süzülür, F-3) |
 | Soru açma, yorum, iş oluşturma/güncelleme, belge/diyagram yazma, spec taslağı ve revizyonu, sohbet mesajı, döngü/modül | ✓ | ✓ (`AGENT_ACTIONS`, kapsam: `write:issues`, `write:docs`, `write:specs`, `write:questions`, `chat`) | ✗ (B3'te: müşteri sorusu/yorumu, Q-5) |
 | Kapı sonucu yazma | ✓ | ✓ yalnız kapı rolündeki ajan (`gate:spec-critic` vb. kapsamı) ve **yazar ajan kendi spec'ine kapı yazamaz** | ✗ |
-| Soru cevabı, karar kabul/yerini alma, imza, onay/ret, değişiklik isteği, silme, ayarlar, ajan token yönetimi, proje oluşturma | ✓ | ✗ (her deneme `403 forbidden` + denetim) | ✗ |
+| Soru cevabı, karar kabul/yerini alma, imza, onay/ret, değişiklik isteği, silme, ayarlar, ajan token yönetimi, proje oluşturma | ✓ | ✗ (her deneme `403 forbidden` + denetim). İstisna (ADR-0010): `agentCreateProject`, kapsam `write:projects`, yalnız `projects: '*'` token, MCP `create_project_direct`; `createProject`/`initProject` CEO eylemi kalır | ✗ |
 | İmza, zarf onayları (push/deploy/silme) | ✓ + WebAuthn | ✗ | ✗ |
 
 Matris `domain/authz.ts`'de tek tablo; uç noktalar ad listesine değil eylem adına bakar. `AGENT_ACTIONS` bu tablodan türetilir.
@@ -218,7 +218,7 @@ Matris `domain/authz.ts`'de tek tablo; uç noktalar ad listesine değil eylem ad
 
 Ayrıntı ADR-0002 ve ADR-0003.
 
-- **CEO oturumu:** passkey (WebAuthn) ile giriş; parola yok. Oturum çerezi `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 12 sa boşta düşer. CSRF: SameSite + `Origin` kontrolü + çift gönderim token'ı.
+- **CEO oturumu:** kullanıcı adı + parola ile giriş, süper admin (ADR-0008); passkey (WebAuthn) isteğe bağlı ek giriş yöntemidir, varsayılan ya da zorunlu değil. Oturum çerezi, ağ kipinde `__Host-tt_sid`, `HttpOnly`, `Secure`, `SameSite=Strict`; yerel kipte (loopback `http`) `tt_sid_<port>`, `HttpOnly`, `SameSite=Strict`, `Secure` ve `Domain` yok. Her iki kipte 12 sa boşta düşer. CSRF: SameSite + `Origin` kontrolü + çift gönderim token'ı.
 - **İmza:** her imza ve zarf onayı ayrı WebAuthn assertion (`userVerification: required`); oturum çerezi tek başına imza değildir. Challenge sürüm hash'ini içerir (5.1). Doğrulama açık anahtarı DB'de `webauthn_credential`; ilk kayıt yalnız **kurulum anında, host konsolundan üretilen tek kullanımlık kayıt kodu** ile (`./stack tabtab enroll`), API'den yeni kimlik bilgisi eklemek için mevcut passkey gerekir.
 - **Ajan token'ları:** `tt_agent_<ulid>_<32 bayt rastgele>`; DB'de yalnız `sha256`. Kapsam, proje listesi, son kullanma (varsayılan 30 gün), iptal (`revoked_at`), son kullanım zamanı. CEO arayüzden açar/iptal eder. Token ajan ortamına CEO tarafından verilir.
 - **Ajanın erişemediği şeyler (zorunlu dağıtım koşulu):** TabTab konteynerleri ve hacimleri ajanın UID'sinin Docker soketi olmadan çalıştığı bir yerde koşar. spec-0004 kararına bağlı: ayrı macOS kullanıcısı (ajan için) ya da Docker'ın ayrı kullanıcıya ait Colima/VM'de çalışması; ajan kullanıcısı `docker` soketine erişemez. Veri hacmi, imajdaki ön yüz paketi ve `anchors/` ajanın yazamadığı yerde. Bu sağlanmazsa B1 çıkış ölçütü karşılanmış sayılmaz.
@@ -306,6 +306,7 @@ Taşıma: MCP Streamable HTTP, `/mcp`, `Authorization: Bearer tt_agent_…`. Tü
 | `create_spec_from_decision` | `decisionId, title?, body?` | `{specId,key}` | `write:specs` |
 | `revise_spec` | `id, ifVersion, body, note` | `{version, status:'review'}` | `write:specs` |
 | `record_gate_result` | `specId, version, gate, status, findings[]` | `{ok}` | `gate:<ad>` |
+| `create_project_direct` | `code, name, idempotencyKey` | `{projectId,code}` (dolu kod 409; `visibility=internal`; ajan başına 3/24 saat) | `write:projects` |
 | `request_approval` | `type (push/deploy/silme), action, impact, reversible, evidence[], specId?` | `{approvalId}` | `write:approvals` |
 | `get_approval` | `id` | durum + karar | `read` |
 | `write_document` | `projectId, docId?, ifVersion?, title, body, sourcePath?, sourceSha?` | `{id,version}` ya da `conflict` | `write:docs` |

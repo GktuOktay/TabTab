@@ -84,6 +84,8 @@ export class PolicyService {
     const kind: PolicyKind = kindParam
     const principal = ctx.principal
     if (principal.kind !== 'ceo' || !principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
+    // spec-0011 (ADR-0010): ajan proje açma kill switch'i yalnız genel olur; proje kapsamı anlamsızdır (proje henüz yok).
+    if (kind === 'agent_project_create' && input.project) throw validation({ path: 'project', code: 'global_only' })
     const project = input.project ? mustProject(this.d.repo, Scope.of(principal), input.project) : null
     if (input.mode !== null) unwrap(checkPolicyChange(kind, input.mode))
     const scope = project ? project.id : GLOBAL

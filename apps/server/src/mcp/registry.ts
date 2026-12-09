@@ -72,10 +72,14 @@ export interface Registrar {
   log: { error: (o: object, m: string) => void; warn: (o: object, m: string) => void }
 }
 
+/** Ajan doğrudan proje açma kotası aşıldı (429); denetim satırı yazılan tek 429. */
+export const PROJECT_QUOTA_CODE = 'project_quota'
+
 /** Reddi sınıflandırır ve gerekiyorsa ayrı işlemde `denied` satırı yazar; satır kimliğini döner. */
 function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError): string | null {
   const d: Deny = errorToDeny(err)
-  if (classifyDenial(d, { authenticated: true, write: def.write }) !== 'row') {
+  // spec-0011: `project_quota` 429'u istisnadır, denetlenir (kod işgali izi); yazma hızı 429'u denetimsiz kalır.
+  if (err.code !== PROJECT_QUOTA_CODE && classifyDenial(d, { authenticated: true, write: def.write }) !== 'row') {
     r.log.warn({ code: err.code, action: def.action, tool: def.name }, 'mcp denial (counter only)')
     return null
   }
@@ -139,7 +143,7 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
   } catch (e) {
     // Başarısız deneme anahtar kaydını siler: istemci aynı anahtarla yeniden deneyebilir.
     if (idem) r.services.idem.finish(idem.pk, idem.key, 500, {}, '')
-    if (e instanceof AppError) return errorResult(e, e.status === 429 ? null : auditDenied(r, def, input, e))
+    if (e instanceof AppError) return errorResult(e, e.status === 429 && e.code !== PROJECT_QUOTA_CODE ? null : auditDenied(r, def, input, e))
     r.log.error({ err: e, tool: def.name }, 'mcp tool failed')
     return errorResult(new AppError(500, 'internal_error', 'Internal error'), null)
   }
