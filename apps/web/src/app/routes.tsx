@@ -1,11 +1,13 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, PageHeader, buttonClass } from '../ui'
+import { PageHeader, buttonClass } from '../ui'
 import { useProject } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
 import { lazyPage } from './lazyPage'
 import { LEGACY_SECTIONS } from './nav'
 import { ProjectPage } from './ProjectPage'
+import { AuthArt } from '../features/auth/AuthArt'
+import '../features/auth/auth.css'
 
 /* Ekranlar features/<x>/ içindedir; sahipleri kendi klasörlerinde değiştirir. Her sayfa ayrı parça olarak yüklenir. */
 const WaitingPage = lazyPage(() => import('../features/dashboard/WaitingPage').then((m) => ({ default: m.WaitingPage })))
@@ -47,15 +49,18 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
   return (
     <>
       <PageHeader title={`${what} bulunamadı`} />
-      <EmptyState
-        title={`${what} bulunamadı`}
-        description="Adres yanlış olabilir ya da kayıt silinmiş olabilir."
-        action={
+      <div className="empty" role="status">
+        <div className="auth-art nf-art" aria-hidden="true">
+          <AuthArt />
+        </div>
+        <b>{`${what} bulunamadı`}</b>
+        <div className="small">Adres yanlış olabilir ya da kayıt silinmiş olabilir.</div>
+        <div className="u-margin-top-8">
           <Link className={buttonClass()} to="/">
             Sizi bekleyenlere dön
           </Link>
-        }
-      />
+        </div>
+      </div>
     </>
   )
 }

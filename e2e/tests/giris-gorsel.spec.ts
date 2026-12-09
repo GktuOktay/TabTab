@@ -301,3 +301,47 @@ for (const reduce of [false, true]) {
     await context.close()
   })
 }
+
+// Spec 0014 AC-10 (G-8): bekleyen birincil düğmenin hesaplanmış renk/zemin çifti (alfa, üstündeki zeminle opak hâle çevrilir) >= 4.5:1.
+for (const scheme of ['light', 'dark'] as const) {
+  test(`AC-10: bekleyen birincil düğme kontrastı >= 4.5:1 (${scheme})`, async ({ browser }) => {
+    const { context, page } = await open(browser, { colorScheme: scheme })
+    await page.route('**/api/v1/auth/login', async (r) => {
+      await new Promise((ok) => setTimeout(ok, 4000))
+      await r.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify(PROBLEM) })
+    })
+    await page.getByLabel('Kullanıcı adı').fill('x')
+    await page.getByLabel(/^Parola/).fill('yanlis-parola-1')
+    await page.getByRole('button', { name: 'Giriş yap', exact: true }).click()
+    const busy = page.getByRole('button', { name: 'Bekleniyor...' })
+    await expect(busy).toBeVisible()
+    await page.waitForTimeout(400) // geçiş (transition) bitsin
+    const r = await busy.evaluate((el) => {
+      type RGBA = [number, number, number, number]
+      const parse = (c: string): RGBA => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)
+        if (!m) return [0, 0, 0, 0]
+        const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
+        return [p[0]!, p[1]!, p[2]!, p[3] ?? 1]
+      }
+      const over = (top: RGBA, base: RGBA): RGBA => {
+        const a = top[3] + base[3] * (1 - top[3])
+        if (a === 0) return [0, 0, 0, 0]
+        return [0, 1, 2].map((i) => (top[i]! * top[3] + base[i]! * base[3] * (1 - top[3])) / a).concat(a) as RGBA
+      }
+      // Arka plan: elemanın zemini, üstüne atalardan opak zemin bulunana kadar.
+      let bg = parse(getComputedStyle(el).backgroundColor)
+      for (let p = el.parentElement; p && bg[3] < 1; p = p.parentElement) bg = over(bg, parse(getComputedStyle(p).backgroundColor))
+      if (bg[3] < 1) bg = over(bg, [255, 255, 255, 1])
+      const fg = over(parse(getComputedStyle(el).color), bg)
+      const lum = (c: RGBA) => {
+        const [r, g, b] = [c[0], c[1], c[2]].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+      return { ratio: (hi! + 0.05) / (lo! + 0.05), fg: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor, opacity: getComputedStyle(el).opacity }
+    })
+    expect(r.ratio, JSON.stringify(r)).toBeGreaterThanOrEqual(4.5)
+    await context.close()
+  })
+}

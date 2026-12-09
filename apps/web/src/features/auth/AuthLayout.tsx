@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { TabTabMark } from '../../app/TabTabMark'
+import { useDocumentTitle } from '../../app/useDocumentTitle'
 import { AuthArt } from './AuthArt'
 import './auth.css'
 
@@ -14,6 +15,7 @@ interface AuthLayoutProps {
 }
 
 export function AuthLayout({ title, intro, children, art = false, enter = false }: AuthLayoutProps) {
+  useDocumentTitle(title)
   const shell = ['auth-shell', art && 'has-art', enter && 'auth-enter'].filter(Boolean).join(' ')
   return (
     <main className="auth-page">

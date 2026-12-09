@@ -34,3 +34,14 @@ describe('auth kontrastı (spec-0013 AC-12b): token çiftleri --surface üstünd
   }
   it('formül sağlaması: siyah/beyaz = 21', () => expect(Math.round(ratio('#000000', '#ffffff'))).toBe(21))
 })
+
+describe('yükleniyor/devre dışı birincil düğme kontrastı (spec-0014 AC-9, G-8)', () => {
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: busy --text-inverse / --brand >= 4.5:1`, () => expect(ratio(t['--text-inverse']!, t['--brand']!)).toBeGreaterThanOrEqual(4.5))
+    it(`${name}: yalnız disabled --text-subtle / --brand-soft >= 3:1`, () => expect(ratio(t['--text-subtle']!, t['--brand-soft']!)).toBeGreaterThanOrEqual(3))
+  }
+  it('ui.css busy birincil kuralı --brand + --text-inverse kullanır', () => {
+    const css = readFileSync('src/ui/ui.css', 'utf8')
+    expect(css).toMatch(/\.btn\.btn-primary\[aria-busy="true"\][^{]*\{background:var\(--brand\);color:var\(--text-inverse\)/)
+  })
+})
