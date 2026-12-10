@@ -6,7 +6,7 @@
  */
 import { deny, ok, type Result } from '../result.js'
 
-export const POLICY_KINDS = ['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change'] as const
+export const POLICY_KINDS = ['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change', 'agent_project_create'] as const
 export type PolicyKind = (typeof POLICY_KINDS)[number]
 
 /** Sıkıdan gevşeğe: webauthn (isteğe bağlı) > session > auto. */
@@ -28,6 +28,8 @@ export const POLICY_FLOOR: Readonly<Record<PolicyKind, PolicyMode>> = {
   permanent_delete: 'session',
   dependency_add: 'auto',
   prod_config_change: 'session',
+  // spec-0011: ajan doğrudan proje açma kill switch'i; yalnız genel, her kip serbest.
+  agent_project_create: 'auto',
 }
 
 /** Kurulumdaki varsayılan: oturum onayı (ADR-0008); passkey isteğe bağlı olarak `webauthn` kipiyle eklenir. */
@@ -42,6 +44,7 @@ export const POLICY_DEFAULT: Readonly<Record<PolicyKind, PolicyMode>> = {
   permanent_delete: 'session',
   dependency_add: 'session',
   prod_config_change: 'session',
+  agent_project_create: 'auto',
 }
 
 /** Alt sınırı en sıkı kip olan (hiç değiştirilemeyen) tür; `webauthn` isteğe bağlı olduğundan artık yok. */

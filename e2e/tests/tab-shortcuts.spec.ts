@@ -75,6 +75,13 @@ test('Tab: Pano kuyruğunda Tab soruyu önerilen şıkla cevaplar ve sonraki sat
   const r1 = list.locator(`li[data-qid="${q1.id}"]`)
   const r2 = list.locator(`li[data-qid="${q2.id}"]`)
   await reveal(r1)
+  // Önceki spec'lerden kalan kayıtlar r2'yi sonraki sayfaya itebilir; Tab'ın sonraki satırı olsun diye tüm kuyruğu aç.
+  for (let i = 0; i < 50; i++) {
+    const more = ceo.getByRole('button', { name: /Daha fazla göster/ })
+    if ((await more.count()) === 0) break
+    await more.click()
+  }
+  await expect(r2).toBeVisible()
   await r1.focus()
   await ceo.keyboard.press('Tab')
   const confirm = ceo.getByRole('dialog', { name: 'Tab ile cevap gönderilecek' })

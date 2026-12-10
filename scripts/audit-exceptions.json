@@ -1,8 +1,1 @@
-[
-  {
-    "id": "GHSA-ghv9-86vm-4v8m",
-    "package": "cross-spawn",
-    "reason": "Windows-only batch spawn injection; TabTab runs on Linux; no patched release (latest 7.0.6); remove when upstream ships fix",
-    "expires": "2027-01-02"
-  }
-]
+[]

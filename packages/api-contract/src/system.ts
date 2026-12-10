@@ -80,7 +80,13 @@ export const PasswordLoginRequest = z.strictObject({ username: z.string().min(1)
 export const ChangePasswordRequest = z.strictObject({ currentPassword: z.string().min(1).max(256), newPassword: NewPassword }).openapi('ChangePasswordRequest')
 export const ResetPasswordRequest = z.strictObject({ code: Secret, newPassword: NewPassword }).openapi('ResetPasswordRequest')
 /** Kimliksiz: giriş ekranı hangi formu göstereceğini bilir (admin var mı, kurulum kodu gerekir mi). */
-export const AuthStatus = z.strictObject({ adminExists: z.boolean(), setupCodeRequired: z.boolean(), passkeyLogin: z.boolean() }).openapi('AuthStatus')
+/** `canonicalOrigin` yalnız sunucu yerel kipteyken (spec 0009 REQ-7): `http:`/`https:` origin, yol/arama/parça yok. */
+const CanonicalOrigin = z
+  .url()
+  .refine((u) => /^https?:\/\/[^/?#\s]+$/.test(u), { message: 'canonicalOrigin yol içermeyen http(s) origin olmalı' })
+export const AuthStatus = z
+  .strictObject({ adminExists: z.boolean(), setupCodeRequired: z.boolean(), passkeyLogin: z.boolean(), canonicalOrigin: CanonicalOrigin.optional() })
+  .openapi('AuthStatus')
 export const RegisterOptionsResponse = z.strictObject({ nonce: Nonce, options: CreationOptions }).openapi('RegisterOptionsResponse')
 export const RegisterVerifyRequest = z.strictObject({ nonce: Nonce, attestation: AttestationResponse }).openapi('RegisterVerifyRequest')
 /** `csrfToken` yalnız ilk kayıtta (oturum açılınca) döner; kurtarma kaydı oturum açmaz (§20.4). */

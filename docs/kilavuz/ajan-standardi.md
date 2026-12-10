@@ -203,7 +203,7 @@ Hiçbir ajan şunları yapmaz, denemez, araç arayıp bulmaya çalışmaz; denem
 - Onay kararı verme (kendi isteğini de), git eylemini kendi onaylama.
 - Silme (kayıt, belge, dal, `main`).
 - Belge ya da diyagram değişikliğini uygulama / yayımlama; kayıt görünürlüğünü değiştirme; ister `rejected`/`delivered`, risk `accepted`, teslim `delivered` (nihai kabul) yapma. Bunların dışındaki ister/risk/teslim güncellemesi ajanın işidir.
-- Token, ajan, ayar, politika oluşturma ya da değiştirme; proje açma (yalnız `create_project` ile istek).
+- Token, ajan, ayar, politika oluşturma ya da değiştirme; proje açma (yalnız `create_project` ile istek; tek istisna: `write:projects` kapsamlı token ile `create_project_direct`, bkz. ADR-0010: yalnız `projects: '*'` token, ajan başına 24 saatte 3 proje, görünürlük `internal`, kill switch `agent_project_create`, geri alma yalnız CEO arşivi).
 
 ## 6. Git ve onaylar {#git}
 

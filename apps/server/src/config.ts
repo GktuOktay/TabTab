@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { z } from 'zod'
+import { sessionCookiePolicy } from './auth/session-cookie.js'
 
 // Ortam değişkenleri tek yerde, zod ile doğrulanır (spec-0001 §5 config.ts). Geçersizse süreç başlamaz.
 
@@ -151,6 +152,14 @@ export type Config = Readonly<{
   port: number
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   origin: string
+  /** Yerel kip (spec 0009 REQ-2): `TABTAB_ORIGIN` `http:` ve ana makine tam `localhost`/`127.0.0.1`/`[::1]`. */
+  localMode: boolean
+  /** Kabul edilen Origin değerleri: yerel kipte üç loopback yazımı (kanonik ilk), ağ kipinde yalnız `origin`. */
+  localOrigins: string[]
+  /** Yerel kipte kabul edilen küçük harfli Host değerleri (port 80'de portsuz); ağ kipinde boş. */
+  localHosts: string[]
+  /** Oturum çerezi adı/`Secure` (spec 0010): yalnız yapılandırmadan, `auth/session-cookie.ts`. */
+  sessionCookie: { name: string; secure: boolean }
   /** WebAuthn rp.id. */
   rpId: string
   trustedProxy: string[]
@@ -227,12 +236,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (v.NODE_ENV !== 'development') throw new ConfigError([`TABTAB_DEV_LOGIN=1 yalnız NODE_ENV=development ile geçerlidir (şimdi: ${v.NODE_ENV})`])
     if (!isLoopbackHost(v.HOST)) throw new ConfigError(['TABTAB_DEV_LOGIN=1 yalnız loopback adreste (127.0.0.1, ::1, localhost) dinlerken geçerlidir'])
   }
+  const local = localOriginSet(v.TABTAB_ORIGIN)
   return {
     env: v.NODE_ENV,
     host: v.HOST,
     port: v.PORT,
     logLevel: v.TABTAB_LOG_LEVEL,
     origin: v.TABTAB_ORIGIN,
+    ...local,
+    sessionCookie: sessionCookiePolicy(v.TABTAB_ORIGIN, local.localMode),
     rpId: v.TABTAB_RP_ID ?? new URL(v.TABTAB_ORIGIN).hostname,
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
     bearerSources: v.TABTAB_BEARER_SOURCES,
@@ -274,5 +286,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     devLogin: v.TABTAB_DEV_LOGIN === '1',
     version: v.TABTAB_VERSION,
     commit: v.TABTAB_COMMIT,
+  }
+}
+
+const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'] as const
+
+/** Spec 0009 REQ-1/2: yerel kipte üç loopback Origin/Host yazımı (aynı port; port 80'de portsuz); aksi halde yalnız kanonik. */
+function localOriginSet(origin: string): { localMode: boolean; localOrigins: string[]; localHosts: string[] } {
+  const u = new URL(origin)
+  if (u.protocol !== 'http:' || !(LOOPBACK_NAMES as readonly string[]).includes(u.hostname)) return { localMode: false, localOrigins: [origin], localHosts: [] }
+  const suffix = u.port === '' ? '' : `:${u.port}`
+  const rest = LOOPBACK_NAMES.filter((n) => n !== u.hostname)
+  return {
+    localMode: true,
+    localOrigins: [origin, ...rest.map((n) => `http://${n}${suffix}`)],
+    localHosts: [u.host, ...rest.map((n) => `${n}${suffix}`)],
   }
 }

@@ -87,6 +87,23 @@ export function applyPreferences(theme: Theme, motion: Motion) {
   if (theme === 'system') root.removeAttribute('data-theme')
   else root.setAttribute('data-theme', theme)
   root.setAttribute('data-motion', motion)
+  applyThemeColor(theme)
+}
+
+/** Tarayıcı çubuğu rengi: açık `--brand`, koyu `--bg` (tokens.css). */
+const THEME_COLOR_LIGHT = '#0C66E4'
+const THEME_COLOR_DARK = '#1D2125'
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+function systemDark(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(DARK_QUERY).matches
+}
+
+function applyThemeColor(theme: Theme) {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (!meta) return
+  const dark = theme === 'dark' || (theme === 'system' && systemDark())
+  meta.setAttribute('content', dark ? THEME_COLOR_DARK : THEME_COLOR_LIGHT)
 }
 
 interface PreferenceState {
@@ -146,4 +163,10 @@ export const usePreferences = create<PreferenceState>((set, get) => ({
 export function initPreferences() {
   const { theme, motion } = usePreferences.getState()
   applyPreferences(theme, motion)
+  if (typeof window.matchMedia === 'function') {
+    // Sistem tercihi değişince yalnız "system" seçiliyken güncelle.
+    window.matchMedia(DARK_QUERY).addEventListener('change', () => {
+      if (usePreferences.getState().theme === 'system') applyThemeColor('system')
+    })
+  }
 }

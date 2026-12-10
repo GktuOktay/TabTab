@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "toolCount": 68,
-  "sha256": "27ed4fe80023124649ba23d49c918dc850a4b86e974593fcf6c85e3b83b10f8f",
-  "totalSchemaBytes": 123003,
+  "toolCount": 69,
+  "sha256": "74f2ac5bb191cb44d129bfe50d9212dbf25ea5deebcfac92936f4675d38d5a7a",
+  "totalSchemaBytes": 124943,
   "tools": [
     {
       "name": "ack_answers",
@@ -73,8 +73,14 @@
     {
       "name": "create_project",
       "readOnly": false,
-      "inputSchemaSha": "db1701710bdf52d8375d9beb981908ee0c8c894acfc8db4cc50392c62d14e07d",
-      "schemaBytes": 2295
+      "inputSchemaSha": "9cda20386769108991b602791f3c54aa3d7f1162423a84531d64c01388797375",
+      "schemaBytes": 2347
+    },
+    {
+      "name": "create_project_direct",
+      "readOnly": false,
+      "inputSchemaSha": "e90cb923a327bf76d0c410efff41ee899526f3411d86bef94098716c5d720b40",
+      "schemaBytes": 1888
     },
     {
       "name": "create_report",

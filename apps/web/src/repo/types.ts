@@ -34,9 +34,9 @@ import type { AnswerInput, CreateIssueInput, IssuePatch, ProjectInput } from '..
 export type { AnswerInput, CreateIssueInput, IssuePatch }
 
 /** Her Repo yöntemi bu zarfı döner (spec-0001 §12.1). Mock'taki `false/null` dönüşleri `ok:false`'a eşlenir. */
-export type Result<T> = { ok: true; data: T } | { ok: false; code: string; reason: string; status: number }
+export type Result<T> = { ok: true; data: T } | { ok: false; code: string; reason: string; status: number; /** 422: sunucunun işaretlediği alan yolları (`errors[].path`). */ fields?: string[] }
 
-export const fail = (code: string, reason: string, status = 0): Result<never> => ({ ok: false, code, reason, status })
+export const fail = (code: string, reason: string, status = 0, fields?: string[]): Result<never> => ({ ok: false, code, reason, status, ...(fields && fields.length > 0 ? { fields } : {}) })
 export const succeed = <T,>(data: T): Result<T> => ({ ok: true, data })
 
 export type Session = { kind: 'ceo'; customerView: boolean; username?: string } | { kind: 'agent'; agentId: string }
@@ -46,6 +46,8 @@ export interface AuthStatus {
   adminExists: boolean
   setupCodeRequired: boolean
   passkeyLogin: boolean
+  /** Yalnız yerel kipte: sunucunun kanonik adresi (spec-0009 §6). Ağ kipinde alan yoktur. */
+  canonicalOrigin?: string
 }
 
 export interface AuthRepo {

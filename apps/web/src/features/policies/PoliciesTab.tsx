@@ -3,6 +3,7 @@ import { KeyRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
 import { Button, Card, EmptyState, Lozenge, Modal, Select, type LozengeTone, LoadingState } from '../../ui'
+import { A11Y, t } from '../dashboard/copy'
 import { policyApi, type PolicyApi, type PolicyKindT, type PolicyListT, type PolicyModeT, type PolicyT } from './policyApi'
 import '../dashboard/dashboard.css'
 
@@ -17,6 +18,7 @@ const KIND_LABEL: Record<PolicyKindT, string> = {
   permanent_delete: 'Kalıcı silme',
   dependency_add: 'Bağımlılık ekleme',
   prod_config_change: 'Canlı yapılandırma değişikliği',
+  agent_project_create: t('policies.directCreate.row.label'),
 }
 
 const MODE_LABEL: Record<PolicyModeT, string> = { webauthn: 'Passkey ile onay (ek)', session: 'Oturum onayı', auto: 'Onay gerekmez' }
@@ -29,6 +31,11 @@ const MODE_TONE: Record<PolicyModeT, LozengeTone> = { webauthn: 'warn', session:
 const RANK: Record<PolicyModeT, number> = { auto: 0, session: 1, webauthn: 2 }
 const SOURCE_LABEL: Record<PolicyT['source'], string> = { default: 'Varsayılan', global: 'Genel ayar', project: 'Proje geçersiz kılması' }
 const GLOBAL = ''
+const DIRECT = 'agent_project_create'
+
+/** Kipin ekranda görünen adı: doğrudan proje açma için açık/kapalı (spec-0011 §4), diğerleri için onay kipi. */
+const modeText = (kind: PolicyKindT, m: PolicyModeT): string => (kind === DIRECT ? t(m === 'auto' ? 'policies.directCreate.mode.auto' : 'policies.directCreate.mode.gated') : MODE_LABEL[m])
+const modeA11y = (m: PolicyModeT): string => A11Y[m === 'auto' ? 'policies.directCreate.mode.auto' : 'policies.directCreate.mode.gated']
 
 export interface PolicyProject {
   id: string
@@ -90,13 +97,17 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
     setBusy(false)
     if (!r.ok) return setDlgError(r.reason)
     setLoaded({ scope, list: r.data })
-    setDone(`${KIND_LABEL[edit.kind]}: ${pick === 'inherit' ? 'genel ayar geçerli' : MODE_LABEL[pick]}.`)
+    setDone(`${KIND_LABEL[edit.kind]}: ${pick === 'inherit' ? 'genel ayar geçerli' : modeText(edit.kind, pick)}.`)
     setEdit(null)
   }
 
   const modeOptions: Array<{ value: string; label: string }> = [
     ...(scope ? [{ value: 'inherit', label: 'Genel ayarı devral' }] : []),
-    ...(edit ? allowed(edit).map((m) => ({ value: m, label: `${MODE_LABEL[m]}: ${MODE_HELP[m]}` })) : []),
+    ...(edit
+      ? allowed(edit)
+          .filter((m) => edit.kind !== DIRECT || m !== 'webauthn')
+          .map((m) => ({ value: m, label: edit.kind === DIRECT ? modeText(edit.kind, m) : `${MODE_LABEL[m]}: ${MODE_HELP[m]}` }))
+      : []),
   ]
 
   return (
@@ -120,11 +131,14 @@ export function PoliciesTab({ api, projects = [] }: { api?: PolicyApi; projects?
                 {KIND_LABEL[p.kind]}
                 <div className="m">
                   {SOURCE_LABEL[p.source]}
-                  {p.immutable ? ' · alt sınır: değiştirilemez' : ` · en gevşek izinli: ${MODE_LABEL[p.floor]}`}
+                  {p.kind === DIRECT ? '' : p.immutable ? ' · alt sınır: değiştirilemez' : ` · en gevşek izinli: ${MODE_LABEL[p.floor]}`}
                 </div>
+                {p.kind === DIRECT && scope && <div className="m" id="pol-direct-ro">{t('policies.directCreate.scope.readonly')}</div>}
               </div>
-              <Lozenge tone={MODE_TONE[p.mode]}>{MODE_LABEL[p.mode]}</Lozenge>
-              {p.immutable ? (
+              <Lozenge tone={MODE_TONE[p.mode]}>{p.kind === DIRECT ? <><span aria-hidden="true">{modeText(p.kind, p.mode)}</span><span className="sr-only">{modeA11y(p.mode)}</span></> : MODE_LABEL[p.mode]}</Lozenge>
+              {p.kind === DIRECT && scope ? (
+                <Button size="sm" variant="subtle" disabled aria-describedby="pol-direct-ro" aria-label={`Değiştir: ${KIND_LABEL[p.kind]}`}>Değiştir</Button>
+              ) : p.immutable ? (
                 <Lozenge tone="def">değiştirilemez</Lozenge>
               ) : (
                 <Button size="sm" variant="subtle" aria-label={`Değiştir: ${KIND_LABEL[p.kind]}`} onClick={() => open(p)}>Değiştir</Button>

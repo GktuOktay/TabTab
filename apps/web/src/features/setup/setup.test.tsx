@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentAccount } from '../../repo'
 import { ImportWizard } from './ImportWizard'
 import { PenpotWizard } from './PenpotWizard'
@@ -10,6 +10,7 @@ import { SetupCodeHelp } from './panels'
 import { PhoneCa } from './PhoneCa'
 import { encodeQr } from './qr'
 import { SetupGate } from './SetupGate'
+import { t } from '../dashboard/copy'
 import { SetupResumeCard } from './SetupResumeCard'
 import { SetupWizard } from './SetupWizard'
 import { agencyGateExpiry, AGENCY_GATE_DEFAULT_SCOPES } from './AgentPanel.lib'
@@ -171,6 +172,46 @@ describe('Sihirbaz', () => {
     await waitFor(() => expect(create).toHaveBeenCalledWith({ username: 'ceo', password: 'kirmizi-armut-12-gece' }))
   })
 
+  describe('admin formu origin uyarısı (spec-0009 AC-15b)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    })
+    const fill = async (create: ReturnType<typeof vi.fn>, canonicalOrigin?: string) => {
+      const { repo } = await import('../../repo')
+      vi.spyOn(repo.auth, 'status').mockResolvedValue({ ok: true, data: { adminExists: false, setupCodeRequired: false, passkeyLogin: false, ...(canonicalOrigin ? { canonicalOrigin } : {}) } })
+      const { AdminPanel } = await import('./panels')
+      const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
+      const ctx = { api: api(), status: { ...status.data, phase: 'pre-admin' as const }, step: { ...status.data.steps[0]!, status: 'pending' as const }, authed: false, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
+      render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create as never} /></MemoryRouter>)
+      await waitFor(() => expect(repo.auth.status).toHaveBeenCalled())
+      fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+      fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kirmizi-armut-12-gece' } })
+      fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'kirmizi-armut-12-gece' } })
+      fireEvent.click(screen.getByRole('button', { name: /Süper admin oluştur/ }))
+      return screen.findByRole('alert')
+    }
+
+    it("code 'origin' + canonicalOrigin -> uyarı + bağlantı", async () => {
+      vi.stubGlobal('location', new URL('http://127.0.0.1:7300/baslangic?s=admin'))
+      const alert = await fill(vi.fn(() => Promise.resolve({ ok: false as const, code: 'origin', reason: 'başka metin' })), 'http://localhost:7300')
+      expect(alert.textContent).toBe('Bu sayfayı http://localhost:7300 adresinden açın.')
+      expect(screen.getByRole('link', { name: /adresine git/ }).getAttribute('href')).toBe('http://localhost:7300/baslangic')
+    })
+
+    it("code 'origin', canonicalOrigin yok -> genel metin", async () => {
+      vi.stubGlobal('location', new URL('http://localhost:7300/baslangic'))
+      const alert = await fill(vi.fn(() => Promise.resolve({ ok: false as const, code: 'origin', reason: 'x' })))
+      expect(alert.textContent).toBe('İstek kaynağı kabul edilmedi.')
+    })
+
+    it('başka kodda r.reason aynen, bildirim yok', async () => {
+      vi.stubGlobal('location', new URL('http://localhost:7300/baslangic'))
+      const alert = await fill(vi.fn(() => Promise.resolve({ ok: false as const, code: 'conflict', reason: 'Admin zaten var.' })), 'http://localhost:7300')
+      expect(alert.textContent).toBe('Admin zaten var.')
+    })
+  })
+
   it('admin oluşmuşsa onay mesajı ve isteğe bağlı passkey bağlantısı görünür; Devam açık', async () => {
     renderWizard(api(), '/baslangic?s=admin')
     expect(await screen.findByText(/Süper admin oluşturuldu/)).toBeTruthy()
@@ -288,6 +329,33 @@ describe('Sihirbaz', () => {
     expect(await screen.findByText('Yetkiniz yok.')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: 'Seçili projeler' }))
     expect((screen.getByRole('button', { name: /Claude'u bağla/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Özelleştir: "Proje açma" işaretliyken 422 alan hatası ilgili alanın altında gösterilir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'validation', reason: 'ham sunucu metni', status: 422, fields: ['scopes'] }))
+    renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    const box = screen.getByRole('checkbox', { name: t('agents.token.scope.projects.label') })
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    const alert = await screen.findByText(t('agents.token.scope.projects.error.allProjects'))
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(box.getAttribute('aria-describedby')).toContain(alert.id)
+    expect(screen.queryByText('Bağlantı kurulamadı. Yeniden deneyin.')).toBeNull()
+    expect(document.body.textContent).not.toContain('ham sunucu metni')
+  })
+
+  it('Özelleştir: ttlDays 422 hatası süre alanının altında gösterilir', async () => {
+    const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'validation', reason: 'x', status: 422, fields: ['ttlDays'] }))
+    renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    fireEvent.click(screen.getByRole('checkbox', { name: t('agents.token.scope.projects.label') }))
+    fireEvent.click(screen.getByRole('button', { name: /Claude'u bağla/ }))
+    const alert = await screen.findByText(t('agents.token.scope.projects.error.ttl'))
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(screen.getByLabelText('Süre').getAttribute('aria-describedby')).toContain(alert.id)
   })
 
   it('izleme zaman aşımına uğrarsa kod süresi içinde kendiliğinden yeniden beklenir', async () => {

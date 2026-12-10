@@ -217,7 +217,7 @@ describe('setup: agency-gate kimliği (Connect rolü, izin listesi, döndürme)'
       const out = body<ConnectOut>(await w.ceo('POST', '/setup/claude-connect', { body: {} }))
       const { ALL_SCOPES } = await import('../../src/agents/service.js')
       const tok = (await tokensOf(w, 'claude-code')).find((t) => t.id === out.tokenId)!
-      expect([...tok.scopes].sort()).toEqual(ALL_SCOPES.filter((s) => !s.startsWith('gate:')).sort())
+      expect([...tok.scopes].sort()).toEqual(ALL_SCOPES.filter((s) => !s.startsWith('gate:') && s !== 'write:projects').sort())
       for (const role of [undefined, 'claude-code']) {
         const r = await w.ceo('POST', '/setup/claude-connect', { body: { ...(role ? { role } : {}), scopes: ['read', 'gate:appsec'] } })
         expect(r.statusCode).toBe(422)
