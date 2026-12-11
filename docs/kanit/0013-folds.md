@@ -1,6 +1,6 @@
 # 0013 gate round 1: fold table (finding id -> section/AC changed)
 
-Spec: `specs/active/0013-giris-gorsel-yenileme.md` (Draft, unsigned). Sources: spec-critic rows SC-1..12, appsec S-01..S-07, ux UX-1/UX-2. Decisions: main session (Type 2), 2026-12-08.
+Spec: `specs/done/0013-giris-gorsel-yenileme.md` (Draft, unsigned). Sources: spec-critic rows SC-1..12, appsec S-01..S-07, ux UX-1/UX-2. Decisions: main session (Type 2), 2026-12-08.
 Note: the BA did not have the critic table text, only the main-session decision list. SC-2..SC-12 rows below are keyed by topic as listed in the brief; ids are given as a range where the one-to-one mapping was not stated.
 
 | Finding | Severity | Decision | Changed |
