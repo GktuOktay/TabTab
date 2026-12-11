@@ -76,18 +76,21 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   size?: FormSize
   /** Soldaki ikon (lucide). */
   icon?: ReactNode
+  /** Sağdaki öğe (girdiden SONRA çizilir; sekme sırası girdi → öğe). */
+  iconEnd?: ReactNode
   /** Girdi kutusuna ek sınıf. */
   boxClassName?: string
   /** Kutu için satır içi genişlik vb. */
 }
 
-export function Input({ label, required, help, error, ok, icon, className, boxClassName, size = 'md', id: idProp, disabled, ...rest }: InputProps) {
+export function Input({ label, required, help, error, ok, icon, iconEnd, className, boxClassName, size = 'md', id: idProp, disabled, ...rest }: InputProps) {
   return (
     <Field label={label} required={required} help={help} error={error} ok={ok} className={className} htmlFor={idProp}>
       {({ id, describedBy, invalid }) => (
         <div className={cx('input', size === 'sm' && 'sm', invalid && 'invalid', disabled && 'disabled', boxClassName)}>
           {icon}
           <input id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} {...rest} />
+          {iconEnd}
         </div>
       )}
     </Field>

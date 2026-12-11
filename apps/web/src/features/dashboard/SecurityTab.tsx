@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Pencil, Plus } from 'lucide-react'
+import { KeyRound, Pencil, Plus } from 'lucide-react'
 import { useCustomerView } from '../../data'
 import { DATA_SOURCE } from '../../repo'
-import { Button, Card, ConfirmDialog, EmptyState, IconButton, Input, Modal, pushFlag, type InputProps } from '../../ui'
+import { Button, Card, ConfirmDialog, EmptyState, Input, Modal, PasswordInput, pushFlag } from '../../ui'
 import { fullDate } from '../../mocks/format'
 import { createMockSecurityApi, DEVICE_LABEL, securityApi, type CredentialItem, type SecurityApi } from './securityApi'
 import './dashboard.css'
@@ -29,22 +29,6 @@ function StrengthMeter({ value }: { value: string }) {
       <span className="pw-bars" aria-hidden="true"><i /><i /><i /><i /></span>
       <span className="pw-meter-t small">{label}</span>
     </div>
-  )
-}
-
-/** Parola girdisi: sağda göster/gizle düğmesi (aria-pressed). */
-function PasswordInput(props: Omit<InputProps, 'type' | 'icon'>) {
-  const [shown, setShown] = useState(false)
-  return (
-    <Input
-      {...props}
-      type={shown ? 'text' : 'password'}
-      icon={
-        <IconButton className="pw-toggle" size="sm" aria-label={shown ? 'Parolayı gizle' : 'Parolayı göster'} title={shown ? 'Parolayı gizle' : 'Parolayı göster'} aria-pressed={shown} onClick={() => setShown(!shown)}>
-          {shown ? <EyeOff size={14} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={14} strokeWidth={1.75} aria-hidden="true" />}
-        </IconButton>
-      }
-    />
   )
 }
 

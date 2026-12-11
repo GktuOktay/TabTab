@@ -41,6 +41,10 @@
 .btn[disabled],.btn[aria-disabled="true"]{background:var(--bg-neutral);border-color:transparent;color:var(--text-disabled);cursor:not-allowed;filter:none;text-decoration:none}
 .btn.btn-link[disabled]{background:transparent}
 .btn[aria-busy="true"]{cursor:progress}
+/* yükleniyor birincil düğme: marka zemini + ters metin korunur (spec-0014 G-8; alfalı disabled çifti okunmuyordu) */
+.btn.btn-primary[aria-busy="true"],.btn.btn-primary[aria-busy="true"]:hover,.btn.btn-primary[aria-busy="true"]:active{background:var(--brand);color:var(--text-inverse);filter:none}
+/* yalnız disabled birincil: opak çift (--brand-soft / --text-subtle) */
+.btn.btn-primary[disabled]:not([aria-busy="true"]),.btn.btn-primary[disabled]:not([aria-busy="true"]):hover{background:var(--brand-soft);color:var(--text-subtle)}
 .btn .spin{flex:none}
 @media (prefers-reduced-motion:reduce){.btn.btn{transition:none}.btn:active:not([disabled]){transform:none}.btn .spin{animation-duration:1.6s}}
 
@@ -230,3 +234,6 @@ textarea.autota[data-ghost]::placeholder{opacity:.7;font-style:italic}
   .chip .x{min-width:28px;min-height:28px}
   a.btn{min-height:44px}
 }
+
+/* Parola girdisi: tarayıcının yerel göster/sil düğmesi gizli (çift düğme olmasın). */
+.input input::-ms-reveal,.input input::-ms-clear{display:none}

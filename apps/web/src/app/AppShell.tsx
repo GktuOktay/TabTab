@@ -14,6 +14,7 @@ import { RouteErrorBoundary } from './RouteErrorBoundary'
 import { StarterTour } from '../features/tour/StarterTour'
 import { useOverlays } from './overlays'
 import { useHotkeys } from './useHotkeys'
+import { useRouteDocumentTitle } from './useDocumentTitle'
 import { useBrowserNotify } from './browserNotify'
 import { useLiveEvents } from '../data/live'
 
@@ -23,6 +24,7 @@ export function AppShell() {
   const { sideCollapsed, mobSideOpen, closeMobSide } = useOverlays()
   const customerView = useCustomerView()
   useScopeSync()
+  useRouteDocumentTitle()
   useHotkeys()
   useLiveEvents()
   useBrowserNotify()
