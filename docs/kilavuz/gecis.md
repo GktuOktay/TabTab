@@ -146,7 +146,7 @@ Genel sorular için [SSS](/yardim/sss#gecis).
 
 ### Döküm biçimi {#dokum}
 
-`--fetch` çalışmıyorsa dökümü başka yolla al. Biçim `docs/specs/spec-0006-veri-aktarimi.md` içinde tanımlıdır. Dosyayı konteynere `./stack tabtab import-put <dosya>` koyar.
+`--fetch` çalışmıyorsa dökümü başka yolla al. Biçim `spec-0006` içinde tanımlıdır. Dosyayı konteynere `./stack tabtab import-put <dosya>` koyar.
 
 ### Doğrulama ayrıntısı {#dogrulama-ayrinti}
 
