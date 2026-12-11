@@ -514,7 +514,7 @@ export interface AppNotification {
   id: string
   kind: NotificationKind
   title: string
-  /** "business-analyst · SR.IMS" */
+  /** "business-analyst · Atlas Stok" */
   meta: string
   projectId: string
   /** Müşteri görünümünde yalnız 'customer' görünür; iç kayıtlar 'internal'. */

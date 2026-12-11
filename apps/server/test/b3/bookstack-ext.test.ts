@@ -14,7 +14,7 @@ function dump(over: { specBody?: string } = {}): BsDump {
     shelves: [
       {
         id: 1,
-        name: 'SR.IMS',
+        name: 'Atlas Stok',
         books: [
           {
             id: 30,
@@ -74,7 +74,7 @@ function dump(over: { specBody?: string } = {}): BsDump {
   }
 }
 
-const run = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'SR.IMS': 'SR' } })
+const run = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } })
 const tables = () => Object.fromEntries(['project', 'document', 'document_version', 'document_comment', 'spec', 'spec_version', 'signature', 'decision', 'comment', 'expectation', 'file', 'import_map', 'audit_event', 'proposal'].map((t) => [t, w.count(t)]))
 
 describe('masa meta', () => {
@@ -201,7 +201,7 @@ describe('BookStack genişletilmiş aktarım', () => {
       { id: 40, name: 'Sorular', pages: [{ id: 401, name: 'S-1 · Açık soru', markdown: 'ne?', comments: [] }] },
       { id: 41, name: 'Cevaplananlar', pages: [{ id: 402, name: 'S-2 · Kapanmış', markdown: 'ne?', comments: [{ id: 4021, author: 'Göktuğ', text: 'şu' }] }] },
     )
-    const r = await w.env.services.importer.importAsync(d, { projectMap: { 'SR.IMS': 'SR' }, ceoName: 'Göktuğ' })
+    const r = await w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
     expect(r.questions).toEqual({ created: 2, answered: 1, unchanged: 0 })
     expect(w.env.db.prepare("SELECT key, status FROM question ORDER BY key").all()).toEqual([{ key: 'SR-S1', status: 'open' }, { key: 'SR-S2', status: 'answered' }])
   })
@@ -213,7 +213,7 @@ describe('import-verify (BookStack)', () => {
     await w.project('SR')
     const d = dump()
     d.shelves[0]!.books.push({ id: 41, name: 'Cevaplananlar', pages: [{ id: 402, name: 'S-2 · Kapanmış', markdown: 'ne?', comments: [{ id: 4021, author: 'Göktuğ', text: 'şu' }] }] })
-    await w.env.services.importer.importAsync(d, { projectMap: { 'SR.IMS': 'SR' }, ceoName: 'Göktuğ' })
+    await w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
     const ok = verifyBookStack(w.env.db, d)
     expect(ok.mismatches).toEqual([])
     expect(ok.ok).toBe(true)
@@ -234,7 +234,7 @@ describe('BookStack --fetch (sahte API)', () => {
       const u = new URL(String(input))
       seen.push(u.pathname)
       const p = u.pathname
-      if (p === '/api/shelves') return json({ data: [{ id: 1, name: 'SR.IMS' }] })
+      if (p === '/api/shelves') return json({ data: [{ id: 1, name: 'Atlas Stok' }] })
       if (p === '/api/shelves/1') return json({ books: [{ id: 10, name: 'Belgeler' }] })
       if (p === '/api/books/10') return json({ contents: [{ id: 100, type: 'page' }] })
       if (p === '/api/pages/100') return json({ id: 100, name: 'Kurulum', markdown: 'x ![g](/uploads/images/gallery/g.png)', tags: [{ name: 'a', value: 'b' }] })

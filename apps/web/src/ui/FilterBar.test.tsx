@@ -13,9 +13,9 @@ interface Row {
 }
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString()
 const ROWS: Row[] = [
-  { title: 'Yedekleme hedefi', status: 'Açık', project: 'SR.IMS', date: iso(0), mine: true },
-  { title: 'Docker erişimi', status: 'Açık', project: 'SR.IMS', date: iso(3), mine: false },
-  { title: 'Hesap silme', status: 'Karar', project: 'InstaAnalytic', date: iso(10), mine: false },
+  { title: 'Yedekleme hedefi', status: 'Açık', project: 'Atlas Stok', date: iso(0), mine: true },
+  { title: 'Docker erişimi', status: 'Açık', project: 'Atlas Stok', date: iso(3), mine: false },
+  { title: 'Hesap silme', status: 'Karar', project: 'Güney Analiz', date: iso(10), mine: false },
 ]
 const SPEC: FilterSpec<Row> = {
   search: (r) => r.title,
@@ -33,7 +33,7 @@ describe('applyFilter', () => {
   })
 
   it('aynı süzgeçte VEYA, süzgeçler arasında VE uygular', () => {
-    const f: FilterState = { ...emptyFilter(), facets: { status: ['Açık', 'Karar'], project: ['SR.IMS'] } }
+    const f: FilterState = { ...emptyFilter(), facets: { status: ['Açık', 'Karar'], project: ['Atlas Stok'] } }
     expect(applyFilter(ROWS, f, SPEC)).toHaveLength(2)
   })
 

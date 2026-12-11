@@ -79,7 +79,7 @@ describe('cli import-bookstack', () => {
         shelves: [
           {
             id: 1,
-            name: 'SR.IMS',
+            name: 'Atlas Stok',
             books: [
               { id: 1, name: 'Sorular', pages: [{ id: 1, name: 'Sorular', markdown: 'dizin' }, { id: 2, name: 'S-4 · Hangi?', markdown: 'g', comments: [{ id: 5, author: 'Ajan', text: 'önerim' }] }] },
               { id: 2, name: 'Cevaplananlar', pages: [{ id: 3, name: 'S-5 · Bitti', markdown: 'g', comments: [{ id: 6, author: 'Göktuğ', text: 'tamam' }] }] },
@@ -94,7 +94,7 @@ describe('cli import-bookstack', () => {
     expect(run(['import-bookstack', '--fetch'], env).status).toBe(2)
     const a = run(['import-bookstack', dump, '--ceo', 'Göktuğ'], env)
     expect(a.status, a.stderr).toBe(0)
-    expect(a.stderr).toContain('raf "SR.IMS" -> SRIMS (yeni proje)')
+    expect(a.stderr).toContain('raf "Atlas Stok" -> ATLAS (yeni proje)')
     expect(a.stderr).toContain('"created":2,"answered":1')
     expect(count(db, 'question')).toBe(2)
     expect(count(db, 'document')).toBe(1)

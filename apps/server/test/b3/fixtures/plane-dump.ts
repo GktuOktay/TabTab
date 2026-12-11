@@ -13,7 +13,7 @@ export function planeDump(over: { title51?: string } = {}): PlDump {
       {
         id: 'p1',
         identifier: 'SRI',
-        name: 'SR.IMS Analytics',
+        name: 'Atlas Stok Analytics',
         description: '<p>Analitik panosu</p>',
         states: [
           { id: 's1', name: 'Backlog', group: 'backlog' },

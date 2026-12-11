@@ -12,7 +12,7 @@ describe('mock veri', () => {
 
   it('sözleşmedeki adetleri sağlar', () => {
     const s = useStore.getState()
-    expect(s.projects.map((p) => p.title)).toEqual(['SR.IMS', 'InstaAnalytic', 'TwitterAnalytic', 'TabTab'])
+    expect(s.projects.map((p) => p.title)).toEqual(['Atlas Stok', 'Güney Analiz', 'Kuzey Panel', 'TabTab'])
     for (const p of s.projects) expect(s.phases.filter((f) => f.projectId === p.id).length).toBeGreaterThanOrEqual(2)
     expect(s.questions.length).toBeGreaterThanOrEqual(12)
     expect(s.decisions.length).toBeGreaterThanOrEqual(6)

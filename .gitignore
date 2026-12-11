@@ -29,3 +29,7 @@ deploy/backup.pub
 
 *.bak
 .claude/launch.json
+
+# İç süreç kayıtları (repoda tutulmaz)
+/specs/
+/docs/kanit/
