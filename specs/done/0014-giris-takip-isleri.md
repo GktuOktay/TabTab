@@ -5,7 +5,7 @@
 - Lane: 1 (batch, 5 iş)
 - Sensitive area: yok (kimlik doğrulama mantığı değişmez; bkz. Lane notu)
 - Unlocks: yok (enforcement dosyası, settings patch, bağımlılık yok)
-- Kaynak: `specs/active/0013-giris-gorsel-yenileme.md` §10 (G-3, G-4, G-5, G-7); `docs/kanit/0013-qa.md:54` (LOW). G-6 bu spec'te yok (ayrı iş, CEO 2026-12-08 madde 4).
+- Kaynak: `specs/done/0013-giris-gorsel-yenileme.md` §10 (G-3, G-4, G-5, G-7); `docs/kanit/0013-qa.md:54` (LOW). G-6 bu spec'te yok (ayrı iş, CEO 2026-12-08 madde 4).
 - Kopya kaynağı: `docs/copy/0014-copy.md` (`doc.title.*` ve G-7 metinleri; kullanıcıya görünen metin oradan alınır).
 - Dal: `feat/0014-giris-takip` (feat/0013-giris-gorsel üstünde).
 
