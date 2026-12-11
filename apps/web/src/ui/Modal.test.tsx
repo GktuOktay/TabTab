@@ -18,10 +18,10 @@ describe('Modal', () => {
 
   it('tehlikeli işlemde ad yazılmadan onay düğmesi kapalıdır', () => {
     const onConfirm = vi.fn()
-    render(<ConfirmDialog open onClose={() => undefined} onConfirm={onConfirm} tone="danger" title="Silinsin mi?" description="Geri alınamaz." confirmLabel="Kalıcı sil" typeToConfirm="InstaAnalytic" />)
+    render(<ConfirmDialog open onClose={() => undefined} onConfirm={onConfirm} tone="danger" title="Silinsin mi?" description="Geri alınamaz." confirmLabel="Kalıcı sil" typeToConfirm="Güney Analiz" />)
     const btn = screen.getByRole('button', { name: 'Kalıcı sil' }) as HTMLButtonElement
     expect(btn.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(/Onaylamak için/), { target: { value: 'InstaAnalytic' } })
+    fireEvent.change(screen.getByLabelText(/Onaylamak için/), { target: { value: 'Güney Analiz' } })
     expect(btn.disabled).toBe(false)
     fireEvent.click(btn)
     expect(onConfirm).toHaveBeenCalled()

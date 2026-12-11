@@ -177,9 +177,9 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
         const r = await w.ceo('PUT', '/setup/steps/penpot/data', { body: { data: { penpotUrl: bad } } })
         expect([r.statusCode, problem(r).code], bad).toEqual([422, 'validation_failed'])
       }
-      const ok = await w.ceo('PUT', '/setup/steps/penpot/data', { body: { data: { penpotUrl: 'https://penpot.home.arpa' } } })
+      const ok = await w.ceo('PUT', '/setup/steps/penpot/data', { body: { data: { penpotUrl: 'https://penpot.example.com' } } })
       expect(ok.statusCode).toBe(200)
-      expect(body<{ steps: Array<{ id: string; data: Record<string, string>; verified: boolean }> }>(ok).steps.find((x) => x.id === 'penpot')).toMatchObject({ data: { penpotUrl: 'https://penpot.home.arpa' }, verified: true })
+      expect(body<{ steps: Array<{ id: string; data: Record<string, string>; verified: boolean }> }>(ok).steps.find((x) => x.id === 'penpot')).toMatchObject({ data: { penpotUrl: 'https://penpot.example.com' }, verified: true })
       expect((await w.ceo('POST', '/setup/steps/penpot:complete', { body: {} })).statusCode).toBe(200)
       // aktarım işaretleri birleşir; bilinmeyen alan şeması reddedilir
       await w.ceo('PUT', '/setup/steps/aktarim/data', { body: { data: { bookstackDry: true } } })

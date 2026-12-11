@@ -5,7 +5,7 @@ import { Card } from '../../ui'
 import { SCOPES as TOKEN_SCOPES } from './agentsLib'
 import './dashboard.css'
 
-/** Yetki kılavuzu metinleri (spec-0012, docs/kanit/0012-copy-deck.md). i18n katmanı yok: yerel TR tablo. */
+/** Yetki kılavuzu metinleri (spec-0012). i18n katmanı yok: yerel TR tablo. */
 const TXT = {
   title: 'Yetkiler',
   intro: 'Kimin hangi eylemi yapabildiğini gösterir. Bu sayfa yalnız okunur; burada hiçbir ayar değişmez.',

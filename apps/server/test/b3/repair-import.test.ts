@@ -18,7 +18,7 @@ function dump(): BsDump {
     shelves: [
       {
         id: 1,
-        name: 'SR.IMS',
+        name: 'Atlas Stok',
         books: [
           {
             id: 30,
@@ -49,7 +49,7 @@ function dump(): BsDump {
   }
 }
 
-const import1 = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'SR.IMS': 'SR' } })
+const import1 = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } })
 const repair = (d: BsDump = dump()) => w.env.services.importRepair.repairBookStack(d)
 const q = <T = Record<string, unknown>>(sql: string, ...a: unknown[]): T[] => w.env.db.prepare(sql).all(...a) as T[]
 const one = <T = Record<string, unknown>>(sql: string, ...a: unknown[]): T => w.env.db.prepare(sql).get(...a) as T

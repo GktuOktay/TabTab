@@ -21,10 +21,10 @@ describe('cli repair-import', () => {
     const db = join(dir, 'x.db')
     const env = { NODE_ENV: 'test', TABTAB_DB_FILE: db, TABTAB_FILES_DIR: join(dir, 'files') }
     const dump = join(dir, 'bs.json')
-    writeFileSync(dump, JSON.stringify({ shelves: [{ id: 1, name: 'SR.IMS', books: [{ id: 2, name: "Spec'ler", pages: [{ id: 3, name: 'spec-0001 · Kapı (imzalandı)', markdown: 'gövde' }, { id: 4, name: 'spec-0001 eleştirisi R1', markdown: 'bulgu' }] }, { id: 5, name: 'Kararlar', pages: [{ id: 6, name: 'Karar Kaydı', markdown: '# SQLite seçildi\n\nx' }] }] }] }))
+    writeFileSync(dump, JSON.stringify({ shelves: [{ id: 1, name: 'Atlas Stok', books: [{ id: 2, name: "Spec'ler", pages: [{ id: 3, name: 'spec-0001 · Kapı (imzalandı)', markdown: 'gövde' }, { id: 4, name: 'spec-0001 eleştirisi R1', markdown: 'bulgu' }] }, { id: 5, name: 'Kararlar', pages: [{ id: 6, name: 'Karar Kaydı', markdown: '# SQLite seçildi\n\nx' }] }] }] }))
     expect(run(['migrate'], env).status).toBe(0)
     expect(run(['repair-import', dump], env).status).toBe(2)
-    expect(run(['import-bookstack', dump, '--map', 'SR.IMS=SR'], env).status).toBe(0)
+    expect(run(['import-bookstack', dump, '--map', 'Atlas Stok=SR'], env).status).toBe(0)
 
     const d = openDatabase(db)
     // eski (hatalı) durumu taklit et: işaret yok, karar önerildi
