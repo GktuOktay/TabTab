@@ -73,14 +73,14 @@ Geri dönmek istersen:
 2. **Denemeyi** çalıştır. Her BookStack rafı bir TabTab projesine gider. `--ceo` BookStack'teki adındır:
 
 ```sh
-./stack tabtab import-bookstack /data/import/bs.json --map "SR.IMS=SRI" --map "InstaAnalytic=IA" --ceo "Ad Soyad" --dry-run
+./stack tabtab import-bookstack /data/import/bs.json --map "Atlas Stok=SRI" --map "Güney Analiz=IA" --ceo "Ad Soyad" --dry-run
 ```
 
 3. Çıktıyı oku. Uyarı varsa `--map` ekleyip yeniden dene.
 4. Gerçek aktarımı iki kez çalıştır. İkincide `created` sıfır olmalı:
 
 ```sh
-./stack tabtab import-bookstack /data/import/bs.json --map "SR.IMS=SRI" --map "InstaAnalytic=IA" --ceo "Ad Soyad"
+./stack tabtab import-bookstack /data/import/bs.json --map "Atlas Stok=SRI" --map "Güney Analiz=IA" --ceo "Ad Soyad"
 ```
 
 ## :circle-check: 4. Doğrula {#dogrulama}

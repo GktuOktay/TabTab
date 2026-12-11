@@ -11,9 +11,9 @@ describe('ProjectBadge', () => {
   beforeEach(() => act(() => useStore.getState().resetMock()))
 
   it('logo yoksa renkli kod karesi', () => {
-    const { container } = render(<ProjectBadge short="SR" color="#0C66E4" title="SR.IMS" />)
+    const { container } = render(<ProjectBadge short="SR" color="#0C66E4" title="Atlas Stok" />)
     expect(container.querySelector('img')).toBeNull()
-    expect(screen.getByRole('img', { name: 'SR.IMS' }).textContent).toBe('SR')
+    expect(screen.getByRole('img', { name: 'Atlas Stok' }).textContent).toBe('SR')
   })
 
   it('logo verilirse görsel çizilir', () => {

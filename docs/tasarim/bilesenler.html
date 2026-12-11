@@ -359,12 +359,12 @@ body{overflow:hidden}
   <button class="ibtn tip" data-tip="Menüyü daralt  [" aria-label="Menüyü daralt" onclick="toggleSide()"><i data-i="sidebar"></i></button>
   <a class="logo" href="#"><span class="tile"><i data-i="mark" data-s="16"></i></span><span class="hide-m">TabTab</span></a>
   <div class="popw hide-m">
-    <button class="switch" data-pop="p-proj" aria-haspopup="menu"><span class="pdot" style="width:20px;height:20px;border-radius:4px;background:#0C66E4;display:grid;place-items:center;color:#fff;font:700 10px Inter">SR</span>SR.IMS<i data-i="chev" data-s="16"></i></button>
+    <button class="switch" data-pop="p-proj" aria-haspopup="menu"><span class="pdot" style="width:20px;height:20px;border-radius:4px;background:#0C66E4;display:grid;place-items:center;color:#fff;font:700 10px Inter">SR</span>Atlas Stok<i data-i="chev" data-s="16"></i></button>
     <div class="pop overlay menu" id="p-proj" role="menu">
       <div class="mh">Projeler</div>
-      <div class="mi act"><span class="av sm" style="background:#0C66E4;border-radius:4px">SR</span>SR.IMS<span class="k"><i data-i="check" data-s="16"></i></span></div>
-      <div class="mi"><span class="av sm" style="background:#1F845A;border-radius:4px">IA</span>InstaAnalytic</div>
-      <div class="mi"><span class="av sm" style="background:#A54800;border-radius:4px">TW</span>TwitterAnalytic</div>
+      <div class="mi act"><span class="av sm" style="background:#0C66E4;border-radius:4px">SR</span>Atlas Stok<span class="k"><i data-i="check" data-s="16"></i></span></div>
+      <div class="mi"><span class="av sm" style="background:#1F845A;border-radius:4px">IA</span>Güney Analiz</div>
+      <div class="mi"><span class="av sm" style="background:#A54800;border-radius:4px">TW</span>Kuzey Panel</div>
       <div class="mi"><span class="av sm" style="background:#206A83;border-radius:4px">TT</span>TabTab</div>
       <div class="sep"></div>
       <div class="mi"><i data-i="grid" data-s="16"></i>Tüm projeler</div>
@@ -415,7 +415,7 @@ body{overflow:hidden}
       <a class="nav" onclick="openNC('onay')"><i data-i="onay" data-s="16"></i><span class="txt">Onaylar</span><span class="cnt w">1</span></a>
       <a class="nav" onclick="openNC('bildirim')"><i data-i="bell" data-s="16"></i><span class="txt">Bildirimler</span><span class="cnt n">5</span></a>
     </div>
-    <button class="grp" onclick="this.classList.toggle('closed')"><i data-i="chev" data-s="12" class="chev"></i>SR.IMS</button>
+    <button class="grp" onclick="this.classList.toggle('closed')"><i data-i="chev" data-s="12" class="chev"></i>Atlas Stok</button>
     <div class="grp-items">
       <a class="nav"><i data-i="grid" data-s="16"></i><span class="txt">Özet</span></a>
       <a class="nav"><i data-i="target" data-s="16"></i><span class="txt">Amaç</span></a>
@@ -592,7 +592,7 @@ body{overflow:hidden}
       <div class="card grid" style="gap:16px">
         <div class="field"><label>Başlık <span class="req">*</span></label><div class="input"><input value="Müşteri portalı girişi"></div><span class="help">Kısa ve eyleme dönük.</span></div>
         <div class="field"><label>E-posta</label><div class="input invalid"><i data-i="mail" data-s="16"></i><input value="ceo@" aria-invalid="true"></div><span class="err-msg"><i data-i="risk" data-s="14"></i>Geçerli bir e-posta girin.</span></div>
-        <div class="field"><label>Repo yolu</label><div class="input"><i data-i="folder" data-s="16"></i><input value="~/Desktop/Projects/SR.IMS"></div><span class="ok-msg"><i data-i="check" data-s="14"></i>Repo bulundu, main dalı.</span></div>
+        <div class="field"><label>Repo yolu</label><div class="input"><i data-i="folder" data-s="16"></i><input value="/srv/projects/atlas-stok"></div><span class="ok-msg"><i data-i="check" data-s="14"></i>Repo bulundu, main dalı.</span></div>
         <div class="field"><label>Devre dışı</label><div class="input disabled"><input disabled value="Yalnız okunur"></div></div>
         <div class="field"><label>Açıklama</label><div class="input"><textarea placeholder="Ne istendiğini birkaç cümleyle yazın"></textarea></div><span class="help" style="text-align:right">0 / 500</span></div>
       </div>
@@ -758,7 +758,7 @@ body{overflow:hidden}
     <p class="subtle" style="margin:0">Kısaca yazın. Ajanlar soruları sorar, isteri ve spec'i açar.</p>
     <div class="field"><label>Ne istiyorsunuz? <span class="req">*</span></label><div class="input"><textarea placeholder="ör. Müşteri portalına e-posta ile giriş"></textarea></div></div>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
-      <div class="field"><label>Proje</label><div class="input"><select><option>SR.IMS</option><option>InstaAnalytic</option></select><i data-i="chev" data-s="16"></i></div></div>
+      <div class="field"><label>Proje</label><div class="input"><select><option>Atlas Stok</option><option>Güney Analiz</option></select><i data-i="chev" data-s="16"></i></div></div>
       <div class="field"><label>Lane</label><div class="input"><select><option>Otomatik</option><option>1 · küçük</option><option>2 · orta</option><option>3 · büyük</option></select><i data-i="chev" data-s="16"></i></div></div>
     </div>
   </div>
@@ -777,8 +777,8 @@ body{overflow:hidden}
 <div class="scrim" id="m-danger" onclick="if(event.target===this)closeModal()"><div class="modal" style="--mw:440px" role="dialog" aria-modal="true">
   <header><i data-i="risk" style="color:var(--danger)"></i><h2>Proje kalıcı olarak silinsin mi?</h2></header>
   <div class="mb grid" style="gap:12px">
-    <p class="subtle" style="margin:0">InstaAnalytic ve içindeki 214 kayıt silinir. <b style="color:var(--text)">Bu işlem geri alınamaz.</b> Eskitmek çoğu zaman yeterlidir.</p>
-    <div class="field"><label>Onaylamak için <span class="mono">InstaAnalytic</span> yazın</label><div class="input"><input id="dangerIn" oninput="document.getElementById('dangerBtn').disabled=this.value!=='InstaAnalytic'"></div></div>
+    <p class="subtle" style="margin:0">Güney Analiz ve içindeki 214 kayıt silinir. <b style="color:var(--text)">Bu işlem geri alınamaz.</b> Eskitmek çoğu zaman yeterlidir.</p>
+    <div class="field"><label>Onaylamak için <span class="mono">Güney Analiz</span> yazın</label><div class="input"><input id="dangerIn" oninput="document.getElementById('dangerBtn').disabled=this.value!=='Güney Analiz'"></div></div>
   </div>
   <footer><button class="btn subtle" onclick="closeModal()">Vazgeç</button><button class="btn" onclick="closeModal()">Eskit</button><button class="btn danger" id="dangerBtn" disabled onclick="closeModal()">Kalıcı sil</button></footer>
 </div></div>
@@ -882,12 +882,12 @@ document.querySelectorAll('#lifeSeg button').forEach(b=>b.onclick=()=>{life=+b.d
 const EV=[['Yeni soru','q','Soru',1,1,1,'Normal'],['Spec imza isteği','w','Onay',1,1,1,'Acil'],['Push / deploy izni','w','Onay',1,1,1,'Acil'],['Ajan takıldı','e','Bildirim',1,1,1,'Acil'],['CI düştü','e','Bildirim',1,1,0,'Normal'],['QA / kapı geçti','n','Bildirim',1,0,0,'Normal'],['Teslim yapıldı','n','Bildirim',1,1,0,'Normal'],['Ajan sizden bahsetti','n','Bildirim',1,1,0,'Normal'],['Ajan etkinliği','n','Bildirim',1,0,0,'Sessiz']];
 document.getElementById('mtx').innerHTML=EV.map(([n,c,ch,a,b,s,o])=>`<tr><td>${n}</td><td><span class="cnt ${c}" style="min-width:0;padding:0 6px">${ch}</span></td>${[a,b,s].map(v=>`<td><label class="check" style="justify-content:center"><input type="checkbox" ${v?'checked':''} aria-label="${n}"></label></td>`).join('')}<td><div class="input" style="min-height:28px;width:110px;margin:0 auto"><select style="padding:3px 0">${['Acil','Normal','Sessiz'].map(x=>`<option ${x===o?'selected':''}>${x}</option>`).join('')}</select>${ic('chev',14)}</div></td></tr>`).join('');
 // bildirim merkezi
-const NC=[{k:'soru',t:'S-15 · Müşteri portalında giriş e-posta mı, telefon mu?',w:'business-analyst · SR.IMS',h:'22:10',d:'Bugün',u:1},
-{k:'onay',t:'spec-0004 v1.2 imzanızı bekliyor',w:'delivery-manager · SR.IMS',h:'21:55',d:'Bugün',u:1},
-{k:'soru',t:'S-14 · Ajanların Docker erişimi nasıl sınırlansın?',w:'appsec · SR.IMS',h:'21:42',d:'Bugün',u:1},
+const NC=[{k:'soru',t:'S-15 · Müşteri portalında giriş e-posta mı, telefon mu?',w:'business-analyst · Atlas Stok',h:'22:10',d:'Bugün',u:1},
+{k:'onay',t:'spec-0004 v1.2 imzanızı bekliyor',w:'delivery-manager · Atlas Stok',h:'21:55',d:'Bugün',u:1},
+{k:'soru',t:'S-14 · Ajanların Docker erişimi nasıl sınırlansın?',w:'appsec · Atlas Stok',h:'21:42',d:'Bugün',u:1},
 {k:'bildirim',t:'QA geçti · SRI-42',w:'qa-engineer · 18/18 ölçüt',h:'21:30',d:'Bugün',u:1,c:'success'},
 {k:'bildirim',t:'CI düştü · SRI-51',w:'react-engineer düzeltiyor',h:'20:12',d:'Bugün',u:1,c:'danger'},
-{k:'soru',t:'S-13 · Yedekler kaç gün saklansın?',w:'business-analyst · SR.IMS',h:'18:04',d:'Dün',u:0},
+{k:'soru',t:'S-13 · Yedekler kaç gün saklansın?',w:'business-analyst · Atlas Stok',h:'18:04',d:'Dün',u:0},
 {k:'bildirim',t:'Teslim · v0.3.0 sürümü',w:'devops-sre · TabTab',h:'16:40',d:'Dün',u:0,c:'info'}];
 let ncTab='all';
 function renderNC(){const L=NC.filter(x=>ncTab==='all'||x.k===ncTab);let html='',day='';const col={soru:'teal',onay:'warning',bildirim:'info'},icn={soru:'soru',onay:'onay',bildirim:'bell'};
@@ -908,7 +908,7 @@ function closeDrawer(){document.querySelectorAll('.drawer.on').forEach(d=>d.clas
 
 // ---------- komut paleti ----------
 const CMD=[['spark','Hızlı istek (Tab Tab)','Oluştur',()=>modal('m-form')],['soru','Sorulara git','Git',()=>openNC('soru')],['onay','Onaylara git','Git',()=>openNC('onay')],['bell','Bildirim merkezi','Git',()=>openNC('all')],
-['doc','spec-0004 · Ajan sınırı','Belge',()=>{}],['task','SRI-51 · Giriş ekranı hata durumları','Görev',()=>drawer('d-task')],['folder','InstaAnalytic projesine geç','Proje',()=>{}],
+['doc','spec-0004 · Ajan sınırı','Belge',()=>{}],['task','SRI-51 · Giriş ekranı hata durumları','Görev',()=>drawer('d-task')],['folder','Güney Analiz projesine geç','Proje',()=>{}],
 ['sidebar','Sol menüyü daralt','Komut',toggleSide],['motion','Hareket seviyesini değiştir','Komut',()=>go('hareket')],['eye','Müşteri görünümünü aç','Komut',()=>{}],['settings','Bildirim ayarları','Ayar',()=>go('bildirim-ayar')]];
 let pSel=0,pList=CMD;
 function renderP(){const q=document.getElementById('pq').value.toLocaleLowerCase('tr');pList=CMD.filter(c=>c[1].toLocaleLowerCase('tr').includes(q));pSel=Math.min(pSel,Math.max(0,pList.length-1));
@@ -923,10 +923,10 @@ let tabT=0;document.getElementById('pq').addEventListener('keydown',e=>{if(e.key
 document.getElementById('d-scrim').addEventListener('click',closePalette);
 
 // ---------- filtre ----------
-const DATA=[['S-16','Yedekleme hedefi yerel disk mi, NAS mı?','SR.IMS','qa-engineer','Cevap bekliyor',0],['S-15','Müşteri portalında giriş e-posta mı, telefon mu?','SR.IMS','business-analyst','Cevap bekliyor',0],
-['S-14','Ajanların Docker erişimi nasıl sınırlansın?','SR.IMS','appsec','Cevap bekliyor',0],['S-13','Yedekler kaç gün saklansın?','SR.IMS','business-analyst','Cevap bekliyor',1],
-['S-12','Spec-0003 kapsamı bölünsün mü?','SR.IMS','business-analyst','Karar',3],['S-9','Hesap silme 30 gün beklesin mi?','InstaAnalytic','appsec','Karar',6],
-['S-8','Grafikler haftalık mı aylık mı?','InstaAnalytic','business-analyst','Cevaplandı',9],['S-5','API kotası aşılınca ne olsun?','TwitterAnalytic','software-architect','Cevap bekliyor',12],
+const DATA=[['S-16','Yedekleme hedefi yerel disk mi, NAS mı?','Atlas Stok','qa-engineer','Cevap bekliyor',0],['S-15','Müşteri portalında giriş e-posta mı, telefon mu?','Atlas Stok','business-analyst','Cevap bekliyor',0],
+['S-14','Ajanların Docker erişimi nasıl sınırlansın?','Atlas Stok','appsec','Cevap bekliyor',0],['S-13','Yedekler kaç gün saklansın?','Atlas Stok','business-analyst','Cevap bekliyor',1],
+['S-12','Spec-0003 kapsamı bölünsün mü?','Atlas Stok','business-analyst','Karar',3],['S-9','Hesap silme 30 gün beklesin mi?','Güney Analiz','appsec','Karar',6],
+['S-8','Grafikler haftalık mı aylık mı?','Güney Analiz','business-analyst','Cevaplandı',9],['S-5','API kotası aşılınca ne olsun?','Kuzey Panel','software-architect','Cevap bekliyor',12],
 ['S-4','Bildirim sesi açık mı gelsin?','TabTab','business-analyst','Karar',20],['S-2','Token kasası nerede dursun?','TabTab','appsec','Cevaplandı',25]];
 const F={q:'',durum:new Set(),proje:new Set(),soran:new Set(),days:0,mine:false,adv:[]};
 const loz={'Cevap bekliyor':'q','Karar':'done','Cevaplandı':'prog'};
@@ -969,7 +969,7 @@ function render(refacet=true){const L=DATA.filter(match);
   document.getElementById('ch-tarih').classList.toggle('on',!!F.days);document.getElementById('ch-mine').classList.toggle('on',F.mine);
   if(refacet){facet('durum',4,'Durum');facet('proje',2,'Proje');facet('soran',3,'Soran')}}
 render();
-let nr=17;function newRow(){DATA.unshift(['S-'+nr++,'Yeni: rapor formatı PDF mi, HTML mi?','SR.IMS','business-analyst','Cevap bekliyor',0]);render();const r=document.querySelector('#ftable tr');r&&r.classList.add('new')}
+let nr=17;function newRow(){DATA.unshift(['S-'+nr++,'Yeni: rapor formatı PDF mi, HTML mi?','Atlas Stok','business-analyst','Cevap bekliyor',0]);render();const r=document.querySelector('#ftable tr');r&&r.classList.add('new')}
 
 // ---------- girdiler ----------
 document.getElementById('indet').indeterminate=true;

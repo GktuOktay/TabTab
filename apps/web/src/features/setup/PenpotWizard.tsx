@@ -47,7 +47,7 @@ export function PenpotWizard({ api }: { api?: SetupApi }) {
               canNext: saved !== '' || ok,
               body: (
                 <form className="sw-inline-form" onSubmit={(e) => { e.preventDefault(); void save() }} noValidate>
-                  <Input label="Penpot adresi" help="Örn. https://penpot.home.arpa" value={value} onChange={(e) => { setUrl(e.target.value); setOk(false) }} error={err || undefined} autoComplete="off" spellCheck={false} />
+                  <Input label="Penpot adresi" help="Örn. https://penpot.example.com" value={value} onChange={(e) => { setUrl(e.target.value); setOk(false) }} error={err || undefined} autoComplete="off" spellCheck={false} />
                   <div><Button type="submit" variant="primary">Kaydet</Button>{(ok || saved !== '') && <span className="sw-ok" role="status"> <Check size={14} aria-hidden="true" /> Kaydedildi.</span>}</div>
                 </form>
               ),

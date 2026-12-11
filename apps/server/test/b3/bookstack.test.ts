@@ -14,7 +14,7 @@ function dump(over: { s2InAnswered?: boolean; doc?: string; s1Comment?: boolean 
     shelves: [
       {
         id: 1,
-        name: 'SR.IMS',
+        name: 'Atlas Stok',
         description: 'Ana ürün',
         books: [
           {
@@ -63,7 +63,7 @@ function dump(over: { s2InAnswered?: boolean; doc?: string; s1Comment?: boolean 
           { id: 14, name: 'Belgeler', pages: [{ id: 107, name: 'Kurulum', markdown: over.doc ?? '# Kurulum\n\nadım 1', comments: [{ id: 1071, author: 'Ajan', text: 'Not' }] }] },
         ],
       },
-      { id: 2, name: 'InstaAnalytic', books: [{ id: 20, name: 'Belgeler', pages: [{ id: 201, name: 'Yol haritası', markdown: 'plan', comments: [] }] }] },
+      { id: 2, name: 'Güney Analiz', books: [{ id: 20, name: 'Belgeler', pages: [{ id: 201, name: 'Yol haritası', markdown: 'plan', comments: [] }] }] },
     ],
   }
 }
@@ -82,7 +82,7 @@ const tableCounts = () => ({
   audit: w.count('audit_event'),
 })
 
-const run = (d: BsDump = dump()): ImportReport => w.env.services.importer.import(d, { projectMap: { 'SR.IMS': 'SR' }, ceoName: 'Göktuğ' })
+const run = (d: BsDump = dump()): ImportReport => w.env.services.importer.import(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
 
 describe('BookStack aktarımı', () => {
   it('raflar, kitaplar, sayfalar ve yorumlar taşınır; açık sorular açık, cevaplananlar cevaplı; beklenenler; dizin sayfaları atlanır', async () => {
@@ -90,8 +90,8 @@ describe('BookStack aktarımı', () => {
     await w.project('SR')
     const r = run()
     expect(r.shelves).toEqual([
-      { shelf: 'SR.IMS', project: 'SR', projectCreated: false },
-      { shelf: 'InstaAnalytic', project: 'INSTA', projectCreated: true },
+      { shelf: 'Atlas Stok', project: 'SR', projectCreated: false },
+      { shelf: 'Güney Analiz', project: 'INSTA', projectCreated: true },
     ])
     expect(r.documents).toEqual({ created: 3, updated: 0, unchanged: 0, conflict: 0 })
     expect(r.questions).toEqual({ created: 3, answered: 1, unchanged: 0 })
@@ -225,31 +225,31 @@ describe('BookStack aktarımı', () => {
 
   it('proje çözümü: açık harita > önceki aktarım > kod/başlık eşleşmesi > yeni; kod çakışması çözülür', async () => {
     w = await b3Env()
-    await w.project('INSTA', { title: 'InstaAnalytic' })
+    await w.project('INSTA', { title: 'Güney Analiz' })
     await w.project('TWITT', { title: 'Başka proje' })
     const d: BsDump = {
       shelves: [
         { id: 'a', name: 'insta-analytic', books: [] },
-        { id: 'b', name: 'TwitterAnalytic', books: [] },
+        { id: 'b', name: 'Kuzey Panel', books: [] },
         { id: 'c', name: 'selfhost-stack', books: [{ id: 1, name: 'Belgeler', pages: [{ id: 1, name: 'A', markdown: 'x' }] }] },
       ],
     }
     const r = w.env.services.importer.import(d)
     expect(r.shelves).toEqual([
       { shelf: 'insta-analytic', project: 'INSTA', projectCreated: false },
-      { shelf: 'TwitterAnalytic', project: 'TWITA', projectCreated: true },
+      { shelf: 'Kuzey Panel', project: 'TWITA', projectCreated: true },
       { shelf: 'selfhost-stack', project: 'SELFH', projectCreated: true },
     ])
     // ikinci çalıştırma: önceki aktarım eşlemesi (raf yeniden adlandırılsa da)
-    d.shelves[1]!.name = 'TwitterAnalytic v2'
-    expect(w.env.services.importer.import(d).shelves[1]).toEqual({ shelf: 'TwitterAnalytic v2', project: 'TWITA', projectCreated: false })
+    d.shelves[1]!.name = 'Kuzey Panel v2'
+    expect(w.env.services.importer.import(d).shelves[1]).toEqual({ shelf: 'Kuzey Panel v2', project: 'TWITA', projectCreated: false })
     expect(w.count('project')).toBe(4)
   })
 })
 
 describe('yardımcılar', () => {
   it('norm: Türkçe harf, noktalama ve büyük/küçük harf duyarsız', () => {
-    expect(norm('SR.IMS')).toBe('SRIMS')
+    expect(norm('Atlas Stok')).toBe('ATLASSTOK')
     expect(norm('Cevaplananlar')).toBe('CEVAPLANANLAR')
     expect(norm('Çözüm ışığı')).toBe('COZUMISIGI')
   })

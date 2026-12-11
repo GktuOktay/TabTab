@@ -16,7 +16,7 @@ mkdir -p ~/tabtab-deploy && chmod 750 ~/tabtab-deploy && touch "$REC" && chmod 6
 # her komut: KOMUT 2>&1 | tee -a "$REC"
 ```
 
-Aşağıda `REPO` = bu deponun yolu (`~/Desktop/Projects/TabTab`), `H` = `$REPO/deploy/host`.
+Aşağıda `REPO` = bu deponun yolu (`~/tabtab`), `H` = `$REPO/deploy/host`.
 
 ---
 

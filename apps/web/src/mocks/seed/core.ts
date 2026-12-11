@@ -27,19 +27,19 @@ const P = (id: string, key: string, name: string, short: string, color: string, 
 })
 
 export const projects: Project[] = [
-  P('sr', 'SRI', 'SR.IMS', 'SR', '#0C66E4', 'Sahadaki sevkiyat ve stok yönetim sistemi; müşteri portalı ve sertleştirme çalışması sürüyor.', '~/Desktop/Projects/SR.IMS', 'sr-f1', {
+  P('sr', 'SRI', 'Atlas Stok', 'SR', '#0C66E4', 'Sahadaki sevkiyat ve stok yönetim sistemi; müşteri portalı ve sertleştirme çalışması sürüyor.', '/srv/projects/atlas-stok', 'sr-f1', {
     client: 'Sahra Lojistik A.Ş.', startDate: day(-120), targetDate: day(75), agents: ['business-analyst', 'react-engineer', 'qa-engineer', 'appsec'], tags: ['.NET', 'React', 'Lojistik'],
     externalLinks: [{ label: 'Canlı site', url: 'https://ims.sahra.example' }, { label: 'Hata takibi', url: 'https://tracker.sahra.example/sri' }],
   }),
-  P('ia', 'IAN', 'InstaAnalytic', 'IA', '#1F845A', 'Instagram hesapları için analiz ve haftalık rapor üreten servis.', '~/Desktop/Projects/InstaAnalytic', 'ia-f2', {
+  P('ia', 'IAN', 'Güney Analiz', 'IA', '#1F845A', 'Instagram hesapları için analiz ve haftalık rapor üreten servis.', '/srv/projects/guney-analiz', 'ia-f2', {
     client: 'Mavi Dalga Ajans', startDate: day(-90), targetDate: day(30), agents: ['business-analyst', 'software-architect', 'qa-engineer'], tags: ['Analitik', 'Rapor'],
     externalLinks: [{ label: 'Canlı site', url: 'https://instaanalytic.example' }],
   }),
-  P('tw', 'TWI', 'TwitterAnalytic', 'TW', '#A54800', 'X (Twitter) etkileşim analizi; API kotası ve maliyet önde gelen konu.', '~/Desktop/Projects/TwitterAnalytic', 'tw-f1', {
+  P('tw', 'TWI', 'Kuzey Panel', 'TW', '#A54800', 'X (Twitter) etkileşim analizi; API kotası ve maliyet önde gelen konu.', '/srv/projects/kuzey-panel', 'tw-f1', {
     client: 'Mavi Dalga Ajans', status: 'paused', startDate: day(-60), targetDate: day(80), agents: ['software-architect', 'devops-sre'], tags: ['Analitik', 'API'],
     externalLinks: [{ label: 'API dokümanı', url: 'https://docs.x.example/api' }],
   }),
-  P('tt', 'TTB', 'TabTab', 'TT', '#206A83', 'CEO kısaca ister, ajanlar işi açar: proje, soru, spec ve ajan yönetim arayüzü.', '~/Desktop/Projects/TabTab', 'tt-f1', {
+  P('tt', 'TTB', 'TabTab', 'TT', '#206A83', 'CEO kısaca ister, ajanlar işi açar: proje, soru, spec ve ajan yönetim arayüzü.', '~/tabtab', 'tt-f1', {
     client: 'Dahili', startDate: day(-30), targetDate: day(70), agents: ['react-engineer', 'software-architect', 'delivery-manager'], tags: ['Dahili', 'React', 'Prototip'],
     externalLinks: [{ label: 'Prototip', url: 'http://localhost:5179' }],
   }),

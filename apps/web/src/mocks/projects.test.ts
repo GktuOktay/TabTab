@@ -27,7 +27,7 @@ describe('proje bilgileri ve logo', () => {
   })
 
   it('yeni proje benzersiz kimlik/kod alır, iş akışı kurulur ve saklanır', () => {
-    const p = useStore.getState().createProject({ title: 'SR.IMS', client: 'Acme', logo: PNG })!
+    const p = useStore.getState().createProject({ title: 'Atlas Stok', client: 'Acme', logo: PNG })!
     const s = useStore.getState()
     expect(s.projects).toHaveLength(5)
     expect(p.id).not.toBe('sr')
