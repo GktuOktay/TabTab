@@ -94,7 +94,7 @@ describe('cli import-bookstack', () => {
     expect(run(['import-bookstack', '--fetch'], env).status).toBe(2)
     const a = run(['import-bookstack', dump, '--ceo', 'Göktuğ'], env)
     expect(a.status, a.stderr).toBe(0)
-    expect(a.stderr).toContain('raf "Atlas Stok" -> SRIMS (yeni proje)')
+    expect(a.stderr).toContain('raf "Atlas Stok" -> ATLAS (yeni proje)')
     expect(a.stderr).toContain('"created":2,"answered":1')
     expect(count(db, 'question')).toBe(2)
     expect(count(db, 'document')).toBe(1)
