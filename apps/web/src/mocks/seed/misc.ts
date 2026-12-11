@@ -46,7 +46,7 @@ export const risks: Risk[] = [
 const L = (n: number, projectId: string, phaseId: string, title: string, status: Delivery['status'], ci: Delivery['ci'], version: string, pr: string | null, notes: string, created: number): Delivery => ({
   ...base({ id: `dl-${n}`, key: `TSL-${n}`, title, projectId, phaseId, visibility: status === 'delivered' ? 'customer' : 'internal', created }),
   status,
-  repo: `~/Desktop/Projects/${{ sr: 'SR.IMS', ia: 'InstaAnalytic', tw: 'TwitterAnalytic', tt: 'TabTab' }[projectId]}`,
+  repo: `/srv/projects/${{ sr: 'atlas-stok', ia: 'guney-analiz', tw: 'kuzey-panel', tt: 'tabtab' }[projectId]}`,
   pr,
   ci,
   version,

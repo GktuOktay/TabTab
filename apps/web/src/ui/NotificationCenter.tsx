@@ -14,7 +14,7 @@ export interface NotificationEntry {
   id: string
   kind: NotificationKind
   title: string
-  /** "business-analyst · SR.IMS" */
+  /** "business-analyst · Atlas Stok" */
   meta: string
   /** "22:10" */
   time: string

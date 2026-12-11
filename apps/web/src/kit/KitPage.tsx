@@ -22,12 +22,12 @@ interface Row {
 
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
 const ROWS: Row[] = [
-  { id: '1', key: 'S-16', title: 'Yedekleme hedefi yerel disk mi, NAS mı?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(0) },
-  { id: '2', key: 'S-15', title: 'Müşteri portalında giriş e-posta mı, telefon mu?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(0) },
-  { id: '3', key: 'S-14', title: 'Ajanların Docker erişimi nasıl sınırlansın?', project: 'SR.IMS', status: 'Cevap bekliyor', date: day(1) },
-  { id: '4', key: 'S-9', title: 'Hesap silme 30 gün beklesin mi?', project: 'InstaAnalytic', status: 'Karar', date: day(6) },
-  { id: '5', key: 'S-8', title: 'Grafikler haftalık mı aylık mı?', project: 'InstaAnalytic', status: 'Cevaplandı', date: day(9) },
-  { id: '6', key: 'S-5', title: 'API kotası aşılınca ne olsun?', project: 'TwitterAnalytic', status: 'Cevap bekliyor', date: day(12) },
+  { id: '1', key: 'S-16', title: 'Yedekleme hedefi yerel disk mi, NAS mı?', project: 'Atlas Stok', status: 'Cevap bekliyor', date: day(0) },
+  { id: '2', key: 'S-15', title: 'Müşteri portalında giriş e-posta mı, telefon mu?', project: 'Atlas Stok', status: 'Cevap bekliyor', date: day(0) },
+  { id: '3', key: 'S-14', title: 'Ajanların Docker erişimi nasıl sınırlansın?', project: 'Atlas Stok', status: 'Cevap bekliyor', date: day(1) },
+  { id: '4', key: 'S-9', title: 'Hesap silme 30 gün beklesin mi?', project: 'Güney Analiz', status: 'Karar', date: day(6) },
+  { id: '5', key: 'S-8', title: 'Grafikler haftalık mı aylık mı?', project: 'Güney Analiz', status: 'Cevaplandı', date: day(9) },
+  { id: '6', key: 'S-5', title: 'API kotası aşılınca ne olsun?', project: 'Kuzey Panel', status: 'Cevap bekliyor', date: day(12) },
 ]
 const TONE: Record<Row['status'], LozengeTone> = { 'Cevap bekliyor': 'q', Karar: 'done', Cevaplandı: 'prog' }
 const SPEC: FilterSpec<Row> = {
@@ -301,7 +301,7 @@ export function KitPage() {
         </div>
         <Card className="u-margin-top-12">
           <DetailLayout
-            header={{ crumbs: [{ label: 'SR.IMS' }, { label: 'Sorular' }, { label: 'S-14' }], title: 'Ajanların Docker erişimi nasıl sınırlansın?', meta: <Lozenge tone="q">Cevap bekliyor</Lozenge> }}
+            header={{ crumbs: [{ label: 'Atlas Stok' }, { label: 'Sorular' }, { label: 'S-14' }], title: 'Ajanların Docker erişimi nasıl sınırlansın?', meta: <Lozenge tone="q">Cevap bekliyor</Lozenge> }}
             actions={<Card><h4>Cevapla</h4><p className="subtle small">Eylem paneli: sağda sabit, mobilde altta.</p><Button variant="primary">Cevapla</Button></Card>}
             links={<span className="subtle">spec-0004 → SRI-43</span>}
             comments={<span className="subtle">Henüz yorum yok.</span>}
@@ -373,7 +373,7 @@ export function KitPage() {
         <Input label="Başlık" required />
       </Modal>
       <ConfirmDialog open={modal === 'sign'} onClose={() => setModal(null)} tone="warn" title="spec-0004 v1.2'yi imzala" description="İmza bu sürüme bağlanır. Spec değişirse yeniden imza istenir." confirmLabel="Passkey ile imzala" onConfirm={() => { setModal(null); push({ channel: 'basari', title: 'İmzalandı · spec-0004 v1.2' }) }} />
-      <ConfirmDialog open={modal === 'danger'} onClose={() => setModal(null)} tone="danger" title="Proje kalıcı olarak silinsin mi?" description={<>InstaAnalytic ve içindeki 214 kayıt silinir. <b>Bu işlem geri alınamaz.</b></>} confirmLabel="Kalıcı sil" typeToConfirm="InstaAnalytic" onConfirm={() => setModal(null)} />
+      <ConfirmDialog open={modal === 'danger'} onClose={() => setModal(null)} tone="danger" title="Proje kalıcı olarak silinsin mi?" description={<>Güney Analiz ve içindeki 214 kayıt silinir. <b>Bu işlem geri alınamaz.</b></>} confirmLabel="Kalıcı sil" typeToConfirm="Güney Analiz" onConfirm={() => setModal(null)} />
       <Drawer open={drawer} onClose={() => setDrawer(false)} title="SRI-51 · Giriş ekranı hata durumları">
         <p className="subtle">Liste arkada görünür kalır; çekmece kapanınca yer değişmez.</p>
       </Drawer>

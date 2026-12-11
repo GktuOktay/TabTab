@@ -61,7 +61,7 @@ describe('dashboard', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Liste' }))
     const table = screen.getByRole('table', { name: 'Projeler' })
     expect(within(table).getAllByRole('row').length).toBeGreaterThan(3)
-    fireEvent.change(screen.getByRole('searchbox', { name: /ara/i }), { target: { value: 'InstaAnalytic' } })
+    fireEvent.change(screen.getByRole('searchbox', { name: /ara/i }), { target: { value: 'Güney Analiz' } })
     expect(within(screen.getByRole('table', { name: 'Projeler' })).getAllByRole('row')).toHaveLength(2)
   })
 

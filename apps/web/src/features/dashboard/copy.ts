@@ -1,5 +1,5 @@
 /**
- * Anahtarlı TR metin tablosu (spec-0011 §4, docs/kanit/0011-copy-deck.md). Uygulamada i18n katmanı yok; testler anahtarla doğrular.
+ * Anahtarlı TR metin tablosu (spec-0011 §4). Uygulamada i18n katmanı yok; testler anahtarla doğrular.
  * EN karşılıkları kopya destesinde referans olarak kalır.
  */
 export const COPY = {

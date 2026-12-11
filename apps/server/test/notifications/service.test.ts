@@ -40,8 +40,8 @@ describe('T-8c bildirim servisi', () => {
 
   it('kind ve ton olaydan gelir; kayıt alanları saklanır', () => {
     const { svc } = make()
-    const n = svc.notify(base({ event: 'sign_opened', title: 'İmza bekliyor', meta: 'spec-critic · SR.IMS' }))
-    expect(n).toMatchObject({ kind: 'onay', tone: 'warning', title: 'İmza bekliyor', meta: 'spec-critic · SR.IMS', projectId: 'p1', recordType: 'question', recordId: 'q1', toPath: '/sorular', readAt: null })
+    const n = svc.notify(base({ event: 'sign_opened', title: 'İmza bekliyor', meta: 'spec-critic · Atlas Stok' }))
+    expect(n).toMatchObject({ kind: 'onay', tone: 'warning', title: 'İmza bekliyor', meta: 'spec-critic · Atlas Stok', projectId: 'p1', recordType: 'question', recordId: 'q1', toPath: '/sorular', readAt: null })
   })
 
   it('görünürlük ebeveyn kayıttan türer; iç başlık ve yalnız-iç olaylar müşteriye sızmaz (§20.7, §20.10)', () => {
