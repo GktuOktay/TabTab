@@ -2,7 +2,7 @@
 
 - Durum: **Taslak**, architecture-board ve appsec incelemesine girecek. Kendi kendine onaylanmış değildir.
 - Tarih: 2026-11-18 · Lane: 3 (yeni sistem, güven sınırı, imza kökü)
-- Girdiler: `docs/musteri-isterleri.md` (§3, §4 N-1..N-9, §6), `docs/PROTOTIP.md`, `docs/degerlendirme-2026-11-18.md`, `docs/degerlendirme-2-2026-11-18.md` (F-1..F-6), `src/mocks/types.ts`, `src/mocks/store.ts`, `src/ui/README.md`, selfhost-stack `spec-0004-ajan-siniri.md`, `ADR-0009-bookstack-webauthn-imzasi.md`.
+- Girdiler: `docs/musteri-isterleri.md` (§3, §4 N-1..N-9, §6), `docs/PROTOTIP.md`, `docs/degerlendirme-2026-11-18.md`, `docs/degerlendirme-2-2026-11-18.md` (F-1..F-6), `src/mocks/types.ts`, `src/mocks/store.ts`, `src/ui/README.md`, ayrı iç projenin `spec-0004-ajan-siniri.md`, `ADR-0009-bookstack-webauthn-imzasi.md`.
 - ADR'ler: [ADR-0001](ADR-0001-yigin-secimi.md) yığın · [ADR-0002](ADR-0002-kimlik-ve-webauthn-imza.md) kimlik ve imza · [ADR-0003](ADR-0003-ajan-siniri-ve-mcp.md) ajan sınırı ve MCP · [ADR-0004](ADR-0004-kimlik-numara-denetim-zinciri.md) kimlik, numara, denetim zinciri · [ADR-0005](ADR-0005-dagitim-ve-guncelleme.md) dağıtım ve güncelleme · [ADR-0006](ADR-0006-gercek-zamanli-kanal.md) gerçek zamanlı kanal · [ADR-0007](ADR-0007-on-yuz-gecisi.md) ön yüz geçişi
 
 ## 1. Bağlam ve kalite hedefleri

@@ -29,7 +29,7 @@ describe('git arayüzü', () => {
     at('/isler/sri-42', <IssueDetailPage />, '/isler/:id')
     const code = screen.getByRole('region', { name: 'Kod' })
     const pr = within(code).getByRole('link', { name: /#131 Docker socket proxy/ })
-    expect(pr.getAttribute('href')).toBe('https://git.sahra.example/sr-ims/pull/131')
+    expect(pr.getAttribute('href')).toBe('https://git.sahra.example/atlas-stok/pull/131')
     expect(within(code).getByText('Açık')).toBeTruthy()
     expect(within(code).getByText('CI: Çalışıyor')).toBeTruthy()
     expect(within(code).getAllByText('Commit')).toHaveLength(2)
@@ -53,7 +53,7 @@ describe('git arayüzü', () => {
     const card = screen.getByRole('heading', { name: /Ürün deposu/ }).closest('section, div')!.parentElement!
     expect(within(card).getByText('https://git.tabtab.example/tabtab/tabtab')).toBeTruthy()
     expect(within(card).getByText(/1 açık PR/)).toBeTruthy()
-    expect(screen.queryByText('https://git.sahra.example/sr-ims')).toBeNull()
+    expect(screen.queryByText('https://git.sahra.example/atlas-stok')).toBeNull()
   })
 
   it('proje bilgi kartı: yalnız o projenin depoları (ürün deposu karışmaz)', () => {
@@ -64,7 +64,7 @@ describe('git arayüzü', () => {
     }
     at('/', <C />, '/')
     const list = screen.getByRole('list', { name: 'Depolar' })
-    expect(within(list).getByText('https://git.sahra.example/sr-ims')).toBeTruthy()
+    expect(within(list).getByText('https://git.sahra.example/atlas-stok')).toBeTruthy()
     expect(within(list).getByText(/2 açık PR/)).toBeTruthy()
     expect(screen.queryByText(/git\.tabtab\.example\/tabtab\/tabtab$/)).toBeNull()
   })
@@ -74,7 +74,7 @@ describe('git arayüzü', () => {
     const { unmount } = at('/teslimler', <DeliveriesPage />, '/teslimler')
     const row = screen.getByText(/TSL-3/).closest('tr')!
     const link = within(row).getByRole('link', { name: /Pull request #131/ })
-    expect(link.getAttribute('href')).toBe('https://git.sahra.example/sr-ims/pull/131')
+    expect(link.getAttribute('href')).toBe('https://git.sahra.example/atlas-stok/pull/131')
     unmount()
     useStore.getState().setCustomerView(true)
     at('/teslimler', <DeliveriesPage />, '/teslimler')

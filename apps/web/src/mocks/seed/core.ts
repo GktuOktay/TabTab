@@ -33,7 +33,7 @@ export const projects: Project[] = [
   }),
   P('ia', 'IAN', 'Güney Analiz', 'IA', '#1F845A', 'Instagram hesapları için analiz ve haftalık rapor üreten servis.', '/srv/projects/guney-analiz', 'ia-f2', {
     client: 'Mavi Dalga Ajans', startDate: day(-90), targetDate: day(30), agents: ['business-analyst', 'software-architect', 'qa-engineer'], tags: ['Analitik', 'Rapor'],
-    externalLinks: [{ label: 'Canlı site', url: 'https://instaanalytic.example' }],
+    externalLinks: [{ label: 'Canlı site', url: 'https://guney-analiz.example' }],
   }),
   P('tw', 'TWI', 'Kuzey Panel', 'TW', '#A54800', 'X (Twitter) etkileşim analizi; API kotası ve maliyet önde gelen konu.', '/srv/projects/kuzey-panel', 'tw-f1', {
     client: 'Mavi Dalga Ajans', status: 'paused', startDate: day(-60), targetDate: day(80), agents: ['software-architect', 'devops-sre'], tags: ['Analitik', 'API'],

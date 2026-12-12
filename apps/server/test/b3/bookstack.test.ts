@@ -231,14 +231,14 @@ describe('BookStack aktarımı', () => {
       shelves: [
         { id: 'a', name: 'guney-analiz', books: [] },
         { id: 'b', name: 'Kuzey Panel', books: [] },
-        { id: 'c', name: 'selfhost-stack', books: [{ id: 1, name: 'Belgeler', pages: [{ id: 1, name: 'A', markdown: 'x' }] }] },
+        { id: 'c', name: 'ornek-calisma', books: [{ id: 1, name: 'Belgeler', pages: [{ id: 1, name: 'A', markdown: 'x' }] }] },
       ],
     }
     const r = w.env.services.importer.import(d)
     expect(r.shelves).toEqual([
       { shelf: 'guney-analiz', project: 'GUNEY', projectCreated: false },
       { shelf: 'Kuzey Panel', project: 'KUZEA', projectCreated: true },
-      { shelf: 'selfhost-stack', project: 'SELFH', projectCreated: true },
+      { shelf: 'ornek-calisma', project: 'ORNEK', projectCreated: true },
     ])
     // ikinci çalıştırma: önceki aktarım eşlemesi (raf yeniden adlandırılsa da)
     d.shelves[1]!.name = 'Kuzey Panel v2'
