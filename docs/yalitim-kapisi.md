@@ -6,7 +6,7 @@ Kapı (`scripts/isolation-gate.mjs`), repoda izlenen her dosyayı üç kuralla t
 - `file`: yasak dosya türleri (`.env`, `*.db`, `*.sqlite*`, `*.dump`, `*.sql.gz`, migrations dışında `*.sql`, `.isolation-names*`).
 - `name`: gizli ad listesindeki bir ad, yol bölümünde ya da dosya satırında geçerse.
 
-Kapı hiçbir çıktıya ad, ad biçimi ya da satır içeriği yazmaz. Çıktı biçimi: `yol:satır kural=name liste#N`; adı yolda geçen bölüm `[#N]` olur. Çıkış kodları: 0 temiz, 1 ihlal, 2 yapılandırma hatası, 3 `--strict` ve liste yok.
+Kapı hiçbir çıktıya ad, ad biçimi ya da satır içeriği yazmaz. Çıktı biçimi: `yol:satır kural=name liste#N`; adı yolda geçen bölüm `[#N]` olur. Yol (`path`, `file`) ve yol bölümü ad ihlallerinde satır numarası yazılmaz; ihlaller stderr'e gider. Çıkış kodları: 0 temiz, 1 ihlal, 2 yapılandırma hatası, 3 `--strict` ve liste yok.
 
 ## Liste kaynağı
 

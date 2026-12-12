@@ -259,3 +259,28 @@ test('AC-8: docs/yalitim-kapisi.md covers CEO steps, outside contributors and th
   for (const k of ['TABTAB_ISOLATION_NAMES', '.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate']) assert.ok(d.includes(k), k);
   assert.match(d, /dış katkı/i);
 });
+
+// Fix round 1
+test('F-1: forbidden dirs match case-insensitively; migrations exemption stays exact', () => {
+  const files = { 'Specs/a.txt': 'a\n', 'DOCS/Kanit/x.txt': 'a\n', '.Agency/x.txt': 'a\n', 'Apps/Server/Migrations/0001.sql': 'a\n', 'apps/server/migrations/0002.sql': 'a\n' };
+  const r = run(mkRepo(files));
+  assert.equal(r.status, 1);
+  for (const p of ['Specs/a.txt', 'DOCS/Kanit/x.txt', '.Agency/x.txt']) assert.ok(r.lines.includes(`isolation-gate: ${p} kural=path`), p);
+  assert.ok(r.lines.includes('isolation-gate: Apps/Server/Migrations/0001.sql kural=file'));
+  assert.ok(!r.out.includes('0002.sql'));
+});
+test('F-2: run from a subdirectory scans the whole repo and uses the root list', () => {
+  const dir = mkRepo({ 'top.txt': 'quuxlandia\n', 'specs/s.txt': 'a\n', 'sub/deep/ok.txt': 'x\n' });
+  const cwd = join(dir, 'sub', 'deep');
+  const r = run(cwd, { env: names('Quuxlandia') });
+  assert.equal(r.status, 1);
+  assert.deepEqual(hits(r, 'top.txt'), [1]);
+  assert.ok(r.lines.includes('isolation-gate: specs/s.txt kural=path'));
+  writeFileSync(join(dir, '.isolation-names.local'), 'Quuxlandia\n');
+  assert.deepEqual(hits(run(cwd), 'top.txt'), [1]);
+});
+test('F-2: outside a git repo exits 2 with a fixed message', () => {
+  const r = run(join(base, 'home'));
+  assert.equal(r.status, 2);
+  assert.ok(!r.out.includes(base));
+});

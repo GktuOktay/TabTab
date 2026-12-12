@@ -1,7 +1,7 @@
 // Isolation gate (spec 0016): fails when a tracked file leaks a project-isolation violation.
 //   node scripts/isolation-gate.mjs [--strict]
 // Rules: path (forbidden dirs), file (forbidden file kinds), name (private name list, never printed).
-// List source: env TABTAB_ISOLATION_NAMES > file TABTAB_ISOLATION_NAMES_FILE > <cwd>/.isolation-names.local.
+// List source: env TABTAB_ISOLATION_NAMES > file TABTAB_ISOLATION_NAMES_FILE > <repo root>/.isolation-names.local.
 // Exit: 0 clean, 1 violation, 2 config error, 3 --strict and no list.
 // Output never contains a name, a normalized name or line content; all paths are masked and escaped.
 import { spawnSync } from 'node:child_process';
@@ -129,6 +129,7 @@ function safePath(p, entries) {
 }
 
 function fileRule(path) {
+  const lowerPath = path.toLowerCase();
   const base = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   if (base === '.env' || (base.startsWith('.env.') && !base.endsWith('.example'))) return true;
   if (/\.(db|dump)$/.test(base) || base.includes('.sqlite') || base.endsWith('.sql.gz')) return true;
@@ -153,10 +154,13 @@ function loadList(env, root) {
   return { content: '' };
 }
 
-export function main(argv, env, root) {
+export function main(argv, env, cwd) {
   const strict = argv.includes('--strict');
   const log = (s) => process.stdout.write(`${PREFIX}${s}\n`);
   const err = (s) => process.stderr.write(`${PREFIX}${s}\n`);
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+  if (top.status !== 0 || top.error || !top.stdout) { err('git deposu bulunamadı'); return 2; }
+  const root = top.stdout.replace(/\n$/, '');
   const loaded = loadList(env, root);
   if (loaded.error) { err(loaded.error); return 2; }
   let entries = [];
@@ -190,9 +194,10 @@ export function main(argv, env, root) {
     if (tab < 0) continue;
     const mode = rec.slice(0, 6);
     const path = rec.slice(tab + 1);
+    const lower = path.toLowerCase();
     if (seen.has(path)) continue;
     seen.add(path);
-    if (FORBIDDEN_DIRS.some((d) => path.startsWith(d))) report(path, 0, 'path');
+    if (FORBIDDEN_DIRS.some((d) => lower.startsWith(d))) report(path, 0, 'path');
     if (fileRule(path)) report(path, 0, 'file');
     for (const seg of path.split('/')) {
       const e = entries.find((x) => matches(x, seg));
