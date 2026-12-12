@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
-import { useActions, useAgentAccounts, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpec, useSpecVersionBody } from '../../data'
+import { useActions, useAgentAccounts, useCustomerView, useProject, useSpec, useSpecVersionBody } from '../../data'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
 import { fullDate } from '../../mocks/format'
 import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, RelativeTime, Select, TabPanel, Tabs, LoadingState } from '../../ui'
-import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, linkedIssuesOf, useSpecsLocal } from './mocks'
+import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, useSpecsLocal } from './mocks'
+import { useSpecRelated } from './useSpecRelated'
 import { ReasonModal, SignModal, SpecStepper } from './parts'
 import { gateWriters } from './signHelpers'
 import { SpecBody } from './SpecBody'
@@ -20,9 +21,7 @@ export function SpecDetailPage() {
   const { data: spec, status } = useSpec(id)
   const project = useProject(spec?.projectId)
   const customerView = useCustomerView()
-  const tasks = useIssues().data
-  const questions = useQuestions().data
-  const decisions = useDecisions().data
+  const related = useSpecRelated(spec)
   const accounts = useAgentAccounts().data
   const { requestSpecChange: requestChange, rejectSpec: reject } = useActions()
   const started = useSpecsLocal((s) => s.startedTasks[id])
@@ -42,19 +41,8 @@ export function SpecDetailPage() {
 
   const crumbs = [{ label: "Spec'ler", to: scoped('/specler') }, { label: spec?.key ?? id }]
 
-  const links = useMemo(() => {
-    if (!spec) return null
-    const resolve = (rid: string) => {
-      const q = questions.find((x) => x.id === rid)
-      if (q) return { key: q.key, title: q.title, to: `/sorular/${q.id}` }
-      const d = decisions.find((x) => x.id === rid)
-      if (d) return { key: d.key, title: d.title, to: `/kararlar/${d.id}` }
-      return null
-    }
-    return { from: spec.links.from.map(resolve).filter(Boolean), to: spec.links.to.map(resolve).filter(Boolean) }
-  }, [spec, questions, decisions])
-
-  const linkedIssues = useMemo(() => (spec ? linkedIssuesOf(spec, tasks) : []), [spec, tasks])
+  const links = spec ? related.links : null
+  const linkedIssues = related.issues
   const versions = spec?.versions ?? []
   const fromV = from || versions[Math.min(1, versions.length - 1)]?.version || ''
   const toV = to || versions[0]?.version || ''

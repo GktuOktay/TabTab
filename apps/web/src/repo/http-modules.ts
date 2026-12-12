@@ -45,10 +45,13 @@ import { toApproval, toAudit, toCycle, toDecision, toExpectation, toIssue, toLab
 import { fail, succeed, type AgentAccount, type AgentsRepo, type ApprovalsRepo, type AuditRepo, type CountersRepo, type DecisionsRepo, type ExpectationsRepo, type IssuePatch, type IssuesRepo, type NotificationsRepo, type QuestionsRepo, type Result, type SpecsRepo } from './types'
 import { webauthnError, webauthnGet } from './webauthn'
 
-const MAX_PAGES = 20
+export const MAX_PAGES = 20
+/** Tam liste sınırı aşıldığında verilen hata kodu (spec 0018 REQ-13); `messages.ts` anahtarı T-6'da gelir, o zamana dek `reason` okunur Türkçe metindir. */
+export const LIST_TRUNCATED = 'list.truncated'
+const LIST_TRUNCATED_TEXT = 'Liste çok büyük; tamamı yüklenemedi. Süzgeç kullanın.'
 const enc = encodeURIComponent
 
-/** Tüm sayfaları toplar (`limit=200`, en çok 20 sayfa). */
+/** Tüm sayfaları toplar (`limit=200`, en çok 20 sayfa). Sınıra varıp imleç kalırsa kesik veri DÖNMEZ: `list.truncated` hatası verir. */
 export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema<{ items: T[]; nextCursor: string | null }>, map: (x: T) => U | null): Promise<Result<U[]>> {
   const out: U[] = []
   let cursor: string | null = null
@@ -63,6 +66,7 @@ export async function fetchAll<T, U>(c: HttpClient, path: string, schema: Schema
     cursor = r.data.nextCursor
     if (!cursor) break
   }
+  if (cursor) return fail(LIST_TRUNCATED, LIST_TRUNCATED_TEXT, 422)
   return succeed(out)
 }
 

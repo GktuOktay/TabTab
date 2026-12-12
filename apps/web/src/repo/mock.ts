@@ -4,7 +4,7 @@ import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
 import { ulid } from './ulid'
-import { fail, succeed, type AgentAccount, type AgentToken, type Repo, type SavedViewInfo, type SpecView } from './types'
+import { fail, succeed, type AgentAccount, type AgentToken, type ArchivePreview, type Project, type Repo, type SavedViewInfo, type SpecView } from './types'
 
 const FORBIDDEN = () => fail('forbidden', 'İşlem reddedildi.', 403)
 const UNSUPPORTED = async () => fail('unsupported', 'Mock modunda bu işlem yok.', 501)
@@ -21,6 +21,14 @@ export function toSpecView(s: Spec): SpecView {
 /** Bugünkü zustand store'unu sarar (davranış aynı). Bileşen testleri ve `/_kit` için. Oturum her zaman açık. */
 export function createMockRepo(): Repo {
   const st = () => useStore.getState()
+  // Mock'ta ayrı arşiv zamanı yok: arşivli projede son güncelleme anı, değilse null.
+  const withArchivedAt = (p: Project): Project => ({ ...p, archivedAt: p.status === 'archived' ? p.updatedAt : null })
+  const archiveCountsOf = (projectId: string): ArchivePreview => ({
+    openQuestions: st().questions.filter((q) => q.projectId === projectId && q.status === 'open').length,
+    pendingApprovals: st().approvals.filter((a) => a.projectId === projectId && a.status === 'pending').length,
+    pendingSignatures: st().specs.filter((x) => x.projectId === projectId && x.status === 'awaiting_signature').length,
+    activeClaims: 0,
+  })
   const tokens = new Map<string, AgentToken[]>()
   let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
   let savedViews: SavedViewInfo[] = []
@@ -43,10 +51,11 @@ export function createMockRepo(): Repo {
       },
     },
     projects: {
-      list: async () => succeed(st().projects),
+      // Arşivli projeler varsayılan olarak listede yok (REQ-3); `archivedAt` mock'ta durumdan türetilir (son güncelleme anı).
+      list: async (opts) => succeed(st().projects.filter((p) => opts?.includeArchived || p.status !== 'archived').map(withArchivedAt)),
       get: async (id) => {
         const p = st().projects.find((x) => x.id === id)
-        return p ? succeed(p) : fail('not_found', 'Proje bulunamadı.', 404)
+        return p ? succeed(withArchivedAt(p)) : fail('not_found', 'Proje bulunamadı.', 404)
       },
       create: async (input) => {
         const p = st().createProject(input)
@@ -57,6 +66,18 @@ export function createMockRepo(): Repo {
         const p = st().projects.find((x) => x.id === id)
         return p ? succeed(p) : fail('not_found', 'Proje bulunamadı.', 404)
       },
+      archive: async (id) => {
+        st().updateProject(id, { status: 'archived' })
+        const p = st().projects.find((x) => x.id === id)
+        if (!p) return fail('not_found', 'Proje bulunamadı.', 404)
+        return succeed({ project: withArchivedAt(p), archiveCounts: { ...archiveCountsOf(id) } })
+      },
+      unarchive: async (id) => {
+        st().updateProject(id, { status: 'active' })
+        const p = st().projects.find((x) => x.id === id)
+        return p ? succeed(withArchivedAt(p)) : fail('not_found', 'Proje bulunamadı.', 404)
+      },
+      archivePreview: async (id) => (st().projects.some((x) => x.id === id) ? succeed(archiveCountsOf(id)) : fail('not_found', 'Proje bulunamadı.', 404)),
     },
     issues: {
       activity: UNSUPPORTED,

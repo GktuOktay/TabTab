@@ -8,18 +8,34 @@ import { isVisible } from '../mocks/selectors'
 import { MOTION_LABEL, THEME_LABEL, usePreferences, type Motion, type Theme } from './preferences'
 import { useOverlays } from './overlays'
 import { NAV_GROUPS } from './nav'
-import { DATA_SOURCE, repo } from '../repo'
+import { DATA_SOURCE, repo, type SpecView } from '../repo'
+import type { Decision, Issue, Question } from '@tabtab/domain'
+
+interface PaletteRecords {
+  questions: Question[]
+  specs: SpecView[]
+  decisions: Decision[]
+  tasks: Issue[]
+}
+const NO_RECORDS: PaletteRecords = { questions: [], specs: [], decisions: [], tasks: [] }
+function usePaletteRecordsMock(open: boolean): PaletteRecords {
+  return {
+    questions: useRecords('questions', open).data,
+    specs: useRecords('specs', open).data,
+    decisions: useRecords('decisions', open).data,
+    tasks: useRecords('issues', open).data,
+  }
+}
+const usePaletteRecordsHttp = (): PaletteRecords => NO_RECORDS
+const usePaletteRecords: (open: boolean) => PaletteRecords = DATA_SOURCE === 'http' ? usePaletteRecordsHttp : usePaletteRecordsMock
 
 /** ⌘K paleti: sayfalar, bölümler, projeler, kayıtlar ve ayar komutları. */
 export function CommandHost() {
   const navigate = useNavigate()
   const { paletteOpen, setPalette, openNotifications, toggleSide } = useOverlays()
   const projects = useAllProjects().data
-  // Kayıt listeleri yalnız palet açıkken çekilir (http'de her sayfada tüm işleri/soruları çekmek yüzlerce istek eder; yazınca sunucu araması zaten var).
-  const questions = useRecords('questions', paletteOpen).data
-  const specs = useRecords('specs', paletteOpen).data
-  const decisions = useRecords('decisions', paletteOpen).data
-  const tasks = useRecords('issues', paletteOpen).data
+  // http: kayıt listeleri hiç çekilmez; yazılan metin sunucu aramasına gider (`remote`, FTS5). mock: store'dan, palet açıkken.
+  const { questions, specs, decisions, tasks } = usePaletteRecords(paletteOpen)
   const customerView = useCustomerView()
   const { scope, setScope } = useScope()
   const { setCustomerView } = useActions()

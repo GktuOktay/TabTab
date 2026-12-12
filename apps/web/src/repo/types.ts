@@ -17,7 +17,7 @@ import type {
   Module,
   NotifyPrefsValue,
   Phase,
-  Project,
+  Project as DomainProject,
   Question,
   RelationType,
   Report,
@@ -74,11 +74,37 @@ export interface AuthRepo {
   setCustomerView(on: boolean): Promise<Result<boolean>>
 }
 
+/**
+ * Proje + arşiv zamanı (spec 0018 §7). `packages/domain` bu alanı henüz taşımaz (başka paket, başka mühendis); burada yerel olarak
+ * eklenir. Arşivli değilse `null`/yok.
+ */
+export type Project = DomainProject & { archivedAt?: string | null }
+
+/** `GET /projects/{id}/archive-preview` yanıtı (spec 0018 §7): arşivlemeden önce CEO'ya gösterilen sayılar. */
+export interface ArchivePreview {
+  openQuestions: number
+  pendingApprovals: number
+  pendingSignatures: number
+  activeClaims: number
+}
+
+/** Arşivleme yanıtı: güncel proje + sunucunun `archiveCounts` sayıları (aynı sayılar `archive-preview` ile). */
+export interface ArchiveResult {
+  project: Project
+  archiveCounts: ArchivePreview
+}
+
 export interface ProjectsRepo {
-  list(): Promise<Result<Project[]>>
+  /** Varsayılan: arşivliler yok. `includeArchived`: `?includeArchived=true` (yalnız CEO). */
+  list(opts?: { includeArchived?: boolean }): Promise<Result<Project[]>>
   get(id: string): Promise<Result<Project>>
   create(input: ProjectInput): Promise<Result<Project>>
   update(id: string, patch: Partial<ProjectInput>): Promise<Result<Project>>
+  /** `PATCH /projects/{id} {status:'archived'}` (If-Match). */
+  archive(id: string): Promise<Result<ArchiveResult>>
+  /** `PATCH /projects/{id} {status:'active'}` (If-Match). */
+  unarchive(id: string): Promise<Result<Project>>
+  archivePreview(id: string): Promise<Result<ArchivePreview>>
 }
 
 /** Durumlar, etiketler, cycle ve modüller (tüm projeler). */

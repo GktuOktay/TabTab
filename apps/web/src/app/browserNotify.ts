@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { useRawProjects, useRecords } from '../data'
+import { useRawProjects, useRecords, useServerList } from '../data'
+import type { Read } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { keys } from '../data/keys'
 import { onLiveEvent, useLiveStatus } from '../data/live'
@@ -159,13 +160,28 @@ function useMessageNotify(opts: { enabled: boolean; navigate: (to: string) => vo
   )
 }
 
+/** mock: store'dan tüm kayıtlar (süzme aşağıda). */
+function usePendingMock(enabled: boolean) {
+  return { questions: useRecords('questions', enabled), approvals: useRecords('approvals', enabled) }
+}
+/**
+ * http: yalnız bekleyen kayıtlar, sunucu süzgeciyle ve en yeniden eskiye TEK sayfa (200): tam liste döngüsü yok (spec 0018 REQ-13).
+ * Yeni öğe en üstte gelir; 200'den fazla açık öğede eski olanlar "yeni" sayılmaz, bildirim kaçmaz.
+ */
+function usePendingHttp(enabled: boolean) {
+  const q = useServerList('questions', { 'f.status': 'open', sort: 'updated:desc' }, { enabled, pageSize: 200 })
+  const a = useServerList('approvals', { 'f.status': 'pending', sort: 'updated:desc' }, { enabled, pageSize: 200 })
+  const toRead = <T,>(l: { rows: T[]; status: 'loading' | 'ready' | 'error'; error?: string }): Read<T[]> => ({ data: l.rows, status: l.status, ...(l.error ? { error: l.error } : {}) })
+  return { questions: toRead(q), approvals: toRead(a) }
+}
+const usePending = DATA_SOURCE === 'http' ? usePendingHttp : usePendingMock
+
 /** AppShell'de bağlanır. İzni kendisi istemez; yalnız Ayarlar'daki anahtar ister. */
 export function useBrowserNotify() {
   const navigate = useNavigate()
   const { browserNotify } = usePreferences()
-  // Tarayıcı bildirimi kapalıyken tüm soru/onay listelerini çekmeyiz (http: her sayfada yüzlerce istek); açılınca ilk okuma yalnız tohumlar.
-  const questions = useRecords('questions', browserNotify.enabled)
-  const approvals = useRecords('approvals', browserNotify.enabled)
+  // Tarayıcı bildirimi kapalıyken soru/onay listelerini çekmeyiz; açılınca ilk okuma yalnız tohumlar.
+  const { questions, approvals } = usePending(browserNotify.enabled)
   const projects = useRawProjects().data
   const memory = useRef(new Set<string>())
   const seeded = useRef(false)

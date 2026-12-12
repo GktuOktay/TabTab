@@ -26,6 +26,7 @@ export const project = (id: string, over: Record<string, unknown> = {}) => ({
   tags: [],
   externalLinks: [],
   activePhaseId: PH,
+  archivedAt: null,
   ...over,
 })
 
