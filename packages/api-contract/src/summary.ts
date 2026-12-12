@@ -112,7 +112,7 @@ const IdList = z
   .pipe(z.array(z.string().max(40)).min(1).max(100))
 export const RefsQuery = z.strictObject({ ids: IdList.openapi({ type: 'string', description: 'Virgüllü kimlik ya da anahtar (en çok 100).' }) }).openapi('RefsQuery')
 export const RefItem = z
-  .strictObject({ id: Ulid, key: z.string(), title: z.string(), kind: z.enum(REF_KINDS), projectId: Ulid, visibility: Visibility })
+  .strictObject({ id: Ulid, key: z.string(), title: z.string(), kind: z.enum(REF_KINDS), projectId: Ulid, visibility: Visibility, archived: z.boolean().optional().openapi({ description: 'Kaydın projesi arşivliyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez).' }) })
   .openapi('RefItem')
 export const RefsResolved = z.strictObject({ items: z.array(RefItem) }).openapi('RefsResolved')
 

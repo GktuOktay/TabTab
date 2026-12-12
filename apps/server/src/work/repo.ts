@@ -98,7 +98,10 @@ export class WorkRepo {
     return [...(this.db.prepare('SELECT code FROM project').all() as Array<{ code: string }>).map((r) => r.code), ...(this.db.prepare('SELECT old_code AS code FROM project_key_alias').all() as Array<{ code: string }>).map((r) => r.code)]
   }
 
-  /** Proje kodları/id'leri → kapsam içindeki proje id'leri (liste süzgeci). */
+  /**
+   * Proje kodları/id'leri → kapsam içindeki proje id'leri (liste süzgeci; TÜM listelerin ortak çözüm noktası). Salt okunur: `scope`
+   * değişmez. Adlandırılmış arşivli projeyi açmak isteyen liste `namedScope` (`work/named-scope.ts`) kullanır.
+   */
   projectIdsByRefs(scope: Scope, refs: readonly string[]): string[] {
     if (!refs.length) return []
     const w = scope.where(PROJECT_COLS, { isProject: true })

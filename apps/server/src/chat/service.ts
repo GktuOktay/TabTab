@@ -5,7 +5,7 @@ import type { Principal } from '@tabtab/domain'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { Scope, assertProjectRowWritable, assertProjectWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { DocsService } from '../docs/service.js'
 import { AppError, denyToError } from '../http/problem.js'
@@ -158,20 +158,26 @@ export class ChatService {
   }
 
   /** Kanal principal'a görünür mü (ajan: token projesi ya da kendi DM'i). */
-  private canSee(p: Principal, ch: ChannelRow): boolean {
-    if (p.kind === 'ceo') return !p.customerView
-    if (p.kind !== 'agent') return false
+  private canSee(p: Principal, ch: ChannelRow, scope: Scope = Scope.of(p)): boolean {
+    if (p.kind === 'ceo' && p.customerView) return false
+    if (p.kind !== 'ceo' && p.kind !== 'agent') return false
     // Genel kanal projesizdir: yalnız tüm projelere token'ı olan ajan görür (kapsamlı ajan başka proje konuşmalarını okumasın).
-    if (ch.kind === 'general') return p.projects === '*' || p.projects.includes('*')
-    if (ch.kind === 'dm') return ch.agent_id === p.agentId
-    const proj = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string; visibility: string } | undefined
-    return proj !== undefined && Scope.of(p).canSeeProject(proj)
+    if (ch.kind === 'general') return p.kind === 'ceo' || p.projects === '*' || p.projects.includes('*')
+    if (ch.kind === 'dm') return p.kind === 'ceo' || ch.agent_id === p.agentId
+    const proj = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    return proj !== undefined && scope.canSeeProject(proj)
   }
 
-  private visibleChannel(p: Principal, id: string): ChannelRow {
+  /**
+   * Kimlikle kanal (spec-0018 K-2/REQ-4): `read` arşivli projenin kanalını yalnız CEO'ya açar (ajan/müşteri 404);
+   * `write` arşivliyi (kapsamdaki) herkese gösterir ki çağıran 409 `project_archived` alsın, kapsam dışı ajan yine 404 alır.
+   */
+  private visibleChannel(p: Principal, id: string, mode: 'read' | 'write' = 'read'): ChannelRow {
     this.assertChatVisible(p)
     const ch = this.channelRow(id)
-    if (!ch || !this.canSee(p, ch)) throw notFound()
+    const scope = mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived()
+    if (!ch || !this.canSee(p, ch, scope)) throw notFound()
+    if (mode === 'write') assertProjectWritable(this.d.db, ch.project_id)
     return ch
   }
 
@@ -250,14 +256,15 @@ export class ChatService {
   recordChannel(p: Principal, input: { recordType: ChatRecordTypeName; recordId: string }): ChannelView {
     this.assertChatVisible(p)
     const table = RECORD_TABLE[input.recordType]
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).forWriteGuard() // kanal oluşturma yazmadır: arşivli kaydın projesi bulunur, aşağıda 409 verilir
     const rows = this.d.db.prepare(`SELECT id, project_id FROM ${table} WHERE id = ? OR key = ? ORDER BY (id = ?) DESC`).all(input.recordId, input.recordId, input.recordId) as Array<{ id: string; project_id: string }>
-    const projStmt = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?')
+    const projStmt = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?')
     const rec = rows.find((r) => {
-      const proj = projStmt.get(r.project_id) as { id: string; code: string; visibility: string } | undefined
+      const proj = projStmt.get(r.project_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
       return proj !== undefined && scope.canSeeProject(proj)
     })
     if (!rec) throw notFound()
+    assertProjectWritable(this.d.db, rec.project_id)
     const find = (): ChannelRow | undefined => this.d.db.prepare("SELECT * FROM chat_channel WHERE kind = 'record' AND record_type = ? AND record_id = ?").get(input.recordType, rec.id) as ChannelRow | undefined
     let ch = find()
     if (!ch) {
@@ -273,16 +280,18 @@ export class ChatService {
   }
 
   /** Kanal kimliği: `channelId` ya da (ajan MCP) `projectId` / DM. */
-  resolveChannel(p: Principal, ref: { channelId?: string | undefined; projectId?: string | undefined }): ChannelRow {
+  resolveChannel(p: Principal, ref: { channelId?: string | undefined; projectId?: string | undefined }, mode: 'read' | 'write' = 'read'): ChannelRow {
     this.assertChatVisible(p)
-    if (ref.channelId) return this.visibleChannel(p, ref.channelId)
+    if (ref.channelId) return this.visibleChannel(p, ref.channelId, mode)
     this.ensureChannels(p)
     if (ref.projectId === undefined) {
       if (p.kind !== 'agent') throw notFound()
       return this.d.db.prepare("SELECT * FROM chat_channel WHERE kind = 'dm' AND agent_id = ?").get(p.agentId) as ChannelRow
     }
-    const project = this.d.repo.projectByRef(Scope.of(p), ref.projectId)
+    // Okuma: tek adlandırılan arşivli proje yalnız CEO'ya (REQ-4). Yazma: arşivli proje bulunur ve 409 verir (kapsam dışı ajan 404).
+    const project = this.d.repo.projectByRef(mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived(), ref.projectId)
     if (!project) throw notFound()
+    if (mode === 'write') assertProjectRowWritable(project)
     const ch = this.d.db.prepare("SELECT * FROM chat_channel WHERE kind = 'project' AND project_id = ?").get(project.id) as ChannelRow | undefined
     if (!ch) throw notFound()
     return ch
@@ -358,7 +367,7 @@ export class ChatService {
     if (!table) return null
     const row = this.d.db.prepare(`SELECT id, key, title, status, project_id FROM ${table} WHERE id = ?`).get(id) as { id: string; key: string; title: string; status: string; project_id: string } | undefined
     if (!row) return null
-    const proj = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(row.project_id) as { id: string; code: string; visibility: string } | undefined
+    const proj = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(row.project_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     if (!proj || !scope.canSeeProject(proj)) return null
     return { type, id: row.id, key: row.key, title: row.title, status: row.status, projectId: row.project_id }
   }
@@ -384,7 +393,7 @@ export class ChatService {
   ): Written<MessageView> {
     return this.d.uow.write(ctx, (tx) => {
       const p = ctx.principal
-      const ch = this.resolveChannel(p, ref)
+      const ch = this.resolveChannel(p, ref, 'write')
       const attachments = this.resolveAttachments(p, ch, opts.attachmentIds)
       // Yalnız ek varsa metin ek adlarından kurulur (gövde boş olamaz).
       const raw = text.trim() ? text : `Ek: ${attachments.map((a) => a.name).join(', ')}`
@@ -444,7 +453,7 @@ export class ChatService {
   assertPostable(p: Principal, channelId: string, projectRef: string): ChannelRow {
     const r = authorize(p, 'sendMessage')
     if (!r.ok) throw denyToError(r)
-    const ch = this.visibleChannel(p, channelId)
+    const ch = this.visibleChannel(p, channelId, 'write')
     if (ch.kind === 'project' || ch.kind === 'record') {
       const proj = this.d.db.prepare('SELECT id, code FROM project WHERE id = ?').get(ch.project_id) as { id: string; code: string }
       if (projectRef !== proj.id && projectRef !== proj.code) throw validation({ path: 'channelId', code: 'project_mismatch' })
@@ -466,7 +475,7 @@ export class ChatService {
     this.assertChatVisible(p)
     const msg = this.d.db.prepare('SELECT * FROM chat_message WHERE id = ?').get(messageId) as MessageRow | undefined
     if (!msg) throw notFound()
-    const ch = this.visibleChannel(p, msg.channel_id)
+    const ch = this.visibleChannel(p, msg.channel_id, 'write')
     const auth = authorize(p, CONVERT_ACTION[input.to])
     if (!auth.ok) throw denyToError(auth)
     let projectId: string

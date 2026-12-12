@@ -159,7 +159,7 @@ export class QuestionRepo {
       sql.push(`q.asked_by IN (${f.asker.map(() => '?').join(',')})`)
       params.push(...f.asker)
     }
-    addExtras(sql, params, f, { search: ['q.title', 'q.body', 'q.key'], date: 'q.created_at' })
+    addExtras(sql, params, f, { search: ['q.key', 'q.title', 'q.body'], date: 'q.created_at' })
     return { sql: sql.join(' AND '), params: params as string[] }
   }
 
@@ -332,7 +332,7 @@ export class QuestionRepo {
       sql.push(`d.status IN (${f.status.map(() => '?').join(',')})`)
       params.push(...f.status)
     }
-    addExtras(sql, params, f, { search: ['d.title', 'd.context', 'd.key'], date: 'd.created_at' })
+    addExtras(sql, params, f, { search: ['d.key', 'd.title', 'd.context'], date: 'd.created_at' })
     return { sql: sql.join(' AND '), params: params as string[] }
   }
 

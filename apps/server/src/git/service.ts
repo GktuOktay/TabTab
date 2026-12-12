@@ -7,7 +7,7 @@ import { canonicalJson, policyKindFor, type Principal } from '@tabtab/domain'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { Scope, isProjectArchived, projectArchivedError } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
@@ -102,12 +102,13 @@ export class GitService {
     }
   }
 
-  private project(p: Principal, ref: string): ProjectRow {
-    return mustProject(this.d.repo, Scope.of(p), ref)
+  /** Yazma yolunda arşivli proje 409 `project_archived`; `read: true` okuma yoludur (arşivli proje yalnız CEO'ya, adlandırılarak açılır, REQ-4). */
+  private project(p: Principal, ref: string, read = false): ProjectRow {
+    return read ? mustProject(this.d.repo, Scope.of(p).withArchived(), ref, { read: true }) : mustProject(this.d.repo, Scope.of(p), ref)
   }
 
   get(p: Principal, ref: string) {
-    const proj = this.project(p, ref)
+    const proj = this.project(p, ref, true)
     const c = this.repo.connection(proj.id)
     if (!c) throw notFound()
     return this.view(c)
@@ -117,7 +118,7 @@ export class GitService {
 
   /** Her okumada: realpath kök altında, kayıtlı yola eşit, `.git` gerçek dizin; değilse 502 `git_read_failed`. */
   private readableClone(p: Principal, ref: string): { repo: string; branch: string } {
-    const proj = this.project(p, ref)
+    const proj = this.project(p, ref, true)
     const c = this.repo.connection(proj.id)
     if (!c) throw noConnection()
     const fail = (): AppError => new AppError(502, 'upstream_error', 'Bad gateway', 'The clone could not be read.', { subcode: 'git_read_failed' })
@@ -228,6 +229,8 @@ export class GitService {
 
   /** İş yoklaması ve elle eşitleme: yalnız okur, ağa çıkmaz. Hata bağlantı satırına yazılır. */
   async syncProject(projectId: string): Promise<{ commits: number; newCommits: number; linked: number; branches: number }> {
+    // Arka plan yazıcısı arşivli projeye yazmaz (REQ-11); çağıranlar (`pollAll`, webhook, elle eşitleme) önceden eler, bu son kapıdır.
+    if (isProjectArchived(this.d.db, projectId)) throw projectArchivedError()
     const c = this.repo.connection(projectId)
     if (!c) throw noConnection()
     const now = this.d.clock.nowIso()
@@ -254,10 +257,16 @@ export class GitService {
   }
 
   /** Zamanlanmış iş: tüm `poll` bağlantıları; biri başarısız olsa diğerleri sürer. */
-  async pollAll(): Promise<{ ok: number; failed: number }> {
+  async pollAll(): Promise<{ ok: number; failed: number; skipped?: Array<{ projectId: string; result: 'skipped:project_archived' }> }> {
     let ok = 0
     let failed = 0
+    const skipped: Array<{ projectId: string; result: 'skipped:project_archived' }> = []
     for (const c of this.repo.pollable()) {
+      // Arşivli proje: sessizce atlanır (hata günlüğü ve bağlantı satırı yazımı yok, REQ-11).
+      if (isProjectArchived(this.d.db, c.project_id)) {
+        skipped.push({ projectId: c.project_id, result: 'skipped:project_archived' })
+        continue
+      }
       try {
         await this.syncProject(c.project_id)
         ok++
@@ -266,13 +275,16 @@ export class GitService {
       }
     }
     // WP-11: GitHub deposu tanımlı bağlantılarda CI sonuçları da yoklanır (hata bağlantıyı etkilemez).
-    await this.git.ci?.pollAll().catch(() => undefined)
-    return { ok, failed }
+    const ci = await this.git.ci?.pollAll().catch(() => undefined)
+    if (ci) for (const x of ci.skipped) if (!skipped.some((y) => y.projectId === x.projectId)) skipped.push(x)
+    // `skipped` yalnız atlanan varsa döner (mevcut `{ ok, failed }` sözleşmesi bozulmaz).
+    return skipped.length > 0 ? { ok, failed, skipped } : { ok, failed }
   }
 
   /** Webhook: HMAC doğrulaması (zamanlama güvenli) sonra PR olayı ya da `push` → eşitleme. Kaynak adresi rota katmanında denetlenir. */
   async webhook(projectRef: string, rawBody: Buffer, signature: string | undefined, event: string | undefined): Promise<void> {
-    const proj = mustProject(this.d.repo, Scope.of({ kind: 'system', job: 'git-webhook' }), projectRef)
+    // Arşiv durumu HMAC'ten SONRA bakılır (S-07): hatalı imza her durumda 401; `{ read: true }` arşivliyi 409'a çevirmeden çözer.
+    const proj = mustProject(this.d.repo, Scope.of({ kind: 'system', job: 'git-webhook' }), projectRef, { read: true })
     const c = this.repo.connection(proj.id)
     if (!c || c.mode !== 'webhook' || !c.webhook_secret) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
     const want = createHmac('sha256', c.webhook_secret).update(rawBody).digest('hex')
@@ -280,6 +292,8 @@ export class GitService {
     const a = Buffer.from(want)
     const b = Buffer.from(got)
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
+    // Geçerli imza, arşivli proje: 2xx ve hiçbir şey yazılmaz (REQ-11; GitHub yeniden denemesin).
+    if (proj.archived_at !== null) return
     if (event === 'pull_request') {
       let parsed: Input<typeof GitWebhookPayload>
       try {
@@ -318,20 +332,20 @@ export class GitService {
   /* ===================== okuma ===================== */
 
   commits(p: Principal, ref: string, q: { branch?: string | undefined; issue?: string | undefined; limit: number }) {
-    const proj = this.project(p, ref)
+    const proj = this.project(p, ref, true)
     return this.repo.commits(proj.id, { branch: q.branch, issueKey: q.issue, limit: q.limit }).map((c) => ({ id: c.id, sha: c.sha, author: c.author, authoredAt: c.authored_at, subject: c.subject, branch: c.branch, issues: c.issues }))
   }
 
   branches(p: Principal, ref: string) {
-    return this.repo.branches(this.project(p, ref).id).map((b) => ({ name: b.name, headSha: b.head_sha, updatedAt: b.updated_at }))
+    return this.repo.branches(this.project(p, ref, true).id).map((b) => ({ name: b.name, headSha: b.head_sha, updatedAt: b.updated_at }))
   }
 
   pulls(p: Principal, ref: string) {
-    return this.repo.pulls(this.project(p, ref).id).map((r) => ({ number: r.number, title: r.title, state: r.state, headBranch: r.head_branch, baseBranch: r.base_branch, author: r.author, url: r.url, updatedAt: r.updated_at, issues: extractIssueKeys(r.title) }))
+    return this.repo.pulls(this.project(p, ref, true).id).map((r) => ({ number: r.number, title: r.title, state: r.state, headBranch: r.head_branch, baseBranch: r.base_branch, author: r.author, url: r.url, updatedAt: r.updated_at, issues: extractIssueKeys(r.title) }))
   }
 
   actions(p: Principal, ref: string) {
-    const proj = this.project(p, ref)
+    const proj = this.project(p, ref, true)
     return this.repo.actions(proj.id).map((a) => ({
       id: a.id,
       projectId: a.project_id,

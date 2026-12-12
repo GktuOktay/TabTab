@@ -136,7 +136,7 @@ export class FileService {
 
   /** Kapsamdaki bir `file` satırı varsa döner (V-5: bayt paylaşımı erişim vermez). */
   find(p: Principal, sha: string): FileRow {
-    const w = Scope.of(p).where({ project: 'f.project_id', visibility: 'f.visibility' })
+    const w = Scope.of(p).withArchived().where({ project: 'f.project_id', visibility: 'f.visibility' })
     const row = this.d.db.prepare(`SELECT f.* FROM file f WHERE f.sha256 = ? AND ${w.sql} ORDER BY f.created_at DESC LIMIT 1`).get(sha, ...w.params) as FileRow | undefined
     if (!row || !this.store.has(sha)) throw notFound()
     return row

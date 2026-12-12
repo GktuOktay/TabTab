@@ -45,7 +45,7 @@ export class DiagramExtraService {
   ) {}
 
   private diagram(p: Principal, ref: string): DiagramRow {
-    const row = this.docs.diagramByRef(Scope.of(p), ref)
+    const row = this.docs.diagramByRef(Scope.of(p).withArchived(), ref)
     if (!row) throw notFound()
     return row
   }
@@ -77,8 +77,9 @@ export class DiagramExtraService {
     const scope = Scope.of(ctx.principal)
     noHidden('text', text)
     return this.d.uow.write(ctx, (tx) => {
-      const g = this.docs.diagramByRef(scope, ref)
+      const g = this.docs.diagramByRef(scope.forWriteGuard(), ref)
       if (!g || scope.customer) throw notFound()
+      this.d.repo.guardProjectWrite(g.project_id)
       const pin = this.docs.pinsOf(g.id).find((x) => x.id === pinId)
       if (!pin) throw notFound()
       const by = actorLabel(ctx.principal)
@@ -111,8 +112,9 @@ export class DiagramExtraService {
   addMark(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateDiagramMarkInput>): Written<ReturnType<DiagramExtraService['markView']>> {
     noHidden('text', input.text)
     const scope = Scope.of(ctx.principal)
-    const g = this.docs.diagramByRef(scope, ref)
+    const g = this.docs.diagramByRef(scope.forWriteGuard(), ref)
     if (!g || scope.customer) throw notFound()
+    this.d.repo.guardProjectWrite(g.project_id) // iş açılmadan önce (K-2)
     const body = JSON.parse(this.docs.versionOf('diagram', g.id, g.current_version)!.body) as { nodes: Array<{ id: string; label: string }> }
     const byId = new Map(body.nodes.map((n) => [n.id, n.label]))
     if (input.nodeIds.some((id) => !byId.has(id))) throw validation({ path: 'nodeIds', code: 'not_found' })

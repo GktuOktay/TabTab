@@ -7,7 +7,7 @@ import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { DocsService } from '../docs/service.js'
 import { AppError } from '../http/problem.js'
-import { auditDiff, mustProject } from '../work/common.js'
+import { auditDiff, guardProjectWrite, mustProject } from '../work/common.js'
 import { PlansRepo, type ItemRow, type LinkType } from './repo.js'
 
 // WP-8: müşteri planı / teknik plan. İki ayrı belge türü (`musteri_plani`, `teknik_plan`) projede birer tane; müşteri planı kalemleri
@@ -100,8 +100,9 @@ export class PlansService {
 
   /** Plan belgeleri ve kalemler. Müşteri görünümünde teknik plan görünmez; bağlar yalnız müşteriye açık hedefleri gösterir. */
   get(p: Principal, ref: string): Set {
-    const scope = Scope.of(p)
-    const project = mustProject(this.d.repo, scope, ref)
+    // Okuma: arşivli proje yalnız CEO'ya, adlandırılarak açılır (REQ-4); ajan/müşteri 404.
+    const scope = Scope.of(p).withArchived()
+    const project = mustProject(this.d.repo, scope, ref, { read: true })
     const rows = this.repo.items(project.id)
     const links = this.links(scope, project.id, rows.map((r) => r.id))
     const cust = this.repo.planDocument(scope, project.id, 'musteri_plani')
@@ -111,9 +112,11 @@ export class PlansService {
 
   /** Müşteri özeti: çağıran kim olursa olsun müşteri kapsamıyla (yalnız müşteriye açık kayıtlar). */
   customerSummary(p: Principal, ref: string): Summary {
-    const caller = Scope.of(p)
-    mustProject(this.d.repo, caller, ref)
-    const cs = caller.asCustomer()
+    const caller = Scope.of(p).withArchived()
+    // Arşivli proje: ajan ve müşteri görünümü 404 (mustProject); CEO kimlikle açar ve müşteri biçiminde özet alır (REQ-4).
+    mustProject(this.d.repo, caller, ref, { read: true })
+    // Açık yol: CEO için müşteri biçimli ama arşivliyi de gösteren kapsam; ajan/müşteri görünümünde `asCustomer()` ile aynı (404).
+    const cs = caller.asCustomerPreviewOfArchived()
     const project = this.d.repo.projectByRef(cs, ref)
     if (!project) throw ruleViolation('wrong_stage', 'The project is not visible to customers.')
     const today = this.d.clock.nowIso().slice(0, 10)
@@ -187,7 +190,8 @@ export class PlansService {
     if (patch.detail !== undefined) noHidden('detail', patch.detail)
     return this.d.uow.write(ctx, (tx) => {
       const cur = this.repo.item(id)
-      if (!cur || !this.d.repo.projectByRef(scope, cur.project_id)) throw notFound()
+      if (!cur || !this.d.repo.projectByRef(scope.forWriteGuard(), cur.project_id)) throw notFound()
+      guardProjectWrite(this.d.repo, cur)
       if (patch.links) this.checkLinks(scope, cur.project_id, patch.links)
       this.repo.updateItem(id, { title: patch.title, detail: patch.detail, position: patch.position }, this.d.clock.nowIso())
       if (patch.links) this.repo.replaceLinks(id, patch.links)
@@ -200,7 +204,8 @@ export class PlansService {
   deleteItem(ctx: WriteCtx, id: string): Written<null> {
     return this.d.uow.write(ctx, (tx) => {
       const cur = this.repo.item(id)
-      if (!cur || !this.d.repo.projectByRef(Scope.of(ctx.principal), cur.project_id)) throw notFound()
+      if (!cur || !this.d.repo.projectByRef(Scope.of(ctx.principal).forWriteGuard(), cur.project_id)) throw notFound()
+      guardProjectWrite(this.d.repo, cur)
       this.repo.deleteItem(id)
       tx.audit({ action: 'deletePlanItem', recordType: 'plan_item', recordId: id, ...auditDiff({ projectId: cur.project_id, position: cur.position }, null), summary: 'Müşteri planı kalemi silindi' })
       return null

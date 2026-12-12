@@ -8336,6 +8336,10 @@
               "customer",
               "internal"
             ]
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Kaydın projesi arşivliyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez)."
           }
         },
         "required": [
@@ -15027,6 +15031,9 @@
           },
           "label": {
             "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -15640,12 +15647,16 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          "capped": {
+            "type": "boolean"
           }
         },
         "required": [
           "items",
           "total",
-          "counts"
+          "counts",
+          "capped"
         ],
         "additionalProperties": false
       },

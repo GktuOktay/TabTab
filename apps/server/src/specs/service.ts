@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateSpecFromDecisionInput, GateResultInput, ReviseSpecInput, SetLaneInput, SignSpecInput } from '@tabtab/api-contract'
 import {
@@ -75,6 +76,7 @@ export class SpecService {
   signSubject(ref: string, versionN: number) {
     const row = this.d.specs.specByRef(sys, ref)
     if (!row) throw notFound()
+    this.d.repo.guardProjectWrite(row.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
     const agg = loadAgg(this.d.specs, row)
     const bodyHash = agg.ver.body_hash
     const r = canSign(toDomain(agg), { kind: 'ceo', sessionId: '', customerView: false }, { assertion: true, expectedVersion: String(versionN), expectedBodyHash: versionN === row.current_version ? bodyHash : '' })
@@ -84,26 +86,26 @@ export class SpecService {
 
   /* ===================== okuma ===================== */
 
-  private view(p: Principal, row: SpecRow): Promise<SpecView> {
-    return mapSpec(this.d.specs, this.d.repo, Scope.of(p), row)
+  private view(p: Principal, row: SpecRow, scope: Scope = Scope.of(p)): Promise<SpecView> {
+    return mapSpec(this.d.specs, this.d.repo, scope, row)
   }
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
     assertCursorShape(q.cursor, orderLen(q.sort, SSORT))
-    const scope = Scope.of(p)
-    const page = this.d.specs.listSpecs(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
-    return { ...page, items: await Promise.all(page.items.map((r) => this.view(p, r))) }
+    const { scope, ids } = namedScope(this.d.repo, p, q.project)
+    const page = this.d.specs.listSpecs(scope, { ...q, projects: ids })
+    return { ...page, items: await Promise.all(page.items.map((r) => this.view(p, r, scope))) }
   }
 
   private must(p: Principal, ref: string): SpecRow {
-    const row = this.d.specs.specByRef(Scope.of(p), ref)
+    const row = this.d.specs.specByRef(Scope.of(p).withArchived(), ref) // kayıt kimliğiyle açma (REQ-4)
     if (!row) throw notFound()
     return row
   }
 
   async get(p: Principal, ref: string): Promise<{ row: SpecRow; body: SpecView }> {
     const row = this.must(p, ref)
-    return { row, body: await this.view(p, row) }
+    return { row, body: await this.view(p, row, Scope.of(p).withArchived()) }
   }
 
   versions(p: Principal, ref: string) {
@@ -148,8 +150,9 @@ export class SpecService {
     const { repo, specs, questions, clock, ids } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const dec = questions.decisionByRef(scope, decisionRef)
+      const dec = questions.decisionByRef(scope.forWriteGuard(), decisionRef)
       if (!dec) throw notFound()
+      repo.guardProjectWrite(dec.project_id)
       const now = clock.nowIso()
       const n = repo.nextCounter('*', 'spec')
       const built = unwrap(
@@ -245,8 +248,9 @@ export class SpecService {
   async submit(ctx: WriteCtx, ref: string, match: IfMatch): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, clock } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       assertMatch(match, cur)
       const agg = loadAgg(specs, cur)
       const plan = unwrap(planSubmit(toDomain(agg), ctx.principal))
@@ -263,8 +267,9 @@ export class SpecService {
   revise(ctx: WriteCtx, ref: string, input: z.infer<typeof ReviseSpecInput>, match: IfMatch): Written<{ row: SpecRow; body: { n: number; status: 'review' | 'awaiting_signature'; signatureRevoked: boolean; reblocked: string[] } }> {
     const { specs, repo, clock, ids } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       assertMatch(match, cur)
       const agg = loadAgg(specs, cur)
       const dom = toDomain(agg)
@@ -307,8 +312,9 @@ export class SpecService {
   async passGate(ctx: WriteCtx, ref: string, versionN: number, gate: GateName, input: z.infer<typeof GateResultInput>): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, clock, ids } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const agg = loadAgg(specs, cur)
       const who = actorLabel(ctx.principal)
       // K-8(a) genişletmesi: güncel sürümü yazan ajan da kapı yazamaz (revize eden `spec.author`'dan farklı olabilir).
@@ -346,8 +352,9 @@ export class SpecService {
   async closeFinding(ctx: WriteCtx, ref: string, findingId: string, input: { note: string }, authorizeGate: (gate: GateName, projectId: string) => void): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, clock } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const agg = loadAgg(specs, cur)
       const f = agg.findings.find((x) => x.id === findingId)
       if (f) authorizeGate(f.gate, cur.project_id)
@@ -376,8 +383,9 @@ export class SpecService {
   private async decide(ctx: WriteCtx, ref: string, reason: string, match: IfMatch | null, kind: 'request' | 'reject'): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, repo, clock, ids } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       if (match) assertMatch(match, cur)
       const dom = toDomain(loadAgg(specs, cur))
       const approvals = pendingSignApprovals(specs, cur.id)
@@ -399,8 +407,9 @@ export class SpecService {
   async setLane(ctx: WriteCtx, ref: string, input: z.infer<typeof SetLaneInput>, match: IfMatch): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, clock } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       assertMatch(match, cur)
       const agg = loadAgg(specs, cur)
       const dom = toDomain(agg)
@@ -425,8 +434,9 @@ export class SpecService {
   async addGate(ctx: WriteCtx, ref: string, gate: GateName): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs } = this.d
     const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal), ref)
+      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       if (ctx.principal.kind === 'agent' && cur.author !== ctx.principal.agentId) throw new AppError(403, 'agent_not_allowed', 'Forbidden', `Ajan (${ctx.principal.agentId}) yalnız kendi yazdığı spec'e kapı ekleyebilir.`)
       unwrap(planAddGate(toDomain(loadAgg(specs, cur)), gate))
       specs.upsertGate(cur.id, gate, true, 'added')
@@ -447,8 +457,9 @@ export class SpecService {
     const scope = Scope.of(ctx.principal)
     const sessionId = ceoSession(ctx.principal)
     const check = (): SpecAgg => {
-      const cur = specs.specByRef(scope, ref)
+      const cur = specs.specByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       if (match) assertMatch(match, cur)
       const agg = loadAgg(specs, cur)
       unwrap(canSign(toDomain(agg), ctx.principal, { assertion: true, expectedVersion: String(input.versionN), expectedBodyHash: input.bodyHash }))

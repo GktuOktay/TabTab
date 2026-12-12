@@ -1,7 +1,8 @@
 import type { Principal } from '@tabtab/domain'
 import { DASHBOARD_QUEUE_LIMIT } from '@tabtab/api-contract'
 import type { CoreDeps } from '../core/deps.js'
-import { Scope } from '../core/scope.js'
+import type { Scope } from '../core/scope.js'
+import { namedScope } from '../work/named-scope.js'
 import type { ApprovalService } from '../approvals/service.js'
 import type { MiscService } from '../misc/service.js'
 import type { PlanningService } from '../planning/service.js'
@@ -36,9 +37,7 @@ export class DashboardService {
 
   summary(p: Principal, refs?: string[]) {
     const { db, repo, clock } = this.d
-    const base = Scope.of(p)
-    const ids = refs ? repo.projectIdsByRefs(base, refs) : undefined
-    const scope = ids ? base.narrow(ids) : base
+    const { scope, ids } = namedScope(repo, p, refs)
     const today = clock.nowIso().slice(0, 10)
 
     const count = (sql: string, w: { sql: string; params: string[] }, ...extra: Array<string | number>): number =>
@@ -79,7 +78,7 @@ export class DashboardService {
     const wp = scope.where(PCOLS, { isProject: true })
     const stats = new Map<string, ProjectStat>()
     for (const r of db
-      .prepare(`SELECT p.id, ph.title AS phase FROM project p LEFT JOIN phase ph ON ph.id = p.active_phase_id WHERE p.archived_at IS NULL AND ${wp.sql}`)
+      .prepare(`SELECT p.id, ph.title AS phase FROM project p LEFT JOIN phase ph ON ph.id = p.active_phase_id WHERE ${wp.sql}`)
       .all(...wp.params) as Array<{ id: string; phase: string | null }>) {
       stats.set(r.id, { projectId: r.id, phaseTitle: r.phase, cycle: null, questions: 0, signatures: 0, approvals: 0, overdue: 0, blocked: 0 })
     }

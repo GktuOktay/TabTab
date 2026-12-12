@@ -1,9 +1,10 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { AddPenpotLinkInput, ListPenpotLinksQuery } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { Scope, assertProjectRowWritable, assertProjectWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { actorLabel } from '../work/common.js'
 import { PenpotClient, type FetchFn, type PenpotMeta } from './client.js'
@@ -79,8 +80,9 @@ export class PenpotService {
   /* ---------- kayıt çözümü (kapsamlı) ---------- */
 
   /** Kayıt görünür/erişilebilir mi; proje kimliğini döner. Müşteri görünümü ve kapsam dışı: 404. */
-  private target(p: Principal, type: RecordType, id: string): { projectId: string | null } {
-    const scope = Scope.of(p)
+  private target(p: Principal, type: RecordType, id: string, mode: 'read' | 'write' = 'read'): { projectId: string | null } {
+    // Okuma: arşivli projenin kaydı yalnız CEO'ya kimlikle açılır (REQ-4). Yazma: arşivli kayıt bulunur ve 409 verir (kapsam dışı 404).
+    const scope = mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived()
     if (scope.customer) throw notFound()
     if (type === 'chat_message') {
       const r = this.d.db.prepare('SELECT c.project_id AS projectId FROM chat_message m JOIN chat_channel c ON c.id = m.channel_id WHERE m.id = ?').get(id) as { projectId: string | null } | undefined
@@ -90,14 +92,16 @@ export class PenpotService {
         if (p.kind === 'ceo' || p.kind === 'system') return { projectId: null }
         throw notFound()
       }
-      const proj = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(r.projectId) as { id: string; code: string; visibility: string } | undefined
+      const proj = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(r.projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
       if (!proj || !scope.canSeeProject(proj)) throw notFound()
+      if (mode === 'write') assertProjectRowWritable(proj)
       return { projectId: r.projectId }
     }
     const table = TABLES[type]
     const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
     const r = this.d.db.prepare(`SELECT t.project_id AS projectId FROM ${table} t WHERE t.id = ? AND t.archived_at IS NULL AND ${w.sql}`).get(id, ...w.params) as { projectId: string } | undefined
     if (!r) throw notFound()
+    if (mode === 'write') assertProjectWritable(this.d.db, r.projectId)
     return { projectId: r.projectId }
   }
 
@@ -172,13 +176,14 @@ export class PenpotService {
     if (!base) throw validation({ path: 'url', code: 'penpot_not_configured' })
     const parsed = parsePenpotUrl(input.url, base)
     if (!parsed.ok) throw validation({ path: 'url', code: parsed.error })
-    const t = this.target(ctx.principal, input.recordType, input.recordId)
+    const t = this.target(ctx.principal, input.recordType, input.recordId, 'write')
     if ((input.anchor?.startsWith('node:') && input.recordType !== 'diagram') || (input.anchor?.startsWith('option:') && input.recordType !== 'question')) throw validation({ path: 'anchor', code: 'anchor_not_allowed' })
     const p = parsed.value
     const key = cacheKey({ file_id: p.fileId, page_id: p.pageId, board_id: p.boardId })
     // Ağ çağrısı işlem DIŞINDA (BEGIN IMMEDIATE'i tutmaz); başarısızlık bağlantıyı engellemez.
     if (!this.isFresh(this.metaRow(key))) await this.refresh({ file_id: p.fileId, page_id: p.pageId, board_id: p.boardId })
     return this.d.uow.write(ctx, (tx) => {
+      assertProjectWritable(this.d.db, t.projectId) // ağ çağrısı sırasında arşivlenmiş olabilir
       const existing = this.d.db
         .prepare("SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? AND COALESCE(anchor, '') = ? AND url = ?")
         .get(input.recordType, input.recordId, input.anchor ?? '', p.url) as LinkRow | undefined
@@ -191,18 +196,20 @@ export class PenpotService {
   }
 
   async list(p: Principal, q: Query): Promise<Array<ReturnType<PenpotService['view']>>> {
-    const scope = Scope.of(p)
+    // Tek proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); çok projeli/projesiz listede gizli.
+    const scope = q.project ? Scope.of(p).withArchived() : Scope.of(p)
     if (scope.customer) return []
     let rows: LinkRow[]
     if (q.recordType && q.recordId) {
       this.target(p, q.recordType, q.recordId)
       rows = this.d.db.prepare('SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? ORDER BY created_at, id LIMIT ?').all(q.recordType, q.recordId, q.limit) as LinkRow[]
     } else {
-      const w = scope.where({ project: 'l.project_id' })
+      const named = namedScope(this.d.repo, p, q.project ? [q.project] : undefined)
+      const w = named.scope.where({ project: 'l.project_id' })
       const sql = [w.sql]
       const params: unknown[] = [...w.params]
-      if (q.project) {
-        const ids = this.d.repo.projectIdsByRefs(scope, [q.project])
+      if (named.ids) {
+        const ids = named.ids
         if (ids.length === 0) throw notFound()
         sql.push('l.project_id = ?')
         params.push(ids[0])
@@ -223,10 +230,10 @@ export class PenpotService {
     return rows.map((r) => this.view(r))
   }
 
-  private linkRow(p: Principal, id: string): LinkRow {
+  private linkRow(p: Principal, id: string, mode: 'read' | 'write' = 'read'): LinkRow {
     const l = this.d.db.prepare('SELECT * FROM penpot_link WHERE id = ?').get(id) as LinkRow | undefined
     if (!l) throw notFound()
-    this.target(p, l.record_type, l.record_id)
+    this.target(p, l.record_type, l.record_id, mode)
     return l
   }
 
@@ -240,7 +247,7 @@ export class PenpotService {
 
   remove(ctx: WriteCtx, id: string): Written<{ id: string }> {
     return this.d.uow.write(ctx, (tx) => {
-      const l = this.linkRow(ctx.principal, id)
+      const l = this.linkRow(ctx.principal, id, 'write')
       this.d.db.prepare('DELETE FROM penpot_link WHERE id = ?').run(id)
       tx.audit({ action: 'removePenpotLink', recordType: l.record_type, recordId: l.record_id, before: { penpotLink: l.id, fileId: l.file_id }, summary: `Penpot bağlantısı kaldırıldı (${l.record_type})` })
       return { id }

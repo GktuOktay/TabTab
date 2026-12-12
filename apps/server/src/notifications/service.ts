@@ -1,4 +1,5 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
+import { isProjectArchived, notArchivedSql } from '../core/scope.js'
 import type { Db } from '../db/connection.js'
 import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
 import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
@@ -115,15 +116,17 @@ const toRow = (r: Raw): NotificationRow => ({
 })
 
 /** Principal'ın görebileceği satırlar için WHERE parçası; `null` = hiçbir şey görmez. */
-function visibleClause(p: Principal): { sql: string; params: string[] } | null {
+function visibleClause(p: Principal, archived: 'hide' | 'show' = 'hide'): { sql: string; params: string[] } | null {
+  // Arşivli projenin bildirimleri gizli (spec-0018 K-1/REQ-3); projesiz bildirim (`project_id` NULL) etkilenmez. Sistem her şeyi görür.
+  const na = archived === 'hide' && p.kind !== 'system' ? ` AND ${notArchivedSql('project_id')}` : ''
   if (p.kind === 'system') return { sql: '1=1', params: [] }
-  if (p.kind === 'ceo') return p.customerView ? { sql: "visibility = 'customer'", params: [] } : { sql: '1=1', params: [] }
+  if (p.kind === 'ceo') return p.customerView ? { sql: `visibility = 'customer'${na}`, params: [] } : { sql: `1=1${na}`, params: [] }
   // Ajan (§20.7): yalnız token'ın AÇIKÇA listelenen projeleri; `*` bildirimlerde geçersiz, projesiz sistem alarmları görünmez.
   const ids = p.projects === '*' ? [] : p.projects.filter((x) => x !== '*')
   if (ids.length === 0) return null
   // Token proje listesi ULID ya da proje kodu içerebilir (§8.1 `project=` ile aynı); ikisi de eşlenir.
   const ph = ids.map(() => '?').join(',')
-  return { sql: `(project_id IN (${ph}) OR project_id IN (SELECT id FROM project WHERE code IN (${ph})))`, params: [...ids, ...ids] }
+  return { sql: `(project_id IN (${ph}) OR project_id IN (SELECT id FROM project WHERE code IN (${ph})))${na}`, params: [...ids, ...ids] }
 }
 
 export interface ListOptions {
@@ -158,9 +161,11 @@ export class NotificationService {
   }
 
   /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
-  notify(input: NotifyInput): NotificationRow {
+  notify(input: NotifyInput): NotificationRow | null {
     const def = NOTIFICATION_EVENTS[input.event]
     if (input.title.trim().length === 0) throw new Error('notification title is required')
+    // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
+    if (input.projectId && isProjectArchived(this.db, input.projectId)) return null
     const customer = !def.internalOnly && !input.internalTitle && input.record?.visibility === 'customer'
     const id = this.ids.next('nt')
     const at = this.clock.nowIso()
@@ -261,7 +266,9 @@ export class NotificationService {
 
   /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
   counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
-    const vis = visibleClause(principal)
+    // CEO tek proje adlandırdıysa (arşivli olabilir) sayaç onu gösterir; çok projeli süzgeç ve müşteri görünümü gizler (REQ-4).
+    const named = principal.kind === 'ceo' && principal.customerView !== true && projectIds?.length === 1
+    const vis = visibleClause(principal, named ? 'show' : 'hide')
     const proj = projectIds ? (projectIds.length ? { sql: ` AND project_id IN (${projectIds.map(() => '?').join(',')})`, params: [...projectIds] } : { sql: ' AND 0 = 1', params: [] }) : { sql: '', params: [] as string[] }
     const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND badge = 1 AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
     const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds) ?? 0

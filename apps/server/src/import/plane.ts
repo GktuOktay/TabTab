@@ -209,22 +209,31 @@ export class PlaneImportService {
     this.d.db.prepare('INSERT OR REPLACE INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?)').run(`${SOURCE}:${kind}`, id, type, recordId, hash)
   }
 
+  /** Var olan projeye aktarım yazmadır: arşivliyse proje atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
+  private existing(project: ProjectRow, label: string, warnings: string[]): { project: ProjectRow; created: boolean } | null {
+    if (project.archived_at !== null) {
+      warnings.push(`Proje atlandı (project_archived): ${label}`)
+      return null
+    }
+    return { project, created: false }
+  }
+
   private resolveProject(p: PlProject, opts: PlaneImportOptions, warnings: string[]): { project: ProjectRow; created: boolean } | null {
     const repo = this.d.repo
     const sys = Scope.of({ kind: 'system', job: 'import-plane' })
     const mapped = opts.projectMap ? Object.entries(opts.projectMap).find(([k]) => norm(k) === norm(p.identifier) || norm(k) === norm(p.name))?.[1] : undefined
     if (mapped) {
       const hit = repo.projectByRef(sys, mapped)
-      if (hit) return { project: hit, created: false }
+      if (hit) return this.existing(hit, p.identifier, warnings)
     }
     const prev = this.mapGet('project', p.id)
     if (prev) {
       const hit = repo.projectByRef(sys, prev.record_id)
-      if (hit) return { project: hit, created: false }
+      if (hit) return this.existing(hit, p.identifier, warnings)
     }
     const all = this.d.db.prepare('SELECT * FROM project').all() as ProjectRow[]
     const hit = all.find((x) => norm(x.code) === norm(p.identifier) || norm(x.title) === norm(p.name))
-    if (hit) return { project: hit, created: false }
+    if (hit) return this.existing(hit, p.identifier, warnings)
     const code = (mapped ?? p.identifier).toUpperCase()
     if (!/^[A-Z]{2,5}$/.test(code)) {
       warnings.push(`Proje atlandı (tanımlayıcı 2-5 harf A-Z değil, --project-map ile kod verin): ${p.identifier} / ${p.name}`)

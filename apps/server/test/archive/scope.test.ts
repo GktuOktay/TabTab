@@ -92,9 +92,9 @@ describe('K-1 canSeeProject ve yazma koruması', () => {
   const active = { id: 'a', code: 'AA', visibility: 'internal', archived_at: null }
   const archived = { id: 'b', code: 'BB', visibility: 'internal', archived_at: '2026-01-01T00:00:00.000Z' }
 
-  it('canSeeProject: arşivli gizli (ceo hide, ajan, müşteri); show kapsamında görünür; arşivsiz ve alansız değişmez', () => {
+  it('canSeeProject: arşivli gizli (ceo hide, ajan, müşteri); show kapsamında görünür; arşivsiz değişmez (archived_at açıkça null)', () => {
     expect(Scope.of(CEO).canSeeProject(active)).toBe(true)
-    expect(Scope.of(CEO).canSeeProject({ id: 'a', code: 'AA', visibility: 'internal' })).toBe(true)
+    expect(Scope.of(CEO).canSeeProject({ id: 'a', code: 'AA', visibility: 'internal', archived_at: null })).toBe(true)
     expect(Scope.of(CEO).canSeeProject(archived)).toBe(false)
     expect(Scope.of(AGENT).canSeeProject(archived)).toBe(false)
     expect(Scope.of(CUSTOMER).canSeeProject({ ...archived, visibility: 'customer' })).toBe(false)

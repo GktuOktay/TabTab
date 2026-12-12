@@ -76,16 +76,27 @@ export class Scope {
     private readonly only: readonly string[] | null = null,
     /** Arşiv kipi; varsayılan `hide`. Müşteri görünümü her zaman `hide` (kurucu zorlar). */
     archived: ArchiveMode = 'hide',
+    /** Yalnız `asCustomerPreviewOfArchived`: CEO'nun müşteri biçimli arşivli proje özeti; müşteri kapsamında `hide` zorlamasını kaldırır. */
+    private readonly customerPreview = false,
   ) {
-    this.archived = customer ? 'hide' : archived
+    this.archived = customer && !customerPreview ? 'hide' : archived
   }
 
-  /** Arşivli proje kayıtları bu kapsamda gizli mi (`hide`) yoksa süzülmez mi (`show`). */
+  /** Arşivli proje kayıtları bu kapsamda gizli mi (`hide`) yoksa süzülmez mi (`show`). Değişmez: yeni kapsam ancak `withArchived` vb. ile üretilir. */
   readonly archived: ArchiveMode
 
   /** Ek proje daraltması: görünürlük/ajan kapsamının KESİŞİMİ (boş küme = hiçbir şey). */
   narrow(projectIds: readonly string[]): Scope {
-    return new Scope(this.principal, this.customer, this.projects, projectIds, this.archived)
+    return new Scope(this.principal, this.customer, this.projects, projectIds, this.archived, this.customerPreview)
+  }
+
+  /**
+   * Müşteri biçimli ama arşivli projeyi de gösteren kapsam: YALNIZ CEO (müşteri görünümü değil) için; `customerSummary`
+   * CEO'nun bir arşivli projenin müşteri görünümünü açması içindir. Ajan ve müşteri görünümünde `asCustomer()` ile aynıdır (arşivli gizli, 404).
+   */
+  asCustomerPreviewOfArchived(): Scope {
+    if (this.principal.kind !== 'ceo' || this.customer) return this.asCustomer()
+    return new Scope(this.principal, true, this.projects, this.only, 'show', true)
   }
 
   /** Aynı proje kapsamı, ama her zaman müşteri görünümü (WP-8: müşteri özeti ve dışa aktarma çağıran kim olursa olsun müşteri verisidir). */
@@ -124,8 +135,8 @@ export class Scope {
   }
 
   /** Kayıtlı proje bu kapsamda görünür mü (`code`/`id` ajan listesiyle; müşteri görünümünde ayrıca `customer`). */
-  canSeeProject(p: { id: string; code: string; visibility: string; archived_at?: string | null }): boolean {
-    if (this.archived === 'hide' && p.archived_at != null) return false
+  canSeeProject(p: { id: string; code: string; visibility: string; archived_at: string | null }): boolean {
+    if (this.archived === 'hide' && p.archived_at !== null) return false
     if (this.projects !== null && !this.projects.includes(p.id) && !this.projects.includes(p.code)) return false
     return this.customer ? p.visibility === 'customer' : true
   }

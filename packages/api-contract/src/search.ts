@@ -48,9 +48,11 @@ export const SearchHit = z
 export const SearchResponse = z
   .strictObject({
     items: z.array(SearchHit),
-    /** Seçili türlerdeki toplam eşleşme. */
+    /** Seçili türlerdeki toplam eşleşme; `capped` ise aday sayısıdır (alt sınır). */
     total: z.number().int().min(0),
-    /** Tür süzgeci hariç diğer süzgeçlerle her türün eşleşme sayısı (sekme sayıları). */
+    /** Tür süzgeci hariç diğer süzgeçlerle her türün eşleşme sayısı (sekme sayıları); tür başına en çok 2000'de durur. */
     counts: z.record(z.string(), z.number().int().min(0)),
+    /** En az bir türde eşleşme sınırı aştı: o türde yalnız en yeni eşleşmeler sıralandı, sayısı sınırda durdu (spec-0018 K-5). */
+    capped: z.boolean(),
   })
   .openapi('SearchResponse')

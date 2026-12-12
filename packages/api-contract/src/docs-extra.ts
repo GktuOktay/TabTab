@@ -24,6 +24,8 @@ export const Backlink = z
     projectId: Ulid,
     /** Kaynak belgedeki bağ metni (`[[hedef|etiket]]`). */
     label: z.string(),
+    /** Kaynak belge arşivli bir projedeyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez). */
+    archived: z.boolean().optional(),
   })
   .openapi('Backlink')
 export const BacklinkList = z.array(Backlink).openapi('BacklinkList')

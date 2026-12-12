@@ -1,9 +1,9 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { AgentScorecardList, DecisionTimeline, DecisionTimelineQuery } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
 
 // WP-19: karar zaman çizelgesi (F-74) ve ajan karnesi (F-106). Yeni tablo yok: mevcut kayıt, denetim, iş alımı ve Runner ölçümlerinden
 // salt okunur türetilir. Serbest metin (karar bağlamı/cevap notu) düz metin olarak döner.
@@ -42,12 +42,12 @@ export class InsightService {
 
   timeline(p: Principal, q: TimelineQuery): Timeline {
     const db = this.d.db
-    const scope = Scope.of(p)
-    const w = scope.where({ project: 'd.project_id', visibility: 'd.visibility' })
+    const named = namedScope(this.d.repo, p, q.project ? [q.project] : undefined)
+    const w = named.scope.where({ project: 'd.project_id', visibility: 'd.visibility' })
     const sql = ["d.archived_at IS NULL", "d.status IN ('accepted','superseded')", w.sql]
     const params: unknown[] = [...w.params]
-    if (q.project) {
-      const ids = this.d.repo.projectIdsByRefs(scope, [q.project])
+    if (named.ids) {
+      const ids = named.ids
       if (ids.length === 0) throw notFound()
       sql.push('d.project_id = ?')
       params.push(ids[0])

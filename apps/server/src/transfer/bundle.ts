@@ -49,6 +49,7 @@ export class TransferError extends Error {
       | 'too_large'
       | 'merge_confirmation_required'
       | 'code_taken'
+      | 'project_archived'
       | 'invalid_mapping'
       | 'id_collision'
       | 'forbidden_file'
