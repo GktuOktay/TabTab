@@ -71,7 +71,7 @@ describe('domain tip eşitliği', () => {
 
   // §20.9 C-20: durum kümeleri spec'te sunucu modeline göre; domain mock'tan farklı olanlar.
   it('bilinçli farklar (§20.9 C-20)', () => {
-    expectTypeOf<Sans<I<typeof C.Project>, 'rowVersion' | 'status'>>().toEqualTypeOf<Sans<D.Project, 'links' | 'status'>>()
+    expectTypeOf<Sans<I<typeof C.Project>, 'rowVersion' | 'status' | 'archivedAt'>>().toEqualTypeOf<Sans<D.Project, 'links' | 'status'>>()
     expectTypeOf<I<typeof C.Project>['status']>().toEqualTypeOf<'active' | 'paused' | 'done' | 'archived'>()
 
     expectTypeOf<Sans<I<typeof C.Cycle>, 'rowVersion' | 'status'>>().toEqualTypeOf<Sans<D.Cycle, 'status'>>()

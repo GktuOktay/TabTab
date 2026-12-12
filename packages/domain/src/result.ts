@@ -58,6 +58,7 @@ export type RuleSub =
   | 'claim_limit'
   | 'claim_unavailable'
   | 'lease_expired'
+  | 'project_archived'
 
 /** Alan hatası: değer yok, yalnız yol ve kod (denetim `payload_json` için güvenli). */
 export interface FieldIssue {

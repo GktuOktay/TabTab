@@ -95,3 +95,25 @@ describe('K-1 kapsam ve proje', () => {
     expect(can(agent(WRITE), 'signSpec')).toBe(false)
   })
 })
+
+describe('spec-0018 REQ-2: arşiv eylemleri yalnız CEO', () => {
+  const ARCHIVE = ['archiveProject', 'unarchiveProject', 'readArchivePreview']
+  it('üç eylem matriste ve ajan için yok', () => {
+    for (const a of ARCHIVE) {
+      expect(ACTIONS[a], a).toBeDefined()
+      expect(ACTIONS[a]!.agent, a).toBe(false)
+      expect(AGENT_ACTIONS.has(a), a).toBe(false)
+    }
+    expect(ACTIONS.archiveProject).toMatchObject({ mutating: true, audited: true })
+    expect(ACTIONS.unarchiveProject).toMatchObject({ mutating: true, audited: true })
+    expect(ACTIONS.readArchivePreview).toMatchObject({ mutating: false, audited: false })
+  })
+  it('ajan her kapsamla agent_not_allowed 403; CEO yapar; müşteri görünümü yazamaz ama önizlemeyi okuyabilir', () => {
+    for (const a of ARCHIVE) {
+      expect(authorize(agent([...WRITE, 'write:projects']), a), a).toMatchObject({ ok: false, code: 'agent_not_allowed', status: 403 })
+      expect(authorize({ kind: 'system', job: 'x' }, a, {}), a).toMatchObject({ ok: false, code: 'agent_not_allowed' })
+      expect(authorize(CEO, a).ok, a).toBe(true)
+    }
+    expect(authorize({ kind: 'ceo', customerView: true }, 'archiveProject')).toMatchObject({ ok: false, code: 'customer_view_readonly' })
+  })
+})

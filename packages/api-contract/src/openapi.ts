@@ -2,7 +2,6 @@ import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-ope
 import { z, Ulid } from './common.js'
 import { Problem, type ErrorStatus } from './errors.js'
 import { IfMatchHeader, IdempotencyHeader, IdempotencyRequiredHeader } from './headers.js'
-import { PageQuery } from './pagination.js'
 import * as sys from './system.js'
 import * as prj from './projects.js'
 import * as iss from './issues.js'
@@ -161,10 +160,11 @@ export function buildRegistry(): OpenAPIRegistry {
   }
 
   /* ---------- projeler ---------- */
-  add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: PageQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
+  add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: prj.ProjectListQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
   add({ method: 'post', path: '/projects', tag: 'projects', summary: 'Proje oluştur', auth: 'C', body: prj.CreateProjectInput, idempotency: 'optional', ok: { 201: prj.ProjectCreated }, errors: [403, 409] })
   add({ method: 'get', path: '/projects/{id}', tag: 'projects', summary: 'Proje', auth: 'CA', ok: { 200: prj.ProjectDetail }, errors: [404] })
-  add({ method: 'patch', path: '/projects/{id}', tag: 'projects', summary: 'Proje güncelle', auth: 'C', ifMatch: true, body: prj.ProjectPatch, ok: { 200: prj.Project }, errors: [403] })
+  add({ method: 'patch', path: '/projects/{id}', tag: 'projects', summary: 'Proje güncelle', auth: 'C', ifMatch: true, body: prj.ProjectPatch, ok: { 200: prj.ProjectPatched }, errors: [403, 404, 409], description: "Arşivleme: `{status:'archived'}` (yanıtta `archiveCounts`, kiralar aynı işlemde serbest kalır); arşivden çıkarma: `{status:'active'}`. Arşivli projede yalnız `{status:'active'}` kabul edilir, diğerleri 409 `project_archived`; arşivliyi yeniden arşivleme değişiklik ve denetim olayı üretmez. Yalnız CEO." })
+  add({ method: 'get', path: '/projects/{id}/archive-preview', tag: 'projects', summary: 'Arşivleme önizlemesi: açık soru, bekleyen onay/imza, etkin kira sayıları', auth: 'C', ok: { 200: prj.ArchiveCounts }, errors: [403, 404], description: 'Yalnız bilgidir; sayılar arşivleme işleminde yeniden hesaplanır. Yalnız CEO.' })
   add({ method: 'post', path: '/projects/{id}/links', tag: 'projects', summary: 'Proje bağlantısı ekle', auth: 'C', body: prj.CreateProjectLinkInput, ok: { 201: prj.ProjectDetail }, errors: [404] })
   add({ method: 'delete', path: '/projects/{id}/links/{linkId}', tag: 'projects', summary: 'Proje bağlantısı sil', auth: 'C', params: z.object({ id: Ulid, linkId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/projects/meta', tag: 'projects', summary: 'Tüm görünür projelerin durum, etiket, cycle ve modülleri', auth: 'CA', ok: { 200: prj.ProjectsMeta }, description: 'Projeye göre `/projects/{id}/states|labels|cycles|modules` uçlarının tek çağrıda birleşimi; aynı kapsam ve görünürlük kuralları.' })

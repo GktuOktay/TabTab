@@ -2,7 +2,7 @@ import { isUlid } from '@tabtab/api-contract'
 import type { Db } from '../db/connection.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
-import type { Scope } from '../core/scope.js'
+import { assertProjectWritable, type Scope } from '../core/scope.js'
 import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
 
 // TEK SQL YERİ (T-15, §20.7): çekirdek kaynakların tüm sorguları burada ve `Scope` parametresiyle yazılır; servisler
@@ -116,6 +116,32 @@ export class WorkRepo {
       limit: q.limit,
       map: (rows) => rows as unknown as ProjectRow[],
     })
+  }
+
+  /** Yazma koruması (K-2): kaydın proje kimliği arşivliyse 409 `project_archived` (`uow.write` içinde çağrılır). */
+  guardProjectWrite(projectId: string | null): void {
+    assertProjectWritable(this.db, projectId)
+  }
+
+  /**
+   * Arşiv önizleme/sonuç sayıları (REQ-9): açık soru, bekleyen onay, imza bekleyen spec (`awaiting_signature`), etkin kira
+   * (`released_at IS NULL`). Mevcut pano sayaçlarıyla aynı tanımlar (`dashboard`, `summary`); kayıt arşivli (`archived_at`) olanlar sayılmaz.
+   */
+  archiveCounts(projectId: string): { openQuestions: number; pendingApprovals: number; pendingSignatures: number; activeClaims: number } {
+    const one = (sql: string): number => (this.db.prepare(sql).get(projectId) as { c: number }).c
+    return {
+      openQuestions: one("SELECT COUNT(*) AS c FROM question WHERE project_id = ? AND status = 'open' AND archived_at IS NULL"),
+      pendingApprovals: one("SELECT COUNT(*) AS c FROM approval WHERE project_id = ? AND status = 'pending' AND archived_at IS NULL"),
+      pendingSignatures: one("SELECT COUNT(*) AS c FROM spec WHERE project_id = ? AND status = 'awaiting_signature' AND archived_at IS NULL"),
+      activeClaims: one('SELECT COUNT(*) AS c FROM issue_claim WHERE released_at IS NULL AND issue_id IN (SELECT id FROM issue WHERE project_id = ?)'),
+    }
+  }
+
+  /** Projenin etkin kiralarını serbest bırakır (`forced`/`project_archived`); iş satırlarına dokunmaz. Dönüş: bırakılan sayısı. Arşivleme `tx`'inde çağrılır. */
+  releaseProjectClaims(projectId: string, nowIso: string): number {
+    return this.db
+      .prepare("UPDATE issue_claim SET released_at = ?, release_reason = 'forced', release_note = 'project_archived' WHERE released_at IS NULL AND issue_id IN (SELECT id FROM issue WHERE project_id = ?)")
+      .run(nowIso, projectId).changes
   }
 
   insertProject(r: ProjectRow & { created_by: string }): void {
