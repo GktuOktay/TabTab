@@ -31,8 +31,23 @@ describe('AuthArt (spec-0013 AC-2)', () => {
 
   it('art-direction §7 sınıf adlarını içerir', () => {
     const out = svgOf()
-    for (const c of ['art-orb', 'art-orb-a', 'art-orb-b', 'art-float', 'art-card', 'art-card-bg', 'art-bar', 'art-bar-info', 'art-bar-teal', 'art-bar-purple', 'art-line', 'art-line-short', 'art-motif', 'art-tab1', 'art-tab2', 'art-col', 'art-col-bg'])
+    for (const c of ['art-orb', 'art-orb-a', 'art-orb-b', 'art-float', 'art-card', 'art-card-bg', 'art-bar', 'art-bar-info', 'art-bar-teal', 'art-bar-purple', 'art-line', 'art-line-short', 'art-col', 'art-col-bg'])
       expect(out, c).toMatch(new RegExp(`class="[^"]*\\b${c}\\b`))
+  })
+
+  it('eski ⇥⇥ motifi yok; merkezde hero işaret (x=168 y=208 144x144, spec-0015 AC-12)', () => {
+    const svg = render(<AuthArt />).container.querySelector('svg.auth-art-svg')!
+    for (const c of ['art-motif', 'art-tab1', 'art-tab2']) expect(svg.querySelector(`.${c}`), c).toBeNull()
+    const hero = svg.querySelector('svg.lm-hero')!
+    expect(hero).not.toBeNull()
+    expect(hero.getAttribute('class')).toContain('lm-l')
+    expect(['x', 'y', 'width', 'height'].map((a) => hero.getAttribute(a))).toEqual(['168', '208', '144', '144'])
+    expect(hero.classList.contains('lm-in')).toBe(false)
+  })
+
+  it('enter -> hero işaret lm-in alır', () => {
+    const svg = render(<AuthArt enter />).container.querySelector('svg.lm-hero')!
+    expect(svg.classList.contains('lm-in')).toBe(true)
   })
 
   it('<= 12 KB; auth.css ve AuthArt özellik değerlerinde sabit renk yok', () => {

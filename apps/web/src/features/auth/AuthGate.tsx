@@ -10,7 +10,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const loc = useLocation()
   if (status === 'loading')
     return (
-      <AuthLayout title="Yükleniyor">
+      <AuthLayout title="Yükleniyor" busy>
         <p role="status">Oturum denetleniyor...</p>
       </AuthLayout>
     )

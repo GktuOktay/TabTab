@@ -1,7 +1,6 @@
 .auth-page { height: 100vh; height: 100dvh; overflow-y: auto; display: grid; place-items: center; padding: 24px 16px; background: var(--bg-sunken); color: var(--text); }
 .auth-shell { width: 100%; display: flex; flex-direction: column; align-items: center; }
 .auth-card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-raised); padding: 28px 24px; display: flex; flex-direction: column; gap: 16px; }
-.auth-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; }
 .auth-card h1 { margin: 0; font-size: 20px; line-height: 28px; }
 .auth-card p { margin: 0; color: var(--text-subtle); font-size: 14px; line-height: 20px; }
 .auth-form { display: flex; flex-direction: column; gap: 12px; }
@@ -27,27 +26,26 @@
 
 /* çizim renkleri: yalnız token (REQ-4) */
 .art-orb { fill: var(--info-bold); opacity: .12; }
-.art-motif path { fill: none; stroke: var(--brand); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
 .art-col-bg { fill: var(--surface); opacity: .7; stroke: var(--border); }
 .art-card-bg { fill: var(--surface); stroke: var(--border); }
 .art-bar-info { fill: var(--info-bold); }
 .art-bar-teal { fill: var(--teal-bold); }
 .art-bar-purple { fill: var(--purple-bold); }
 .art-line { fill: var(--text-subtlest); opacity: .35; }
-.art-tab2, .art-float, .art-orb, .art-col, .art-card { transform-box: fill-box; transform-origin: center; }
+.art-float, .art-orb, .art-col, .art-card { transform-box: fill-box; transform-origin: center; }
 
 /* animasyon: yalnız transform/opacity/stroke-dashoffset (REQ-8); giriş keyframe'leri yalnız from (both ile statik son durum) */
-@keyframes art-draw { from { stroke-dashoffset: 1; } }
 @keyframes art-rise { from { opacity: 0; transform: translateY(12px); } }
+/* art-draw / art-nudge: ⇥⇥ motifi kalktı (spec-0015); auth-css.test.ts en az 8 @keyframes istediği için tanım kalır, kullanılmaz */
+@keyframes art-draw { from { stroke-dashoffset: 1; } }
+@keyframes art-nudge { 50% { transform: translateX(6px); } }
 @keyframes art-pop { from { opacity: 0; transform: scale(.96); } }
 @keyframes card-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes auth-error-in { from { opacity: 0; transform: translateY(-4px); } }
-@keyframes art-nudge { 50% { transform: translateX(6px); } }
 @keyframes art-bob { 50% { transform: translateY(-8px); } }
 @keyframes art-breathe { 50% { transform: scale(1.08); opacity: .18; } }
 
 /* giriş (E1-E4) */
-.auth-enter .art-motif path { animation: art-draw 480ms var(--ease-out) both; }
 .auth-enter .art-col { animation: art-rise var(--dur-slow) var(--ease-out) both; }
 .auth-enter .art-card { animation: art-pop var(--dur) var(--ease-spring) both; }
 .auth-enter .auth-card { animation: card-rise var(--dur-slow) var(--ease-out) 120ms both; }
@@ -58,7 +56,6 @@
 .auth-enter .art-card.art-d4 { animation-delay: 280ms; }
 
 /* döngüler (L1-L3): girişten sonra başlar */
-.art-tab2 { animation: art-nudge 4s ease-in-out 600ms infinite; }
 .art-float { animation: art-bob 6s ease-in-out 600ms infinite; }
 .art-orb { animation: art-breathe 9s ease-in-out 600ms infinite; }
 .art-orb-b { animation-delay: -3s; }

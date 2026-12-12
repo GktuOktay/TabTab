@@ -545,3 +545,38 @@ describe('Ajan paneli: agency-gate (AC-12 UI, AC-18)', () => {
     expect(agencyGateExpiry(at(-1), now)).toMatchObject({ warn: true, expired: true })
   })
 })
+
+describe('SetupPage logo (spec-0015 AC-5, AC-11)', () => {
+  const lockup = (c: HTMLElement) => c.querySelector('.sw-top .logo-lockup svg.logo-mark')!
+
+  it('lockup: TabTab bir kez, Kurulum görünür, işaret aria-hidden lm-s 28', async () => {
+    const { SetupPage } = await import('./Shell')
+    const { container } = render(<MemoryRouter><SetupPage>x</SetupPage></MemoryRouter>)
+    expect(screen.getAllByText('TabTab')).toHaveLength(1)
+    expect(screen.getByText('Kurulum')).toBeTruthy()
+    const m = lockup(container)
+    expect(m.getAttribute('aria-hidden')).toBe('true')
+    expect(m.getAttribute('width')).toBe('28')
+    expect(m.classList.contains('lm-s')).toBe(true)
+    expect(container.querySelector('.sw-brand')).toBeNull()
+  })
+
+  it('animate varsayılan false: giriş animasyonu yok', async () => {
+    vi.resetModules()
+    const { SetupPage } = await import('./Shell')
+    const { container } = render(<MemoryRouter><SetupPage>x</SetupPage></MemoryRouter>)
+    expect(lockup(container).classList.contains('lm-in')).toBe(false)
+  })
+
+  it('ilk bağlanmada animate lm-in verir; yeniden render ve ikinci bağlanma vermez', async () => {
+    vi.resetModules()
+    const { SetupPage } = await import('./Shell')
+    const first = render(<MemoryRouter><SetupPage animate>x</SetupPage></MemoryRouter>)
+    expect(lockup(first.container).classList.contains('lm-in')).toBe(true)
+    first.rerender(<MemoryRouter><SetupPage animate>y</SetupPage></MemoryRouter>)
+    expect(lockup(first.container).classList.contains('lm-in')).toBe(true)
+    first.unmount()
+    const second = render(<MemoryRouter><SetupPage animate>z</SetupPage></MemoryRouter>)
+    expect(lockup(second.container).classList.contains('lm-in')).toBe(false)
+  })
+})

@@ -135,7 +135,7 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
   })()
 
   return (
-    <SetupPage {...(core || current === 'sonraki' ? {} : { back: { to: NEXT_URL, label: 'Sonraki adımlar' } })}>
+    <SetupPage animate {...(core || current === 'sonraki' ? {} : { back: { to: NEXT_URL, label: 'Sonraki adımlar' } })}>
       {core && <Stepper items={CORE_ITEMS} current={current} label="Kurulum ilerlemesi" />}
       {!core && current !== 'sonraki' && <p className="sw-crumb subtle">Sonraki adımlar &rsaquo; {STEPS[current as SetupStepId].short}</p>}
       {panel}
