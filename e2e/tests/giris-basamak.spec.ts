@@ -375,6 +375,16 @@ test('0013 AC-5: hover geçişi, odak halkası, hata uyarısı animasyonu', asyn
   await expect(alert).toHaveText('Oturum açmanız gerekiyor.')
   const names = await alert.evaluate((e) => e.getAnimations().map((a) => (a instanceof CSSAnimation ? a.animationName : '')))
   expect(names).toContain('auth-error-in')
+  const errColor = await alert.evaluate((e) => getComputedStyle(e).color)
+  const dangerColor = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--danger)'
+    document.body.appendChild(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+  expect(errColor).toBe(dangerColor)
   await context.close()
 })
 
