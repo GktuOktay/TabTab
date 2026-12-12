@@ -1,5 +1,7 @@
-/** /giris marka çizimi (spec-0013, art-direction §7): dekoratif, yazısız, yalnız sınıfla boyanır ve canlandırılır (auth.css). */
-export function AuthArt() {
+import { TabTabMark } from '../../app/TabTabMark'
+
+/** /giris marka çizimi (spec-0013, art-direction §7; merkez işaret spec-0015 hero): dekoratif, yazısız, yalnız sınıfla boyanır ve canlandırılır (auth.css). */
+export function AuthArt({ enter = false }: { enter?: boolean }) {
   return (
     <svg className="auth-art-svg" viewBox="0 0 480 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <circle className="art-orb art-orb-a" cx="90" cy="90" r="120" />
@@ -15,14 +17,7 @@ export function AuthArt() {
         </g>
       </g>
 
-      <g className="art-motif">
-        <g className="art-tab1">
-          <path pathLength="1" d="M120 250h60M150 225l30 25-30 25M200 225v50" />
-        </g>
-        <g className="art-tab2">
-          <path pathLength="1" d="M250 310h60M280 285l30 25-30 25M330 285v50" />
-        </g>
-      </g>
+      <TabTabMark hero size={144} x={168} y={208} animate={enter} />
 
       <g className="art-col">
         <rect className="art-col-bg" x="40" y="370" width="120" height="150" rx="10" />

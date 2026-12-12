@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { TabTabLogo } from './TabTabLogo'
 
@@ -32,5 +33,16 @@ describe('TabTabLogo (spec-0015 AC-11)', () => {
     const c = container.querySelector('svg')!.getAttribute('class')!
     expect(c).not.toContain('lm-in')
     expect(c).not.toContain('lm-busy')
+  })
+
+  it('çağrı yerleri TabTabMark içe aktarmaz, TabTabLogo kullanır; eski işaret kuralları kalkmış', () => {
+    for (const f of ['src/app/Topbar.tsx', 'src/features/auth/AuthLayout.tsx', 'src/features/setup/Shell.tsx']) {
+      const src = readFileSync(f, 'utf8')
+      expect(src, f).not.toMatch(/TabTabMark/)
+      expect(src, f).toMatch(/TabTabLogo/)
+    }
+    expect(readFileSync('src/app/app.css', 'utf8')).not.toMatch(/\.logo \.tile/)
+    expect(readFileSync('src/features/auth/auth.css', 'utf8')).not.toMatch(/\.auth-brand/)
+    expect(readFileSync('src/features/setup/setup.css', 'utf8')).not.toMatch(/\.sw-brand/)
   })
 })

@@ -79,7 +79,7 @@ export function FollowUpWizard({ api: apiProp, stepId, from, items, title, rende
   }
   const v = render(key, ctx)
   return (
-    <SetupPage back={{ to: NEXT_URL, label: 'Sonraki adımlar' }}>
+    <SetupPage animate back={{ to: NEXT_URL, label: 'Sonraki adımlar' }}>
       <Stepper items={items} current={key} label={`${title} ilerlemesi`} />
       <Card aria-labelledby="sw-h" className={`sw-frame${last ? ' sw-done' : ''}`}>
         {last && <><Confetti /><DoneBadge /></>}
