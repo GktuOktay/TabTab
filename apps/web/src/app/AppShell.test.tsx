@@ -33,6 +33,20 @@ describe('AppShell', () => {
     expect(screen.getByRole('banner')).toBeTruthy()
   })
 
+  it('üst çubuk logosu: TabTabLogo lockup, ad bir kez, işaret aria-hidden lm-s 24 (spec-0015 AC-11)', () => {
+    renderAt('/')
+    const bar = screen.getByRole('banner')
+    const link = within(bar).getByRole('link', { name: 'TabTab ana sayfa' })
+    expect(within(bar).getAllByText('TabTab')).toHaveLength(1)
+    const mark = link.querySelector('.logo-lockup > svg.logo-mark')!
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+    expect(mark.getAttribute('width')).toBe('24')
+    expect(mark.classList.contains('lm-s')).toBe(true)
+    expect(mark.classList.contains('lm-in')).toBe(false)
+    expect(link.querySelector('.tile')).toBeNull()
+    expect(link.querySelector('.logo-word')!.classList.contains('hide-m')).toBe(true)
+  })
+
   it('üst çubukta üç ayrı sayaç gösterir', async () => {
     renderAt('/')
     const bar = screen.getByRole('banner')

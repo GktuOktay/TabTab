@@ -22,11 +22,11 @@ jobs:
     steps:
       # Not: spec-0001 §20.12 gereği üçüncü taraf action'lar commit SHA ile sabitlenmeli.
       # TODO(T-1 kapanış): aşağıdaki sürüm etiketlerini SHA'ya çevir (ağ erişimi gerekir).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -63,7 +63,7 @@ jobs:
       GITLEAKS_VERSION: 8.28.0
       GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb # gitleaks_8.28.0_linux_x64.tar.gz
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -94,18 +94,28 @@ jobs:
             args: --project=webkit
             browser: chromium webkit  # global-setup launches chromium
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
-      - run: npx playwright install --with-deps ${{ matrix.browser || 'chromium' }}
+      # Runner'ın hazır Microsoft apt deposu zaman zaman 403 veriyor; playwright'a gerekmez, kaldırılır ve kurulum 3 kez denenir.
+      - name: Playwright tarayıcıları (yeniden denemeli)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources /etc/apt/sources.list.d/microsoft.list
+          for i in 1 2 3; do
+            npx playwright install --with-deps ${{ matrix.browser || 'chromium' }} && exit 0
+            echo "kurulum denemesi $i başarısız"; sleep 15
+          done
+          exit 1
       # perf, chromium'a bağımlı; ayrı işte bağımlılıksız koşar, yoksa her shard tüm takımı çeker.
-      - run: npm run e2e -w e2e -- ${{ matrix.args }}
+      - name: E2E testleri
+        timeout-minutes: 10
+        run: npm run e2e -w e2e -- ${{ matrix.args }}
         env:
           E2E_PERF_ONLY: ${{ matrix.perf_only }}
       - uses: actions/upload-artifact@v4

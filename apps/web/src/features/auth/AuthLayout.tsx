@@ -1,34 +1,53 @@
 import type { ReactNode } from 'react'
-import { TabTabMark } from '../../app/TabTabMark'
+import { TabTabLineLogo } from '../../app/TabTabLineLogo'
+import { TabTabLogo } from '../../app/TabTabLogo'
 import { useDocumentTitle } from '../../app/useDocumentTitle'
-import { AuthArt } from './AuthArt'
+import { AuthPanel } from './AuthPanel'
 import './auth.css'
 
 interface AuthLayoutProps {
   title: string
   intro?: string
   children: ReactNode
-  /** Marka çizimi paneli (yalnız /giris). */
+  /** İki sütunlu düzen: solda basamak paneli, sağda form (yalnız /giris). */
   art?: boolean
   /** Açılış animasyonu (yalnız /giris). */
   enter?: boolean
+  /** Yükleniyor durumu: işaret sürekli hareket eder (yalnız AuthGate yükleniyor dalı). */
+  busy?: boolean
+  /** Yan sütunun altlığı (yalnız art). */
+  footer?: ReactNode
 }
 
-export function AuthLayout({ title, intro, children, art = false, enter = false }: AuthLayoutProps) {
+export function AuthLayout({ title, intro, children, art = false, enter = false, busy = false, footer }: AuthLayoutProps) {
   useDocumentTitle(title)
   const shell = ['auth-shell', art && 'has-art', enter && 'auth-enter'].filter(Boolean).join(' ')
+  if (art)
+    return (
+      <main className="auth-page auth-split">
+        <div className={shell}>
+          <AuthPanel />
+          <div className="auth-side">
+            <TabTabLineLogo className="auth-side-logo" />
+            <div className="auth-center">
+              <section className="auth-card" aria-labelledby="auth-title">
+                <div className="auth-head">
+                  <h1 id="auth-title">{title}</h1>
+                  {intro ? <p>{intro}</p> : null}
+                </div>
+                {children}
+              </section>
+            </div>
+            {footer ? <div className="auth-foot">{footer}</div> : null}
+          </div>
+        </div>
+      </main>
+    )
   return (
     <main className="auth-page">
       <div className={shell}>
-        {art ? (
-          <div className="auth-art" aria-hidden="true">
-            <AuthArt />
-          </div>
-        ) : null}
         <section className="auth-card" aria-labelledby="auth-title">
-          <div className="auth-brand">
-            <TabTabMark size={20} /> TabTab
-          </div>
+          <TabTabLogo size={32} animate={enter} busy={busy} />
           <h1 id="auth-title">{title}</h1>
           {intro ? <p>{intro}</p> : null}
           {children}
