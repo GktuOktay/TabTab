@@ -4,7 +4,10 @@ import { Button, Input, PasswordInput } from '../../ui'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { AuthLayout } from './AuthLayout'
+import { COPY } from './loginCopy'
+import { LockIcon, PasskeyIcon, TabIcon } from './LoginIcons'
 import { OriginNotice, PasskeyHint } from './originNotice'
+import { isLoopbackPageHost } from './originNotice.lib'
 import { useAuthStatus } from './useAuthStatus'
 
 /** Ağ/yürütme hatası: ayrıntı kullanıcıya gösterilmez (spec-0014 A-3). */
@@ -61,29 +64,49 @@ export function LoginPage() {
       setBusy(false)
     }
   }
+  const foot = (
+    <>
+      {isLoopbackPageHost() ? (
+        <span>
+          <LockIcon />
+          {COPY.footLocal}
+        </span>
+      ) : null}
+      <Link to="/baslangic">Kurulum</Link>
+    </>
+  )
   return (
-    <AuthLayout title="Giriş" intro="Süper admin kullanıcı adı ve parolanızla giriş yapın." art enter>
+    <AuthLayout title="Giriş" intro="Süper admin kullanıcı adı ve parolanızla giriş yapın." art enter footer={foot}>
       <form className="auth-form" onSubmit={(e) => void submit(e)}>
         <p className="sr-only" role="status" aria-live="polite">
           {busy ? 'Giriş isteği gönderiliyor' : ''}
         </p>
         <Input label="Kullanıcı adı" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} autoFocus required />
-        <PasswordInput label="Parola" showLabel="Karakterleri göster" hideLabel="Karakterleri göster" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        <div className="lp-pass">
+          <PasswordInput label="Parola" showLabel="Karakterleri göster" hideLabel="Karakterleri göster" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          <Link className="lp-forgot" to="/kurtarma">Parolamı unuttum</Link>
+        </div>
         {errorCode === 'origin' ? <OriginNotice code={errorCode} canonicalOrigin={auth?.canonicalOrigin} /> : error ? <p className="auth-error" role="alert">{error}</p> : null}
-        <Button variant="primary" type="submit" loading={busy}>
-          {busy ? 'Bekleniyor...' : 'Giriş yap'}
+        <Button variant="primary" size="lg" type="submit" loading={busy}>
+          {busy ? (
+            'Bekleniyor...'
+          ) : (
+            <>
+              Giriş yap <TabIcon />
+            </>
+          )}
         </Button>
         {auth?.passkeyLogin ? (
-          <Button type="button" onClick={() => void passkey()} disabled={busy}>
-            Passkey ile giriş yap
-          </Button>
+          <>
+            <div className="auth-or">{COPY.or}</div>
+            <Button className="auth-passkey" size="lg" type="button" onClick={() => void passkey()} disabled={busy}>
+              <PasskeyIcon />
+              Passkey ile giriş yap
+            </Button>
+          </>
         ) : null}
         <PasskeyHint auth={auth} />
       </form>
-      <div className="auth-links">
-        <Link to="/kurtarma">Parolamı unuttum</Link>
-        <Link to="/baslangic">Kurulum</Link>
-      </div>
     </AuthLayout>
   )
 }

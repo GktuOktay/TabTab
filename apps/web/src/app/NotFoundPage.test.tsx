@@ -12,11 +12,10 @@ function show(what?: string) {
 }
 
 describe('NotFoundPage (spec-0014 G-3)', () => {
-  it('AC-1: marka çizimi aria-hidden sarmalayıcıda, başlık ve bağlantı aynı', () => {
+  it('AC-11: çizim yok; başlık ve bağlantı aynı', () => {
     const { container } = show()
-    const art = container.querySelector('.auth-art-svg')
-    expect(art).not.toBeNull()
-    expect(art?.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(container.querySelector('.empty svg')).toBeNull()
+    expect(container.querySelector('.auth-art, .nf-art, .auth-art-svg')).toBeNull()
     expect(screen.getAllByText('Sayfa bulunamadı').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Sizi bekleyenlere dön' }).getAttribute('href')).toBe('/')
   })

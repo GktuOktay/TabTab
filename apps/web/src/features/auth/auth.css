@@ -4,7 +4,7 @@
 .auth-card h1 { margin: 0; font-size: 20px; line-height: 28px; }
 .auth-card p { margin: 0; color: var(--text-subtle); font-size: 14px; line-height: 20px; }
 .auth-form { display: flex; flex-direction: column; gap: 12px; }
-.auth-error { margin: 0; padding: 8px 12px; border-radius: var(--r); background: var(--danger-soft); color: var(--danger); font-size: 14px; animation: auth-error-in var(--dur) var(--ease-out) both; }
+.auth-card .auth-error, .auth-error { margin: 0; padding: 8px 12px; border-radius: var(--r); background: var(--danger-soft); color: var(--danger); font-size: 14px; animation: auth-error-in var(--dur) var(--ease-out) both; }
 .auth-links { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
 .auth-done { margin: 0; padding: 8px 12px; border-radius: var(--r); background: var(--success-soft); color: var(--success); font-size: 14px; }
 .auth-page { place-items: safe center; }
@@ -13,59 +13,113 @@
 .auth-card .input { transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .auth-card .input:focus-within { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--brand-soft); }
 
-/* çizim paneli: < 880 px ince şerit (varsayılan), >= 880 px iki sütun */
-.auth-shell.has-art { max-width: 400px; }
-.auth-art { width: 100%; height: 96px; margin-bottom: 12px; overflow: hidden; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--brand-soft); }
-.auth-art-svg { display: block; width: 100%; height: 100%; }
-@media (min-width: 880px) {
-  .auth-shell.has-art { display: grid; grid-template-columns: minmax(360px, 1.1fr) minmax(400px, 1fr); align-items: stretch; max-width: 1040px; border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--elev-2); background: var(--surface); overflow: hidden; }
-  .auth-shell.has-art .auth-art { height: auto; min-height: 560px; margin-bottom: 0; border-radius: 0; }
-  .auth-shell.has-art .auth-card { max-width: none; align-self: center; justify-self: center; border: 0; border-radius: 0; box-shadow: none; padding: 40px 32px; }
-  .auth-shell.has-art .auth-form, .auth-shell.has-art .auth-links { max-width: 400px; }
+/* /giris iki sütun (spec-0017): solda düz lacivert panel (< 900 px gizli), sağda form. Renkler yalnız token. */
+.auth-page.auth-split { padding: 0; place-items: stretch; background: var(--bg); }
+/* /giris form sütunu: uygulama token'ları burada --auth-* ile yeniden eşlenir (açık temada takma ad, görünüm aynı). Panel yalnız --panel-* kullanır. */
+.auth-split { --bg: var(--auth-bg); --surface: var(--auth-field); --text: var(--auth-text); --text-subtle: var(--auth-subtle); --text-subtlest: var(--auth-subtlest); --border: var(--auth-line); --border-input: var(--auth-input-border); }
+.auth-split .input:hover { background: var(--auth-field-hover); }
+.auth-split .auth-shell.has-art { max-width: none; min-height: 100dvh; align-items: stretch; }
+.auth-panel { display: none; position: relative; overflow: hidden; flex-direction: column; gap: 40px; min-height: 100dvh; padding: 28px clamp(28px, 4vw, 56px) 52px; background: var(--panel-bg); color: var(--panel-ink); }
+.auth-side { display: flex; flex: 1; flex-direction: column; gap: 32px; padding: 24px 20px; background: var(--bg); }
+.auth-center { flex: 1; display: flex; align-items: center; justify-content: center; }
+.auth-split .auth-card { max-width: 368px; gap: 28px; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.auth-head { display: flex; flex-direction: column; gap: 8px; }
+.auth-split .auth-card h1 { font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.025em; }
+.auth-split .auth-form { gap: 18px; }
+.auth-split .input { min-height: 44px; }
+.auth-split .input input { font-size: 15px; }
+.auth-split .btn.btn { gap: 8px; }
+.auth-split .btn.btn-primary { margin-top: 2px; }
+.auth-split .btn.auth-passkey { background: transparent; border-color: var(--border-input); color: var(--text); }
+.auth-split .btn.auth-passkey:hover { background: var(--bg-hover); }
+.auth-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.lp-pass { position: relative; }
+.lp-forgot { position: absolute; top: 0; right: 0; font-size: 12px; line-height: 16px; color: var(--link); text-decoration: none; }
+.lp-forgot:hover, .auth-foot a:hover { text-decoration: underline; }
+.auth-or { display: flex; align-items: center; gap: 12px; color: var(--text-subtlest); font-size: 12px; line-height: 16px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.auth-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; color: var(--text-subtlest); font-size: 12px; line-height: 16px; }
+.auth-foot span { display: inline-flex; align-items: center; gap: 6px; }
+.auth-foot a { margin-left: auto; color: var(--link); text-decoration: none; }
+
+/* çizgi logo (iki ⇥ oku): yan sütunda --text / --brand, panelde --panel-ink / --panel-acc */
+.ll-lockup { display: inline-flex; align-items: center; gap: 8px; font: 600 15px/20px Inter, -apple-system, "Segoe UI", system-ui, sans-serif; letter-spacing: -.01em; color: var(--text); }
+.ll-mark { width: 22px; height: 22px; flex: none; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ll-a1 { stroke: var(--text); }
+.ll-a2 { stroke: var(--brand); }
+.auth-side-logo { align-self: flex-start; }
+
+/* panel içeriği */
+.lp-logo { align-self: flex-start; color: var(--panel-ink); }
+.auth-panel .ll-a1 { stroke: var(--panel-ink); }
+.auth-panel .ll-a2 { stroke: var(--panel-acc); }
+.lp-stage { flex: 1; display: flex; align-items: center; }
+.lp-draw { display: block; width: 100%; max-width: 600px; height: auto; overflow: visible; }
+.lp-base { stroke: var(--panel-mute); stroke-width: 1; fill: none; }
+.lp-tk { stroke: var(--panel-mute); stroke-width: 5; stroke-dasharray: 1 12; fill: none; }
+.lp-tk2 { stroke: var(--panel-mute); stroke-width: 10; stroke-dasharray: 1 64; fill: none; }
+.lp-stopm { fill: none; stroke: var(--panel-acc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.lp-num { font: 500 12px "JetBrains Mono", ui-monospace, monospace; fill: var(--panel-acc); letter-spacing: .04em; }
+.lp-guide { fill: none; stroke: var(--panel-line); stroke-width: 1; stroke-dasharray: 2 5; }
+.lp-ln { fill: none; stroke: var(--panel-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.lp-ln.lp-acc { stroke: var(--panel-acc); }
+.lp-t { font-size: 18px; font-weight: 600; fill: var(--panel-ink); letter-spacing: -.015em; }
+.lp-s { font-size: 13px; font-weight: 400; fill: var(--panel-sub); }
+.lp-s.lp-you { fill: var(--panel-acc); }
+.lp-caret { fill: var(--panel-acc); }
+.lp-pitch { display: flex; flex-direction: column; gap: 14px; max-width: 600px; }
+.auth-panel .lp-pitch p { margin: 0; }
+.lp-title { font-size: clamp(28px, 3.1vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -.03em; color: var(--panel-ink); text-wrap: balance; }
+.lp-title span { display: block; }
+.lp-title span + span { color: var(--panel-acc); }
+.auth-panel .lp-text { max-width: 416px; font-size: 15px; line-height: 24px; color: var(--panel-sub); }
+
+@media (min-width: 900px) {
+  .auth-split .auth-shell.has-art { display: grid; grid-template-columns: minmax(0, 11fr) minmax(400px, 9fr); }
+  .auth-panel { display: flex; }
+  .auth-side { padding: 28px 48px; }
+  .auth-side-logo { display: none; }
 }
 
-/* çizim renkleri: yalnız token (REQ-4) */
-.art-orb { fill: var(--info-bold); opacity: .12; }
-.art-col-bg { fill: var(--surface); opacity: .7; stroke: var(--border); }
-.art-card-bg { fill: var(--surface); stroke: var(--border); }
-.art-bar-info { fill: var(--info-bold); }
-.art-bar-teal { fill: var(--teal-bold); }
-.art-bar-purple { fill: var(--purple-bold); }
-.art-line { fill: var(--text-subtlest); opacity: .35; }
-.art-float, .art-orb, .art-col, .art-card { transform-box: fill-box; transform-origin: center; }
-
-/* animasyon: yalnız transform/opacity/stroke-dashoffset (REQ-8); giriş keyframe'leri yalnız from (both ile statik son durum) */
-@keyframes art-rise { from { opacity: 0; transform: translateY(12px); } }
-/* art-draw / art-nudge: ⇥⇥ motifi kalktı (spec-0015); auth-css.test.ts en az 8 @keyframes istediği için tanım kalır, kullanılmaz */
-@keyframes art-draw { from { stroke-dashoffset: 1; } }
-@keyframes art-nudge { 50% { transform: translateX(6px); } }
-@keyframes art-pop { from { opacity: 0; transform: scale(.96); } }
+/* animasyon: yalnız transform/opacity/stroke-dashoffset/stroke-dasharray; giriş keyframe'leri yalnız from (both ile statik son durum) */
+@keyframes lp-draw { from { stroke-dashoffset: 1; } }
+@keyframes lp-show { from { opacity: 0; transform: translateY(5px); } }
+@keyframes lp-fade { from { opacity: 0; } }
+@keyframes lp-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes lp-slide { from { opacity: 0; transform: translateX(-5px); } }
+@keyframes lp-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 @keyframes card-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes auth-error-in { from { opacity: 0; transform: translateY(-4px); } }
-@keyframes art-bob { 50% { transform: translateY(-8px); } }
-@keyframes art-breathe { 50% { transform: scale(1.08); opacity: .18; } }
 
-/* giriş (E1-E4) */
-.auth-enter .art-col { animation: art-rise var(--dur-slow) var(--ease-out) both; }
-.auth-enter .art-card { animation: art-pop var(--dur) var(--ease-spring) both; }
+/* açılış: bir kez oynar, bitince tam çizim kalır; yalnız imleç sonsuz yanıp söner */
+.lp-a-pop, .lp-a-show { transform-box: fill-box; transform-origin: center; }
+.auth-enter .lp-a-draw { animation: lp-draw .45s ease-in-out both; }
+.auth-enter .lp-a-draw.lp-a-long { animation-duration: .9s; }
+.auth-enter .lp-a-pop { animation: lp-pop .25s ease-out both; }
+.auth-enter .lp-a-show { animation: lp-show .32s ease-out both; }
+.auth-enter .lp-a-fade { animation: lp-fade .5s ease-out both; }
+.auth-enter .auth-panel .ll-a1 { animation: lp-slide .35s ease-out both; }
+.auth-enter .auth-panel .ll-a2 { animation: lp-slide .35s .12s ease-out both; }
+.auth-enter .lp-pitch { animation: lp-show .5s .1s ease-out both; }
+.auth-enter .lp-caret { animation: lp-fade .01s 4.05s both, lp-blink 1.1s 4.05s steps(1) infinite; }
 .auth-enter .auth-card { animation: card-rise var(--dur-slow) var(--ease-out) 120ms both; }
-.auth-enter .art-col.art-d1 { animation-delay: 80ms; }
-.auth-enter .art-col.art-d2 { animation-delay: 160ms; }
-.auth-enter .art-card.art-d2 { animation-delay: 160ms; }
-.auth-enter .art-card.art-d3 { animation-delay: 220ms; }
-.auth-enter .art-card.art-d4 { animation-delay: 280ms; }
+.auth-enter .lp-d1 { animation-delay: .15s; }
+.auth-enter .lp-d2 { animation-delay: .3s; }
+.auth-enter .lp-d3 { animation-delay: .42s; }
+.auth-enter .lp-d4 { animation-delay: .54s; }
+.auth-enter .lp-d5 { animation-delay: .66s; }
+.auth-enter .lp-d6 { animation-delay: .9s; }
+.auth-enter .lp-d7 { animation-delay: 1.1s; }
+.auth-enter .lp-d8 { animation-delay: 1.55s; }
+.auth-enter .lp-d9 { animation-delay: 1.75s; }
+.auth-enter .lp-d10 { animation-delay: 2.2s; }
+.auth-enter .lp-d11 { animation-delay: 2.5s; }
+.auth-enter .lp-d12 { animation-delay: 3.45s; }
+.auth-enter .lp-d13 { animation-delay: 3.9s; }
 
-/* döngüler (L1-L3): girişten sonra başlar */
-.art-float { animation: art-bob 6s ease-in-out 600ms infinite; }
-.art-orb { animation: art-breathe 9s ease-in-out 600ms infinite; }
-.art-orb-b { animation-delay: -3s; }
-
-/* hareket tercihi (REQ-7): açık animation:none; .spin bu kuralların dışında. Dosyanın sonunda kalmalı (eşit özgüllükte sıra kazanır). */
+/* hareket tercihi: açık animation:none (taban zaten tam çizim, imleç görünür); .spin bu kuralların dışında. Dosyanın sonunda kalmalı (eşit özgüllükte sıra kazanır). */
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .auth-art *, :root:not([data-motion="full"]) .auth-enter .auth-card, :root:not([data-motion="full"]) .auth-error { animation: none; }
+  :root:not([data-motion="full"]) .auth-panel *, :root:not([data-motion="full"]) .auth-enter .auth-card, :root:not([data-motion="full"]) .auth-error { animation: none; }
 }
-:root[data-motion="reduced"] .auth-art *, :root[data-motion="reduced"] .auth-enter .auth-card, :root[data-motion="reduced"] .auth-error { animation: none; }
-:root[data-motion="off"] .auth-art *, :root[data-motion="off"] .auth-enter .auth-card, :root[data-motion="off"] .auth-error { animation: none; }
-
-/* bulunamadı sayfası: küçük çizim (spec-0014 G-3) */
-.nf-art { width: 100%; max-width: 240px; margin-bottom: 8px; border-radius: var(--r-lg); }
+:root[data-motion="reduced"] .auth-panel *, :root[data-motion="reduced"] .auth-enter .auth-card, :root[data-motion="reduced"] .auth-error { animation: none; }
+:root[data-motion="off"] .auth-panel *, :root[data-motion="off"] .auth-enter .auth-card, :root[data-motion="off"] .auth-error { animation: none; }
