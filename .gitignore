@@ -33,3 +33,6 @@ deploy/backup.pub
 # İç süreç kayıtları (repoda tutulmaz)
 /specs/
 /docs/kanit/
+
+# Yerel yalıtım ad listesi (spec 0016; repoya girmez)
+/.isolation-names.local

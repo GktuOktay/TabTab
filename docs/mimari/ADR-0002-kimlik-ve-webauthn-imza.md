@@ -3,7 +3,7 @@
 - Durum: Önerildi (taslak) · Tarih: 2026-11-18 · Bağlam belgesi: [backend-mimarisi.md](backend-mimarisi.md)
 
 ## Bağlam
-İmza bugün yalnız bir store eylemi; ajan aynı makinede. selfhost-stack ADR-0009 BookStack için WebAuthn imzasını seçti. Kabul 3: imzalı spec'te tek karakter değişince imza geçersiz görünmeli.
+İmza bugün yalnız bir store eylemi; ajan aynı makinede. ayrı bir iç projedeki ADR-0009 BookStack için WebAuthn imzasını seçti. Kabul 3: imzalı spec'te tek karakter değişince imza geçersiz görünmeli.
 
 ## Seçenekler
 | Seçenek | Artı | Eksi |

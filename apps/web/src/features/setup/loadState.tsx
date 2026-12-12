@@ -9,9 +9,9 @@ export function loadState(st: SetupStatusT | null, loadErr: { code: string; reas
   if (loadErr) {
     if (loadErr.code === 'unauthenticated') return <Navigate replace to="/giris" state={{ from }} />
     return (
-      <SetupPage><div className="sw-error" role="alert">{loadErr.reason} <Button size="sm" onClick={retry}>Yeniden dene</Button></div></SetupPage>
+      <SetupPage animate><div className="sw-error" role="alert">{loadErr.reason} <Button size="sm" onClick={retry}>Yeniden dene</Button></div></SetupPage>
     )
   }
-  if (!st) return <SetupPage><p role="status" className="subtle">Kurulum durumu okunuyor…</p></SetupPage>
+  if (!st) return <SetupPage animate><p role="status" className="subtle">Kurulum durumu okunuyor…</p></SetupPage>
   return null
 }

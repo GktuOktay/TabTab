@@ -6,7 +6,7 @@ import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
 import { THEME_LABEL, THEME_NEXT, usePreferences, type Theme } from './preferences'
 import { useOverlays } from './overlays'
-import { TabTabMark } from './TabTabMark'
+import { TabTabLogo } from './TabTabLogo'
 import { useTour } from '../features/tour/tourStore'
 
 function CounterButton({ label, count, tone, icon: Icon, onClick, ring, className }: { label: string; count: number; tone: CountTone; icon: LucideIcon; onClick: () => void; ring?: number; className?: string }) {
@@ -74,10 +74,7 @@ export function Topbar() {
         </button>
       </Tooltip>
       <Link className="logo hide-xs" to="/" aria-label="TabTab ana sayfa">
-        <span className="tile">
-          <TabTabMark />
-        </span>
-        <span className="hide-m">TabTab</span>
+        <TabTabLogo size={24} wordClassName="hide-m" />
       </Link>
       <div className="tb-scope" data-tour="scope">
         <ScopePicker compact projects={projects} value={scope.scope} onChange={scope.setScope} />
