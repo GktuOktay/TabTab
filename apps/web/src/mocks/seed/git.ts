@@ -11,9 +11,9 @@ const R = (id: string, projectId: string | null, kind: Repository['kind'], url: 
 
 export const repositories: Repository[] = [
   R(PRODUCT_REPO_ID, null, 'product', 'https://git.tabtab.example/tabtab/tabtab'),
-  R('repo-sr', 'sr', 'project', 'https://git.sahra.example/sr-ims'),
-  R('repo-ia', 'ia', 'project', 'https://git.mavidalga.example/instaanalytic'),
-  R('repo-tw', 'tw', 'project', 'https://git.mavidalga.example/twitteranalytic'),
+  R('repo-sr', 'sr', 'project', 'https://git.sahra.example/atlas-stok'),
+  R('repo-ia', 'ia', 'project', 'https://git.mavidalga.example/guney-analiz'),
+  R('repo-tw', 'tw', 'project', 'https://git.mavidalga.example/kuzey-panel'),
   R('repo-tt', 'tt', 'project', 'https://git.tabtab.example/tabtab/tabtab-prototip', 'master'),
 ]
 
