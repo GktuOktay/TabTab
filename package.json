@@ -25,7 +25,8 @@
     "secrets:scan": "bash scripts/secrets-scan.sh",
     "isolation:check": "node scripts/isolation-gate.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
-    "test:scripts": "node --test scripts/"
+    "test:scripts": "node --test scripts/",
+    "load": "node scripts/load/run.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3"

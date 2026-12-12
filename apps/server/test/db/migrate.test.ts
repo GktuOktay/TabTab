@@ -201,15 +201,16 @@ describe('T-7 /readyz DB kontrolü', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     const full = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
-    const tag = full.entries.at(-1)!.tag
-    expect(tag).toBe('3500_agent_project_create')
-    // 3400 DB: son girdi paketten çıkarılır
+    const tag = '3500_agent_project_create'
+    const later = full.entries.map((e) => e.tag).slice(full.entries.findIndex((e) => e.tag === tag)) // 3500 ve sonrası (spec-0018: 3600/3601 eklendi)
+    expect(later[0]).toBe(tag)
+    // 3400 DB: 3500 ve sonrası paketten çıkarılır
     const old = join(dir, 'old')
     cpSync(DEFAULT_MIGRATIONS_DIR, old, { recursive: true })
     const j = JSON.parse(readFileSync(join(old, 'meta/_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }
-    j.entries = j.entries.filter((e) => e.tag !== tag)
+    j.entries = j.entries.filter((e) => !later.includes(e.tag))
     writeFileSync(join(old, 'meta/_journal.json'), JSON.stringify(j))
-    rmSync(join(old, `${tag}.sql`))
+    for (const t of later) rmSync(join(old, `${t}.sql`))
     const { db } = mk({ migrated: false })
     migrate(db, { dir: old })
     const ins = db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, ?, ?, '2026-12-01T00:00:00Z', 'ceo')")
@@ -221,7 +222,7 @@ describe('T-7 /readyz DB kontrolü', () => {
     const trig = (db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get() as { n: number }).n
     expect(before).toHaveLength(20)
     const r = migrate(db)
-    expect(r.applied).toEqual([tag])
+    expect(r.applied).toEqual(later)
     expect(db.prepare('SELECT scope, kind, mode, updated_at, updated_by FROM approval_policy ORDER BY scope, kind').all()).toEqual(before)
     expect((db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get() as { n: number }).n).toBe(trig)
     expect(() => ins.run('global', 'git_push', 'auto')).toThrow(/UNIQUE|PRIMARY/)
