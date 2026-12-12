@@ -1,7 +1,7 @@
 name: isolation
 
-# Yalıtım kapısı (spec 0016). ci.yml'den bağımsız; her olayda --strict koşar.
-# Fork PR'da secret yoktur, bu yüzden kapı kırmızıdır (tasarım gereği; docs/yalitim-kapisi.md).
+# Yalıtım kapısı (spec 0016). ci.yml'den bağımsız; her olayda sabit kuralları (path, file) koşar.
+# Ad listesi CI'da yoktur; fork PR dahil herkes aynı kuralları görür (docs/yalitim-kapisi.md).
 on:
   push:
     branches: [main, test, dev]
@@ -23,6 +23,4 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: node --test scripts/isolation-gate.test.mjs
-      - run: node scripts/isolation-gate.mjs --strict
-        env:
-          TABTAB_ISOLATION_NAMES: ${{ secrets.TABTAB_ISOLATION_NAMES }}
+      - run: node scripts/isolation-gate.mjs

@@ -1,6 +1,6 @@
 // Isolation gate (spec 0016): fails when a tracked file leaks a project-isolation violation.
 //   node scripts/isolation-gate.mjs [--strict]
-// Rules: path (forbidden dirs), file (forbidden file kinds), name (private name list, never printed).
+// Rules: path (forbidden dirs), file (forbidden file kinds), name (optional local name list, never printed; CI runs without a list).
 // List source: env TABTAB_ISOLATION_NAMES > file TABTAB_ISOLATION_NAMES_FILE > <repo root>/.isolation-names.local.
 // Exit: 0 clean, 1 violation, 2 config error, 3 --strict and no list.
 // Output never contains a name, a normalized name or line content; all paths are masked and escaped.

@@ -242,13 +242,10 @@ test('AC-7: isolation.yml is hardened and strict', () => {
   const uses = y.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
   assert.ok(uses.length >= 1);
   for (const l of uses) assert.match(l, /uses: [\w./-]+@[0-9a-f]{40} +# v\d+/, l);
-  const secretLines = y.split('\n').filter((l) => l.includes('secrets.'));
-  assert.equal(secretLines.length, 1);
-  const gateStep = y.slice(y.indexOf('node scripts/isolation-gate.mjs'));
-  assert.ok(gateStep.includes('node scripts/isolation-gate.mjs --strict'));
-  assert.ok(gateStep.indexOf('secrets.') > 0 && gateStep.indexOf('env:') > 0 && gateStep.indexOf('env:') < gateStep.indexOf('secrets.'));
-  const calls = y.split('\n').filter((l) => /isolation-gate\.mjs(?!\.test)/.test(l) && !/\.test\.mjs/.test(l));
-  for (const l of calls) assert.ok(l.includes('--strict'), 'gate call without --strict');
+  assert.ok(!y.includes('secrets.'), 'no secrets in CI');
+  assert.ok(!y.includes('TABTAB_ISOLATION_NAMES'), 'no name list env in CI');
+  assert.ok(!y.includes('--strict'), 'CI runs the fixed rules only');
+  assert.match(y, /^ +- run: node scripts\/isolation-gate\.mjs\s*$/m, 'gate step');
   assert.ok(y.includes('node --test scripts/isolation-gate.test.mjs'));
   assert.ok(!/e2e|playwright/i.test(y));
 });
@@ -256,8 +253,9 @@ test('AC-7: isolation.yml is hardened and strict', () => {
 // AC-8: the doc is Turkish and mentions the CEO steps; it passes the gate through the repo-wide scan above.
 test('AC-8: docs/yalitim-kapisi.md covers CEO steps, outside contributors and the optional pre-push example', () => {
   const d = readFileSync(join(REPO_ROOT, 'docs/yalitim-kapisi.md'), 'utf8');
-  for (const k of ['TABTAB_ISOLATION_NAMES', '.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate']) assert.ok(d.includes(k), k);
-  assert.match(d, /dış katkı/i);
+  for (const k of ['.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate', 'branch protection']) assert.ok(d.includes(k), k);
+  assert.ok(!/secret/i.test(d) && !/dış katkı/i.test(d), 'no secret step, no outside-contribution path');
+  assert.match(d, /elle yazılmış/i);
 });
 
 // Fix round 1
