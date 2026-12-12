@@ -31,12 +31,13 @@
 .auth-split .btn.auth-passkey:hover { background: var(--bg-hover); }
 .auth-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .lp-pass { position: relative; }
-.lp-forgot { position: absolute; top: 0; right: 0; font-size: 12px; line-height: 16px; color: var(--link); }
+.lp-forgot { position: absolute; top: 0; right: 0; font-size: 12px; line-height: 16px; color: var(--link); text-decoration: none; }
+.lp-forgot:hover, .auth-foot a:hover { text-decoration: underline; }
 .auth-or { display: flex; align-items: center; gap: 12px; color: var(--text-subtlest); font-size: 12px; line-height: 16px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .auth-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; color: var(--text-subtlest); font-size: 12px; line-height: 16px; }
 .auth-foot span { display: inline-flex; align-items: center; gap: 6px; }
-.auth-foot a { margin-left: auto; color: var(--link); }
+.auth-foot a { margin-left: auto; color: var(--link); text-decoration: none; }
 
 /* çizgi logo (iki ⇥ oku): yan sütunda --text / --brand, panelde --panel-ink / --panel-acc */
 .ll-lockup { display: inline-flex; align-items: center; gap: 8px; font: 600 15px/20px Inter, -apple-system, "Segoe UI", system-ui, sans-serif; letter-spacing: -.01em; color: var(--text); }
@@ -68,7 +69,7 @@
 .lp-title { font-size: clamp(28px, 3.1vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -.03em; color: var(--panel-ink); text-wrap: balance; }
 .lp-title span { display: block; }
 .lp-title span + span { color: var(--panel-acc); }
-.auth-panel .lp-text { max-width: 44ch; font-size: 15px; line-height: 24px; color: var(--panel-sub); }
+.auth-panel .lp-text { max-width: 416px; font-size: 15px; line-height: 24px; color: var(--panel-sub); }
 
 @media (min-width: 900px) {
   .auth-split .auth-shell.has-art { display: grid; grid-template-columns: minmax(0, 11fr) minmax(400px, 9fr); }

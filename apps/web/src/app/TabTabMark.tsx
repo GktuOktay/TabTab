@@ -7,7 +7,7 @@ export interface TabTabMarkProps {
   hero?: boolean
   busy?: boolean
   animate?: boolean
-  /** Yalnız iç içe SVG (AuthArt hero) için konum. */
+  /** Yalnız iç içe SVG için konum (eski hero kullanımı spec 0017 ile kalktı). */
   x?: number
   y?: number
 }
