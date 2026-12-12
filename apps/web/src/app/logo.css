@@ -1,0 +1,64 @@
+/* TabTab işareti (spec-0015): renk yalnız --logo-* token; hareket yalnız transform/opacity. */
+.logo-lockup { display: inline-flex; align-items: center; gap: 8px; }
+.logo-word { font-weight: 600; font-size: 16px; line-height: 20px; }
+.logo-mark { flex: none; display: block; transform-origin: 12px 12px; }
+.logo-mark * { transform-origin: 12px 12px; transform-box: view-box; }
+
+/* küçük: dolu çokgen, degradesiz */
+.lm-s .lm-tile { fill: var(--logo-a); }
+.lm-s .lm-a1 { fill: var(--logo-fg-soft); }
+.lm-s .lm-a2 { fill: var(--logo-fg); }
+
+/* orta ve büyük: degrade tile + çizgi ok */
+.lm-g1 { stop-color: var(--logo-a); }
+.lm-g2 { stop-color: var(--logo-b); }
+.lm-sh1, .lm-sh2, .lm-rm1, .lm-rm2 { stop-color: var(--logo-shine); }
+.lm-m .lm-a1, .lm-l .lm-a1, .lm-m .lm-a2, .lm-l .lm-a2, .lm-e1, .lm-e2 { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.lm-m .lm-a1, .lm-l .lm-a1 { stroke: var(--logo-fg-soft); stroke-width: 2.2; }
+.lm-m .lm-a2, .lm-l .lm-a2 { stroke: var(--logo-fg); stroke-width: 2.6; }
+.lm-e1, .lm-e2 { stroke: var(--logo-fg-soft); stroke-width: 2.6; }
+.lm-e1 { stroke-opacity: .5; }
+.lm-e2 { stroke-opacity: .25; }
+
+/* hover / odak (H1): yalnız ok 2 */
+.lm-a2 { transition: transform var(--dur) var(--ease-out); }
+.logo:hover .lm-a2, .logo:focus-visible .lm-a2 { transform: translateX(3px); }
+
+/* giriş (E1-E5): yalnız kökte .lm-in; en geç bitiş 260 + 320 = 580 ms */
+@keyframes lm-e1 { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes lm-e2 { from { transform: translateX(-6px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes lm-e3 { 0% { transform: translateX(-10px); opacity: 0; } 60% { transform: translateX(1.5px); opacity: 1; } 100% { transform: translateX(0); opacity: 1; } }
+@keyframes lm-e4a { from { transform: translateX(3.4px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes lm-e4b { from { transform: translateX(6.8px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes lm-e5 { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lm-l1 { 0% { transform: translateX(0); } 50% { transform: translateX(3px); } 100% { transform: translateX(0); } }
+@keyframes lm-b1 {
+  0% { transform: translateX(-4px); opacity: .35; }
+  35% { transform: translateX(0); opacity: 1; }
+  70% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(4px); opacity: 0; }
+}
+.lm-in .lm-tile { animation: lm-e1 var(--dur-slow) var(--ease-spring) backwards; }
+.lm-in .lm-a1 { animation: lm-e2 var(--dur-slow) var(--ease-out) backwards; }
+.lm-in .lm-a2 { animation: lm-e3 var(--dur-slow) var(--ease-out) backwards; }
+.lm-in .lm-e1 { animation: lm-e4a var(--dur-slow) var(--ease-out) backwards; }
+.lm-in .lm-e2 { animation: lm-e4b var(--dur-slow) var(--ease-out) backwards; }
+.lm-in .lm-shine, .lm-in .lm-rim { animation: lm-e5 var(--dur-slow) var(--ease-out) backwards; }
+.lm-in .lm-d1 { animation-delay: 100ms; }
+.lm-in .lm-d2 { animation-delay: 180ms; }
+.lm-in .lm-d3 { animation-delay: 260ms; }
+
+/* döngüler: yalnız hero (L1, girişten 700 ms sonra) ve yükleniyor (B1) */
+.lm-hero .lm-a2 { animation: lm-l1 4s ease-in-out 700ms infinite; }
+.lm-hero.lm-in .lm-a2 { animation: lm-e3 var(--dur-slow) var(--ease-out) 180ms backwards, lm-l1 4s ease-in-out 700ms infinite; }
+.lm-busy .lm-a2 { animation: lm-b1 1.2s var(--ease-out) infinite; }
+
+/* hareket kapalı / azaltılmış: statik son durum (özgüllük >= (0,3,0)) */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .logo-mark * { animation: none; transition: none; }
+  :root:not([data-motion="full"]) .logo:hover .lm-a2, :root:not([data-motion="full"]) .logo:focus-visible .lm-a2 { transform: none; }
+}
+:root[data-motion="reduced"] .logo-mark * { animation: none; transition: none; }
+:root[data-motion="reduced"] .logo:hover .lm-a2, :root[data-motion="reduced"] .logo:focus-visible .lm-a2 { transform: none; }
+:root[data-motion="off"] .logo-mark * { animation: none; transition: none; }
+:root[data-motion="off"] .logo:hover .lm-a2, :root[data-motion="off"] .logo:focus-visible .lm-a2 { transform: none; }
