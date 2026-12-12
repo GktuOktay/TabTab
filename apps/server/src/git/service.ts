@@ -236,11 +236,14 @@ export class GitService {
     const now = this.d.clock.nowIso()
     try {
       const [raw, branches] = await Promise.all([this.git.reader.log(c.repo_path, { limit: SYNC_LIMIT }), this.git.reader.branches(c.repo_path)])
+      // Okuma sırasında arşivlenmiş olabilir: ne commit ne bağlantı satırı yazılır.
+      if (isProjectArchived(this.d.db, projectId)) throw projectArchivedError()
       const commits = raw.map((r) => ({ ...r, issueKeys: extractIssueKeys(r.subject, r.body) }))
       const r = this.repo.applySync(projectId, now, () => this.d.ids.next('gm'), commits, branches)
       this.repo.markSync(projectId, now, null)
       return { commits: commits.length, newCommits: r.newCommits, linked: r.linked, branches: branches.length }
     } catch (e) {
+      if (isProjectArchived(this.d.db, projectId)) throw projectArchivedError()
       this.repo.markSync(projectId, now, (e as Error).message.slice(0, 300))
       throw new AppError(409, 'rule_violation', 'Rule violation', 'The clone could not be read.', { subcode: 'git_read_failed' })
     }
@@ -271,7 +274,9 @@ export class GitService {
         await this.syncProject(c.project_id)
         ok++
       } catch {
-        failed++
+        // Yoklama sırasında arşivlendiyse hata değil, atlama.
+        if (isProjectArchived(this.d.db, c.project_id)) skipped.push({ projectId: c.project_id, result: 'skipped:project_archived' })
+        else failed++
       }
     }
     // WP-11: GitHub deposu tanımlı bağlantılarda CI sonuçları da yoklanır (hata bağlantıyı etkilemez).
@@ -413,6 +418,16 @@ export class GitService {
     if (ap.type !== (a.kind === 'deploy' ? 'deploy' : 'push')) return fail('type_mismatch')
     const conn = this.repo.connection(a.project_id)
     if (!conn) return fail('not_connected')
+    // Onaydan sonra proje arşivlendiyse yürütücü çağrılmaz; eylem `failed` olur (kalıcı: arşivden çıkınca kendiliğinden yürümez, yeni istek gerekir).
+    if (isProjectArchived(this.d.db, a.project_id)) {
+      if (this.repo.transition(a.id, 'requested', 'failed', clock.nowIso(), 'project_archived')) {
+        const sysA: WriteCtx = { principal: { kind: 'system', job: 'git-action' }, requestId: null }
+        this.d.uow.write(sysA, (tx) => {
+          tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi yürütülmedi (proje arşivli): ${a.kind}`, payload: { kind: a.kind, ok: false, reason: 'project_archived' } })
+        })
+      }
+      return
+    }
     if (!this.repo.transition(a.id, 'requested', 'running', clock.nowIso())) return
     let result: { ok: boolean; output: string }
     try {
@@ -424,7 +439,7 @@ export class GitService {
     this.repo.transition(a.id, 'running', result.ok ? 'succeeded' : 'failed', now, result.output.slice(0, 2000))
     const sys: WriteCtx = { principal: { kind: 'system', job: 'git-action' }, requestId: null }
     this.d.uow.write(sys, (tx) => {
-      tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi ${result.ok ? 'yürütüldü' : 'başarısız'}: ${a.kind}`, payload: { kind: a.kind, ok: result.ok } })
+      tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi ${result.ok ? 'yürütüldü' : 'başarısız'}: ${a.kind}`, payload: { kind: a.kind, ok: result.ok, ...(isProjectArchived(this.d.db, a.project_id) ? { archivedDuringRun: true } : {}) } })
       this.d.notifications.notify({ event: result.ok ? 'info' : 'job_failed', title: `Git ${a.kind} ${result.ok ? 'tamamlandı' : 'başarısız'}`, projectId: a.project_id, toPath: '/onaylar', record: null })
     })
   }

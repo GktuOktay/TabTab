@@ -10,8 +10,8 @@ import { buildWorld, formatEtag, routesOf, urlFor, type World } from './matrix-k
 /** Elle atlananlar: gerekçe zorunlu. Çoğu başka modülün sahibinin testidir; atlanan her satır "DOĞRULANMADI" sayılır. */
 const SKIP: Record<string, string> = {
   'GET /files/:sha': 'sha kimliği tohum dünyada yok: aşağıdaki "dosya içeriği" testi arşivlemeden önce yükleyip ayrı sınar',
-  'GET /digests/:id': 'özet kimliği tohum dünyada yok (özet digest modülünün raporudur, kayıt `report` kimliğiyle açılmaz): DOĞRULANMADI, digest modülünün sahibi kapsar',
-  'GET /penpot/links/:id/thumbnail': 'Penpot yapılandırması ve sahte fetch ister (penpot testi düzeni): DOĞRULANMADI, penpot modülünün sahibi kapsar',
+  'GET /digests/:id': 'özet barındıran proje canlıdır, kimlik tohum dünyada yok; qa-round1-penpot.test.ts barındıran projeyi arşivleyip CEO 200 ve ajan 403 sınar (DOĞRULANDI)',
+  'GET /penpot/links/:id/thumbnail': 'Penpot adresi ve sahte fetch ister; qa-round1-penpot.test.ts arşivli projede CEO 200, kapsamdaki ajan 404 sınar (DOĞRULANDI)',
 }
 
 /** Zorunlu sorgu parametresi isteyen rotalar. */
