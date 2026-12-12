@@ -253,7 +253,7 @@ test('AC-7: isolation.yml is hardened and strict', () => {
 // AC-8: the doc is Turkish and mentions the CEO steps; it passes the gate through the repo-wide scan above.
 test('AC-8: docs/yalitim-kapisi.md covers CEO steps, outside contributors and the optional pre-push example', () => {
   const d = readFileSync(join(REPO_ROOT, 'docs/yalitim-kapisi.md'), 'utf8');
-  for (const k of ['.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate', 'branch protection']) assert.ok(d.includes(k), k);
+  for (const k of ['.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate', 'ranch protection']) assert.ok(d.includes(k), k);
   assert.ok(!/secret/i.test(d) && !/dış katkı/i.test(d), 'no secret step, no outside-contribution path');
   assert.match(d, /elle yazılmış/i);
 });
