@@ -10,7 +10,7 @@ Kapı hiçbir çıktıya ad, ad biçimi ya da satır içeriği yazmaz. Çıktı 
 
 ## CI
 
-`.github/workflows/isolation.yml` her push ve PR'da (`main`, `test`, `dev`) kapıyı sabit kurallarla (`path`, `file`) koşar. CI'da ad listesi ve secret yoktur; fork PR dahil herkes aynı sonucu görür.
+`.github/workflows/isolation.yml` her push ve PR'da (`main`, `test`, `dev`) kapıyı sabit kurallarla (`path`, `file`) koşar. CI'da ad listesi yoktur; fork PR dahil herkes aynı sonucu görür.
 
 ## Yerel ad listesi (isteğe bağlı)
 
@@ -20,7 +20,7 @@ Biçim: satır başına bir ad; harf, rakam, boşluk, `.`, `-`, `_`; 4-64 karakt
 
 ## CEO adımı
 
-Branch protection'da `isolation-gate` kontrolünü `main`, `test` ve `dev` için zorunlu yap. Settings, Actions: "Require approval for all outside collaborators" (dış katkıcıların iş akışları onayla koşsun).
+Branch protection'da `isolation-gate` kontrolünü `main`, `test` ve `dev` için zorunlu yap. Settings, Actions: "Require approval for all outside collaborators" (yabancı hesapların iş akışları onayla koşsun).
 
 ## Yerel kullanım
 
