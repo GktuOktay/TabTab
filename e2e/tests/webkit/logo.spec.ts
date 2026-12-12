@@ -60,6 +60,15 @@ async function openGiris(browser: Browser, o: Opts = {}): Promise<{ context: Bro
   return { context, page }
 }
 
+/** Spec 0017: /kurtarma kutulu lm-m lockup'ını korur; /giris artık .logo-mark içermez. */
+async function openKurtarma(browser: Browser, o: Opts = {}): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await newContext(browser, o)
+  const page = await context.newPage()
+  await page.goto('/kurtarma')
+  await expect(page.locator('.auth-card .logo-mark.lm-m')).toBeVisible({ timeout: 20_000 })
+  return { context, page }
+}
+
 async function openApp(browser: Browser, path: string, o: Opts = {}): Promise<{ context: BrowserContext; page: Page }> {
   const context = await newContext(browser, { ...o, session: true })
   const page = await context.newPage()
@@ -109,15 +118,21 @@ const tx = (page: Page, sel: string): Promise<number> =>
 
 const TOPBAR_MARK = 'header a.logo svg.logo-mark'
 
-test('AC-2: /giris, /baslangic ve Topbar işaretlerinde [style] 0, CSP ihlali 0', async ({ browser }) => {
-  for (const path of ['/giris', '/baslangic', '/']) {
-    const { context, page } = path === '/giris' ? await openGiris(browser) : await openApp(browser, path)
+test('AC-2: /kurtarma, /baslangic ve Topbar işaretlerinde [style] 0, CSP ihlali 0; /giris çizgi logoda da', async ({ browser }) => {
+  for (const path of ['/kurtarma', '/baslangic', '/']) {
+    const { context, page } = path === '/kurtarma' ? await openKurtarma(browser) : await openApp(browser, path)
     await page.waitForTimeout(700)
     await expect(page.locator('.logo-mark').first()).toBeVisible()
     expect(await page.locator('.logo-mark[style], .logo-mark [style]').count(), `${path} [style]`).toBe(0)
     expect(await page.evaluate(() => (window as unknown as Collector).__csp), `${path} CSP ihlali`).toBe(0)
     await context.close()
   }
+  const g = await openGiris(browser)
+  await g.page.waitForTimeout(700)
+  await expect(g.page.locator('.logo-mark')).toHaveCount(0)
+  expect(await g.page.locator('.ll-lockup[style], .ll-lockup [style]').count(), '/giris [style]').toBe(0)
+  expect(await g.page.evaluate(() => (window as unknown as Collector).__csp), '/giris CSP ihlali').toBe(0)
+  await g.context.close()
 })
 
 /** AC-3: 16/24 px lm-s okunurluğu; geometri (getBBox) ve piksel sayımı. */
@@ -239,9 +254,9 @@ async function expectIntro(page: Page, scope: string, label: string) {
   expect(live.inf, `${label} lockup'ta sonsuz animasyon`).toBe(0)
 }
 
-test('AC-5: /giris ve /baslangic lockup girişi bir kez, <= 600 ms, sonra statik', async ({ browser }) => {
+test('AC-5: /baslangic lockup girişi bir kez, <= 600 ms, sonra statik; /giris kutulu lockup çizmez', async ({ browser }) => {
   const a = await openGiris(browser)
-  await expectIntro(a.page, '.auth-card .logo-mark', '/giris')
+  await expect(a.page.locator('.logo-mark')).toHaveCount(0)
   await a.context.close()
   const b = await openApp(browser, '/baslangic')
   await expectIntro(b.page, '.sw-top .logo-mark', '/baslangic')
@@ -263,10 +278,10 @@ test('AC-6: Topbar hover ok 2 yaklaşık 3 px kayar, ayrılınca döner', async 
 })
 
 test('AC-7 (a): depo boş + OS reduce: işaret animasyonu 0, hover identity', async ({ browser }) => {
-  const g = await openGiris(browser, { reducedMotion: 'reduce' })
+  const g = await openKurtarma(browser, { reducedMotion: 'reduce' })
   await g.page.waitForTimeout(1_000)
-  expect((await running(g.page, '.logo-mark')).all, '/giris çalışan').toBe(0)
-  expect((await anims(g.page, '.logo-mark')).length, '/giris hiç animasyon').toBe(0)
+  expect((await running(g.page, '.logo-mark')).all, '/kurtarma çalışan').toBe(0)
+  expect((await anims(g.page, '.logo-mark')).length, '/kurtarma hiç animasyon').toBe(0)
   await g.context.close()
   for (const path of ['/baslangic', '/']) {
     const a = await openApp(browser, path, { reducedMotion: 'reduce' })
@@ -318,9 +333,9 @@ test('AC-10: /favicon.svg 200 image/svg+xml; 16x16 belgede açık ve koyu tampon
   await context.close()
 })
 
-test('AC-11: ariaSnapshot: TabTab adı lockup başına bir kez (/giris, /baslangic, Topbar)', async ({ browser }) => {
+test('AC-11: ariaSnapshot: TabTab adı lockup başına bir kez (/giris panel çizgi logosu, /baslangic, Topbar)', async ({ browser }) => {
   const g = await openGiris(browser)
-  const gs = await g.page.locator('.auth-card .logo-lockup').ariaSnapshot()
+  const gs = await g.page.locator('.auth-panel .ll-lockup').ariaSnapshot()
   expect(gs.match(/TabTab/g), gs).toHaveLength(1)
   await g.context.close()
   const b = await openApp(browser, '/baslangic')
@@ -334,36 +349,21 @@ test('AC-11: ariaSnapshot: TabTab adı lockup başına bir kez (/giris, /baslang
   await t.context.close()
 })
 
-test('AC-12: /giris hero: eski motif yok, 144x144 (168,208), 1280 ve 375x667 yerleşim, L1 genliği <= 6', async ({ browser }) => {
+test('AC-12: /kurtarma kutulu lm-m lockup korur, panel ve çizgi logo yok; /giris .logo-mark 0, eski hero ve motif yok', async ({ browser }) => {
+  const k = await openKurtarma(browser)
+  await expect(k.page.locator('.auth-card .logo-mark.lm-m')).toHaveCount(1)
+  await expect(k.page.locator('.auth-panel')).toHaveCount(0)
+  await expect(k.page.locator('.ll-mark')).toHaveCount(0)
+  await k.context.close()
+
   const { context, page } = await openGiris(browser)
-  await expect(page.locator('.auth-art .lm-hero')).toHaveCount(1)
-  for (const c of ['.art-motif', '.art-tab1', '.art-tab2']) await expect(page.locator(c)).toHaveCount(0)
-  await expect(page.locator('.auth-art')).toHaveAttribute('aria-hidden', 'true')
-  await expect(page.locator('.auth-art').locator('a,button,input,[tabindex]')).toHaveCount(0)
-  const hero = page.locator('.auth-art svg.lm-hero')
-  await expect(hero).toHaveAttribute('x', '168')
-  await expect(hero).toHaveAttribute('y', '208')
-  await expect(hero).toHaveAttribute('width', '144')
-  await expect(hero).toHaveAttribute('height', '144')
-  await page.waitForTimeout(1_500)
-  const amp = await page.evaluate(() => {
-    const a = document.querySelector('.lm-hero .lm-a2')!.getAnimations().filter((x) => x.effect!.getComputedTiming().iterations === Infinity)
-    const vals = a.flatMap((x) => (x.effect as KeyframeEffect).getKeyframes().map((k) => String(k.transform ?? '')))
-    return { n: a.length, max: Math.max(...vals.map((v) => Math.abs(parseFloat(/translateX\((-?[\d.]+)/.exec(v)?.[1] ?? '0')))) }
-  })
-  expect(amp.n, 'hero sonsuz animasyon').toBeGreaterThanOrEqual(1)
-  expect(amp.max).toBeLessThanOrEqual(6)
+  await expect(page.locator('.logo-mark')).toHaveCount(0)
+  await expect(page.locator('.lm-hero, .lm-l')).toHaveCount(0)
+  for (const c of ['.art-motif', '.art-tab1', '.art-tab2', '.auth-art']) await expect(page.locator(c)).toHaveCount(0)
   await context.close()
 
   const m = await openGiris(browser, { viewport: { width: 375, height: 667 } })
-  const r = await m.page.evaluate(() => {
-    const h = document.querySelector('.auth-art svg.lm-hero')!.getBoundingClientRect()
-    const s = document.querySelector('.auth-art')!.getBoundingClientRect()
-    const w = Math.max(0, Math.min(h.right, s.right) - Math.max(h.left, s.left))
-    const v = Math.max(0, Math.min(h.bottom, s.bottom) - Math.max(h.top, s.top))
-    return { ratio: (w * v) / (h.width * h.height), sw: document.documentElement.scrollWidth, iw: window.innerWidth }
-  })
-  expect(r.ratio, 'hero kutusunun şeritte görünen oranı').toBeGreaterThanOrEqual(0.8)
+  const r = await m.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }))
   expect(r.sw).toBeLessThanOrEqual(r.iw)
   const submit = await m.page.getByRole('button', { name: 'Giriş yap', exact: true }).boundingBox()
   expect(submit!.y + submit!.height).toBeLessThanOrEqual(667)
@@ -371,7 +371,7 @@ test('AC-12: /giris hero: eski motif yok, 144x144 (168,208), 1280 ve 375x667 yer
 })
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`AC-13: ${scheme} tema renkleri (lm-s Topbar, lm-m AuthLayout, lm-l hero)`, async ({ browser }) => {
+  test(`AC-13: ${scheme} tema renkleri (lm-s Topbar, lm-m /kurtarma)`, async ({ browser }) => {
     const c = RGB[scheme]
     const opts: Opts = { colorScheme: scheme, store: { [THEME_KEY]: scheme } }
     const a = await openApp(browser, '/', opts)
@@ -380,9 +380,9 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await fill(`${TOPBAR_MARK} .lm-a2`, 'fill')).toBe(c.fg)
     expect(await fill(`${TOPBAR_MARK} .lm-a1`, 'fill')).toBe(c.soft)
     await a.context.close()
-    const g = await openGiris(browser, opts)
+    const g = await openKurtarma(browser, opts)
     const gf = (sel: string, prop: string) => g.page.evaluate(([s, p]) => getComputedStyle(document.querySelector(s!)!).getPropertyValue(p!), [sel, prop])
-    for (const root of ['.auth-card svg.lm-m', '.auth-art svg.lm-l']) {
+    for (const root of ['.auth-card svg.lm-m']) {
       expect(await gf(`${root} .lm-g1`, 'stop-color'), `${root} g1`).toBe(c.a)
       expect(await gf(`${root} .lm-a2`, 'stroke'), `${root} a2`).toBe(c.fg)
       expect(await gf(`${root} .lm-a1`, 'stroke'), `${root} a1`).toBe(c.soft)
@@ -391,7 +391,7 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('AC-14d: /giris yüklemesinde image isteği 0, font yalnız inter-latin*', async ({ browser }) => {
+test('AC-14d: /giris yüklemesinde image isteği 0, font yalnız uygulamanın inter-latin* / jetbrains-mono-latin* paketleri', async ({ browser }) => {
   const context = await newContext(browser, {})
   const page = await context.newPage()
   const seen: Array<{ type: string; url: string }> = []
@@ -400,6 +400,7 @@ test('AC-14d: /giris yüklemesinde image isteği 0, font yalnız inter-latin*', 
   await expect(page.getByRole('heading', { name: 'Giriş', level: 1 })).toBeVisible({ timeout: 20_000 })
   await page.waitForTimeout(500)
   expect(seen.filter((s) => s.type === 'image').map((s) => s.url), 'image istekleri').toEqual([])
-  for (const f of seen.filter((s) => s.type === 'font')) expect(f.url, 'font').toMatch(/inter-latin/)
+  // Spec 0017: panel numaraları uygulamanın kendi JetBrains Mono paketini kullanır (aynı köken, /assets); dış font yine yasak.
+  for (const f of seen.filter((s) => s.type === 'font')) expect(f.url, 'font').toMatch(/\/assets\/(inter|jetbrains-mono)-latin/)
   await context.close()
 })

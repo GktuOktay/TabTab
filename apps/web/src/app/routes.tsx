@@ -6,7 +6,6 @@ import { AppShell } from './AppShell'
 import { lazyPage } from './lazyPage'
 import { LEGACY_SECTIONS } from './nav'
 import { ProjectPage } from './ProjectPage'
-import { AuthArt } from '../features/auth/AuthArt'
 import '../features/auth/auth.css'
 
 /* Ekranlar features/<x>/ içindedir; sahipleri kendi klasörlerinde değiştirir. Her sayfa ayrı parça olarak yüklenir. */
@@ -50,9 +49,6 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
     <>
       <PageHeader title={`${what} bulunamadı`} />
       <div className="empty" role="status">
-        <div className="auth-art nf-art" aria-hidden="true">
-          <AuthArt />
-        </div>
         <b>{`${what} bulunamadı`}</b>
         <div className="small">Adres yanlış olabilir ya da kayıt silinmiş olabilir.</div>
         <div className="u-margin-top-8">
