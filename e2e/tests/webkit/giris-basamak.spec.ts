@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { test, expect } from '../../support/no-tour.js'
 
 // Spec 0017 P2: WebKit kolu (AC-1, AC-2, AC-7, AC-8a). Her vaka yeni bağlam, storageState yok. Auth durumu route-mock.
-const RGB_PANEL = { light: 'rgb(12, 35, 72)', dark: 'rgb(11, 29, 58)' } as const
+const RGB_PANEL = { light: 'rgb(12, 35, 72)', dark: 'rgb(10, 24, 48)' } as const
 
 async function open(browser: Browser, o: { viewport?: { width: number; height: number }; reducedMotion?: 'reduce' | 'no-preference'; colorScheme?: 'light' | 'dark'; passkey?: boolean; store?: Record<string, string> } = {}): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ baseURL: process.env.E2E_ORIGIN, viewport: o.viewport ?? { width: 1280, height: 800 }, reducedMotion: o.reducedMotion, colorScheme: o.colorScheme })

@@ -7,7 +7,7 @@ const MOTION_KEY = 'tabtab-hareket'
 const THEME_KEY = 'tabtab-tema'
 const PROBLEM = { type: 'about:blank', title: 'Yetkisiz', status: 401, code: 'unauthenticated' }
 const PANEL_LABEL = 'Dört adım (soru, karar, spec, iş) sırayla ilerler; iş ancak spec imzalanınca başlar.'
-const RGB_PANEL = { light: 'rgb(12, 35, 72)', dark: 'rgb(11, 29, 58)' } as const
+const RGB_PANEL = { light: 'rgb(12, 35, 72)', dark: 'rgb(10, 24, 48)' } as const
 
 interface Opts {
   viewport?: { width: number; height: number }
@@ -434,6 +434,19 @@ for (const reduce of [false, true]) {
     await context.close()
   })
 }
+
+// Spec 0017 koyu palet B: form sütunu --auth-* zemini; /kurtarma koyuda eski --bg / --bg-sunken zeminini korur.
+test('koyu B: 1280 dark form sütunu --auth-bg, girdi --auth-field; /kurtarma dark --bg-sunken/--surface değişmedi', async ({ browser }) => {
+  const { context, page } = await open(browser, { colorScheme: 'dark' })
+  expect(await page.locator('.auth-side').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(21, 35, 59)')
+  expect(await page.locator('.auth-split .input').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(15, 27, 48)')
+  expect(await page.locator('.auth-card h1').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(230, 237, 247)')
+  await page.goto('/kurtarma')
+  await expect(page.locator('.auth-card')).toBeVisible()
+  expect(await page.locator('.auth-page').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(22, 26, 29)')
+  expect(await page.locator('.auth-card').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(34, 39, 43)')
+  await context.close()
+})
 
 // Spec 0014 AC-10 (G-8): bekleyen birincil düğmenin hesaplanmış renk/zemin çifti (alfa, üstündeki zeminle opak hâle çevrilir) >= 4.5:1.
 for (const scheme of ['light', 'dark'] as const) {

@@ -36,6 +36,14 @@ const ratio = (fg: string, bg: string): number => {
   return (hi! + 0.05) / (lo! + 0.05)
 }
 
+/** var(--x) takma adlarını aynı temada çöz. */
+const val = (t: Record<string, string>, k: string): string => {
+  let v = t[k]
+  for (let n = 0; v !== undefined && v.startsWith('var(') && n < 5; n++) v = t[v.slice(4, -1)]
+  expect(v, k).toBeDefined()
+  return v!
+}
+
 describe('panel kontrastı (spec-0017 AC-10)', () => {
   for (const [name, t] of Object.entries(themes)) {
     it(`${name}: --panel-* tanımlı`, () => {
@@ -44,6 +52,39 @@ describe('panel kontrastı (spec-0017 AC-10)', () => {
     for (const k of ['--panel-ink', '--panel-sub', '--panel-acc']) it(`${name}: ${k} >= 4.5:1`, () => expect(ratio(t[k]!, t['--panel-bg']!)).toBeGreaterThanOrEqual(4.5))
     it(`${name}: --panel-mute >= 3:1`, () => expect(ratio(t['--panel-mute']!, t['--panel-bg']!)).toBeGreaterThanOrEqual(3))
     for (const k of ['--text', '--text-subtle', '--link', '--text-subtlest']) it(`${name}: form ${k} / --bg >= 4.5:1`, () => expect(ratio(t[k]!, t['--bg']!)).toBeGreaterThanOrEqual(4.5))
+  }
+  for (const [name, t] of Object.entries(themes)) {
+    const dark = name !== 'light'
+    it(`${name}: --auth-* tanımlı`, () => {
+      for (const k of ['--auth-bg', '--auth-field', '--auth-field-hover', '--auth-text', '--auth-subtle', '--auth-subtlest', '--auth-line', '--auth-input-border']) expect(t[k], k).toBeDefined()
+    })
+    if (dark) {
+      it(`${name}: koyu değerler (seçenek B)`, () => {
+        expect(t['--panel-bg']).toBe('#0A1830')
+        expect([t['--auth-bg'], t['--auth-field'], t['--auth-text'], t['--auth-subtle'], t['--auth-subtlest'], t['--auth-line'], t['--auth-input-border']]).toEqual(['#15233B', '#0F1B30', '#E6EDF7', '#AFBED4', '#93A3BC', '#A9C4EE2B', '#6F819E'])
+      })
+    } else {
+      it('light: --auth-* takma ad, görünüm değişmez', () => {
+        expect([t['--auth-bg'], t['--auth-field'], t['--auth-text'], t['--auth-subtle'], t['--auth-subtlest'], t['--auth-input-border']]).toEqual(['var(--bg)', 'var(--surface)', 'var(--text)', 'var(--text-subtle)', 'var(--text-subtlest)', 'var(--border-input)'])
+        expect(t['--panel-bg']).toBe('#0C2348')
+      })
+    }
+    const bg = val(t, '--auth-bg')
+    const field = val(t, '--auth-field')
+    const fg = (k: string) => val(t, k)
+    for (const k of ['--auth-text', '--auth-subtle', '--auth-subtlest']) it(`${name}: ${k} / auth-bg >= 4.5:1`, () => expect(ratio(fg(k), bg)).toBeGreaterThanOrEqual(4.5))
+    for (const k of ['--auth-text', '--auth-subtlest']) it(`${name}: ${k} / auth-field >= 4.5:1`, () => expect(ratio(fg(k), field)).toBeGreaterThanOrEqual(4.5))
+    it(`${name}: bağlantı / auth-bg ve auth-field >= 4.5:1`, () => {
+      expect(ratio(fg('--link'), bg)).toBeGreaterThanOrEqual(4.5)
+      expect(ratio(fg('--link'), field)).toBeGreaterThanOrEqual(4.5)
+    })
+    it(`${name}: hata metni / auth-bg >= 4.5:1`, () => expect(ratio(fg('--danger'), bg)).toBeGreaterThanOrEqual(4.5))
+    it(`${name}: hata metni / hata kutusu >= 4.5:1`, () => expect(ratio(fg('--danger'), fg('--danger-soft'))).toBeGreaterThanOrEqual(4.5))
+    it(`${name}: girdi kenarlığı / auth-bg ve auth-field >= 3:1`, () => {
+      expect(ratio(fg('--auth-input-border'), bg)).toBeGreaterThanOrEqual(3)
+      expect(ratio(fg('--auth-input-border'), field)).toBeGreaterThanOrEqual(3)
+    })
+    it(`${name}: birincil düğme yazısı / marka >= 4.5:1`, () => expect(ratio(fg('--text-inverse'), fg('--brand'))).toBeGreaterThanOrEqual(4.5))
   }
   it('formül sağlaması: siyah/beyaz = 21', () => expect(Math.round(ratio('#000000', '#ffffff'))).toBe(21))
 })

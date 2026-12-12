@@ -28,6 +28,7 @@
   --topbar-h:48px; --footer-h:24px; --side-w:240px;
   --logo-a:#0C66E4; --logo-b:#0055CC; --logo-fg:#FFFFFF; --logo-fg-soft:#B1D0FF; --logo-shine:#FFFFFF;
   --panel-bg:#0C2348; --panel-ink:#FFFFFF; --panel-sub:#FFFFFFBF; --panel-mute:#FFFFFF80; --panel-line:#FFFFFF2E; --panel-acc:#8FBCFF;
+  --auth-bg:var(--bg); --auth-field:var(--surface); --auth-field-hover:var(--bg-sunken); --auth-text:var(--text); --auth-subtle:var(--text-subtle); --auth-subtlest:var(--text-subtlest); --auth-line:var(--border); --auth-input-border:var(--border-input);
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
   --bg:#1D2125; --bg-sunken:#161A1D; --bg-neutral:#A1BDD914; --bg-hover:#A6C5E229; --bg-pressed:#BFDBF847; --bg-selected:#092957;
@@ -48,7 +49,8 @@
   --elev-3:0 8px 16px #03040470,0 0 1px #03040480;
   --elev-4:0 16px 32px #03040485,0 0 0 1px #BCD6F00A;
   --logo-a:#579DFF; --logo-b:#388BFF; --logo-fg:#1D2125; --logo-fg-soft:#1C3A6B; --logo-shine:#FFFFFF;
-  --panel-bg:#0B1D3A; --panel-ink:#FFFFFF; --panel-sub:#FFFFFFBF; --panel-mute:#FFFFFF80; --panel-line:#FFFFFF2E; --panel-acc:#8FBCFF;
+  --panel-bg:#0A1830; --panel-ink:#FFFFFF; --panel-sub:#FFFFFFBF; --panel-mute:#FFFFFF80; --panel-line:#FFFFFF2E; --panel-acc:#8FBCFF;
+  --auth-bg:#15233B; --auth-field:#0F1B30; --auth-field-hover:#14243D; --auth-text:#E6EDF7; --auth-subtle:#AFBED4; --auth-subtlest:#93A3BC; --auth-line:#A9C4EE2B; --auth-input-border:#6F819E;
 }}
 :root[data-theme="dark"]{
   --bg:#1D2125; --bg-sunken:#161A1D; --bg-neutral:#A1BDD914; --bg-hover:#A6C5E229; --bg-pressed:#BFDBF847; --bg-selected:#092957;
@@ -69,7 +71,8 @@
   --elev-3:0 8px 16px #03040470,0 0 1px #03040480;
   --elev-4:0 16px 32px #03040485,0 0 0 1px #BCD6F00A;
   --logo-a:#579DFF; --logo-b:#388BFF; --logo-fg:#1D2125; --logo-fg-soft:#1C3A6B; --logo-shine:#FFFFFF;
-  --panel-bg:#0B1D3A; --panel-ink:#FFFFFF; --panel-sub:#FFFFFFBF; --panel-mute:#FFFFFF80; --panel-line:#FFFFFF2E; --panel-acc:#8FBCFF;
+  --panel-bg:#0A1830; --panel-ink:#FFFFFF; --panel-sub:#FFFFFFBF; --panel-mute:#FFFFFF80; --panel-line:#FFFFFF2E; --panel-acc:#8FBCFF;
+  --auth-bg:#15233B; --auth-field:#0F1B30; --auth-field-hover:#14243D; --auth-text:#E6EDF7; --auth-subtle:#AFBED4; --auth-subtlest:#93A3BC; --auth-line:#A9C4EE2B; --auth-input-border:#6F819E;
 }
 /* hareket seviyeleri: Tam / Azaltılmış / Kapalı (kullanıcı ayarı) */
 :root[data-motion="reduced"]{--d-fast:0ms;--d:80ms;--d-wide:80ms;--d-emph:1200ms;--dur-fast:0ms;--dur:80ms;--dur-slow:80ms}

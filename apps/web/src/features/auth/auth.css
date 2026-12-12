@@ -15,6 +15,9 @@
 
 /* /giris iki sütun (spec-0017): solda düz lacivert panel (< 900 px gizli), sağda form. Renkler yalnız token. */
 .auth-page.auth-split { padding: 0; place-items: stretch; background: var(--bg); }
+/* /giris form sütunu: uygulama token'ları burada --auth-* ile yeniden eşlenir (açık temada takma ad, görünüm aynı). Panel yalnız --panel-* kullanır. */
+.auth-split { --bg: var(--auth-bg); --surface: var(--auth-field); --text: var(--auth-text); --text-subtle: var(--auth-subtle); --text-subtlest: var(--auth-subtlest); --border: var(--auth-line); --border-input: var(--auth-input-border); }
+.auth-split .input:hover { background: var(--auth-field-hover); }
 .auth-split .auth-shell.has-art { max-width: none; min-height: 100dvh; align-items: stretch; }
 .auth-panel { display: none; position: relative; overflow: hidden; flex-direction: column; gap: 40px; min-height: 100dvh; padding: 28px clamp(28px, 4vw, 56px) 52px; background: var(--panel-bg); color: var(--panel-ink); }
 .auth-side { display: flex; flex: 1; flex-direction: column; gap: 32px; padding: 24px 20px; background: var(--bg); }
