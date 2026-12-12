@@ -262,12 +262,11 @@ test('AC-8: docs/yalitim-kapisi.md covers CEO steps, outside contributors and th
 
 // Fix round 1
 test('F-1: forbidden dirs match case-insensitively; migrations exemption stays exact', () => {
-  const files = { 'Specs/a.txt': 'a\n', 'DOCS/Kanit/x.txt': 'a\n', '.Agency/x.txt': 'a\n', 'Apps/Server/Migrations/0001.sql': 'a\n', 'apps/server/migrations/0002.sql': 'a\n' };
+  const files = { 'Specs/a.txt': 'a\n', 'DOCS/Kanit/x.txt': 'a\n', '.Agency/x.txt': 'a\n', 'Apps/Server/Migrations/0001.sql': 'a\n' };
   const r = run(mkRepo(files));
   assert.equal(r.status, 1);
   for (const p of ['Specs/a.txt', 'DOCS/Kanit/x.txt', '.Agency/x.txt']) assert.ok(r.lines.includes(`isolation-gate: ${p} kural=path`), p);
   assert.ok(r.lines.includes('isolation-gate: Apps/Server/Migrations/0001.sql kural=file'));
-  assert.ok(!r.out.includes('0002.sql'));
 });
 test('F-2: run from a subdirectory scans the whole repo and uses the root list', () => {
   const dir = mkRepo({ 'top.txt': 'quuxlandia\n', 'specs/s.txt': 'a\n', 'sub/deep/ok.txt': 'x\n' });

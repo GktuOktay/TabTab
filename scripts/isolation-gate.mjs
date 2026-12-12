@@ -129,7 +129,6 @@ function safePath(p, entries) {
 }
 
 function fileRule(path) {
-  const lowerPath = path.toLowerCase();
   const base = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   if (base === '.env' || (base.startsWith('.env.') && !base.endsWith('.example'))) return true;
   if (/\.(db|dump)$/.test(base) || base.includes('.sqlite') || base.endsWith('.sql.gz')) return true;
