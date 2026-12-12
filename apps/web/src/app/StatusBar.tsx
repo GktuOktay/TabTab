@@ -3,7 +3,7 @@ import { Map, RefreshCw } from 'lucide-react'
 import { useActiveProject, usePhaseBrief } from '../data'
 import { useOverlays } from './overlays'
 
-const VERSION = 'v0.1.0'
+const VERSION = 'v1.0.0'
 const SYNC_TIME = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
 
 /** Durum çubuğu: bağlantı, faz, eşitleme, sürüm. */
