@@ -2,7 +2,7 @@ export { DataProvider } from './DataProvider'
 export { createQueryClient } from './queryClient'
 export { useSession, type SessionState } from './session'
 export { useProjects } from './projects'
-export { useAllProjects, useActiveProject, useProject, useRawProjects } from './allProjects'
+export { useAllProjects, useActiveProject, useProject, useProjectLookup, useRawProjects, useProjectsWithArchived, isArchivedProject } from './allProjects'
 export { useDashSummary } from './dashboard'
 export { useActions, type Actions, type ProjectActions } from './actions'
 export {

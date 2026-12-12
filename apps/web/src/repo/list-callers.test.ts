@@ -41,9 +41,7 @@ function offenders(): string[] {
 /** Gerekçeli istisnalar. T-5 dosya listesi dışındakiler "rapor" olarak işaretli: sahibi sonraki paket/spec. */
 const EXCEPTIONS: Record<string, string> = {
   'features/dashboard/mocks.ts#useDashData': 'Yalnız usePanoMock, useMockOverview ve useMockNotificationData çağırır (mock veri kaynağı); http kancaları kullanmaz.',
-  'features/dashboard/NotificationsPage.tsx#useHttpNotificationData': 'Bildirim sayfası bildirim listesinin kendisidir ve süzme/sıralama/sayfalama istemcide; bildirim için sunucu sayfa ucu (repo.notifications.page) yok, sunucu işi gerekir. 4.000 kayıt üstünde sayfa hata gösterir (nadir; okunmuşlar temizlenir). Açık madde.',
   'features/b3/DocsHttpPage.tsx#DocsHttpPage': 'Belge içi [[bağlantı]] çözücüsü (MarkdownView) eşzamanlı iş/spec listesi ister; anahtardan çözen sunucu ucu ve çözücü yeniden tasarımı gerekir. 4.000 iş/spec üstünde bu sayfa hata gösterir. Açık madde.',
-  'app/NotificationHost.tsx#NotificationHost': 'Yalnız bildirim merkezi açıkken (enabled=ncOpen) bildirim/onay/spec listesi çeker; bildirim ve onay için sunucu sayfa ucu yok. 4.000 kayıt üstünde merkez hata gösterir. Açık madde.',
 }
 
 describe('süzgeçsiz tam liste kancası envanteri (AC-12)', () => {

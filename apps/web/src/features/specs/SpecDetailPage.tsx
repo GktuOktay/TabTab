@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
+import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
+import { t } from '../dashboard/copy'
 import { useActions, useAgentAccounts, useCustomerView, useProject, useSpec, useSpecVersionBody } from '../../data'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
@@ -21,6 +23,7 @@ export function SpecDetailPage() {
   const { data: spec, status } = useSpec(id)
   const project = useProject(spec?.projectId)
   const customerView = useCustomerView()
+  const guard = useArchivedGuard(spec?.projectId)
   const related = useSpecRelated(spec)
   const accounts = useAgentAccounts().data
   const { requestSpecChange: requestChange, rejectSpec: reject } = useActions()
@@ -147,12 +150,12 @@ export function SpecDetailPage() {
           </>
         ) : (
           <div className="sp-acts">
-            <Button variant="warn" disabled={!canSign} onClick={() => setModal('sign')}>
+            <Button variant="warn" disabled={!canSign || guard.archived} aria-describedby={guard.bannerId} onClick={() => setModal('sign')}>
               <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
               İmzala
             </Button>
-            <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected'}>Değişiklik iste</Button>
-            <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected'}>Reddet</Button>
+            <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Değişiklik iste</Button>
+            <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Reddet</Button>
             {!canSign && spec.status !== 'rejected' && <p className="sp-note">İmza için spec "İmza bekliyor" aşamasında, tüm kapılar geçmiş ve açık bulgu 0 olmalı.</p>}
             <p className="sp-note">İmza yalnız sizin oturumunuzla atılır; ajan imzalayamaz.</p>
           </div>
@@ -163,6 +166,7 @@ export function SpecDetailPage() {
 
   return (
     <>
+      <ArchiveBanner projectId={spec.projectId} />
       <DetailLayout
         header={{ crumbs, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><ExternalSignedBadge spec={spec} /><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
         actions={side}
@@ -176,7 +180,7 @@ export function SpecDetailPage() {
                     <ul className="u-margin-4-0-0_padding-left-18">
                       {list.map((l) => l && (
                         <li key={l.key}>
-                          <Link to={l.to}>{l.key}</Link> · {l.title}
+                          {l.archived ? <><span>{l.key}</span> <Lozenge tone="def">{t('archive.link.label')}</Lozenge></> : <Link to={l.to}>{l.key}</Link>} · {l.title}
                         </li>
                       ))}
                     </ul>

@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react'
 import { Avatar, Card, Lozenge, ProjectBadge, RelativeTime, formatDay } from '../../ui'
-import { useAgentList, useGit } from '../../data'
+import { isArchivedProject, useAgentList, useGit } from '../../data'
+import { t } from './copy'
 import { reposOfProject } from '../../mocks/selectors'
 import type { Project } from '@tabtab/domain'
 import { PROJECT_STATUS, PROJECT_TONE, type ProjectStats } from './mocks'
@@ -26,6 +27,7 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
           <div className="pcard-code">{p.short} · {p.key}{p.client ? ` · ${p.client}` : ''}</div>
         </div>
         <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
+        {isArchivedProject(p) && <Lozenge tone="def">{t('archive.badge')}</Lozenge>}
       </div>
       <p className="pcard-desc">{p.description || 'Açıklama eklenmemiş.'}</p>
       <div className="pcard-prog">
@@ -83,6 +85,7 @@ export function ProjectInfoCard({ p, stats }: { p: Project; stats: ProjectStats 
           <p className="subtle">{p.description || 'Açıklama eklenmemiş.'}</p>
         </div>
         <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
+        {isArchivedProject(p) && <Lozenge tone="def">{t('archive.badge')}</Lozenge>}
       </div>
       <dl className="pinfo-dl">
         <div><dt>Ad · kod</dt><dd>{p.title} · {p.short} · {p.key}</dd></div>

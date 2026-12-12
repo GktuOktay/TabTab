@@ -1,5 +1,8 @@
 import type { Problem } from '@tabtab/api-contract'
 
+/** Tam liste sınırı aşıldı (`fetchAll`; REQ-13): sessizce kesmek yerine hata. */
+export const LIST_TRUNCATED_TEXT = 'Liste çok büyük; tamamı yüklenemedi. Süzgeç kullanın.'
+
 /** Hata kodu -> kullanıcıya gösterilen Türkçe mesaj (§20.6). Sunucu `detail`'i gösterilmez (iç ayrıntı sızmasın). */
 const BY_CODE: Record<string, string> = {
   unauthenticated: 'Oturum açmanız gerekiyor.',
@@ -26,6 +29,7 @@ const BY_CODE: Record<string, string> = {
   maintenance: 'Sunucu bakımda; biraz sonra yeniden deneyin.',
   not_ready: 'Sunucu henüz hazır değil.',
   internal_error: 'Sunucu hatası. Yeniden deneyin.',
+  'list.truncated': LIST_TRUNCATED_TEXT,
   upstream_error: 'Sunucu bir dış hizmete ulaşamadı. Biraz sonra yeniden deneyin.',
 }
 
@@ -42,6 +46,7 @@ const BY_SUBCODE: Record<string, string> = {
   open_findings: 'Açık bulgular var.',
   wrong_stage: 'Kayıt bu aşamada bu işleme uygun değil.',
   already_signed: 'Zaten imzalanmış.',
+  project_archived: 'Proje arşivde; değişiklik yapılamaz. Önce arşivden çıkarın.',
   approval_stale: 'Onay eskimiş; yeniden isteyin.',
   too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
 }

@@ -11,10 +11,35 @@ export const COPY = {
   'policies.directCreate.mode.auto': 'Açık',
   'policies.directCreate.mode.gated': 'Kapalı (ajan yalnız istek açar)',
   'policies.directCreate.scope.readonly': 'Bu ayar yalnız genel kapsamda değiştirilir.',
+  // spec-0018 copy deck (docs/kanit/0018-copy-deck.md); testte sabit olarak birebir doğrulanır (archive-copy.test.ts).
+  'archive.action.archive': 'Arşivle',
+  'archive.action.unarchive': 'Arşivden çıkar',
+  'archive.confirm.title': 'Projeyi arşivle',
+  'archive.confirm.body': '{code} arşivlenecek. Hiçbir kayıt silinmez. Proje listelerden, sayaçlardan, aramadan ve bildirimlerden çıkar ve salt okunur olur. İstediğiniz zaman arşivden çıkarabilirsiniz.',
+  'archive.confirm.counts': 'Bu projede {questions} açık soru, {approvals} bekleyen onay/imza ve ajanlarca alınmış {claims} iş var.',
+  'archive.confirm.countsNote': 'Bunlar arşivde bekler; arşivden çıkarana kadar cevaplanamaz ya da karara bağlanamaz. Alınmış işler serbest bırakılır.',
+  'archive.confirm.none': 'Bu projede açık soru, bekleyen onay ya da alınmış iş yok.',
+  'archive.confirm.submit': 'Arşivle',
+  'archive.confirm.cancel': 'Vazgeç',
+  'archive.preview.loading': 'Sayılar yükleniyor…',
+  'archive.preview.error': 'Bekleyenlerin sayısı alınamadı. Yeniden deneyin; sayılar görünmeden arşivlenemez.',
+  'archive.done': '{code} arşivlendi.',
+  'archive.undone': '{code} arşivden çıkarıldı. Durumu: Aktif.',
+  'archive.error.failed': 'Arşivleme yapılamadı. Yeniden deneyin.',
+  'archive.banner': 'Bu proje arşivde ve salt okunur. Değişiklik yapmak için arşivden çıkarın.',
+  'archive.filter.show': 'Arşivlenenleri göster',
+  'archive.badge': 'Arşivli',
+  'archive.empty': 'Arşivlenmiş proje yok.',
+  'list.truncated': 'Liste çok büyük; tamamı yüklenemedi. Süzgeç kullanın.',
+  'search.capped': 'Çok sayıda eşleşme var; en yeni {n} eşleşme arasından sıralandı. Aramayı daraltın.',
+  'search.count.capped': '{n}+',
+  'archive.link.label': 'Arşiv',
 } as const
 
 export type CopyKey = keyof typeof COPY
 export const t = (key: CopyKey): string => COPY[key]
+/** `{ad}` yer tutucularını doldurur. */
+export const tf = (key: CopyKey, vars: Record<string, string | number>): string => COPY[key].replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m))
 
 /** Ekran okuyucu etiketleri (kopya destesi, A11y sütunu). */
 export const A11Y = {

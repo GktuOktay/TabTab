@@ -1,3 +1,4 @@
+import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, Lock } from 'lucide-react'
@@ -72,7 +73,7 @@ function bestOption(d: Decision): string {
   return [...d.options].sort((a, b) => sum[b.id] - sum[a.id])[0]?.id ?? ''
 }
 
-function DecisionPanel({ d }: { d: Decision }) {
+function DecisionPanel({ d, archived, bannerId }: { d: Decision; archived: boolean; bannerId: string | undefined }) {
   const scopedTo = useScopedTo()
   const { acceptDecision } = useActions()
   const [busy, setBusy] = useState(false)
@@ -97,7 +98,7 @@ function DecisionPanel({ d }: { d: Decision }) {
       </div>
       {d.status === 'proposed' && (
         <>
-          <fieldset className="qa-opts">
+          <fieldset className="qa-opts" disabled={archived} aria-describedby={bannerId}>
             <legend className="qa-legend">Kabul edilecek seçenek</legend>
             {d.options.map((o) => (
               <div key={o.id} className={choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
@@ -108,7 +109,7 @@ function DecisionPanel({ d }: { d: Decision }) {
               </div>
             ))}
           </fieldset>
-          <Button variant="primary" disabled={!choice} loading={busy} onClick={() => void accept()}>
+          <Button variant="primary" disabled={!choice || archived} aria-describedby={bannerId} loading={busy} onClick={() => void accept()}>
             Kabul et
           </Button>
           {signErr && <p className="qa-error" role="alert">{signErr}</p>}
@@ -153,6 +154,7 @@ export function DecisionDetailPage() {
   const search = useCarrySearch()
   const { data: d, status } = useDecision(id)
   const project = useProjectOf(d?.projectId)
+  const guard = useArchivedGuard(d?.projectId)
   const nav = useRecordNav('decisions', id)
   const specIds = useDecisionSpecIds(d)
   const customerView = useCustomerView()
@@ -165,6 +167,7 @@ export function DecisionDetailPage() {
   const to = [...new Set([...d.links.to, ...(d.supersededBy ? [d.supersededBy] : []), ...specIds])]
   return (
     <>
+      <ArchiveBanner projectId={d.projectId} />
       <ProjectLine project={project} />
       <DetailLayout
         header={{
@@ -179,7 +182,7 @@ export function DecisionDetailPage() {
           ),
           description: `${d.key}${phase ? ` · ${phase}` : ''} · ${fullDate(d.createdAt)}${d.decided ? ` · BookStack'te karara bağlanmış${d.decided.at ? ` (${fullDate(d.decided.at)})` : ''}` : ''}${d.originalTitle ? ` · özgün başlık: ${d.originalTitle}` : ''}`,
         }}
-        actions={customerView ? undefined : <DecisionPanel key={`${d.id}-${d.status}`} d={d} />}
+        actions={customerView ? undefined : <DecisionPanel key={`${d.id}-${d.status}`} d={d} archived={guard.archived} bannerId={guard.bannerId} />}
         links={<CauseChain from={from} to={to} />}
         comments={<CommentList comments={d.comments} readOnly />}
       >

@@ -1,3 +1,4 @@
+import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Network } from 'lucide-react'
@@ -16,6 +17,7 @@ import { PageGuideButton } from '../tour/PageGuideButton'
 // üzerinden yapar). Tek istisna onay benzeri karardır: CEO bekleyen ajan önerisini kabul/ret eder (Öneriler sekmesi ve tuval katmanı).
 
 function DiagramDetail({ d, focus, customer }: { d: DiagramFull; focus: string[]; customer: boolean }) {
+  const guard = useArchivedGuard(d.projectId)
   const [tab, setTab] = useState('tuval')
   const versions = useDiagramVersions(d.id)
   const proposals = useDiagramProposals(d.id)
@@ -30,6 +32,7 @@ function DiagramDetail({ d, focus, customer }: { d: DiagramFull; focus: string[]
   const set = (t: string, ids: string[]) => (ids.length ? <li>{t}: {ids.join(', ')}</li> : null)
   return (
     <section aria-label={d.title}>
+      <ArchiveBanner projectId={d.projectId} />
       <div className="b3-row">
         <h2 className="u-margin-bottom-0">{d.title}</h2>
         <Lozenge>{d.key}</Lozenge>
@@ -45,7 +48,7 @@ function DiagramDetail({ d, focus, customer }: { d: DiagramFull; focus: string[]
           { id: 'oneriler', label: 'Öneriler', count: proposals.data?.filter((p) => p.status === 'pending').length ?? 0 },
         ]}
       />
-      {tab === 'tuval' && <DiagramCanvas d={d} focusNodes={focus} readOnly canDecide={!customer} proposals={customer ? [] : (proposals.data ?? [])} pins={[]} marks={[]} />}
+      {tab === 'tuval' && <DiagramCanvas d={d} focusNodes={focus} readOnly canDecide={!customer && !guard.archived} proposals={customer ? [] : (proposals.data ?? [])} pins={[]} marks={[]} />}
       {tab === 'surumler' && (
         <div>
           <ul className="b3-list">
@@ -81,7 +84,7 @@ function DiagramDetail({ d, focus, customer }: { d: DiagramFull; focus: string[]
         <>
           <ProposalList
             items={proposals.data ?? []}
-            canDecide={!customer}
+            canDecide={!customer && !guard.archived}
             busy={actions.decide.isPending}
             onDecide={(proposalId, decision) => actions.decide.mutate({ kind: 'diagram', id: d.id, proposalId, decision }, { onError: (e) => setMsg(e.message) })}
           />

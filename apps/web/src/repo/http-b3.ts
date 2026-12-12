@@ -186,7 +186,7 @@ export function makeSearch(c: HttpClient): SearchRepo {
       if (p.to) qs.push(`to=${p.to}`)
       if (p.sort && p.sort !== 'relevance') qs.push(`sort=${p.sort}`)
       const r = await c.request('GET', `/search?${qs.join('&')}`, { schema: SearchResponse })
-      return r.ok ? succeed({ items: r.data.items.map(hit), total: r.data.total, counts: r.data.counts }) : r
+      return r.ok ? succeed({ items: r.data.items.map(hit), total: r.data.total, counts: r.data.counts, ...(r.data.capped ? { capped: true } : {}) }) : r
     },
   }
 }

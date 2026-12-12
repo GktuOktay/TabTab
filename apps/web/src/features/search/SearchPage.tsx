@@ -6,6 +6,10 @@ import { useAllProjects, useCustomerView } from '../../data'
 import { unwrap } from '../../data/records'
 import { DATA_SOURCE, repo, type SearchHitInfo, type SearchHitType } from '../../repo'
 import { Button, Combobox, cx, DateRange, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton, ToggleChip } from '../../ui'
+import { tf } from '../dashboard/copy'
+
+/** Sunucunun sayma sınırı (spec-0018 K-5); `capped` iken uygulanan sınır. */
+const SEARCH_CAP = 2000
 import { Marked } from './marked'
 import { stripMarks } from './marked.lib'
 import './search.css'
@@ -263,8 +267,9 @@ export function SearchPage() {
         ) : (
           <>
             <p className="sr-count small subtle" role="status">
-              {total} sonuç{total > PAGE_SIZE ? ` · ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + flat.length}` : ''}
+              {res.data?.capped ? tf('search.count.capped', { n: total }) : total} sonuç{total > PAGE_SIZE ? ` · ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + flat.length}` : ''}
             </p>
+            {res.data?.capped && <p className="small subtle" role="status">{tf('search.capped', { n: SEARCH_CAP })}</p>}
             <div id="sr-list" role="listbox" aria-label="Arama sonuçları" className={cx('sr-list', res.isFetching && 'busy')}>
               {groups.map((g) => (
                 <section key={g.type} className="sr-group" aria-label={`${TYPES[g.type].plural}, ${counts[g.type] ?? g.rows.length} sonuç`}>

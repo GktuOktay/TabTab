@@ -7,6 +7,7 @@ import type { Comment } from '@tabtab/domain'
 import type { Project } from '@tabtab/domain'
 import { TEAM_LABEL } from './labels'
 import { useResolvedLinks } from './hooks'
+import { t } from '../dashboard/copy'
 
 /** Neden zinciri: nereden geldi / neyi doğurdu. */
 export function CauseChain({ from, to }: { from: string[]; to: string[] }) {
@@ -20,7 +21,7 @@ export function CauseChain({ from, to }: { from: string[]; to: string[] }) {
         <ul className="qa-chain">
           {list.map((l) => (
             <li key={l.id}>
-              <Lozenge>{l.kind}</Lozenge> <Link to={l.to}>{l.key}</Link> <span>{l.title}</span>
+              <Lozenge>{l.kind}</Lozenge> {l.archived ? <><span>{l.key}</span> <Lozenge tone="def">{t('archive.link.label')}</Lozenge></> : <Link to={l.to}>{l.key}</Link>} <span>{l.title}</span>
             </li>
           ))}
         </ul>

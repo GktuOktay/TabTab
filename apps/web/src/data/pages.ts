@@ -8,7 +8,7 @@ import { keys } from './keys'
 // WP-18: sunucu tarafı süzme/sıralama/sayfalama (yalnız http). Sorgu anahtarı süzgeci içerir; süzgeç değişince önceki sonuç
 // (keepPreviousData) yenisi gelene dek ekranda kalır. Sunucu `total` döner: ekran "n / toplam" yazar, "Daha fazla" sonraki sayfayı ister.
 
-export type PagedKey = 'issues' | 'questions' | 'decisions' | 'specs' | 'approvals' | 'expectations'
+export type PagedKey = 'issues' | 'questions' | 'decisions' | 'specs' | 'approvals' | 'expectations' | 'notifications'
 
 const PAGERS: { [K in PagedKey]: PageFn<Migrated[K]> } = {
   issues: (p, c, l) => repo.issues.page(p, c, l),
@@ -17,6 +17,7 @@ const PAGERS: { [K in PagedKey]: PageFn<Migrated[K]> } = {
   specs: (p, c, l) => repo.specs.page(p, c, l),
   approvals: (p, c, l) => repo.approvals.page(p, c, l),
   expectations: (p, c, l) => repo.expectations.page(p, c, l),
+  notifications: (p, c, l) => repo.notifications.page(p, c, l),
 }
 
 export interface PagedList<T> {

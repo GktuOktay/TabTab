@@ -3,7 +3,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { Approval, Decision, DraftValue, Expectation, Project, Question, Report, TypedValue } from '@tabtab/domain'
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
-import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
+import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type ArchiveResult, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
 import { keys } from './keys'
 import { useMockTick } from './records'
 
@@ -14,6 +14,8 @@ const INLINE = new Set(['webauthn_cancelled', 'webauthn_failed', 'webauthn_exist
 export interface Actions {
   createProject(input: ProjectInput): Promise<Result<Project>>
   updateProject(id: string, patch: Partial<ProjectInput>): Promise<Result<Project>>
+  archiveProject(id: string): Promise<Result<ArchiveResult>>
+  unarchiveProject(id: string): Promise<Result<Project>>
   answerQuestion(id: string, input: AnswerInput): Promise<Result<Question>>
   requestClarification(id: string, text: string): Promise<Result<Question>>
   /** WP-12: tipli cevap ve yarım tur taslağı. */
@@ -51,6 +53,8 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
   return {
     createProject: w((i: ProjectInput) => repo.projects.create(i)),
     updateProject: w((id: string, p: Partial<ProjectInput>) => repo.projects.update(id, p)),
+    archiveProject: w((id: string) => repo.projects.archive(id), { all: true }),
+    unarchiveProject: w((id: string) => repo.projects.unarchive(id), { all: true }),
     answerQuestion: w((id: string, i: AnswerInput) => repo.questions.answer(id, i)),
     requestClarification: w((id: string, text: string) => repo.questions.clarify(id, text)),
     answerTyped: w((id: string, i: { value: TypedValue; comment?: string }) => repo.questions.answerTyped(id, i)),

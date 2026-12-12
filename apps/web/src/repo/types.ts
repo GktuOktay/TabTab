@@ -235,6 +235,8 @@ export interface ExpectationsRepo {
 
 export interface NotificationsRepo {
   list(): Promise<Result<AppNotification[]>>
+  /** Tek sayfa (`GET /notifications?limit&cursor`; yeniden eskiye). Mock modunda yok. */
+  page: PageFn<AppNotification>
   markRead(id: string): Promise<Result<null>>
   markAllRead(): Promise<Result<null>>
   /** WP-13: sunucu tarafı tercihler (kanal, sessiz saat, proje susturma). */
@@ -638,6 +640,8 @@ export interface SearchPage {
   total: number
   /** Tür süzgeci hariç diğer süzgeçlerle her türün sayısı. */
   counts: Record<string, number>
+  /** Sunucu eşleşmeyi sınırda kesti (spec-0018 K-5); `total` bu durumda alt sınırdır. Alan isteğe bağlı. */
+  capped?: boolean
 }
 export interface SearchRepo {
   /** Palet: ilk sayfa, kısa liste. */
@@ -773,6 +777,8 @@ export interface RefInfo {
   kind: 'question' | 'decision' | 'spec' | 'doc' | 'issue' | 'requirement' | 'goal' | 'delivery' | 'risk' | 'report'
   projectId: string
   visibility: 'customer' | 'internal'
+  /** Kaydın projesi arşivli (yalnız CEO yanıtında; spec-0018 D-5): bağlantı değil düz metin + etiket. Alan isteğe bağlı. */
+  archived?: boolean
 }
 export interface DeliveryContextInfo {
   issues: Array<{ id: string; key: string; title: string }>

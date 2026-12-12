@@ -10,6 +10,8 @@ export interface SpecLink {
   key: string
   title: string
   to: string
+  /** Başka projedeki arşivli kayıt: düz metin + etiket (spec-0018 D-5). */
+  archived?: boolean
 }
 export interface SpecRelated {
   links: { from: SpecLink[]; to: SpecLink[] }
@@ -60,8 +62,8 @@ function useHttpSpecRelated(spec: SpecView | undefined): SpecRelated {
     const pick = (list: string[]): SpecLink[] =>
       list.flatMap((id) => {
         const r = byId.get(id)
-        if (r?.kind === 'question') return [{ key: r.key, title: r.title, to: `/sorular/${r.id}` }]
-        if (r?.kind === 'decision') return [{ key: r.key, title: r.title, to: `/kararlar/${r.id}` }]
+        if (r?.kind === 'question') return [{ key: r.key, title: r.title, to: `/sorular/${r.id}`, archived: r.archived }]
+        if (r?.kind === 'decision') return [{ key: r.key, title: r.title, to: `/kararlar/${r.id}`, archived: r.archived }]
         return []
       })
     return { links: { from: pick(spec.links.from), to: pick(spec.links.to) }, issues }

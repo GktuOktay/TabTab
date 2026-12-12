@@ -230,6 +230,7 @@ export function createMockRepo(): Repo {
       },
     },
     notifications: {
+      page: UNSUPPORTED,
       list: async () => succeed(st().notifications),
       markRead: async (id) => {
         st().markNotificationRead(id)

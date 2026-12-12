@@ -50,12 +50,12 @@ beforeEach(() => {
       const u = new URL(request.url)
       calls.push(u.searchParams)
       if (mode === 'error') return HttpResponse.json({ type: 'urn:tabtab:problem:internal', title: 'x', status: 500, code: 'internal', detail: 'iç' }, { status: 500 })
-      if (u.searchParams.get('q') === 'yokboyle') return HttpResponse.json({ items: [], total: 0, counts: {} })
+      if (u.searchParams.get('q') === 'yokboyle') return HttpResponse.json({ items: [], total: 0, counts: {}, capped: false })
       const t = u.searchParams.get('type')
       const only = t && t.split(',').length < 7 ? t : null // tüm türler (sohbet hariç) = süzgeçsiz
       const items = only ? ALL.filter((h) => only.split(',').includes(h.type)) : ALL
       const off = Number(u.searchParams.get('offset') ?? 0)
-      return HttpResponse.json({ items: off ? [] : items, total: off || only ? items.length : 45, counts: { issue: 1, document: 1, chat: 1 } })
+      return HttpResponse.json({ items: off ? [] : items, total: off || only ? items.length : 45, counts: { issue: 1, document: 1, chat: 1 }, capped: false })
     }),
   )
 })

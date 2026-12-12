@@ -1,3 +1,4 @@
+import { LIST_TRUNCATED_TEXT } from './messages'
 import {
   AgentView,
   Approval as ApprovalSchema,
@@ -48,7 +49,6 @@ import { webauthnError, webauthnGet } from './webauthn'
 export const MAX_PAGES = 20
 /** Tam liste sınırı aşıldığında verilen hata kodu (spec 0018 REQ-13); `messages.ts` anahtarı T-6'da gelir, o zamana dek `reason` okunur Türkçe metindir. */
 export const LIST_TRUNCATED = 'list.truncated'
-const LIST_TRUNCATED_TEXT = 'Liste çok büyük; tamamı yüklenemedi. Süzgeç kullanın.'
 const enc = encodeURIComponent
 
 /** Tüm sayfaları toplar (`limit=200`, en çok 20 sayfa). Sınıra varıp imleç kalırsa kesik veri DÖNMEZ: `list.truncated` hatası verir. */
@@ -456,6 +456,7 @@ export function makeExpectations(c: HttpClient): ExpectationsRepo {
 export function makeNotifications(c: HttpClient): NotificationsRepo {
   return {
     list: () => fetchAll(c, '/notifications', NotificationPage, toNotification),
+    page: (params, cursor, limit) => fetchPage(c, '/notifications', NotificationPage, toNotification, params, cursor, limit),
     async markRead(id) {
       const r = await c.request('POST', '/notifications:mark-read', { body: { ids: [id] }, schema: MarkReadResponse })
       return r.ok ? succeed(null) : r
