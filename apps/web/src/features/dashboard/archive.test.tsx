@@ -11,6 +11,8 @@ import { useFlagStore } from '../../ui/flags'
 import { ArchiveDialog } from './ArchiveDialog'
 import { ArchiveBanner } from './archiveGuard'
 import { ProjectsPage } from './ProjectsPage'
+import { ProjectCard } from './ProjectInfo'
+import type { ProjectStats } from './mocks'
 import { t, tf } from './copy'
 
 const COUNTS: ArchivePreview = { openQuestions: 3, pendingApprovals: 1, pendingSignatures: 1, activeClaims: 2 }
@@ -246,7 +248,9 @@ describe('kayıt sayfaları: afiş + yazma denetimi yok (AC-9)', () => {
 /* Envanter: kayıt sayfaları tek `useArchivedGuard` kancasını ve `ArchiveBanner`'ı çağırır (AC-9; T-6 dosya listesi + http sayfaları). Yeni kayıt sayfası = listeye ekle. */
 const SOURCES = import.meta.glob<string>(['../specs/*.tsx', '../issues/*.tsx', '../questions/*.tsx', '../b3/*.tsx', '../../app/ProjectPage.tsx', '!../**/*.test.*'], { query: '?raw', import: 'default', eager: true })
 const MUST_GUARD = ['specs/DocDetailPage.tsx', 'specs/SpecDetailPage.tsx', 'specs/ApprovalsPage.tsx', 'issues/IssueDetailPage.tsx', 'questions/QuestionDetailPage.tsx', 'questions/DecisionDetailPage.tsx', 'questions/QuestionRoundPage.tsx', 'b3/DocsHttpPage.tsx', 'b3/ArchitectureHttpPage.tsx', 'ProjectPage.tsx']
-const srcOf = (file: string) => Object.entries(SOURCES).find(([k]) => k.endsWith(`/${file}`))?.[1] ?? ''
+// Yorum satırları (satır, blok ve JSX yorumları) envantere sayılmaz: yorumlanmış afiş testi geçirmemeli.
+const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+const srcOf = (file: string) => stripComments(Object.entries(SOURCES).find(([k]) => k.endsWith(`/${file}`))?.[1] ?? '')
 
 describe('useArchivedGuard envanteri (AC-9)', () => {
   it.each(MUST_GUARD)('%s useArchivedGuard çağırır ve ArchiveBanner çizer', (file) => {
@@ -254,5 +258,77 @@ describe('useArchivedGuard envanteri (AC-9)', () => {
     expect(src, file).toBeTruthy()
     expect(src).toMatch(/useArchivedGuard\(/)
     expect(src).toMatch(/<ArchiveBanner /)
+  })
+})
+
+describe('envanter yorum satırı süzgeci', () => {
+  it('yorumlanmış afiş ve kanca sayılmaz', () => {
+    const src = "// <ArchiveBanner projectId={x} />\n/* useArchivedGuard(x) */\n{/* <ArchiveBanner /> */}\nconst a = 1"
+    expect(stripComments(src)).not.toMatch(/<ArchiveBanner /)
+    expect(stripComments(src)).not.toMatch(/useArchivedGuard\(/)
+    expect(stripComments('const u = "http://x"; <ArchiveBanner a />')).toMatch(/<ArchiveBanner /)
+  })
+})
+
+describe('odak yönetimi (tasarım §odak)', () => {
+  it('Arşivle başarısından sonra odak afişteki "Arşivden çıkar"a taşınır; arşivden çıkınca proje başlığına', async () => {
+    render(<MemoryRouter initialEntries={['/projeler/sr?t=ayarlar']}><AppTree /></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: t('archive.action.archive') }))
+    const dialog = await screen.findByRole('dialog', { name: t('archive.confirm.title') })
+    const submit = within(dialog).getByRole('button', { name: t('archive.confirm.submit') }) as HTMLButtonElement
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    fireEvent.click(submit)
+    const undo = await screen.findByRole('button', { name: t('archive.action.unarchive') })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    fireEvent.click(undo)
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('archive.action.unarchive') })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(proj('sr').title, { selector: 'b' })))
+  })
+})
+
+describe('arşivli spec sayfası: paragraf yorum düğmeleri (AC-9)', () => {
+  it('etkin projede "yorum ekle" düğmeleri var; arşivlenince çizilmez', async () => {
+    const id = useStore.getState().specs.find((x) => x.projectId === 'sr')!.id
+    render(<MemoryRouter initialEntries={[`/specler/${id}`]}><AppTree /></MemoryRouter>)
+    expect((await screen.findAllByRole('button', { name: /Paragraf \d+: yorum ekle/ })).length).toBeGreaterThan(0)
+    archiveStore()
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: /yorum ekle/ })).toEqual([]))
+  })
+})
+
+describe('afiş yerleşimi (375 px)', () => {
+  it('simge ve metin aynı sarmalayıcıda: satır kırılınca birlikte kalır', () => {
+    archiveStore()
+    render(<MemoryRouter><ArchiveBanner projectId="sr" /></MemoryRouter>)
+    const text = screen.getByText(t('archive.banner'))
+    expect(text.parentElement!.querySelector('svg')).not.toBeNull()
+    expect(text.parentElement).not.toBe(screen.getByRole('status'))
+  })
+})
+
+describe('arşivli kart ve satır (rozet, sayaçlar)', () => {
+  const ZERO: ProjectStats = { phase: undefined, progress: 0, openIssues: 0, questions: 0, signatures: 0, approvals: 0, riskCount: 0, maxRisk: 0, riskLabel: 'Yok', missing: true }
+  const card = (p: Project, stats: ProjectStats) => render(<MemoryRouter><ProjectCard p={p} stats={stats} href={<a href="/x">{p.title}</a>} /></MemoryRouter>)
+
+  it('arşivli kartta yalnız archive.badge var, "Arşiv" durum rozeti yok', () => {
+    card({ ...proj(), status: 'archived' }, ZERO)
+    expect(screen.getByText(t('archive.badge'))).toBeTruthy()
+    expect(screen.queryByText('Arşiv', { exact: true })).toBeNull()
+  })
+
+  it('özet yoksa arşivli kartta sayaç, ilerleme halkası ve faz satırı çizilmez', () => {
+    const p = { ...proj(), status: 'archived' as const }
+    card(p, ZERO)
+    expect(screen.queryByRole('group', { name: 'Sayaçlar' })).toBeNull()
+    expect(screen.queryByText('Açık soru')).toBeNull()
+    expect(screen.queryByText('Aktif faz yok')).toBeNull()
+    expect(screen.queryByText(/açık iş/)).toBeNull()
+    expect(screen.queryByLabelText(`${p.title} faz ilerleme`)).toBeNull()
+  })
+
+  it('kontrol: etkin projede aynı özet sayaçları çizer', () => {
+    card(proj(), { ...ZERO, missing: undefined })
+    expect(screen.getByRole('group', { name: 'Sayaçlar' })).toBeTruthy()
+    expect(screen.getByText('Aktif faz yok')).toBeTruthy()
   })
 })

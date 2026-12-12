@@ -13,6 +13,10 @@ import './dashboard.css'
 import { PageGuideButton } from '../tour/PageGuideButton'
 
 type Row = Project & { sum: ProjectStats }
+/** Özeti olmayan arşivli satır: sayılar bilinmiyor (0 değil); sıralamada boş değer sona gider. */
+const unknown = (r: Row) => !!r.sum.missing && isArchivedProject(r)
+const num = (r: Row, v: number) => (unknown(r) ? undefined : v)
+const DASH = '-'
 type View = 'cards' | 'list'
 
 const SPEC: FilterSpec<Row> = {
@@ -26,8 +30,8 @@ const ARCHIVED_KEY = 'archived'
 const ACC = {
   updated: (r: Row) => r.updatedAt,
   created: (r: Row) => r.createdAt,
-  due: (r: Row) => r.sum.phase?.end,
-  priority: (r: Row) => r.sum.maxRisk,
+  due: (r: Row) => (unknown(r) ? undefined : r.sum.phase?.end),
+  priority: (r: Row) => num(r, r.sum.maxRisk),
   name: (r: Row) => r.title,
 }
 const FACETS: FacetDef[] = [
@@ -62,11 +66,11 @@ export function ProjectsPage() {
     )
   const cols: Column<Row>[] = [
     { key: 'name', header: 'Proje', sortValue: (r) => r.title, render: (r) => (<span className="u-display-inline-flex_gap-8_align-items-center"><ProjectDot projectId={r.id} /><Link to={`/projeler/${r.id}`}>{r.title}</Link></span>) },
-    { key: 's', header: 'Durum', sortValue: (r) => r.status, render: (r) => <span className="u-display-inline-flex_gap-8_align-items-center"><Lozenge tone={PROJECT_TONE[r.status]}>{PROJECT_STATUS[r.status]}</Lozenge>{isArchivedProject(r) && <Lozenge tone="def">{t('archive.badge')}</Lozenge>}</span> },
-    { key: 'due', header: 'Faz', hideOnSmall: true, sortValue: (r) => r.sum.phase?.end ?? '', render: (r) => `${r.sum.phase?.title ?? '-'} · %${r.sum.progress}` },
-    { key: 'q', header: 'Açık soru', align: 'right', sortValue: (r) => r.sum.questions, render: (r) => r.sum.questions },
-    { key: 'a', header: 'İmza/onay', align: 'right', sortValue: (r) => r.sum.approvals, render: (r) => r.sum.approvals },
-    { key: 'priority', header: 'Risk', hideOnSmall: true, sortValue: (r) => r.sum.maxRisk, render: (r) => r.sum.riskLabel },
+    { key: 's', header: 'Durum', sortValue: (r) => r.status, render: (r) => isArchivedProject(r) ? <Lozenge tone="def">{t('archive.badge')}</Lozenge> : <Lozenge tone={PROJECT_TONE[r.status]}>{PROJECT_STATUS[r.status]}</Lozenge> },
+    { key: 'due', header: 'Faz', hideOnSmall: true, sortValue: (r) => (unknown(r) ? undefined : (r.sum.phase?.end ?? '')), render: (r) => (unknown(r) ? DASH : `${r.sum.phase?.title ?? '-'} · %${r.sum.progress}`) },
+    { key: 'q', header: 'Açık soru', align: 'right', sortValue: (r) => num(r, r.sum.questions), render: (r) => (unknown(r) ? DASH : r.sum.questions) },
+    { key: 'a', header: 'İmza/onay', align: 'right', sortValue: (r) => num(r, r.sum.approvals), render: (r) => (unknown(r) ? DASH : r.sum.approvals) },
+    { key: 'priority', header: 'Risk', hideOnSmall: true, sortValue: (r) => num(r, r.sum.maxRisk), render: (r) => (unknown(r) ? DASH : r.sum.riskLabel) },
     { key: 'updated', header: 'Güncellenme', hideOnSmall: true, sortValue: (r) => r.updatedAt, render: (r) => <RelativeTime value={r.updatedAt} /> },
   ]
   return (

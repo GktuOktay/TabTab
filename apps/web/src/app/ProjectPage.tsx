@@ -1,10 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Card, ProjectBadge, TabPanel, Tabs, LoadingState } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
 import { PROJECT_STATUS, useProjectStats } from '../features/dashboard/mocks'
 import { useCustomerView, useProjectLookup } from '../data'
-import { ArchiveBanner, useArchivedGuard } from '../features/dashboard/archiveGuard'
+import { ARCHIVE_UNARCHIVE_ID, ArchiveBanner, useArchivedGuard } from '../features/dashboard/archiveGuard'
 import { ArchiveDialog } from '../features/dashboard/ArchiveDialog'
 import { t } from '../features/dashboard/copy'
 import { lazyPage } from './lazyPage'
@@ -33,6 +33,17 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const guard = useArchivedGuard(projectId)
   const list = useMemo(() => (project ? [project] : []), [project])
   const stats = useProjectStats(list)
+  // Odak: Arşivle tetikleyicisi arşivlenince kalkar, "Arşivden çıkar" düğmesi de çıkarınca kalkar; odak gövdeye düşmesin (tasarım §odak).
+  const titleRef = useRef<HTMLElement>(null)
+  const focusedFor = useRef(guard.archived)
+  useEffect(() => {
+    if (archiving || focusedFor.current === guard.archived) return
+    focusedFor.current = guard.archived
+    const a = document.activeElement
+    if (a && a !== document.body) return // odak başka yerde (ör. başka sekmeden gelen olay): çalma
+    const target = guard.archived ? document.getElementById(ARCHIVE_UNARCHIVE_ID) : titleRef.current
+    target?.focus()
+  }, [guard.archived, archiving])
   if (!project) return loading ? <LoadingState /> : <>{notFound}</>
   const raw = params.get('t')
   const tab = TABS.some((t) => t.id === raw) ? (raw as string) : 'ozet'
@@ -48,7 +59,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
     <>
       <div className="row u-margin-bottom-12_gap-12">
         <ProjectBadge short={project.short} color={project.color} logo={project.logo} />
-        <b>{project.title}</b>
+        <b ref={titleRef} tabIndex={-1} className="proj-title">{project.title}</b>
         <Link to="/projeler" className="subtle small">
           Tüm projeler
         </Link>
@@ -81,7 +92,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
             <br />
             <b>Depo:</b> {project.repo || '-'}
             <br />
-            <b>Durum:</b> {PROJECT_STATUS[project.status]}
+            <b>Durum:</b> {guard.archived ? t('archive.badge') : PROJECT_STATUS[project.status]}
           </p>
           <div className="row u-margin-bottom-12_gap-12">
             <Button variant="subtle" onClick={() => setExporting(true)}>Projeyi dışa aktar</Button>

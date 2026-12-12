@@ -229,7 +229,7 @@ export function SpecDetailPage() {
                 <span>İmzadan sonra {changedAfterSign} paragraf değişti (işaretli). İmza v{spec.signature?.version ?? spec.version} metnine bağlıdır.</span>
               </div>
             )}
-            <SpecBody spec={spec} showMeta={!customerView} />
+            <SpecBody spec={spec} showMeta={!customerView} readOnly={guard.archived} />
           </TabPanel>
           <TabPanel idPrefix="spec" id="duz" value={tab}>
             <p className="sp-note u-margin-top-0">Sunucunun özetlediği (SHA-256) baytların düz metni: imza bu metne bağlanır.</p>

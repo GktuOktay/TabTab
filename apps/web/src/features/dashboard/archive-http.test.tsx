@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
@@ -115,5 +115,70 @@ describe('bildirim sayfası tek sayfa + "Daha fazla yükle" (REQ-13)', () => {
     expect(await screen.findByText('İkinci sayfa')).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Daha fazla yükle' })).toBeNull())
     expect(calls('/notifications').filter((u) => u.searchParams.get('limit') === '200')).toEqual([])
+  })
+})
+
+describe('arşivle / arşivden çıkar sonrası önbellek (aynı sekme)', () => {
+  it('sayfa yenilenmeden: proje listesi, ayrıntı ve sayaçlar yeniden okunur; afiş çıkar ve kalkar', async () => {
+    let archived = false
+    const rec = () => project(P1, { title: 'Sunucu Projesi', ...(archived ? { status: 'archived', archivedAt: AT } : {}) })
+    const cur = () => ({ ...rec(), links: [] })
+    server.use(
+      http.get(`${B}/projects`, () => HttpResponse.json(page(archived ? [] : [cur()]))),
+      http.get(`${B}/projects/${P1}`, () => HttpResponse.json(cur(), { headers: { ETag: `W/"${P1}:3"` } })),
+      http.get(`${B}/projects/${P1}/archive-preview`, () => HttpResponse.json({ openQuestions: 0, pendingApprovals: 0, pendingSignatures: 0, activeClaims: 0 })),
+      http.patch(`${B}/projects/${P1}`, async ({ request }) => {
+        archived = ((await request.json()) as { status: string }).status === 'archived'
+        return HttpResponse.json({ ...rec(), ...(archived ? { archiveCounts: { openQuestions: 0, pendingApprovals: 0, pendingSignatures: 0, activeClaims: 0 } } : {}) }, { headers: { ETag: `W/"${P1}:4"` } })
+      }),
+    )
+    await mount(`/projeler/${P1}?t=ayarlar`)
+    fireEvent.click(await screen.findByRole('button', { name: COPY['archive.action.archive'] }))
+    const dialog = await screen.findByRole('dialog', { name: COPY['archive.confirm.title'] })
+    const submit = within(dialog).getByRole('button', { name: COPY['archive.confirm.submit'] })
+    await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false))
+    const before = { list: calls('/projects').length, counters: calls('/counters').length }
+    fireEvent.click(submit)
+    const undo = await screen.findByRole('button', { name: COPY['archive.action.unarchive'] })
+    await waitFor(() => expect(screen.queryByRole('button', { name: COPY['archive.action.archive'] })).toBeNull())
+    expect(calls('/projects').length).toBeGreaterThan(before.list)
+    expect(calls('/counters').length).toBeGreaterThan(before.counters)
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    fireEvent.click(undo)
+    expect(await screen.findByRole('button', { name: COPY['archive.action.archive'] })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: COPY['archive.action.unarchive'] })).toBeNull()
+  })
+})
+
+describe('arşivli proje, sunucu özeti yokken (kart ve liste)', () => {
+  it('sayaçlar 0 diye çizilmez; etkin projenin sayaçları kalır', async () => {
+    const SUM = { projectId: P1, phase: null, openIssues: 5, questions: 4, signatures: 0, approvals: 0, riskCount: 0, maxRisk: 0 }
+    server.use(
+      http.get(`${B}/projects`, ({ request }) =>
+        HttpResponse.json(page(new URL(request.url).searchParams.get('includeArchived') === 'true' ? [project(P1, { title: 'Etkin Proje' }), project(P2, { title: 'Arşivdeki', key: 'AR', short: 'AR', status: 'archived', archivedAt: AT })] : [project(P1, { title: 'Etkin Proje' })])),
+      ),
+      http.get(`${B}/projects/summary`, () => HttpResponse.json({ items: [SUM] })),
+    )
+    await mount('/projeler?qk=archived')
+    expect(await screen.findByText('Arşivdeki')).toBeTruthy()
+    await waitFor(() => expect(screen.getAllByRole('group', { name: 'Sayaçlar' })).toHaveLength(1))
+    expect(screen.getAllByText('Aktif faz yok')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('radio', { name: 'Liste' }))
+    const row = (await screen.findByRole('link', { name: 'Arşivdeki' })).closest('tr')!
+    expect(row.textContent).not.toMatch(/%0/)
+    expect(row.textContent).toContain(COPY['archive.badge'])
+    expect([...row.querySelectorAll('.loz')].map((e) => e.textContent)).toEqual([COPY['archive.badge']])
+  })
+})
+
+describe('bildirim sekmesi sayacı', () => {
+  it('okunmamış sayısı sunucu sayacından gelir, yüklenen sayfadan değil', async () => {
+    server.use(
+      http.get(`${B}/counters`, () => HttpResponse.json({ questions: 0, approvals: 0, expectations: 0, notifications: 37 })),
+      http.get(`${B}/notifications`, () => HttpResponse.json({ items: [notificationRec(uid(51), { title: 'Birinci sayfa' })], nextCursor: CUR, total: 200 })),
+    )
+    await mount('/bildirimler')
+    await screen.findByText('Birinci sayfa')
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Liste/ }).textContent).toContain('37'))
   })
 })

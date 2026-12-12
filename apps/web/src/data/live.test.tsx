@@ -122,6 +122,14 @@ describe('connectLive', () => {
     expect(k.some((x) => JSON.stringify(x).includes('whatever'))).toBe(false)
   })
 
+  it('record.changed project (başka sekmede arşivleme): projeler, tüm listeler/ayrıntılar, özetler ve sayaçlar yenilenir', async () => {
+    connectLive(qc, { EventSourceImpl: ES })
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    const k = keysInvalidated()
+    for (const want of [keys.projects, ['list'], ['detail'], ['sum'], keys.counters, keys.issueMeta]) expect(k).toContainEqual(want)
+  })
+
   it('record.changed issue_claim / agent: Ajanlar masası ve rozet sorguları (agentwork) yenilenir', async () => {
     connectLive(qc, { EventSourceImpl: ES })
     const es = FakeES.all[0]!

@@ -7,6 +7,8 @@ import { t, tf } from './copy'
 
 /** Afişin kimliği: kapalı denetimler `aria-describedby` ile buna bağlanır (tasarım notu §7). */
 export const ARCHIVE_BANNER_ID = 'archive-banner'
+/** "Arşivden çıkar" düğmesinin kimliği: arşivlemeden sonra odak buraya taşınır. */
+export const ARCHIVE_UNARCHIVE_ID = 'archive-unarchive'
 
 export interface ArchivedGuard {
   /** Projesi arşivli: ekleme/düzenleme/imza/cevap denetimleri çizilmez ya da `disabled` olur. */
@@ -42,10 +44,12 @@ export function ArchiveBanner({ projectId }: { projectId: string | undefined }) 
   return (
     <>
       <div className="cv-banner arc-banner" role="status" id={ARCHIVE_BANNER_ID}>
-        <Archive size={16} aria-hidden="true" />
-        <span>{t('archive.banner')}</span>
+        <span className="arc-msg">
+          <Archive size={16} aria-hidden="true" />
+          <span>{t('archive.banner')}</span>
+        </span>
         <span className="arc-grow" />
-        <Button size="sm" variant="secondary" loading={busy} onClick={() => void unarchive()}>
+        <Button id={ARCHIVE_UNARCHIVE_ID} size="sm" variant="secondary" loading={busy} onClick={() => void unarchive()}>
           {t('archive.action.unarchive')}
         </Button>
       </div>

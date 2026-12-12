@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import { useActions, useExpectations, useQuestions } from '../../data'
+import { useActions, useCounts, useExpectations, useQuestions } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Expectation, NotificationAction, Question } from '@tabtab/domain'
 import { useDashData } from './mocks'
@@ -50,17 +50,20 @@ function NotificationActions({ n, actions }: { n: AppNotification; actions: Noti
 function useMockNotificationData(): { notifications: AppNotification[] } {
   return useDashData()
 }
-type NotificationData = { notifications: AppNotification[]; hasMore: boolean; loadMore: () => void; fetching: boolean; error?: string }
+type NotificationData = { notifications: AppNotification[]; unread: number; hasMore: boolean; loadMore: () => void; fetching: boolean; error?: string }
 const NO_MORE = { hasMore: false, loadMore: () => undefined, fetching: false }
 /** Tek sayfa (100) + "Daha fazla yükle": tam liste çekilmez (REQ-13). */
 function useHttpNotificationData(): NotificationData {
   const { ids } = useScope()
   const l = useServerList('notifications', {}, { pageSize: 100 })
+  const counts = useCounts()
   const notifications = useMemo(() => l.rows.filter((n) => ids.includes(n.projectId)), [l.rows, ids])
-  return { notifications, hasMore: l.hasMore, loadMore: l.loadMore, fetching: l.fetching, ...(l.error ? { error: l.error } : {}) }
+  // Okunmamış sayısı yüklenen sayfadan değil sunucu sayacından (`/counters`, kapsama uyar).
+  return { notifications, unread: counts.notifications, hasMore: l.hasMore, loadMore: l.loadMore, fetching: l.fetching, ...(l.error ? { error: l.error } : {}) }
 }
 function useMockNotificationPage(): NotificationData {
-  return { ...useMockNotificationData(), ...NO_MORE }
+  const d = useMockNotificationData()
+  return { ...d, unread: d.notifications.filter((n) => !n.read).length, ...NO_MORE }
 }
 const useNotificationData: () => NotificationData = DATA_SOURCE === 'http' ? useHttpNotificationData : useMockNotificationPage
 
@@ -93,7 +96,7 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader title="Bildirimler" description="Sorular, onaylar ve bilgi mesajları ayrı durur." actions={tab === 'liste' ? <Button onClick={() => void markAll()}>Tümünü okundu say</Button> : undefined} />
-      <Tabs aria-label="Bildirim bölümleri" idPrefix="bld" value={tab} onChange={setTab} items={[{ id: 'liste', label: 'Liste', count: d.notifications.filter((n) => !n.read).length, countTone: 'e' }, { id: 'ayar', label: 'Ayarlar' }]} />
+      <Tabs aria-label="Bildirim bölümleri" idPrefix="bld" value={tab} onChange={setTab} items={[{ id: 'liste', label: 'Liste', count: d.unread, countTone: 'e' }, { id: 'ayar', label: 'Ayarlar' }]} />
       <TabPanel idPrefix="bld" id="liste" value={tab}>
         <div className="u-margin-top-12">
           <FilterBar value={filter} onChange={setFilter} facets={facets} projects={projects} quick={[{ key: 'urgent', label: 'Acil' }]} dateFilter searchLabel="Bildirimlerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />

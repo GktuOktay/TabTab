@@ -136,7 +136,14 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
         if (id) queue(['detail', pl, id])
       } else if (META_TYPES.has(t)) {
         queue(keys.issueMeta)
-        if (t === 'project') queue(keys.projects)
+        if (t === 'project') {
+          queue(keys.projects)
+          // Arşivleme/geri alma her modülün listesini, ayrıntısını, özetini ve sayacını değiştirir (sunucu arşivlileri gizler).
+          queue(['list'])
+          queue(['detail'])
+          queue(['sum'])
+          queue(keys.counters)
+        }
       }
     }
   }
