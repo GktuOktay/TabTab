@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -225,4 +225,37 @@ test('AC-6: this repo passes without --strict; local list file is ignored by git
   const r = run(mkRepo({ '.isolation-names.local': 'Quuxlandia\n' }));
   assert.equal(r.status, 1);
   assert.ok(r.lines.includes('isolation-gate: .isolation-names.local kural=file'));
+});
+
+// AC-7: static checks on the workflow file (no YAML parser: Node built-ins only)
+test('AC-7: isolation.yml is hardened and strict', () => {
+  const y = readFileSync(join(REPO_ROOT, '.github/workflows/isolation.yml'), 'utf8');
+  assert.match(y, /^ {2}isolation-gate:\s*$/m, 'job name');
+  const on = y.slice(y.indexOf('\non:'), y.indexOf('\npermissions:'));
+  assert.match(on, /push:\s*\n\s+branches: \[main, test, dev\]/);
+  assert.match(on, /pull_request:\s*\n\s+branches: \[main, test, dev\]/);
+  assert.ok(!/pull_request_target/.test(y));
+  assert.match(y, /^permissions:\s*\n {2}contents: read\s*$/m);
+  assert.match(y, /timeout-minutes: 5\b/);
+  assert.match(y, /actions\/checkout@[0-9a-f]{40}\s+# v\d/);
+  assert.match(y, /persist-credentials: false/);
+  const uses = y.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
+  assert.ok(uses.length >= 1);
+  for (const l of uses) assert.match(l, /uses: [\w./-]+@[0-9a-f]{40} +# v\d+/, l);
+  const secretLines = y.split('\n').filter((l) => l.includes('secrets.'));
+  assert.equal(secretLines.length, 1);
+  const gateStep = y.slice(y.indexOf('node scripts/isolation-gate.mjs'));
+  assert.ok(gateStep.includes('node scripts/isolation-gate.mjs --strict'));
+  assert.ok(gateStep.indexOf('secrets.') > 0 && gateStep.indexOf('env:') > 0 && gateStep.indexOf('env:') < gateStep.indexOf('secrets.'));
+  const calls = y.split('\n').filter((l) => /isolation-gate\.mjs(?!\.test)/.test(l) && !/\.test\.mjs/.test(l));
+  for (const l of calls) assert.ok(l.includes('--strict'), 'gate call without --strict');
+  assert.ok(y.includes('node --test scripts/isolation-gate.test.mjs'));
+  assert.ok(!/e2e|playwright/i.test(y));
+});
+
+// AC-8: the doc is Turkish and mentions the CEO steps; it passes the gate through the repo-wide scan above.
+test('AC-8: docs/yalitim-kapisi.md covers CEO steps, outside contributors and the optional pre-push example', () => {
+  const d = readFileSync(join(REPO_ROOT, 'docs/yalitim-kapisi.md'), 'utf8');
+  for (const k of ['TABTAB_ISOLATION_NAMES', '.isolation-names.local', 'TABTAB_ISOLATION_NAMES_FILE', '--strict', 'pre-push', 'isolation-gate']) assert.ok(d.includes(k), k);
+  assert.match(d, /dış katkı/i);
 });
