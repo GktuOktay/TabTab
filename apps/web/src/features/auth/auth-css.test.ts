@@ -38,9 +38,10 @@ const decls = (body: string) => body.split(';').map((d) => d.trim()).filter(Bool
 describe('auth.css hareket kuralları (spec-0013 AC-13, REQ-7/8)', () => {
   const kf = blocks(css).filter((b) => b.head.startsWith('@keyframes'))
 
-  it('en az 8 @keyframes bloğu var; yalnız transform/opacity/stroke-dashoffset/stroke-dasharray canlandırır', () => {
-    expect(kf.length).toBeGreaterThanOrEqual(8)
-    expect(kf.map((k) => k.head)).toContain('@keyframes auth-error-in')
+  it('@keyframes yalnız lp-* (6), card-rise, auth-error-in; yalnız transform/opacity/stroke-dashoffset/stroke-dasharray canlandırır', () => {
+    expect(kf.map((k) => k.head).sort()).toEqual(
+      ['@keyframes lp-blink', '@keyframes lp-draw', '@keyframes lp-fade', '@keyframes lp-pop', '@keyframes lp-show', '@keyframes lp-slide', '@keyframes card-rise', '@keyframes auth-error-in'].sort(),
+    )
     for (const k of kf) {
       for (const frame of blocks(k.body)) for (const [prop] of decls(frame.body)) expect(ALLOWED.has(prop), `${k.head}: ${prop}`).toBe(true)
     }
@@ -59,7 +60,7 @@ describe('auth.css hareket kuralları (spec-0013 AC-13, REQ-7/8)', () => {
     expect(found.length).toBeGreaterThan(0)
   })
 
-  const mustStop = ['.auth-art *', '.auth-enter .auth-card', '.auth-error']
+  const mustStop = ['.auth-panel *', '.auth-enter .auth-card', '.auth-error']
   const ctx = [
     ['OS reduce, full değil', '@media (prefers-reduced-motion: reduce)', ':root:not([data-motion="full"])'],
     ['reduced', '', ':root[data-motion="reduced"]'],
@@ -74,13 +75,18 @@ describe('auth.css hareket kuralları (spec-0013 AC-13, REQ-7/8)', () => {
     })
   }
 
-  it('giriş keyframe: yalnız from (both ile statik son durum); gecikme sınıfları art-d1..d4 var', () => {
-    for (const k of kf.filter((x) => /art-(draw|rise|pop)|card-rise|auth-error-in/.test(x.head))) expect(k.body).not.toMatch(/\bto\s*\{|100%/)
-    for (const c of ['art-d1', 'art-d2', 'art-d3', 'art-d4']) expect(css).toContain(`.${c}`)
+  it('giriş keyframe: yalnız from (both ile statik son durum; lp-blink hariç); gecikme sınıfları lp-d1..d13 var', () => {
+    for (const k of kf.filter((x) => /lp-(draw|show|fade|pop|slide)|card-rise|auth-error-in/.test(x.head))) expect(k.body, k.head).not.toMatch(/\bto\s*\{|100%/)
+    for (let i = 1; i <= 13; i++) expect(css).toContain(`.lp-d${i}`)
   })
 
-  it('.auth-page overflow-y:auto korunur; 880 px eşiği min-width ile', () => {
+  it('art-* kalıntısı yok; panel renkleri yalnız token (sabit renk yok)', () => {
+    expect(css).not.toMatch(/\bart-|auth-art|nf-art/)
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i)
+  })
+
+  it('.auth-page overflow-y:auto korunur; 900 px eşiği min-width ile', () => {
     expect(/\.auth-page\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/overflow-y:\s*auto/)
-    expect(css).toMatch(/@media \(min-width:\s*880px\)/)
+    expect(css).toMatch(/@media \(min-width:\s*900px\)/)
   })
 })
