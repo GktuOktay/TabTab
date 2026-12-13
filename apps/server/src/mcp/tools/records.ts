@@ -1,6 +1,6 @@
 import type { TypedValue } from '@tabtab/domain'
 import { notFound } from '../../core/errors.js'
-import { defineTool, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisible, type ToolDef } from '../registry.js'
 import {
   AckAnswersInput,
   AckAnswersOutput,
@@ -185,8 +185,8 @@ export const withdrawQuestion = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, reason }) => {
-    const cur = c.services.questions.get(c.principal, id).row
-    const w = c.services.questions.withdraw(wctx(c), id, { reason }, { id: cur.id, rowVersion: ifRowVersion })
+    const cur = readIfVisible(() => c.services.questions.get(c.principal, id).row)
+    const w = c.services.questions.withdraw(wctx(c), id, { reason }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     return { value: { status: 'withdrawn' as const, version: w.value.row.version }, summary: `${w.value.row.key} withdrawn`, auditId: w.auditId }
   },
 })

@@ -3,7 +3,7 @@ import type { AgentDeskItem, AgentWorkSettings, IssueClaim } from '@tabtab/api-c
 import type { z } from 'zod'
 import { notFound, ruleViolation, unwrap } from '../core/errors.js'
 import type { CoreDeps } from '../core/deps.js'
-import { assertProjectWritable, notArchivedSql, Scope } from '../core/scope.js'
+import { assertProjectWritable, notArchivedSql, projectArchivedError, Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import type { IssueRow } from '../work/rows.js'
@@ -229,6 +229,12 @@ export class AgentWorkService {
     const w = this.d.uow.write(ctx, (tx) => {
       const r = this.rowById(claimId)
       if (!r || r.agent_id !== agentId) throw notFound()
+      // Arşivleme kirayı bırakır; ajan "yeniden al" yerine gerçek nedeni görür (kapsam dışıysa 404). Arşivden çıkınca bırakılmış kira yine lease_expired verir.
+      const proj = this.d.db.prepare('SELECT p.id, p.code, p.visibility, p.archived_at FROM issue i JOIN project p ON p.id = i.project_id WHERE i.id = ?').get(r.issue_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+      if (proj && proj.archived_at !== null) {
+        if (!Scope.of(ctx.principal).forWriteGuard().canSeeProject(proj)) throw notFound()
+        throw projectArchivedError()
+      }
       if (r.released_at !== null) return { expired: true as const }
       const now = this.d.clock.nowIso()
       if (r.expires_at <= now) {

@@ -93,6 +93,7 @@ export function registerPlanningRoutes(app: FastifyInstance, deps: ApiDeps): voi
 
   read('reports', 'report', ListReportsQuery)
   create('reports', 'createReport', 'report', CreateReportInput, (c, i) => planning.createReport(c, i))
+  // POST /reports/:id::mark-read: arşivli projenin düz raporunda 409 project_archived (REQ-6); haftalık özet projesiz sayılır, işaretlenir.
   app.post(`/reports/:id(${KEY})::mark-read`, { config: { action: 'markReportRead', recordType: 'report', idem: 'optional' } }, async (request, reply) => {
     const match = ifMatchOf(request)
     const { row, body } = audited(reply, planning.markReportRead(writeCtx(request), param(request), match))

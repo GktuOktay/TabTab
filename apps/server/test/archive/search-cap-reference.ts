@@ -2,7 +2,7 @@ import type { Principal } from '@tabtab/domain'
 import type { Db } from '../../src/db/connection.js'
 import { placeholders } from '../../src/core/rowops.js'
 import type { Scope } from '../../src/core/scope.js'
-import { namedScope } from '../../src/summary/named-scope.js'
+import { namedScope } from '../../src/work/named-scope.js'
 import type { WorkRepo } from '../../src/work/repo.js'
 import { makeSnippet, markText, queryTerms } from '../../src/search/highlight.js'
 import { toMatchQuery } from '../../src/search/service.js'
@@ -45,6 +45,7 @@ export interface SearchResult {
   total: number
   counts: Record<string, number>
   capped: boolean
+  cappedTypes: SearchType[]
 }
 
 /** Tür tanımı: `from` birincil tablo `t` (+ birleşimler); sütun ifadeleri bu takma adlarla yazılır. */
@@ -173,14 +174,14 @@ export class ReferenceSearch {
   search(p: Principal, q: SearchInput): SearchResult {
     const match = toMatchQuery(q.q)
     const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0]))
-    if (!match) return { items: [], total: 0, counts, capped: false }
+    if (!match) return { items: [], total: 0, counts, capped: false, cappedTypes: [] }
     const { scope, ids: projects } = namedScope(this.repo, p, q.project)
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)
     const recent = q.sort === 'recent'
     const filters = { match, projects, status: q.status, from: q.from, to: q.to }
-    let capped = false
+    const cappedTypes: SearchType[] = []
     const rows: Array<Row & { type: SearchType }> = []
     for (const type of SEARCH_TYPES) {
       if (!this.typeAllowed(p, type)) continue
@@ -190,7 +191,7 @@ export class ReferenceSearch {
       const from = `FROM search_fts JOIN search_doc sd ON sd.id = search_fts.rowid AND sd.type = '${type}' JOIN ${d.from.replace(/^(\w+) t/, '$1 t ON t.id = sd.record_id')} WHERE ${w.sql}`
       const all = (this.db.prepare(`SELECT COUNT(*) AS c ${from}`).get(...w.params) as { c: number }).c
       counts[type] = Math.min(all, this.cap)
-      if (all > this.cap) capped = true
+      if (all > this.cap) cappedTypes.push(type)
       if (!selected.has(type) || counts[type] === 0) continue
       const order = recent ? `${d.date} DESC, rank` : `ROUND(rank, 1), ${d.date} DESC`
       const newest = all > this.cap ? `AND t.id IN (SELECT t.id ${from} ORDER BY ${d.date} DESC LIMIT ${this.cap})` : ''
@@ -219,6 +220,6 @@ export class ReferenceSearch {
         parentId: r.parent,
       }
     })
-    return { items, total, counts, capped }
+    return { items, total, counts, capped: cappedTypes.some((t) => selected.has(t)), cappedTypes }
   }
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { AppError } from '../../src/http/problem.js'
-import { ARCHIVED_PROJECT_IDS_SQL, Scope, assertProjectRowWritable, assertProjectWritable, isProjectArchived, notArchivedSql, ownNotArchivedSql } from '../../src/core/scope.js'
+import { ARCHIVED_PROJECT_IDS_SQL, Scope, assertProjectRowWritable, assertProjectWritable, isProjectArchived, notArchivedSql } from '../../src/core/scope.js'
 import { workEnv, type WorkEnv } from '../work/env.js'
 
 // spec-0018 K-1: arşiv süzgeci Scope içinde, varsayılan gizle.
@@ -75,9 +75,7 @@ describe('K-1 Scope.where arşiv koşulu', () => {
   })
 
   it('proje tablosunun kendisi (isProject): kendi archived_at sütunu süzülür', () => {
-    expect(Scope.of(CEO).where({ project: 'p.id', code: 'p.code', visibility: 'p.visibility' }, { isProject: true }).sql).toBe(ownNotArchivedSql('p'))
-    expect(ownNotArchivedSql('p')).toBe('p.archived_at IS NULL')
-    expect(ownNotArchivedSql()).toBe('archived_at IS NULL')
+    expect(Scope.of(CEO).where({ project: 'p.id', code: 'p.code', visibility: 'p.visibility' }, { isProject: true }).sql).toBe('p.archived_at IS NULL')
     expect(Scope.of(CEO).where({ project: 'id' }, { isProject: true }).sql).toBe('archived_at IS NULL')
     expect(Scope.of(CEO).withArchived().where({ project: 'p.id' }, { isProject: true }).sql).toBe('1 = 1')
   })

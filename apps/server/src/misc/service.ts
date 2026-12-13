@@ -75,7 +75,7 @@ export class MiscService {
 
   constructor(private readonly d: CoreDeps) {
     this.repo = new MiscRepo(d.db)
-    d.notifications.registerCounter('expectations', (p, ids) => this.repo.openExpectationCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('expectations', (p, ids, named) => this.repo.openExpectationCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== beklenen ===================== */
@@ -252,6 +252,9 @@ export class MiscService {
     // Kimlikle açılan başlangıç düğümü arşivliyse yalnız CEO görür (REQ-4); komşular her zaman gizle kipiyle çözülür.
     const start = this.repo.node(scope.withArchived(), type, ref)
     if (!start) throw notFound()
+    // Başlangıç arşivli projedeyse (CEO) aynı projenin komşuları da döner (soru/karar komşuluğuyla aynı kural); başka arşivli proje gizli kalır.
+    const archivedPid = this.repo.archivedProjectOf(type, start.id)
+    const sameArchived = archivedPid ? scope.withArchived().narrow([archivedPid]) : null
     const nodes = new Map([[start.id, start]])
     const edges = new Map<string, { from: string; to: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }>()
     let frontier: Array<{ type: NodeType; id: string }> = [{ type, id: start.id }]
@@ -264,7 +267,7 @@ export class MiscService {
           let node = nodes.get(other.id)
           if (!node && !seen.has(other.id)) {
             seen.add(other.id)
-            const found = this.repo.node(scope, other.type, other.id)
+            const found = this.repo.node(scope, other.type, other.id) ?? (sameArchived ? this.repo.node(sameArchived, other.type, other.id) : null)
             if (found) {
               nodes.set(found.id, found)
               next.push(other)

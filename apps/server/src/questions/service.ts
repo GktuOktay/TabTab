@@ -76,7 +76,7 @@ const domainQuestion = (d: CoreDeps, r: QuestionRow): Pick<DQuestion, 'key' | 's
 
 export class QuestionService {
   constructor(private readonly d: CoreDeps) {
-    d.notifications.registerCounter('questions', (p, ids) => d.questions.openQuestionCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('questions', (p, ids, named) => d.questions.openQuestionCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== okuma ===================== */

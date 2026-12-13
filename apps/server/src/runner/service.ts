@@ -79,6 +79,11 @@ export class RunnerService {
     assertProjectRowWritable(p)
   }
 
+  private canWriteLookup(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
+    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    return p !== undefined && Scope.of(agent).forWriteGuard().canSeeProject(p)
+  }
+
   /** Ajan token'ının proje listesi kod ya da id içerebilir (`Scope` ile aynı kural). */
   private sees(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
     const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
@@ -258,6 +263,7 @@ export class RunnerService {
     if (text.length > SUMMARY_MAX_CHARS) throw validation({ path: 'summary', code: 'too_long' })
     const item = this.resolveItem(agent, ref)
     return this.d.uow.write(ctx, (tx) => {
+      this.assertWritable(agent, item.projectId)
       const now = this.d.clock.nowIso()
       this.d.db
         .prepare(
@@ -270,12 +276,13 @@ export class RunnerService {
     })
   }
 
-  private resolveItem(agent: Extract<Principal, { kind: 'agent' }>, ref: string): { kind: ItemKind; id: string; key: string } {
+  private resolveItem(agent: Extract<Principal, { kind: 'agent' }>, ref: string): { kind: ItemKind; id: string; key: string; projectId: string } {
     const tables: Array<[ItemKind, string]> = [['issue', 'issue'], ['question', 'question'], ['spec', 'spec'], ['diagram', 'diagram'], ['approval', 'approval']]
     for (const [kind, table] of tables) {
       const rows = this.d.db.prepare(`SELECT id, key, project_id FROM ${table} WHERE key = ? OR id = ?`).all(ref, ref) as Array<{ id: string; key: string; project_id: string }>
-      const row = rows.find((r) => this.sees(agent, r.project_id))
-      if (row) return { kind, id: row.id, key: row.key }
+      // Yazma yolu: arşivli proje de bulunur (belirteç kapsamındaki ajan 409 project_archived alır); kapsam dışı hâlâ 404.
+      const row = rows.find((r) => this.canWriteLookup(agent, r.project_id))
+      if (row) return { kind, id: row.id, key: row.key, projectId: row.project_id }
     }
     throw notFound()
   }

@@ -38,13 +38,10 @@ export const ARCHIVED_PROJECT_IDS_SQL = '(SELECT id FROM project WHERE archived_
  */
 export const notArchivedSql = (projectCol: string): string => `(${projectCol} IS NULL OR ${projectCol} NOT IN ${ARCHIVED_PROJECT_IDS_SQL})`
 
-/** Proje tablosunun kendisi için koşul: `<alias>.archived_at IS NULL` (alias verilmezse yalnız `archived_at IS NULL`). */
-export const ownNotArchivedSql = (alias?: string): string => `${alias ? `${alias}.` : ''}archived_at IS NULL`
-
 /* ---------- yazma koruması (spec-0018 K-2) ---------- */
 
 /** `409 rule_violation` + `project_archived`. */
-export const projectArchivedError = () => ruleViolation('project_archived', 'The project is archived; unarchive it first.')
+export const projectArchivedError = () => ruleViolation('project_archived', 'Project is archived; writes are closed until the CEO unarchives it.')
 
 /** Proje satırı biliniyorsa: arşivliyse `409 project_archived` fırlatır. */
 export function assertProjectRowWritable(p: { archived_at: string | null }): void {

@@ -153,7 +153,8 @@ export class PlanningService {
   private cur<K extends Kind>(ctx: WriteCtx, kind: K, ref: string, match: IfMatch): RowByKind[K] {
     const row = this.repo.byRef(kind, Scope.of(ctx.principal).forWriteGuard(), ref)
     if (!row) throw notFound()
-    guardProjectWrite(this.d.repo, row)
+    // Haftalık özet projesizdir (barındıran proje yalnız teknik): barındıran arşivlense de özetin okundu işareti ve yenilemesi engellenmez.
+    if (!(kind === 'reports' && (row as { kind?: string }).kind === 'haftalik_ozet')) guardProjectWrite(this.d.repo, row)
     assertMatch(match, row)
     return row
   }

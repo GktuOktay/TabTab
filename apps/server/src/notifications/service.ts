@@ -137,7 +137,8 @@ export interface ListOptions {
   before?: { createdAt: string; id: string }
 }
 
-export type CounterProvider = (principal: Principal, projectIds?: readonly string[]) => number
+/** `named`: CEO tek proje adlandırdı (arşivli olabilir); sayaç o projeyi sayar (bildirim sayacıyla aynı kural, REQ-4). */
+export type CounterProvider = (principal: Principal, projectIds?: readonly string[], named?: boolean) => number
 
 export class NotificationService {
   private readonly counterProviders = new Map<'questions' | 'approvals' | 'expectations', CounterProvider>()
@@ -271,7 +272,7 @@ export class NotificationService {
     const vis = visibleClause(principal, named ? 'show' : 'hide')
     const proj = projectIds ? (projectIds.length ? { sql: ` AND project_id IN (${projectIds.map(() => '?').join(',')})`, params: [...projectIds] } : { sql: ' AND 0 = 1', params: [] }) : { sql: '', params: [] as string[] }
     const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND badge = 1 AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
-    const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds) ?? 0
+    const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds, named) ?? 0
     return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: unread }
   }
 

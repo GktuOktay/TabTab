@@ -143,7 +143,21 @@ describe('K-5 sınır', () => {
     for (const t of SEARCH_TYPES) expect(r.counts[t]).toBeLessThanOrEqual(CAP)
     expect(svc.search(CEO, { q: 'nadir' }).capped).toBe(false)
     expect(svc.search(CEO, { q: 'yaygin', project: ['CC'] }).capped).toBe(false)
-    expect(svc.search(CEO, { q: 'yokboylekelime' })).toMatchObject({ items: [], total: 0, capped: false })
+    expect(svc.search(CEO, { q: 'yokboylekelime' })).toMatchObject({ items: [], total: 0, capped: false, cappedTypes: [] })
+  })
+
+  it('capped yalnız SEÇİLİ türlerden biri kesildiyse true; cappedTypes seçili olsun olmasın kesilen her türü söyler', () => {
+    const all = new SearchService(w.env.db, repo).search(CEO, { q: 'yaygin' }).counts // sınırsız (veri 2000'in altında)
+    const nonzero = SEARCH_TYPES.filter((t) => all[t]! > 0)
+    const small = nonzero.reduce((a, t) => (all[t]! < all[a]! ? t : a))
+    const cap = all[small]!
+    const cut = nonzero.filter((t) => all[t]! > cap)
+    expect(cut.length).toBeGreaterThan(0)
+    const svc = new SearchService(w.env.db, repo, cap)
+    expect(svc.search(CEO, { q: 'yaygin', type: [cut[0]!] })).toMatchObject({ capped: true, cappedTypes: cut })
+    // seçili tür kesilmedi: sayfa "çok eşleşme" demez, ama diğer sekmelerin sayısı alt sınırdır ve cappedTypes bunu söyler
+    expect(svc.search(CEO, { q: 'yaygin', type: [small] })).toMatchObject({ capped: false, cappedTypes: cut, total: cap })
+    expect(svc.search(CEO, { q: 'yaygin', type: [small, cut[0]!] })).toMatchObject({ capped: true, cappedTypes: cut })
   })
 
   it('tam sınırdaki tür kesilmiş sayılmaz', () => {

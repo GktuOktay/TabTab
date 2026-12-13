@@ -256,7 +256,7 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "GET /reports": ['list', "liste/sayaç/özet/arama: arşivli gizli (T-2 hide-matrix)"],
   "POST /reports": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /reports/:id": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
-  "POST /reports/:id::mark-read": ['exempt', "okundu işareti: kullanıcı durumu"],
+  "POST /reports/:id::mark-read": ['mutation', "arşivli projenin raporunda 409; haftalık özet projesizdir (audit-round.test.ts)"],
   "PATCH /reports/:id/visibility": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /requirements": ['list', "liste/sayaç/özet/arama: arşivli gizli (T-2 hide-matrix)"],
   "POST /requirements": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],

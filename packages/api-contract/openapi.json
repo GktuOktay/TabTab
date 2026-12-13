@@ -11436,6 +11436,12 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "archived": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
@@ -15650,13 +15656,30 @@
           },
           "capped": {
             "type": "boolean"
+          },
+          "cappedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "question",
+                "decision",
+                "spec",
+                "document",
+                "diagram",
+                "chat",
+                "pin"
+              ]
+            }
           }
         },
         "required": [
           "items",
           "total",
           "counts",
-          "capped"
+          "capped",
+          "cappedTypes"
         ],
         "additionalProperties": false
       },

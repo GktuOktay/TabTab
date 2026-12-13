@@ -13,8 +13,8 @@ import { digestMarkdown, digestTitle } from './markdown.js'
 import { DEFAULT_TZ, isValidTz, parseWeekKey, previousWeek, weekOf, weekWindow, type IsoWeek } from './tz.js'
 
 // Haftalık CEO özeti: ISO hafta başına tek `report` kaydı (tür `haftalik_ozet`, dahili). Üretim idempotenttir (hafta anahtarı kısmi tekil
-// indekste), kayıt + denetim + bildirim tek işlemde yazılır. Özet çok projelidir; kayıt en eski aktif projeye bağlanır ama proje
-// süzgeci onu saklamaz ve ajana hiç görünmez (PlanningRepo).
+// indekste), kayıt + denetim + bildirim tek işlemde yazılır. Özet çok projelidir; kayıt en eski aktif projeye bağlanır ama projesiz sayılır:
+// proje süzgeci ve arşiv süzgeci onu saklamaz (barındıran proje arşivlense de CEO görür, yenileyebilir), ajana hiç görünmez (PlanningRepo).
 
 export type GenerateInput = z.infer<typeof GenerateDigestInput>
 export type DigestTrigger = 'manual' | 'job'

@@ -62,6 +62,8 @@ export interface ChatRefView {
   title: string
   status: string
   projectId: string
+  /** Arşivli projedeki kayıt: yalnız CEO'ya döner (ajan ve müşteri görünümünde bağ hiç dönmez). */
+  archived?: true
 }
 
 export interface MessageView {
@@ -368,8 +370,9 @@ export class ChatService {
     const row = this.d.db.prepare(`SELECT id, key, title, status, project_id FROM ${table} WHERE id = ?`).get(id) as { id: string; key: string; title: string; status: string; project_id: string } | undefined
     if (!row) return null
     const proj = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(row.project_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
-    if (!proj || !scope.canSeeProject(proj)) return null
-    return { type, id: row.id, key: row.key, title: row.title, status: row.status, projectId: row.project_id }
+    // CEO arşivli projedeki kaydın önizlemesini `archived: true` ile görür (GET /refs gibi); ajan ve müşteri görünümünde `withArchived` etkisizdir, bağ düşer.
+    if (!proj || !scope.withArchived().canSeeProject(proj)) return null
+    return { type, id: row.id, key: row.key, title: row.title, status: row.status, projectId: row.project_id, ...(proj.archived_at !== null ? { archived: true as const } : {}) }
   }
 
   /** Ekler: yazarın kendi yüklediği, bu kanalın projesine (DM/genelde projesiz) ait `attachment` dosyaları. */

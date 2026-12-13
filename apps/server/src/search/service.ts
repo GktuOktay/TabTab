@@ -2,7 +2,7 @@ import type { Principal } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
-import { namedScope } from '../summary/named-scope.js'
+import { namedScope } from '../work/named-scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { makeSnippet, markText, queryTerms } from './highlight.js'
 
@@ -61,6 +61,8 @@ export interface SearchResult {
   counts: Record<string, number>
   /** Süzgeçlerden geçen eşleşmesi sınırı aşan (sayısı sınırda duran) en az bir tür var. */
   capped: boolean
+  /** Eşleşmesi kesilen TÜM türler (seçili olsun olmasın): sekme sayısı bunlarda alt sınırdır. */
+  cappedTypes: SearchType[]
 }
 
 /** Türkçe noktasız/noktalı i: dizin ve sorgu aynı biçime indirilir (tetikleyiciler SQL'de aynısını yapar). */
@@ -319,7 +321,7 @@ export class SearchService {
 
   search(p: Principal, q: SearchInput): SearchResult {
     const match = toMatchQuery(q.q)
-    if (!match) return { items: [], total: 0, counts: Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0])), capped: false }
+    if (!match) return { items: [], total: 0, counts: Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0])), capped: false, cappedTypes: [] }
     // Tek okuma işlemi: aday, puan ve ayrıntı sorguları aynı anlık görüntüyü görür.
     return this.db.transaction(() => this.run(p, q, match))()
   }
@@ -357,6 +359,7 @@ export class SearchService {
         parentId: r.parent,
       }
     })
-    return { items, total, counts, capped: [...picked.values()].some((x) => x.capped) }
+    const cappedTypes = SEARCH_TYPES.filter((t) => picked.get(t)?.capped === true)
+    return { items, total, counts, capped: cappedTypes.some((t) => selected.has(t)), cappedTypes }
   }
 }

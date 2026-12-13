@@ -166,6 +166,12 @@ export class MiscRepo {
     return r ? { ...r, type } : null
   }
 
+  /** Arşivli projedeki düğümün proje kimliği (canlı projede ya da yoksa null): zincirde aynı arşivli projenin komşularını açmak için. */
+  archivedProjectOf(type: NodeType, id: string): string | null {
+    const r = this.db.prepare(`SELECT p.id FROM ${NODE_TABLES[type]} n JOIN project p ON p.id = n.project_id WHERE n.id = ? AND p.archived_at IS NOT NULL`).get(id) as { id: string } | undefined
+    return r?.id ?? null
+  }
+
   linksOf(type: NodeType, id: string): Array<{ from_type: NodeType; from_id: string; to_type: NodeType; to_id: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }> {
     return this.db.prepare('SELECT from_type, from_id, to_type, to_id, kind FROM record_link WHERE (from_type = ? AND from_id = ?) OR (to_type = ? AND to_id = ?)').all(type, id, type, id) as never
   }

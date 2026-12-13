@@ -12,7 +12,7 @@ const SKIP: Record<string, string> = {
   'POST /answers::ack': 'ajanın kendi okuma imleci (agent_answer_cursor); proje kaydı yazmaz, arşivle ilgisiz',
   'POST /penpot/links': 'Penpot adresi ve sahte fetch ister; qa-round1-penpot.test.ts arşivli projede 409 ve satır değişmezliğini sınar (DOĞRULANDI: bekçi kaldırılınca kırmızı)',
   'DELETE /penpot/links/:id': 'bağlantı tohumu Penpot adresi ve sahte fetch ister; qa-round1-penpot.test.ts 409 ve satırın kaldığını sınar (DOĞRULANDI)',
-  'POST /digests::generate': 'haftalık özet canlı bir projede barındırılır (yanıttaki projectId arşivli A değil; HO-<hafta> anahtarı) ve arşivli kayıtları dışarıda bırakır: arşivli projeye yazma değildir, 409 beklenmez',
+  'POST /digests::generate': 'haftalık özet projesizdir (HO-<hafta> anahtarı; barındıran proje yalnız teknik) ve içeriği arşivli projeleri dışarıda bırakır: arşivli projeye yazma değildir, barındıran arşivlense de 409 beklenmez; audit-round.test.ts sınar',
   'POST /projects/:id/git/webhook': 'HMAC önce doğrulanır (S-07), imzasız istek 401; arşiv davranışı git-skip.test.ts (git modülünün sahibi)',
 }
 

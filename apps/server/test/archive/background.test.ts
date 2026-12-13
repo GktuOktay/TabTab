@@ -98,8 +98,45 @@ describe('REQ-3,7 ajan masası ve list_available_work', () => {
     expect(waiting).not.toContain(s.sa.approval)
     expect(waiting).not.toContain(s.sa.spec)
     expect(waiting).not.toContain(s.sa.question)
-    const claim = await (await w.agent('dev2', ['read', 'write:issues'])).req('POST', `/issues/${s.sa.todo}/claim`, { body: {} })
-    expect([409, 404]).toContain(claim.statusCode)
+    // Gerçek kilit yolu (`/issues/:id/claim` rotası yoktur: kilit MCP claim_issue -> AgentWorkService.claim). Önce etkin proje (pozitif kontrol), sonra arşivli.
+    const dev2 = await w.agent('dev2', ['read', 'write:issues'])
+    const ctx = { principal: { kind: 'agent', agentId: 'dev2', tokenId: dev2.tokenId, scopes: ['read', 'write:issues'], projects: '*' } as Principal, requestId: null }
+    const ok = svc.claim(ctx, s.sl.todo)
+    expect(ok.value.renewed).toBe(false)
+    expect(ok.value.claim.issueId).toBe(s.sl.todo)
+    svc.release(ctx, ok.value.claim.id)
+    const claimsBefore = countRows(w, 'issue_claim')
+    let err: unknown
+    try {
+      svc.claim(ctx, s.sa.todo)
+    } catch (e) {
+      err = e
+    }
+    expect(err).toMatchObject({ status: 409, code: 'rule_violation', extra: { subcode: 'project_archived' } })
+    expect(countRows(w, 'issue_claim')).toBe(claimsBefore)
+  })
+
+  it('kalp atışı: arşivlemenin bıraktığı kilit project_archived verir; arşivden çıkınca geri gelmez (lease_expired)', async () => {
+    const s = await setup()
+    const svc = w.env.services.agentWork
+    const dev2 = await w.agent('dev2', ['read', 'write:issues'])
+    const ctx = { principal: { kind: 'agent', agentId: 'dev2', tokenId: dev2.tokenId, scopes: ['read', 'write:issues'], projects: '*' } as Principal, requestId: null }
+    const held = svc.claim(ctx, s.sa.todo).value.claim.id
+    expect(svc.renew(ctx, held).value.claim.id).toBe(held) // pozitif kontrol: etkin projede kalp atışı geçer
+    await s.archive()
+    const sub = (f: () => unknown): unknown => {
+      try {
+        f()
+      } catch (e) {
+        return (e as { status?: number; extra?: { subcode?: string }; detail?: string })
+      }
+      return null
+    }
+    expect(sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'project_archived' }, detail: 'Project is archived; writes are closed until the CEO unarchives it.' })
+    expect(svc.release(ctx, held).value).toEqual({ released: true, alreadyReleased: true }) // idempotent
+    await s.unarchive()
+    expect(sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'lease_expired' } })
+    expect(w.env.db.prepare('SELECT released_at IS NOT NULL AS r FROM issue_claim WHERE id = ?').get(held)).toEqual({ r: 1 })
   })
 })
 

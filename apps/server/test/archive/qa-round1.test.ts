@@ -119,3 +119,63 @@ describe('ilişki: yalnız hedef arşivli projede', () => {
     expect(w.env.db.prepare('SELECT COUNT(*) c FROM issue_relation').get()).toEqual({ c: 0 })
   })
 })
+
+describe('git eşitleme: okuma sırasında arşivleme', () => {
+  let w: GitEnv
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await w?.close()
+  })
+  const conn = (id: string) => w.env.db.prepare('SELECT last_sync_at, last_error, version FROM git_connection WHERE project_id = ?').get(id)
+  const commits = () => (w.env.db.prepare('SELECT COUNT(*) c FROM git_commit').get() as { c: number }).c
+  async function setup() {
+    w = await gitEnv()
+    const p = await w.project('SR')
+    const i = await w.issue(p.id, { title: 'Giriş' })
+    const repo = w.repo('sr', [`[${i.key}] giriş`])
+    expect((await w.ceo('PUT', `/projects/${p.id}/git`, { body: { repoPath: repo } })).statusCode).toBeLessThan(300)
+    // `reader` GitDeps içinde; sunucu servisinin özel alanına yalnız test erişir.
+    const reader = (w.env.services.git as unknown as { git: { reader: { log: (...a: unknown[]) => Promise<unknown> } } }).git.reader
+    return { p, reader }
+  }
+  const archivingAfterLog = (reader: { log: (...a: unknown[]) => Promise<unknown> }, id: string, fail = false) => {
+    const orig = reader.log.bind(reader)
+    vi.spyOn(reader, 'log').mockImplementation(async (...a: unknown[]) => {
+      const r = await orig(...a)
+      archiveDb(w, id)
+      if (fail) throw new Error('okuma hatası')
+      return r
+    })
+  }
+
+  it('reader.log sonrası arşivlenirse syncProject 409 project_archived; commit ve bağlantı satırı yazılmaz', async () => {
+    const { p, reader } = await setup()
+    const before = conn(p.id)
+    archivingAfterLog(reader, p.id)
+    await expect(w.env.services.git.syncProject(p.id)).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
+    expect(commits()).toBe(0)
+    expect(conn(p.id)).toEqual(before)
+  })
+
+  it('okuma hatası ile birlikte arşivlenirse yine project_archived; git_read_failed ve last_error yazılmaz', async () => {
+    const { p, reader } = await setup()
+    const before = conn(p.id)
+    archivingAfterLog(reader, p.id, true)
+    await expect(w.env.services.git.syncProject(p.id)).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
+    expect(conn(p.id)).toEqual(before)
+  })
+
+  it('yoklama sırasında arşivlenen proje hata değil atlama sayılır (failed 0, skipped); etkin projede aynı yol commit yazar', async () => {
+    const { p, reader } = await setup()
+    // pozitif kontrol: arşivlenmeden yoklama commit yazar
+    const live = await w.env.services.git.pollAll()
+    expect(live).toMatchObject({ ok: 1, failed: 0 })
+    expect(commits()).toBeGreaterThan(0)
+    const n = commits()
+    archivingAfterLog(reader, p.id, true)
+    w.env.db.prepare('UPDATE project SET archived_at = NULL WHERE id = ?').run(p.id)
+    const r = await w.env.services.git.pollAll()
+    expect(r).toMatchObject({ ok: 0, failed: 0, skipped: [{ projectId: p.id, result: 'skipped:project_archived' }] })
+    expect(commits()).toBe(n)
+  })
+})

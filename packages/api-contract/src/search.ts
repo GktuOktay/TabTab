@@ -52,7 +52,9 @@ export const SearchResponse = z
     total: z.number().int().min(0),
     /** Tür süzgeci hariç diğer süzgeçlerle her türün eşleşme sayısı (sekme sayıları); tür başına en çok 2000'de durur. */
     counts: z.record(z.string(), z.number().int().min(0)),
-    /** En az bir türde eşleşme sınırı aştı: o türde yalnız en yeni eşleşmeler sıralandı, sayısı sınırda durdu (spec-0018 K-5). */
+    /** SEÇİLİ türlerden en az biri sınırı aştı: o türde yalnız en yeni eşleşmeler sıralandı, sayısı sınırda durdu (spec-0018 K-5). */
     capped: z.boolean(),
+    /** Eşleşmesi kesilen TÜM türler (seçili olsun olmasın): sekme sayısı bu türlerde alt sınırdır. */
+    cappedTypes: z.array(SearchType),
   })
   .openapi('SearchResponse')
