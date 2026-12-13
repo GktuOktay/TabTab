@@ -4,7 +4,8 @@ import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, 
 import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '@tabtab/domain'
-import { verifyAnchors, verifyChain } from '../audit/verify.js'
+import type { VerifyJobResult } from '../jobs/handlers.js'
+import { workerExecutor, type JobExecutor } from '../jobs/worker.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
 import { AppError } from '../http/problem.js'
@@ -73,7 +74,14 @@ export const mapNotification = (n: NotificationRow, forAgent: boolean, actions: 
 export class MiscService {
   readonly repo: MiscRepo
 
-  constructor(private readonly d: CoreDeps) {
+  /** `GET /audit/verify` için uçuştaki iş: eşzamanlı çağrılar buna katılır. */
+  private verifyRun: { run: Promise<VerifyJobResult>; expected: number } | null = null
+  /** `GET /audit/facets` artımlı önbelleği: aktör -> eylemler; `lastSeq`/`lastId` son taranan satırı (DB değişimini yakalar). */
+  private facets_ = { lastSeq: 0, lastId: null as string | null, byActor: new Map<string, Set<string>>() }
+  private readonly exec: JobExecutor
+
+  constructor(private readonly d: CoreDeps, opts: { exec?: JobExecutor } = {}) {
+    this.exec = opts.exec ?? workerExecutor
     this.repo = new MiscRepo(d.db)
     d.notifications.registerCounter('expectations', (p, ids, named) => this.repo.openExpectationCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
@@ -140,7 +148,7 @@ export class MiscService {
 
   /* ===================== bildirim ===================== */
 
-  listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>): Page<ReturnType<typeof mapNotification>> {
+  listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>, projectIds?: readonly string[]): Page<ReturnType<typeof mapNotification>> {
     assertCursorShape(q.cursor, 1)
     const limit = q.limit
     let before: { createdAt: string; id: string } | undefined
@@ -150,7 +158,7 @@ export class MiscService {
     }
     const kinds = q.kind?.flatMap((k) => (k === 'bildirim' ? (['bildirim', 'beklenen'] as const) : [k]))
     const agent = p.kind === 'agent'
-    const rows = this.d.notifications.list(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}), limit: limit + 1, ...(before ? { before } : {}) })
+    const rows = this.d.notifications.list(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}), limit: limit + 1, ...(before ? { before } : {}), ...(projectIds ? { projectIds } : {}) })
     const more = rows.length > limit
     const slice = more ? rows.slice(0, limit) : rows
     const last = slice.at(-1)
@@ -228,17 +236,64 @@ export class MiscService {
 
   /* ===================== denetim ===================== */
 
-  /** Ajan yalnız kendi satırlarını görür (`actor_id = agentId`, §8.2). */
+  /** Ajan yalnız kendi satırlarını görür (`actor_id = agentId`, §8.2); istemcinin `actor` değeri ajan için yok sayılır. */
   listAudit(p: Principal, q: z.infer<typeof ListAuditQuery>): Page<ReturnType<typeof mapAudit>> {
-    assertCursorShape(q.cursor, 1)
-    const page = this.repo.listAudit({ ...q, ...(p.kind === 'agent' ? { actor: p.agentId } : {}) })
+    assertCursorShape(q.cursor, 3)
+    const { actor, action, ...rest } = q
+    const page = this.repo.listAudit({ ...rest, ...(action ? { action: action.split(',') } : {}), ...(p.kind === 'agent' ? { actor: [p.agentId] } : actor ? { actor: actor.split(',') } : {}) })
     return { ...page, items: page.items.map(mapAudit) }
   }
 
-  /** Zincir + çapa doğrulaması (§13, §20.8-4). */
-  verify(): { ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null } {
-    const chain = verifyChain(this.d.db)
-    const anchors = this.d.config.anchorsDir ? verifyAnchors(this.d.db, this.d.config.anchorsDir) : null
+  /** Süzgeç seçenekleri: aktörler indeksten, eylemler artımlı bellek önbelleğinden. Ajan yalnız kendi aktörünü/eylemlerini görür. */
+  auditFacets(p: Principal): { actors: string[]; actions: string[] } {
+    const c = this.facets_
+    const max = this.repo.maxAuditSeq()
+    if (c.lastSeq > 0 && (max < c.lastSeq || this.repo.auditIdAt(c.lastSeq) !== c.lastId)) {
+      c.byActor.clear()
+      c.lastSeq = 0
+      c.lastId = null
+    }
+    if (max > c.lastSeq) {
+      for (const r of this.repo.auditPairsAfter(c.lastSeq)) {
+        let set = c.byActor.get(r.actor_id)
+        if (!set) c.byActor.set(r.actor_id, (set = new Set()))
+        set.add(r.action)
+      }
+      c.lastSeq = max
+      c.lastId = this.repo.auditIdAt(max)
+    }
+    if (p.kind === 'agent') return { actors: c.byActor.has(p.agentId) ? [p.agentId] : [], actions: [...(c.byActor.get(p.agentId) ?? [])].sort() }
+    const actions = new Set<string>()
+    for (const set of c.byActor.values()) for (const a of set) actions.add(a)
+    return { actors: this.repo.distinctActors(), actions: [...actions].sort() }
+  }
+
+  /**
+   * Zincir + çapa doğrulaması (§13, §20.8-4), işçi iş parçacığında (`auditVerifyJob`, TAM zincir). Uçuştaki bir koşu varsa ona katılır:
+   * katılan çağrı, koşu başlamadan sonra yapılan değişikliği görmeyebilir (koşu başlangıç anının görüntüsüdür). İşçi yok/başarısız: 503.
+   */
+  async verify(): Promise<{ ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null }> {
+    let cur = this.verifyRun
+    if (!cur) {
+      // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
+      const expected = this.repo.auditCount()
+      const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir } : {})
+      cur = { run, expected }
+      this.verifyRun = cur
+      const clear = (): void => {
+        if (this.verifyRun === cur) this.verifyRun = null
+      }
+      run.then(clear, clear)
+    }
+    let r: VerifyJobResult
+    try {
+      r = await cur.run
+      if (r.chain.ok && r.chain.count < cur.expected) throw new Error(`worker checked ${r.chain.count} of ${cur.expected} rows`)
+    } catch (e) {
+      this.d.logger.error({ err: (e as Error).message }, 'audit verify worker failed')
+      throw new AppError(503, 'verify_unavailable', 'Verification unavailable', 'The audit verification worker is unavailable; no result was produced.', {}, { 'retry-after': '5' })
+    }
+    const { chain, anchors } = r
     const lastAnchor = anchors?.lastAnchorSeq != null && anchors.lastAnchorAt ? { seq: anchors.lastAnchorSeq, at: anchors.lastAnchorAt } : this.repo.lastAnchor()
     const broken = !chain.ok ? Math.max(chain.brokenAtSeq, 1) : anchors && !anchors.ok ? Math.max(anchors.mismatches[0]?.seq ?? 1, 1) : undefined
     return { ok: chain.ok && (anchors?.ok ?? true), checked: chain.count, ...(broken !== undefined ? { brokenAtSeq: broken } : {}), lastAnchor }

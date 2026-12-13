@@ -55,16 +55,7 @@ function fill(path: string, fx: Awaited<ReturnType<typeof setup>>): string {
   return path
 }
 
-/**
- * BİLİNEN AÇIK (CB-12 kapsamı dışı, raporlandı): `/dashboard/summary` yanıtındaki `notifications` dizisi `?project=` ile daraltılmıyor
- * (`ListNotificationsQuery` proje süzgeci almıyor; dashboard/service.ts `listNotifications` çağrısı `project` verir, yok sayılır).
- * Bu yüzden yalnız o uçta `notifications` sızıntı denetiminden çıkarılır; diğer her alan denetlenir.
- */
-const leakText = (path: string, text: string): string => {
-  if (path !== '/dashboard/summary') return text
-  const { notifications: _n, ...rest } = JSON.parse(text) as Json // eslint-disable-line @typescript-eslint/no-unused-vars
-  return JSON.stringify(rest)
-}
+const leakText = (_path: string, text: string): string => text
 
 /** OpenAPI `security` içinde agentBearer olmayan uçlar yalnız CEO oturumuna açıktır. */
 const CEO_ONLY = new Set(
@@ -131,6 +122,22 @@ describe('CB-12: ProjectFilter sınırı (6.000 karakter, 200 girdi)', () => {
     const qq = body<{ items: Json[] }>(await ag.req('GET', `/questions?${qs(sel)}`))
     expect(qq.items.map((x) => x.id)).toContain(fx.qa.id)
     expect(qq.items.every((x) => x.projectId === fx.a.id)).toBe(true)
+  })
+
+  it('CB-11: pano bildirimleri seçime uyar; projesiz bildirim kalır; LIMIT süzgeçten sonra', async () => {
+    const fx = await setup()
+    const ins = w.env.db.prepare("INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at) VALUES (?, 'bildirim', ?, '', ?, NULL, NULL, '/x', 'info', 0, 'internal', ?)")
+    ins.run(nextId(), 'PROJESIZ-BILDIRIM', null, '2026-01-01T00:00:00.000Z')
+    // B projesinin 35 yeni bildirimi: süzgeç LIMIT'ten sonra uygulansaydı A'nın bildirimi 30'luk pencerenin dışında kalırdı
+    for (let i = 0; i < 35; i++) ins.run(nextId(), `B-BILDIRIM-${i}`, fx.b.id, `2026-01-02T00:00:${String(i).padStart(2, '0')}.000Z`)
+    ins.run(nextId(), 'A-BILDIRIM', fx.a.id, '2026-01-01T00:00:01.000Z')
+    const sel = body<{ notifications: Json[] }>(await w.ceo('GET', `/dashboard/summary?project=${fx.a.id}`))
+    const titles = sel.notifications.map((n) => n.title)
+    expect(titles).toContain('PROJESIZ-BILDIRIM')
+    expect(titles).toContain('A-BILDIRIM')
+    expect(titles.some((t) => String(t).startsWith('B-BILDIRIM'))).toBe(false)
+    const all = body<{ notifications: Json[] }>(await w.ceo('GET', '/dashboard/summary'))
+    expect(all.notifications).toHaveLength(30)
   })
 
   it('arşiv kuralı: tek ad arşivli projeyi açar, 60 adlı seçim arşivliyi göstermez', async () => {

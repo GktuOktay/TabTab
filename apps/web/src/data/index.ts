@@ -20,8 +20,6 @@ export {
   useApprovals,
   useExpectations,
   useNotifications,
-  useAudit,
-  useAuditVerify,
   useAgentAccounts,
   useCounts,
   useCustomerView,
@@ -34,6 +32,7 @@ export {
 export { usePhaseBrief, useGoalData, type PhaseBrief, type GoalData } from './phaseGoal'
 export { useIssueChoices, useSubIssues } from './issueChoices'
 export { useServerList, usePlanServerList, type PagedList } from './pages'
+export { useAuditRows, useAuditFacets, useAuditVerify, AUDIT_PAGE_SIZE, type AuditParams, type AuditFacetData, type AuditVerifyState } from './audit'
 export { useProjectsSummary, useProjectOverview, useCycleStats, useModuleStats, usePlanRows, useNeighbors, useRefs, useDeliveryContext } from './summary'
 export { useAwaitingSpecs } from './specCount'
 export { useGit } from './git'

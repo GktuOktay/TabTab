@@ -1,5 +1,5 @@
 {
-  "_kaynak": "specs/active/0018 §9 (kanıt: docs/kanit/0018-yuk-testi.md). Düzenlenmez; eşik tutmazsa K-5'teki yol izlenir.",
+  "_kaynak": "specs/active/0018 §9 (kanıt: docs/kanit/0018-yuk-testi.md); spec 0020 CB-4 ve CB-7 satırları eklendi. Düzenlenmez; eşik tutmazsa K-5'teki yol izlenir (kod gevşetilmez, rapor edilir).",
   "p95Ms": {
     "questions_list": 50,
     "counters": 20,
@@ -10,7 +10,15 @@
     "questions_text_filter": 500,
     "search_common": 300,
     "healthz_during_search": 350,
-    "doc_links": 100
+    "doc_links": 100,
+    "audit_page": 100,
+    "audit_actor": 100,
+    "audit_search": 300,
+    "audit_rare_action": 500,
+    "audit_facets": 50,
+    "audit_facets_first": 1500,
+    "healthz_during_audit_verify": 350,
+    "search_one_letter": 300
   },
   "warmup": 1,
   "minSamples": 20,

@@ -3,6 +3,7 @@ import {
   AgentView,
   Approval as ApprovalSchema,
   ApprovalPage,
+  AuditFacets,
   AuditPage,
   AuditVerify,
   BulkIssuesResponse,
@@ -474,7 +475,11 @@ export function makeNotifications(c: HttpClient): NotificationsRepo {
 
 export function makeAudit(c: HttpClient): AuditRepo {
   return {
-    list: () => fetchAll(c, '/audit', AuditPage, toAudit),
+    page: (params, cursor, limit) => fetchPage(c, '/audit', AuditPage, toAudit, params, cursor, limit),
+    async facets() {
+      const r = await c.request('GET', '/audit/facets', { schema: AuditFacets })
+      return r.ok ? succeed({ actors: r.data.actors, actions: r.data.actions }) : r
+    },
     async verify() {
       const r = await c.request('GET', '/audit/verify', { schema: AuditVerify })
       return r.ok ? succeed({ ok: r.data.ok, checked: r.data.checked, brokenAtSeq: r.data.brokenAtSeq }) : r

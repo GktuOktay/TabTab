@@ -293,8 +293,15 @@ export interface ViewsRepo {
   remove(id: string): Promise<Result<null>>
 }
 
+export interface AuditFacetOptions {
+  actors: string[]
+  actions: string[]
+}
 export interface AuditRepo {
-  list(): Promise<Result<AuditEvent[]>>
+  /** Sunucu sayfası (süzgeç + sıra + imleç); `total` süzgeçli sayıdır. */
+  page: PageFn<AuditEvent>
+  /** Aktör ve eylem seçenekleri (`GET /audit/facets`). */
+  facets(): Promise<Result<AuditFacetOptions>>
   verify(): Promise<Result<{ ok: boolean; checked: number; brokenAtSeq?: number }>>
 }
 

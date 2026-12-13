@@ -16,6 +16,8 @@ test('eşikler spec §9 ile aynı', () => {
   assert.deepEqual(THRESHOLDS.p95Ms, {
     questions_list: 50, counters: 20, dashboard: 250, projects_summary: 100, issues_list: 50, issues_by_status: 50,
     questions_text_filter: 500, search_common: 300, healthz_during_search: 350, doc_links: 100,
+    // spec 0020 CB-4 ve CB-7
+    audit_page: 100, audit_actor: 100, audit_search: 300, audit_rare_action: 500, audit_facets: 50, audit_facets_first: 1500, healthz_during_audit_verify: 350, search_one_letter: 300,
   })
   assert.equal(THRESHOLDS.warmup, 1)
   assert.ok(THRESHOLDS.minSamples >= 20)
@@ -23,8 +25,9 @@ test('eşikler spec §9 ile aynı', () => {
 })
 
 test('tohum ölçeği: 50 proje / 10 arşivli / 250 bin soru / 250 bin iş / >=5000 kelime', () => {
-  assert.deepEqual({ ...SCALES.full }, { projects: 50, archived: 10, questions: 250000, issues: 250000, comments: 250000, words: 5000 })
+  assert.deepEqual({ ...SCALES.full }, { projects: 50, archived: 10, questions: 250000, issues: 250000, comments: 250000, words: 5000, audit: 500000 })
   assert.ok(SCALES.small.questions < 10000)
+  assert.ok(SCALES.small.audit > 0 && SCALES.small.audit < 20000)
 })
 
 test('yalıtım: sandbox dışındaki dizin reddedilir (mutlak, .., symlink)', () => {
@@ -108,6 +111,9 @@ test('küçük ölçekli uçtan uca koşu: çıkış 0, rapor yazıldı, sandbox
   assert.match(md, /Baş commit: `[0-9a-f]{40}`/)
   assert.match(md, /Makine: /)
   assert.match(md, /healthz_during_search/)
+  for (const n of ['audit_page', 'audit_actor', 'audit_search', 'audit_rare_action', 'audit_facets_first', 'audit_facets ', 'healthz_during_audit_verify', 'search_one_letter', 'search_two_words_one_letter', 'audit_verify_full']) assert.ok(md.includes('| ' + n.trim() + ' |'), n)
+  assert.match(md, /Denetim tohumu: \d+ satır, geçerli zincir/)
+  assert.match(md, /Tek harf \(CB-7\)/)
   assert.match(md, /Karma koşu \(10 istemci/)
   for (const m of r.stdout.matchAll(/server pid: (\d+) 127\.0\.0\.1:(\d+)/g)) assert.throws(() => process.kill(Number(m[1]), 0), /ESRCH/)
 })

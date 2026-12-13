@@ -40,6 +40,7 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "POST /approvals/:id/decide": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /audit": ['exempt', "durumsuz/sistem uç noktası ya da denetim (REQ-10)"],
   "GET /audit/verify": ['exempt', "durumsuz/sistem uç noktası ya da denetim (REQ-10)"],
+  "GET /audit/facets": ['exempt', "durumsuz/sistem uç noktası ya da denetim (REQ-10); proje kaydı döndürmez, ajan yalnız kendi aktörünü görür"],
   "POST /auth/login": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/login/options": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/login/verify": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],

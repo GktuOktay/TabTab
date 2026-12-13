@@ -32,6 +32,10 @@ export interface PagedList<T> {
   stale: boolean
   hasMore: boolean
   loadMore: () => void
+  /** Yalnız bir sonraki sayfa istenirken hata oldu (yüklenen satırlar geçerli). */
+  nextPageError: boolean
+  /** Hatalı isteği yeniden dener (sonraki sayfa ya da liste). */
+  retry: () => void
 }
 
 const NONE: never[] = []
@@ -73,6 +77,11 @@ export function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor:
     hasMore: q.hasNextPage,
     loadMore: () => {
       if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage()
+    },
+    nextPageError: q.isFetchNextPageError,
+    retry: () => {
+      if (q.isFetchNextPageError) void q.fetchNextPage()
+      else void q.refetch()
     },
   }
 }

@@ -2,15 +2,16 @@
 import { createRequire } from 'node:module'
 import { REPO } from './lib.mjs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export const SCALES = Object.freeze({
-  full: { projects: 50, archived: 10, questions: 250_000, issues: 250_000, comments: 250_000, words: 5000 },
-  small: { projects: 6, archived: 2, questions: 3000, issues: 3000, comments: 3000, words: 5000 },
+  full: { projects: 50, archived: 10, questions: 250_000, issues: 250_000, comments: 250_000, words: 5000, audit: 500_000 },
+  small: { projects: 6, archived: 2, questions: 3000, issues: 3000, comments: 3000, words: 5000, audit: 4000 },
 })
 
 const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-export function seedDatabase(dbFile, projects, scale, log = () => {}) {
+export async function seedDatabase(dbFile, projects, scale, log = () => {}) {
   const require = createRequire(join(REPO, 'apps/server/package.json'))
   const Database = require('better-sqlite3')
   const N = scale.questions
@@ -200,11 +201,68 @@ export function seedDatabase(dbFile, projects, scale, log = () => {}) {
   // arşivli projeler (REQ-1 biçimi: status + archived_at birlikte)
   const arch = projects.filter((p) => p.archived)
   for (const p of arch) db.prepare("update project set status='archived', archived_at=updated_at where id=?").run(p.id)
+  // ---- denetim satırları (spec 0020 CB-4): GEÇERLİ zincir. Uygulamanın projeler için yazdığı satırların ucuna `sealAuditRecord` ile eklenir.
+  // Ayrı belirlenimli üreteç: yukarıdaki tohum akışı (rnd) değişmez.
+  const auditMeta = { rows: 0, actor: null, rareAction: 'qzxrareaudit', word: words[0] }
+  if (scale.audit) {
+    const { sealAuditRecord, GENESIS_HASH } = await import(pathToFileURL(join(REPO, 'packages/domain/dist/index.js')).href)
+    let as = 987654
+    const ar = () => {
+      as = (Math.imul(as, 1664525) + 1013904223) >>> 0
+      return as / 4294967296
+    }
+    const apick = () => {
+      const x = ar() * acc
+      let lo = 0
+      let hi = cum.length - 1
+      while (lo < hi) {
+        const m = (lo + hi) >> 1
+        if (cum[m] < x) lo = m + 1
+        else hi = m
+      }
+      return words[lo]
+    }
+    const actors = [['ceo', 'ceo'], ['agent', 'software-architect'], ['agent', 'polyglot-engineer'], ['agent', 'qa-engineer'], ['agent', 'appsec'], ['agent', 'business-analyst'], ['agent', 'spec-critic'], ['agent', 'devops-sre'], ['agent', 'python-engineer'], ['agent', 'rn-engineer'], ['system', 'job:audit-anchor'], ['system', 'job:cleanup']]
+    const acts = ['createIssue', 'updateIssue', 'createQuestion', 'answerQuestion', 'createComment', 'updateDocument', 'createDocument', 'moveIssue', 'setVisibility', 'createExpectation', 'completeExpectation', 'createSavedView', 'updateNotifyPrefs', 'readRecords', 'archiveProject', 'createSpec', 'signSpec', 'recordGate', 'createDecision', 'acceptDecision']
+    const tail = db.prepare('SELECT seq, hash, at FROM audit_event ORDER BY seq DESC LIMIT 1').get()
+    let prev = tail?.hash ?? GENESIS_HASH
+    let at0 = tail ? Date.parse(tail.at) + 1000 : T0
+    const ins = db.prepare('insert into audit_event(id,at,actor_kind,actor_id,token_id,via,action,record_type,record_id,result,reason,before,after,summary,payload_json,request_id,prev_hash,hash,hash_v) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)')
+    const zipf = (n) => Math.min(n - 1, Math.floor(n * Math.pow(ar(), 2.2))) // baskın aktör/eylem
+    const N2 = scale.audit
+    const rareEvery = Math.max(2000, Math.floor(N2 / 25)) // az sayıda indekssiz-nadir eylem satırı
+    const perActor = new Map()
+    for (let n0 = 0; n0 < N2; n0 += BATCH) {
+      db.transaction(() => {
+        for (let k = n0; k < Math.min(N2, n0 + BATCH); k++) {
+          const ms = at0 + k * 50
+          const [kind, actor] = actors[zipf(actors.length)]
+          const rare = k % rareEvery === 7
+          const action = rare ? auditMeta.rareAction : acts[zipf(acts.length)]
+          const rtype = ['issue', 'question', 'document', 'decision'][Math.floor(ar() * 4)]
+          const rid = ulid(ms)
+          const denied = ar() < 0.02
+          const rec = { id: rid, at: iso(ms), actorKind: kind, actorId: actor, tokenId: null, via: kind === 'system' ? 'job' : 'rest', action, recordType: rtype, recordId: ulid(ms - 1000), result: denied ? 'denied' : 'ok', reason: denied ? 'forbidden' : null, before: null, after: null, summary: `${action}: ${apick()} ${apick()} ${apick()}`, payloadJson: null, requestId: null }
+          const sl = sealAuditRecord(rec, prev)
+          ins.run(sl.id, sl.at, sl.actorKind, sl.actorId, sl.tokenId, sl.via, sl.action, sl.recordType, sl.recordId, sl.result, sl.reason, sl.before, sl.after, sl.summary, sl.payloadJson, sl.requestId, sl.prevHash, sl.hash)
+          prev = sl.hash
+          perActor.set(actor, (perActor.get(actor) ?? 0) + 1)
+        }
+      })()
+    }
+    auditMeta.rows = N2
+    // ölçüm aktörü: ikinci en kalabalık (baskın değil, ama sayfa dolduracak kadar çok)
+    auditMeta.actor = [...perActor.entries()].filter(([a]) => a !== 'ceo').sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'ceo'
+  }
+  // CB-7 tek harf: tohumda en çok SÖZCÜĞE ÖNEK olan harf (sözcük sayısı; bu sözlükte ağırlıklı değil, tekil kelime). Mühendis seçer, tohum notuna yazar.
+  const letterCount = new Map()
+  for (const w of new Set(words)) letterCount.set(w[0], (letterCount.get(w[0]) ?? 0) + 1)
+  const [oneLetter, oneLetterWords] = [...letterCount.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]
   db.pragma('wal_checkpoint(TRUNCATE)')
   const c = (q) => db.prepare(q).get().c
   const rows = { question: c('select count(*) c from question'), issue: c('select count(*) c from issue'), decision: c('select count(*) c from decision'), archivedProjects: c("select count(*) c from project where status='archived' and archived_at is not null"), searchDocs: c('select count(*) c from search_doc') }
   const distinctWords = new Set(words).size
   db.close()
   log(`tohum ${((performance.now() - t0) / 1000).toFixed(0)} sn`)
-  return { counts, rows, distinctWords, meta: { ...meta, projects } }
+  return { counts, rows, distinctWords, meta: { ...meta, projects, audit: auditMeta, oneLetter, oneLetterWords } }
 }

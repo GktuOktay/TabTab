@@ -357,3 +357,64 @@ describe('belge bağ sorguları (CB-9)', () => {
     stop()
   })
 })
+
+// CB-8: bağlandıktan sonra listeye ilk kez giren proje kimliği ayrı tutulur; o projenin olayında geniş yenileme TEK kez.
+describe('connectLive: bağlantıdan sonra listeye giren proje (CB-8)', () => {
+  const wideKeys = () => keysInvalidated().filter((k) => k?.length === 1 && (k[0] === 'list' || k[0] === 'detail' || k[0] === 'sum'))
+  const linkRuns = () => spy.mock.calls.filter((c) => (c[0] as { queryKey?: readonly unknown[] } | undefined)?.queryKey?.[0] === 'b3').length
+  const setup = async (initial: Array<{ id: string; archivedAt: null }>) => {
+    let data = initial
+    const obs = new QueryObserver(qc, { queryKey: keys.projects, queryFn: () => Promise.resolve(data.map((p) => ({ ...p }))), enabled: initial.length > 0 })
+    const off = obs.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    const stop = connectLive(qc, { EventSourceImpl: ES })
+    FakeES.all[0]!.emit('ready')
+    return { es: FakeES.all[0]!, obs, off, stop, set: (d: typeof initial) => (data = d) }
+  }
+
+  it('liste bağlanmadan sonra ilk kez gelir: o projenin olayı geniş yenilemeyi (bağlar dahil) 1 kez yapar, ikinci olay yapmaz', async () => {
+    const t = await setup([])
+    t.set([{ id: 'P1', archivedAt: null }])
+    await t.obs.refetch()
+    await t.obs.refetch()
+    spy.mockClear()
+    t.es.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(wideKeys().length).toBe(3)
+    expect(linkRuns()).toBeGreaterThanOrEqual(1)
+    spy.mockClear()
+    t.es.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(wideKeys()).toEqual([])
+    t.off()
+    t.stop()
+  })
+
+  it('50 proje yüklenir, başka projenin / projesiz olaylar gelir: yenileme fırtınası yok', async () => {
+    const t = await setup([])
+    t.set(Array.from({ length: 50 }, (_, i) => ({ id: `P${i}`, archivedAt: null })))
+    await t.obs.refetch()
+    spy.mockClear()
+    for (let i = 0; i < 20; i++) t.es.emit('record.changed', { type: 'project', id: `OTHER${i}` })
+    t.es.emit('record.changed', { type: 'question', id: 'Q1' })
+    t.es.emit('counter', {})
+    await tick()
+    await tick()
+    expect(wideKeys()).toEqual([])
+    t.off()
+    t.stop()
+  })
+
+  it('bağlanırken tabanda olan değişmeyen proje: olayda geniş yenileme yok', async () => {
+    const t = await setup([{ id: 'P1', archivedAt: null }])
+    spy.mockClear()
+    t.es.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(wideKeys()).toEqual([])
+    t.off()
+    t.stop()
+  })
+})
