@@ -5,11 +5,11 @@ import { useActions } from '../../data'
 import { usePreferences } from '../../app/preferences'
 import type { Question } from '@tabtab/domain'
 import { AnswerInputs } from './typed'
-import { hasInput, initialState, stateError, toDraft, type InputState } from './answerInput'
+import { hasInput, initialState, outgoingOf, toDraft, type InputState } from './answerInput'
 
 /** Tipli sorunun (çoklu seçim, evet/hayır, sıralama, sayı, tarih, metin) cevap formu; detay sayfasındaki panelde. */
 export function TypedForm({ q, waitingAgent }: { q: Question; waitingAgent: boolean }) {
-  const { answerTyped, requestClarification, saveQuestionDraft } = useActions()
+  const { answerTyped, answerQuestion, requestClarification, saveQuestionDraft } = useActions()
   const tabOn = usePreferences((p) => p.tab.enabled)
   const [state, setState] = useState<InputState>(() => initialState(q))
   const [clarify, setClarify] = useState(false)
@@ -44,10 +44,11 @@ export function TypedForm({ q, waitingAgent }: { q: Question; waitingAgent: bool
       }
       return
     }
-    const e = stateError(q, state)
-    if (e) return setError(e)
+    const o = outgoingOf(q, state)
+    if ('error' in o) return setError(o.error)
     setBusy(true)
-    await answerTyped(q.id, { value: state.typed!, ...(state.comment.trim() ? { comment: state.comment.trim() } : {}) })
+    if (o.kind === 'typed') await answerTyped(q.id, o.input)
+    else await answerQuestion(q.id, o.input)
     if (alive.current) setBusy(false)
   }
 

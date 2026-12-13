@@ -30,7 +30,7 @@ test('KA-13: MCP ask_question → Sorular ekranı → cevap → get_answers_sinc
     await expect(ceo.getByText(title).first()).toBeVisible()
     await ceo.goto(`/sorular/${q.s.id}`)
     await ceo.getByRole('radio', { name: /SQLite/ }).check()
-    await ceo.getByLabel('Yorum (isteğe bağlı)').fill('SQLite olsun')
+    await ceo.getByLabel('Kendi cevabım').fill('SQLite olsun')
     await ceo.getByRole('button', { name: 'Cevapla' }).click()
     await expect(ceo.getByText(/Cevaplandı/).first()).toBeVisible()
 

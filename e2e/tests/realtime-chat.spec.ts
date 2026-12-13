@@ -28,7 +28,7 @@ test('KA-44: MCP soru → rozet SSE ile ≤ 2 sn → CEO cevabı → ajan okur',
     // CEO cevaplar (arayüz), ajan okur.
     await ceo.goto(`/sorular/${q.s.id}`)
     await ceo.getByRole('radio', { name: /Evet/ }).check()
-    await ceo.getByLabel('Yorum (isteğe bağlı)').fill('Evet, devam')
+    await ceo.getByLabel('Kendi cevabım').fill('Evet, devam')
     await ceo.getByRole('button', { name: 'Cevapla' }).click()
     await expect(ceo.getByText(/Cevaplandı/).first()).toBeVisible()
     const ans = await callTool(c, 'get_answers_since', { since: 0 })
