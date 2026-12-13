@@ -13,7 +13,7 @@ const open = () =>
       </Routes>
     </MemoryRouter>,
   )
-const box = () => screen.getByLabelText(/Yorum \(isteğe bağlı\)/) as HTMLTextAreaElement
+const box = () => screen.getByLabelText(/Kendi cevabım/) as HTMLTextAreaElement
 
 describe('soru cevabı: hayalet öneri', () => {
   beforeEach(() => {

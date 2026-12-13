@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
-import { useActions, useAgentAccounts, useCustomerView, useDecisions, useIssues, useProject, useQuestions, useSpec, useSpecVersionBody } from '../../data'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
+import { t } from '../dashboard/copy'
+import { useActions, useAgentAccounts, useCustomerView, useProject, useSpec, useSpecVersionBody } from '../../data'
 import { useScopedTo } from '../../mocks/scope'
 import { isVisible } from '../../mocks/selectors'
 import { fullDate } from '../../mocks/format'
 import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, RelativeTime, Select, TabPanel, Tabs, LoadingState } from '../../ui'
-import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, linkedIssuesOf, useSpecsLocal } from './mocks'
+import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, useSpecsLocal } from './mocks'
+import { useSpecRelated } from './useSpecRelated'
 import { ReasonModal, SignModal, SpecStepper } from './parts'
 import { gateWriters } from './signHelpers'
 import { SpecBody } from './SpecBody'
@@ -20,9 +24,8 @@ export function SpecDetailPage() {
   const { data: spec, status } = useSpec(id)
   const project = useProject(spec?.projectId)
   const customerView = useCustomerView()
-  const tasks = useIssues().data
-  const questions = useQuestions().data
-  const decisions = useDecisions().data
+  const guard = useArchivedGuard(spec?.projectId)
+  const related = useSpecRelated(spec)
   const accounts = useAgentAccounts().data
   const { requestSpecChange: requestChange, rejectSpec: reject } = useActions()
   const started = useSpecsLocal((s) => s.startedTasks[id])
@@ -42,19 +45,8 @@ export function SpecDetailPage() {
 
   const crumbs = [{ label: "Spec'ler", to: scoped('/specler') }, { label: spec?.key ?? id }]
 
-  const links = useMemo(() => {
-    if (!spec) return null
-    const resolve = (rid: string) => {
-      const q = questions.find((x) => x.id === rid)
-      if (q) return { key: q.key, title: q.title, to: `/sorular/${q.id}` }
-      const d = decisions.find((x) => x.id === rid)
-      if (d) return { key: d.key, title: d.title, to: `/kararlar/${d.id}` }
-      return null
-    }
-    return { from: spec.links.from.map(resolve).filter(Boolean), to: spec.links.to.map(resolve).filter(Boolean) }
-  }, [spec, questions, decisions])
-
-  const linkedIssues = useMemo(() => (spec ? linkedIssuesOf(spec, tasks) : []), [spec, tasks])
+  const links = spec ? related.links : null
+  const linkedIssues = related.issues
   const versions = spec?.versions ?? []
   const fromV = from || versions[Math.min(1, versions.length - 1)]?.version || ''
   const toV = to || versions[0]?.version || ''
@@ -159,12 +151,12 @@ export function SpecDetailPage() {
           </>
         ) : (
           <div className="sp-acts">
-            <Button variant="warn" disabled={!canSign} onClick={() => setModal('sign')}>
+            <Button variant="warn" disabled={!canSign || guard.archived} aria-describedby={guard.bannerId} onClick={() => setModal('sign')}>
               <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
               İmzala
             </Button>
-            <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected'}>Değişiklik iste</Button>
-            <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected'}>Reddet</Button>
+            <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Değişiklik iste</Button>
+            <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Reddet</Button>
             {!canSign && spec.status !== 'rejected' && <p className="sp-note">İmza için spec "İmza bekliyor" aşamasında, tüm kapılar geçmiş ve açık bulgu 0 olmalı.</p>}
             <p className="sp-note">İmza yalnız sizin oturumunuzla atılır; ajan imzalayamaz.</p>
           </div>
@@ -175,6 +167,7 @@ export function SpecDetailPage() {
 
   return (
     <>
+      <ArchiveBanner projectId={spec.projectId} />
       <DetailLayout
         header={{ crumbs, title: spec.title, meta: <><Lozenge tone={SPEC_STATUS[spec.status].tone}>{SPEC_STATUS[spec.status].label}</Lozenge><ExternalSignedBadge spec={spec} /><span className="subtlest small">{spec.key} · v{spec.version}</span></> }}
         actions={side}
@@ -188,7 +181,7 @@ export function SpecDetailPage() {
                     <ul className="u-margin-4-0-0_padding-left-18">
                       {list.map((l) => l && (
                         <li key={l.key}>
-                          <Link to={l.to}>{l.key}</Link> · {l.title}
+                          {l.archived ? <><span>{l.key}</span> <Lozenge tone="def">{t('archive.link.label')}</Lozenge></> : <Link to={l.to}>{l.key}</Link>} · {l.title}
                         </li>
                       ))}
                     </ul>
@@ -237,7 +230,7 @@ export function SpecDetailPage() {
                 <span>İmzadan sonra {changedAfterSign} paragraf değişti (işaretli). İmza v{spec.signature?.version ?? spec.version} metnine bağlıdır.</span>
               </div>
             )}
-            <SpecBody spec={spec} showMeta={!customerView} />
+            <SpecBody spec={spec} showMeta={!customerView} readOnly={guard.archived} />
           </TabPanel>
           <TabPanel idPrefix="spec" id="duz" value={tab}>
             <p className="sp-note u-margin-top-0">Sunucunun özetlediği (SHA-256) baytların düz metni: imza bu metne bağlanır.</p>

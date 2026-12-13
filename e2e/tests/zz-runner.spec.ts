@@ -50,7 +50,7 @@ test('Runner: proje için aç → cevap olayı → sahte claude çalışması ka
     // 3) CEO soruyu cevaplar (arayüz) → ajana dönük olay doğar.
     await ceo.goto(`/sorular/${q.s.id}`)
     await ceo.getByRole('radio', { name: /SQLite/ }).check()
-    await ceo.getByLabel('Yorum (isteğe bağlı)').fill('SQLite olsun')
+    await ceo.getByLabel('Kendi cevabım').fill('SQLite olsun')
     await ceo.getByRole('button', { name: 'Cevapla' }).click()
     await expect(ceo.getByText(/Cevaplandı/).first()).toBeVisible()
 

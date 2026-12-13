@@ -3,7 +3,7 @@ import type { AgentDeskItem, AgentWorkSettings, IssueClaim } from '@tabtab/api-c
 import type { z } from 'zod'
 import { notFound, ruleViolation, unwrap } from '../core/errors.js'
 import type { CoreDeps } from '../core/deps.js'
-import { Scope } from '../core/scope.js'
+import { assertProjectWritable, notArchivedSql, projectArchivedError, Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import type { IssueRow } from '../work/rows.js'
@@ -95,7 +95,7 @@ export class AgentWorkService {
   }
 
   activeClaims(): Claim[] {
-    const rows = this.d.db.prepare(`${CLAIM_SELECT} WHERE c.released_at IS NULL ORDER BY c.claimed_at, c.id`).all() as ClaimRow[]
+    const rows = this.d.db.prepare(`${CLAIM_SELECT} WHERE c.released_at IS NULL AND ${notArchivedSql('i.project_id')} ORDER BY c.claimed_at, c.id`).all() as ClaimRow[]
     return rows.map(toClaim)
   }
 
@@ -109,9 +109,9 @@ export class AgentWorkService {
       const mine = claims.filter((c) => c.agentId === a.id)
       const tokens = db.prepare('SELECT expires_at, revoked_at, paused_at, last_used_at FROM agent_token WHERE agent_id = ?').all(a.id) as Array<{ expires_at: string; revoked_at: string | null; paused_at: string | null; last_used_at: string | null }>
       const waiting: DeskItem['waiting'] = [
-        ...(db.prepare("SELECT id, key, project_id, title FROM question WHERE status = 'open' AND asked_by = ? AND archived_at IS NULL ORDER BY created_at").all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'question' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
-        ...(db.prepare("SELECT id, key, project_id, title FROM approval WHERE status = 'pending' AND requested_by = ? ORDER BY created_at").all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'approval' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
-        ...(db.prepare("SELECT id, key, project_id, title FROM spec WHERE status = 'awaiting_signature' AND created_by = ? AND archived_at IS NULL ORDER BY created_at").all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'signature' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
+        ...(db.prepare(`SELECT id, key, project_id, title FROM question WHERE status = 'open' AND asked_by = ? AND archived_at IS NULL AND ${notArchivedSql('project_id')} ORDER BY created_at`).all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'question' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
+        ...(db.prepare(`SELECT id, key, project_id, title FROM approval WHERE status = 'pending' AND requested_by = ? AND ${notArchivedSql('project_id')} ORDER BY created_at`).all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'approval' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
+        ...(db.prepare(`SELECT id, key, project_id, title FROM spec WHERE status = 'awaiting_signature' AND created_by = ? AND archived_at IS NULL AND ${notArchivedSql('project_id')} ORDER BY created_at`).all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'signature' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
       ]
       const lastUsed = tokens.map((t) => t.last_used_at).filter((x): x is string => x !== null).sort().pop() ?? null
       const lastClaim = (db.prepare('SELECT MAX(MAX(heartbeat_at), COALESCE(MAX(released_at), \'\')) AS at FROM issue_claim WHERE agent_id = ?').get(a.id) as { at: string | null }).at || null
@@ -185,9 +185,11 @@ export class AgentWorkService {
   claim(ctx: WriteCtx, ref: string, ttlSeconds?: number): Written<{ claim: Claim; renewed: boolean }> {
     const agentId = agentOf(ctx.principal)
     return this.d.uow.write(ctx, (tx) => {
-      const scope = Scope.of(ctx.principal)
+      // K-2: arşivli projede kapsamdaki ajan 409 `project_archived` alır; kapsam dışı ya da yok 404.
+      const scope = Scope.of(ctx.principal).forWriteGuard()
       const issue = this.d.repo.issueByRef(scope, ref)
       if (!issue) throw notFound()
+      assertProjectWritable(this.d.db, issue.project_id)
       const settings = this.settings()
       const ttl = clampTtl(ttlSeconds, settings.defaultTtlSeconds)
       // Tembel temizlik: aynı işteki ve ajanın kendi süresi dolmuş kiraları sayıdan düşer.
@@ -227,6 +229,12 @@ export class AgentWorkService {
     const w = this.d.uow.write(ctx, (tx) => {
       const r = this.rowById(claimId)
       if (!r || r.agent_id !== agentId) throw notFound()
+      // Arşivleme kirayı bırakır; ajan "yeniden al" yerine gerçek nedeni görür (kapsam dışıysa 404). Arşivden çıkınca bırakılmış kira yine lease_expired verir.
+      const proj = this.d.db.prepare('SELECT p.id, p.code, p.visibility, p.archived_at FROM issue i JOIN project p ON p.id = i.project_id WHERE i.id = ?').get(r.issue_id) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+      if (proj && proj.archived_at !== null) {
+        if (!Scope.of(ctx.principal).forWriteGuard().canSeeProject(proj)) throw notFound()
+        throw projectArchivedError()
+      }
       if (r.released_at !== null) return { expired: true as const }
       const now = this.d.clock.nowIso()
       if (r.expires_at <= now) {

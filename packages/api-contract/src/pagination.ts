@@ -113,7 +113,16 @@ export const CsvList = z
   .transform((v) => v.split(',').map((x) => x.trim()).filter((x) => x.length > 0))
 
 /** `project=SR,IA` (kod ya da id). Kısa ad: p. */
-export const ProjectFilter = CsvList.openapi({ description: 'Proje kodu ya da id, virgüllü.' })
+export const PROJECT_FILTER_MAX_CHARS = 6000
+export const PROJECT_FILTER_MAX_ENTRIES = 200
+/** Çok projeli seçim (web `?p=`) için CsvList'ten geniş: metin en çok 6.000 karakter, kırpılmış en çok 200 girdi. */
+export const ProjectFilter = z
+  .string()
+  .min(1)
+  .max(PROJECT_FILTER_MAX_CHARS)
+  .transform((v) => v.split(',').map((x) => x.trim()).filter((x) => x.length > 0))
+  .pipe(z.array(z.string()).max(PROJECT_FILTER_MAX_ENTRIES))
+  .openapi({ description: 'Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).' })
 
 /** `sort=updated:desc,priority:asc` */
 export function sortOf<const K extends readonly [string, ...string[]]>(keys: K) {

@@ -1,7 +1,9 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion, Star } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Lock, MessageCircleQuestion } from 'lucide-react'
 import { Button, DetailLayout, Lozenge, Radio, Textarea, Toggle, buttonClass, LoadingState } from '../../ui'
 import { useActions, useCustomerView, useQuestion } from '../../data'
 import type { Question } from '@tabtab/domain'
@@ -16,11 +18,11 @@ import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from
 import { Prose } from './Prose'
 import { ghostOf } from './recommend'
 import { TypedForm } from './TypedForm'
-import { AnswerValue, ChangeReports, OptionDiagramLink } from './typed'
+import { AnswerValue, ChangeReports, ChoiceRadios, OptionDiagramLink } from './typed'
 import { isTyped } from './answerInput'
+import { customIsMain, HELP_AS_ANSWER, HELP_WITH_CHOICE, hasSelection, MAX_OWN, NONE, outgoing } from './bodyChoices'
 import './questions.css'
 
-const NONE = 'none'
 const CLARIFY = 'clarify'
 const ANSWER_DELAY_MS = 400
 
@@ -79,7 +81,7 @@ function AnswerBand({ q }: { q: Question }) {
       <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
       <div>
         <strong>Cevaplandı</strong> · <AnswerValue q={q} /> · {fullDate(a.at)} {timeOfDay(a.at)}
-        {a.custom && !a.value && <div className="qa-band-sub">{a.custom}</div>}
+        {a.custom && !a.value && !customIsMain(q) && <div className="qa-band-sub">{a.custom}</div>}
         {a.comment && <div className="qa-band-sub">Yorum: {a.comment}</div>}
       </div>
     </div>
@@ -134,13 +136,13 @@ function RoundProgress({ q }: { q: Question }) {
   )
 }
 
-function AnswerPanel({ q }: { q: Question }) {
+function AnswerPanel({ q, archived, bannerId }: { q: Question; archived: boolean; bannerId: string | undefined }) {
   const scopedTo = useScopedTo()
   const { answerQuestion, requestClarification } = useActions()
   const waitingAgent = q.status === 'clarification_requested'
   const locked = q.status !== 'open' && !waitingAgent
   const [choice, setChoice] = useState<string>(q.recommendedOptionId ?? '')
-  const [custom, setCustom] = useState('')
+  const [ctext, setCtext] = useState('')
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
   const tabOn = usePreferences((p) => p.tab.enabled)
@@ -151,14 +153,13 @@ function AnswerPanel({ q }: { q: Question }) {
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  // Şıksız serbest metinde '?' = netleştirme isteği (spec-0005). Şık seçiliyse hiç sezilmez.
-  const free = choice === NONE ? custom : choice === '' ? comment : ''
-  const detected = (choice === NONE || choice === '') && free.includes('?')
+  // Şıksız serbest metinde '?' = netleştirme isteği (spec-0005). Şık seçiliyse (gövde şıkkı dahil) hiç sezilmez.
+  const detected = (choice === NONE || choice === '') && comment.includes('?')
   const asClarification = choice === CLARIFY || (detected && override !== false)
 
   const submit = () => {
     if (asClarification) {
-      const text = [custom.trim(), comment.trim()].filter(Boolean).join('\n\n') || (choice === '' ? comment.trim() : '')
+      const text = choice === CLARIFY ? [ctext, comment].map((t) => t.trim()).filter(Boolean).join('\n\n') : comment.trim()
       if (!text) return setError('Neyi netleştirmemizi istediğinizi yazın.')
       setError('')
       setBusy(true)
@@ -166,7 +167,7 @@ function AnswerPanel({ q }: { q: Question }) {
         void requestClarification(q.id, text).then((r) => {
           setBusy(false)
           if (r.ok) {
-            setCustom('')
+            setCtext('')
             setComment('')
             setOverride(null)
             if (choice === CLARIFY) setChoice(q.recommendedOptionId ?? '')
@@ -175,16 +176,12 @@ function AnswerPanel({ q }: { q: Question }) {
       }, ANSWER_DELAY_MS)
       return
     }
-    if (!choice) return setError('Bir şık seçin, "Hiçbiri, şöyle olsun" deyin ya da netleştirme isteyin.')
-    if (choice === NONE && !custom.trim()) return setError('Nasıl olmasını istediğinizi yazın.')
+    const o = outgoing(q, { choice, typed: null, comment }, () => '')
+    if ('error' in o) return setError(o.error)
     setError('')
     setBusy(true)
     timer.current = window.setTimeout(() => {
-      void answerQuestion(q.id, {
-        optionId: choice === NONE ? null : choice,
-        custom: choice === NONE ? custom.trim() : undefined,
-        comment: comment.trim(),
-      }).then(() => setBusy(false))
+      void answerQuestion(q.id, o.kind === 'answer' ? o.input : { optionId: null }).then(() => setBusy(false))
     }, ANSWER_DELAY_MS)
   }
 
@@ -217,10 +214,13 @@ function AnswerPanel({ q }: { q: Question }) {
             </Link>
           )}
         </>
-      ) : isTyped(q) ? (
+      ) : (
+        <fieldset className="arc-fs" disabled={archived} aria-describedby={bannerId}>
+        {isTyped(q) ? (
         <TypedForm key={q.id} q={q} waitingAgent={waitingAgent} />
       ) : (
         <form
+          className="qa-form"
           onSubmit={(e) => {
             e.preventDefault()
             submit()
@@ -229,47 +229,21 @@ function AnswerPanel({ q }: { q: Question }) {
         >
           <fieldset className="qa-opts" disabled={busy}>
             <legend className="sr-only">Seçenekler</legend>
-            {q.options.map((o) => (
-              <div key={o.id} className={choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
-                <Radio
-                  name={`q-${q.id}`}
-                  value={o.id}
-                  checked={choice === o.id}
-                  onChange={() => setChoice(o.id)}
-                  label={
-                    <span>
-                      {o.label}
-                      {q.recommendedOptionId === o.id && (
-                        <span className="qa-rec">
-                          <Star size={12} strokeWidth={1.75} aria-hidden="true" /> Önerilen
-                        </span>
-                      )}
-                    </span>
-                  }
-                />
-                <div className="qa-opt-notes">
-                  <span className="qa-pro">+ {o.pros}</span>
-                  <span className="qa-con">− {o.cons}</span>
-                </div>
-                <OptionDiagramLink o={o} />
+            <ChoiceRadios q={q} choice={choice} onPick={setChoice} name={`q-${q.id}`}>
+              <div className={choice === CLARIFY ? 'qa-opt sel' : 'qa-opt'}>
+                <Radio name={`q-${q.id}`} value={CLARIFY} checked={choice === CLARIFY} onChange={() => setChoice(CLARIFY)} label="Netleştirme istiyorum" />
+                {choice === CLARIFY && <Textarea aria-label="Neyi netleştirelim?" placeholder="Neyi netleştirmemizi istiyorsunuz?" rows={3} maxLength={MAX_OWN} value={ctext} onChange={(e) => setCtext(e.target.value)} />}
               </div>
-            ))}
-            <div className={choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
-              <Radio name={`q-${q.id}`} value={NONE} checked={choice === NONE} onChange={() => setChoice(NONE)} label="Hiçbiri, şöyle olsun" />
-              {choice === NONE && <Textarea aria-label="Nasıl olsun?" placeholder="Nasıl olmasını istiyorsunuz?" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} />}
-            </div>
-            <div className={choice === CLARIFY ? 'qa-opt sel' : 'qa-opt'}>
-              <Radio name={`q-${q.id}`} value={CLARIFY} checked={choice === CLARIFY} onChange={() => setChoice(CLARIFY)} label="Netleştirme istiyorum" />
-              {choice === CLARIFY && <Textarea aria-label="Neyi netleştirelim?" placeholder="Neyi netleştirmemizi istiyorsunuz?" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} />}
-            </div>
+            </ChoiceRadios>
           </fieldset>
           <Textarea
-            label="Yorum (isteğe bağlı)"
-            help="Şıkla birlikte kaydedilir."
+            label="Kendi cevabım"
+            help={choice === CLARIFY ? 'Netleştirme isteğinizle birlikte gider.' : hasSelection(false, choice, null) ? HELP_WITH_CHOICE : HELP_AS_ANSWER}
             rows={3}
+            maxLength={MAX_OWN}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            disabled={busy}
+            disabled={busy || archived}
             ghost={ghost?.text}
             onAcceptGhost={(t) => {
               if (!ghost) return
@@ -288,10 +262,12 @@ function AnswerPanel({ q }: { q: Question }) {
               {error}
             </p>
           )}
-          <Button variant="primary" type="submit" loading={busy} className="qa-submit">
+          <Button variant="primary" type="submit" loading={busy} disabled={archived} aria-describedby={bannerId} className="qa-submit">
             {asClarification ? 'Netleştirme iste' : 'Cevapla'}
           </Button>
         </form>
+      )}
+        </fieldset>
       )}
     </div>
   )
@@ -302,6 +278,7 @@ export function QuestionDetailPage() {
   const search = useCarrySearch()
   const { data: q, status } = useQuestion(id)
   const project = useProjectOf(q?.projectId)
+  const guard = useArchivedGuard(q?.projectId)
   const nav = useRecordNav('questions', id)
   const customerView = useCustomerView()
   const { addQuestionComment } = useActions()
@@ -316,6 +293,7 @@ export function QuestionDetailPage() {
   }
   return (
     <>
+      <ArchiveBanner projectId={q.projectId} />
       <ProjectLine project={project} />
       <DetailLayout
         header={{
@@ -334,9 +312,9 @@ export function QuestionDetailPage() {
           ),
           description: `${q.key} · ${customerView ? TEAM_LABEL : q.askedBy}${phase ? ` · ${phase}` : ''} · ${fullDate(q.createdAt)}`,
         }}
-        actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} />}
+        actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} archived={guard.archived} bannerId={guard.bannerId} />}
         links={<CauseChain from={links.from} to={links.to} />}
-        comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} />}
+        comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} readOnly={guard.archived} />}
       >
         <Prose text={q.body} hideCode={customerView} />
         {q.options.length > 0 && (
@@ -345,7 +323,7 @@ export function QuestionDetailPage() {
             <OptionsTable q={q} />
           </>
         )}
-        <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
+        <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} readOnly={guard.archived} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
         {!isTyped(q) && <FlowDiagram q={q} />}
       </DetailLayout>
     </>

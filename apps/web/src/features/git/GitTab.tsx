@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
+import { textForCode } from '../../repo/messages'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Select, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitActionT, type GitApi, type GitBranchT, type GitCommitT, type GitConnectionT, type GitPullT } from './gitApi'
 import { RepoSpecs } from './RepoSpecs'
@@ -155,7 +156,7 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
                   <li key={x.id}>
                     <div className="t">
                       {KIND_LABEL[x.kind]} · <code>{Object.values(x.params).join(' ')}</code>
-                      <div className="m">{x.requestedBy} · {x.approvalKey}{x.result ? ` · ${x.result}` : ''}</div>
+                      <div className="m">{x.requestedBy} · {x.approvalKey}{x.result ? ` · ${textForCode(x.result)}` : ''}</div>
                     </div>
                     <Lozenge tone={ACTION_TONE[x.status]}>{ACTION_LABEL[x.status]}</Lozenge>
                   </li>

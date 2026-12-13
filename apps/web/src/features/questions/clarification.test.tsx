@@ -50,7 +50,7 @@ describe('netleştirme istegi (CEO)', () => {
   it('şıksız serbest metinde "?" varsa otomatik netleştirme: not görünür, düğme değişir', async () => {
     renderAt()
     fireEvent.click(screen.getByRole('radio', { name: 'Hiçbiri, şöyle olsun' }))
-    fireEvent.change(screen.getByLabelText('Nasıl olsun?'), { target: { value: 'Bu ne demek?' } })
+    fireEvent.change(screen.getByLabelText(/Kendi cevabım/), { target: { value: 'Bu ne demek?' } })
     expect(screen.getByText('Netleştirme isteği olarak gönderilecek')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Netleştirme iste' }))
     await waitFor(() => expect(q().status).toBe('clarification_requested'))
@@ -60,7 +60,7 @@ describe('netleştirme istegi (CEO)', () => {
   it('geçersiz kılma: anahtar kapatılınca "?" içeren metin cevap olarak gider', async () => {
     renderAt()
     fireEvent.click(screen.getByRole('radio', { name: 'Hiçbiri, şöyle olsun' }))
-    fireEvent.change(screen.getByLabelText('Nasıl olsun?'), { target: { value: 'Neden olmasın?' } })
+    fireEvent.change(screen.getByLabelText(/Kendi cevabım/), { target: { value: 'Neden olmasın?' } })
     fireEvent.click(screen.getByRole('switch', { name: 'Netleştirme isteği olarak gönder' }))
     expect(screen.getByText('Cevap olarak gönderilecek')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cevapla' }))
@@ -71,7 +71,7 @@ describe('netleştirme istegi (CEO)', () => {
   it('şık seçiliyken yorumdaki "?" netleştirme sayılmaz; "?" yoksa not çıkmaz', () => {
     renderAt()
     fireEvent.click(screen.getByRole('radio', { name: /Rootless Docker/ }))
-    fireEvent.change(screen.getByLabelText(/Yorum \(isteğe bağlı\)/), { target: { value: 'emin misin?' } })
+    fireEvent.change(screen.getByLabelText(/Kendi cevabım/), { target: { value: 'emin misin?' } })
     expect(screen.queryByText(/Netleştirme isteği olarak gönderilecek/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Cevapla' })).toBeTruthy()
   })

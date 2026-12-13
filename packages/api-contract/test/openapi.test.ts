@@ -30,7 +30,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
       ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
-      ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
+      ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['get', '/projects/{id}/archive-preview'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
       ['get', '/projects/meta'], ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
       ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],
@@ -44,7 +44,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['put', '/specs/{id}/versions/{n}/gates/{gate}'], ['post', '/specs/{id}/sign'], ['post', '/specs/{id}:request-change'], ['post', '/specs/{id}:reject'], ['get', '/specs/{id}/signatures'],
       ['get', '/approvals'], ['get', '/approvals/{id}'], ['post', '/approvals'], ['post', '/approvals/{id}/decide'],
       ['get', '/expectations'], ['get', '/expectations/{id}'], ['post', '/expectations'], ['post', '/expectations/{id}:complete'],
-      ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/notification-prefs'], ['put', '/notification-prefs'], ['get', '/notification-external'], ['post', '/notification-external/test'], ['get', '/dashboard/summary'], ['get', '/projects/summary'], ['get', '/projects/{id}/overview'], ['get', '/cycles/summary'], ['get', '/modules/summary'], ['get', '/plan/summary'], ['get', '/questions/{id}/neighbors'], ['get', '/decisions/{id}/neighbors'], ['get', '/refs'], ['get', '/deliveries/{id}/context'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
+      ['get', '/notifications'], ['post', '/notifications:mark-read'], ['get', '/notification-prefs'], ['put', '/notification-prefs'], ['get', '/notification-external'], ['post', '/notification-external/test'], ['get', '/dashboard/summary'], ['get', '/projects/summary'], ['get', '/projects/{id}/overview'], ['get', '/cycles/summary'], ['get', '/modules/summary'], ['get', '/plan/summary'], ['get', '/questions/{id}/neighbors'], ['get', '/decisions/{id}/neighbors'], ['get', '/refs'], ['get', '/deliveries/{id}/context'], ['get', '/counters'], ['get', '/audit'], ['get', '/audit/facets'], ['get', '/audit/verify'], ['get', '/records/{type}/{id}/chain'],
       ...['issues', 'questions', 'decisions', 'specs', 'expectations', 'phases', 'projects', 'requirements', 'risks', 'deliveries', 'reports', 'goals', 'work-packages'].map((t) => ['patch', `/${t}/{id}/visibility`] as [string, string]),
       ['get', '/projects/{id}/git'], ['put', '/projects/{id}/git'], ['delete', '/projects/{id}/git'], ['post', '/projects/{id}/git/sync'], ['get', '/projects/{id}/git/commits'], ['get', '/projects/{id}/git/branches'],
       ['get', '/projects/{id}/git/specs'], ['get', '/projects/{id}/git/specs/file'], ['get', '/projects/{id}/git/pulls'], ['get', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/actions'], ['post', '/projects/{id}/git/webhook'], ['get', '/system/update'],
@@ -65,7 +65,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-6: iğne konuşması ve CEO işareti
       ['get', '/diagram-templates'], ['post', '/diagrams:from-template'], ['post', '/diagrams:from-compose'], ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       // WP-5: belge editörü
-      ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
+      ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['get', '/documents/{id}/links'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
       ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['post', '/agent/runner-runs/start'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],

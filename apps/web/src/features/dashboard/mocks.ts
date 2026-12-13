@@ -120,6 +120,8 @@ export interface ProjectStats {
   riskCount: number
   maxRisk: number
   riskLabel: 'Yüksek' | 'Orta' | 'Düşük' | 'Yok'
+  /** Sunucu özeti bu proje için yok (ör. arşivli: özet etkin projeleri sayar): sayılar 0 değil "bilinmiyor"dur. */
+  missing?: true
 }
 
 /** Proje kartı sayaçları (müşteri görünümüne uyar): aktif faz ilerlemesi, açık iş/soru, imza bekleyen spec, risk. */
@@ -174,6 +176,7 @@ function useHttpProjectStats(projects: Project[]): Record<string, ProjectStats> 
         riskCount: s?.riskCount ?? 0,
         maxRisk: s?.maxRisk ?? 0,
         riskLabel: riskLabel(s?.maxRisk ?? 0, s?.riskCount ?? 0),
+        ...(s ? {} : { missing: true as const }),
       }
     }
     return out

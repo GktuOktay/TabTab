@@ -57,7 +57,9 @@ export function DecisionQueue({ d, filter, onFilter, onReject }: { d: PanoData; 
   /** Tab / "Öneriyi seç": öneri tek seçimde şık, diğer türlerde önerilen değer (çoklu seçim, sıra, evet/hayır, sayı, tarih). */
   const answerRecommended = (q: NonNullable<QueueItem['question']>) => {
     const rec = recommendedAnswer(q)
-    return rec && 'typed' in rec ? answerTyped(q.id, { value: rec.typed }) : answerQuestion(q.id, { optionId: rec?.optionId ?? null })
+    // Öneri yoksa hiçbir şey gönderilmez ("Hiçbiri" varsayılan cevap olmaz).
+    if (!rec) return Promise.resolve({ ok: false as const, code: 'no_recommendation', reason: 'Öneri yok.', status: 0 })
+    return 'typed' in rec ? answerTyped(q.id, { value: rec.typed }) : answerQuestion(q.id, { optionId: rec.optionId })
   }
   const sendAnswer = async (q: NonNullable<QueueItem['question']>, next: string | null) => {
     const r = await answerRecommended(q)

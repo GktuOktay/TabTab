@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, DataTable, EmptyState, FilterBar, Lozenge, PageHeader, RelativeTime, SortMenu, TabPanel, Tabs, applyFilter, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import { useActions, useExpectations, useQuestions } from '../../data'
+import { useActions, useCounts, useExpectations, useQuestions } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Expectation, NotificationAction, Question } from '@tabtab/domain'
 import { useDashData } from './mocks'
-import { useNotifications } from '../../data'
+import { useServerList } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import { NotificationPrefs } from './settings'
 import { ProjectDot } from './parts'
@@ -50,12 +50,22 @@ function NotificationActions({ n, actions }: { n: AppNotification; actions: Noti
 function useMockNotificationData(): { notifications: AppNotification[] } {
   return useDashData()
 }
-function useHttpNotificationData(): { notifications: AppNotification[] } {
+type NotificationData = { notifications: AppNotification[]; unread: number; hasMore: boolean; loadMore: () => void; fetching: boolean; error?: string }
+const NO_MORE = { hasMore: false, loadMore: () => undefined, fetching: false }
+/** Tek sayfa (100) + "Daha fazla yükle": tam liste çekilmez (REQ-13). */
+function useHttpNotificationData(): NotificationData {
   const { ids } = useScope()
-  const all = useNotifications().data
-  return useMemo(() => ({ notifications: all.filter((n) => ids.includes(n.projectId)) }), [all, ids])
+  const l = useServerList('notifications', {}, { pageSize: 100 })
+  const counts = useCounts()
+  const notifications = useMemo(() => l.rows.filter((n) => ids.includes(n.projectId)), [l.rows, ids])
+  // Okunmamış sayısı yüklenen sayfadan değil sunucu sayacından (`/counters`, kapsama uyar).
+  return { notifications, unread: counts.notifications, hasMore: l.hasMore, loadMore: l.loadMore, fetching: l.fetching, ...(l.error ? { error: l.error } : {}) }
 }
-const useNotificationData: () => { notifications: AppNotification[] } = DATA_SOURCE === 'http' ? useHttpNotificationData : useMockNotificationData
+function useMockNotificationPage(): NotificationData {
+  const d = useMockNotificationData()
+  return { ...d, unread: d.notifications.filter((n) => !n.read).length, ...NO_MORE }
+}
+const useNotificationData: () => NotificationData = DATA_SOURCE === 'http' ? useHttpNotificationData : useMockNotificationPage
 
 const ACC = { updated: (n: AppNotification) => n.createdAt, created: (n: AppNotification) => n.createdAt, due: () => undefined, priority: (n: AppNotification) => (n.urgent ? 1 : 0), name: (n: AppNotification) => n.title }
 
@@ -86,13 +96,19 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader title="Bildirimler" description="Sorular, onaylar ve bilgi mesajları ayrı durur." actions={tab === 'liste' ? <Button onClick={() => void markAll()}>Tümünü okundu say</Button> : undefined} />
-      <Tabs aria-label="Bildirim bölümleri" idPrefix="bld" value={tab} onChange={setTab} items={[{ id: 'liste', label: 'Liste', count: d.notifications.filter((n) => !n.read).length, countTone: 'e' }, { id: 'ayar', label: 'Ayarlar' }]} />
+      <Tabs aria-label="Bildirim bölümleri" idPrefix="bld" value={tab} onChange={setTab} items={[{ id: 'liste', label: 'Liste', count: d.unread, countTone: 'e' }, { id: 'ayar', label: 'Ayarlar' }]} />
       <TabPanel idPrefix="bld" id="liste" value={tab}>
         <div className="u-margin-top-12">
           <FilterBar value={filter} onChange={setFilter} facets={facets} projects={projects} quick={[{ key: 'urgent', label: 'Acil' }]} dateFilter searchLabel="Bildirimlerde ara" sort={<SortMenu value={sort} onChange={setSort} />} />
           <div className="u-margin-top-8">
             <DataTable caption="Bildirimler" columns={cols} rows={rows} getRowId={(n) => n.id} totalCount={d.notifications.length} sort={sort} onSortChange={(s) => setSort(s)} pageSizeKey="bildirimler" onRowClick={(n) => { void markRead(n.id); nav(n.to) }} empty={<EmptyState title="Bildirim yok" description="Süzgeci değiştirin; yeni bildirimler burada görünür." />} />
           </div>
+          {d.error && <p role="alert" className="subtle">{d.error}</p>}
+          {d.hasMore && (
+            <div className="u-margin-top-8">
+              <Button onClick={d.loadMore} disabled={d.fetching}>{d.fetching ? 'Yükleniyor…' : 'Daha fazla yükle'}</Button>
+            </div>
+          )}
         </div>
       </TabPanel>
       <TabPanel idPrefix="bld" id="ayar" value={tab}><div className="u-margin-top-12"><NotificationPrefs /></div></TabPanel>

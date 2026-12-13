@@ -144,7 +144,8 @@
               "lease_expired",
               "git_not_connected",
               "git_ref_missing",
-              "git_read_failed"
+              "git_read_failed",
+              "project_archived"
             ]
           },
           "detail": {
@@ -1578,6 +1579,14 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
           }
         },
         "required": [
@@ -1602,7 +1611,8 @@
           "agents",
           "tags",
           "externalLinks",
-          "activePhaseId"
+          "activePhaseId",
+          "archivedAt"
         ],
         "additionalProperties": false
       },
@@ -1940,6 +1950,50 @@
             "additionalProperties": false
           }
         ]
+      },
+      "ProjectPatched": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Project"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "archiveCounts": {
+                "$ref": "#/components/schemas/ArchiveCounts"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ArchiveCounts": {
+        "type": "object",
+        "properties": {
+          "openQuestions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingApprovals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingSignatures": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activeClaims": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "openQuestions",
+          "pendingApprovals",
+          "pendingSignatures",
+          "activeClaims"
+        ],
+        "additionalProperties": false
       },
       "ProjectPatch": {
         "type": "object",
@@ -8282,6 +8336,10 @@
               "customer",
               "internal"
             ]
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Kaydın projesi arşivliyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez)."
           }
         },
         "required": [
@@ -8569,6 +8627,28 @@
           "summary",
           "result",
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AuditFacets": {
+        "type": "object",
+        "properties": {
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "actors",
+          "actions"
         ],
         "additionalProperties": false
       },
@@ -11378,6 +11458,12 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "archived": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
@@ -14931,6 +15017,54 @@
         ],
         "additionalProperties": false
       },
+      "DocLinkList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocLink"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "DocLink": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "doc",
+              "issue",
+              "spec"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "kind",
+          "id",
+          "key",
+          "title"
+        ],
+        "additionalProperties": false
+      },
       "BacklinkList": {
         "type": "array",
         "items": {
@@ -14973,6 +15107,9 @@
           },
           "label": {
             "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -15586,12 +15723,33 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          "capped": {
+            "type": "boolean"
+          },
+          "cappedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "question",
+                "decision",
+                "spec",
+                "document",
+                "diagram",
+                "chat",
+                "pin"
+              ]
+            }
           }
         },
         "required": [
           "items",
           "total",
-          "counts"
+          "counts",
+          "capped",
+          "cappedTypes"
         ],
         "additionalProperties": false
       },
@@ -22280,6 +22438,18 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "includeArchived",
+            "in": "query"
           }
         ],
         "responses": {
@@ -22523,6 +22693,7 @@
           "projects"
         ],
         "summary": "Proje güncelle",
+        "description": "Arşivleme: `{status:'archived'}` (yanıtta `archiveCounts`, kiralar aynı işlemde serbest kalır); arşivden çıkarma: `{status:'active'}`. Arşivli projede yalnız `{status:'active'}` kabul edilir, diğerleri 409 `project_archived`; arşivliyi yeniden arşivleme değişiklik ve denetim olayı üretmez. Yalnız CEO.",
         "security": [
           {
             "cookieAuth": [],
@@ -22569,7 +22740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Project"
+                  "$ref": "#/components/schemas/ProjectPatched"
                 }
               }
             }
@@ -22585,6 +22756,26 @@
             }
           },
           "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
@@ -22615,6 +22806,87 @@
             }
           },
           "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/archive-preview": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Arşivleme önizlemesi: açık soru, bekleyen onay/imza, etkin kira sayıları",
+        "description": "Yalnız bilgidir; sayılar arşivleme işleminde yeniden hesaplanır. Yalnız CEO.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
@@ -24080,11 +24352,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -25430,11 +25702,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -26914,11 +27186,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -27747,11 +28019,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -28845,11 +29117,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -29297,11 +29569,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -30111,11 +30383,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -30181,11 +30453,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -30318,11 +30590,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -30388,11 +30660,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -30458,11 +30730,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -30537,11 +30809,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -30740,11 +31012,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -31295,11 +31567,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -31400,18 +31672,24 @@
           {
             "schema": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Virgüllü aktör listesi (en çok 20). Ajan çağırırsa yok sayılır: yalnız kendi satırları."
             },
             "required": false,
+            "description": "Virgüllü aktör listesi (en çok 20). Ajan çağırırsa yok sayılır: yalnız kendi satırları.",
             "name": "actor",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
-              "maxLength": 64
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Virgüllü eylem listesi (en çok 20)."
             },
             "required": false,
+            "description": "Virgüllü eylem listesi (en çok 20).",
             "name": "action",
             "in": "query"
           },
@@ -31447,6 +31725,32 @@
             "required": false,
             "description": "ISO 8601 UTC",
             "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Özet, eylem, kayıt kimliği ve aktörde alt dize araması; yalnız son 50000 satırda."
+            },
+            "required": false,
+            "description": "Özet, eylem, kayıt kimliği ve aktörde alt dize araması; yalnız son 50000 satırda.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "at:desc",
+                "at:asc"
+              ],
+              "description": "Varsayılan: yeniden eskiye (seq)."
+            },
+            "required": false,
+            "description": "Varsayılan: yeniden eskiye (seq).",
+            "name": "sort",
             "in": "query"
           }
         ],
@@ -31494,12 +31798,62 @@
         }
       }
     },
+    "/audit/facets": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Denetim süzgeç seçenekleri (aktörler, eylemler)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditFacets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/audit/verify": {
       "get": {
         "tags": [
           "audit"
         ],
         "summary": "Denetim zincirini doğrula",
+        "description": "Tam zincir + çapa işçi iş parçacığında doğrulanır; eşzamanlı çağrılar tek çalışmaya katılır. İşçi yok/başarısızsa 503 (asla sahte ok:true).",
         "security": [
           {
             "cookieAuth": [],
@@ -31528,6 +31882,16 @@
             }
           },
           "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
@@ -31668,11 +32032,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -32157,11 +32521,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -32646,11 +33010,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -33083,11 +33447,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -33584,11 +33948,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -34083,11 +34447,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -34581,11 +34945,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -38962,11 +39326,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },
@@ -40126,11 +40490,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           }
@@ -41516,6 +41880,79 @@
         }
       }
     },
+    "/documents/{id}/links": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Belgenin [[bağ]] hedefleri (görünür, çözülenler; anahtar önce, başlık yalnız kendi projesinde)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocLinkList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents/{id}/backlinks": {
       "get": {
         "tags": [
@@ -42756,11 +43193,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500,
-              "description": "Proje kodu ya da id, virgüllü."
+              "maxLength": 6000,
+              "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter)."
             },
             "required": false,
-            "description": "Proje kodu ya da id, virgüllü.",
+            "description": "Proje kodu ya da id, virgüllü (en çok 200 girdi, 6.000 karakter).",
             "name": "project",
             "in": "query"
           },

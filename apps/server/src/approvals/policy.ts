@@ -66,7 +66,7 @@ export class PolicyService {
   }
 
   list(p: Principal, projectRef?: string): { projectId: string | null; items: PolicyView[] } {
-    const projectId = projectRef ? mustProject(this.d.repo, Scope.of(p), projectRef).id : null
+    const projectId = projectRef ? mustProject(this.d.repo, Scope.of(p).withArchived(), projectRef, { read: true }).id : null
     const rows = this.rows()
     const at = (scope: string, kind: PolicyKind): PolicyRow | undefined => rows.find((r) => r.scope === scope && r.kind === kind)
     const items = POLICY_KINDS.map((kind): PolicyView => {

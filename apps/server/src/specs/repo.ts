@@ -209,7 +209,7 @@ export class SpecRepo {
       params.push(...f.lane)
     }
     if (f.openFindings) sql.push('EXISTS (SELECT 1 FROM spec_finding sf WHERE sf.spec_id = s.id AND sf.open = 1)')
-    addExtras(sql, params, f, { search: ['s.title', 's.key'], date: 's.updated_at' })
+    addExtras(sql, params, f, { search: ['s.key', 's.title'], date: 's.updated_at' })
     const keys = orderOf(f.sort, SSORT, [{ expr: 's.updated_at', dir: 'desc' }])
     return runPage<SpecRow>({ db: this.db, select: 'SELECT s.* FROM spec s', idExpr: 's.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as SpecRow[] })
   }
@@ -380,7 +380,7 @@ export class SpecRepo {
       sql.push('a.requested_by = ?')
       params.push(f.requestedBy)
     }
-    addExtras(sql, params, f, { search: ['a.title', 'a.key', 'a.action', 'a.requested_by'], date: 'a.created_at' })
+    addExtras(sql, params, f, { search: ['a.key', 'a.title', 'a.action', 'a.requested_by'], date: 'a.created_at' })
     return runPage<ApprovalRow>({ db: this.db, select: 'SELECT a.* FROM approval a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: orderOf(f.sort, ASORT, [{ expr: 'a.updated_at', dir: 'desc' }]), cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as ApprovalRow[] })
   }
 

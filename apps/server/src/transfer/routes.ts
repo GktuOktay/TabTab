@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ExportRequest, ImportApplyRequest } from '@tabtab/api-contract'
 import { validation } from '../core/errors.js'
+import { projectArchivedError } from '../core/scope.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -21,6 +22,8 @@ const HIDDEN = { hiddenInCustomerView: true } as const
 export function transferProblem(e: unknown): unknown {
   if (!(e instanceof TransferError)) return e
   if (e.code === 'not_found' || e.code === 'expired') return new AppError(404, 'not_found', 'Not found', e.message)
+  // Arşivli yerel projeye birleştirme yazmadır (REQ-6): 409 `rule_violation`/`project_archived`.
+  if (e.code === 'project_archived') return projectArchivedError()
   if (e.code === 'busy' || e.code === 'merge_confirmation_required' || e.code === 'code_taken' || e.code === 'id_collision') {
     return new AppError(409, 'rule_violation', 'Rule violation', e.message, { errors: [{ path: 'transfer', message: e.code }] })
   }

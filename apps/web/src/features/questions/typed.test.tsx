@@ -34,7 +34,7 @@ function open(id: string) {
     </MemoryRouter>,
   )
 }
-const comment = () => screen.getByLabelText(/Yorum \(isteğe bağlı\)/) as HTMLTextAreaElement
+const comment = () => screen.getByLabelText(/Kendi cevabım/) as HTMLTextAreaElement
 const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Cevapla' }))
 
 beforeEach(() => {
@@ -83,7 +83,7 @@ describe('sıralama', () => {
     open(q.id)
     expect(order()).toEqual(['o0', 'o1', 'o2'])
     submit()
-    expect(screen.getByRole('alert').textContent).toMatch(/Sırayı belirleyin/)
+    expect(screen.getByRole('alert').textContent).toMatch(/Bir cevap girin ya da "Kendi cevabım"/)
     const first = within(screen.getByRole('list', { name: 'Sıralama' })).getAllByRole('listitem')[0]!
     first.focus()
     fireEvent.keyDown(first, { key: ' ' })

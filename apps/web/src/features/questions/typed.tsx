@@ -5,7 +5,8 @@ import { summarizeTyped, KIND_LABEL, type ChangeEntry, type Question, type Quest
 import { Button, Checkbox, IconButton, buttonClass, DatePicker, Input, Radio, Textarea } from '../../ui'
 import { fullDate, timeOfDay } from '../../mocks/format'
 import { useResolvedLinks } from './hooks'
-import { diagramLink, ghostFor, kindOf, NONE, type InputState } from './answerInput'
+import { diagramLink, ghostFor, isTyped, kindOf, NONE, type InputState } from './answerInput'
+import { bodyChoiceId, bodyChoicesOf, customIsMain, HELP_AS_ANSWER, HELP_WITH_CHOICE, hasSelection, MAX_OWN } from './bodyChoices'
 
 // WP-12 (F-61..F-63): tür başına cevap girdileri, "diyagramda göster" bağı ve "cevabınla değiştirdim" kaydı.
 
@@ -150,6 +151,73 @@ const specHint = (q: Question): string => {
   }
 }
 
+/** Artı/eksi notları; boş değer için çıplak "+" ya da "−" yazılmaz. */
+function OptionNotes({ pros, cons }: { pros: string; cons: string }) {
+  if (!pros && !cons) return null
+  return (
+    <div className="qa-opt-notes">
+      {pros && <span className="qa-pro">+ {pros}</span>}
+      {cons && <span className="qa-con">− {cons}</span>}
+    </div>
+  )
+}
+
+/**
+ * Tek seçimli sorunun şık radyoları: yapısal şıklar, yoksa soru metninden okunanlar (hiçbiri ön seçili gelmez), sonra "Hiçbiri, şöyle olsun".
+ * Detay formu ve soru turu aynı bileşeni kullanır; metin "Kendi cevabım" alanındadır.
+ */
+export function ChoiceRadios({ q, choice, onPick, name, children }: { q: Question; choice: string; onPick: (id: string) => void; name: string; children?: React.ReactNode }) {
+  const recIds = q.recommendedValue && 'optionIds' in q.recommendedValue ? q.recommendedValue.optionIds : q.recommendedValue?.kind === 'single' ? [q.recommendedValue.optionId] : []
+  const body = bodyChoicesOf(q)
+  return (
+    <>
+      {q.options.map((o) => (
+        <div key={o.id} className={choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
+          <Radio
+            name={name}
+            value={o.id}
+            checked={choice === o.id}
+            onChange={() => onPick(o.id)}
+            label={
+              <span>
+                {o.label}
+                {(q.recommendedOptionId === o.id || recIds.includes(o.id)) && <Rec />}
+              </span>
+            }
+          />
+          <OptionNotes pros={o.pros} cons={o.cons} />
+          <OptionDiagramLink o={o} />
+        </div>
+      ))}
+      {body.map((o, i) => {
+        const id = bodyChoiceId(i)
+        return (
+          <div key={id} className={choice === id ? 'qa-opt sel' : 'qa-opt'}>
+            <Radio
+              name={name}
+              value={id}
+              checked={choice === id}
+              onChange={() => onPick(id)}
+              label={
+                <span>
+                  {o.label}
+                  {o.recommended && <Rec />}
+                </span>
+              }
+            />
+            <OptionNotes pros={o.pros} cons={o.cons} />
+          </div>
+        )
+      })}
+      {body.length > 0 && <p className="qa-muted">Şıklar soru metninden okundu.</p>}
+      <div className={choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
+        <Radio name={name} value={NONE} checked={choice === NONE} onChange={() => onPick(NONE)} label="Hiçbiri, şöyle olsun" />
+      </div>
+      {children}
+    </>
+  )
+}
+
 /** Cevap girdisi: türe göre. Kontrollüdür; gönderme ve doğrulama üst bileşendedir. */
 export function TypedInput({ q, state, onChange, disabled }: { q: Question; state: InputState; onChange: (patch: Partial<InputState>) => void; disabled: boolean }) {
   const kind = kindOf(q)
@@ -163,31 +231,7 @@ export function TypedInput({ q, state, onChange, disabled }: { q: Question; stat
     return (
       <fieldset className="qa-opts" disabled={disabled}>
         <legend className="sr-only">Seçenekler</legend>
-        {q.options.map((o) => (
-          <div key={o.id} className={state.choice === o.id ? 'qa-opt sel' : 'qa-opt'}>
-            <Radio
-              name={name}
-              value={o.id}
-              checked={state.choice === o.id}
-              onChange={() => onChange({ choice: o.id })}
-              label={
-                <span>
-                  {o.label}
-                  {(q.recommendedOptionId === o.id || recIds.includes(o.id)) && <Rec />}
-                </span>
-              }
-            />
-            <div className="qa-opt-notes">
-              <span className="qa-pro">+ {o.pros}</span>
-              <span className="qa-con">− {o.cons}</span>
-            </div>
-            <OptionDiagramLink o={o} />
-          </div>
-        ))}
-        <div className={state.choice === NONE ? 'qa-opt sel' : 'qa-opt'}>
-          <Radio name={name} value={NONE} checked={state.choice === NONE} onChange={() => onChange({ choice: NONE })} label="Hiçbiri, şöyle olsun" />
-          {state.choice === NONE && <Textarea aria-label="Nasıl olsun?" placeholder="Nasıl olmasını istiyorsunuz?" rows={3} value={state.custom} onChange={(e) => onChange({ custom: e.target.value })} />}
-        </div>
+        <ChoiceRadios q={q} choice={state.choice} onPick={(choice) => onChange({ choice })} name={name} />
       </fieldset>
     )
   }
@@ -273,17 +317,24 @@ export function TypedInput({ q, state, onChange, disabled }: { q: Question; stat
   return <Textarea label="Cevabınız" rows={4} maxLength={q.typeSpec?.max} value={t?.kind === 'text' ? t.value : ''} disabled={disabled} onChange={(e) => set(e.target.value.trim() ? { kind: 'text', value: e.target.value } : null)} />
 }
 
-/** Cevap girdisi + yorum alanı (Tab hayaleti burada). */
+/** Cevap girdisi + "Kendi cevabım" alanı (Tab hayaleti burada). Tipli türlerde değer girilince "Seçimi kaldır" çıkar. */
 export function AnswerInputs({ q, state, onChange, disabled, tabOn }: { q: Question; state: InputState; onChange: (patch: Partial<InputState>) => void; disabled: boolean; tabOn: boolean }) {
   const ghost = tabOn ? ghostFor(q) : null
+  const typedQ = isTyped(q)
   return (
     <>
       <p className="qa-kind">{KIND_LABEL[kindOf(q)]}</p>
       <TypedInput q={q} state={state} onChange={onChange} disabled={disabled} />
+      {typedQ && state.typed !== null && (
+        <Button size="sm" variant="subtle" type="button" disabled={disabled} onClick={() => onChange({ typed: null })}>
+          Seçimi kaldır
+        </Button>
+      )}
       <Textarea
-        label="Yorum (isteğe bağlı)"
-        help="Cevapla birlikte kaydedilir."
+        label="Kendi cevabım"
+        help={hasSelection(typedQ, state.choice, state.typed) ? HELP_WITH_CHOICE : HELP_AS_ANSWER}
         rows={3}
+        maxLength={MAX_OWN}
         value={state.comment}
         onChange={(e) => onChange({ comment: e.target.value })}
         disabled={disabled}
@@ -314,6 +365,7 @@ export function AnswerValue({ q }: { q: Question }) {
   }
   if (v) return <>{summarizeTyped(v, q.options, q.typeSpec)}</>
   const opt = q.options.find((o) => o.id === a.optionId)
+  if (!opt && customIsMain(q)) return <>{a.custom}</>
   return <>{opt ? opt.label : 'Hiçbiri, şöyle olsun'}</>
 }
 

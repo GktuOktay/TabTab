@@ -2,7 +2,7 @@ import type { Principal } from '@tabtab/domain'
 import type { z } from 'zod'
 import type { BaselineEntry, BaselineInput, RunnerInbox, RunnerInboxEvent, RunnerMetrics, RunnerRun, RunnerRunInput, RunnerSessionInfo, RunnerSettings } from '@tabtab/api-contract'
 import { notFound, validation } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { assertProjectRowWritable, Scope } from '../core/scope.js'
 import type { CoreDeps } from '../core/deps.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
@@ -72,9 +72,21 @@ const agentOnly = (p: Principal): Extract<Principal, { kind: 'agent' }> => {
 export class RunnerService {
   constructor(private readonly d: CoreDeps) {}
 
+  /** Yazma yolu (spec-0018 K-2): kapsam dışı/yok proje 404, kapsamdaki arşivli proje 409 `project_archived`. */
+  private assertWritable(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): void {
+    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    if (p === undefined || !Scope.of(agent).forWriteGuard().canSeeProject(p)) throw notFound()
+    assertProjectRowWritable(p)
+  }
+
+  private canWriteLookup(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
+    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    return p !== undefined && Scope.of(agent).forWriteGuard().canSeeProject(p)
+  }
+
   /** Ajan token'ının proje listesi kod ya da id içerebilir (`Scope` ile aynı kural). */
   private sees(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
-    const p = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string } | undefined
+    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     return p !== undefined && Scope.of(agent).canSeeProject(p)
   }
 
@@ -151,6 +163,14 @@ export class RunnerService {
     const a = agent.agentId
     const enabledProjects = new Set(settings.projects)
     const allowed = (projectId: string | null): boolean => projectId !== null && enabledProjects.has(projectId) && this.sees(agent, projectId)
+    // LIMIT'ten ÖNCE proje süzgeci (spec-0018): etkin + ajanın görebildiği (arşivsiz) projeler; yoksa olay yok.
+    const visible = settings.projects.filter((id) => this.sees(agent, id))
+    if (visible.length === 0) return []
+    const pj = JSON.stringify(visible)
+    const P = (sql: string, col: string): string => {
+      const k = sql.lastIndexOf(' ORDER BY')
+      return `${sql.slice(0, k)} AND ${col} IN (SELECT value FROM json_each(?))${sql.slice(k)}`
+    }
     const out: Ev[] = []
     const add = (e: Ev, projectless = false): void => {
       if (projectless || allowed(e.projectId)) out.push(e)
@@ -166,25 +186,25 @@ export class RunnerService {
       const key = this.keyOf(k.kind, k.id)
       return key ? { itemKind: k.kind, itemId: k.id, itemKey: key, subjectKey: r.key } : { itemKind: 'question', itemId: r.id, itemKey: r.key }
     }
-    for (const r of db.prepare("SELECT id, key, project_id, title, updated_at AS at, parent_kind, parent_id, origin_session_key FROM question WHERE asked_by = ? AND status IN ('answered','converted') AND archived_at IS NULL AND updated_at > ? ORDER BY updated_at LIMIT 100").all(a, cursor) as QR[])
+    for (const r of db.prepare(P("SELECT id, key, project_id, title, updated_at AS at, parent_kind, parent_id, origin_session_key FROM question WHERE asked_by = ? AND status IN ('answered','converted') AND archived_at IS NULL AND updated_at > ? ORDER BY updated_at LIMIT 100", 'project_id')).all(a, cursor, pj) as QR[])
       add({ kind: 'question_answered', ...qItem(r), projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.id })
     // Spec: CEO değişiklik istedi (açıklama bekleniyor)
-    for (const r of db.prepare("SELECT id, key, project_id, title, updated_at AS at FROM spec WHERE created_by = ? AND status = 'changes_requested' AND archived_at IS NULL AND updated_at > ? ORDER BY updated_at LIMIT 100").all(a, cursor) as R[])
+    for (const r of db.prepare(P("SELECT id, key, project_id, title, updated_at AS at FROM spec WHERE created_by = ? AND status = 'changes_requested' AND archived_at IS NULL AND updated_at > ? ORDER BY updated_at LIMIT 100", 'project_id')).all(a, cursor, pj) as R[])
       add({ kind: 'clarification_requested', itemKind: 'spec', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.id })
     // Soru: CEO cevap yerine netleştirme (karşı soru) istedi; metin son CEO yorumudur
-    for (const r of db.prepare("SELECT q.id, q.key, q.project_id, q.title, q.updated_at AS at, q.parent_kind, q.parent_id, q.origin_session_key, COALESCE((SELECT c.text FROM comment c WHERE c.record_type = 'question' AND c.record_id = q.id AND c.author = 'ceo' ORDER BY c.at DESC, c.id DESC LIMIT 1), '') AS text FROM question q WHERE q.asked_by = ? AND q.status = 'open' AND q.clarification = 1 AND q.archived_at IS NULL AND q.updated_at > ? ORDER BY q.updated_at LIMIT 100").all(a, cursor) as Array<QR & { text: string }>)
+    for (const r of db.prepare(P("SELECT q.id, q.key, q.project_id, q.title, q.updated_at AS at, q.parent_kind, q.parent_id, q.origin_session_key, COALESCE((SELECT c.text FROM comment c WHERE c.record_type = 'question' AND c.record_id = q.id AND c.author = 'ceo' ORDER BY c.at DESC, c.id DESC LIMIT 1), '') AS text FROM question q WHERE q.asked_by = ? AND q.status = 'open' AND q.clarification = 1 AND q.archived_at IS NULL AND q.updated_at > ? ORDER BY q.updated_at LIMIT 100", 'q.project_id')).all(a, cursor, pj) as Array<QR & { text: string }>)
       add({ kind: 'clarification_requested', ...qItem(r), projectId: r.project_id, at: r.at, title: r.title, text: r.text, sourceId: r.id })
     // İşler: bana atandı (todo) ya da alınabilir (atamasız todo, kilitsiz)
-    for (const r of db.prepare("SELECT id, key, project_id, title, updated_at AS at, assignee FROM issue WHERE status = 'todo' AND paused = 0 AND archived_at IS NULL AND (assignee = ? OR assignee IS NULL) AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM issue_claim c WHERE c.issue_id = issue.id AND c.released_at IS NULL) ORDER BY updated_at LIMIT 100").all(a, cursor) as Array<R & { assignee: string | null }>)
+    for (const r of db.prepare(P("SELECT id, key, project_id, title, updated_at AS at, assignee FROM issue WHERE status = 'todo' AND paused = 0 AND archived_at IS NULL AND (assignee = ? OR assignee IS NULL) AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM issue_claim c WHERE c.issue_id = issue.id AND c.released_at IS NULL) ORDER BY updated_at LIMIT 100", 'project_id')).all(a, cursor, pj) as Array<R & { assignee: string | null }>)
       add({ kind: r.assignee === a ? 'issue_assigned' : 'issue_available', itemKind: 'issue', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.id })
     // Onay: git eylemi/onay karara bağlandı
-    for (const r of db.prepare("SELECT id, key, project_id, title, decided_at AS at, status, spec_id FROM approval WHERE requested_by = ? AND status IN ('approved','rejected') AND decided_at > ? ORDER BY decided_at LIMIT 100").all(a, cursor) as Array<R & { status: string; spec_id: string | null }>) {
+    for (const r of db.prepare(P("SELECT id, key, project_id, title, decided_at AS at, status, spec_id FROM approval WHERE requested_by = ? AND status IN ('approved','rejected') AND decided_at > ? ORDER BY decided_at LIMIT 100", 'project_id')).all(a, cursor, pj) as Array<R & { status: string; spec_id: string | null }>) {
       // Spec'e bağlı onay, spec'in konuşmasında işlenir.
       const specKey = r.spec_id ? this.keyOf('spec', r.spec_id) : null
       add(specKey ? { kind: 'approval_decided', itemKind: 'spec', itemId: r.spec_id!, itemKey: specKey, subjectKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.status, sourceId: r.id } : { kind: 'approval_decided', itemKind: 'approval', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: r.status, sourceId: r.id })
     }
     // Diyagram: CEO işaret koydu
-    for (const r of db.prepare('SELECT p.id AS pid, d.id, d.key, d.project_id, d.title, p.at FROM diagram_pin p JOIN diagram d ON d.id = p.diagram_id WHERE d.created_by = ? AND p."by" != ? AND p.at > ? ORDER BY p.at LIMIT 100').all(a, a, cursor) as Array<R & { pid: string }>)
+    for (const r of db.prepare(P('SELECT p.id AS pid, d.id, d.key, d.project_id, d.title, p.at FROM diagram_pin p JOIN diagram d ON d.id = p.diagram_id WHERE d.created_by = ? AND p."by" != ? AND p.at > ? ORDER BY p.at LIMIT 100', 'd.project_id')).all(a, a, cursor, pj) as Array<R & { pid: string }>)
       add({ kind: 'diagram_mark', itemKind: 'diagram', itemId: r.id, itemKey: r.key, projectId: r.project_id, at: r.at, title: r.title, text: '', sourceId: r.pid })
     // Yorumlar: ajanın işine/sorusuna/spec'ine yazılan, ajan dışı kişinin, eyleme dönüşebilir yorumu
     const comments: Array<[string, ItemKind, string]> = [
@@ -193,7 +213,7 @@ export class RunnerService {
       ['spec', 'spec', 'SELECT i.id, i.key, i.project_id, i.title, c.at, c.text, c.id AS cid FROM comment c JOIN spec i ON i.id = c.record_id WHERE c.record_type = \'spec\' AND i.created_by = ? AND c.author != ? AND c.at > ? ORDER BY c.at LIMIT 100'],
     ]
     for (const [, itemKind, sql] of comments)
-      for (const r of db.prepare(sql).all(a, a, cursor) as Array<QR & { text: string; cid: string }>) {
+      for (const r of db.prepare(P(sql, 'i.project_id')).all(a, a, cursor, pj) as Array<QR & { text: string; cid: string }>) {
         if (isAck(r.text)) continue
         add({ kind: 'comment', ...(itemKind === 'question' ? qItem(r) : { itemKind, itemId: r.id, itemKey: r.key }), projectId: r.project_id, at: r.at, title: r.title, text: r.text, sourceId: r.cid })
       }
@@ -243,6 +263,7 @@ export class RunnerService {
     if (text.length > SUMMARY_MAX_CHARS) throw validation({ path: 'summary', code: 'too_long' })
     const item = this.resolveItem(agent, ref)
     return this.d.uow.write(ctx, (tx) => {
+      this.assertWritable(agent, item.projectId)
       const now = this.d.clock.nowIso()
       this.d.db
         .prepare(
@@ -255,12 +276,13 @@ export class RunnerService {
     })
   }
 
-  private resolveItem(agent: Extract<Principal, { kind: 'agent' }>, ref: string): { kind: ItemKind; id: string; key: string } {
+  private resolveItem(agent: Extract<Principal, { kind: 'agent' }>, ref: string): { kind: ItemKind; id: string; key: string; projectId: string } {
     const tables: Array<[ItemKind, string]> = [['issue', 'issue'], ['question', 'question'], ['spec', 'spec'], ['diagram', 'diagram'], ['approval', 'approval']]
     for (const [kind, table] of tables) {
       const rows = this.d.db.prepare(`SELECT id, key, project_id FROM ${table} WHERE key = ? OR id = ?`).all(ref, ref) as Array<{ id: string; key: string; project_id: string }>
-      const row = rows.find((r) => this.sees(agent, r.project_id))
-      if (row) return { kind, id: row.id, key: row.key }
+      // Yazma yolu: arşivli proje de bulunur (belirteç kapsamındaki ajan 409 project_archived alır); kapsam dışı hâlâ 404.
+      const row = rows.find((r) => this.canWriteLookup(agent, r.project_id))
+      if (row) return { kind, id: row.id, key: row.key, projectId: row.project_id }
     }
     throw notFound()
   }
@@ -280,7 +302,7 @@ export class RunnerService {
     const agent = agentOnly(p)
     const now = this.d.clock.nowIso()
     const projectId = this.projectOf(input.itemKind, input.itemId)
-    if (projectId !== null && !this.sees(agent, projectId)) throw notFound()
+    if (projectId !== null) this.assertWritable(agent, projectId)
     const id = this.d.ids.next('rr')
     const before = this.todayTokens()
     this.d.db.exec('BEGIN IMMEDIATE')
@@ -325,7 +347,7 @@ export class RunnerService {
   runStarted(p: Principal, input: { itemKind: ItemKind; itemId: string }): void {
     const agent = agentOnly(p)
     const projectId = this.projectOf(input.itemKind, input.itemId)
-    if (projectId !== null && !this.sees(agent, projectId)) throw notFound()
+    if (projectId !== null) this.assertWritable(agent, projectId)
     // Çalışan iş: bu sırada ajan soru açarsa kaynak oturum buradan bulunur (spec-0007 §5).
     this.d.db
       .prepare('INSERT INTO runner_active (agent_id, item_kind, item_id, started_at) VALUES (?, ?, ?, ?) ON CONFLICT(agent_id) DO UPDATE SET item_kind = excluded.item_kind, item_id = excluded.item_id, started_at = excluded.started_at')

@@ -14,7 +14,7 @@ import {
   ListIssuesQuery,
   ModulePatch,
   MoveIssueInput,
-  PageQuery,
+  ProjectListQuery,
   ProjectPatch,
   SetParentInput,
   ActivityQuery,
@@ -59,7 +59,8 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.get('/projects', { config: READ('project') }, async (request) => {
     assertCursorShape(q(request).cursor)
-    return projects.list(principalOf(request), parse(PageQuery, request.query))
+    // `includeArchived=true` yalnız CEO'da etkilidir; ajanda ve müşteri görünümünde servis katmanı yok sayar (spec-0018 K-4).
+    return projects.list(principalOf(request), parse(ProjectListQuery, request.query))
   })
 
   // Statik yol `/projects/:id` parametrikinden önceliklidir; proje kimlikleri/kodları büyük harf ya da ULID olduğundan `meta` ile çakışmaz.
@@ -77,6 +78,9 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
     setEtag(reply, row.id, row.version)
     return body
   })
+
+  // Arşivleme önizlemesi (spec-0018 REQ-9): yalnız CEO (ajan 403, preHandler `readArchivePreview`); yalnız bilgi.
+  app.get(`/projects/:id(${PROJ})/archive-preview`, { config: { action: 'readArchivePreview', recordType: 'project' } }, async (request) => projects.archivePreview(principalOf(request), id(request)))
 
   app.patch(`/projects/:id(${PROJ})`, { config: { action: 'updateProject', recordType: 'project', idem: 'optional' } }, async (request, reply) => {
     const match = ifMatchOf(request)

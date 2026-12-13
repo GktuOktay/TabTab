@@ -4,7 +4,7 @@ import type { Principal, Visibility } from '@tabtab/domain'
 import type { z } from 'zod'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { Scope, assertProjectWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { ContentError, sanitizeSvg } from '../content/sanitize.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
@@ -82,20 +82,44 @@ export class FileService {
     return { data, mime: det.mime, sha: createHash('sha256').update(data).digest('hex'), sanitized, name }
   }
 
+  /**
+   * Baytı yazar, sonra `run`'ı (satır yazımı) çalıştırır. `run` başarısızsa ve bayt bu çağrıyla yaratıldıysa (`created`), uçuşta başka
+   * istek ve bu özeti gösteren satır (logo dahil) yoksa silinir; sayaç düşümü, denetimler ve silme TEK eşzamanlı adımdır (araya await girmez).
+   * Başka durumda bayt ASLA silinmez: iki başarısızlık yarışında artık kalabilir (güvenli taraf). Silme hatası yutulur ve kaydedilir.
+   */
+  private async withBytes<T>(sha: string, data: Buffer, run: () => T | Promise<T>): Promise<T> {
+    this.store.hold(sha) // store.put'un existsSync'iyle aynı eşzamanlı adım; içe aktarıcı da aynı sayacı kullanır
+    let created = false
+    let ok = false
+    try {
+      created = (await this.store.put(sha, data))?.created === true // bilinmeyen = oluşturmadı
+      const out = await run()
+      ok = true
+      return out
+    } finally {
+      // Bırakma + denetim + silme tek eşzamanlı adım (FileStore.release).
+      this.store.release(sha, { created: !ok && created, isUsed: (s) => this.isUsed(s), onError: (err) => this.d.logger.error({ err, sha }, 'sahipsiz dosya baytı silinemedi') })
+    }
+  }
+
+  private isUsed(sha: string): boolean {
+    return this.d.db.prepare('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1').get(sha, sha) !== undefined
+  }
+
   /** Ek yükleme (CEO ya da `write:docs` ajanı; ajan dosyası hep `internal`). Logo için `setLogo`. */
   async upload(ctx: WriteCtx, input: UploadInput): Promise<Written<FileView>> {
     if (input.kind === 'logo') throw validation({ path: 'kind', code: 'use_logo_endpoint' })
     const scope = Scope.of(ctx.principal)
     const project = input.project !== undefined ? mustProject(this.d.repo, scope, input.project) : null
     const p = await this.prepare(input)
-    await this.store.put(p.sha, p.data)
     const visibility: Visibility = ctx.principal.kind === 'ceo' ? (input.visibility ?? 'internal') : 'internal'
-    return this.d.uow.write(ctx, (tx) => {
+    return this.withBytes(p.sha, p.data, () => this.d.uow.write(ctx, (tx) => {
+      assertProjectWritable(this.d.db, project?.id) // bayt yazımı sırasında arşivlenmiş olabilir
       const row: FileRow = { id: this.d.ids.next('fl'), sha256: p.sha, name: p.name, mime: p.mime, size: p.data.length, kind: 'attachment', project_id: project?.id ?? null, visibility, created_by: actorLabel(ctx.principal), created_at: this.d.clock.nowIso() }
       this.insert(row)
       tx.audit({ action: 'uploadFile', recordType: 'file', recordId: row.id, ...auditDiff(null, { name: row.name, mime: row.mime, size: row.size, sha256: row.sha256, projectId: row.project_id, visibility }), summary: `Dosya yüklendi: ${row.mime} ${row.size} bayt` })
       return toView(row, p.sanitized)
-    })
+    }))
   }
 
   /**
@@ -105,10 +129,12 @@ export class FileService {
   async ingest(input: { data: Buffer; name: string; project: string; createdBy: string }): Promise<{ sha: string; id: string; mime: string; name: string; size: number }> {
     const project = mustProject(this.d.repo, Scope.of({ kind: 'system', job: 'import' }), input.project)
     const p = await this.prepare({ data: input.data, name: input.name, kind: 'attachment' })
-    await this.store.put(p.sha, p.data)
-    const row: FileRow = { id: this.d.ids.next('fl'), sha256: p.sha, name: p.name, mime: p.mime, size: p.data.length, kind: 'attachment', project_id: project.id, visibility: 'internal', created_by: input.createdBy, created_at: this.d.clock.nowIso() }
-    this.insert(row)
-    return { sha: p.sha, id: row.id, mime: row.mime, name: row.name, size: row.size }
+    return this.withBytes(p.sha, p.data, () => {
+      assertProjectWritable(this.d.db, project.id) // bayt yazımı sırasında arşivlenmiş olabilir; satır yazılmadan hemen önce
+      const row: FileRow = { id: this.d.ids.next('fl'), sha256: p.sha, name: p.name, mime: p.mime, size: p.data.length, kind: 'attachment', project_id: project.id, visibility: 'internal', created_by: input.createdBy, created_at: this.d.clock.nowIso() }
+      this.insert(row)
+      return { sha: p.sha, id: row.id, mime: row.mime, name: row.name, size: row.size }
+    })
   }
 
   /** Proje logosu (yalnız CEO; yeni logo `project.logo_sha`'yı değiştirir, eski dosya satırı kalır). */
@@ -116,8 +142,8 @@ export class FileService {
     const scope = Scope.of(ctx.principal)
     const project = mustProject(this.d.repo, scope, projectRef)
     const p = await this.prepare({ data, name, kind: 'logo' })
-    await this.store.put(p.sha, p.data)
-    return this.d.uow.write(ctx, (tx) => {
+    return this.withBytes(p.sha, p.data, () => this.d.uow.write(ctx, (tx) => {
+      assertProjectWritable(this.d.db, project.id) // bayt yazımı sırasında arşivlenmiş olabilir
       const now = this.d.clock.nowIso()
       const row: FileRow = { id: this.d.ids.next('fl'), sha256: p.sha, name: p.name, mime: p.mime, size: p.data.length, kind: 'logo', project_id: project.id, visibility: 'customer', created_by: actorLabel(ctx.principal), created_at: now }
       this.insert(row)
@@ -125,7 +151,7 @@ export class FileService {
       this.d.db.prepare('UPDATE project SET logo_sha = ?, version = version + 1, updated_at = ? WHERE id = ?').run(p.sha, now, project.id)
       tx.audit({ action: 'setProjectLogo', recordType: 'project', recordId: project.id, ...auditDiff({ logo: prev }, { logo: p.sha, mime: row.mime, size: row.size }), summary: `${project.code} logosu değişti` })
       return { logo: `/api/v1/files/${p.sha}`, file: toView(row, p.sanitized) }
-    })
+    }))
   }
 
   private insert(r: FileRow): void {
@@ -136,7 +162,7 @@ export class FileService {
 
   /** Kapsamdaki bir `file` satırı varsa döner (V-5: bayt paylaşımı erişim vermez). */
   find(p: Principal, sha: string): FileRow {
-    const w = Scope.of(p).where({ project: 'f.project_id', visibility: 'f.visibility' })
+    const w = Scope.of(p).withArchived().where({ project: 'f.project_id', visibility: 'f.visibility' })
     const row = this.d.db.prepare(`SELECT f.* FROM file f WHERE f.sha256 = ? AND ${w.sql} ORDER BY f.created_at DESC LIMIT 1`).get(sha, ...w.params) as FileRow | undefined
     if (!row || !this.store.has(sha)) throw notFound()
     return row

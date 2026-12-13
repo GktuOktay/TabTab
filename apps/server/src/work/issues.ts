@@ -1,3 +1,4 @@
+import { namedScope } from './named-scope.js'
 import type { z } from 'zod'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
@@ -26,7 +27,7 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
-import { actorLabel, auditDiff, visibilityFor, mustProject, type WorkDeps } from './common.js'
+import { actorLabel, auditDiff, guardProjectWrite, visibilityFor, mustProject, type WorkDeps } from './common.js'
 import { IssueMapper, mapComment } from './mappers.js'
 import type { IssueFilter, IssueSortKey } from './repo.js'
 import type { AuditFeedRow, IssueRow, SpecInfo, StateRow } from './rows.js'
@@ -109,15 +110,14 @@ export class IssueService {
     cursor?: string | undefined
     limit?: number | undefined
   }): Page<ReturnType<IssueMapper['summaries']>[number]> {
-    const scope = Scope.of(p)
     assertCursorShape(q.cursor, q.sort?.length ?? 1)
-    const projects = q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined
+    const { scope, ids: projects } = namedScope(this.d.repo, p, q.project)
     const page = this.d.repo.listIssues(scope, { ...q, projects })
     return { ...page, items: new IssueMapper(this.d.repo, scope).summaries(page.items) }
   }
 
   get(p: Principal, ref: string): { row: IssueRow; body: IssueView } {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma (REQ-4)
     const row = this.d.repo.issueByRef(scope, ref)
     if (!row) throw notFound()
     return { row, body: new IssueMapper(this.d.repo, scope).detail(row) }
@@ -128,7 +128,7 @@ export class IssueService {
    * farkları eski → yeni. Müşteri görünümünde denetim satırları iç bilgidir: yalnız müşteriye açık yorumlar döner.
    */
   feed(p: Principal, ref: string, q: { cursor?: string | undefined; limit?: number | undefined }): Page<ActivityItem> {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived()
     assertCursorShape(q.cursor, 1)
     const issue = this.d.repo.issueByRef(scope, ref)
     if (!issue) throw notFound()
@@ -264,8 +264,9 @@ export class IssueService {
   patch(ctx: WriteCtx, ref: string, input: PatchInput, match: IfMatch): Written<{ row: IssueRow; body: IssueView; changed: string[] }> {
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = this.d.repo.issueByRef(scope, ref)
+      const cur = this.d.repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(this.d.repo, cur)
       assertMatch(match, cur)
       return this.apply(tx, ctx, scope, cur, input, 'updateIssue')
     })
@@ -275,8 +276,9 @@ export class IssueService {
     return this.d.uow.write(ctx, (tx) => {
       const { repo } = this.d
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope, ref)
+      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       let stateId: string
       if ('stateId' in input) stateId = input.stateId
@@ -418,6 +420,11 @@ export class IssueService {
     const written = this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
       const results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> = []
+      // Arşivli projedeki bir iş tüm isteği 409 ile reddeder (kısmi sonuç yok, K-2); kapsam dışı kimlik yine satır başına 404.
+      for (const id of input.ids) {
+        const c = this.d.repo.issueByRef(scope.forWriteGuard(), id)
+        if (c) guardProjectWrite(this.d.repo, c)
+      }
       let changed = 0
       for (const id of input.ids) {
         const r = tx.attempt(() => {
@@ -458,8 +465,9 @@ export class IssueService {
     const { repo, clock } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope, ref)
+      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       unwrap(canArchive({ archived: cur.archived_at !== null }))
       const now = clock.nowIso()
@@ -477,8 +485,9 @@ export class IssueService {
     const { repo, clock } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope, ref)
+      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       const mapper = new IssueMapper(repo, scope)
       if (input.parentId === cur.parent_id) return { row: cur, body: mapper.detail(cur) }
@@ -518,8 +527,12 @@ export class IssueService {
     const { repo, ids } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const a = repo.issueByRef(scope, ref)
+      const a = repo.issueByRef(scope.forWriteGuard(), ref)
       if (!a) throw notFound()
+      guardProjectWrite(repo, a)
+      // karşı uç arşivli projedeyse de 409 (hangi uç olursa)
+      const bw = repo.issueByRef(scope.forWriteGuard(), input.targetId)
+      if (bw) guardProjectWrite(repo, bw)
       const b = repo.issueByRef(scope, input.targetId)
       if (b && a.id !== b.id && b.project_id !== a.project_id) throw validation({ path: 'targetId', code: 'other_project' })
       const plan = unwrap(planRelation({ id: a.id, relations: repo.rawRelationsOf(a.id) as never }, b ? { id: b.id, relations: repo.rawRelationsOf(b.id) as never } : undefined, input.type))
@@ -536,9 +549,11 @@ export class IssueService {
     const { repo } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const a = repo.issueByRef(scope, ref)
-      const b = repo.issueByRef(scope, targetRef)
+      const a = repo.issueByRef(scope.forWriteGuard(), ref)
+      const b = repo.issueByRef(scope.forWriteGuard(), targetRef)
       if (!a || !b) throw notFound()
+      guardProjectWrite(repo, a)
+      guardProjectWrite(repo, b)
       if (repo.deleteRelationPair(a.id, b.id) === 0) throw notFound()
       this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, ctx.principal)
       this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, ctx.principal)
@@ -553,8 +568,9 @@ export class IssueService {
     const { repo, clock, ids } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const issue = repo.issueByRef(scope, ref)
+      const issue = repo.issueByRef(scope.forWriteGuard(), ref)
       if (!issue) throw notFound()
+      guardProjectWrite(repo, issue)
       // §20.7: ajan yorumu her zaman iç; CEO yorumu kaydın görünürlüğünde, istenirse iç.
       const visibility = ctx.principal.kind === 'agent' || input.visibility === 'internal' ? 'internal' : issue.visibility
       const row = { id: ids.next('cm'), record_type: 'issue', record_id: issue.id, author: actorLabel(ctx.principal), text: input.text, at: clock.nowIso(), visibility } as const

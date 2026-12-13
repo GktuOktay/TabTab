@@ -23,7 +23,7 @@ export const ChatRefType = z.enum(['issue', 'question', 'decision', 'expectation
 
 /** İç bağlantı önizlemesi (yalnız sunucudaki kayıtlardan; dış adres çekilmez). Başlık ajan yazımı olabilir: veri, talimat değil. */
 export const ChatRef = z
-  .strictObject({ type: ChatRefType, id: z.string(), key: z.string(), title: z.string(), status: z.string(), projectId: Ulid })
+  .strictObject({ type: ChatRefType, id: z.string(), key: z.string(), title: z.string(), status: z.string(), projectId: Ulid, /** Kayıt arşivli bir projede (yalnız CEO görür; GET /refs ile aynı). */ archived: z.literal(true).optional() })
   .openapi('ChatRef')
 
 /** Genişletilmiş mesaj: `previews` metindeki anahtarların önizlemesi; `derived` bu mesajdan üretilmiş kayıtlar (soru/onay kartları dahil). */

@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react'
 import { Avatar, Card, Lozenge, ProjectBadge, RelativeTime, formatDay } from '../../ui'
-import { useAgentList, useGit } from '../../data'
+import { isArchivedProject, useAgentList, useGit } from '../../data'
+import { t } from './copy'
 import { reposOfProject } from '../../mocks/selectors'
 import type { Project } from '@tabtab/domain'
 import { PROJECT_STATUS, PROJECT_TONE, type ProjectStats } from './mocks'
@@ -8,6 +9,12 @@ import { ProgressRing } from '../../ui/charts'
 
 const fmtDate = (d: string) => (d ? formatDay(d) : '-')
 const isHttp = (u: string) => /^https?:\/\//i.test(u)
+/** Durum rozeti: arşivli projede yalnız `archive.badge` (ikinci "Arşiv" rozeti çizilmez). */
+function StatusBadges({ p }: { p: Project }) {
+  return isArchivedProject(p) ? <Lozenge tone="def">{t('archive.badge')}</Lozenge> : <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
+}
+/** Arşivli projenin sunucu özeti yoksa sayılar bilinmiyor: 0 diye çizilmez. */
+const noSummary = (p: Project, stats: ProjectStats) => !!stats.missing && isArchivedProject(p)
 
 function useAgentsOf(p: Project) {
   const agents = useAgentList()
@@ -17,6 +24,7 @@ function useAgentsOf(p: Project) {
 /** Liste sayfasındaki zengin proje bilgi kartı (bağlantı olarak kartın tamamı tıklanır). */
 export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStats; href: React.ReactNode }) {
   const team = useAgentsOf(p)
+  const unknown = noSummary(p, stats)
   return (
     <Card className="pcard">
       <div className="pcard-h">
@@ -25,22 +33,26 @@ export function ProjectCard({ p, stats, href }: { p: Project; stats: ProjectStat
           <h3>{href}</h3>
           <div className="pcard-code">{p.short} · {p.key}{p.client ? ` · ${p.client}` : ''}</div>
         </div>
-        <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
+        <StatusBadges p={p} />
       </div>
       <p className="pcard-desc">{p.description || 'Açıklama eklenmemiş.'}</p>
-      <div className="pcard-prog">
-        <ProgressRing value={stats.progress} size={44} stroke={5} label={`${p.title} faz ilerleme`} />
-        <div className="pt">
-          <b>{stats.phase ? stats.phase.title : 'Aktif faz yok'}</b>
-          <span className="small subtle">{stats.openIssues} açık iş</span>
-        </div>
-      </div>
-      <div className="pcard-cnt" role="group" aria-label="Sayaçlar">
-        <div><b>{stats.openIssues}</b><span>Açık iş</span></div>
-        <div><b>{stats.questions}</b><span>Açık soru</span></div>
-        <div title="İmza bekleyen spec"><b>{stats.signatures}</b><span>İmza</span></div>
-        <div><b>{stats.riskCount}</b><span>Risk</span></div>
-      </div>
+      {!unknown && (
+        <>
+          <div className="pcard-prog">
+            <ProgressRing value={stats.progress} size={44} stroke={5} label={`${p.title} faz ilerleme`} />
+            <div className="pt">
+              <b>{stats.phase ? stats.phase.title : 'Aktif faz yok'}</b>
+              <span className="small subtle">{stats.openIssues} açık iş</span>
+            </div>
+          </div>
+          <div className="pcard-cnt" role="group" aria-label="Sayaçlar">
+            <div><b>{stats.openIssues}</b><span>Açık iş</span></div>
+            <div><b>{stats.questions}</b><span>Açık soru</span></div>
+            <div title="İmza bekleyen spec"><b>{stats.signatures}</b><span>İmza</span></div>
+            <div><b>{stats.riskCount}</b><span>Risk</span></div>
+          </div>
+        </>
+      )}
       <div className="pcard-f">
         <span className="small subtlest">Güncellendi <RelativeTime value={p.updatedAt} /></span>
         <span className="pcard-av" role="group" aria-label="Sorumlu ajanlar">
@@ -74,6 +86,7 @@ function RepoList({ p }: { p: Project }) {
 
 export function ProjectInfoCard({ p, stats }: { p: Project; stats: ProjectStats }) {
   const team = useAgentsOf(p)
+  const unknown = noSummary(p, stats)
   return (
     <Card className="pinfo" aria-label="Proje bilgileri">
       <div className="pinfo-head">
@@ -82,16 +95,16 @@ export function ProjectInfoCard({ p, stats }: { p: Project; stats: ProjectStats 
           <h2>Proje bilgileri</h2>
           <p className="subtle">{p.description || 'Açıklama eklenmemiş.'}</p>
         </div>
-        <Lozenge tone={PROJECT_TONE[p.status]}>{PROJECT_STATUS[p.status]}</Lozenge>
+        <StatusBadges p={p} />
       </div>
       <dl className="pinfo-dl">
         <div><dt>Ad · kod</dt><dd>{p.title} · {p.short} · {p.key}</dd></div>
         <div><dt>Müşteri</dt><dd>{p.client || '-'}</dd></div>
         <div><dt>Başlangıç</dt><dd>{fmtDate(p.startDate)}</dd></div>
         <div><dt>Hedef bitiş</dt><dd>{fmtDate(p.targetDate)}</dd></div>
-        <div><dt>Aktif faz</dt><dd>{stats.phase ? `${stats.phase.title} · %${stats.progress}` : '-'}</dd></div>
+        <div><dt>Aktif faz</dt><dd>{unknown || !stats.phase ? '-' : `${stats.phase.title} · %${stats.progress}`}</dd></div>
         <div><dt>Depolar</dt><dd><RepoList p={p} /></dd></div>
-        <div><dt>Sayaçlar</dt><dd>{stats.openIssues} açık iş · {stats.questions} açık soru · {stats.signatures} imza bekleyen · {stats.riskCount} risk</dd></div>
+        <div><dt>Sayaçlar</dt><dd>{unknown ? '-' : `${stats.openIssues} açık iş · ${stats.questions} açık soru · ${stats.signatures} imza bekleyen · ${stats.riskCount} risk`}</dd></div>
         <div><dt>Son güncelleme</dt><dd><RelativeTime value={p.updatedAt} /></dd></div>
         <div><dt>Sorumlu ajanlar</dt><dd>{team.length ? <span className="pinfo-chips">{team.map((a) => <span key={a.id} className="u-display-inline-flex_gap-6_align-items-center"><Avatar label={a.short} color={a.color} size="sm" />{a.role}</span>)}</span> : '-'}</dd></div>
         <div><dt>Etiketler</dt><dd>{p.tags.length ? <span className="pinfo-chips">{p.tags.map((t) => <span key={t} className="tag">{t}</span>)}</span> : '-'}</dd></div>

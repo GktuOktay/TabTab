@@ -75,6 +75,7 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
 
   // WP-5: geri bağlantılar, şablonlar, sunucuda dot çizimi.
+  app.get(`/documents/:id(${KEY})/links`, { config: READ('document') }, async (request) => docs.links(principalOf(request), param(request)))
   app.get(`/documents/:id(${KEY})/backlinks`, { config: READ('document') }, async (request) => docs.backlinks(principalOf(request), param(request)))
   app.get('/document-templates', { config: READ('document') }, async () => docs.templates())
   app.post('/render/dot', { config: READ('document') }, async (request) => ({ svg: await renderDot(parse(RenderDotInput, request.body).source) }))

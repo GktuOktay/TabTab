@@ -69,11 +69,13 @@ interface Props {
   options?: PenpotOption[] | undefined
   /** Müşteri görünümü: hiçbir şey çizilmez. */
   hidden?: boolean | undefined
+  /** Arşivli proje (spec-0018): bağlantılar görünür, ekleme formu ve kaldırma çizilmez. */
+  readOnly?: boolean | undefined
   heading?: string | undefined
   api?: PenpotApi | undefined
 }
 
-export function PenpotLinks({ recordType, recordId, anchor, options, hidden, heading = 'Penpot tasarımları', api }: Props) {
+export function PenpotLinks({ recordType, recordId, anchor, options, hidden, readOnly, heading = 'Penpot tasarımları', api }: Props) {
   const a = useApi(api)
   const { links, reload } = useLinks(a, recordType, recordId)
   const [url, setUrl] = useState('')
@@ -108,7 +110,7 @@ export function PenpotLinks({ recordType, recordId, anchor, options, hidden, hea
                 key={l.id}
                 link={l}
                 label={o ? `Seçenek: ${o}` : undefined}
-                onRemove={async () => {
+                onRemove={readOnly ? undefined : async () => {
                   if ((await a.remove(l.id)).ok) reload()
                 }}
               />
@@ -116,7 +118,7 @@ export function PenpotLinks({ recordType, recordId, anchor, options, hidden, hea
           })}
         </ul>
       )}
-      <form
+      {!readOnly && <form
         className="pp-form"
         onSubmit={(e) => {
           e.preventDefault()
@@ -130,7 +132,7 @@ export function PenpotLinks({ recordType, recordId, anchor, options, hidden, hea
         <Button type="submit" size="sm" disabled={busy || !url.trim()}>
           Bağla
         </Button>
-      </form>
+      </form>}
       {err && (
         <p role="alert" className="pp-err">
           {err}

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../data/records'
+import { useInfinite, type PagedList } from '../../data/pages'
 import { repo, type DiagramFull, type DocSummary } from '../../repo'
 
 // B3 (spec-0003) http modu okuma/yazma kancaları: belgeler, diyagramlar. Tüm anahtarlar `['b3', …]` altındadır; her yazma hepsini geçersiz kılar.
@@ -8,6 +9,8 @@ export const b3 = {
   all: ['b3'] as const,
   docs: ['b3', 'docs'] as const,
   doc: (id: string) => ['b3', 'doc', id] as const,
+  docPage: (project: string, size: number) => ['b3', 'docs', 'page', project, size] as const,
+  docLinks: (id: string, versionN: number) => ['b3', 'doc', id, 'links', versionN] as const,
   docVersions: (id: string) => ['b3', 'doc', id, 'versions'] as const,
   docDiff: (id: string, from: number, to: number) => ['b3', 'doc', id, 'diff', from, to] as const,
   docProposals: (id: string) => ['b3', 'doc', id, 'proposals'] as const,
@@ -24,6 +27,14 @@ export const b3 = {
 }
 
 export const useDocList = () => useQuery({ queryKey: b3.docs, queryFn: () => unwrap(repo.docs.list()) })
+/** Belge listesi: sunucu sayfaları, proje süzgeci sunucuda (CSV). Süzgeç değişince anahtar değişir: sayfalama başa döner. */
+export function useDocPage(projectIds: readonly string[], enabled = true, pageSize = 50): PagedList<DocSummary> {
+  const project = [...projectIds].sort().join(',')
+  return useInfinite<DocSummary>(b3.docPage(project, pageSize), (cursor) => repo.docs.page(project ? { project } : {}, cursor, pageSize), enabled)
+}
+/** Çözülmüş `[[bağ]]` hedefleri; yeni sürüm yeniden ister, `['b3']` geçersizliği de yeniler. */
+export const useDocLinks = (id: string | undefined, versionN: number | undefined) =>
+  useQuery({ queryKey: b3.docLinks(id ?? '', versionN ?? 0), enabled: !!id && versionN !== undefined, queryFn: () => unwrap(repo.docs.links(id!)) })
 export const useDoc = (id: string | undefined) => useQuery({ queryKey: b3.doc(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.docs.get(id!)) })
 export const useDocVersions = (id: string | undefined) => useQuery({ queryKey: b3.docVersions(id ?? ''), enabled: !!id, queryFn: () => unwrap(repo.docs.versions(id!)) })
 export const useDocDiff = (id: string | undefined, from: number | null, to: number | null) =>

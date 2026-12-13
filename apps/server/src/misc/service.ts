@@ -1,9 +1,11 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput } from '@tabtab/api-contract'
 import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '@tabtab/domain'
-import { verifyAnchors, verifyChain } from '../audit/verify.js'
+import type { VerifyJobResult } from '../jobs/handlers.js'
+import { workerExecutor, type JobExecutor } from '../jobs/worker.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
 import { AppError } from '../http/problem.js'
@@ -13,7 +15,7 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { NotificationRow } from '../notifications/service.js'
-import { actorLabel, auditDiff, mustProject } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWrite, mustProject } from '../work/common.js'
 import { ESORT, MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type SavedViewRow, type VisibilityType } from './repo.js'
 
 // Beklenenler (K-28), bildirim listesi, sayaç, denetim, zincir, görünürlük ucu (K-33), salt okunur kayıtlar (T-21).
@@ -72,24 +74,33 @@ export const mapNotification = (n: NotificationRow, forAgent: boolean, actions: 
 export class MiscService {
   readonly repo: MiscRepo
 
-  constructor(private readonly d: CoreDeps) {
+  /** `GET /audit/verify` için uçuştaki iş: eşzamanlı çağrılar buna katılır. */
+  private verifyRun: { run: Promise<VerifyJobResult>; expected: number } | null = null
+  /** `GET /audit/facets` artımlı önbelleği: aktör -> eylemler; `lastSeq`/`lastId` son taranan satırı (DB değişimini yakalar). */
+  private facets_ = { lastSeq: 0, lastId: null as string | null, byActor: new Map<string, Set<string>>() }
+  private readonly exec: JobExecutor
+
+  constructor(private readonly d: CoreDeps, opts: { exec?: JobExecutor } = {}) {
+    this.exec = opts.exec ?? workerExecutor
     this.repo = new MiscRepo(d.db)
-    d.notifications.registerCounter('expectations', (p, ids) => this.repo.openExpectationCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('expectations', (p, ids, named) => this.repo.openExpectationCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== beklenen ===================== */
 
   listExpectations(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationView> {
     assertCursorShape(q.cursor, orderLen(q.sort, ESORT))
-    const scope = Scope.of(p)
+    // Tam olarak bir proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); çok projeli süzgeçte gizli kalır.
     const { project, ...rest } = q
-    const page = this.repo.listExpectations(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, project)
+    const page = this.repo.listExpectations(scope, { ...rest, projects: ids })
     return { ...page, items: page.items.map(mapExpectation) }
   }
 
   /** Tek beklenen: liste ile aynı kapsam (görünürlük/müşteri görünümü/ajan proje kapsamı). */
   getExpectation(p: Principal, ref: string): { row: ExpectationRow; body: ExpectationView } {
-    const row = this.repo.expectationByRef(Scope.of(p), ref)
+    // Kimlikle tek kayıt: arşivli proje kaydını yalnız CEO açar (REQ-4).
+    const row = this.repo.expectationByRef(Scope.of(p).withArchived(), ref)
     if (!row) throw notFound()
     return { row, body: mapExpectation(row) }
   }
@@ -121,8 +132,9 @@ export class MiscService {
   completeExpectation(ctx: WriteCtx, ref: string, input: z.infer<typeof CompleteExpectationInput>, match: IfMatch): Written<{ row: ExpectationRow; body: ExpectationView }> {
     const { clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.repo.expectationByRef(Scope.of(ctx.principal), ref)
+      const cur = this.repo.expectationByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(this.d.repo, cur)
       assertMatch(match, cur)
       if (cur.status !== 'open') throw ruleViolation('wrong_stage', `${cur.key} zaten kapalı.`)
       const now = clock.nowIso()
@@ -136,7 +148,7 @@ export class MiscService {
 
   /* ===================== bildirim ===================== */
 
-  listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>): Page<ReturnType<typeof mapNotification>> {
+  listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>, projectIds?: readonly string[]): Page<ReturnType<typeof mapNotification>> {
     assertCursorShape(q.cursor, 1)
     const limit = q.limit
     let before: { createdAt: string; id: string } | undefined
@@ -146,7 +158,7 @@ export class MiscService {
     }
     const kinds = q.kind?.flatMap((k) => (k === 'bildirim' ? (['bildirim', 'beklenen'] as const) : [k]))
     const agent = p.kind === 'agent'
-    const rows = this.d.notifications.list(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}), limit: limit + 1, ...(before ? { before } : {}) })
+    const rows = this.d.notifications.list(p, { unreadOnly: q.unread === true, ...(kinds ? { kinds } : {}), limit: limit + 1, ...(before ? { before } : {}), ...(projectIds ? { projectIds } : {}) })
     const more = rows.length > limit
     const slice = more ? rows.slice(0, limit) : rows
     const last = slice.at(-1)
@@ -218,23 +230,70 @@ export class MiscService {
 
   /** `?project=` kod/id listesi görünür projelere çözülür; çözülmeyen ad sayıya girmez (boş küme = 0). */
   counters(p: Principal, project?: string[]) {
-    const ids = project ? this.d.repo.projectIdsByRefs(Scope.of(p), project) : undefined
+    const { ids } = namedScope(this.d.repo, p, project)
     return this.d.notifications.counters(p, ids)
   }
 
   /* ===================== denetim ===================== */
 
-  /** Ajan yalnız kendi satırlarını görür (`actor_id = agentId`, §8.2). */
+  /** Ajan yalnız kendi satırlarını görür (`actor_id = agentId`, §8.2); istemcinin `actor` değeri ajan için yok sayılır. */
   listAudit(p: Principal, q: z.infer<typeof ListAuditQuery>): Page<ReturnType<typeof mapAudit>> {
-    assertCursorShape(q.cursor, 1)
-    const page = this.repo.listAudit({ ...q, ...(p.kind === 'agent' ? { actor: p.agentId } : {}) })
+    assertCursorShape(q.cursor, 3)
+    const { actor, action, ...rest } = q
+    const page = this.repo.listAudit({ ...rest, ...(action ? { action: action.split(',') } : {}), ...(p.kind === 'agent' ? { actor: [p.agentId] } : actor ? { actor: actor.split(',') } : {}) })
     return { ...page, items: page.items.map(mapAudit) }
   }
 
-  /** Zincir + çapa doğrulaması (§13, §20.8-4). */
-  verify(): { ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null } {
-    const chain = verifyChain(this.d.db)
-    const anchors = this.d.config.anchorsDir ? verifyAnchors(this.d.db, this.d.config.anchorsDir) : null
+  /** Süzgeç seçenekleri: aktörler indeksten, eylemler artımlı bellek önbelleğinden. Ajan yalnız kendi aktörünü/eylemlerini görür. */
+  auditFacets(p: Principal): { actors: string[]; actions: string[] } {
+    const c = this.facets_
+    const max = this.repo.maxAuditSeq()
+    if (c.lastSeq > 0 && (max < c.lastSeq || this.repo.auditIdAt(c.lastSeq) !== c.lastId)) {
+      c.byActor.clear()
+      c.lastSeq = 0
+      c.lastId = null
+    }
+    if (max > c.lastSeq) {
+      for (const r of this.repo.auditPairsAfter(c.lastSeq)) {
+        let set = c.byActor.get(r.actor_id)
+        if (!set) c.byActor.set(r.actor_id, (set = new Set()))
+        set.add(r.action)
+      }
+      c.lastSeq = max
+      c.lastId = this.repo.auditIdAt(max)
+    }
+    if (p.kind === 'agent') return { actors: c.byActor.has(p.agentId) ? [p.agentId] : [], actions: [...(c.byActor.get(p.agentId) ?? [])].sort() }
+    const actions = new Set<string>()
+    for (const set of c.byActor.values()) for (const a of set) actions.add(a)
+    return { actors: this.repo.distinctActors(), actions: [...actions].sort() }
+  }
+
+  /**
+   * Zincir + çapa doğrulaması (§13, §20.8-4), işçi iş parçacığında (`auditVerifyJob`, TAM zincir). Uçuştaki bir koşu varsa ona katılır:
+   * katılan çağrı, koşu başlamadan sonra yapılan değişikliği görmeyebilir (koşu başlangıç anının görüntüsüdür). İşçi yok/başarısız: 503.
+   */
+  async verify(): Promise<{ ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null }> {
+    let cur = this.verifyRun
+    if (!cur) {
+      // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
+      const expected = this.repo.auditCount()
+      const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir } : {})
+      cur = { run, expected }
+      this.verifyRun = cur
+      const clear = (): void => {
+        if (this.verifyRun === cur) this.verifyRun = null
+      }
+      run.then(clear, clear)
+    }
+    let r: VerifyJobResult
+    try {
+      r = await cur.run
+      if (r.chain.ok && r.chain.count < cur.expected) throw new Error(`worker checked ${r.chain.count} of ${cur.expected} rows`)
+    } catch (e) {
+      this.d.logger.error({ err: (e as Error).message }, 'audit verify worker failed')
+      throw new AppError(503, 'verify_unavailable', 'Verification unavailable', 'The audit verification worker is unavailable; no result was produced.', {}, { 'retry-after': '5' })
+    }
+    const { chain, anchors } = r
     const lastAnchor = anchors?.lastAnchorSeq != null && anchors.lastAnchorAt ? { seq: anchors.lastAnchorSeq, at: anchors.lastAnchorAt } : this.repo.lastAnchor()
     const broken = !chain.ok ? Math.max(chain.brokenAtSeq, 1) : anchors && !anchors.ok ? Math.max(anchors.mismatches[0]?.seq ?? 1, 1) : undefined
     return { ok: chain.ok && (anchors?.ok ?? true), checked: chain.count, ...(broken !== undefined ? { brokenAtSeq: broken } : {}), lastAnchor }
@@ -245,8 +304,12 @@ export class MiscService {
   /** Derinlik ≤ 8, görünürlük süzgeçli (görünmeyen düğüm ve ona giden kenar yok); başlangıç görünmezse 404. */
   chain(p: Principal, type: NodeType, ref: string) {
     const scope = Scope.of(p)
-    const start = this.repo.node(scope, type, ref)
+    // Kimlikle açılan başlangıç düğümü arşivliyse yalnız CEO görür (REQ-4); komşular her zaman gizle kipiyle çözülür.
+    const start = this.repo.node(scope.withArchived(), type, ref)
     if (!start) throw notFound()
+    // Başlangıç arşivli projedeyse (CEO) aynı projenin komşuları da döner (soru/karar komşuluğuyla aynı kural); başka arşivli proje gizli kalır.
+    const archivedPid = this.repo.archivedProjectOf(type, start.id)
+    const sameArchived = archivedPid ? scope.withArchived().narrow([archivedPid]) : null
     const nodes = new Map([[start.id, start]])
     const edges = new Map<string, { from: string; to: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }>()
     let frontier: Array<{ type: NodeType; id: string }> = [{ type, id: start.id }]
@@ -259,7 +322,7 @@ export class MiscService {
           let node = nodes.get(other.id)
           if (!node && !seen.has(other.id)) {
             seen.add(other.id)
-            const found = this.repo.node(scope, other.type, other.id)
+            const found = this.repo.node(scope, other.type, other.id) ?? (sameArchived ? this.repo.node(sameArchived, other.type, other.id) : null)
             if (found) {
               nodes.set(found.id, found)
               next.push(other)
@@ -318,8 +381,9 @@ export class MiscService {
   setVisibility(ctx: WriteCtx, type: VisibilityType, ref: string, visibility: Visibility, match: IfMatch): Written<{ id: string; visibility: Visibility; rowVersion: number }> {
     const { clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.repo.visibilityTarget(Scope.of(ctx.principal), type, ref)
+      const cur = this.repo.visibilityTarget(Scope.of(ctx.principal).forWriteGuard(), type, ref)
       if (!cur) throw notFound()
+      guardProjectWrite(this.d.repo, cur.projectId)
       assertMatch(match, cur)
       if (cur.visibility === visibility) return { id: cur.id, visibility, rowVersion: cur.version }
       this.repo.setVisibility(type, cur.id, visibility, clock.nowIso())

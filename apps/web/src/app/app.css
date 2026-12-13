@@ -39,7 +39,7 @@
 .app.collapsed .cvt .toggle{margin-left:0}
 .app.collapsed .cvt .txt{display:none}
 .main{overflow-y:auto;scroll-behavior:smooth}
-.main:focus{outline:none}
+.main:focus,.proj-title:focus{outline:none}
 .cv-banner{display:flex;align-items:center;gap:8px;margin-bottom:16px;padding:8px 12px;border-radius:var(--r);background:var(--info-soft);color:var(--info);font-weight:500}
 .side-scrim{position:fixed;top:var(--topbar-h);bottom:var(--footer-h);left:0;right:0;z-index:44;background:var(--scrim)}
 @media (max-width:860px){
@@ -87,3 +87,10 @@ a.sb{cursor:pointer}
   .input{min-height:44px}
   .input input{align-self:stretch}
 }
+/* spec-0018: arşiv afişi (.cv-banner deseni; metin ve düğme sarar) */
+.arc-banner{flex-wrap:wrap}
+.arc-banner .arc-grow{flex:1 1 auto}
+.arc-banner .arc-msg{display:inline-flex;align-items:flex-start;gap:8px;flex:1 1 220px;min-width:0}
+.arc-banner .arc-msg svg{flex:none;margin-top:2px}
+.arc-err{margin:-8px 0 16px;color:var(--danger)}
+.arc-fs{border:0;margin:0;padding:0;min-width:0}

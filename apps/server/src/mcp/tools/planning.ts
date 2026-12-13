@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../../idempotency.js'
-import { defineTool, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisible, type ToolDef } from '../registry.js'
 import { wctx } from './work.js'
 
 // Planlama kayıtları araçları (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Ajan okur ve ister, risk, teslim ve rapor AÇAR
@@ -259,10 +259,10 @@ export const updateRequirement = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = c.services.planning.get('requirements', c.principal, id)
+    const cur = readIfVisible(() => c.services.planning.get('requirements', c.principal, id))
     const { objectiveIndex, ...rest } = patch
-    const w = c.services.planning.patchRequirement(wctx(c), id, { ...rest, ...(objectiveIndex !== undefined ? { objectiveId: objectiveIndex } : {}) }, { id: cur.row.id, rowVersion: ifRowVersion })
-    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
+    const w = c.services.planning.patchRequirement(wctx(c), id, { ...rest, ...(objectiveIndex !== undefined ? { objectiveId: objectiveIndex } : {}) }, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },
 })
 
@@ -288,9 +288,9 @@ export const updateRisk = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = c.services.planning.get('risks', c.principal, id)
-    const w = c.services.planning.patchRisk(wctx(c), id, patch, { id: cur.row.id, rowVersion: ifRowVersion })
-    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
+    const cur = readIfVisible(() => c.services.planning.get('risks', c.principal, id))
+    const w = c.services.planning.patchRisk(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+    return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },
 })
 
@@ -325,9 +325,9 @@ export const updateDelivery = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = c.services.planning.get('deliveries', c.principal, id)
-    const w = c.services.planning.patchDelivery(wctx(c), id, patch, { id: cur.row.id, rowVersion: ifRowVersion })
-    const changed = [...diff(cur.row as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>), ...(patch.issueIds ? ['issueIds'] : [])]
+    const cur = readIfVisible(() => c.services.planning.get('deliveries', c.principal, id))
+    const w = c.services.planning.patchDelivery(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+    const changed = [...diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>), ...(patch.issueIds ? ['issueIds'] : [])]
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },
 })

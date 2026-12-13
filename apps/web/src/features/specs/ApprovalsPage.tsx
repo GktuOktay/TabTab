@@ -7,6 +7,8 @@ import type { Approval, ApprovalType } from '@tabtab/domain'
 import { Button, Card, ConfirmDialog, EmptyState, FilterBar, Lozenge, PageHeader, ProjectBadge, RelativeTime, Segmented, SortMenu, useUrlFilter, useUrlSort } from '../../ui'
 import { APPROVAL_SORT, sortKeys } from './scoped'
 import { useApprovalRows } from './rows'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { ReasonModal, SignModal } from './parts'
 import './specs.css'
 
@@ -17,7 +19,8 @@ type TypeFilter = 'all' | ApprovalType
 type Mode = 'pending' | 'decided'
 
 export function ApprovalsPage() {
-  const { projects, multi } = useScope()
+  const { projects, multi, single } = useScope()
+  useArchivedGuard(single ?? undefined)
   const to = useScopedTo()
   const [filter, setFilter] = useUrlFilter()
   const [sort, setSort] = useUrlSort(undefined, sortKeys(APPROVAL_SORT))
@@ -46,7 +49,8 @@ export function ApprovalsPage() {
   if (customerView) {
     return (
       <>
-        <PageHeader title="Onaylar" />
+        <ArchiveBanner projectId={single ?? undefined} />
+      <PageHeader title="Onaylar" />
         <EmptyState title="Onaylar müşteri görünümünde gizli" description="Müşteri görünümünü kapatın." />
       </>
     )
@@ -112,12 +116,7 @@ export function ApprovalsPage() {
                 {errFor?.id === a.id && <div className="sp-banner warn" role="alert"><span>{errFor.reason}</span></div>}
                 {busyId === a.id && <p className="sp-note" role="status">Karar kaydediliyor…</p>}
                 {a.status === 'pending' ? (
-                  <div className="ap-acts">
-                    <Button variant="danger" disabled={busyId === a.id} onClick={() => setRejectFor(a)} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
-                    <Button disabled={busyId === a.id} variant={a.type === 'silme' ? 'danger' : 'primary'} onClick={() => approve(a)} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
-                      {a.type === 'imza' ? 'İmzala' : 'Onayla'}
-                    </Button>
-                  </div>
+                  <ApprovalActs a={a} busy={busyId === a.id} onReject={() => setRejectFor(a)} onApprove={() => approve(a)} />
                 ) : (
                   <div className="ap-decided">{a.decision && <><RelativeTime value={a.decision.at} />{a.decision.note ? ` · Not: ${a.decision.note}` : ''}</>}</div>
                 )}
@@ -161,5 +160,18 @@ export function ApprovalsPage() {
         }}
       />
     </>
+  )
+}
+
+/** Satırın projesi arşivliyse onay/ret kapalı (arşivde karara bağlanamaz, REQ-6); normalde arşivli proje onayları listede zaten yoktur (REQ-3). */
+function ApprovalActs({ a, busy, onReject, onApprove }: { a: Approval; busy: boolean; onReject: () => void; onApprove: () => void }) {
+  const guard = useArchivedGuard(a.projectId)
+  return (
+    <div className="ap-acts">
+      <Button variant="danger" disabled={busy || guard.archived} aria-describedby={guard.bannerId} onClick={onReject} aria-label={`Reddet: ${a.title}`}>Reddet</Button>
+      <Button disabled={busy || guard.archived} aria-describedby={guard.bannerId} variant={a.type === 'silme' ? 'danger' : 'primary'} onClick={onApprove} aria-label={`${a.type === 'imza' ? 'İmzala' : 'Onayla'}: ${a.title}`}>
+        {a.type === 'imza' ? 'İmzala' : 'Onayla'}
+      </Button>
+    </div>
   )
 }

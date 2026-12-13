@@ -7,6 +7,7 @@ import { notFound } from '../core/errors.js'
 import { orderLen } from '../core/listfilter.js'
 import { assertCursorShape, type NeighborIds } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
+import { namedScope } from '../work/named-scope.js'
 import { DSORT, QSORT } from '../questions/repo.js'
 
 // WP-18 kalanları: özet uçları. Sayılar SQL COUNT/GROUP BY; görünürlük ve proje kapsamı her sorguda `Scope` ile uygulanır.
@@ -22,8 +23,14 @@ export class SummaryService {
   constructor(private readonly d: CoreDeps) {}
 
   private scopeOf(p: Principal, refs?: string[]): Scope {
+    return namedScope(this.d.repo, p, refs).scope
+  }
+
+  /** Kayıt kimliğiyle açılan kaydın kapsamı: proje arşivliyse (ve çağıran CEO ise) o projeye daraltılmış `show`; değilse varsayılan. */
+  private recordScope(p: Principal, projectId: string): Scope {
     const base = Scope.of(p)
-    return refs ? base.narrow(this.d.repo.projectIdsByRefs(base, refs)) : base
+    const archived = this.d.db.prepare('SELECT archived_at FROM project WHERE id = ?').get(projectId) as { archived_at: string | null } | undefined
+    return archived?.archived_at != null ? base.withArchived().narrow([projectId]) : base
   }
 
   private all<T>(sql: string, w: W, ...extra: Array<string | number>): T[] {
@@ -41,7 +48,7 @@ export class SummaryService {
       .prepare(
         `SELECT p.id, ph.id AS phid, ph.title, ph.status, ph.progress, ph."end" AS pend FROM project p
          LEFT JOIN phase ph ON ph.id = p.active_phase_id AND ph.archived_at IS NULL AND ${wph.sql}
-         WHERE p.archived_at IS NULL AND ${wp.sql}`,
+         WHERE ${wp.sql}`,
       )
       .all(...wph.params, ...wp.params) as Array<{ id: string; phid: string | null; title: string; status: string; progress: number; pend: string }>
     for (const r of rows) {
@@ -68,10 +75,9 @@ export class SummaryService {
 
   overview(p: Principal, ref: string) {
     const today = this.d.clock.nowIso().slice(0, 10)
-    const base = Scope.of(p)
-    const id = this.d.repo.projectIdsByRefs(base, [ref])[0]
+    const { scope, ids } = namedScope(this.d.repo, p, [ref])
+    const id = ids?.[0]
     if (!id) throw notFound()
-    const scope = base.narrow([id])
     const one = <T>(sql: string, a: string, ...extra: Array<string | number>): T => {
       const w = scope.where(cols(a))
       return this.d.db.prepare(sql.replace('{w}', w.sql)).get(...extra, ...w.params) as T
@@ -176,28 +182,32 @@ export class SummaryService {
 
   questionNeighbors(p: Principal, ref: string, q: z.infer<typeof QuestionNeighborsQuery>) {
     assertCursorShape(undefined)
-    const scope = Scope.of(p)
+    // Kayıt kimliğiyle açma (REQ-4): CEO arşivli projenin kaydını açabilir; komşular aynı projede kalır.
+    const open = Scope.of(p).withArchived()
+    const row = this.d.questions.questionByRef(open, ref)
+    if (!row) throw notFound()
+    const scope = this.recordScope(p, row.project_id)
     const sort = q.sort
     void orderLen(sort, QSORT)
-    const row = this.d.questions.questionByRef(scope, ref)
-    if (!row) throw notFound()
-    const projects = q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined
+    // Sorgu kapsamı kaydın kendi kapsamıdır (`recordScope`); `project` süzgeci yalnız kimliklere çözülür.
+    const projects = namedScope(this.d.repo, p, q.project).ids
     return this.brief('question', this.d.questions.questionNeighbors(scope, { projects, status: q['f.status'], phase: q['f.phase'], asker: q['f.asker'], round: q['f.round'], q: q['f.q'], from: q.from, to: q.to, sort }, row.id))
   }
 
   decisionNeighbors(p: Principal, ref: string, q: z.infer<typeof DecisionNeighborsQuery>) {
-    const scope = Scope.of(p)
-    void orderLen(q.sort, DSORT)
-    const row = this.d.questions.decisionByRef(scope, ref)
+    const row = this.d.questions.decisionByRef(Scope.of(p).withArchived(), ref)
     if (!row) throw notFound()
-    const projects = q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined
+    const scope = this.recordScope(p, row.project_id)
+    void orderLen(q.sort, DSORT)
+    // Sorgu kapsamı kaydın kendi kapsamıdır (`recordScope`); `project` süzgeci yalnız kimliklere çözülür.
+    const projects = namedScope(this.d.repo, p, q.project).ids
     return this.brief('decision', this.d.questions.decisionNeighbors(scope, { projects, status: q['f.status'], q: q['f.q'], from: q.from, to: q.to, sort: q.sort }, row.id))
   }
 
   /* ---------- bağ çözümü ---------- */
 
   refs(p: Principal, ids: string[]) {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived() // CEO: arşivli projedeki kayda bağ anahtar+başlıkla döner (`archived:true`); ajan/müşteri: hiç dönmez
     const tables: Array<[(typeof REF_KINDS)[number], string]> = [
       ['question', 'question'],
       ['decision', 'decision'],
@@ -210,23 +220,24 @@ export class SummaryService {
       ['risk', 'risk'],
       ['report', 'report'],
     ]
-    const found = new Map<string, { id: string; key: string; title: string; kind: (typeof REF_KINDS)[number]; projectId: string; visibility: string }>()
+    const found = new Map<string, { id: string; key: string; title: string; kind: (typeof REF_KINDS)[number]; projectId: string; visibility: string; archived: boolean }>()
     const ph = ids.map(() => '?').join(',')
     for (const [kind, table] of tables) {
       const w = scope.where(cols('t'))
-      const rows = this.d.db.prepare(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`).all(...ids, ...ids, ...w.params) as Array<{ id: string; key: string; title: string; pid: string; vis: string }>
-      for (const r of rows) for (const input of [r.id, r.key]) if (ids.includes(input) && !found.has(input)) found.set(input, { id: r.id, key: r.key, title: r.title, kind, projectId: r.pid, visibility: r.vis })
+      const rows = this.d.db.prepare(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis, (t.project_id IN (SELECT id FROM project WHERE archived_at IS NOT NULL)) AS arch FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`).all(...ids, ...ids, ...w.params) as Array<{ id: string; key: string; title: string; pid: string; vis: string; arch: number }>
+      for (const r of rows) for (const input of [r.id, r.key]) if (ids.includes(input) && !found.has(input)) found.set(input, { id: r.id, key: r.key, title: r.title, kind, projectId: r.pid, visibility: r.vis, archived: r.arch === 1 })
     }
-    return { items: ids.flatMap((i) => (found.has(i) ? [found.get(i)!] : [])) }
+    return { items: ids.flatMap((i) => (found.has(i) ? [found.get(i)!] : [])).map(({ archived, ...x }) => (archived ? { ...x, archived: true } : x)) }
   }
 
   /* ---------- teslim ayrıntısı ---------- */
 
   deliveryContext(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    const w = scope.where(cols('d'))
+    const open = Scope.of(p).withArchived()
+    const w = open.where(cols('d'))
     const d = this.d.db.prepare(`SELECT d.id, d.project_id AS pid, d.phase_id AS ph FROM delivery d WHERE (d.id = ? OR d.key = ?) AND ${w.sql}`).get(ref, ref, ...w.params) as { id: string; pid: string; ph: string | null } | undefined
     if (!d) throw notFound()
+    const scope = this.recordScope(p, d.pid)
     const wi = scope.where(cols('i'))
     const linked = this.d.db.prepare(`SELECT i.id, i.key, i.title FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id = ? AND i.archived_at IS NULL AND ${wi.sql} ORDER BY di.rowid`).all(d.id, ...wi.params) as Array<{ id: string; key: string; title: string }>
     const issues =

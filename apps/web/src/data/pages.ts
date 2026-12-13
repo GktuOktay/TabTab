@@ -8,7 +8,7 @@ import { keys } from './keys'
 // WP-18: sunucu tarafı süzme/sıralama/sayfalama (yalnız http). Sorgu anahtarı süzgeci içerir; süzgeç değişince önceki sonuç
 // (keepPreviousData) yenisi gelene dek ekranda kalır. Sunucu `total` döner: ekran "n / toplam" yazar, "Daha fazla" sonraki sayfayı ister.
 
-export type PagedKey = 'issues' | 'questions' | 'decisions' | 'specs' | 'approvals' | 'expectations'
+export type PagedKey = 'issues' | 'questions' | 'decisions' | 'specs' | 'approvals' | 'expectations' | 'notifications'
 
 const PAGERS: { [K in PagedKey]: PageFn<Migrated[K]> } = {
   issues: (p, c, l) => repo.issues.page(p, c, l),
@@ -17,6 +17,7 @@ const PAGERS: { [K in PagedKey]: PageFn<Migrated[K]> } = {
   specs: (p, c, l) => repo.specs.page(p, c, l),
   approvals: (p, c, l) => repo.approvals.page(p, c, l),
   expectations: (p, c, l) => repo.expectations.page(p, c, l),
+  notifications: (p, c, l) => repo.notifications.page(p, c, l),
 }
 
 export interface PagedList<T> {
@@ -31,6 +32,10 @@ export interface PagedList<T> {
   stale: boolean
   hasMore: boolean
   loadMore: () => void
+  /** Yalnız bir sonraki sayfa istenirken hata oldu (yüklenen satırlar geçerli). */
+  nextPageError: boolean
+  /** Hatalı isteği yeniden dener (sonraki sayfa ya da liste). */
+  retry: () => void
 }
 
 const NONE: never[] = []
@@ -51,7 +56,7 @@ async function unwrapPage<T>(p: Promise<Result<ListPage<T>>>): Promise<ListPage<
   return r.data
 }
 
-function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor: string | undefined) => Promise<Result<ListPage<T>>>, enabled: boolean): PagedList<T> {
+export function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor: string | undefined) => Promise<Result<ListPage<T>>>, enabled: boolean): PagedList<T> {
   const q = useInfiniteQuery({
     queryKey,
     enabled,
@@ -72,6 +77,11 @@ function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor: string
     hasMore: q.hasNextPage,
     loadMore: () => {
       if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage()
+    },
+    nextPageError: q.isFetchNextPageError,
+    retry: () => {
+      if (q.isFetchNextPageError) void q.fetchNextPage()
+      else void q.refetch()
     },
   }
 }

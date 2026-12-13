@@ -89,6 +89,23 @@ describe('DataTable başlık sıralaması', () => {
   })
 })
 
+describe('DataTable bilinmeyen (undefined) değer her yönde sonda', () => {
+  interface R { id: string; due: string | undefined }
+  const data: R[] = [{ id: 'x', due: undefined }, { id: 'a', due: '2026-12-01' }, { id: 'b', due: '2026-11-01' }]
+  const columns: Column<R>[] = [{ key: 'due', header: 'Bitiş', render: (r) => r.due ?? '-', sortValue: (r) => r.due }, { key: 'id', header: 'Kod' }]
+  const order = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)
+  it('artan ve azalan sıralamada undefined satır sonda kalır', () => {
+    render(<DataTable caption="Deneme" columns={columns} rows={data} getRowId={(r) => r.id} />)
+    const th = screen.getByRole('columnheader', { name: /^Bitiş/ })
+    fireEvent.click(within(th).getByRole('button'))
+    expect(th.getAttribute('aria-sort')).toBe('ascending')
+    expect(order()).toEqual(['b', 'a', 'x'])
+    fireEvent.click(within(th).getByRole('button'))
+    expect(th.getAttribute('aria-sort')).toBe('descending')
+    expect(order()).toEqual(['a', 'b', 'x'])
+  })
+})
+
 describe('RelativeTime', () => {
   const now = new Date('2026-11-18T12:00:00Z')
   it('göreli metin ve tam tarih ipucu', () => {

@@ -40,6 +40,14 @@ describe('Proje > Git sekmesi (B4)', () => {
     expect(screen.getByRole('link', { name: 'Onaylar' }).getAttribute('href')).toBe('/onaylar')
   })
 
+  it('başarısız git eyleminde ham kod (project_archived) değil messages.ts metni gösterilir', async () => {
+    const failed = { id: ULID, projectId: ULID, kind: 'push' as const, params: { branch: 'main' }, approvalId: ULID, approvalKey: 'SR-ONY1', status: 'failed' as const, result: 'project_archived', requestedBy: 'devops', createdAt: '2026-11-18T09:30:00.000Z', finishedAt: '2026-11-18T09:31:00.000Z' }
+    renderTab(fakeApi({ actions: () => ok([failed]) }))
+    const actions = await screen.findByRole('list', { name: 'Git eylemleri' })
+    expect(within(actions).getByText(/Proje arşivde; değişiklik yapılamaz/)).toBeTruthy()
+    expect(within(actions).queryByText(/project_archived/)).toBeNull()
+  })
+
   it('bağlantı yoksa bağlama formu: webhook anahtarı yalnız bir kez gösterilir', async () => {
     let connected = false
     const connect = vi.fn(() => {

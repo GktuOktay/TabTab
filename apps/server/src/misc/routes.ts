@@ -102,9 +102,14 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return misc.listAudit(principalOf(request), parse(ListAuditQuery, request.query))
   })
 
+  app.get('/audit/facets', { config: { ...READ('audit'), hiddenInCustomerView: true } }, async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return misc.auditFacets(principalOf(request))
+  })
+
   app.get('/audit/verify', { config: { action: 'verifyAudit', recordType: 'audit', hiddenInCustomerView: true } }, async (_request, reply) => {
     reply.header('cache-control', 'no-store')
-    return misc.verify()
+    return await misc.verify()
   })
 
   /* ----- bağ zinciri ----- */
