@@ -220,6 +220,7 @@ function AnswerPanel({ q, archived, bannerId }: { q: Question; archived: boolean
         <TypedForm key={q.id} q={q} waitingAgent={waitingAgent} />
       ) : (
         <form
+          className="qa-form"
           onSubmit={(e) => {
             e.preventDefault()
             submit()

@@ -14,7 +14,14 @@ const MAX_OPTIONS = 12
 const MAX_LABEL = 200
 
 const stripMarks = (s: string): string => s.split('**').join('').split('`').join('').trim()
-const cap = (s: string): string => (s.length > MAX_LABEL ? s.slice(0, MAX_LABEL).trimEnd() : s)
+/** En çok MAX_LABEL kod birimi; kesim vekil çiftin ortasına düşerse baştaki yarım vekil atılır. */
+function cap(s: string): string {
+  if (s.length <= MAX_LABEL) return s
+  let end = MAX_LABEL
+  const last = s.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end--
+  return s.slice(0, end).trimEnd()
+}
 
 /** CRLF -> LF, kod çitleri (``` ve ~~~) arasındaki satırlar atılır. */
 function cleanLines(body: string): string[] {
@@ -81,12 +88,17 @@ const isSeparator = (line: string): boolean => {
   return true
 }
 
-const REC = '(önerilen)'
+/** Üç yazım; hepsi aynı uzunlukta. toLowerCase kullanılmaz: Türkçe İ gibi harfler uzunluğu değiştirip dizini kaydırır. */
+const REC_FORMS = ['(önerilen)', '(Önerilen)', '(ÖNERİLEN)']
 
 function takeRec(s: string): { text: string; rec: boolean } {
-  const i = s.toLowerCase().indexOf(REC)
-  if (i < 0) return { text: s.trim(), rec: false }
-  return { text: (s.slice(0, i) + s.slice(i + REC.length)).split('  ').join(' ').trim(), rec: true }
+  let at = -1
+  for (const f of REC_FORMS) {
+    const i = s.indexOf(f)
+    if (i >= 0 && (at < 0 || i < at)) at = i
+  }
+  if (at < 0) return { text: s.trim(), rec: false }
+  return { text: (s.slice(0, at) + s.slice(at + REC_FORMS[0]!.length)).split('  ').join(' ').trim(), rec: true }
 }
 
 function parseFirstCell(cell: string): { key: string; extra: string; rec: boolean } {
