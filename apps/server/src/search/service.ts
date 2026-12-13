@@ -4,7 +4,7 @@ import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
 import { namedScope } from '../work/named-scope.js'
 import type { WorkRepo } from '../work/repo.js'
-import { makeSnippet, markText, queryTerms } from './highlight.js'
+import { isOneChar, makeSnippet, markText, queryTerms } from './highlight.js'
 
 // FTS5 arama (spec-0003 S-7). Dizin yalnız (başlık, gövde) tutar; görünürlük ve proje kapsamı HER sorguda kaynak tablodan
 // `Scope` ile uygulanır (varsayılan-red): müşteri görünümü iç kaydı hiç görmez, ajan yalnız token projelerini görür.
@@ -72,6 +72,8 @@ export const foldTr = (s: string): string => s.replace(/ı/g, 'i').replace(/İ/g
 export function toMatchQuery(q: string): string | null {
   const tokens = foldTr(q.normalize('NFC')).match(/[\p{L}\p{N}]+/gu)?.slice(0, 8)
   if (!tokens?.length) return null
+  // CB-6: sorgunun TAMAMI tek belirteç ve tek karakterse (vekil çift = 1) tam sözcük; "plan a" gibi sorgular önek kalır.
+  if (tokens.length === 1 && isOneChar(tokens[0]!)) return `"${tokens[0]}"`
   return tokens.map((t, i) => `"${t}"${i === tokens.length - 1 ? '*' : ''}`).join(' ')
 }
 

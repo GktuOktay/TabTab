@@ -22,6 +22,9 @@ export function queryTerms(q: string): string[] {
   return out.filter((t) => t.length > 0).slice(0, 8)
 }
 
+/** Belirteç tek karakter mi (UTF-16 uzunluğu değil, kod noktası sayısı: vekil çift 1 sayılır). */
+export const isOneChar = (t: string): boolean => [...t].length === 1
+
 export interface Range {
   start: number
   end: number
@@ -31,12 +34,14 @@ export interface Range {
 export function highlightRanges(text: string, terms: readonly string[]): Range[] {
   if (!terms.length) return []
   const last = terms.length - 1
+  // CB-6: sorgu tek belirteç ve tek karakterse yalnız tam sözcük (FTS `"x"` ile aynı kural).
+  const exact = terms.length === 1 && isOneChar(terms[0]!)
   const out: Range[] = []
   let word = ''
   let wStart = -1
   let wEnd = -1
   const flush = (): void => {
-    if (word && terms.some((t, i) => word === t || (i === last && word.startsWith(t)))) out.push({ start: wStart, end: wEnd })
+    if (word && terms.some((t, i) => word === t || (i === last && !exact && word.startsWith(t)))) out.push({ start: wStart, end: wEnd })
     word = ''
     wStart = -1
   }
