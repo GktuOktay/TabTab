@@ -362,6 +362,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belge yorumları', auth: 'CA', ok: { 200: doc.DocumentCommentList }, errors: [404] })
   add({ method: 'post', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belgeye yorum', auth: 'CA', body: doc.CreateDocumentCommentInput, ok: { 201: doc.DocumentComment }, errors: [404] })
   add({ method: 'get', path: '/document-templates', tag: 'documents', summary: 'Belge şablonları', auth: 'CA', ok: { 200: dx.DocTemplateList } })
+  add({ method: 'get', path: '/documents/{id}/links', tag: 'documents', summary: 'Belgenin [[bağ]] hedefleri (görünür, çözülenler; anahtar önce, başlık yalnız kendi projesinde)', auth: 'CA', ok: { 200: dx.DocLinkList }, errors: [404] })
   add({ method: 'get', path: '/documents/{id}/backlinks', tag: 'documents', summary: 'Geri bağlantılar (bu belgeye [[bağ]] veren belgeler)', auth: 'CA', ok: { 200: dx.BacklinkList }, errors: [404] })
   add({ method: 'post', path: '/render/dot', tag: 'documents', summary: 'Graphviz dot kaynağını SVG\'ye çevir', auth: 'CA', body: dx.RenderDotInput, ok: { 200: dx.RenderDotResponse }, errors: [422], description: 'Sunucuda çizilir ve SVG süzülür (betik/dış kaynak yok). Kaynak en çok 8000 karakter.' })
   add({ method: 'get', path: '/diagram-templates', tag: 'diagrams', summary: 'Diyagram şablonları (topoloji)', auth: 'CA', ok: { 200: topo.DiagramTemplateList } })

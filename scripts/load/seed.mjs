@@ -75,7 +75,7 @@ export function seedDatabase(dbFile, projects, scale, log = () => {}) {
   const pidx = () => Math.min(projects.length - 1, Math.floor(projects.length * Math.pow(rnd(), 1.5)))
   const st = db.prepare('select id, slug from issue_state where project_id=?')
   const stateOf = projects.map((p) => Object.fromEntries(st.all(p.id).map((r) => [r.slug, r.id])))
-  const cnt = projects.map(() => ({ q: 0, d: 0, i: 0 }))
+  const cnt = projects.map(() => ({ q: 0, d: 0, i: 0, d2: 0 }))
   const iq = db.prepare("insert into question(id,key,project_id,title,status,created_at,updated_at,created_by,body,asked_by) values(?,?,?,?,?,?,?,'agent',?,?)")
   const io = db.prepare('insert into question_option(id,question_id,label,pros,cons,position) values(?,?,?,?,?,?)')
   const ia = db.prepare("insert into question_answer(question_id,seq,option_id,comment,by,at) values(?,?,?,?,'ceo',?)")
@@ -83,7 +83,7 @@ export function seedDatabase(dbFile, projects, scale, log = () => {}) {
   const ii = db.prepare("insert into issue(id,key,project_id,title,status,created_at,updated_at,created_by,sequence,body,state_id,priority,assignee,sort_key,archived_at) values(?,?,?,?,?,?,?,'ceo',?,?,?,?,?,?,?)")
   const ic = db.prepare('insert into comment(id,record_type,record_id,author,text,at,visibility) values(?,?,?,?,?,?,?)')
   const RARE = 'qzxrarekw'
-  const meta = { words: { common: words[0], mid: words[Math.min(200, words.length - 1)], low: words[Math.min(3000, words.length - 1)] }, rare: RARE, open: [], issues: [], questions: [] }
+  const meta = { words: { common: words[0], mid: words[Math.min(200, words.length - 1)], low: words[Math.min(3000, words.length - 1)] }, rare: RARE, open: [], issues: [], questions: [], docs: [] }
   const ISS = ['backlog', 'todo', 'doing', 'review', 'done', 'done', 'done', 'canceled', 'blocked']
   const PRI = ['none', 'none', 'low', 'medium', 'medium', 'high', 'urgent']
   const asker = ['agent-a', 'agent-b', 'agent-c', 'agent-d']
@@ -149,6 +149,33 @@ export function seedDatabase(dbFile, projects, scale, log = () => {}) {
       }
     })()
   }
+  // markdown belgeler ve [[bağ]]'ları (CB-11): her belgede iş anahtarı, belge anahtarı, kendi projesinde başlık ve çözülemeyen bağ
+  // (çözülemeyen bağ başlık geçişini zorlar: en kötü durum). Projeye Zipf dağılımıyla.
+  const idoc = db.prepare("insert into document(id,key,project_id,title,status,visibility,created_at,updated_at,version,archived_at,created_by,kind,book,parent_id,format,current_version,sync_state) values(?,?,?,?,'published','internal',?,?,1,null,'ceo','belge','',null,'markdown',1,'none')")
+  const idv = db.prepare("insert into document_version(document_id,n,format,body,body_hash,search_text,summary,author,source,created_at) values(?,1,'markdown',?,?,?,'tohum','ceo','ui',?)")
+  const idl = db.prepare('insert into document_link(document_id,target,label) values(?,?,?)')
+  const nDocs = Math.max(60, Math.floor(scale.issues / 50))
+  const docsOf = projects.map(() => [])
+  db.transaction(() => {
+    for (let k = 0; k < nDocs; k++) {
+      const p = pidx()
+      const pr = projects[p]
+      const ms = T0 + Math.floor((k / nDocs) * SPAN)
+      const did = ulid(ms)
+      const key = `${pr.code}-DOK${++cnt[p].d2}`
+      const title = `Belge ${key} ${txt(2, 4)}`
+      const issueKey = (q) => `${projects[q].code}-${2 + Math.floor(rnd() * Math.max(1, cnt[q].i))}`
+      const q2 = pidx()
+      const targets = [issueKey(p), issueKey(q2), issueKey(p), docsOf[p].length ? docsOf[p][Math.floor(rnd() * docsOf[p].length)].key : key, docsOf[p].length ? docsOf[p][Math.floor(rnd() * docsOf[p].length)].title : title, 'çözülemeyen bağ ' + k]
+      const md = `# ${title}\n\n` + targets.map((t) => `${txt(3, 8)} [[${t}]]`).join('\n\n') + '\n'
+      idoc.run(did, key, pr.id, title, iso(ms), iso(ms + 1000))
+      idv.run(did, md, 'h' + did, md, iso(ms))
+      for (const t of new Set(targets)) idl.run(did, t.normalize('NFC').toLocaleLowerCase('tr'), t)
+      docsOf[p].push({ id: did, key, title })
+      counts.docs = (counts.docs ?? 0) + 1
+      if (!pr.archived && meta.docs.length < 500) meta.docs.push(did)
+    }
+  })()
   const byType = { issue: [], question: [], decision: [] }
   for (const c of commentTargets) byType[c[0]].push(c)
   db.transaction(() => {

@@ -15,7 +15,7 @@ test.after(() => rmSync(scratch, { recursive: true, force: true }))
 test('eşikler spec §9 ile aynı', () => {
   assert.deepEqual(THRESHOLDS.p95Ms, {
     questions_list: 50, counters: 20, dashboard: 250, projects_summary: 100, issues_list: 50, issues_by_status: 50,
-    questions_text_filter: 500, search_common: 300, healthz_during_search: 350,
+    questions_text_filter: 500, search_common: 300, healthz_during_search: 350, doc_links: 100,
   })
   assert.equal(THRESHOLDS.warmup, 1)
   assert.ok(THRESHOLDS.minSamples >= 20)

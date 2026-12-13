@@ -103,6 +103,21 @@ export interface PinRow {
 export type Kind = 'document' | 'diagram'
 const FK = { document: 'document_id', diagram: 'diagram_id' } as const
 
+export interface LinkTarget {
+  kind: 'doc' | 'issue' | 'spec'
+  id: string
+  key: string
+  title: string
+}
+const LINK_KIND = { document: 'doc', issue: 'issue', spec: 'spec' } as const
+
+/** Anahtar sorgusu: proje kodu + anahtar (document/issue) ya da yalnız anahtar (spec). `where` = `Scope.where` SQL'i. */
+export const KEY_LOOKUP_SQL = (table: 'document' | 'issue' | 'spec', where: string): string => {
+  const a = table[0]!
+  const by = table === 'spec' ? `${a}.key = ?` : `${a}.project_id = (SELECT id FROM project WHERE code = ?) AND ${a}.key = ?`
+  return `SELECT ${a}.id, ${a}.key, ${a}.title FROM ${table} ${a} WHERE ${by} AND ${a}.archived_at IS NULL AND ${where}`
+}
+
 export class DocsRepo {
   constructor(private readonly db: Db) {}
 
@@ -205,6 +220,26 @@ export class DocsRepo {
     } else {
       this.db.prepare('INSERT INTO diagram_version (diagram_id, n, body, body_hash, search_text, summary, author, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(recordId, v.n, v.body, v.body_hash, v.search_text, v.summary, v.author, v.source, v.created_at)
     }
+  }
+
+  /** CB-7: anahtarla bağ hedefi. `code` proje kodu (`project_code_uq`), `(project_id,key)` indeksi; `spec` anahtarı küreseldir (`spec_key_uq`). */
+  linkKeyTarget(scope: Scope, table: 'document' | 'issue' | 'spec', code: string | null, key: string): LinkTarget | null {
+    const a = table[0]!
+    const w = scope.where({ project: `${a}.project_id`, visibility: `${a}.visibility` })
+    const r = this.db.prepare(KEY_LOOKUP_SQL(table, w.sql)).get(...(code === null ? [key] : [code, key]), ...w.params) as { id: string; key: string; title: string } | undefined
+    return r ? { kind: LINK_KIND[table], id: r.id, key: r.key, title: r.title } : null
+  }
+
+  /** CB-7: bir projenin görünür (arşivsiz) belge, iş ve spec başlıkları; yalnız id, anahtar, başlık, sıra için updated_at. Sıra: belge, iş, spec, yeni, id. */
+  linkTitleCandidates(scope: Scope, projectId: string): Array<LinkTarget & { updated_at: string }> {
+    const out: Array<LinkTarget & { updated_at: string }> = []
+    for (const table of ['document', 'issue', 'spec'] as const) {
+      const a = table[0]!
+      const w = scope.where({ project: `${a}.project_id`, visibility: `${a}.visibility` })
+      const rows = this.db.prepare(`SELECT ${a}.id, ${a}.key, ${a}.title, ${a}.updated_at FROM ${table} ${a} WHERE ${a}.project_id = ? AND ${a}.archived_at IS NULL AND ${w.sql}`).all(projectId, ...w.params) as Array<{ id: string; key: string; title: string; updated_at: string }>
+      for (const r of rows) out.push({ kind: LINK_KIND[table], ...r })
+    }
+    return out
   }
 
   /** Güncel sürümün `[[bağ]]` satırlarını yeniler (WP-5). */

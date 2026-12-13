@@ -112,6 +112,7 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "POST /documents::sync": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /documents/:id": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "PATCH /documents/:id": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
+  "GET /documents/:id/links": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle; hedefler arşivsiz görünür projelerden (spec-0019 CB-8)"],
   "GET /documents/:id/backlinks": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "GET /documents/:id/comments": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "POST /documents/:id/comments": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],

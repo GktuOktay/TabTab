@@ -111,6 +111,7 @@ try {
   await measure('issues_list', 'issues_list', () => '/api/v1/issues?limit=50')
   await measure('issues_list_project', 'issues_list', () => `/api/v1/issues?project=${nextProj().code}&limit=50`)
   await measure('issues_by_status', 'issues_by_status', () => '/api/v1/issues?f.status=doing&limit=50')
+  await measure('doc_links', 'doc_links', () => `/api/v1/documents/${meta.docs[rot++ % meta.docs.length]}/links`)
   await measure('questions_text_common', 'questions_text_filter', () => `/api/v1/questions?f.q=${enc(W.common)}&limit=50`)
   await measure('questions_text_rare', 'questions_text_filter', () => `/api/v1/questions?f.q=${meta.rare}&limit=50`)
   await measure('search_rare', undefined, () => `/api/v1/search?q=${meta.rare}`)
