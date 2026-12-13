@@ -54,8 +54,6 @@ export interface UploadInput {
 
 export class FileService {
   readonly store: FileStore
-  /** Süreç içi `özet -> uçuştaki istek` sayacı (CB-5): `put`'tan önce, `existsSync` ile aynı eşzamanlı adımda artar, `finally`'de azalır. */
-  private readonly inflight = new Map<string, number>()
 
   constructor(private readonly d: CoreDeps) {
     this.store = new FileStore(d.config.filesDir)
@@ -90,7 +88,7 @@ export class FileService {
    * Başka durumda bayt ASLA silinmez: iki başarısızlık yarışında artık kalabilir (güvenli taraf). Silme hatası yutulur ve kaydedilir.
    */
   private async withBytes<T>(sha: string, data: Buffer, run: () => T | Promise<T>): Promise<T> {
-    this.inflight.set(sha, (this.inflight.get(sha) ?? 0) + 1) // store.put'un existsSync'iyle aynı eşzamanlı adım
+    this.store.hold(sha) // store.put'un existsSync'iyle aynı eşzamanlı adım; içe aktarıcı da aynı sayacı kullanır
     let created = false
     let ok = false
     try {
@@ -99,22 +97,13 @@ export class FileService {
       ok = true
       return out
     } finally {
-      const left = (this.inflight.get(sha) ?? 1) - 1
-      if (left > 0) this.inflight.set(sha, left)
-      else this.inflight.delete(sha)
-      if (!ok && created && left === 0) this.dropOrphan(sha)
+      // Bırakma + denetim + silme tek eşzamanlı adım (FileStore.release).
+      this.store.release(sha, { created: !ok && created, isUsed: (s) => this.isUsed(s), onError: (err) => this.d.logger.error({ err, sha }, 'sahipsiz dosya baytı silinemedi') })
     }
   }
 
-  /** Eşzamanlı: satır yoksa baytı siler; hiçbir hata dışarı çıkmaz (asıl hata korunur). */
-  private dropOrphan(sha: string): void {
-    try {
-      const used = this.d.db.prepare('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1').get(sha, sha)
-      if (used) return
-      this.store.removeSync(sha)
-    } catch (err) {
-      this.d.logger.error({ err, sha }, 'sahipsiz dosya baytı silinemedi')
-    }
+  private isUsed(sha: string): boolean {
+    return this.d.db.prepare('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1').get(sha, sha) !== undefined
   }
 
   /** Ek yükleme (CEO ya da `write:docs` ajanı; ajan dosyası hep `internal`). Logo için `setLogo`. */

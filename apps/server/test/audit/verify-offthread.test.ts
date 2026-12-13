@@ -73,6 +73,28 @@ describe('GET /audit/verify işçide (CB-4)', () => {
     expect(calls).toBe(2)
   })
 
+  it('işçi 0 satır doğruladı ama veritabanında satır var: 503 verify_unavailable, asla ok:true', async () => {
+    const exec: JobExecutor = async () => ({ chain: { ok: true, count: 0 }, anchors: null }) as never
+    w = await workEnv({}, withExec(exec))
+    rows(5)
+    const r = await w.ceo('GET', '/audit/verify')
+    expect(r.statusCode).toBe(503)
+    expect(problem(r).code).toBe('verify_unavailable')
+    expect(r.body).not.toContain('"ok":true')
+  })
+
+  it('işçi koşu başındaki satır sayısından az doğruladı: 503; yeterli (ya da fazla) doğruladıysa 200', async () => {
+    let count = 0
+    const exec: JobExecutor = async () => ({ chain: { ok: true, count }, anchors: null }) as never
+    w = await workEnv({}, withExec(exec))
+    rows(5)
+    const total = (w.env.db.prepare('SELECT COUNT(*) AS c FROM audit_event').get() as { c: number }).c
+    count = total - 1
+    expect((await w.ceo('GET', '/audit/verify')).statusCode).toBe(503)
+    count = total + 3 // koşu sırasında eklenenler sayılabilir
+    expect(body(await w.ceo('GET', '/audit/verify'))).toMatchObject({ ok: true, checked: total + 3 })
+  })
+
   it('işçi yok ya da başarısız: 503, asla ok:true; sonraki çağrı yeniden dener', async () => {
     let fail = true
     const exec: JobExecutor = async (job, dbPath, args) => {

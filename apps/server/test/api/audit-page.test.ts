@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import { MiscRepo } from '../../src/misc/repo.js'
 import { body, problem } from '../work/env.js'
 import { recEnv, type RecEnv } from '../records/env.js'
@@ -50,6 +51,28 @@ describe('GET /audit (CB-1)', () => {
       expect(repo.listAudit({ q: 'eskiişaret', window: max }).total).toBe(1)
       expect(repo.listAudit({ q: 'yeniişaret', window: 3 }).total).toBe(1)
     })()
+  })
+
+  it('sahte imleç tabanı pencereyi genişletemez: etkin taban = max(imleç tabanı, MAX(seq) - pencere)', async () => {
+    w = await recEnv()
+    seed(Array.from({ length: 8 }, (_, i) => ({ action: 'p', summary: `s${i} bul` })))
+    const repo = new MiscRepo(w.env.db)
+    const f = { q: 'bul', window: 3, limit: 1 } as const
+    const first = repo.listAudit(f)
+    expect(first.nextCursor).not.toBeNull()
+    const d = decodeCursor(first.nextCursor!)
+    if (!d.ok) throw new Error('imleç çözülemedi')
+    const forged = encodeCursor([d.values[0]!, d.values[1]!, 0], d.id) // taban 0: tüm tabloyu taratmayı dener
+    const got = [...first.items.map((i) => i.seq)]
+    let cur: string | null = forged
+    while (cur !== null) {
+      const pg = repo.listAudit({ ...f, cursor: cur })
+      got.push(...pg.items.map((i) => i.seq))
+      cur = pg.nextCursor
+    }
+    const max = (w.env.db.prepare('SELECT MAX(seq) AS m FROM audit_event').get() as { m: number }).m
+    expect(got.length).toBe(3)
+    expect(Math.min(...got)).toBeGreaterThan(max - 3)
   })
 
   it('sort=at:asc|at:desc; varsayılan yeniden eskiye', async () => {

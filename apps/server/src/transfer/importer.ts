@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -388,8 +388,12 @@ interface FileJob {
   size: number
 }
 
-/** Dosya baytlarını (yoksa) depoya yazar; geçici dosya + özet doğrulama + rename. Yeni yazılan yollar `created`'e eklenir. */
-async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], created: string[], dryRun: boolean): Promise<{ written: number; reused: number; missing: number }> {
+/**
+ * Dosya baytlarını (yoksa) depoya yazar; geçici dosya + özet/tür doğrulama + özel oluşturma (`FileStore.publishFile`, `put` ile aynı anlam:
+ * var olanı ezmez). Çağıran bu özetleri ÖNCEDEN `store.hold` ile tutmuş olmalıdır (yükleme ile yarış; bkz. FileStore değişmezi).
+ * Yalnız bu çağrının yarattığı (kanıtlanmış) özetler `created`'e eklenir.
+ */
+async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], created: Set<string>, dryRun: boolean): Promise<{ written: number; reused: number; missing: number }> {
   const res = { written: 0, reused: 0, missing: 0 }
   const seen = new Set<string>()
   const absent = new Set(h.manifest.files.missing)
@@ -439,9 +443,10 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
           throw e
         }
       }
-      await rename(tmp, dest)
-      created.push(dest)
-      res.written++
+      const pub = await env.store.publishFile(j.sha, tmp)
+      if (pub.created) created.add(j.sha)
+      if (pub.reused) res.reused++
+      else res.written++
     } catch (e) {
       await rm(tmp, { force: true })
       throw e
@@ -675,7 +680,11 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
       continue
     }
     env.onProgress?.(done, todo.length, `${g.code ?? 'Proje dışı kayıtlar'} aktarılıyor`)
-    const created: string[] = []
+    const created = new Set<string>()
+    let applied = false
+    // Grubun tüm özetleri (tekrarsız) `has` denetiminden ÖNCE tutulur, COMMIT/ROLLBACK ve silme kararından sonra bırakılır.
+    const held = [...new Set((g.rows.get('file') ?? []).map((r) => String(r.sha256)))]
+    for (const sha of held) env.store.hold(sha)
     const fileJobs: FileJob[] = (g.rows.get('file') ?? []).map((r) => ({ sha: String(r.sha256), name: String(r.name), mime: String(r.mime), size: Number(r.size) }))
     let files = { written: 0, reused: 0, missing: 0 }
     try {
@@ -722,21 +731,29 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
         } else {
           db.exec('COMMIT')
           committed = true
+          applied = true
           results.push({ ...base, ...r, files, status: 'applied' })
         }
       } finally {
         if (!committed && db.inTransaction) db.exec('ROLLBACK')
       }
     } catch (e) {
-      for (const p of created) await rm(p, { force: true })
       if (e instanceof TransferError && (e.code === 'merge_confirmation_required' || e.code === 'invalid_mapping')) throw e
       const msg = e instanceof Error ? e.message : String(e)
       results.push({ ...base, projectId: null, resultCode: null, inserted: {}, updated: {}, keptLocal: 0, same: 0, conflicts: [], files, status: 'failed', error: friendlyError(e, msg) })
+    }
+    finally {
+      // Bırakma ve silme kararı eşzamanlı (FileStore.release): yalnız BU grubun yarattığı, sayacı 0, satırı/logosu olmayan bayt silinir.
+      for (const sha of held) env.store.release(sha, { created: !applied && created.has(sha), isUsed: (s) => hasFileRow(env.db, s) })
     }
     done++
   }
   env.onProgress?.(todo.length, todo.length, 'Tamamlandı')
   return results
+}
+
+function hasFileRow(db: Db, sha: string): boolean {
+  return db.prepare('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1').get(sha, sha) !== undefined
 }
 
 const sumOf = (m: Record<string, number>): number => Object.values(m).reduce((a, b) => a + b, 0)

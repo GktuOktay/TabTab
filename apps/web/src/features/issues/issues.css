@@ -3,7 +3,7 @@
 .is-toolbar-r{display:flex;gap:8px;align-items:center;flex-wrap:nowrap;flex:none}
 .is-body{min-width:0}
 .is-kbd{font:500 11px/16px Inter;border:1px solid currentColor;border-radius:var(--r-sm);padding:0 4px;margin-left:6px;opacity:.8}
-.is-count{font:500 12px/16px Inter;color:var(--text-subtlest);background:var(--bg-neutral);border-radius:var(--r-full);padding:0 8px}
+.is-count{font:500 12px/16px Inter;color:var(--text-subtle);background:var(--bg-neutral);border-radius:var(--r-full);padding:0 8px}
 .is-dot{display:inline-block;width:8px;height:8px;border-radius:var(--r-full);flex:none}
 .is-key{font:500 12px/16px Inter;color:var(--text-subtlest);white-space:nowrap}
 .is-h3{font:600 14px/20px Inter;margin:16px 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}

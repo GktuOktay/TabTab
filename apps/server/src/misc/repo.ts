@@ -123,6 +123,15 @@ export class MiscRepo {
 
   /* ---------- denetim ---------- */
 
+  private auditMax(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
+  }
+
+  /** Denetim satırı sayısı (doğrulama koşusu öncesi beklenen alt sınır). */
+  auditCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS c FROM audit_event').get() as { c: number }).c
+  }
+
   /**
    * `actor`/`action`: tekil ya da virgüllü liste (en çok 20, `IN`). `q`: kaçışlı parametreli LIKE, yalnız `seq > floor`
    * (`floor` = MAX(seq) - pencere; sayfalar arasında imleçle sabitlenir). Sıra: `seq` azalan; `sort=at:asc` ile artan.
@@ -181,7 +190,11 @@ export class MiscRepo {
       cursor = encodeCursor([d.values[0]!], d.id)
     }
     if (f.q !== undefined) {
-      if (floor === null) floor = Math.max(((this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m) - (f.window ?? AUDIT_SEARCH_WINDOW), 0)
+      // Etkin taban = max(imleçteki taban, MAX(seq) - pencere): imleç istemci denetimindedir, sahte düşük taban taramayı genişletemez.
+      // Sayfalarken pencerenin dışına kayan eski satırlar artık dönmez (kayıt eklendikçe taban ilerler); sayfalama yine kararlıdır
+      // (taban yalnız yükselir, imleç anahtarı aynı kalır).
+      const lowest = Math.max(this.auditMax() - (f.window ?? AUDIT_SEARCH_WINDOW), 0)
+      floor = floor === null ? lowest : Math.max(floor, lowest)
       sql.push('a.seq > ?')
       params.push(floor)
       const like = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`

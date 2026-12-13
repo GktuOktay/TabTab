@@ -75,7 +75,7 @@ export class MiscService {
   readonly repo: MiscRepo
 
   /** `GET /audit/verify` için uçuştaki iş: eşzamanlı çağrılar buna katılır. */
-  private verifyRun: Promise<VerifyJobResult> | null = null
+  private verifyRun: { run: Promise<VerifyJobResult>; expected: number } | null = null
   /** `GET /audit/facets` artımlı önbelleği: aktör -> eylemler; `lastSeq`/`lastId` son taranan satırı (DB değişimini yakalar). */
   private facets_ = { lastSeq: 0, lastId: null as string | null, byActor: new Map<string, Set<string>>() }
   private readonly exec: JobExecutor
@@ -273,18 +273,22 @@ export class MiscService {
    * katılan çağrı, koşu başlamadan sonra yapılan değişikliği görmeyebilir (koşu başlangıç anının görüntüsüdür). İşçi yok/başarısız: 503.
    */
   async verify(): Promise<{ ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null }> {
-    let run = this.verifyRun
-    if (!run) {
-      run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir } : {})
-      this.verifyRun = run
+    let cur = this.verifyRun
+    if (!cur) {
+      // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
+      const expected = this.repo.auditCount()
+      const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir } : {})
+      cur = { run, expected }
+      this.verifyRun = cur
       const clear = (): void => {
-        if (this.verifyRun === run) this.verifyRun = null
+        if (this.verifyRun === cur) this.verifyRun = null
       }
       run.then(clear, clear)
     }
     let r: VerifyJobResult
     try {
-      r = await run
+      r = await cur.run
+      if (r.chain.ok && r.chain.count < cur.expected) throw new Error(`worker checked ${r.chain.count} of ${cur.expected} rows`)
     } catch (e) {
       this.d.logger.error({ err: (e as Error).message }, 'audit verify worker failed')
       throw new AppError(503, 'verify_unavailable', 'Verification unavailable', 'The audit verification worker is unavailable; no result was produced.', {}, { 'retry-after': '5' })
