@@ -63,6 +63,7 @@ export function TypedForm({ q, waitingAgent }: { q: Question; waitingAgent: bool
 
   return (
     <form
+      className="qa-form"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()

@@ -172,8 +172,8 @@ input::placeholder,textarea::placeholder{color:var(--text-subtlest)}
 .check input:checked{background:var(--brand);border-color:var(--brand)}
 .check input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:2px solid var(--text-inverse);border-top:0;border-right:0;rotate:-45deg;translate:0 -1px}
 .check input[type=radio]:checked::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--text-inverse)}
-.check input:indeterminate{background:var(--brand);border-color:var(--brand)}
-.check input:indeterminate::after{content:"";width:8px;height:2px;background:var(--text-inverse)}
+.check input[type=checkbox]:indeterminate{background:var(--brand);border-color:var(--brand)}
+.check input[type=checkbox]:indeterminate::after{content:"";width:8px;height:2px;background:var(--text-inverse)}
 .toggle{position:relative;width:40px;height:20px;flex:none}
 .toggle input{appearance:none;position:absolute;inset:0;margin:0;border-radius:var(--r-full);background:var(--border-bold);cursor:pointer;transition:background var(--d)}
 .toggle input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform var(--d) var(--ease-in)}

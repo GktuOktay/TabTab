@@ -172,3 +172,25 @@ describe('bodyOptions genel', () => {
     expect(Date.now() - t0).toBeLessThan(2000)
   })
 })
+
+describe('bodyOptions Türkçe büyük harf ve vekil çift', () => {
+  const row = (first: string) => ['| Seçenek | Ne olur |', '|---|---|', `| ${first} | x |`, '| B Koyu | y |'].join('\n')
+  it('İ içeren kalın hücrede önerilen işareti etiketi bozmaz', () => {
+    expect(bodyOptions(row('**A İstanbul (önerilen)**'))[0]).toMatchObject({ label: 'A İstanbul · x', recommended: true })
+  })
+  it('üç yazım kabul edilir: (önerilen), (Önerilen), (ÖNERİLEN)', () => {
+    for (const m of ['(önerilen)', '(Önerilen)', '(ÖNERİLEN)']) {
+      expect(bodyOptions(row(`**A İzmir ${m}**`))[0], m).toMatchObject({ label: 'A İzmir · x', recommended: true })
+      expect(bodyOptions(row(`A İzmir ${m}`))[0], m).toMatchObject({ label: 'A · İzmir', recommended: true })
+    }
+  })
+  it('işaret yoksa önerilen değil', () => {
+    expect(bodyOptions(row('**A İstanbul**'))[0]).toMatchObject({ label: 'A İstanbul · x', recommended: false })
+  })
+  it('cap vekil çifti ortadan kesmez', () => {
+    const b = `**Seçenekler:**\n- ${'a'.repeat(199)}😀 son: x\n- B: y`
+    const l = bodyOptions(b)[0]!.label
+    expect(l).toBe('a'.repeat(199))
+    expect(/[\uD800-\uDBFF]$/.test(l)).toBe(false)
+  })
+})

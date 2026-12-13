@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { test, expect } from '../support/fixtures.js'
 import { callTool, idem, mcpClient } from '../support/mcp.js'
 import { projectCode } from '../support/seed.js'
@@ -23,7 +24,19 @@ test('gövde şıkkı seçilir (custom=etiket), kendi cevabım yorum olur; şık
     const radios = ceo.getByRole('group', { name: 'Seçenekler' }).getByRole('radio')
     await expect(ceo.getByText('Şıklar soru metninden okundu.')).toBeVisible()
     for (const r of await radios.all()) await expect(r).not.toBeChecked()
+    // Hiçbiri seçili değilken hiçbir radyo seçili görünmez: boş radyonun zemini seçilininkinden farklı (jsdom :indeterminate stilini hesaplamaz).
+    const bg = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const idle = await Promise.all((await radios.all()).map(bg))
+    expect(new Set(idle).size).toBe(1)
+    // Gövdedeki tablo ham "| a | b |" metni değil gerçek tablo.
+    const table = ceo.getByRole('region', { name: 'Tablo' }).getByRole('table')
+    await expect(table).toBeVisible()
+    await expect(table.getByRole('columnheader', { name: 'Seçenek' })).toBeVisible()
+    await expect(table.getByRole('cell', { name: 'Gözü yormaz' })).toBeVisible()
+    await expect(ceo.getByText('| Seçenek |')).toHaveCount(0)
     await ceo.getByRole('radio', { name: /B · Koyu tema/ }).check()
+    await expect.poll(() => bg(ceo.getByRole('radio', { name: /B · Koyu tema/ }))).not.toBe(idle[0])
+    await expect.poll(() => bg(ceo.getByRole('radio', { name: /A · Açık tema/ }))).toBe(idle[0])
     await ceo.getByLabel('Kendi cevabım').fill('Gece için daha iyi')
     await ceo.getByRole('button', { name: 'Cevapla' }).click()
     await expect(ceo.getByText(/Cevap verildi, panel kilitli/)).toBeVisible({ timeout: 20_000 })

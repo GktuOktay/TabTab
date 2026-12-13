@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { parseEtag } from '@tabtab/api-contract'
 import { etagOf } from '../work/env.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 
@@ -94,6 +95,43 @@ describe('CB-4 tipli soruya kendi cevabım', () => {
     expect(agent.status).toBe(403)
     expect((await detail(r.s.id)).q.status).toBe('open')
   })
+
+  for (const k of KINDS) {
+    it(`${k.kind}: boş ya da yalnız boşluk custom HTTP'de 422, soru açık kalır`, async () => {
+      const { p, c } = await setup()
+      const r = await call(c, 'ask_question', { projectId: p.id, title: `Boş ${k.kind}`, kind: k.kind, ...k.extra, idempotencyKey: idem() })
+      expect(r.isError, r.text).toBe(false)
+      const { etag } = await detail(r.s.id)
+      for (const body of [{ custom: '   ' }, { custom: '\n\t ' }, { custom: '' }, { custom: '  ', comment: 'yalnız yorum' }, {}, { comment: 'yalnız yorum' }]) {
+        const res = await m.ceoMatch('POST', `/questions/${r.s.id}/answer`, etag, body)
+        expect(res.statusCode, `${k.kind} ${JSON.stringify(body)}`).toBe(422)
+      }
+      expect((await detail(r.s.id)).q.status).toBe('open')
+    })
+  }
+
+  // HTTP şeması boş/boşluk custom'ı zaten reddeder (validation_failed); servisteki koruma yalnız doğrudan çağrıda görünür ve ayrı kanıtlanır.
+  for (const k of KINDS) {
+    it(`${k.kind}: servis katmanı boşluk/boş custom'ı use_typed_answer ile reddeder, soru açık kalır`, async () => {
+      const { p, c } = await setup()
+      const r = await call(c, 'ask_question', { projectId: p.id, title: `Servis ${k.kind}`, kind: k.kind, ...k.extra, idempotencyKey: idem() })
+      expect(r.isError, r.text).toBe(false)
+      const { etag } = await detail(r.s.id)
+      const match = parseEtag(etag)!
+      const ctx = { principal: { kind: 'ceo', sessionId: '', customerView: false } as never, requestId: null }
+      for (const input of [{ custom: '   ' }, { custom: '\n\t ' }, { custom: '' }, {}, { comment: 'yalnız yorum' }]) {
+        let err: unknown = null
+        try {
+          m.env.services.questions.answer(ctx, r.s.id, input, match)
+        } catch (e) {
+          err = e
+        }
+        expect(err, `${k.kind} ${JSON.stringify(input)}`).not.toBeNull()
+        expect(JSON.stringify(err) + String((err as Error).message), `${k.kind} ${JSON.stringify(input)}`).toContain('use_typed_answer')
+      }
+      expect((await detail(r.s.id)).q.status).toBe('open')
+    })
+  }
 
   it('MCP açıklamaları: ask_question şıkları options içinde ister; get_answers_since kendi metinli cevabı anlatır', async () => {
     const { c } = await setup()
