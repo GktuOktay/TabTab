@@ -19,7 +19,8 @@ class MetaHolder {
 }
 
 /** Spec metni: TipTap salt okunur görünüm + paragraf yorumu + imzadan sonra değişen paragraf işareti. */
-export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) {
+/** `readOnly` (arşivli proje): yeni yorum düğmesi çizilmez, yorum penceresinde ekleme yok; mevcut yorumlar okunur. */
+export function SpecBody({ spec, showMeta, readOnly = false }: { spec: Spec; showMeta: boolean; readOnly?: boolean }) {
   const comments = useSpecsLocal((s) => s.paraComments[spec.id])
   const snapshot = spec.signature?.body
   const addParaComment = useSpecsLocal((s) => s.addParaComment)
@@ -44,14 +45,14 @@ export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) 
     if (!editor || editor.isDestroyed) return
     const counts: Record<number, number> = {}
     for (const [k, v] of Object.entries(comments ?? {})) counts[Number(k)] = v.length
-    holder.set(showMeta ? { changed, counts, onComment: (i) => setOpen(i) } : null)
+    holder.set(showMeta ? { changed, counts, readOnly, onComment: (i) => setOpen(i) } : null)
     editor.view.dispatch(editor.state.tr.setMeta(paraKey, 'refresh'))
-  }, [editor, holder, changed, comments, showMeta])
+  }, [editor, holder, changed, comments, showMeta, readOnly])
 
   const list = open === null ? NONE : (comments?.[open] ?? NONE)
 
   const submit = () => {
-    if (open === null || !text.trim()) return
+    if (readOnly || open === null || !text.trim()) return
     addParaComment(spec.id, open, { id: `pc-${Date.now()}`, author: 'ceo', text: text.trim(), at: new Date().toISOString() })
     pushFlag({ channel: 'bildirim', title: 'Paragraf yorumu eklendi', description: 'Ajan görecek.' })
     setText('')
@@ -69,7 +70,7 @@ export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) 
         footer={
           <>
             <Button onClick={() => setOpen(null)}>Kapat</Button>
-            <Button variant="primary" onClick={submit} disabled={!text.trim()}>Yorum ekle</Button>
+            {!readOnly && <Button variant="primary" onClick={submit} disabled={!text.trim()}>Yorum ekle</Button>}
           </>
         }
       >
@@ -86,7 +87,7 @@ export function SpecBody({ spec, showMeta }: { spec: Spec; showMeta: boolean }) 
                 <div>{c.text}</div>
               </div>
             ))}
-            <Textarea label="Yorumunuz" value={text} onChange={(e) => setText(e.target.value)} rows={3} />
+            {!readOnly && <Textarea label="Yorumunuz" value={text} onChange={(e) => setText(e.target.value)} rows={3} />}
           </div>
         )}
       </Modal>

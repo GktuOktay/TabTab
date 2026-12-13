@@ -24,9 +24,23 @@ export const Backlink = z
     projectId: Ulid,
     /** Kaynak belgedeki bağ metni (`[[hedef|etiket]]`). */
     label: z.string(),
+    /** Kaynak belge arşivli bir projedeyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez). */
+    archived: z.boolean().optional(),
   })
   .openapi('Backlink')
 export const BacklinkList = z.array(Backlink).openapi('BacklinkList')
+
+/** CB-7: `GET /documents/{id}/links`. `target` = `normLink` ile normalleştirilmiş hedef (web aynı normLink ile eşler). */
+export const DocLink = z
+  .strictObject({
+    target: z.string(),
+    kind: z.enum(['doc', 'issue', 'spec']),
+    id: z.string(),
+    key: z.string(),
+    title: z.string(),
+  })
+  .openapi('DocLink')
+export const DocLinkList = z.strictObject({ items: z.array(DocLink) }).openapi('DocLinkList')
 
 export const DOT_SRC_MAX = 8000
 export const RenderDotInput = z.strictObject({ source: z.string().min(1).max(DOT_SRC_MAX) }).openapi('RenderDotInput')

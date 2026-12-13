@@ -1,5 +1,5 @@
 import { mockAgent } from '../../mocks/principal'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../mocks/store'
@@ -16,7 +16,7 @@ describe('ayarlar > denetim', () => {
     useFlagStore.setState({ flags: [], ringTick: 0 })
   })
 
-  it('/ayarlar?t=denetim eylemleri listeler; aktör ve sonuç süzgeci çalışır', () => {
+  it('/ayarlar?t=denetim eylemleri listeler; aktör ve sonuç süzgeci çalışır', async () => {
     act(() => {
       useStore.getState().addComment('question', 's-13', 'ceo notu')
       useStore.getState().addComment('question', 's-13', 'ajan notu', mockAgent('qa-engineer'))
@@ -30,8 +30,10 @@ describe('ayarlar > denetim', () => {
     expect(screen.getAllByRole('button', { name: /Aktör/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: /Eylem/ }).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: /Sırala/ })).toBeTruthy()
+    expect(screen.getByText(/3 \/ 3 kayıt/)).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'qa-engineer' } })
-    expect(within(screen.getByRole('table', { name: 'Denetim kaydı' })).getAllByRole('row')).toHaveLength(2)
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Denetim kaydı' })).getAllByRole('row')).toHaveLength(2))
+    expect(screen.getByText(/1 \/ 1 kayıt/)).toBeTruthy()
   })
 
   it('eylem yeni kayıt olarak canlı eklenir; Genel sekmesi varsayılandır', () => {

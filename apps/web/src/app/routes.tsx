@@ -1,6 +1,6 @@
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { PageHeader, buttonClass } from '../ui'
-import { useProject } from '../data'
+import { LoadingState, PageHeader, buttonClass } from '../ui'
+import { useProjectLookup } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { AppShell } from './AppShell'
 import { lazyPage } from './lazyPage'
@@ -68,8 +68,8 @@ export function NotFoundPage({ what = 'Sayfa' }: { what?: string }) {
 function LegacyProjectRedirect() {
   const { projectId = '', '*': rest = '' } = useParams()
   const { search } = useLocation()
-  const exists = useProject(projectId) !== undefined
-  if (!exists) return <NotFoundPage what="Proje" />
+  const { project, loading } = useProjectLookup(projectId)
+  if (!project) return loading ? <LoadingState /> : <NotFoundPage what="Proje" />
   const [section = '', ...tail] = rest.split('/').filter(Boolean)
   const params = new URLSearchParams(search)
   if (section === '' || section === 'ozet' || section === 'amac') {

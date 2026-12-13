@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { useStore } from '../../mocks/store'
 import { useScopedTo } from '../../mocks/scope'
@@ -22,7 +24,7 @@ export function DocDetailPage() {
     return `${u}${u.includes('?') ? '&' : '?'}k=${k}`
   }
   const projectId = doc?.projectId ?? ''
-  const project = useStore((s) => s.projects.find((p) => p.id === projectId))
+  const { project, archived, bannerId } = useArchivedGuard(projectId)
 
   if (!doc) {
     return <EmptyState title="Belge bulunamadı" description={customerView ? 'Bu belge müşteri görünümünde gösterilmez.' : 'Adres yanlış olabilir.'} action={<Link to={to('/belgeler')}>Belge listesi</Link>} />
@@ -48,6 +50,7 @@ export function DocDetailPage() {
         <Toggle
           label="Müşteriye açık"
           checked={customer}
+          disabled={archived}
           onChange={(on) => {
             editDoc(doc.id, { visibility: on ? 'customer' : 'internal' })
             pushFlag({ channel: 'bildirim', title: on ? 'Belge müşteriye açıldı' : 'Belge yalnız iç görünümde', description: doc.title })
@@ -70,13 +73,14 @@ export function DocDetailPage() {
       }}
       actions={side}
     >
+      <ArchiveBanner projectId={projectId} />
       {!customerView && (
         <div className="u-margin-bottom-16">
-          <Input key={doc.id} label="Başlık" defaultValue={doc.title} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== doc.title) editDoc(doc.id, { title: v }) }} />
+          <Input key={doc.id} label="Başlık" defaultValue={doc.title} disabled={archived} aria-describedby={bannerId} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== doc.title) editDoc(doc.id, { title: v }) }} />
         </div>
       )}
-      <DocEditor key={`${doc.id}-${customerView}`} initialMd={doc.body} readOnly={customerView} pinKey={pin} onSave={(md) => editDoc(doc.id, { body: md })} />
-      <PenpotLinks recordType="document" recordId={doc.id} hidden={customerView} />
+      <DocEditor key={`${doc.id}-${customerView}`} initialMd={doc.body} readOnly={customerView || archived} pinKey={pin} onSave={(md) => editDoc(doc.id, { body: md })} />
+      <PenpotLinks recordType="document" recordId={doc.id} hidden={customerView} readOnly={archived} />
     </DetailLayout>
   )
 }

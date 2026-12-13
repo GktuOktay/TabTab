@@ -281,6 +281,15 @@ export class ImportService {
     this.d.db.prepare('INSERT OR REPLACE INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?)').run(`${SOURCE}:${source}`, String(id), type, recordId, hash)
   }
 
+  /** Var olan projeye aktarım yazmadır: arşivliyse raf atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
+  private existing(project: ProjectRow, shelfName: string, warnings: string[]): { project: ProjectRow; created: boolean } | null {
+    if (project.archived_at !== null) {
+      warnings.push(`Raf atlandı (project_archived): ${shelfName}`)
+      return null
+    }
+    return { project, created: false }
+  }
+
   /** Proje çözümü: açık harita → önceki aktarım → kod/başlık eşleşmesi → yeni proje (kendi işleminde). */
   private resolveProject(shelf: BsShelf, opts: ImportOptions, warnings: string[]): { project: ProjectRow; created: boolean } | null {
     const repo = this.d.repo
@@ -289,17 +298,17 @@ export class ImportService {
     const mapped = opts.projectMap ? Object.entries(opts.projectMap).find(([k]) => norm(k) === norm(shelf.name))?.[1] : undefined
     if (mapped) {
       const p = repo.projectByRef(Scope.of(sys), mapped)
-      if (p) return { project: p, created: false }
+      if (p) return this.existing(p, shelf.name, warnings)
     }
     const prev = this.mapGet('shelf', shelf.id)
     if (prev) {
       const p = byId(prev.record_id)
-      if (p) return { project: p, created: false }
+      if (p) return this.existing(p, shelf.name, warnings)
     }
     const key = norm(shelf.name)
     const all = this.d.db.prepare('SELECT * FROM project').all() as ProjectRow[]
     const hit = all.find((p) => norm(p.code) === key || norm(p.title) === key)
-    if (hit) return { project: hit, created: false }
+    if (hit) return this.existing(hit, shelf.name, warnings)
     const taken = new Set(all.map((p) => p.code))
     let code = mapped?.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5) ?? key.replace(/[0-9]/g, '').slice(0, 5)
     if (code.length < 2) code = 'IMP'

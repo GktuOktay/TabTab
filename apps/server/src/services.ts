@@ -37,6 +37,7 @@ import { ReleaseNotesService } from './git/release.js'
 import { GitRepo } from './git/repo.js'
 import { CaptureService } from './capture/service.js'
 import { UpdateService } from './update/service.js'
+import type { JobExecutor } from './jobs/worker.js'
 import { MiscService } from './misc/service.js'
 import { PlanningService } from './planning/service.js'
 import { DocsRepo } from './docs/repo.js'
@@ -155,6 +156,8 @@ export interface ServicesDeps {
   /** Test: dış bildirim aktarımı (e-posta/ntfy); varsayılan gerçek aktarım. Testler gerçek servise asla gitmez. */
   externalTransport?: ExternalTransport
   externalReadSecret?: (path: string) => string
+  /** Test: ağır işler (denetim doğrulama) için yürütücü; varsayılan `worker_threads` işçisi. */
+  exec?: JobExecutor
 }
 
 export function createServices(d: ServicesDeps): Services {
@@ -178,7 +181,7 @@ export function createServices(d: ServicesDeps): Services {
   const policies = new PolicyService(core)
   const approvals = new ApprovalService(core, specs, policies)
   const executor = d.gitExecutor ?? (d.config.gitExecutor === 'fake' ? new FakeGitExecutor(fakeLogPath(d.config.dataDir)) : new GitCliExecutor())
-  const misc = new MiscService(core)
+  const misc = new MiscService(core, d.exec ? { exec: d.exec } : {})
   const planning = new PlanningService(core)
   const issues = new IssueService(work)
   const projects = new ProjectService(work)

@@ -22,3 +22,18 @@ export function extractWikiLinks(md: string): WikiLink[] {
   }
   return [...seen.values()].slice(0, 200)
 }
+
+/**
+ * `GET /documents/:id/links` için: `extractWikiLinks` ile aynı hedefler, aynı sıra ve sınır, ama ham (küçük harfe çevrilmemiş) metinle.
+ * Türkçe küçük harf I/ı kayıplıdır; anahtar eşlemesi ham metin üzerinden yapılır. `document_link`'e yazılanı değiştirmez.
+ */
+export function extractWikiLinkRefs(md: string): Array<{ target: string; raw: string }> {
+  const text = md.replace(FENCE, ' ').replace(INLINE_CODE, ' ')
+  const seen = new Map<string, { target: string; raw: string }>()
+  for (const m of text.matchAll(LINK)) {
+    const raw = m[1]!.normalize('NFC').trim().replace(/\s+/g, ' ')
+    const target = normLink(raw)
+    if (target && !seen.has(target)) seen.set(target, { target, raw })
+  }
+  return [...seen.values()].slice(0, 200)
+}

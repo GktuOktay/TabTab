@@ -16,6 +16,8 @@ export interface ResolvedLink {
   kind: string
   to: string
   visibility: Visibility
+  /** Başka projedeki arşivli kayıt: düz metin + `archive.link.label`. */
+  archived?: boolean
 }
 
 /** Yeni adresler: `/sorular/:id`, `/kararlar/:id`, `/specler/:id`, `/isler/:id`; proje ayrımı yok. */
@@ -106,7 +108,7 @@ function useHttpResolvedLinks(ids: string[]): ResolvedLink[] {
       if (!rec) continue
       const coll = COLL_OF[rec.kind]
       const to = SEG[coll] ? `/${SEG[coll]}/${rec.id}` : coll === 'goals' ? `/projeler/${rec.projectId}?t=amac` : `/${PLAIN[coll]}?p=${rec.projectId}`
-      out.push({ id, key: rec.key, title: rec.title, kind: KIND[coll]!, to, visibility: rec.visibility })
+      out.push({ id, key: rec.key, title: rec.title, kind: KIND[coll]!, to, visibility: rec.visibility, archived: rec.archived })
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps

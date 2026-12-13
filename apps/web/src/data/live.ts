@@ -43,7 +43,58 @@ const EVENT_NAMES = ['counter', 'notification', 'message', 'record.changed', 'ma
  * Her şeyi yenile, AMA oturum sorgusunu (`me`) değil: `GET /me` CSRF belirtecini döndürür (rotateCsrf); olay kaynaklı toplu
  * yenileme bunu tetiklerse aynı oturumu paylaşan diğer istemcilerin belirteci düşer.
  */
-export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] })
+export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.auditVerify[0] })
+
+/** Arşivleme/geri alma/oluşturma her modülün listesini, ayrıntısını, özetini ve sayacını değiştirir (sunucu arşivlileri gizler). */
+/** Yalnız belge `[[bağ]]` sorguları (`['b3','doc',id,'links',n]`): belge gövdesi, sürümler ve diyagramlar değişmez. */
+const DOC_LINKS = 'b3:doc-links'
+const docLinksFilter = { queryKey: ['b3', 'doc'] as readonly unknown[], predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] === 'b3' && q.queryKey[1] === 'doc' && q.queryKey[3] === 'links' }
+const WIDE_KEYS: ReadonlyArray<readonly unknown[]> = [['list'], ['detail'], ['sum'], keys.counters]
+
+type ProjState = { state: string; list: boolean }
+type ProjSnap = Map<string, ProjState>
+
+const stateOf = (r: { archivedAt?: unknown; status?: unknown }): string => `${typeof r.archivedAt === 'string' ? r.archivedAt : ''}:${typeof r.status === 'string' ? r.status : ''}`
+const idOf = (x: unknown): { id: string; state: string } | null => {
+  if (typeof x !== 'object' || x === null) return null
+  const r = x as { id?: unknown; archivedAt?: unknown; status?: unknown }
+  return typeof r.id === 'string' ? { id: r.id, state: stateOf(r) } : null
+}
+const isProjectDetailKey = (k: readonly unknown[]): boolean => k[0] === keys.projects[0] && k[1] === 'detail' && typeof k[2] === 'string'
+
+/** Önbellekteki proje sorgularından (liste + tek proje ayrıntıları) id -> durum; liste kaydı ayrıntıya üstündür. */
+function projectSnapshot(qc: QueryClient): { snap: ProjSnap; hasList: boolean } {
+  const snap: ProjSnap = new Map()
+  let hasList = false
+  for (const [key, d] of qc.getQueriesData<unknown>({ queryKey: keys.projects })) {
+    if (key.length === 1 && Array.isArray(d)) {
+      hasList = true
+      for (const x of d) {
+        const e = idOf(x)
+        if (e) snap.set(e.id, { state: e.state, list: true })
+      }
+    }
+  }
+  for (const [key, d] of qc.getQueriesData<unknown>({ queryKey: keys.projects })) {
+    if (!isProjectDetailKey(key)) continue
+    const e = idOf(d)
+    if (e && !snap.has(e.id)) snap.set(e.id, { state: e.state, list: false })
+  }
+  return { snap, hasList }
+}
+
+/**
+ * Görünür proje kümesi ya da bir projenin arşiv durumu değişti mi? Yeni bağlanan bir ayrıntı sorgusu (tek başına) değişiklik
+ * sayılmaz; listede olmayan (yeni) proje, kaybolan proje ya da durumu farklı proje sayılır.
+ */
+function projectsChanged(base: ProjSnap, now: ProjSnap): boolean {
+  for (const [id, b] of base) {
+    const n = now.get(id)
+    if (!n || n.state !== b.state) return true
+  }
+  for (const [id, n] of now) if (n.list && !base.has(id)) return true
+  return false
+}
 
 export interface ConnectOptions {
   url?: string
@@ -70,11 +121,60 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   const pending = new Map<string, readonly unknown[]>()
 
+  // Proje olayı git/CI/belge eşitlemesinde de gelir: geniş yenileme yalnız görünür proje kümesi ya da bir projenin
+  // archivedAt/durumu gerçekten değiştiyse yapılır (liste yenilendikten sonra önbellekteki imza karşılaştırılır).
+  let projectCheck = false
+  // Taban: bağlanırken ve her geniş yenilemede önbellekteki proje durumu. Liste başka bir yerde (odak, yeni bağlanma) önce
+  // yenilenmiş olsa bile olay anında taban ile karşılaştırılır; böylece eski liste/ayrıntı/özet/sayaç kalmaz.
+  let projBase: ProjSnap = projectSnapshot(qc).snap
+  let baseHasList = projectSnapshot(qc).hasList
+  // Bağlandıktan sonra listeden tabana ilk kez giren proje kimlikleri: bu projenin `project` olayı geniş yenilemeyi TEK kez
+  // zorlar (yeni proje; belge bağları dahil), kimlik düşer. Bağlanırken tabanda olan projeler buraya girmez.
+  const newIds = new Set<string>()
+  let forceWide = false
+  const unsub = qc.getQueryCache().subscribe((ev) => {
+    const q = ev.query
+    // Ilk veri: liste tabana ilk kez giriyorsa ya da yeni bir ayrıntı sorgusu bağlandıysa tabana yalnız eklenir (geniş yenileme yok).
+    if (ev.type !== 'updated' || q.state.data === undefined) return
+    const k = q.queryKey
+    if (k.length === 1 && k[0] === keys.projects[0] && !baseHasList && Array.isArray(q.state.data)) {
+      const cur = projectSnapshot(qc)
+      baseHasList = cur.hasList
+      for (const [id, v] of cur.snap) {
+        if (projBase.has(id)) continue
+        projBase.set(id, v)
+        if (v.list) newIds.add(id)
+      }
+    } else if (isProjectDetailKey(k)) {
+      const e = idOf(q.state.data)
+      if (e && !projBase.has(e.id)) projBase.set(e.id, { state: e.state, list: false })
+    }
+  })
   const flush = (): void => {
     flushTimer = undefined
     const batch = [...pending.values()]
     pending.clear()
-    for (const k of batch) void qc.invalidateQueries({ queryKey: k })
+    const check = projectCheck
+    projectCheck = false
+    const force = forceWide
+    forceWide = false
+    const runs = batch.map((k) => (k[0] === DOC_LINKS ? qc.invalidateQueries(docLinksFilter) : qc.invalidateQueries({ queryKey: k })))
+    if (!check) return
+    void Promise.all(runs).then(() => {
+      if (disposed) return
+      const cur = projectSnapshot(qc)
+      // Liste yenilemesi başarısızsa (eski veri kalır) kontrol kaybolmasın: tabana dokunulmaz, geniş yenileme yapılır.
+      const failed = qc.getQueryState(keys.projects)?.status === 'error'
+      if (failed || force || !baseHasList || projectsChanged(projBase, cur.snap)) {
+        for (const k of WIDE_KEYS) void qc.invalidateQueries({ queryKey: k })
+        void qc.invalidateQueries(docLinksFilter) // arşivlenen hedef çözümden düşer: bağ düz metne döner
+        if (!failed) {
+          newIds.clear() // geniş yenileme her şeyi tazeledi
+          projBase = cur.snap
+          baseHasList = cur.hasList
+        }
+      }
+    })
   }
   const queue = (key: readonly unknown[]): void => {
     pending.set(JSON.stringify(key), key)
@@ -122,6 +222,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     } else if (type === 'record.changed') {
       const t = String(data.type ?? '')
       const id = String(data.id ?? '')
+      if (t === 'issue' || t === 'spec' || t === 'document') queue([DOC_LINKS]) // bağ hedefi oluştu/adı değişti/arşivlendi
       queue(['dashboard']) // Pano özeti kayıt değişikliklerinden (soru, onay, beklenen, iş, teslim...) etkilenir
       if (t === 'channel') queue(chatKeys.channels)
       // WP-4: iş kilidi/ajan değişince Ajanlar masası ve iş satırı rozetleri yenilenir.
@@ -136,7 +237,11 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
         if (id) queue(['detail', pl, id])
       } else if (META_TYPES.has(t)) {
         queue(keys.issueMeta)
-        if (t === 'project') queue(keys.projects)
+        if (t === 'project') {
+          queue(keys.projects)
+          projectCheck = true
+          if (id && newIds.delete(id)) forceWide = true
+        }
       }
     }
   }
@@ -169,6 +274,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
 
   return () => {
     disposed = true
+    unsub()
     if (flushTimer) clearTimeout(flushTimer)
     if (retryTimer) clearTimeout(retryTimer)
     es?.close()

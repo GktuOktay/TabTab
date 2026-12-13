@@ -3,7 +3,7 @@ import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import { forbidden, notFound } from '../core/errors.js'
 import type { Uow, WriteCtx } from '../core/tx.js'
-import { Scope } from '../core/scope.js'
+import { assertProjectRowWritable, Scope } from '../core/scope.js'
 import type { WorkRepo } from './repo.js'
 import type { ProjectRow } from './rows.js'
 
@@ -26,11 +26,28 @@ export function visibilityFor(p: Principal, requested: Visibility | undefined): 
   return requested
 }
 
-/** Proje çözümü: kapsam dışı ya da yok `404` (ajan için proje dışı kayıt 404, K-1). */
-export function mustProject(repo: WorkRepo, scope: Scope, ref: string): ProjectRow {
-  const p = repo.projectByRef(scope, ref)
+/**
+ * Proje çözümü (spec-0018 K-2). Varsayılan YAZMA anlamıdır: arşivli projede 409 `rule_violation`/`project_archived`
+ * (CEO ve belirteç kapsamındaki ajan); kapsam dışı ya da yok `404` (ajan için proje dışı kayıt 404, K-1).
+ * - `{ read: true }`: okuma yolu; `scope`'un arşiv kipine uyar (varsayılan gizle: arşivli proje 404; CEO için `scope.withArchived()` ile açılır).
+ * - `{ allowArchived: true }`: arşivli projeyi hata vermeden döndürür (yalnız arşivden çıkarma `PATCH` yolu).
+ */
+export function mustProject(repo: WorkRepo, scope: Scope, ref: string, opts: { read?: boolean; allowArchived?: boolean } = {}): ProjectRow {
+  const p = repo.projectByRef(opts.read ? scope : scope.forWriteGuard(), ref)
   if (!p) throw notFound()
+  if (!opts.read && !opts.allowArchived) assertProjectRowWritable(p)
   return p
+}
+
+/**
+ * Yazma koruması (K-2), `uow.write` içinde çağrılır. `target`: proje satırı (`archived_at` bilinir), kaydın `project_id`'si (string) ya da
+ * `project_id` taşıyan kayıt satırı; `null` proje-siz kayıt geçer. Arşivliyse 409 `project_archived`. Kapsam kontrolü ÖNCE yapılır (kapsam dışı 404).
+ */
+export function guardProjectWrite(repo: WorkRepo, target: ProjectRow | { project_id: string | null } | string | null): void {
+  if (target === null || typeof target === 'string') return repo.guardProjectWrite(target)
+  // Kayıt satırlarının kendi `archived_at`'i kaydın arşividir (proje değil): `project_id` varsa HER ZAMAN proje kimliğiyle bakılır.
+  if ('project_id' in target) return repo.guardProjectWrite(target.project_id)
+  assertProjectRowWritable(target)
 }
 
 /** Denetim fark metni: değişen alanların kısa JSON'u (≤ 4 KB, §20.5). */

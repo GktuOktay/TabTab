@@ -496,15 +496,21 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
     expect(counterUrls).toEqual(['', `?project=${P1},IA`, ''])
   })
 
-  it('denetim: sonuç ok/denied -> başarılı/reddedildi; zincir doğrulama', async () => {
+  it('denetim: sonuç ok/denied -> başarılı/reddedildi; süzgeç sorguda; zincir doğrulama', async () => {
+    let auditUrl = ''
     server.use(
-      http.get(`${B}/audit`, () => HttpResponse.json(page([{ seq: 7, at: AT, actor: 'ceo', action: 'signSpec', recordType: 'spec', recordId: ID.s1, summary: 'imzalandı', result: 'ok', reason: null }, { seq: 8, at: AT, actor: 'appsec', action: 'passGate', recordType: 'spec', recordId: ID.s1, summary: 'kapı', result: 'denied', reason: 'self_review' }]))),
+      http.get(`${B}/audit`, ({ request }) => { auditUrl = request.url; return HttpResponse.json(page([{ seq: 7, at: AT, actor: 'ceo', action: 'signSpec', recordType: 'spec', recordId: ID.s1, summary: 'imzalandı', result: 'ok', reason: null }, { seq: 8, at: AT, actor: 'appsec', action: 'passGate', recordType: 'spec', recordId: ID.s1, summary: 'kapı', result: 'denied', reason: 'self_review' }])) }),
       http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: false, checked: 8, brokenAtSeq: 5, lastAnchor: null })),
     )
     const repo = make()
-    const r = await repo.audit.list()
-    expect(r.ok && r.data.map((e) => e.result)).toEqual(['başarılı', 'reddedildi'])
-    expect(r.ok && r.data[1]!.summary).toContain('self_review')
+    const r = await repo.audit.page({ action: 'signSpec,passGate', sort: 'at:asc' }, '2', 50)
+    expect(r.ok && r.data.items.map((e) => e.result)).toEqual(['başarılı', 'reddedildi'])
+    expect(r.ok && r.data.items[1]!.summary).toContain('self_review')
+    expect(r.ok && r.data.total).toBe(2)
+    expect(auditUrl).toContain('action=signSpec%2CpassGate')
+    expect(auditUrl).toContain('sort=at%3Aasc')
+    expect(auditUrl).toContain('cursor=2')
+    expect(auditUrl).toContain('limit=50')
     expect(await repo.audit.verify()).toEqual({ ok: true, data: { ok: false, checked: 8, brokenAtSeq: 5 } })
   })
 

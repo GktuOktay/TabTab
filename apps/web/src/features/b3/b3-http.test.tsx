@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { encodeCursor } from '@tabtab/api-contract'
 import { AT, HASH, P1, page, project, uid } from '../../test/fixtures'
 
 // Soğuk başlangıçta (lazy sayfa + MSW) 5 sn yetmeyebilir.
@@ -92,7 +93,7 @@ beforeEach(() => {
     http.get(`${B}/diagrams/${G1}/proposals`, () => HttpResponse.json([prop('diagram', G1)])),
     http.get(`${B}/search`, ({ request }) => {
       const q = new URL(request.url).searchParams.get('q')
-      return HttpResponse.json({ items: q === 'zebra' ? [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Zebra belgesi', titleMarked: '[[Zebra]] belgesi', snippet: '[[zebra]]', rank: -1, status: 'draft', date: AT, parentId: null }] : [], total: 1, counts: { document: q === 'zebra' ? 1 : 0 } })
+      return HttpResponse.json({ items: q === 'zebra' ? [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Zebra belgesi', titleMarked: '[[Zebra]] belgesi', snippet: '[[zebra]]', rank: -1, status: 'draft', date: AT, parentId: null }] : [], total: 1, counts: { document: q === 'zebra' ? 1 : 0 }, capped: false, cappedTypes: [] })
     }),
   )
 })
@@ -150,6 +151,115 @@ describe('Belgeler (http)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Kabul et/ }))
     await waitFor(() => expect(acceptCalls).toBe(1))
     expect(acceptHeaders?.get('if-match')).toBe(`W/"${D1}:2"`)
+  })
+})
+
+describe('Belgeler: sunucu sayfaları, bağ çözümü, adresle açma (CB-9, CB-10)', () => {
+  const I1 = uid(81)
+  const D2 = uid(82)
+  const reqs: string[] = []
+  beforeEach(() => {
+    reqs.length = 0
+    server.events.on('request:start', ({ request }) => void reqs.push(request.url))
+  })
+  afterEach(() => server.events.removeAllListeners())
+  const docReqs = () => reqs.filter((u) => /\/documents(\?|$)/.test(u))
+  const withBody = (md: string) => server.use(http.get(`${B}/documents/${D1}`, () => HttpResponse.json({ ...doc(), body: md, bodyHash: HASH }, { headers: { ETag: `W/"${D1}:2"` } })))
+
+  it('liste limitle istenir, tüm projeler kapsamdayken `project` gitmez; /issues, /specs tam liste istemez; limitsiz /documents yok', async () => {
+    await mount('/belgeler')
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    const urls = docReqs()
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) {
+      const q = new URL(u).searchParams
+      expect(q.get('limit')).toBeTruthy()
+      expect(q.has('project')).toBe(false)
+    }
+    expect(reqs.filter((u) => /\/(issues|specs)\?/.test(u) && /limit=200/.test(u)).length).toBe(0)
+  })
+
+  it('150 proje, hepsi kapsamda: istek `project` taşımaz ve liste çizilir', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => uid(200 + i))
+    server.use(http.get(`${B}/projects`, () => HttpResponse.json(page(many.map((id) => project(id))))))
+    await mount('/belgeler')
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    const urls = docReqs()
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) expect(new URL(u).searchParams.has('project')).toBe(false)
+  })
+
+  it('iki proje seçili: `project=` yalnız o iki kimliği taşır', async () => {
+    const P2 = uid(90)
+    const P3 = uid(91)
+    server.use(http.get(`${B}/projects`, () => HttpResponse.json(page([project(P1), project(P2), project(P3)]))))
+    await mount(`/belgeler?p=${P1},${P2}`)
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    const urls = docReqs()
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) expect(new URL(u).searchParams.get('project')).toBe([P1, P2].sort().join(','))
+  })
+
+  it('"Daha fazla yükle" ikinci sayfayı cursor ile ister ve ekler', async () => {
+    const CUR2 = encodeCursor(['x'], D1)
+    const cursors: Array<string | null> = []
+    server.use(
+      http.get(`${B}/documents`, ({ request }) => {
+        const c = new URL(request.url).searchParams.get('cursor')
+        cursors.push(c)
+        return HttpResponse.json(c ? { items: [doc({ id: G1, key: 'SR-DOK2', title: 'İkinci sayfa belgesi' })], nextCursor: null, total: 2 } : { items: [doc()], nextCursor: CUR2, total: 2 })
+      }),
+    )
+    await mount('/belgeler')
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    expect(screen.queryByText('İkinci sayfa belgesi')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla yükle' }))
+    expect(await screen.findByText('İkinci sayfa belgesi')).toBeTruthy()
+    expect(cursors).toEqual([null, CUR2])
+    expect(screen.queryByRole('button', { name: 'Daha fazla yükle' })).toBeNull()
+  })
+
+  it('liste hatası hata olarak gösterilir, "Belge yok" yazmaz', async () => {
+    server.use(http.get(`${B}/documents`, () => HttpResponse.json({ error: 'x' }, { status: 500 })))
+    await mount('/belgeler')
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.queryByText('Belge yok')).toBeNull()
+  })
+
+  it('yüklü sayfada olmayan kimlikle açılan belge gösterilir; üst yol başlığı aynı istekten gelir', async () => {
+    server.use(
+      http.get(`${B}/documents`, () => HttpResponse.json(page([doc({ id: G1, key: 'SR-DOK2', title: 'Başka belge' })]))),
+      http.get(`${B}/documents/${D2}`, () => HttpResponse.json({ ...doc({ id: D2, key: 'SR-DOK5', title: 'Sayfada olmayan' }), body: 'metin', bodyHash: HASH }, { headers: { ETag: `W/"${D2}:2"` } })),
+      http.get(`${B}/documents/${D2}/:sub`, () => HttpResponse.json([])),
+    )
+    await mount(`/belgeler/${D2}`)
+    expect(await screen.findByRole('heading', { name: 'Sayfada olmayan' })).toBeTruthy()
+    const crumb = await screen.findAllByText('Sayfada olmayan')
+    expect(crumb.length).toBeGreaterThan(1)
+    expect(reqs.filter((u) => u.endsWith(`/documents/${D2}`)).length).toBe(1)
+    expect(docReqs().every((u) => new URL(u).searchParams.get('limit'))).toBe(true)
+  })
+
+  it('[[bağ]] sunucunun links ucundaki target ile çözülür (iş bağı); istemci başlık eşlemesi yapmaz', async () => {
+    withBody('Bkz [[Zebra işi]] ve [[Bilinmeyen]].')
+    server.use(http.get(`${B}/documents/${D1}/links`, () => HttpResponse.json({ items: [{ target: 'zebra işi', kind: 'issue', id: I1, key: 'SR-1', title: 'Başka başlık' }] })))
+    await mount(`/belgeler/${D1}`)
+    const body = await screen.findByTestId('doc-body')
+    const a = await within(body).findByRole('link', { name: 'Zebra işi' })
+    expect(a.getAttribute('href')).toBe(`/isler/${I1}`)
+    expect(within(body).queryByRole('link', { name: /Bilinmeyen/ })).toBeNull()
+    expect(body.textContent).toContain('[[Bilinmeyen]]')
+    expect(reqs.some((u) => u.includes(`/documents/${D1}/links`))).toBe(true)
+  })
+
+  it('links ucu hata verirse metin görünür, bağlar düz metin, sayfa hatası yok', async () => {
+    withBody('Bkz [[Zebra işi]].')
+    server.use(http.get(`${B}/documents/${D1}/links`, () => HttpResponse.json({ error: 'x' }, { status: 500 })))
+    await mount(`/belgeler/${D1}`)
+    const body = await screen.findByTestId('doc-body')
+    expect(body.textContent).toContain('Zebra işi')
+    expect(within(body).queryByRole('link')).toBeNull()
+    expect(screen.queryByText('Belge bulunamadı')).toBeNull()
   })
 })
 

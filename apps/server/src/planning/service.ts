@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateDeliveryInput, CreateGoalInput, CreatePhaseInput, CreateReportInput, CreateRequirementInput, CreateRiskInput, CreateWorkPackageInput, DeliveryPatch, GoalPatch, PhasePatch, RequirementPatch, RiskPatch, WorkPackagePatch } from '@tabtab/api-contract'
 import {
@@ -20,7 +21,7 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
-import { actorLabel, auditDiff, mustProject, visibilityFor } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWrite, mustProject, visibilityFor } from '../work/common.js'
 import { mapPhase } from '../work/mappers.js'
 import type { PhaseRow, ProjectRow } from '../work/rows.js'
 import { PlanningRepo, type DeliveryRow, type GoalRow, type Kind, type ListFilter, type ReportRow, type RequirementRow, type RiskRow, type RowByKind, type WorkPackageRow } from './repo.js'
@@ -118,15 +119,17 @@ export class PlanningService {
 
   list(kind: Kind, p: Principal, q: Q): Page<PlanView> {
     assertCursorShape(q.cursor)
-    const scope = Scope.of(p)
-    const f: ListFilter = { projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined, status: q['f.status'], from: q.from, to: q.to, sort: q.sort, orphan: q['f.orphan'], ci: q['f.ci'], author: q['f.author'], kind: q['f.kind'], q: q['f.q'], level: q['f.level'], cursor: q.cursor, limit: q.limit }
+    // Tam olarak bir proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); çok projeli süzgeçte gizli kalır.
+    // `open` (daraltılmamış): proje süzgeci `projects` ile repoda uygulanır; çok projeli kayıtlar (haftalık özet) kapsam daraltmasıyla elenmemeli.
+    const { open: scope, ids } = namedScope(this.d.repo, p, q.project)
+    const f: ListFilter = { projects: ids, status: q['f.status'], from: q.from, to: q.to, sort: q.sort, orphan: q['f.orphan'], ci: q['f.ci'], author: q['f.author'], kind: q['f.kind'], q: q['f.q'], level: q['f.level'], cursor: q.cursor, limit: q.limit }
     const page = this.repo.list(kind, scope, f)
     const links = kind === 'deliveries' ? this.repo.issueIdsOf(scope, page.items.map((r) => r.id)) : undefined
     return { ...page, items: page.items.map((r) => this.view(kind, r, scope, links)) }
   }
 
   get<K extends Kind>(kind: K, p: Principal, ref: string): { row: RowByKind[K]; body: PlanView } {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived() // kimlikle tek kayıt: arşivliyi yalnız CEO açar (REQ-4)
     const row = this.repo.byRef(kind, scope, ref)
     if (!row) throw notFound()
     return { row, body: this.view(kind, row, scope, kind === 'deliveries' ? this.repo.issueIdsOf(scope, [row.id]) : undefined) }
@@ -148,8 +151,10 @@ export class PlanningService {
   }
 
   private cur<K extends Kind>(ctx: WriteCtx, kind: K, ref: string, match: IfMatch): RowByKind[K] {
-    const row = this.repo.byRef(kind, Scope.of(ctx.principal), ref)
+    const row = this.repo.byRef(kind, Scope.of(ctx.principal).forWriteGuard(), ref)
     if (!row) throw notFound()
+    // Haftalık özet projesizdir (barındıran proje yalnız teknik): barındıran arşivlense de özetin okundu işareti ve yenilemesi engellenmez.
+    if (!(kind === 'reports' && (row as { kind?: string }).kind === 'haftalik_ozet')) guardProjectWrite(this.d.repo, row)
     assertMatch(match, row)
     return row
   }

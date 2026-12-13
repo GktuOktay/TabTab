@@ -6,6 +6,10 @@ import { useAllProjects, useCustomerView } from '../../data'
 import { unwrap } from '../../data/records'
 import { DATA_SOURCE, repo, type SearchHitInfo, type SearchHitType } from '../../repo'
 import { Button, Combobox, cx, DateRange, EmptyState, Input, Lozenge, PageHeader, RelativeTime, Select, Skeleton, ToggleChip } from '../../ui'
+import { tf } from '../dashboard/copy'
+
+/** Sunucunun sayma sınırı (spec-0018 K-5); `capped` iken uygulanan sınır. */
+const SEARCH_CAP = 2000
 import { Marked } from './marked'
 import { stripMarks } from './marked.lib'
 import './search.css'
@@ -155,6 +159,8 @@ export function SearchPage() {
   const total = res.data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const counts = res.data?.counts ?? {}
+  const cappedTypes = res.data?.cappedTypes ?? []
+  const cnt = (t: string, fallback: number): string | number => (cappedTypes.includes(t) ? tf('search.count.capped', { n: counts[t] ?? fallback }) : (counts[t] ?? fallback))
   const sum = TYPE_ORDER.reduce((n, t) => n + (counts[t] ?? 0), 0)
 
   const submit = (e: FormEvent) => {
@@ -228,11 +234,11 @@ export function SearchPage() {
 
       <div className="sr-types" role="group" aria-label="Tür">
         <ToggleChip pressed={types.length === 0} onClick={() => set({ type: null })}>
-          Tümü <span className="sr-n">{enabled ? sum : 0}</span>
+          Tümü <span className="sr-n">{enabled ? (cappedTypes.length ? tf('search.count.capped', { n: sum }) : sum) : 0}</span>
         </ToggleChip>
         {TYPE_ORDER.map((t) => (
           <ToggleChip key={t} pressed={types.length === 1 && types[0] === t} onClick={() => set({ type: t })}>
-            {TYPES[t].plural} <span className="sr-n">{counts[t] ?? 0}</span>
+            {TYPES[t].plural} <span className="sr-n">{cnt(t, 0)}</span>
           </ToggleChip>
         ))}
       </div>
@@ -263,13 +269,14 @@ export function SearchPage() {
         ) : (
           <>
             <p className="sr-count small subtle" role="status">
-              {total} sonuç{total > PAGE_SIZE ? ` · ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + flat.length}` : ''}
+              {res.data?.capped ? tf('search.count.capped', { n: total }) : total} sonuç{total > PAGE_SIZE ? ` · ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + flat.length}` : ''}
             </p>
+            {res.data?.capped && <p className="small subtle" role="status">{tf('search.capped', { n: SEARCH_CAP })}</p>}
             <div id="sr-list" role="listbox" aria-label="Arama sonuçları" className={cx('sr-list', res.isFetching && 'busy')}>
               {groups.map((g) => (
                 <section key={g.type} className="sr-group" aria-label={`${TYPES[g.type].plural}, ${counts[g.type] ?? g.rows.length} sonuç`}>
                   <h2 className="sr-gh" role="presentation">
-                    {TYPES[g.type].plural} <span className="sr-n">{counts[g.type] ?? g.rows.length}</span>
+                    {TYPES[g.type].plural} <span className="sr-n">{cnt(g.type, g.rows.length)}</span>
                   </h2>
                   {g.rows.map((h) => (
                     <Hit key={idOf(h)} id={idOf(h)} h={h} active={flat[active] === h} onOpen={() => undefined} />

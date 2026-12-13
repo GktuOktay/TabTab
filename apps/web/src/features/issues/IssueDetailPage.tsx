@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
@@ -79,11 +81,14 @@ export function IssueDetailPage() {
 }
 
 function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
+  const guard = useArchivedGuard(issue.projectId)
   const ctx = useCtxForProject(issue.projectId)
   const to = useScopedTo()
   const parent = useIssue(issue.parentId ?? undefined).data
   const subsAll = useSubIssues(issue.id).filter((x) => !customer || x.visibility === 'customer')
   return (
+    <>
+    <ArchiveBanner projectId={issue.projectId} />
     <DetailLayout
       header={{
         crumbs: [{ label: 'İşler', to: to('/isler') }, ...(parent ? [{ label: parent.key, to: `/isler/${parent.id}` }] : []), { label: issue.key }],
@@ -101,8 +106,9 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       </section>
       <SubIssues parent={issue} subs={subsAll} ctx={ctx} />
       {!customer && <Relations issue={issue} />}
-      <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} />
+      <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} readOnly={guard.archived} />
     </DetailLayout>
+    </>
   )
 }
 

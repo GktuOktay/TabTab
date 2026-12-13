@@ -33,7 +33,7 @@ describe('soru detay', () => {
     renderAt('/sorular/s-14')
     // önerilen şık hazır gelir; başka şık seç
     fireEvent.click(screen.getByRole('radio', { name: /Rootless Docker/ }))
-    fireEvent.change(screen.getByLabelText(/Yorum \(isteğe bağlı\)/), {
+    fireEvent.change(screen.getByLabelText(/Kendi cevabım/), {
       target: { value: 'Kök korunsun.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Cevapla' }))

@@ -2,11 +2,11 @@ import { isValidCron, nextRun, type Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
-import { Scope } from '../core/scope.js'
+import { Scope, assertProjectRowWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { MiscService } from '../misc/service.js'
 import type { IssueService } from '../work/issues.js'
-import { auditDiff } from '../work/common.js'
+import { auditDiff, guardProjectWrite } from '../work/common.js'
 
 // Zamanlanmış ajan işleri (spec-0002 K-47). CEO tanımlar; zamanı gelince `system` principal'ı ajan için beklenen (B-n) ya da
 // iş açar. Çalışma önce "talep edilir" (next_run_at ilerler, tek işlemde, denetimli) sonra kayıt üretilir: süreç arada ölürse
@@ -70,35 +70,44 @@ export class ScheduleService {
   }
 
   /** CEO tümünü, ajan yalnız kendi programlarını (token projeleriyle sınırlı) görür; müşteri görünümü hiçbirini. */
-  list(p: Principal): Array<ReturnType<typeof mapSchedule>> {
+  list(p: Principal, scope: Scope = Scope.of(p)): Array<ReturnType<typeof mapSchedule>> {
     if (p.kind === 'ceo' && p.customerView) throw notFound()
     if (p.kind === 'system') throw notFound()
     const rows = this.d.db.prepare('SELECT * FROM agent_schedule ORDER BY created_at, id').all() as ScheduleRow[]
-    const scope = Scope.of(p)
-    return rows
-      .filter((r) => p.kind === 'ceo' || (r.agent_id === (p as Extract<Principal, { kind: 'agent' }>).agentId && this.projectVisible(scope, r.project_id)))
-      .map(mapSchedule)
+    // Liste arşivli projenin programlarını gizler (REQ-3); CEO için de (yalnız kimlikle tek kayıt açılır).
+    return rows.filter((r) => this.projectVisible(scope, r.project_id) && (p.kind === 'ceo' || r.agent_id === (p as Extract<Principal, { kind: 'agent' }>).agentId)).map(mapSchedule)
   }
 
+  /** Kimlikle tek program: arşivli projeninki yalnız CEO'ya açılır (REQ-4). */
   get(p: Principal, id: string): { row: ScheduleRow; body: ReturnType<typeof mapSchedule> } {
     const r = this.row(id)
-    if (!r || !this.list(p).some((x) => x.id === id)) throw notFound()
+    if (!r || !this.list(p, Scope.of(p).withArchived()).some((x) => x.id === id)) throw notFound()
     return { row: r, body: mapSchedule(r) }
   }
 
   private projectVisible(scope: Scope, projectId: string): boolean {
-    const p = this.d.db.prepare('SELECT id, code, visibility FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string } | undefined
+    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     return p !== undefined && scope.canSeeProject(p)
+  }
+
+  /** Kimlikle yazma: kapsam dışı ajan 404; arşivli projede 409 `project_archived` (`uow.write` içinde). */
+  private writable(ctx: WriteCtx, id: string): ScheduleRow {
+    const cur = this.row(id)
+    if (!cur || !this.projectVisible(Scope.of(ctx.principal).forWriteGuard(), cur.project_id)) throw notFound()
+    guardProjectWrite(this.d.repo, cur)
+    return cur
   }
 
   create(ctx: WriteCtx, input: ScheduleInput): Written<{ row: ScheduleRow; body: ReturnType<typeof mapSchedule> }> {
     const { db, ids, clock, repo } = this.d
     return this.d.uow.write(ctx, (tx) => {
+      // Proje önce çözülür: arşivli proje 409 (CEO ve kapsamdaki ajan), kapsam dışı/yok doğrulama hatası olarak kalır.
+      const project = repo.projectByRef(Scope.of(ctx.principal).forWriteGuard(), input.projectId)
+      if (project) assertProjectRowWritable(project)
       const errs = []
       if (!isValidCron(input.cron)) errs.push({ path: 'cron', code: 'invalid_cron' })
       const agent = db.prepare('SELECT id FROM agent WHERE id = ?').get(input.agentId)
       if (!agent) errs.push({ path: 'agentId', code: 'not_found' })
-      const project = repo.projectByRef(Scope.of(ctx.principal), input.projectId)
       if (!project) errs.push({ path: 'projectId', code: 'not_found' })
       if (errs.length) throw validation(...errs)
       const now = clock.nowIso()
@@ -114,8 +123,7 @@ export class ScheduleService {
   update(ctx: WriteCtx, id: string, patch: { title?: string | undefined; body?: string | undefined; cron?: string | undefined; enabled?: boolean | undefined }, match: IfMatch): Written<{ row: ScheduleRow; body: ReturnType<typeof mapSchedule> }> {
     const { db, clock } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.row(id)
-      if (!cur) throw notFound()
+      const cur = this.writable(ctx, id)
       assertMatch(match, cur)
       if (patch.cron !== undefined && !isValidCron(patch.cron)) throw validation({ path: 'cron', code: 'invalid_cron' })
       const now = clock.nowIso()
@@ -133,8 +141,7 @@ export class ScheduleService {
 
   remove(ctx: WriteCtx, id: string, match: IfMatch): Written<null> {
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.row(id)
-      if (!cur) throw notFound()
+      const cur = this.writable(ctx, id)
       assertMatch(match, cur)
       this.d.db.prepare('DELETE FROM agent_schedule WHERE id = ?').run(id)
       tx.audit({ action: 'deleteSchedule', recordType: 'schedule', recordId: id, ...auditDiff({ agentId: cur.agent_id, cron: cur.cron }, null), summary: `Zamanlanmış iş silindi: ${cur.agent_id}` })
@@ -164,8 +171,9 @@ export class ScheduleService {
     const { db } = this.d
     const ctx: WriteCtx = { principal: SYSTEM, requestId: null }
     const agent = db.prepare('SELECT id, paused_at FROM agent WHERE id = ?').get(s.agent_id) as { id: string; paused_at: string | null } | undefined
-    const project = db.prepare('SELECT id, code, status FROM project WHERE id = ?').get(s.project_id) as { id: string; code: string; status: string } | undefined
-    const skip = !agent ? 'agent_missing' : agent.paused_at ? 'agent_paused' : !project ? 'project_missing' : null
+    const project = db.prepare('SELECT id, code, status, archived_at FROM project WHERE id = ?').get(s.project_id) as { id: string; code: string; status: string; archived_at: string | null } | undefined
+    // Arşivli proje: kayıt üretilmez, hata günlüğü yok (REQ-11); `last_result = skipped:project_archived`.
+    const skip = !agent ? 'agent_missing' : agent.paused_at ? 'agent_paused' : !project ? 'project_missing' : project.archived_at !== null ? 'project_archived' : null
     const next = nextRun(s.cron, new Date(nowIso))?.toISOString() ?? null
     // 1) Talep: ilerlet + denetim (tek işlem). Yinelenen çalışmayı önler.
     this.d.uow.write(ctx, (tx) => {

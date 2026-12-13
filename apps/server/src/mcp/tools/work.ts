@@ -1,7 +1,7 @@
 import { IssueSort } from '@tabtab/api-contract'
 import type { Page } from '../../core/paging.js'
 import { validation } from '../../core/errors.js'
-import { defineTool, type ToolCtx, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisible, type ToolCtx, type ToolDef } from '../registry.js'
 import {
   CreateIssueToolInput,
   CreateIssueToolOutput,
@@ -217,8 +217,8 @@ export const updateIssue = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = c.services.issues.get(c.principal, id).row
-    const w = c.services.issues.patch(wctx(c), id, patch, { id: cur.id, rowVersion: ifRowVersion })
+    const cur = readIfVisible(() => c.services.issues.get(c.principal, id).row)
+    const w = c.services.issues.patch(wctx(c), id, patch, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, changed } = w.value
     return { value: { id: row.id, version: row.version, changed }, summary: `${row.key}: ${changed.length} field(s) changed`, auditId: w.auditId }
   },
@@ -235,8 +235,8 @@ export const moveIssue = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: (c, { id, ifRowVersion, status }) => {
-    const cur = c.services.issues.get(c.principal, id).row
-    const w = c.services.issues.move(wctx(c), id, { status }, { id: cur.id, rowVersion: ifRowVersion })
+    const cur = readIfVisible(() => c.services.issues.get(c.principal, id).row)
+    const w = c.services.issues.move(wctx(c), id, { status }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, body } = w.value
     return { value: { id: row.id, status: body.status, version: row.version }, summary: `${row.key} -> ${body.status}`, auditId: w.auditId }
   },

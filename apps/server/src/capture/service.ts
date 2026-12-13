@@ -5,7 +5,7 @@ import { effectivePolicyMode } from '../approvals/policy.js'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap } from '../core/errors.js'
-import { Scope } from '../core/scope.js'
+import { Scope, assertProjectRowWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import type { GitService } from '../git/service.js'
@@ -121,7 +121,9 @@ export class CaptureService {
     const scope = Scope.of(ctx.principal)
     let created = false
     let auditId: string | null = null
-    let proj = this.d.repo.projectByRef(scope, input.code)
+    // Arşivli projede idempotent tamamlama da yazmadır: 409 `project_archived` (kapsam dışı ajan: `null`, kod alınmış gibi davranır).
+    let proj = this.d.repo.projectByRef(scope.forWriteGuard(), input.code)
+    if (proj) assertProjectRowWritable(proj)
     // spec-0011: ajanın açtığı projeye CEO `init` (idempotent tamamlama) uygulanmaz; kod alınmıştır. CEO ve sistem projelerinde davranış aynı.
     if (proj && isAgentLabel(proj.created_by)) throw codeTaken()
     if (!proj) {

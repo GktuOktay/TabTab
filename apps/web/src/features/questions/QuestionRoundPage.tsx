@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
@@ -11,7 +13,7 @@ import { keyNumber, QUESTION_STATUS } from './labels'
 import { NotFound } from './Panels'
 import { Prose } from './Prose'
 import { AnswerInputs, AnswerValue, ChangeReports } from './typed'
-import { hasInput, initialState, isReady, isTyped, NONE, stateError, toDraft, type InputState } from './answerInput'
+import { hasInput, initialState, isReady, outgoingOf, stateError, toDraft, type InputState } from './answerInput'
 import './questions.css'
 
 // WP-12 (F-62): soru turu. Ajanın birlikte gönderdiği ilişkili sorular tek akışta; ilerleme çubuğu, yarım kalan tur taslakla saklanır
@@ -31,6 +33,7 @@ export function QuestionRoundPage() {
   const [shownErr, setShownErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const guard = useArchivedGuard(round[0]?.projectId)
   if (round.length === 0) return <NotFound what="Soru turu" back={`/sorular${search}`} />
 
   const stateOf = (q: Question): InputState => states[q.id] ?? initialState(q)
@@ -68,11 +71,9 @@ export function QuestionRoundPage() {
     setBusy(true)
     let sent = 0
     for (const q of ready) {
-      const s = stateOf(q)
-      const comment = s.comment.trim()
-      const r = isTyped(q)
-        ? await answerTyped(q.id, { value: s.typed!, ...(comment ? { comment } : {}) })
-        : await answerQuestion(q.id, { optionId: s.choice === NONE ? null : s.choice, custom: s.choice === NONE ? s.custom.trim() : undefined, comment })
+      const o = outgoingOf(q, stateOf(q))
+      if ('error' in o) break
+      const r = o.kind === 'typed' ? await answerTyped(q.id, o.input) : await answerQuestion(q.id, o.input)
       if (!r.ok) break
       sent++
     }
@@ -82,6 +83,7 @@ export function QuestionRoundPage() {
 
   return (
     <>
+      <ArchiveBanner projectId={round[0]?.projectId} />
       <PageHeader title={title} meta={<Lozenge tone="q">Soru turu</Lozenge>} description={`${round.length} ilişkili soru birlikte gönderildi. Cevapladıklarınız ajana hemen iletilir; yarım bırakabilirsiniz.`} actions={<Link className={buttonClass({ variant: 'link' })} to={`/sorular${search}`}>Sorulara dön</Link>} />
       <div className="qa-round big" aria-label="Soru turu ilerlemesi">
         <div className="qa-round-head">
@@ -113,7 +115,7 @@ export function QuestionRoundPage() {
               {openish(q) ? (
                 <>
                   <Prose text={q.body} hideCode={customerView} />
-                  <AnswerInputs q={q} state={s} onChange={(p) => patch(q, p)} disabled={busy || customerView} tabOn={tabOn && q.status === 'open'} />
+                  <AnswerInputs q={q} state={s} onChange={(p) => patch(q, p)} disabled={busy || customerView || guard.archived} tabOn={tabOn && q.status === 'open'} />
                   {shownErr[q.id] && (
                     <p className="qa-error" role="alert">
                       {shownErr[q.id]}
@@ -139,10 +141,10 @@ export function QuestionRoundPage() {
       </div>
       {open.length > 0 && !customerView && (
         <div className="qa-round-bar">
-          <Button variant="primary" loading={busy} disabled={ready.length === 0} onClick={() => void sendReady()}>
+          <Button variant="primary" loading={busy} disabled={ready.length === 0 || guard.archived} aria-describedby={guard.bannerId} onClick={() => void sendReady()}>
             Hazır olanları gönder ({ready.length})
           </Button>
-          <Button variant="subtle" disabled={busy} onClick={() => void saveAll()}>
+          <Button variant="subtle" disabled={busy || guard.archived} aria-describedby={guard.bannerId} onClick={() => void saveAll()}>
             Taslağı kaydet
           </Button>
         </div>

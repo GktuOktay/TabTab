@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateApprovalInput, DecideApprovalInput } from '@tabtab/api-contract'
 import { approveChallenge, checkRequestApproval, keyFor, policyKindFor, routeApproval, sha256Hex, type Approval as DApproval, type PolicyKind, type Principal } from '@tabtab/domain'
@@ -41,13 +42,14 @@ export class ApprovalService {
     private readonly specSvc: SpecService,
     private readonly policies: PolicyService,
   ) {
-    d.notifications.registerCounter('approvals', (p, ids) => d.specs.pendingApprovalCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('approvals', (p, ids, named) => d.specs.pendingApprovalCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
     d.sign.register('approval', (req) => this.signSubject(req))
   }
 
   private signSubject(req: { subjectId: string; versionN?: number | undefined; bind?: Record<string, unknown> | undefined }) {
     const ap = this.d.specs.approvalByRef(sys, req.subjectId)
     if (!ap) throw notFound()
+    this.d.repo.guardProjectWrite(ap.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
     if (ap.status !== 'pending') throw ruleViolation('approval_stale', `${ap.key} zaten karara bağlanmış.`)
     if (ap.type === 'imza') {
       const spec = ap.spec_id ? this.d.specs.rawSpec(ap.spec_id) : null
@@ -72,14 +74,14 @@ export class ApprovalService {
 
   list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalView> {
     assertCursorShape(q.cursor, orderLen(q.sort, ASORT))
-    const scope = Scope.of(p)
     const { project, ...rest } = q
-    const page = this.d.specs.listApprovals(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, project)
+    const page = this.d.specs.listApprovals(scope, { ...rest, projects: ids, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
     return { ...page, items: page.items.map(mapApproval) }
   }
 
   get(p: Principal, ref: string): { row: ApprovalRow; body: ApprovalView } {
-    const row = this.d.specs.approvalByRef(Scope.of(p), ref, p.kind === 'agent' ? p.agentId : undefined)
+    const row = this.d.specs.approvalByRef(Scope.of(p).withArchived(), ref, p.kind === 'agent' ? p.agentId : undefined)
     if (!row) throw notFound()
     return { row, body: mapApproval(row) }
   }
@@ -165,8 +167,9 @@ export class ApprovalService {
   async decide(ctx: WriteCtx, ref: string, input: z.infer<typeof DecideApprovalInput>, match: IfMatch): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
     const { specs, clock } = this.d
     const scope = Scope.of(ctx.principal)
-    const cur = specs.approvalByRef(scope, ref)
+    const cur = specs.approvalByRef(scope.forWriteGuard(), ref)
     if (!cur) throw notFound()
+    this.d.repo.guardProjectWrite(cur.project_id) // nonce/passkey doğrulamasından önce (K-2)
     assertMatch(match, cur)
     const spec = cur.spec_id ? specs.rawSpec(cur.spec_id) : null
     const dspec = spec ? toDomain(loadAgg(specs, spec)) : undefined
@@ -197,8 +200,9 @@ export class ApprovalService {
     const credentialId = proof.method === 'passkey' ? proof.credentialId : null
     const written = this.d.uow.write(ctx, (tx) => {
       const now = clock.nowIso()
-      const again = specs.approvalByRef(scope, ref)
+      const again = specs.approvalByRef(scope.forWriteGuard(), ref)
       if (!again) throw notFound()
+      this.d.repo.guardProjectWrite(again.project_id)
       assertMatch(match, again)
       if (again.status !== 'pending') throw ruleViolation('approval_stale', `${again.key} zaten karara bağlanmış.`)
       specs.updateApproval(cur.id, { status: input.decision, decided_by: 'ceo', decided_at: now, decision_note: input.note ?? null, assertion_json: proof.method === 'passkey' ? JSON.stringify(input.assertion) : null }, now)

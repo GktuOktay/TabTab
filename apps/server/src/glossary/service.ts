@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateGlossaryTermInput, GlossaryTermPatch, ListGlossaryQuery } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
@@ -5,7 +6,7 @@ import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { actorLabel, mustProject } from '../work/common.js'
+import { actorLabel, guardProjectWrite, mustProject } from '../work/common.js'
 
 // Proje sözlüğü (WP-19, F-85). Kapsam `Scope` ile (varsayılan-red); müşteri görünümünde sözlük yoktur (boş döner, yazma 404).
 // Metinler düz metindir; tanım ve takma adlar ekranda yalnız metin olarak gösterilir (HTML yorumlanmaz).
@@ -57,13 +58,14 @@ export class GlossaryService {
   }
 
   list(p: Principal, q: Query): Array<ReturnType<GlossaryService['view']>> {
-    const scope = Scope.of(p)
-    if (scope.customer) return []
-    const w = scope.where({ project: 'g.project_id' })
+    // Tek proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); ajan/müşteride `withArchived` etkisiz.
+    if (Scope.of(p).customer) return []
+    const named = namedScope(this.d.repo, p, q.project ? [q.project] : undefined)
+    const w = named.scope.where({ project: 'g.project_id' })
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
-    if (q.project) {
-      const ids = this.d.repo.projectIdsByRefs(scope, [q.project])
+    if (named.ids) {
+      const ids = named.ids
       if (ids.length === 0) throw notFound()
       sql.push('g.project_id = ?')
       params.push(ids[0])
@@ -77,8 +79,9 @@ export class GlossaryService {
     return rows.map((r) => this.view(r))
   }
 
+  /** Kimlikle yazma yolu: arşivli projenin kaydı bulunur (kapsam dışı 404), çağıran `guardProjectWrite` ile 409 verir. */
   private row(p: Principal, id: string): Row {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).forWriteGuard()
     if (scope.customer) throw notFound()
     const w = scope.where({ project: 'g.project_id' })
     const r = this.d.db.prepare(`SELECT g.* FROM glossary_term g WHERE g.id = ? AND ${w.sql}`).get(id, ...w.params) as Row | undefined
@@ -124,6 +127,7 @@ export class GlossaryService {
   patch(ctx: WriteCtx, id: string, input: Patch): Written<ReturnType<GlossaryService['view']>> {
     return this.d.uow.write(ctx, (tx) => {
       const cur = this.row(ctx.principal, id)
+      guardProjectWrite(this.d.repo, cur)
       const term = input.term !== undefined ? cleanTerm(input.term) : cur.term
       const key = termKey(term)
       if (key !== cur.term_key) this.assertFreeTerm(cur.project_id, key, cur.id)
@@ -145,6 +149,7 @@ export class GlossaryService {
   remove(ctx: WriteCtx, id: string): Written<{ id: string }> {
     return this.d.uow.write(ctx, (tx) => {
       const cur = this.row(ctx.principal, id)
+      guardProjectWrite(this.d.repo, cur)
       this.d.db.prepare('DELETE FROM glossary_term WHERE id = ?').run(id)
       tx.audit({ action: 'removeGlossaryTerm', recordType: 'glossary_term', recordId: id, before: { term: cur.term }, summary: `Sözlük terimi silindi: ${cur.term}` })
       return { id }

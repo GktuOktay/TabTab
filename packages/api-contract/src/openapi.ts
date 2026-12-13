@@ -2,7 +2,6 @@ import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-ope
 import { z, Ulid } from './common.js'
 import { Problem, type ErrorStatus } from './errors.js'
 import { IfMatchHeader, IdempotencyHeader, IdempotencyRequiredHeader } from './headers.js'
-import { PageQuery } from './pagination.js'
 import * as sys from './system.js'
 import * as prj from './projects.js'
 import * as iss from './issues.js'
@@ -161,10 +160,11 @@ export function buildRegistry(): OpenAPIRegistry {
   }
 
   /* ---------- projeler ---------- */
-  add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: PageQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
+  add({ method: 'get', path: '/projects', tag: 'projects', summary: 'Projeler', auth: 'CA', query: prj.ProjectListQuery, ok: { 200: z.strictObject({ items: z.array(prj.Project), nextCursor: z.string().nullable(), total: z.number().int() }) } })
   add({ method: 'post', path: '/projects', tag: 'projects', summary: 'Proje oluştur', auth: 'C', body: prj.CreateProjectInput, idempotency: 'optional', ok: { 201: prj.ProjectCreated }, errors: [403, 409] })
   add({ method: 'get', path: '/projects/{id}', tag: 'projects', summary: 'Proje', auth: 'CA', ok: { 200: prj.ProjectDetail }, errors: [404] })
-  add({ method: 'patch', path: '/projects/{id}', tag: 'projects', summary: 'Proje güncelle', auth: 'C', ifMatch: true, body: prj.ProjectPatch, ok: { 200: prj.Project }, errors: [403] })
+  add({ method: 'patch', path: '/projects/{id}', tag: 'projects', summary: 'Proje güncelle', auth: 'C', ifMatch: true, body: prj.ProjectPatch, ok: { 200: prj.ProjectPatched }, errors: [403, 404, 409], description: "Arşivleme: `{status:'archived'}` (yanıtta `archiveCounts`, kiralar aynı işlemde serbest kalır); arşivden çıkarma: `{status:'active'}`. Arşivli projede yalnız `{status:'active'}` kabul edilir, diğerleri 409 `project_archived`; arşivliyi yeniden arşivleme değişiklik ve denetim olayı üretmez. Yalnız CEO." })
+  add({ method: 'get', path: '/projects/{id}/archive-preview', tag: 'projects', summary: 'Arşivleme önizlemesi: açık soru, bekleyen onay/imza, etkin kira sayıları', auth: 'C', ok: { 200: prj.ArchiveCounts }, errors: [403, 404], description: 'Yalnız bilgidir; sayılar arşivleme işleminde yeniden hesaplanır. Yalnız CEO.' })
   add({ method: 'post', path: '/projects/{id}/links', tag: 'projects', summary: 'Proje bağlantısı ekle', auth: 'C', body: prj.CreateProjectLinkInput, ok: { 201: prj.ProjectDetail }, errors: [404] })
   add({ method: 'delete', path: '/projects/{id}/links/{linkId}', tag: 'projects', summary: 'Proje bağlantısı sil', auth: 'C', params: z.object({ id: Ulid, linkId: Ulid }), ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/projects/meta', tag: 'projects', summary: 'Tüm görünür projelerin durum, etiket, cycle ve modülleri', auth: 'CA', ok: { 200: prj.ProjectsMeta }, description: 'Projeye göre `/projects/{id}/states|labels|cycles|modules` uçlarının tek çağrıda birleşimi; aynı kapsam ve görünürlük kuralları.' })
@@ -265,7 +265,8 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'delete', path: '/views/{id}', tag: 'views', summary: 'Kayıtlı görünümü sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
-  add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })
+  add({ method: 'get', path: '/audit/facets', tag: 'audit', summary: 'Denetim süzgeç seçenekleri (aktörler, eylemler)', auth: 'CA', ok: { 200: apr.AuditFacets } })
+  add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify }, errors: [503], description: 'Tam zincir + çapa işçi iş parçacığında doğrulanır; eşzamanlı çağrılar tek çalışmaya katılır. İşçi yok/başarısızsa 503 (asla sahte ok:true).' })
   add({ method: 'get', path: '/records/{type}/{id}/chain', tag: 'records', summary: 'Neden zinciri', auth: 'CA', params: z.object({ type: z.string().min(1).max(32), id: Ulid }), ok: { 200: apr.Chain }, errors: [404] })
   /* ---------- WP-3: planlama kayıtları ---------- */
   const planRoutes = [
@@ -362,6 +363,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belge yorumları', auth: 'CA', ok: { 200: doc.DocumentCommentList }, errors: [404] })
   add({ method: 'post', path: '/documents/{id}/comments', tag: 'documents', summary: 'Belgeye yorum', auth: 'CA', body: doc.CreateDocumentCommentInput, ok: { 201: doc.DocumentComment }, errors: [404] })
   add({ method: 'get', path: '/document-templates', tag: 'documents', summary: 'Belge şablonları', auth: 'CA', ok: { 200: dx.DocTemplateList } })
+  add({ method: 'get', path: '/documents/{id}/links', tag: 'documents', summary: 'Belgenin [[bağ]] hedefleri (görünür, çözülenler; anahtar önce, başlık yalnız kendi projesinde)', auth: 'CA', ok: { 200: dx.DocLinkList }, errors: [404] })
   add({ method: 'get', path: '/documents/{id}/backlinks', tag: 'documents', summary: 'Geri bağlantılar (bu belgeye [[bağ]] veren belgeler)', auth: 'CA', ok: { 200: dx.BacklinkList }, errors: [404] })
   add({ method: 'post', path: '/render/dot', tag: 'documents', summary: 'Graphviz dot kaynağını SVG\'ye çevir', auth: 'CA', body: dx.RenderDotInput, ok: { 200: dx.RenderDotResponse }, errors: [422], description: 'Sunucuda çizilir ve SVG süzülür (betik/dış kaynak yok). Kaynak en çok 8000 karakter.' })
   add({ method: 'get', path: '/diagram-templates', tag: 'diagrams', summary: 'Diyagram şablonları (topoloji)', auth: 'CA', ok: { 200: topo.DiagramTemplateList } })

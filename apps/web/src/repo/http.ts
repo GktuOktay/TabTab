@@ -1,5 +1,4 @@
-import { AuthStatus as AuthStatusSchema, CreateProjectInput, LoginOptionsResponse, LogoResponse, LoginVerifyResponse, Project as ProjectSchema, ProjectCreated, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
-import type { Project } from '@tabtab/domain'
+import { AuthStatus as AuthStatusSchema, CreateProjectInput, LoginOptionsResponse, LogoResponse, LoginVerifyResponse, ArchiveCounts, Project as ProjectSchema, ProjectCreated, ProjectPatched, ProjectDetail, RegisterOptionsResponse, RegisterVerifyResponse, pageOf } from '@tabtab/api-contract'
 import type { ProjectInput } from '../mocks/store'
 import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
@@ -9,10 +8,10 @@ import { makeRunner } from './http-runner'
 import { makeDashboard } from './http-dashboard'
 import { makeSummary } from './http-summary'
 import { makePlans } from './http-plans'
-import { makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs, makeViews } from './http-modules'
+import { fetchAll, makeAgents, makeApprovals, makeAudit, makeCounters, makeDecisions, makeExpectations, makeIssues, makeNotifications, makeQuestions, makeSpecs, makeViews } from './http-modules'
 import { makeChat } from './http-chat'
 import { makePlanning } from './http-planning'
-import { fail, succeed, type AuthRepo, type ProjectsRepo, type Repo, type Result, type Session } from './types'
+import { fail, succeed, type ArchivePreview, type AuthRepo, type Project, type ProjectsRepo, type Repo, type Result, type Session } from './types'
 import { webauthnCreate, webauthnError, webauthnGet } from './webauthn'
 
 type CreateProjectBody = ReturnType<typeof CreateProjectInput.parse>
@@ -28,7 +27,6 @@ export function toDomainProject(p: ContractProject): Project {
 const toContractStatus = (s: Project['status']) => (s === 'completed' ? 'done' : s)
 
 const ProjectPage = pageOf(ProjectSchema)
-const MAX_PAGES = 20
 
 function makeCode(input: ProjectInput): string {
   const fromShort = (input.short ?? '').toUpperCase().replace(/[^A-Z]/g, '')
@@ -132,21 +130,9 @@ async function uploadLogo(c: HttpClient, projectId: string, dataUrl: string): Pr
   return r.ok ? succeed(null) : r
 }
 
-function makeProjects(c: HttpClient): ProjectsRepo {
+export function makeProjects(c: HttpClient): ProjectsRepo {
   return {
-    async list() {
-      const out: Project[] = []
-      let cursor: string | null = null
-      for (let i = 0; i < MAX_PAGES; i++) {
-        const q: string = `/projects?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
-        const r = await c.request('GET', q, { schema: ProjectPage })
-        if (!r.ok) return r
-        out.push(...r.data.items.map(toDomainProject))
-        cursor = r.data.nextCursor
-        if (!cursor) break
-      }
-      return succeed(out)
-    },
+    list: (opts) => fetchAll(c, `/projects${opts?.includeArchived ? '?includeArchived=true' : ''}`, ProjectPage, toDomainProject),
     async get(id) {
       const r = await c.request('GET', `/projects/${encodeURIComponent(id)}`, { schema: ProjectDetail })
       if (!r.ok) return r
@@ -208,6 +194,21 @@ function makeProjects(c: HttpClient): ProjectsRepo {
         }
       }
       return succeed(toDomainProject(r.data))
+    },
+    async archive(id) {
+      const r = await c.request('PATCH', `/projects/${encodeURIComponent(id)}`, { body: { status: 'archived' }, schema: ProjectPatched, ifMatch: true })
+      if (!r.ok) return r
+      const { archiveCounts, ...p } = r.data
+      if (!archiveCounts) return fail('bad_response', 'Arşivleme yanıtı eksik geldi; sayfayı yenileyip kontrol edin.', 502)
+      return succeed({ project: toDomainProject(p), archiveCounts })
+    },
+    async unarchive(id) {
+      const r = await c.request('PATCH', `/projects/${encodeURIComponent(id)}`, { body: { status: 'active' }, schema: ProjectSchema, ifMatch: true })
+      return r.ok ? succeed(toDomainProject(r.data)) : r
+    },
+    async archivePreview(id) {
+      const r: Result<ArchivePreview> = await c.request('GET', `/projects/${encodeURIComponent(id)}/archive-preview`, { schema: ArchiveCounts })
+      return r
     },
   }
 }

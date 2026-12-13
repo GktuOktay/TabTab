@@ -33,6 +33,7 @@ export function mapProject(p: ProjectRow, links: LinkRow[], scope: Scope) {
     tags: JSON.parse(p.tags) as string[],
     externalLinks: links.map((l) => ({ label: l.label, url: l.url })),
     activePhaseId: p.active_phase_id ?? '',
+    archivedAt: p.archived_at ?? null,
   }
 }
 

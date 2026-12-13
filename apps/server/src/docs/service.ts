@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { ComposeImportInput, CreateDiagramFromTemplateInput, CreateDiagramInput, CreateDocumentInput, DiagramBody, DiagramPatch, DocumentPatch, SyncDocumentsInput } from '@tabtab/api-contract'
 import { canonicalJson, findHidden, hashBody, type Principal, type Visibility } from '@tabtab/domain'
@@ -5,14 +6,14 @@ import type { CoreDeps } from '../core/deps.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
-import { Scope } from '../core/scope.js'
+import { isProjectArchived, Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { ContentError, markdownPlainText, sanitizeMarkdown, sanitizeTiptap } from '../content/sanitize.js'
 import { diffLines } from '../specs/diff.js'
 import { actorLabel, auditDiff, mustProject } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
-import { normLink } from './links.js'
+import { extractWikiLinkRefs, normLink } from './links.js'
 import { DOC_TEMPLATES } from './templates.js'
 import { composeToTopology } from './compose-import.js'
 import { DIAGRAM_TEMPLATES } from './topology-templates.js'
@@ -133,6 +134,11 @@ function setDiff(a: Array<{ id: string }>, b: Array<{ id: string }>, same: (x: u
   }
 }
 
+type LinkTarget = { kind: 'doc' | 'issue' | 'spec'; id: string; key: string; title: string }
+const KIND_RANK = { doc: 0, issue: 1, spec: 2 } as const
+const asciiUpper = (s: string): string => s.replace(/[a-z]/g, (c) => c.toUpperCase())
+const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
+
 export class DocsService {
   constructor(
     private readonly d: CoreDeps,
@@ -185,13 +191,13 @@ export class DocsService {
   }
 
   private mustDoc(p: Principal, ref: string): DocumentRow {
-    const row = this.docs.documentByRef(this.scope(p), ref)
+    const row = this.docs.documentByRef(this.scope(p).withArchived(), ref)
     if (!row) throw notFound()
     return row
   }
 
   private mustDiagram(p: Principal, ref: string): DiagramRow {
-    const row = this.docs.diagramByRef(this.scope(p), ref)
+    const row = this.docs.diagramByRef(this.scope(p).withArchived(), ref)
     if (!row) throw notFound()
     return row
   }
@@ -206,8 +212,8 @@ export class DocsService {
 
   listDocuments(p: Principal, q: { project?: string[] | undefined; kind?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DocumentView> {
     assertCursorShape(q.cursor, 1)
-    const scope = this.scope(p)
-    const page = this.docs.listDocuments(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, q.project)
+    const page = this.docs.listDocuments(scope, { ...q, projects: ids })
     return { ...page, items: page.items.map((r) => this.docView(scope, r)) }
   }
 
@@ -243,13 +249,56 @@ export class DocsService {
   /** WP-5: bu belgeye `[[anahtar]]` ya da `[[başlık]]` ile bağlanan (görünür) belgeler. */
   backlinks(p: Principal, ref: string) {
     const row = this.mustDoc(p, ref)
-    const scope = this.scope(p)
-    const out: Array<{ id: string; key: string; title: string; kind: DocumentRow['kind']; projectId: string; label: string }> = []
+    const scope = this.scope(p).withArchived() // CEO: arşivli projedeki kaynak belge `archived:true` ile; ajan/müşteri: düşer
+    const out: Array<{ id: string; key: string; title: string; kind: DocumentRow['kind']; projectId: string; label: string; archived?: true }> = []
     for (const s of this.docs.linkSources([...new Set([normLink(row.key), normLink(row.title)])], row.id)) {
       const src = this.docs.documentByRef(scope, s.document_id)
-      if (src) out.push({ id: src.id, key: src.key, title: src.title, kind: src.kind, projectId: src.project_id, label: s.label })
+      if (src) out.push({ id: src.id, key: src.key, title: src.title, kind: src.kind, projectId: src.project_id, label: s.label, ...(isProjectArchived(this.d.db, src.project_id) ? { archived: true as const } : {}) })
     }
     return out.sort((a, b) => a.key.localeCompare(b.key))
+  }
+
+  /**
+   * CB-7/CB-8: belgenin GÜNCEL gövdesindeki `[[bağ]]`'ların çözülenleri. Önce anahtar (tüm görünür, arşivsiz projeler), sonra başlık
+   * (yalnız belgenin kendi projesi, yalnız çözülmeyen hedef kaldıysa). Görünürlük `Scope` ile; göremeyen için çözülmeyen ile aynı (yok).
+   */
+  links(p: Principal, ref: string): { items: Array<{ target: string; kind: 'doc' | 'issue' | 'spec'; id: string; key: string; title: string }> } {
+    const row = this.mustDoc(p, ref) // CEO arşivli projedeki belgeyi açar; hedefler aşağıda `hide` kapsamıyla çözülür
+    if (row.format !== 'markdown') return { items: [] }
+    const v = this.docs.versionOf('document', row.id, row.current_version)
+    if (!v) return { items: [] }
+    const scope = this.scope(p)
+    const refs = extractWikiLinkRefs(v.body)
+    const found = new Map<string, LinkTarget>()
+    for (const r of refs) {
+      const hit = this.linkByKey(scope, r.raw, r.target)
+      if (hit) found.set(r.target, hit)
+    }
+    if (found.size < refs.length) {
+      const cand = this.docs.linkTitleCandidates(scope, row.project_id).sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id < b.id ? -1 : 1))
+      const byTitle = new Map<string, LinkTarget>()
+      for (const c of cand) {
+        const n = normLink(c.title)
+        if (n && !byTitle.has(n)) byTitle.set(n, { kind: c.kind, id: c.id, key: c.key, title: c.title })
+      }
+      for (const r of refs) if (!found.has(r.target)) {
+        const hit = byTitle.get(r.target)
+        if (hit) found.set(r.target, hit)
+      }
+    }
+    return { items: refs.flatMap((r) => (found.has(r.target) ? [{ target: r.target, ...found.get(r.target)! }] : [])) }
+  }
+
+  /** Ham metin anahtarsa: ASCII büyük/küçük harfsiz eşleşir; web'in bugün kabul ettiği `normLink` eşitliği de (kım-1 → KIM-1). */
+  private linkByKey(scope: Scope, raw: string, target: string): LinkTarget | null {
+    if (/^spec-\d{4,}$/i.test(raw)) return this.docs.linkKeyTarget(scope, 'spec', null, asciiLower(raw))
+    for (const c of new Set([asciiUpper(raw), raw.toLocaleUpperCase('tr')])) {
+      const m = /^([A-Z]{2,5})-(\d+|DOK\d+)$/.exec(c)
+      if (!m) continue
+      const hit = this.docs.linkKeyTarget(scope, /^\d/.test(m[2]!) ? 'issue' : 'document', m[1]!, c)
+      if (hit && (asciiLower(hit.key) === asciiLower(raw) || normLink(hit.key) === target)) return hit
+    }
+    return null
   }
 
   templates() {
@@ -345,8 +394,9 @@ export class DocsService {
     const scope = this.scope(ctx.principal)
     if (patch.title !== undefined) noHidden('title', patch.title)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.documentByRef(scope, ref)
+      const cur = this.docs.documentByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       assertMatch(match, cur)
       const fields: Record<string, string | number | null> = {}
       for (const k of ['title', 'kind', 'status', 'book', 'visibility'] as const) if (patch[k] !== undefined && patch[k] !== cur[k]) fields[k] = patch[k]!
@@ -402,8 +452,9 @@ export class DocsService {
   proposeDocument(ctx: WriteCtx, ref: string, input: { body: string; summary: string }): Written<ProposalView> {
     const scope = this.scope(ctx.principal)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.documentByRef(scope, ref)
+      const cur = this.docs.documentByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const prep = prepareBody(cur.format, input.body)
       const curV = this.docs.versionOf('document', cur.id, cur.current_version)!
       if (hashBody(prep.body) === curV.body_hash) throw ruleViolation('same_body', 'The proposal does not change the document.')
@@ -426,8 +477,10 @@ export class DocsService {
   decideProposal(ctx: WriteCtx, kind: Kind, ref: string, pid: string, decision: 'accept' | 'reject', match?: IfMatch): Written<{ row: DocumentRow | DiagramRow; proposal: ProposalView }> {
     const scope = this.scope(ctx.principal)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = kind === 'document' ? this.docs.documentByRef(scope, ref) : this.docs.diagramByRef(scope, ref)
+      const ws = scope.forWriteGuard()
+      const cur = kind === 'document' ? this.docs.documentByRef(ws, ref) : this.docs.diagramByRef(ws, ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       if (match) assertMatch(match, cur)
       const pr = this.docs.proposal(kind, cur.id, pid)
       if (!pr) throw notFound()
@@ -555,8 +608,9 @@ export class DocsService {
   addComment(ctx: WriteCtx, ref: string, text: string): Written<ReturnType<DocsService['commentView']>> {
     const scope = this.scope(ctx.principal)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.documentByRef(scope, ref)
+      const cur = this.docs.documentByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const row: CommentRow = { id: this.d.ids.next('dm'), document_id: cur.id, author: actorLabel(ctx.principal), text, at: this.nowIso(), visibility: 'internal', import_ref: null }
       this.docs.insertComment(row)
       tx.audit({ action: 'addDocComment', recordType: 'document', recordId: cur.id, ...auditDiff(null, { chars: text.length }), summary: `${cur.key} yorum eklendi` })
@@ -591,8 +645,8 @@ export class DocsService {
 
   listDiagrams(p: Principal, q: { project?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }) {
     assertCursorShape(q.cursor, 1)
-    const scope = this.scope(p)
-    const page = this.docs.listDiagrams(scope, { ...q, projects: q.project ? this.d.repo.projectIdsByRefs(scope, q.project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, q.project)
+    const page = this.docs.listDiagrams(scope, { ...q, projects: ids })
     return {
       ...page,
       items: page.items.map((r) => {
@@ -656,8 +710,9 @@ export class DocsService {
     if (patch.title !== undefined) noHidden('title', patch.title)
     const prep = patch.body ? validateDiagramBody(patch.body) : null
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.diagramByRef(scope, ref)
+      const cur = this.docs.diagramByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       assertMatch(match, cur)
       const fields: Record<string, string | number | null> = {}
       if (patch.title !== undefined && patch.title !== cur.title) fields.title = patch.title
@@ -682,8 +737,9 @@ export class DocsService {
     const scope = this.scope(ctx.principal)
     const prep = validateDiagramBody(input.body)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.diagramByRef(scope, ref)
+      const cur = this.docs.diagramByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const curV = this.docs.versionOf('diagram', cur.id, cur.current_version)!
       if (hashBody(prep.json) === curV.body_hash) throw ruleViolation('same_body', 'The proposal does not change the diagram.')
       const row = this.insertProposal(tx, 'diagram', cur.id, cur.current_version, prep.json, input.summary, 'agent', null, cur.project_id, cur.key, cur.visibility)
@@ -698,8 +754,9 @@ export class DocsService {
   addPin(ctx: WriteCtx, ref: string, input: { nodeId?: string | undefined; edgeId?: string | undefined; questionId: string }): Written<PinRow> {
     const scope = this.scope(ctx.principal)
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.docs.diagramByRef(scope, ref)
+      const cur = this.docs.diagramByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      this.d.repo.guardProjectWrite(cur.project_id)
       const q = this.d.questions.questionByRef(scope, input.questionId)
       if (!q || q.project_id !== cur.project_id) throw validation({ path: 'questionId', code: 'not_found' })
       const body = JSON.parse(this.docs.versionOf('diagram', cur.id, cur.current_version)!.body) as DiagramBodyT
