@@ -144,7 +144,8 @@
               "lease_expired",
               "git_not_connected",
               "git_ref_missing",
-              "git_read_failed"
+              "git_read_failed",
+              "project_archived"
             ]
           },
           "detail": {
@@ -1578,6 +1579,14 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
           }
         },
         "required": [
@@ -1602,7 +1611,8 @@
           "agents",
           "tags",
           "externalLinks",
-          "activePhaseId"
+          "activePhaseId",
+          "archivedAt"
         ],
         "additionalProperties": false
       },
@@ -1940,6 +1950,50 @@
             "additionalProperties": false
           }
         ]
+      },
+      "ProjectPatched": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Project"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "archiveCounts": {
+                "$ref": "#/components/schemas/ArchiveCounts"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ArchiveCounts": {
+        "type": "object",
+        "properties": {
+          "openQuestions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingApprovals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingSignatures": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activeClaims": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "openQuestions",
+          "pendingApprovals",
+          "pendingSignatures",
+          "activeClaims"
+        ],
+        "additionalProperties": false
       },
       "ProjectPatch": {
         "type": "object",
@@ -8282,6 +8336,10 @@
               "customer",
               "internal"
             ]
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Kaydın projesi arşivliyse true (yalnız CEO yanıtında; ajan ve müşteri için bağ hiç dönmez)."
           }
         },
         "required": [
@@ -11378,6 +11436,12 @@
             "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
             "description": "ULID",
             "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+          },
+          "archived": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
@@ -14973,6 +15037,9 @@
           },
           "label": {
             "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -15586,12 +15653,33 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          "capped": {
+            "type": "boolean"
+          },
+          "cappedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "question",
+                "decision",
+                "spec",
+                "document",
+                "diagram",
+                "chat",
+                "pin"
+              ]
+            }
           }
         },
         "required": [
           "items",
           "total",
-          "counts"
+          "counts",
+          "capped",
+          "cappedTypes"
         ],
         "additionalProperties": false
       },
@@ -22280,6 +22368,18 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "includeArchived",
+            "in": "query"
           }
         ],
         "responses": {
@@ -22523,6 +22623,7 @@
           "projects"
         ],
         "summary": "Proje güncelle",
+        "description": "Arşivleme: `{status:'archived'}` (yanıtta `archiveCounts`, kiralar aynı işlemde serbest kalır); arşivden çıkarma: `{status:'active'}`. Arşivli projede yalnız `{status:'active'}` kabul edilir, diğerleri 409 `project_archived`; arşivliyi yeniden arşivleme değişiklik ve denetim olayı üretmez. Yalnız CEO.",
         "security": [
           {
             "cookieAuth": [],
@@ -22569,7 +22670,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Project"
+                  "$ref": "#/components/schemas/ProjectPatched"
                 }
               }
             }
@@ -22585,6 +22686,26 @@
             }
           },
           "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
@@ -22615,6 +22736,87 @@
             }
           },
           "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/archive-preview": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Arşivleme önizlemesi: açık soru, bekleyen onay/imza, etkin kira sayıları",
+        "description": "Yalnız bilgidir; sayılar arşivleme işleminde yeniden hesaplanır. Yalnız CEO.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

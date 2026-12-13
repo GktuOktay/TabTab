@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput } from '@tabtab/api-contract'
 import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
@@ -13,7 +14,7 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { NotificationRow } from '../notifications/service.js'
-import { actorLabel, auditDiff, mustProject } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWrite, mustProject } from '../work/common.js'
 import { ESORT, MiscRepo, VISIBILITY_TABLES, type AuditRow, type ExpectationRow, type NodeType, type SavedViewRow, type VisibilityType } from './repo.js'
 
 // Beklenenler (K-28), bildirim listesi, sayaç, denetim, zincir, görünürlük ucu (K-33), salt okunur kayıtlar (T-21).
@@ -74,22 +75,24 @@ export class MiscService {
 
   constructor(private readonly d: CoreDeps) {
     this.repo = new MiscRepo(d.db)
-    d.notifications.registerCounter('expectations', (p, ids) => this.repo.openExpectationCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('expectations', (p, ids, named) => this.repo.openExpectationCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== beklenen ===================== */
 
   listExpectations(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ExpectationView> {
     assertCursorShape(q.cursor, orderLen(q.sort, ESORT))
-    const scope = Scope.of(p)
+    // Tam olarak bir proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); çok projeli süzgeçte gizli kalır.
     const { project, ...rest } = q
-    const page = this.repo.listExpectations(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, project)
+    const page = this.repo.listExpectations(scope, { ...rest, projects: ids })
     return { ...page, items: page.items.map(mapExpectation) }
   }
 
   /** Tek beklenen: liste ile aynı kapsam (görünürlük/müşteri görünümü/ajan proje kapsamı). */
   getExpectation(p: Principal, ref: string): { row: ExpectationRow; body: ExpectationView } {
-    const row = this.repo.expectationByRef(Scope.of(p), ref)
+    // Kimlikle tek kayıt: arşivli proje kaydını yalnız CEO açar (REQ-4).
+    const row = this.repo.expectationByRef(Scope.of(p).withArchived(), ref)
     if (!row) throw notFound()
     return { row, body: mapExpectation(row) }
   }
@@ -121,8 +124,9 @@ export class MiscService {
   completeExpectation(ctx: WriteCtx, ref: string, input: z.infer<typeof CompleteExpectationInput>, match: IfMatch): Written<{ row: ExpectationRow; body: ExpectationView }> {
     const { clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.repo.expectationByRef(Scope.of(ctx.principal), ref)
+      const cur = this.repo.expectationByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(this.d.repo, cur)
       assertMatch(match, cur)
       if (cur.status !== 'open') throw ruleViolation('wrong_stage', `${cur.key} zaten kapalı.`)
       const now = clock.nowIso()
@@ -218,7 +222,7 @@ export class MiscService {
 
   /** `?project=` kod/id listesi görünür projelere çözülür; çözülmeyen ad sayıya girmez (boş küme = 0). */
   counters(p: Principal, project?: string[]) {
-    const ids = project ? this.d.repo.projectIdsByRefs(Scope.of(p), project) : undefined
+    const { ids } = namedScope(this.d.repo, p, project)
     return this.d.notifications.counters(p, ids)
   }
 
@@ -245,8 +249,12 @@ export class MiscService {
   /** Derinlik ≤ 8, görünürlük süzgeçli (görünmeyen düğüm ve ona giden kenar yok); başlangıç görünmezse 404. */
   chain(p: Principal, type: NodeType, ref: string) {
     const scope = Scope.of(p)
-    const start = this.repo.node(scope, type, ref)
+    // Kimlikle açılan başlangıç düğümü arşivliyse yalnız CEO görür (REQ-4); komşular her zaman gizle kipiyle çözülür.
+    const start = this.repo.node(scope.withArchived(), type, ref)
     if (!start) throw notFound()
+    // Başlangıç arşivli projedeyse (CEO) aynı projenin komşuları da döner (soru/karar komşuluğuyla aynı kural); başka arşivli proje gizli kalır.
+    const archivedPid = this.repo.archivedProjectOf(type, start.id)
+    const sameArchived = archivedPid ? scope.withArchived().narrow([archivedPid]) : null
     const nodes = new Map([[start.id, start]])
     const edges = new Map<string, { from: string; to: string; kind: 'answers' | 'derives' | 'implements' | 'supersedes' }>()
     let frontier: Array<{ type: NodeType; id: string }> = [{ type, id: start.id }]
@@ -259,7 +267,7 @@ export class MiscService {
           let node = nodes.get(other.id)
           if (!node && !seen.has(other.id)) {
             seen.add(other.id)
-            const found = this.repo.node(scope, other.type, other.id)
+            const found = this.repo.node(scope, other.type, other.id) ?? (sameArchived ? this.repo.node(sameArchived, other.type, other.id) : null)
             if (found) {
               nodes.set(found.id, found)
               next.push(other)
@@ -318,8 +326,9 @@ export class MiscService {
   setVisibility(ctx: WriteCtx, type: VisibilityType, ref: string, visibility: Visibility, match: IfMatch): Written<{ id: string; visibility: Visibility; rowVersion: number }> {
     const { clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
-      const cur = this.repo.visibilityTarget(Scope.of(ctx.principal), type, ref)
+      const cur = this.repo.visibilityTarget(Scope.of(ctx.principal).forWriteGuard(), type, ref)
       if (!cur) throw notFound()
+      guardProjectWrite(this.d.repo, cur.projectId)
       assertMatch(match, cur)
       if (cur.visibility === visibility) return { id: cur.id, visibility, rowVersion: cur.version }
       this.repo.setVisibility(type, cur.id, visibility, clock.nowIso())

@@ -95,6 +95,8 @@ export interface ParaMeta {
   changed: ReadonlySet<number>
   /** Blok sırası → yorum sayısı. */
   counts: Readonly<Record<number, number>>
+  /** Arşivli proje: yorum yok olan paragrafa "yorum ekle" düğmesi çizilmez. */
+  readOnly?: boolean
   onComment: (index: number) => void
 }
 
@@ -118,6 +120,7 @@ export const ParaMarks = Extension.create<{ getMeta: () => ParaMeta | null }>({
             state.doc.forEach((node, offset, index) => {
               if (meta.changed.has(index)) decos.push(Decoration.node(offset, offset + node.nodeSize, { class: 'para-changed', 'data-changed': 'Imzadan sonra değişti' }))
               const count = meta.counts[index] ?? 0
+              if (meta.readOnly && !count) return
               decos.push(
                 Decoration.widget(
                   offset,

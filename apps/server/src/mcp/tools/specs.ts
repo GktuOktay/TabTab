@@ -1,6 +1,6 @@
 import { authorize, type GateName } from '@tabtab/domain'
 import { denyToError } from '../../http/problem.js'
-import { defineTool, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisibleAsync, type ToolDef } from '../registry.js'
 import {
   CloseFindingToolInput,
   CloseFindingToolOutput,
@@ -99,8 +99,8 @@ export const reviseSpec = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: async (c, { id, ifRowVersion, body, note }) => {
-    const cur = (await c.services.specs.get(c.principal, id)).row
-    const w = c.services.specs.revise(wctx(c), id, { body, note }, { id: cur.id, rowVersion: ifRowVersion })
+    const cur = (await readIfVisibleAsync(() => c.services.specs.get(c.principal, id)))?.row ?? null
+    const w = c.services.specs.revise(wctx(c), id, { body, note }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, body: r } = w.value
     return { value: { versionN: r.n, status: r.status, signatureRevoked: r.signatureRevoked, reblocked: r.reblocked, version: row.version }, summary: `${row.key} -> v${r.n}`, auditId: w.auditId }
   },
@@ -117,8 +117,8 @@ export const submitSpec = defineTool({
   write: true,
   recordId: (i) => i.id,
   handler: async (c, { id, ifRowVersion }) => {
-    const cur = (await c.services.specs.get(c.principal, id)).row
-    const w = await c.services.specs.submit(wctx(c), id, { id: cur.id, rowVersion: ifRowVersion })
+    const cur = (await readIfVisibleAsync(() => c.services.specs.get(c.principal, id)))?.row ?? null
+    const w = await c.services.specs.submit(wctx(c), id, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     return { value: { status: w.value.view.status, version: w.value.row.version }, summary: `${w.value.row.key}: ${w.value.view.status}`, auditId: w.auditId }
   },
 })

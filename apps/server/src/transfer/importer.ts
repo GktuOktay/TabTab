@@ -8,6 +8,7 @@ import { ALLOWED_MIME, FILE_LIMITS, ProjectCode } from '@tabtab/api-contract'
 import { hashBody, type IdGen, type Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
+import { isProjectArchived } from '../core/scope.js'
 import { detectFileType } from '../files/detect.js'
 import type { FileStore } from '../files/store.js'
 import { ContentError, sanitizeSvg } from '../content/sanitize.js'
@@ -369,6 +370,8 @@ export function validateMappings(db: Db, mappings: Mapping[], analysis: Analysis
       if (db.prepare('SELECT 1 FROM project WHERE code = ? UNION SELECT 1 FROM project_key_alias WHERE old_code = ?').get(c, c) !== undefined || usedCodes.has(c)) throw new TransferError('code_taken', `${c} kodu kullanımda.`)
       usedCodes.add(c)
     }
+    // Arşivli yerel projeye birleştirme proje kaydına yazar: reddedilir (spec-0018 REQ-6). `new` ve `skip` etkilenmez.
+    if (m.action === 'merge' && g.localProject && isProjectArchived(db, g.localProject.id)) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
     if (m.action === 'merge' && g.localProject && !analysis.sameInstance && !opts.confirmMerge) {
       throw new TransferError('merge_confirmation_required', `${g.code}: paket başka bir TabTab kurulumundan; var olan projeyle birleştirmek için onay gerekir.`)
     }

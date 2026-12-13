@@ -1,3 +1,4 @@
+import { namedScope } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { AcceptDecisionInput, AnswerQuestionInput, CreateCommentInput, CreateQuestionInput, ReplyToQuestionInput, ReportChangeInput, RequestClarificationInput, SaveDraftInput, SupersedeDecisionInput, TypedAnswerInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import {
@@ -36,7 +37,7 @@ import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { activeSessionKey, resolveParent } from '../runner/session-key.js'
-import { actorLabel, auditDiff, mustProject, visibilityFor } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWrite, mustProject, visibilityFor } from '../work/common.js'
 import { mapComment } from '../work/mappers.js'
 import { CUSTOM_OPTION_LABEL, mapAnswer, mapDecision, mapQuestion } from './mappers.js'
 import { DSORT, QSORT, effectiveStatus, type DecisionRow, type QuestionRow } from './repo.js'
@@ -75,21 +76,21 @@ const domainQuestion = (d: CoreDeps, r: QuestionRow): Pick<DQuestion, 'key' | 's
 
 export class QuestionService {
   constructor(private readonly d: CoreDeps) {
-    d.notifications.registerCounter('questions', (p, ids) => d.questions.openQuestionCount(ids ? Scope.of(p).narrow(ids) : Scope.of(p)))
+    d.notifications.registerCounter('questions', (p, ids, named) => d.questions.openQuestionCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
   /* ===================== okuma ===================== */
 
   list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<QuestionView> {
     assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
-    const scope = Scope.of(p)
     const { project, ...rest } = q
-    const page = this.d.questions.listQuestions(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, project)
+    const page = this.d.questions.listQuestions(scope, { ...rest, projects: ids })
     return { ...page, items: page.items.map((r) => mapQuestion(this.d.questions, this.d.repo, scope, r)) }
   }
 
   get(p: Principal, ref: string, project?: string): { row: QuestionRow; body: QuestionView } {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma: CEO arşivliyi görür (REQ-4)
     const row = this.d.questions.questionByRef(scope, resolveRef(this.d, scope, ref, 'S', project))
     if (!row) throw notFound()
     return { row, body: mapQuestion(this.d.questions, this.d.repo, scope, row) }
@@ -168,8 +169,9 @@ export class QuestionService {
     const { questions, repo, clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       if ((cur.kind ?? 'single') !== 'single') throw validation({ path: 'kind', code: 'use_typed_answer' })
       unwrap(canAnswer(domainQuestion(this.d, cur), { optionId: input.optionId ?? null, ...(input.custom !== undefined ? { custom: input.custom } : {}), ...(input.comment !== undefined ? { comment: input.comment } : {}) }, ctx.principal))
@@ -200,8 +202,9 @@ export class QuestionService {
     const { questions, repo, clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       const dq = domainQuestion(this.d, cur)
       unwrap(canAnswerTyped(dq, input.value as TypedValue, ctx.principal))
@@ -231,8 +234,9 @@ export class QuestionService {
     const { questions, repo, clock } = this.d
     return this.d.uow.write(ctx, () => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       unwrap(canSaveDraft(domainQuestion(this.d, cur), input.value as DraftValue | null, ctx.principal))
       const comment = input.comment ?? ''
       if (input.value === null && !comment.trim()) questions.deleteDraft(cur.id)
@@ -249,8 +253,9 @@ export class QuestionService {
     const { questions, repo, clock, ids, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       unwrap(canReportChange({ key: cur.key, status: effectiveStatus(cur) as DQuestion['status'] }, input.summary, ctx.principal))
       const now = clock.nowIso()
       const reportId = ids.next('qc')
@@ -306,8 +311,9 @@ export class QuestionService {
     const { questions, repo, clock, ids, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       unwrap(canRequestClarification(domainQuestion(this.d, cur), input.text, ctx.principal))
       const now = clock.nowIso()
@@ -337,8 +343,9 @@ export class QuestionService {
     const { questions, repo, clock, ids, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       unwrap(canReplyToQuestion(domainQuestion(this.d, cur), input.text, ctx.principal))
       const now = clock.nowIso()
       const commentId = ids.next('cm')
@@ -364,8 +371,9 @@ export class QuestionService {
     const { questions, repo, clock, notifications } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = questions.questionByRef(scope, ref)
+      const cur = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       unwrap(canWithdraw(domainQuestion(this.d, cur), input.reason, ctx.principal))
       questions.update('question', cur.id, { status: 'withdrawn', withdrawn_reason: input.reason, clarification: 0 }, clock.nowIso())
@@ -382,8 +390,9 @@ export class QuestionService {
     const { questions, repo, clock, ids } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const q = questions.questionByRef(scope, ref)
+      const q = questions.questionByRef(scope.forWriteGuard(), ref)
       if (!q) throw notFound()
+      guardProjectWrite(repo, q)
       assertMatch(match, q)
       const project = repo.projectByRef(Scope.of({ kind: 'system', job: 'to-decision' }), q.project_id)!
       const answer = questions.answerOf(q.id)
@@ -476,14 +485,14 @@ export class DecisionService {
 
   list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<DecisionView> {
     assertCursorShape(q.cursor, orderLen(q.sort, DSORT))
-    const scope = Scope.of(p)
     const { project, ...rest } = q
-    const page = this.d.questions.listDecisions(scope, { ...rest, projects: project ? this.d.repo.projectIdsByRefs(scope, project) : undefined })
+    const { scope, ids } = namedScope(this.d.repo, p, project)
+    const page = this.d.questions.listDecisions(scope, { ...rest, projects: ids })
     return { ...page, items: page.items.map((r) => mapDecision(this.d.questions, this.d.repo, scope, r)) }
   }
 
   get(p: Principal, ref: string, project?: string): { row: DecisionRow; body: DecisionView } {
-    const scope = Scope.of(p)
+    const scope = Scope.of(p).withArchived()
     const row = this.d.questions.decisionByRef(scope, resolveRef(this.d, scope, ref, 'D', project))
     if (!row) throw notFound()
     return { row, body: mapDecision(this.d.questions, this.d.repo, scope, row) }
@@ -497,6 +506,7 @@ export class DecisionService {
     const sys = Scope.of({ kind: 'system', job: 'sign-options' })
     const row = this.d.questions.decisionByRef(sys, req.subjectId)
     if (!row) throw notFound()
+    this.d.repo.guardProjectWrite(row.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
     const bind = req.bind as { action?: string; optionId?: string; title?: string; context?: string; options?: unknown } | undefined
     const ceo = { kind: 'ceo', sessionId: '', customerView: false } as const
     if (bind?.action === 'accept' && typeof bind.optionId === 'string') {
@@ -518,8 +528,9 @@ export class DecisionService {
     const scope = Scope.of(ctx.principal)
     const sessionId = ceoSession(ctx.principal)
     const check = (): DecisionRow => {
-      const cur = questions.decisionByRef(scope, ref)
+      const cur = questions.decisionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       unwrap(canAcceptDecision({ key: cur.key, status: cur.status, options: this.optionsOf(cur) }, input.optionId, ctx.principal, true))
       return cur
@@ -548,8 +559,9 @@ export class DecisionService {
     const scope = Scope.of(ctx.principal)
     const sessionId = ceoSession(ctx.principal)
     const check = (): DecisionRow => {
-      const cur = questions.decisionByRef(scope, ref)
+      const cur = questions.decisionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       unwrap(canSupersede({ key: cur.key, status: cur.status }, { title: input.title, reason: input.context }, ctx.principal, true))
       return cur
@@ -605,8 +617,10 @@ export class CommentService {
     const { repo, clock, ids, questions, specs } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const rec = type === 'question' ? questions.questionByRef(scope, ref) : type === 'decision' ? questions.decisionByRef(scope, ref) : specs.specByRef(scope, ref)
+      const ws = scope.forWriteGuard()
+      const rec = type === 'question' ? questions.questionByRef(ws, ref) : type === 'decision' ? questions.decisionByRef(ws, ref) : specs.specByRef(ws, ref)
       if (!rec) throw notFound()
+      guardProjectWrite(repo, rec)
       const visibility = ctx.principal.kind === 'agent' || input.visibility === 'internal' ? 'internal' : rec.visibility
       const row = { id: ids.next('cm'), record_type: type, record_id: rec.id, author: actorLabel(ctx.principal), text: input.text, at: clock.nowIso(), visibility } as const
       repo.insertComment(row)

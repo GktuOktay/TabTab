@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { chatKeys, keys } from './keys'
 import { connectLive, onLiveEvent, useLiveStatus, type LiveEventMsg } from './live'
 import { typingKey, useTyping } from './typing'
@@ -120,6 +120,119 @@ describe('connectLive', () => {
     expect(k).toContainEqual(keys.list('specs'))
     expect(k).toContainEqual(chatKeys.channels)
     expect(k.some((x) => JSON.stringify(x).includes('whatever'))).toBe(false)
+  })
+
+  it('record.changed project (başka sekmede arşivleme): projeler, tüm listeler/ayrıntılar, özetler ve sayaçlar yenilenir', async () => {
+    connectLive(qc, { EventSourceImpl: ES })
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    const k = keysInvalidated()
+    for (const want of [keys.projects, ['list'], ['detail'], ['sum'], keys.counters, keys.issueMeta]) expect(k).toContainEqual(want)
+  })
+
+  it('git eşitlemesi gibi project olayı (arşiv/kimlik değişmedi): proje listesi yenilenir, liste/ayrıntı/özet/sayaç yenilenmez', async () => {
+    const data = [{ id: 'P1', archivedAt: null }, { id: 'P2', archivedAt: null }]
+    const obs = new QueryObserver(qc, { queryKey: keys.projects, queryFn: () => Promise.resolve(data.map((p) => ({ ...p }))) })
+    const off = obs.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    spy.mockClear()
+    connectLive(qc, { EventSourceImpl: ES })
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    const k = keysInvalidated()
+    expect(k).toContainEqual(keys.projects)
+    for (const no of [['list'], ['detail'], ['sum'], keys.counters]) expect(k).not.toContainEqual(no)
+    off()
+  })
+
+  it('project olayı: arşivleme (archivedAt değişti) geniş yenilemeyi tetikler', async () => {
+    let data = [{ id: 'P1', archivedAt: null as string | null }]
+    const obs = new QueryObserver(qc, { queryKey: keys.projects, queryFn: () => Promise.resolve(data.map((p) => ({ ...p }))) })
+    const off = obs.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    spy.mockClear()
+    connectLive(qc, { EventSourceImpl: ES })
+    data = [{ id: 'P1', archivedAt: '2026-12-01T00:00:00Z' }]
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    const k = keysInvalidated()
+    for (const want of [['list'], ['detail'], ['sum'], keys.counters]) expect(k).toContainEqual(want)
+    off()
+  })
+
+  it('project olayı: tek proje ayrıntı sorgusunda (kayıt sayfası, arşivli proje) archivedAt değişirse geniş yenileme', async () => {
+    let at: string | null = null
+    const dk = [...keys.projects, 'detail', 'P9']
+    const obs = new QueryObserver(qc, { queryKey: dk, queryFn: () => Promise.resolve({ id: 'P9', archivedAt: at }) })
+    const off = obs.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    spy.mockClear()
+    connectLive(qc, { EventSourceImpl: ES })
+    at = '2026-12-01T00:00:00Z'
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P9' })
+    await tick()
+    await tick()
+    expect(keysInvalidated()).toContainEqual(['detail'])
+    off()
+  })
+
+  it('liste olaydan önce başka yerde yenilenmişse (odak) bile geniş yenileme yapılır (taban bağlanma anındandır)', async () => {
+    let data = [{ id: 'P1', archivedAt: null as string | null }]
+    const obs = new QueryObserver(qc, { queryKey: keys.projects, queryFn: () => Promise.resolve(data.map((p) => ({ ...p }))) })
+    const off = obs.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    connectLive(qc, { EventSourceImpl: ES })
+    data = [{ id: 'P1', archivedAt: '2026-12-01T00:00:00Z' }]
+    await qc.refetchQueries({ queryKey: keys.projects }) // pencere odağı vb. olaydan önce yeniledi
+    spy.mockClear()
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    for (const want of [['list'], ['detail'], ['sum'], keys.counters]) expect(keysInvalidated()).toContainEqual(want)
+    off()
+  })
+
+  it('yeni bağlanan proje ayrıntı sorgusu tek başına geniş yenileme sebebi değildir', async () => {
+    const list = new QueryObserver(qc, { queryKey: keys.projects, queryFn: () => Promise.resolve([{ id: 'P1', archivedAt: null }]) })
+    const offL = list.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    connectLive(qc, { EventSourceImpl: ES })
+    const det = new QueryObserver(qc, { queryKey: [...keys.projects, 'detail', 'P7'], queryFn: () => Promise.resolve({ id: 'P7', archivedAt: '2026-12-01T00:00:00Z' }) })
+    const offD = det.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    spy.mockClear()
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(keysInvalidated()).not.toContainEqual(['list'])
+    offL()
+    offD()
+  })
+
+  it('proje listesi yenilemesi başarısız olursa kontrol kaybolmaz: geniş yenileme yapılır, sonraki olay da değişikliği yakalar', async () => {
+    let mode: 'ok' | 'fail' | 'changed' = 'ok'
+    const list = new QueryObserver(qc, {
+      queryKey: keys.projects,
+      retry: false,
+      queryFn: () => (mode === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve([{ id: 'P1', archivedAt: mode === 'changed' ? '2026-12-01T00:00:00Z' : null }])),
+    })
+    const off = list.subscribe(() => undefined)
+    await vi.advanceTimersByTimeAsync(10)
+    connectLive(qc, { EventSourceImpl: ES })
+    mode = 'fail'
+    spy.mockClear()
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(keysInvalidated()).toContainEqual(['list'])
+    mode = 'changed'
+    spy.mockClear()
+    FakeES.all[0]!.emit('record.changed', { type: 'project', id: 'P1' })
+    await tick()
+    await tick()
+    expect(keysInvalidated()).toContainEqual(['list'])
+    off()
   })
 
   it('record.changed issue_claim / agent: Ajanlar masası ve rozet sorguları (agentwork) yenilenir', async () => {

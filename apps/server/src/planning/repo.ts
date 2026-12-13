@@ -4,7 +4,7 @@ import type { Db } from '../db/connection.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
 import { likeEsc } from '../core/listfilter.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
-import type { Scope } from '../core/scope.js'
+import { notArchivedSql, type Scope } from '../core/scope.js'
 import type { PhaseRow } from '../work/rows.js'
 
 // Planlama kayıtları SQL'i (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Okumalar `Scope` ile (§20.7);
@@ -113,6 +113,12 @@ export class PlanningRepo {
   constructor(private readonly db: Db) {}
 
   private cols(scope: Scope, kind?: Kind) {
+    // Haftalık özet hiçbir projeye ait değildir (kayıt yalnız en eski canlı projede barınır): CEO için arşiv süzgeci onu eleyemez;
+    // içeriği zaten arşivli projeleri dışarıda bırakır. Düz rapor arşivli projede gizli kalır.
+    if (kind === 'reports' && scope.principal.kind === 'ceo' && scope.archived === 'hide') {
+      const o = scope.withArchived().where({ project: 't.project_id', visibility: 't.visibility' })
+      return { sql: `${o.sql} AND (t.kind = 'haftalik_ozet' OR ${notArchivedSql('t.project_id')})`, params: o.params }
+    }
     const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
     // Haftalık özet çok projelidir ve dahilidir: ajana görünmez (ajan yalnız düz raporları görür).
     if (kind === 'reports' && scope.principal.kind === 'agent') return { sql: `${w.sql} AND t.kind = 'rapor'`, params: w.params }

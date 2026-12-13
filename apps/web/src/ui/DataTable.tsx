@@ -13,7 +13,7 @@ export interface Column<T> {
   /** Hücre içeriği; verilmezse `row[key]` yazılır. */
   render?: (row: T) => ReactNode
   /** Verilirse sütun sıralanabilir. */
-  sortValue?: (row: T) => string | number
+  sortValue?: (row: T) => string | number | undefined
   width?: number | string
   align?: 'left' | 'right'
   /** Dar ekranda gizle. */
@@ -102,6 +102,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
     return [...rows].sort((a, b) => {
       const x = get(a)
       const y = get(b)
+      // Bilinmeyen değer (undefined) her yönde sona gider: 0 gibi sıralanmaz.
+      if (x === undefined || y === undefined) return x === y ? 0 : x === undefined ? 1 : -1
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'tr', { numeric: true })
       return r * sign
     })

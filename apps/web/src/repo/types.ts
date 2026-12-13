@@ -17,7 +17,7 @@ import type {
   Module,
   NotifyPrefsValue,
   Phase,
-  Project,
+  Project as DomainProject,
   Question,
   RelationType,
   Report,
@@ -74,11 +74,37 @@ export interface AuthRepo {
   setCustomerView(on: boolean): Promise<Result<boolean>>
 }
 
+/**
+ * Proje + arşiv zamanı (spec 0018 §7). `packages/domain` bu alanı henüz taşımaz (başka paket, başka mühendis); burada yerel olarak
+ * eklenir. Arşivli değilse `null`/yok.
+ */
+export type Project = DomainProject & { archivedAt?: string | null }
+
+/** `GET /projects/{id}/archive-preview` yanıtı (spec 0018 §7): arşivlemeden önce CEO'ya gösterilen sayılar. */
+export interface ArchivePreview {
+  openQuestions: number
+  pendingApprovals: number
+  pendingSignatures: number
+  activeClaims: number
+}
+
+/** Arşivleme yanıtı: güncel proje + sunucunun `archiveCounts` sayıları (aynı sayılar `archive-preview` ile). */
+export interface ArchiveResult {
+  project: Project
+  archiveCounts: ArchivePreview
+}
+
 export interface ProjectsRepo {
-  list(): Promise<Result<Project[]>>
+  /** Varsayılan: arşivliler yok. `includeArchived`: `?includeArchived=true` (yalnız CEO). */
+  list(opts?: { includeArchived?: boolean }): Promise<Result<Project[]>>
   get(id: string): Promise<Result<Project>>
   create(input: ProjectInput): Promise<Result<Project>>
   update(id: string, patch: Partial<ProjectInput>): Promise<Result<Project>>
+  /** `PATCH /projects/{id} {status:'archived'}` (If-Match). */
+  archive(id: string): Promise<Result<ArchiveResult>>
+  /** `PATCH /projects/{id} {status:'active'}` (If-Match). */
+  unarchive(id: string): Promise<Result<Project>>
+  archivePreview(id: string): Promise<Result<ArchivePreview>>
 }
 
 /** Durumlar, etiketler, cycle ve modüller (tüm projeler). */
@@ -209,6 +235,8 @@ export interface ExpectationsRepo {
 
 export interface NotificationsRepo {
   list(): Promise<Result<AppNotification[]>>
+  /** Tek sayfa (`GET /notifications?limit&cursor`; yeniden eskiye). Mock modunda yok. */
+  page: PageFn<AppNotification>
   markRead(id: string): Promise<Result<null>>
   markAllRead(): Promise<Result<null>>
   /** WP-13: sunucu tarafı tercihler (kanal, sessiz saat, proje susturma). */
@@ -360,6 +388,8 @@ export interface ChatRefInfo {
   title: string
   status: string
   projectId: string
+  /** Kayıt arşivli bir projede (sunucu yalnız CEO'ya döner): düz metin + `archive.link.label`, bağlantı yok. */
+  archived?: true
 }
 
 export type ChatConvertInput =
@@ -612,6 +642,10 @@ export interface SearchPage {
   total: number
   /** Tür süzgeci hariç diğer süzgeçlerle her türün sayısı. */
   counts: Record<string, number>
+  /** Sunucu eşleşmeyi sınırda kesti (spec-0018 K-5); `total` bu durumda alt sınırdır. Alan isteğe bağlı. */
+  capped?: boolean
+  /** Eşleşmesi kesilen her tür (seçili olsun olmasın); bu türlerin sayısı alt sınırdır. Alan isteğe bağlı. */
+  cappedTypes?: string[]
 }
 export interface SearchRepo {
   /** Palet: ilk sayfa, kısa liste. */
@@ -747,6 +781,8 @@ export interface RefInfo {
   kind: 'question' | 'decision' | 'spec' | 'doc' | 'issue' | 'requirement' | 'goal' | 'delivery' | 'risk' | 'report'
   projectId: string
   visibility: 'customer' | 'internal'
+  /** Kaydın projesi arşivli (yalnız CEO yanıtında; spec-0018 D-5): bağlantı değil düz metin + etiket. Alan isteğe bağlı. */
+  archived?: boolean
 }
 export interface DeliveryContextInfo {
   issues: Array<{ id: string; key: string; title: string }>

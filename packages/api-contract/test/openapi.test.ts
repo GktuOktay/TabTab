@@ -30,7 +30,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
       ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
-      ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
+      ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['get', '/projects/{id}/archive-preview'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
       ['get', '/projects/meta'], ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
       ['get', '/issues'], ['post', '/issues'], ['get', '/issues/{id}'], ['patch', '/issues/{id}'], ['post', '/issues/{id}:move'], ['post', '/issues:bulk'], ['post', '/issues/{id}:archive'],

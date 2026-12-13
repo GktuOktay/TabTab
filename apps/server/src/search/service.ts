@@ -1,7 +1,8 @@
 import type { Principal } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { placeholders } from '../core/rowops.js'
-import { Scope } from '../core/scope.js'
+import type { Scope } from '../core/scope.js'
+import { namedScope } from '../work/named-scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { makeSnippet, markText, queryTerms } from './highlight.js'
 
@@ -11,9 +12,21 @@ import { makeSnippet, markText, queryTerms } from './highlight.js'
 // Genel arama (0900): sohbet mesajı (müşteri görünümü ve system hiç görmez; ajan yalnız token projeleri ve kendi DM'i) ve
 // diyagram iğnesi (diyagramın VE iğnelenen sorunun görünürlüğü). Sıra: bm25 (0,1 duyarlıkla), eşitlikte en yeni önce.
 // Vurgu özgün metinde yapılır (highlight.ts): dizin ı/İ katlıdır, gösterilen parça katlı olmaz.
+//
+// Aday sınırı (spec-0018 K-5): her türde bütün süzgeçlerden geçen EN YENİ `SEARCH_CANDIDATE_CAP` eşleşme aday olur; yalnız
+// adaylar sıralanır, sayfalanır ve sayılır. "En yeni" = kaydın gösterilen tarihi (`updated_at`; sohbet ve iğnede oluşturma),
+// rowid değil: rowid oluşturma sırasıdır, bugün güncellenen eski kayıt rowid ile kaçardı. Kesilen tür varsa `capped: true`.
+// Yürütme (better-sqlite3 eşzamanlıdır, pahalı olan FTS eşleşme listesini her geçişte baştan kurmaktır; tür başına sorgu yok):
+//  1. az eşleşme: bütün eşleşmeler tek geçişte alınır, süzgeç onların üzerinde çalışır;
+//  2. çok eşleşme: her türün en yeni süzülmüş kayıtlarından bir pencere tarih dizininden alınır, hepsi TEK FTS geçişinde sınanır;
+//  3. pencere sınırı doldurmadıysa isabet oranına göre bir kez büyütülür; tür hâlâ seyrekse 1. yol yalnız o türe uygulanır.
+// Üç yol da aynı aday kümesini verir (test/archive/search-cap.test.ts yalın tanımla karşılaştırır).
 
 export type SearchType = 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram' | 'chat' | 'pin'
 export const SEARCH_TYPES: readonly SearchType[] = ['issue', 'question', 'decision', 'spec', 'document', 'diagram', 'chat', 'pin']
+
+/** Tür başına en çok aday (K-5). Ölçüm gerektirirse indirilebilir, 500'ün altına inmez. */
+export const SEARCH_CANDIDATE_CAP = 2000
 
 export interface SearchHit {
   type: SearchType
@@ -43,8 +56,13 @@ export interface SearchInput {
 
 export interface SearchResult {
   items: SearchHit[]
+  /** Seçili türlerdeki aday sayısı; `capped` ise alt sınırdır. */
   total: number
   counts: Record<string, number>
+  /** Süzgeçlerden geçen eşleşmesi sınırı aşan (sayısı sınırda duran) en az bir tür var. */
+  capped: boolean
+  /** Eşleşmesi kesilen TÜM türler (seçili olsun olmasın): sekme sayısı bunlarda alt sınırdır. */
+  cappedTypes: SearchType[]
 }
 
 /** Türkçe noktasız/noktalı i: dizin ve sorgu aynı biçime indirilir (tetikleyiciler SQL'de aynısını yapar). */
@@ -130,16 +148,53 @@ interface Row {
   project_id: string | null
   title: string
   status: string | null
-  date: string
   parent: string | null
-  rank: number
+  body: string | null
 }
 
+/** Sınır içindeki eşleşme: `doc` = search_doc.id = search_fts.rowid. */
+interface Candidate {
+  doc: number
+  type: SearchType
+  date: string
+  rank: number
+}
+/** Türün süzgeçleri (FTS koşulu hariç). */
+interface TypeFilter {
+  type: SearchType
+  sql: string
+  params: unknown[]
+}
+interface Picked {
+  rows: Candidate[]
+  capped: boolean
+}
+
+const typeOrder = Object.fromEntries(SEARCH_TYPES.map((t, i) => [t, i])) as Record<SearchType, number>
+/** Aynı puan ve tarihte kararlı sıra (sayfalama): tür, sonra dizin sırası. */
+const stable = (a: Candidate, b: Candidate): number => typeOrder[a.type] - typeOrder[b.type] || a.doc - b.doc
+const byRecent = (a: Candidate, b: Candidate): number => b.date.localeCompare(a.date) || a.rank - b.rank || stable(a, b)
+const byRelevance = (a: Candidate, b: Candidate): number => Math.round(a.rank * 10) - Math.round(b.rank * 10) || b.date.localeCompare(a.date) || stable(a, b)
+
+/** `chat_message t JOIN ...` -> `chat_message t ON t.id = sd.record_id JOIN ...` (kaynak tabloya dizin satırından gidiş). */
+const fromDoc = (d: Def): string => d.from.replace(/^(\w+) t/, '$1 t ON t.id = sd.record_id')
+
 export class SearchService {
+  /** Eşleşme sayısı bunu aşmıyorsa hepsi tek geçişte işlenir (1. yol). */
+  private readonly directMax: number
+  /** Tarih penceresinin ilk ve en büyük boyu (2. ve 3. yol). */
+  private readonly windowMin: number
+  private readonly windowMax: number
+
   constructor(
     private readonly db: Db,
     private readonly repo: WorkRepo,
-  ) {}
+    private readonly cap: number = SEARCH_CANDIDATE_CAP,
+  ) {
+    this.directMax = cap * 10
+    this.windowMin = cap * 2
+    this.windowMax = cap * 20
+  }
 
   /** Bu kimlik bu türü hiç görebilir mi (sohbet: yalnız CEO tam görünümü ve ajan). */
   private typeAllowed(p: Principal, type: SearchType): boolean {
@@ -148,10 +203,10 @@ export class SearchService {
     return p.kind === 'agent'
   }
 
-  private where(p: Principal, scope: Scope, type: SearchType, d: Def, f: { match: string; projects: string[] | undefined; status: string[] | undefined; from: string | undefined; to: string | undefined }): { sql: string; params: unknown[] } | null {
+  private where(p: Principal, scope: Scope, type: SearchType, d: Def, f: { projects: string[] | undefined; status: string[] | undefined; from: string | undefined; to: string | undefined }): TypeFilter | null {
     const w = scope.where({ project: d.project, ...(d.visibility ? { visibility: d.visibility } : {}) })
-    const parts = [w.sql, 'search_fts MATCH ?']
-    const params: unknown[] = [...w.params, f.match]
+    const parts = [w.sql]
+    const params: unknown[] = [...w.params]
     if (d.archived) parts.push(d.archived)
     if (type === 'chat' && p.kind === 'agent') {
       // ajan: token projelerinin kanalları (kapsam) YA DA yalnız kendi DM'i; başkasının DM'i asla
@@ -169,62 +224,142 @@ export class SearchService {
       params.push(...f.status)
     }
     if (f.from) {
-      parts.push(`substr(${d.date}, 1, 10) >= ?`)
+      parts.push(`${d.date} >= ?`) // ISO metin: gün öneki karşılaştırması, tarih dizini kullanılabilir
       params.push(f.from)
     }
     if (f.to) {
-      parts.push(`substr(${d.date}, 1, 10) <= ?`)
-      params.push(f.to)
+      parts.push(`${d.date} < ?`)
+      params.push(`${f.to}U`) // 'T'den sonraki harf: o günün bütün anları dahil
     }
-    return { sql: parts.join(' AND '), params }
+    return { type, sql: parts.join(' AND '), params }
+  }
+
+  /** Verilen türlerdeki bütün eşleşmeler (az eşleşme ya da seyrek tür), puanıyla. */
+  private allMatches(match: string, types: readonly SearchType[]): Map<SearchType, Map<number, number>> {
+    const rows = this.db
+      .prepare(`SELECT sd.id AS doc, sd.type AS type, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts CROSS JOIN search_doc sd ON sd.id = search_fts.rowid WHERE search_fts MATCH ? AND sd.type IN (${placeholders(types.length)})`)
+      .all(match, ...types) as Array<{ doc: number; type: SearchType; rank: number }>
+    const out = new Map<SearchType, Map<number, number>>(types.map((t) => [t, new Map()]))
+    for (const r of rows) out.get(r.type)!.set(r.doc, r.rank)
+    return out
+  }
+
+  /** 1. yol: verilen türlerin bütün eşleşmelerinden süzgeçten geçen en yeniler. */
+  private fromMatches(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): void {
+    const matches = this.allMatches(match, filters.map((f) => f.type))
+    for (const f of filters) {
+      const ranks = matches.get(f.type)!
+      if (!ranks.size) continue
+      const d = DEFS[f.type]
+      const rows = this.db
+        .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM json_each(?) j CROSS JOIN search_doc sd ON sd.id = j.value CROSS JOIN ${fromDoc(d)} WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
+        .all(JSON.stringify([...ranks.keys()]), ...f.params, this.cap + 1) as Array<{ doc: number; date: string }>
+      out.set(f.type, this.pick(f.type, rows, ranks))
+    }
+  }
+
+  /** Tarih sırasındaki satırlardan eşleşenlerin ilk `cap` tanesi. */
+  private pick(type: SearchType, rows: ReadonlyArray<{ doc: number; date: string }>, ranks: ReadonlyMap<number, number>): Picked {
+    const hits: Candidate[] = []
+    for (const r of rows) {
+      const rank = ranks.get(r.doc)
+      if (rank === undefined) continue
+      if (hits.length === this.cap) return { rows: hits, capped: true }
+      hits.push({ doc: r.doc, type, date: r.date, rank })
+    }
+    return { rows: hits, capped: false }
+  }
+
+  /** 2. ve 3. yol: çok eşleşen sorguda tarih penceresi; dolmayan ve bitmeyen tür için pencere bir kez büyür, sonra 1. yol. */
+  private fromWindows(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): void {
+    const sparse: TypeFilter[] = []
+    let pending = filters.map((f) => ({ f, size: this.windowMin }))
+    for (let round = 0; pending.length && round < 2; round++) {
+      const windows = pending.map(({ f, size }) => {
+        const d = DEFS[f.type]
+        // CROSS JOIN: kaynak tablo tarih (ya da proje/durum) dizininden gezilir, dizin satırı sonra bulunur
+        const rows = this.db
+          .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM ${d.from} CROSS JOIN search_doc sd ON sd.type = '${f.type}' AND sd.record_id = t.id WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
+          .all(...f.params, size) as Array<{ doc: number; date: string }>
+        return { f, size, rows }
+      })
+      const ranks = this.ranksOf(match, windows.flatMap((x) => x.rows.map((r) => r.doc)))
+      pending = []
+      for (const { f, size, rows } of windows) {
+        const got = this.pick(f.type, rows, ranks)
+        if (got.capped || rows.length < size) {
+          out.set(f.type, got) // sınır doldu ya da süzülmüş kayıtların tamamı görüldü
+          continue
+        }
+        const next = got.rows.length ? Math.ceil(((size * this.cap) / got.rows.length) * 1.5) : Infinity
+        if (round === 0 && next <= this.windowMax) pending.push({ f, size: next })
+        else sparse.push(f)
+      }
+    }
+    if (sparse.length) this.fromMatches(match, sparse, out)
+  }
+
+  /** Verilen dizin satırlarından eşleşenler ve puanları, tek FTS geçişinde. */
+  private ranksOf(match: string, docs: readonly number[]): Map<number, number> {
+    if (!docs.length) return new Map()
+    const rows = this.db
+      .prepare('SELECT rowid AS doc, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts WHERE search_fts MATCH ? AND +rowid IN (SELECT value FROM json_each(?))')
+      .all(match, JSON.stringify(docs)) as Array<{ doc: number; rank: number }>
+    return new Map(rows.map((r) => [r.doc, r.rank]))
+  }
+
+  /** Tür başına adaylar (K-5). */
+  private candidates(match: string, filters: readonly TypeFilter[]): Map<SearchType, Picked> {
+    const out = new Map<SearchType, Picked>()
+    if (!filters.length) return out
+    const seen = (this.db.prepare('SELECT COUNT(*) AS c FROM (SELECT 1 FROM search_fts WHERE search_fts MATCH ? LIMIT ?)').get(match, this.directMax + 1) as { c: number }).c
+    if (seen === 0) return out
+    if (seen <= this.directMax) this.fromMatches(match, filters, out)
+    else this.fromWindows(match, filters, out)
+    return out
   }
 
   search(p: Principal, q: SearchInput): SearchResult {
     const match = toMatchQuery(q.q)
-    const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0]))
-    if (!match) return { items: [], total: 0, counts }
-    const scope = Scope.of(p)
+    if (!match) return { items: [], total: 0, counts: Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0])), capped: false, cappedTypes: [] }
+    // Tek okuma işlemi: aday, puan ve ayrıntı sorguları aynı anlık görüntüyü görür.
+    return this.db.transaction(() => this.run(p, q, match))()
+  }
+
+  private run(p: Principal, q: SearchInput, match: string): SearchResult {
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
-    const projects = q.project ? this.repo.projectIdsByRefs(scope, q.project) : undefined
+    // Arşivli proje yalnız CEO tek başına adlandırınca açılır (REQ-4); `projects` ayrıca süzülür: ajanın DM kolu kapsam SQL'inin dışındadır.
+    const { scope, ids: projects } = namedScope(this.repo, p, q.project)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)
-    const recent = q.sort === 'recent'
-    const filters = { match, projects, status: q.status, from: q.from, to: q.to }
-    const rows: Array<Row & { type: SearchType }> = []
-    for (const type of SEARCH_TYPES) {
-      if (!this.typeAllowed(p, type)) continue
-      const d = DEFS[type]
-      const w = this.where(p, scope, type, d, filters)
-      if (!w) continue
-      const from = `FROM search_fts JOIN search_doc sd ON sd.id = search_fts.rowid AND sd.type = '${type}' JOIN ${d.from.replace(/^(\w+) t/, '$1 t ON t.id = sd.record_id')} WHERE ${w.sql}`
-      counts[type] = (this.db.prepare(`SELECT COUNT(*) AS c ${from}`).get(...w.params) as { c: number }).c
-      if (!selected.has(type) || counts[type] === 0) continue
-      const order = recent ? `${d.date} DESC, rank` : `ROUND(rank, 1), ${d.date} DESC`
-      const got = this.db
-        .prepare(`SELECT t.id AS id, ${d.key} AS key, ${d.project} AS project_id, ${d.title} AS title, ${d.status ?? 'NULL'} AS status, ${d.date} AS date, ${d.parent ?? 'NULL'} AS parent, bm25(search_fts, 4.0, 1.0) AS rank ${from} ORDER BY ${order} LIMIT ?`)
-        .all(...w.params, offset + limit) as Row[]
-      for (const r of got) rows.push({ ...r, type })
-    }
-    const total = SEARCH_TYPES.filter((t) => selected.has(t)).reduce((n, t) => n + (counts[t] ?? 0), 0)
-    rows.sort(recent ? (a, b) => b.date.localeCompare(a.date) || a.rank - b.rank : (a, b) => Math.round(a.rank * 10) - Math.round(b.rank * 10) || b.date.localeCompare(a.date))
+    const input = { projects, status: q.status, from: q.from, to: q.to }
+    const filters = SEARCH_TYPES.filter((t) => this.typeAllowed(p, t)).flatMap((t) => this.where(p, scope, t, DEFS[t], input) ?? [])
+    const picked = this.candidates(match, filters)
+    const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, picked.get(t)?.rows.length ?? 0]))
+    const rows = SEARCH_TYPES.filter((t) => selected.has(t)).flatMap((t) => picked.get(t)?.rows ?? [])
+    const total = rows.length
+    rows.sort(q.sort === 'recent' ? byRecent : byRelevance)
     const terms = queryTerms(q.q)
-    const items = rows.slice(offset, offset + limit).map((r): SearchHit => {
-      const d = DEFS[r.type]
-      const body = (this.db.prepare(`SELECT ${d.body} AS b FROM ${d.from} WHERE t.id = ?`).get(r.id) as { b: string | null } | undefined)?.b ?? ''
+    const items = rows.slice(offset, offset + limit).map((c): SearchHit => {
+      const d = DEFS[c.type]
+      const r = this.db
+        .prepare(`SELECT t.id AS id, ${d.key} AS key, ${d.project} AS project_id, ${d.title} AS title, ${d.status ?? 'NULL'} AS status, ${d.parent ?? 'NULL'} AS parent, ${d.body} AS body FROM search_doc sd CROSS JOIN ${fromDoc(d)} WHERE sd.id = ?`)
+        .get(c.doc) as Row
       return {
-        type: r.type,
+        type: c.type,
         id: r.id,
         key: r.key,
         projectId: r.project_id,
         title: r.title,
         titleMarked: d.ftsTitle ? markText(r.title, terms) : r.title,
-        snippet: makeSnippet(body, terms),
-        rank: r.rank,
+        snippet: makeSnippet(r.body ?? '', terms),
+        rank: c.rank,
         status: r.status,
-        date: r.date,
+        date: c.date,
         parentId: r.parent,
       }
     })
-    return { items, total, counts }
+    const cappedTypes = SEARCH_TYPES.filter((t) => picked.get(t)?.capped === true)
+    return { items, total, counts, capped: cappedTypes.some((t) => selected.has(t)), cappedTypes }
   }
 }

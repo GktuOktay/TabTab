@@ -60,8 +60,10 @@ export interface ErrorPayload extends Record<string, unknown> {
 }
 
 function errorResult(e: AppError, auditId: string | null): CallToolResult {
-  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}) }
-  return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${e.title}` }], structuredContent: payload }
+  // Ayrıntı genelde ajana verilmez (iç bilgi sızmasın); yalnız `project_archived` alt kodunda bağlayıcı metin (spec-0018 kopya destesi) açılır.
+  const archived = e.extra.subcode === 'project_archived'
+  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}), ...(archived ? { detail: e.detail } : {}) }
+  return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${archived ? e.detail : e.title}` }], structuredContent: payload }
 }
 
 export interface Registrar {
@@ -97,6 +99,28 @@ function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError):
   } catch (e) {
     r.log.error({ err: e }, 'mcp denied audit write failed')
     return null
+  }
+}
+
+/**
+ * Yazma aracının ön okuması (sürüm/fark için): kayıt okuma kapsamında görünmüyorsa (arşivli proje ya da kapsam dışı) `null` döner;
+ * yazma çağrısı kendi `forWriteGuard` yoluyla kapsamdakine 409 `project_archived`, kapsam dışına 404 verir (spec-0018 K-2).
+ */
+export function readIfVisible<T>(f: () => T): T | null {
+  try {
+    return f()
+  } catch (e) {
+    if (e instanceof AppError && e.status === 404) return null
+    throw e
+  }
+}
+
+export async function readIfVisibleAsync<T>(f: () => Promise<T>): Promise<T | null> {
+  try {
+    return await f()
+  } catch (e) {
+    if (e instanceof AppError && e.status === 404) return null
+    throw e
   }
 }
 

@@ -1,3 +1,4 @@
+import { PageQuery } from './pagination.js'
 import { z, Ulid, IsoDate, IsoDateTime, RowVersion, Visibility, IssueStatus, StateGroup, Title, Actor } from './common.js'
 
 /** Ortak kayıt tabanı (domain BaseRecord - `links` + `rowVersion`; `links` yerine `GET …/chain`, §20.9). */
@@ -38,6 +39,8 @@ export const Project = z
     tags: z.array(z.string()),
     externalLinks: z.array(ProjectLink),
     activePhaseId: Ulid,
+    /** Arşivlenme zamanı; arşivli = `archivedAt` dolu (spec-0018 REQ-1). */
+    archivedAt: IsoDateTime.nullable(),
   })
   .openapi('Project')
 
@@ -119,6 +122,22 @@ export const ProjectPatch = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
   .openapi('ProjectPatch')
+
+/** Arşivleme önizlemesi ve arşivleme yanıtı sayıları (spec-0018 REQ-9): arşivleme işleminde yeniden hesaplanır. */
+export const ArchiveCounts = z
+  .strictObject({
+    openQuestions: z.number().int().min(0),
+    pendingApprovals: z.number().int().min(0),
+    pendingSignatures: z.number().int().min(0),
+    activeClaims: z.number().int().min(0),
+  })
+  .openapi('ArchiveCounts')
+
+/** `PATCH /projects/{id}` yanıtı: arşivlemede işlemde hesaplanan `archiveCounts` taşır. */
+export const ProjectPatched = Project.extend({ archiveCounts: ArchiveCounts.optional() }).openapi('ProjectPatched')
+
+/** `GET /projects` sorgusu: `includeArchived=true` yalnız CEO'da etkilidir (ajanda yok sayılır). */
+export const ProjectListQuery = PageQuery.extend({ includeArchived: z.enum(['true', 'false']).transform((v) => v === 'true').optional() }).openapi('ProjectListQuery')
 
 /** Oluşturma yanıtı: proje + varsayılan durumlar, etiketler, faz. */
 export const ProjectCreated = Project.extend({ states: z.array(IssueState), labels: z.array(Label), phases: z.array(Phase) }).openapi('ProjectCreated')

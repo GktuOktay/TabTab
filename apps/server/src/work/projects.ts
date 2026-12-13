@@ -3,10 +3,10 @@ import type { CreateCycleInput, CreateLabelInput, CreateModuleInput, CreateProje
 import { checkCreateProject, checkLabelName, changedFields, keyFor, planScaffold, type Principal } from '@tabtab/domain'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
-import { Scope } from '../core/scope.js'
+import { Scope, projectArchivedError } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
-import { auditDiff, actorLabel, mustProject, visibilityFor, type WorkDeps } from './common.js'
+import { auditDiff, actorLabel, guardProjectWrite, mustProject, visibilityFor, type WorkDeps } from './common.js'
 import { mapCycle, mapLabel, mapModule, mapPhase, mapProject, mapProjectDetail, mapState } from './mappers.js'
 import type { ProjectRow, WindowRow } from './rows.js'
 
@@ -14,23 +14,25 @@ import type { ProjectRow, WindowRow } from './rows.js'
 
 type ProjectView = ReturnType<typeof mapProject>
 
-const projectAudit = (p: ProjectRow) => ({ code: p.code, title: p.title, status: p.status, startDate: p.start_date, targetDate: p.target_date, customerName: p.customer_name, visibility: p.visibility, repo: p.repo, color: p.color, tags: p.tags })
+const projectAudit = (p: ProjectRow) => ({ code: p.code, title: p.title, status: p.status, startDate: p.start_date, targetDate: p.target_date, customerName: p.customer_name, visibility: p.visibility, repo: p.repo, color: p.color, tags: p.tags, archivedAt: p.archived_at })
 
 export class ProjectService {
   constructor(private readonly d: WorkDeps) {}
 
   /* ---------- okuma ---------- */
 
-  list(p: Principal, q: { cursor?: string | undefined; limit?: number | undefined }): Page<ProjectView> {
+  /** `includeArchived` yalnız CEO'da etkilidir (ajan/müşteri görünümünde yok sayılır, `withArchived` etkisiz). */
+  list(p: Principal, q: { cursor?: string | undefined; limit?: number | undefined; includeArchived?: boolean | undefined }): Page<ProjectView> {
     assertCursorShape(q.cursor, 1)
-    const scope = Scope.of(p)
+    const scope = q.includeArchived ? Scope.of(p).withArchived() : Scope.of(p)
     const page = this.d.repo.listProjects(scope, q)
     return { ...page, items: page.items.map((r) => mapProject(r, this.d.repo.projectLinks(r.id), scope)) }
   }
 
+  /** Tek proje adlandırılarak açılır: CEO arşivliyi de görür; ajan/müşteri 404 (REQ-4, REQ-5). */
   get(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    const row = mustProject(this.d.repo, scope, ref)
+    const scope = Scope.of(p).withArchived()
+    const row = mustProject(this.d.repo, scope, ref, { read: true })
     return { row, body: mapProjectDetail(row, this.d.repo.projectLinks(row.id), scope) }
   }
 
@@ -52,9 +54,15 @@ export class ProjectService {
     return out
   }
 
+  /** Arşiv önizlemesi (yalnız CEO; yalnız bilgi): arşivli projede de çalışır. */
+  archivePreview(p: Principal, ref: string) {
+    const project = mustProject(this.d.repo, Scope.of(p).withArchived(), ref, { read: true })
+    return this.d.repo.archiveCounts(project.id)
+  }
+
   states(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    return this.d.repo.listStates(scope, mustProject(this.d.repo, scope, ref).id).map(mapState)
+    const scope = Scope.of(p).withArchived()
+    return this.d.repo.listStates(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapState)
   }
 
   /** Kanban WIP sınırı (yalnız CEO; `null` kaldırır). */
@@ -73,23 +81,23 @@ export class ProjectService {
   }
 
   labels(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    return this.d.repo.listLabels(scope, mustProject(this.d.repo, scope, ref).id).map(mapLabel)
+    const scope = Scope.of(p).withArchived()
+    return this.d.repo.listLabels(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapLabel)
   }
 
   phases(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    return this.d.repo.listPhases(scope, mustProject(this.d.repo, scope, ref).id).map(mapPhase)
+    const scope = Scope.of(p).withArchived()
+    return this.d.repo.listPhases(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapPhase)
   }
 
   cycles(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    return this.d.repo.listWindows('cycle', scope, mustProject(this.d.repo, scope, ref).id).map(mapCycle)
+    const scope = Scope.of(p).withArchived()
+    return this.d.repo.listWindows('cycle', scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapCycle)
   }
 
   modules(p: Principal, ref: string) {
-    const scope = Scope.of(p)
-    return this.d.repo.listWindows('module', scope, mustProject(this.d.repo, scope, ref).id).map(mapModule)
+    const scope = Scope.of(p).withArchived()
+    return this.d.repo.listWindows('module', scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapModule)
   }
 
   /* ---------- proje yazma (yalnız CEO, K-27) ---------- */
@@ -140,25 +148,47 @@ export class ProjectService {
     return { ...mapProject(row, [], scope), states: this.d.repo.listStates(scope, row.id).map(mapState), labels: this.d.repo.listLabels(scope, row.id).map(mapLabel), phases: this.d.repo.listPhases(scope, row.id).map(mapPhase) }
   }
 
-  patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Written<{ row: ProjectRow; view: ProjectView }> {
+  /**
+   * `PATCH /projects/{id}` (yalnız CEO). Durum geçişleri (spec-0018 K-4, kenar-durumlar D-5):
+   * - arşivleme (`status:'archived'`): etkin kiralar serbest bırakılır, sayılar yeniden hesaplanır (yanıtta `archiveCounts`), denetim `archiveProject`; hepsi aynı `tx`.
+   * - arşivli proje: yalnız `{status:'active'}` (denetim `unarchiveProject`, `archived_at` NULL, kira geri gelmez); `{status:'archived'}` = değişiklik ve denetim yok;
+   *   başka her şey 409 `project_archived`.
+   */
+  patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Written<{ row: ProjectRow; view: ProjectView & { archiveCounts?: ReturnType<WorkDeps['repo']['archiveCounts']> } }> {
     const { repo, clock } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = mustProject(repo, scope, ref)
+      const cur = mustProject(repo, scope, ref, { allowArchived: true })
       assertMatch(match, cur)
+      const wasArchived = cur.archived_at !== null
+      if (wasArchived) {
+        const onlyStatus = Object.keys(input).length === 1 && input.status !== undefined
+        if (!onlyStatus || (input.status !== 'active' && input.status !== 'archived')) throw projectArchivedError()
+        if (input.status === 'archived') return { row: cur, view: mapProject(cur, repo.projectLinks(cur.id), scope) }
+      }
+      const unarchive = wasArchived && input.status === 'active'
+      const archive = !wasArchived && input.status === 'archived' && cur.status !== 'archived'
       const links = repo.projectLinks(cur.id)
       const current = { title: cur.title, description: cur.description, status: cur.status, startDate: cur.start_date, targetDate: cur.target_date, customerName: cur.customer_name, repo: cur.repo, color: cur.color, tags: JSON.parse(cur.tags) as string[], externalLinks: links.map((l) => ({ label: l.label, url: l.url })) }
       const changed = changedFields(current, input as Partial<typeof current>)
+      // Durum ile `archived_at` uyumsuzsa (D-2) arşivden çıkarma yine de uygulanır.
+      if (unarchive && !changed.includes('status')) changed.push('status')
       if (!changed.length) return { row: cur, view: mapProject(cur, links, scope) }
       const start = input.startDate ?? cur.start_date
       const target = input.targetDate ?? cur.target_date
       if (target < start) throw validation({ path: 'targetDate', code: 'range' })
       const f: Record<string, string | number | null> = {}
+      const now = clock.nowIso()
+      let counts: ReturnType<WorkDeps['repo']['archiveCounts']> | undefined
       if (changed.includes('title')) f.title = input.title!
       if (changed.includes('description')) f.description = input.description!
       if (changed.includes('status')) {
         f.status = input.status!
-        f.archived_at = input.status === 'archived' ? clock.nowIso() : null
+        f.archived_at = archive ? now : null
+      }
+      if (archive) {
+        counts = repo.archiveCounts(cur.id)
+        counts.activeClaims = repo.releaseProjectClaims(cur.id, now)
       }
       if (changed.includes('startDate')) f.start_date = input.startDate!
       if (changed.includes('targetDate')) f.target_date = input.targetDate!
@@ -166,14 +196,17 @@ export class ProjectService {
       if (changed.includes('repo')) f.repo = input.repo!
       if (changed.includes('color')) f.color = input.color!
       if (changed.includes('tags')) f.tags = JSON.stringify(input.tags!)
-      repo.update('project', cur.id, f, clock.nowIso())
+      repo.update('project', cur.id, f, now)
       if (changed.includes('externalLinks')) {
         repo.deleteAllLinks(cur.id)
         for (const l of input.externalLinks!) repo.insertLink({ id: this.d.ids.next('pl'), project_id: cur.id, label: l.label, url: l.url })
       }
-      const row = repo.projectByRef(scope, cur.id)!
-      tx.audit({ action: 'updateProject', recordType: 'project', recordId: cur.id, ...auditDiff(projectAudit(cur), projectAudit(row)), summary: `Proje güncellendi: ${cur.code} (${changed.join(', ')})`, payload: { changed } })
-      return { row, view: mapProject(row, repo.projectLinks(row.id), scope) }
+      const row = repo.projectByRef(scope.forWriteGuard(), cur.id)!
+      const action = archive ? 'archiveProject' : unarchive ? 'unarchiveProject' : 'updateProject'
+      const summary = archive ? `Proje arşivlendi: ${cur.code}` : unarchive ? `Proje arşivden çıkarıldı: ${cur.code}` : `Proje güncellendi: ${cur.code} (${changed.join(', ')})`
+      tx.audit({ action, recordType: 'project', recordId: cur.id, ...auditDiff(projectAudit(cur), projectAudit(row)), summary, payload: { changed, ...(counts ? { archiveCounts: counts } : {}) } })
+      const view = mapProject(row, repo.projectLinks(row.id), scope)
+      return { row, view: counts ? { ...view, archiveCounts: counts } : view }
     })
   }
 
@@ -260,8 +293,9 @@ export class ProjectService {
     const map = kind === 'cycle' ? mapCycle : mapModule
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.windowByRef(kind, scope, id)
+      const cur = repo.windowByRef(kind, scope.forWriteGuard(), id)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       const current = { name: cur.title, description: cur.description, start: cur.start, end: cur.end, status: cur.status, phaseId: cur.phase_id, lead: cur.lead ?? null }
       const patch: Record<string, unknown> = { ...input }
@@ -282,7 +316,7 @@ export class ProjectService {
       const m: Record<string, string> = { name: 'title', description: 'description', start: 'start', end: 'end', status: 'status', phaseId: 'phase_id', lead: 'lead' }
       for (const k of changed) f[m[k as string]!] = (patch[k as string] ?? null) as string | null
       repo.update(kind, cur.id, f, clock.nowIso())
-      const row = repo.windowByRef(kind, scope, cur.id)!
+      const row = repo.windowByRef(kind, scope.forWriteGuard(), cur.id)!
       tx.audit({ action: kind === 'cycle' ? 'updateCycle' : 'updateModule', recordType: kind, recordId: cur.id, ...auditDiff(Object.fromEntries(changed.map((k) => [k, current[k as keyof typeof current]])), Object.fromEntries(changed.map((k) => [k, patch[k as string]]))), summary: `${cur.key} güncellendi (${changed.join(', ')})`, payload: { changed } })
       return { row, view: map(row) }
     })
@@ -293,8 +327,9 @@ export class ProjectService {
     const { repo } = this.d
     return this.d.uow.write(ctx, (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.windowByRef(kind, scope, id)
+      const cur = repo.windowByRef(kind, scope.forWriteGuard(), id)
       if (!cur) throw notFound()
+      guardProjectWrite(repo, cur)
       assertMatch(match, cur)
       const affected = kind === 'cycle' ? repo.issuesInCycle(cur.id) : 0
       repo.deleteWindow(kind, cur.id)

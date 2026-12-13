@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FileText } from 'lucide-react'
@@ -68,6 +70,7 @@ export function VersionPicker({ versions, from, to, setFrom, setTo }: { versions
 }
 
 function DocDetail({ doc, customer, targets }: { doc: DocFull; customer: boolean; targets: WikiTarget[] }) {
+  const guard = useArchivedGuard(doc.projectId)
   const [tab, setTab] = useState('metin')
   const glossary = useGlossaryTerms(doc.projectId, !customer).terms
   const [msg, setMsg] = useState('')
@@ -85,6 +88,7 @@ function DocDetail({ doc, customer, targets }: { doc: DocFull; customer: boolean
   const markdown = doc.format === 'markdown'
   return (
     <section aria-label={doc.title}>
+      <ArchiveBanner projectId={doc.projectId} />
       <div className="b3-row">
         <h2 className="u-margin-bottom-0">{doc.title}</h2>
         <Lozenge>{doc.key}</Lozenge>
@@ -150,7 +154,7 @@ function DocDetail({ doc, customer, targets }: { doc: DocFull; customer: boolean
       {tab === 'oneriler' && (
         <ProposalList
           items={proposals.data ?? []}
-          canDecide={!customer}
+          canDecide={!customer && !guard.archived}
           busy={actions.decide.isPending}
           onDecide={(proposalId, decision) => actions.decide.mutate({ kind: 'doc', id: doc.id, proposalId, decision }, { onError: (e) => setMsg(e.message) })}
         />

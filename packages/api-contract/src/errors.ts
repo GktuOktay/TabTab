@@ -42,6 +42,7 @@ export const RULE_VIOLATION_SUBCODES = [
   'git_not_connected',
   'git_ref_missing',
   'git_read_failed',
+  'project_archived',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]

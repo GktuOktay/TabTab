@@ -1,9 +1,13 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Card, ProjectBadge, TabPanel, Tabs, LoadingState } from '../ui'
 import { ProjectInfoCard } from '../features/dashboard/ProjectInfo'
 import { PROJECT_STATUS, useProjectStats } from '../features/dashboard/mocks'
-import { useProject } from '../data'
+import { useCustomerView, useProjectLookup } from '../data'
+import { ArchiveBanner } from '../features/dashboard/archiveGuard'
+import { ARCHIVE_UNARCHIVE_ID, useArchivedGuard } from '../features/dashboard/archiveGuardState'
+import { ArchiveDialog } from '../features/dashboard/ArchiveDialog'
+import { t } from '../features/dashboard/copy'
 import { lazyPage } from './lazyPage'
 
 // Git sekmesi api-contract (zod) ister: ana pakete girmez, ilk açılışta yüklenir (zodConfig önce çalışmış olur; CSP/Trusted Types).
@@ -22,12 +26,26 @@ const TABS = [
 /** /projeler/:projectId: tek proje sayfası. Sekmeler `?t=ozet|amac|git|ayarlar`; Özet ve Amaç ekranları features/dashboard'dan gelir. */
 export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
   const { projectId = '' } = useParams()
-  const project = useProject(projectId)
+  const { project, loading } = useProjectLookup(projectId)
   const [params, setParams] = useSearchParams()
   const [exporting, setExporting] = useState(false)
+  const [archiving, setArchiving] = useState(false)
+  const customerView = useCustomerView()
+  const guard = useArchivedGuard(projectId)
   const list = useMemo(() => (project ? [project] : []), [project])
   const stats = useProjectStats(list)
-  if (!project) return <>{notFound}</>
+  // Odak: Arşivle tetikleyicisi arşivlenince kalkar, "Arşivden çıkar" düğmesi de çıkarınca kalkar; odak gövdeye düşmesin (tasarım §odak).
+  const titleRef = useRef<HTMLElement>(null)
+  const focusedFor = useRef(guard.archived)
+  useEffect(() => {
+    if (archiving || focusedFor.current === guard.archived) return
+    focusedFor.current = guard.archived
+    const a = document.activeElement
+    if (a && a !== document.body) return // odak başka yerde (ör. başka sekmeden gelen olay): çalma
+    const target = guard.archived ? document.getElementById(ARCHIVE_UNARCHIVE_ID) : titleRef.current
+    target?.focus()
+  }, [guard.archived, archiving])
+  if (!project) return loading ? <LoadingState /> : <>{notFound}</>
   const raw = params.get('t')
   const tab = TABS.some((t) => t.id === raw) ? (raw as string) : 'ozet'
   const setTab = (id: string) =>
@@ -42,7 +60,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
     <>
       <div className="row u-margin-bottom-12_gap-12">
         <ProjectBadge short={project.short} color={project.color} logo={project.logo} />
-        <b>{project.title}</b>
+        <b ref={titleRef} tabIndex={-1} className="proj-title">{project.title}</b>
         <Link to="/projeler" className="subtle small">
           Tüm projeler
         </Link>
@@ -50,6 +68,7 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
           Projeyi dışa aktar
         </Button>
       </div>
+      <ArchiveBanner projectId={project.id} />
       <Tabs aria-label="Proje bölümleri" idPrefix="proje" items={TABS} value={tab} onChange={setTab} />
       <TabPanel idPrefix="proje" id="ozet" value={tab}>
         <div className="u-margin-bottom-16">
@@ -74,14 +93,16 @@ export function ProjectPage({ notFound }: { notFound: React.ReactNode }) {
             <br />
             <b>Depo:</b> {project.repo || '-'}
             <br />
-            <b>Durum:</b> {PROJECT_STATUS[project.status]}
+            <b>Durum:</b> {guard.archived ? t('archive.badge') : PROJECT_STATUS[project.status]}
           </p>
           <div className="row u-margin-bottom-12_gap-12">
             <Button variant="subtle" onClick={() => setExporting(true)}>Projeyi dışa aktar</Button>
+            {!guard.archived && !customerView && <Button variant="subtle" onClick={() => setArchiving(true)}>{t('archive.action.archive')}</Button>}
           </div>
           <p className="subtlest small">Proje bilgilerini ajanlar MCP üzerinden yönetir.</p>
         </Card>
       </TabPanel>
+      {archiving && <ArchiveDialog open project={project} onClose={() => setArchiving(false)} />}
       {exporting && (
         <Suspense fallback={null}>
           <ExportProjectDialog open onClose={() => setExporting(false)} project={{ id: project.id, code: project.key, title: project.title }} />

@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -134,7 +136,7 @@ function RoundProgress({ q }: { q: Question }) {
   )
 }
 
-function AnswerPanel({ q }: { q: Question }) {
+function AnswerPanel({ q, archived, bannerId }: { q: Question; archived: boolean; bannerId: string | undefined }) {
   const scopedTo = useScopedTo()
   const { answerQuestion, requestClarification } = useActions()
   const waitingAgent = q.status === 'clarification_requested'
@@ -217,7 +219,9 @@ function AnswerPanel({ q }: { q: Question }) {
             </Link>
           )}
         </>
-      ) : isTyped(q) ? (
+      ) : (
+        <fieldset className="arc-fs" disabled={archived} aria-describedby={bannerId}>
+        {isTyped(q) ? (
         <TypedForm key={q.id} q={q} waitingAgent={waitingAgent} />
       ) : (
         <form
@@ -269,7 +273,7 @@ function AnswerPanel({ q }: { q: Question }) {
             rows={3}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            disabled={busy}
+            disabled={busy || archived}
             ghost={ghost?.text}
             onAcceptGhost={(t) => {
               if (!ghost) return
@@ -288,10 +292,12 @@ function AnswerPanel({ q }: { q: Question }) {
               {error}
             </p>
           )}
-          <Button variant="primary" type="submit" loading={busy} className="qa-submit">
+          <Button variant="primary" type="submit" loading={busy} disabled={archived} aria-describedby={bannerId} className="qa-submit">
             {asClarification ? 'Netleştirme iste' : 'Cevapla'}
           </Button>
         </form>
+      )}
+        </fieldset>
       )}
     </div>
   )
@@ -302,6 +308,7 @@ export function QuestionDetailPage() {
   const search = useCarrySearch()
   const { data: q, status } = useQuestion(id)
   const project = useProjectOf(q?.projectId)
+  const guard = useArchivedGuard(q?.projectId)
   const nav = useRecordNav('questions', id)
   const customerView = useCustomerView()
   const { addQuestionComment } = useActions()
@@ -316,6 +323,7 @@ export function QuestionDetailPage() {
   }
   return (
     <>
+      <ArchiveBanner projectId={q.projectId} />
       <ProjectLine project={project} />
       <DetailLayout
         header={{
@@ -334,9 +342,9 @@ export function QuestionDetailPage() {
           ),
           description: `${q.key} · ${customerView ? TEAM_LABEL : q.askedBy}${phase ? ` · ${phase}` : ''} · ${fullDate(q.createdAt)}`,
         }}
-        actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} />}
+        actions={customerView ? undefined : <AnswerPanel key={q.id} q={q} archived={guard.archived} bannerId={guard.bannerId} />}
         links={<CauseChain from={links.from} to={links.to} />}
-        comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} />}
+        comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} readOnly={guard.archived} />}
       >
         <Prose text={q.body} hideCode={customerView} />
         {q.options.length > 0 && (
@@ -345,7 +353,7 @@ export function QuestionDetailPage() {
             <OptionsTable q={q} />
           </>
         )}
-        <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
+        <PenpotLinks recordType="question" recordId={q.id} hidden={customerView} readOnly={guard.archived} options={q.options.map((o) => ({ id: o.id, label: o.label }))} />
         {!isTyped(q) && <FlowDiagram q={q} />}
       </DetailLayout>
     </>

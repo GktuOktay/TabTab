@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ERROR_CODES, ERROR_CODES_BY_STATUS, ErrorCode, Problem, RULE_VIOLATION_SUBCODES, STATUS_BY_CODE } from '../src/index.js'
+import { ArchiveCounts, ERROR_CODES, ERROR_CODES_BY_STATUS, ErrorCode, Problem, ProjectListQuery, ProjectPatched, Project, RULE_VIOLATION_SUBCODES, STATUS_BY_CODE } from '../src/index.js'
 
 // §20.6 tablosundan elle çıkarılmış beklenen küme.
 const SPEC_20_6 = [
@@ -27,7 +27,7 @@ describe('§20.6 hata kodları', () => {
   })
   it('rule_violation alt kodları tabloyla aynı', () => {
     expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
-      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed'].sort(),
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed', 'project_archived'].sort(),
     )
   })
   it('ErrorCode bilinmeyen kodu reddeder', () => {
@@ -54,5 +54,30 @@ describe('Problem şeması', () => {
     expect(Problem.safeParse({ ...ok, code: 'x' }).success).toBe(false)
     expect(Problem.safeParse({ ...ok, status: 200 }).success).toBe(false)
     expect(Problem.safeParse({ ...ok, subcode: 'nope' }).success).toBe(false)
+  })
+})
+
+describe('spec-0018: project_archived sözleşmesi', () => {
+  it('409 rule_violation + project_archived Problem olarak geçerli', () => {
+    const p = { type: 'urn:tabtab:problem:rule_violation', title: 'Rule violation', status: 409, code: 'rule_violation', subcode: 'project_archived', detail: 'x' }
+    expect(Problem.safeParse(p).success).toBe(true)
+  })
+  it('ArchiveCounts dört tamsayı ister; ProjectPatched archiveCounts taşıyabilir; Project.archivedAt zorunlu ve null olabilir', () => {
+    const c = { openQuestions: 1, pendingApprovals: 0, pendingSignatures: 2, activeClaims: 0 }
+    expect(ArchiveCounts.safeParse(c).success).toBe(true)
+    expect(ArchiveCounts.safeParse({ ...c, activeClaims: -1 }).success).toBe(false)
+    expect(ArchiveCounts.safeParse({ ...c, extra: 1 }).success).toBe(false)
+    expect(ArchiveCounts.safeParse({ openQuestions: 1 }).success).toBe(false)
+    expect(Project.shape.archivedAt.safeParse(null).success).toBe(true)
+    expect(Project.shape.archivedAt.safeParse('2026-12-12T10:00:00.000Z').success).toBe(true)
+    expect(Project.shape.archivedAt.safeParse(undefined).success).toBe(false)
+    expect(ProjectPatched.shape.archiveCounts.safeParse(c).success).toBe(true)
+    expect(ProjectPatched.shape.archiveCounts.safeParse(undefined).success).toBe(true)
+  })
+  it('GET /projects sorgusu includeArchived kabul eder (true/false)', () => {
+    expect(ProjectListQuery.parse({ includeArchived: 'true' }).includeArchived).toBe(true)
+    expect(ProjectListQuery.parse({ includeArchived: 'false' }).includeArchived).toBe(false)
+    expect(ProjectListQuery.parse({}).includeArchived).toBeUndefined()
+    expect(ProjectListQuery.safeParse({ includeArchived: 'yes' }).success).toBe(false)
   })
 })

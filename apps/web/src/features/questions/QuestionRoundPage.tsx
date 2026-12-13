@@ -1,3 +1,5 @@
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
@@ -31,6 +33,7 @@ export function QuestionRoundPage() {
   const [shownErr, setShownErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const guard = useArchivedGuard(round[0]?.projectId)
   if (round.length === 0) return <NotFound what="Soru turu" back={`/sorular${search}`} />
 
   const stateOf = (q: Question): InputState => states[q.id] ?? initialState(q)
@@ -82,6 +85,7 @@ export function QuestionRoundPage() {
 
   return (
     <>
+      <ArchiveBanner projectId={round[0]?.projectId} />
       <PageHeader title={title} meta={<Lozenge tone="q">Soru turu</Lozenge>} description={`${round.length} ilişkili soru birlikte gönderildi. Cevapladıklarınız ajana hemen iletilir; yarım bırakabilirsiniz.`} actions={<Link className={buttonClass({ variant: 'link' })} to={`/sorular${search}`}>Sorulara dön</Link>} />
       <div className="qa-round big" aria-label="Soru turu ilerlemesi">
         <div className="qa-round-head">
@@ -113,7 +117,7 @@ export function QuestionRoundPage() {
               {openish(q) ? (
                 <>
                   <Prose text={q.body} hideCode={customerView} />
-                  <AnswerInputs q={q} state={s} onChange={(p) => patch(q, p)} disabled={busy || customerView} tabOn={tabOn && q.status === 'open'} />
+                  <AnswerInputs q={q} state={s} onChange={(p) => patch(q, p)} disabled={busy || customerView || guard.archived} tabOn={tabOn && q.status === 'open'} />
                   {shownErr[q.id] && (
                     <p className="qa-error" role="alert">
                       {shownErr[q.id]}
@@ -139,10 +143,10 @@ export function QuestionRoundPage() {
       </div>
       {open.length > 0 && !customerView && (
         <div className="qa-round-bar">
-          <Button variant="primary" loading={busy} disabled={ready.length === 0} onClick={() => void sendReady()}>
+          <Button variant="primary" loading={busy} disabled={ready.length === 0 || guard.archived} aria-describedby={guard.bannerId} onClick={() => void sendReady()}>
             Hazır olanları gönder ({ready.length})
           </Button>
-          <Button variant="subtle" disabled={busy} onClick={() => void saveAll()}>
+          <Button variant="subtle" disabled={busy || guard.archived} aria-describedby={guard.bannerId} onClick={() => void saveAll()}>
             Taslağı kaydet
           </Button>
         </div>

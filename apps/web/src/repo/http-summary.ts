@@ -10,7 +10,7 @@ export function makeSummary(c: HttpClient): SummaryRepo {
   return {
     async projects(projects) {
       const r = await c.request('GET', `/projects/summary${scoped(projects)}`, { schema: ProjectsSummary })
-      return r.ok ? succeed(r.data.items) : r
+      return r.ok ? succeed(r.data.items.map((i) => ({ ...i, archived: 'archived' in i && i.archived === true ? true : undefined }))) : r
     },
     overview: (id) => c.request('GET', `/projects/${enc(id)}/overview`, { schema: ProjectOverview }),
     async cycles(projects) {

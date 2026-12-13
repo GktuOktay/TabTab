@@ -152,6 +152,11 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   addProjectLink: C(),
   removeProjectLink: C(),
   updateProject: C(),
+  // spec-0018 REQ-2: proje arşivleme yalnız CEO'dadır; ajan 403, MCP'de araç yok. `archiveProject`/`unarchiveProject` PATCH /projects/{id} durum
+  // değişiminin denetim adlarıdır; `readArchivePreview` arşiv önizlemesidir (salt okunur).
+  archiveProject: C(),
+  unarchiveProject: C(),
+  readArchivePreview: C({ mutating: false, audited: false }),
   completeExpectation: C(),
   createExpectation: A('write:issues'),
   markNotificationsRead: C({ mutating: false, audited: false }),

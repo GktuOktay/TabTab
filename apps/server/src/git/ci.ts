@@ -4,7 +4,7 @@ import { notFound } from '../core/errors.js'
 import type { WriteCtx } from '../core/tx.js'
 import type { Written } from '../core/tx.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
-import { Scope } from '../core/scope.js'
+import { Scope, isProjectArchived } from '../core/scope.js'
 import { AppError } from '../http/problem.js'
 import { mustProject } from '../work/common.js'
 import type { CiFetcher, RawCheck } from './ports.js'
@@ -134,7 +134,8 @@ export class GitCiService {
   }
 
   issueGit(p: Principal, ref: string) {
-    const issue = this.d.repo.issueByRef(Scope.of(p), ref)
+    // Kimlikle tek kayıt: arşivli projenin işini yalnız CEO açar (REQ-4).
+    const issue = this.d.repo.issueByRef(Scope.of(p).withArchived(), ref)
     if (!issue) throw notFound()
     const st = this.issueCi(issue.project_id, issue.id)
     const pulls = this.repo
@@ -187,6 +188,7 @@ export class GitCiService {
         continue
       }
       polled++
+      if (isProjectArchived(this.d.db, projectId)) break // ağ çağrısı sırasında arşivlenmiş olabilir: yazma yok
       if (checks.length === 0) continue
       const before = this.d.db.prepare('SELECT name, status, conclusion FROM git_check_run WHERE project_id = ? AND sha = ?').all(projectId, sha) as Array<{ name: string; status: string; conclusion: string | null }>
       const same = checks.length === before.length && checks.every((n) => before.some((b) => b.name === n.name && b.status === n.status && b.conclusion === n.conclusion))
@@ -207,11 +209,17 @@ export class GitCiService {
   }
 
   /** Zamanlanmış iş: GitHub deposu tanımlı tüm bağlantılar; biri başarısız olsa diğerleri sürer. */
-  async pollAll(): Promise<{ ok: number; failed: number }> {
-    if (!this.fetcher) return { ok: 0, failed: 0 }
+  async pollAll(): Promise<{ ok: number; failed: number; skipped: Array<{ projectId: string; result: 'skipped:project_archived' }> }> {
+    const skipped: Array<{ projectId: string; result: 'skipped:project_archived' }> = []
+    if (!this.fetcher) return { ok: 0, failed: 0, skipped }
     let ok = 0
     let failed = 0
     for (const r of this.d.db.prepare('SELECT project_id FROM git_connection WHERE github_repo IS NOT NULL').all() as Array<{ project_id: string }>) {
+      // Arşivli proje: ağa çıkılmaz, satır yazılmaz, hata günlüğü yok (REQ-11).
+      if (isProjectArchived(this.d.db, r.project_id)) {
+        skipped.push({ projectId: r.project_id, result: 'skipped:project_archived' })
+        continue
+      }
       try {
         await this.pollProject(r.project_id)
         ok++
@@ -219,6 +227,6 @@ export class GitCiService {
         failed++
       }
     }
-    return { ok, failed }
+    return { ok, failed, skipped }
   }
 }
