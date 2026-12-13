@@ -1,4 +1,5 @@
-import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, Lock } from 'lucide-react'

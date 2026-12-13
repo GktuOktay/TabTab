@@ -66,6 +66,11 @@ const BY_FIELD: Record<string, string> = {
   same_as_current: 'Yeni parola eskisiyle aynı olamaz.',
 }
 
+/** Saklanan sonuç/alt kod (ör. başarısız git eyleminin `result`'ı) için bilinen kullanıcı metni; bilinmiyorsa kodun kendisi. */
+export function textForCode(code: string): string {
+  return GIT_SUBCODE_TEXT[code] ?? BY_SUBCODE[code] ?? code
+}
+
 export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> & { errors?: Array<{ message: string }> } | null): string {
   if (p) {
     const git = p.subcode && GIT_SUBCODE_TEXT[p.subcode]

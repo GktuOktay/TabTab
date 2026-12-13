@@ -388,6 +388,8 @@ export interface ChatRefInfo {
   title: string
   status: string
   projectId: string
+  /** Kayıt arşivli bir projede (sunucu yalnız CEO'ya döner): düz metin + `archive.link.label`, bağlantı yok. */
+  archived?: true
 }
 
 export type ChatConvertInput =
@@ -642,6 +644,8 @@ export interface SearchPage {
   counts: Record<string, number>
   /** Sunucu eşleşmeyi sınırda kesti (spec-0018 K-5); `total` bu durumda alt sınırdır. Alan isteğe bağlı. */
   capped?: boolean
+  /** Eşleşmesi kesilen her tür (seçili olsun olmasın); bu türlerin sayısı alt sınırdır. Alan isteğe bağlı. */
+  cappedTypes?: string[]
 }
 export interface SearchRepo {
   /** Palet: ilk sayfa, kısa liste. */

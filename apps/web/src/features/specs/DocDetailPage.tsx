@@ -1,4 +1,5 @@
-import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { useStore } from '../../mocks/store'
 import { useScopedTo } from '../../mocks/scope'

@@ -167,7 +167,7 @@ describe('diyagramlar ve arama', () => {
     server.use(
       http.get(`${B}/search`, ({ request }) => {
         url = request.url
-        return HttpResponse.json({ items: [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', titleMarked: '[[Not]]', snippet: 'a [[b]] c', rank: -1, status: 'draft', date: AT, parentId: null }], total: 1, counts: { document: 1 }, capped: false })
+        return HttpResponse.json({ items: [{ type: 'document', id: D1, key: 'SR-DOK1', projectId: P1, title: 'Not', titleMarked: '[[Not]]', snippet: 'a [[b]] c', rank: -1, status: 'draft', date: AT, parentId: null }], total: 1, counts: { document: 1 }, capped: false, cappedTypes: [] })
       }),
     )
     const repo = make()

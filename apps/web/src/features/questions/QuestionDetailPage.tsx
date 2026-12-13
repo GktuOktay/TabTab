@@ -1,4 +1,5 @@
-import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'

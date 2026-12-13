@@ -286,6 +286,27 @@ describe('odak yönetimi (tasarım §odak)', () => {
   })
 })
 
+describe('odak çalınmaz (başka sekmeden arşivleme)', () => {
+  it('odak başka bir denetimdeyken proje arşivlenirse (kendi eylemimiz değil) odak olduğu yerde kalır', async () => {
+    render(<MemoryRouter initialEntries={['/projeler/sr']}><AppTree /></MemoryRouter>)
+    const tab = (await screen.findAllByRole('tab'))[0]!
+    act(() => tab.focus())
+    expect(document.activeElement).toBe(tab)
+    archiveStore()
+    await screen.findByRole('button', { name: t('archive.action.unarchive') })
+    expect(document.activeElement).toBe(tab)
+  })
+
+  it('odak gövdedeyken (hiçbir yerde değil) başka sekmeden arşivlenirse odak "Arşivden çıkar"a gider', async () => {
+    render(<MemoryRouter initialEntries={['/projeler/sr']}><AppTree /></MemoryRouter>)
+    await screen.findAllByRole('tab')
+    act(() => (document.activeElement as HTMLElement | null)?.blur())
+    archiveStore()
+    const undo = await screen.findByRole('button', { name: t('archive.action.unarchive') })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+  })
+})
+
 describe('arşivli spec sayfası: paragraf yorum düğmeleri (AC-9)', () => {
   it('etkin projede "yorum ekle" düğmeleri var; arşivlenince çizilmez', async () => {
     const id = useStore.getState().specs.find((x) => x.projectId === 'sr')!.id

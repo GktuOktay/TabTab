@@ -82,13 +82,23 @@ describe('arşivli kayda bağlantı (AC-9, D-5)', () => {
 describe('arama kesilmesi (REQ-13, K-5)', () => {
   const hit = { type: 'question', id: uid(11), key: 'Q-1', projectId: P1, title: 'Deneme', titleMarked: '[[Deneme]]', snippet: 'x', rank: 1, status: 'open', date: AT, parentId: null }
   it('capped:true iken search.capped ve "2000+" sayısı gösterilir', async () => {
-    server.use(http.get(`${B}/search`, () => HttpResponse.json({ items: [hit], total: 2000, counts: { question: 2000 }, capped: true })))
+    server.use(http.get(`${B}/search`, () => HttpResponse.json({ items: [hit], total: 2000, counts: { question: 2000 }, capped: true, cappedTypes: ['question'] })))
     await mount('/ara?q=deneme')
     expect(await screen.findByText(COPY['search.capped'].replace('{n}', '2000'))).toBeTruthy()
     expect(screen.getByText(/2000\+ sonuç/)).toBeTruthy()
   })
+  it('capped:false ama başka türde kesilme: toplam düz sayı, yalnız kesilen tür sekmesi "2000+"', async () => {
+    const h2 = { ...hit, type: 'document', id: uid(13), key: 'D-1' }
+    server.use(http.get(`${B}/search`, () => HttpResponse.json({ items: [hit, h2], total: 2, counts: { question: 2000, document: 1 }, capped: false, cappedTypes: ['question'] })))
+    await mount('/ara?q=deneme&type=document')
+    await screen.findByText(/2 sonuç/)
+    expect(screen.queryByText(/2000\+ sonuç/)).toBeNull()
+    const group = screen.getByRole('group', { name: 'Tür' })
+    expect(within(group).getByText('2000+')).toBeTruthy()
+    expect(within(group).getByText('1')).toBeTruthy()
+  })
   it('capped:false iken uyarı yok', async () => {
-    server.use(http.get(`${B}/search`, () => HttpResponse.json({ items: [hit], total: 1, counts: { question: 1 }, capped: false })))
+    server.use(http.get(`${B}/search`, () => HttpResponse.json({ items: [hit], total: 1, counts: { question: 1 }, capped: false, cappedTypes: [] })))
     await mount('/ara?q=deneme')
     await screen.findByText(/1 sonuç/)
     expect(screen.queryByText(/Çok sayıda eşleşme/)).toBeNull()

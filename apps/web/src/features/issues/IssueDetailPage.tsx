@@ -1,4 +1,5 @@
-import { ArchiveBanner, useArchivedGuard } from '../dashboard/archiveGuard'
+import { ArchiveBanner } from '../dashboard/archiveGuard'
+import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
