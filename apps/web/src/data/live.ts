@@ -128,6 +128,10 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
   // yenilenmiş olsa bile olay anında taban ile karşılaştırılır; böylece eski liste/ayrıntı/özet/sayaç kalmaz.
   let projBase: ProjSnap = projectSnapshot(qc).snap
   let baseHasList = projectSnapshot(qc).hasList
+  // Bağlandıktan sonra listeden tabana ilk kez giren proje kimlikleri: bu projenin `project` olayı geniş yenilemeyi TEK kez
+  // zorlar (yeni proje; belge bağları dahil), kimlik düşer. Bağlanırken tabanda olan projeler buraya girmez.
+  const newIds = new Set<string>()
+  let forceWide = false
   const unsub = qc.getQueryCache().subscribe((ev) => {
     const q = ev.query
     // Ilk veri: liste tabana ilk kez giriyorsa ya da yeni bir ayrıntı sorgusu bağlandıysa tabana yalnız eklenir (geniş yenileme yok).
@@ -136,7 +140,11 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     if (k.length === 1 && k[0] === keys.projects[0] && !baseHasList && Array.isArray(q.state.data)) {
       const cur = projectSnapshot(qc)
       baseHasList = cur.hasList
-      for (const [id, v] of cur.snap) if (!projBase.has(id)) projBase.set(id, v)
+      for (const [id, v] of cur.snap) {
+        if (projBase.has(id)) continue
+        projBase.set(id, v)
+        if (v.list) newIds.add(id)
+      }
     } else if (isProjectDetailKey(k)) {
       const e = idOf(q.state.data)
       if (e && !projBase.has(e.id)) projBase.set(e.id, { state: e.state, list: false })
@@ -148,6 +156,8 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     pending.clear()
     const check = projectCheck
     projectCheck = false
+    const force = forceWide
+    forceWide = false
     const runs = batch.map((k) => (k[0] === DOC_LINKS ? qc.invalidateQueries(docLinksFilter) : qc.invalidateQueries({ queryKey: k })))
     if (!check) return
     void Promise.all(runs).then(() => {
@@ -155,10 +165,11 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
       const cur = projectSnapshot(qc)
       // Liste yenilemesi başarısızsa (eski veri kalır) kontrol kaybolmasın: tabana dokunulmaz, geniş yenileme yapılır.
       const failed = qc.getQueryState(keys.projects)?.status === 'error'
-      if (failed || !baseHasList || projectsChanged(projBase, cur.snap)) {
+      if (failed || force || !baseHasList || projectsChanged(projBase, cur.snap)) {
         for (const k of WIDE_KEYS) void qc.invalidateQueries({ queryKey: k })
         void qc.invalidateQueries(docLinksFilter) // arşivlenen hedef çözümden düşer: bağ düz metne döner
         if (!failed) {
+          newIds.clear() // geniş yenileme her şeyi tazeledi
           projBase = cur.snap
           baseHasList = cur.hasList
         }
@@ -229,6 +240,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
         if (t === 'project') {
           queue(keys.projects)
           projectCheck = true
+          if (id && newIds.delete(id)) forceWide = true
         }
       }
     }
