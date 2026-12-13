@@ -67,7 +67,7 @@ export class DashboardService {
       questions: qIds.map((id) => this.s.questions.get(p, id).body),
       approvals: aIds.map((id) => this.s.approvals.get(p, id).body),
       expectations: eIds.map((id) => this.s.misc.getExpectation(p, id).body),
-      notifications: this.s.misc.listNotifications(p, { limit: 30, ...narrowed } as Parameters<MiscService['listNotifications']>[1]).items,
+      notifications: this.s.misc.listNotifications(p, { limit: 30 } as Parameters<MiscService['listNotifications']>[1], ids).items,
       delivered: this.s.planning.list('deliveries', p, { ...narrowed, 'f.status': ['delivered'], limit: 5 }).items,
       projects: this.projectStats(scope, today),
     }

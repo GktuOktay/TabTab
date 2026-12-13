@@ -265,7 +265,8 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'delete', path: '/views/{id}', tag: 'views', summary: 'Kayıtlı görünümü sil', auth: 'C', ok: { 204: null }, errors: [404] })
   add({ method: 'get', path: '/counters', tag: 'notifications', summary: 'Sayaçlar', auth: 'C', query: apr.CountersQuery, ok: { 200: apr.Counters } })
   add({ method: 'get', path: '/audit', tag: 'audit', summary: 'Denetim kayıtları', auth: 'CA', query: apr.ListAuditQuery, ok: { 200: apr.AuditPage } })
-  add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify } })
+  add({ method: 'get', path: '/audit/facets', tag: 'audit', summary: 'Denetim süzgeç seçenekleri (aktörler, eylemler)', auth: 'CA', ok: { 200: apr.AuditFacets } })
+  add({ method: 'get', path: '/audit/verify', tag: 'audit', summary: 'Denetim zincirini doğrula', auth: 'C', ok: { 200: apr.AuditVerify }, errors: [503], description: 'Tam zincir + çapa işçi iş parçacığında doğrulanır; eşzamanlı çağrılar tek çalışmaya katılır. İşçi yok/başarısızsa 503 (asla sahte ok:true).' })
   add({ method: 'get', path: '/records/{type}/{id}/chain', tag: 'records', summary: 'Neden zinciri', auth: 'CA', params: z.object({ type: z.string().min(1).max(32), id: Ulid }), ok: { 200: apr.Chain }, errors: [404] })
   /* ---------- WP-3: planlama kayıtları ---------- */
   const planRoutes = [

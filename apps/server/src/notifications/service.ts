@@ -133,6 +133,8 @@ export interface ListOptions {
   unreadOnly?: boolean
   kinds?: readonly NotificationKind[]
   limit?: number
+  /** Proje seçimi (CB-11): yalnız bu projelerin ve projesiz (`project_id` NULL) bildirimleri; LIMIT süzgeçten sonra uygulanır. Boş dizi = yalnız projesizler. */
+  projectIds?: readonly string[]
   /** Bu `createdAt:id` imlecinden eski kayıtlar. */
   before?: { createdAt: string; id: string }
 }
@@ -217,6 +219,10 @@ export class NotificationService {
     if (opts.kinds?.length) {
       where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`)
       params.push(...opts.kinds)
+    }
+    if (opts.projectIds) {
+      where.push(`(project_id IS NULL${opts.projectIds.length ? ` OR project_id IN (${opts.projectIds.map(() => '?').join(',')})` : ''})`)
+      params.push(...opts.projectIds)
     }
     if (opts.before) {
       where.push('(created_at < ? OR (created_at = ? AND id < ?))')

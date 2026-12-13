@@ -72,10 +72,11 @@ try {
   }
   await stopServer()
   say(`tohum başlıyor (${scaleName}): ${scale.projects} proje (${scale.archived} arşivli), ${scale.questions} soru, ${scale.issues} iş`)
-  const seeded = seedDatabase(env.TABTAB_DB_FILE, projects, scale, say)
+  const seeded = await seedDatabase(env.TABTAB_DB_FILE, projects, scale, say)
   const meta = seeded.meta
   await startServer()
   auth = await devLogin(port)
+  say(`tek harf (CB-7): "${meta.oneLetter}" (${meta.oneLetterWords} farklı sözcüğe önek)`)
 
   // ---- 5. ölçüm ----
   const active = projects.filter((p) => !p.archived)
@@ -102,6 +103,23 @@ try {
     rows.push({ name, threshold, n: lat.length, p50: pct(lat, 0.5), p95: pct(lat, 0.95), max: Math.max(...lat), errors, codes, capped, ...extra })
     say(`${name.padEnd(28)} p50 ${rows.at(-1).p50.toFixed(1).padStart(8)} p95 ${rows.at(-1).p95.toFixed(1).padStart(8)} ms  ${errors ? 'HATA ' + JSON.stringify(codes) : ''}`)
   }
+  // ---- denetim (spec 0020 CB-4). Sunucu tohumdan sonra yeni başladı: ilk facets isteği önbellek soğukken ölçülür (tek örnek) ----
+  const A = meta.audit
+  {
+    const first = await get('/api/v1/audit/facets')
+    rows.push({ name: 'audit_facets_first', threshold: 'audit_facets_first', n: 1, p50: first.ms, p95: first.ms, max: first.ms, errors: first.status === 200 ? 0 : 1, codes: { [first.status]: 1 } })
+    say(`audit_facets_first           ${first.ms.toFixed(1)} ms`)
+    const v = await get('/api/v1/audit/verify') // tam zincir (tohum geçerli mi): ok:true ve tüm satırlar
+    const vj = JSON.parse(v.text())
+    if (v.status !== 200 || vj.ok !== true || vj.checked < A.rows) throw new Error(`tohum zinciri geçersiz ya da eksik: ${v.status} ${v.text().slice(0, 200)}`)
+    say(`audit_verify (tek, rapor)    ${v.ms.toFixed(0)} ms, ${vj.checked} satır, ok`)
+    rows.push({ name: 'audit_verify_full', threshold: undefined, n: 1, p50: v.ms, p95: v.ms, max: v.ms, errors: 0, codes: { 200: 1 } })
+  }
+  await measure('audit_page', 'audit_page', () => '/api/v1/audit?limit=50')
+  await measure('audit_actor', 'audit_actor', () => `/api/v1/audit?actor=${enc(A.actor)}&limit=50`)
+  await measure('audit_search', 'audit_search', () => `/api/v1/audit?q=${enc(A.word)}&limit=50`)
+  await measure('audit_rare_action', 'audit_rare_action', () => `/api/v1/audit?action=${A.rareAction}&limit=50`)
+  await measure('audit_facets', 'audit_facets', () => '/api/v1/audit/facets')
   await measure('questions_list', 'questions_list', () => '/api/v1/questions?limit=50')
   await measure('questions_list_project', 'questions_list', () => `/api/v1/questions?project=${nextProj().code}&limit=50`)
   await measure('questions_list_open', 'questions_list', () => '/api/v1/questions?f.status=open&limit=50')
@@ -117,6 +135,8 @@ try {
   await measure('search_rare', undefined, () => `/api/v1/search?q=${meta.rare}`)
   await measure('search_mid', undefined, () => `/api/v1/search?q=${enc(W.mid)}`)
   await measure('search_common', 'search_common', () => `/api/v1/search?q=${enc(W.common)}`)
+  await measure('search_one_letter', 'search_one_letter', () => `/api/v1/search?q=${enc(meta.oneLetter)}`) // CB-7
+  await measure('search_two_words_one_letter', undefined, () => `/api/v1/search?q=${enc(W.mid + ' ' + meta.oneLetter)}`) // yalnız rapor: iki sözcük, sonuncusu tek harf
 
   // /healthz p95 en yaygın kelime aranırken (AC-14)
   {
@@ -141,6 +161,35 @@ try {
     await prober
     rows.push({ name: 'healthz_during_search', threshold: 'healthz_during_search', n: hz.length, p50: pct(hz, 0.5), p95: pct(hz, 0.95), max: Math.max(...hz), errors: hzErr, codes: {}, searches })
     say(`healthz_during_search        p95 ${pct(hz, 0.95).toFixed(1)} ms (${hz.length} örnek, ${searches} arama)`)
+  }
+  // /healthz p95 tam zincir doğrulanırken (CB-4): doğrulama işçide koşar, ana iş parçacığı serbest kalmalı
+  {
+    const hz = []
+    let hzErr = 0
+    let stop = false
+    const prober = (async () => {
+      while (!stop) {
+        const t = performance.now()
+        const r = await request(port, 'GET', '/healthz')
+        if (r.status !== 200) hzErr++
+        hz.push(r.ms)
+        const w = 20 - (performance.now() - t)
+        if (w > 0) await new Promise((r2) => setTimeout(r2, w))
+      }
+    })()
+    await new Promise((r2) => setTimeout(r2, 100))
+    let verifies = 0
+    let verifyBad = 0
+    const t0 = performance.now()
+    while (verifies < 2 || performance.now() - t0 < 3000) {
+      const v = await get('/api/v1/audit/verify')
+      verifies++
+      if (v.status !== 200 || JSON.parse(v.text()).ok !== true) verifyBad++
+    }
+    stop = true
+    await prober
+    rows.push({ name: 'healthz_during_audit_verify', threshold: 'healthz_during_audit_verify', n: hz.length, p50: pct(hz, 0.5), p95: pct(hz, 0.95), max: Math.max(...hz), errors: hzErr + verifyBad, codes: {}, searches: verifies })
+    say(`healthz_during_audit_verify  p95 ${pct(hz, 0.95).toFixed(1)} ms (${hz.length} örnek, ${verifies} doğrulama)`)
   }
   const evaluated = evaluate(rows).map((r) => (r.errors > 0 ? { ...r, pass: false } : r))
 
@@ -200,11 +249,13 @@ try {
     `- Makine: ${cpus()[0]?.model ?? '?'}, ${cpus().length} çekirdek, ${(totalmem() / 1024 ** 3).toFixed(0)} GB, ${platform()} ${release()}, Node ${process.version}; Docker dışı`,
     `- Yük/çekirdek: başta ${startLoad.toFixed(2)}, sonda ${endLoad.toFixed(2)} (sınır ${THRESHOLDS.maxLoadPerCore})`,
     `- Tohum: ${seeded.rows.question} soru, ${seeded.rows.issue} iş, ${seeded.rows.decision} karar, ${seeded.counts.comments} yorum, ${seeded.counts.options} şık, ${scale.projects} proje (${seeded.rows.archivedProjects} arşivli), sözlük ${seeded.distinctWords} kelime (Zipf 1,05), arama belgesi ${seeded.rows.searchDocs}`,
+    `- Denetim tohumu: ${meta.audit.rows} satır, geçerli zincir (sealAuditRecord; tam doğrulama ok); ölçüm aktörü ${meta.audit.actor}, arama sözcüğü ${meta.audit.word}, nadir eylem ${meta.audit.rareAction}`,
+    `- Tek harf (CB-7): \`${meta.oneLetter}\` (tohumda ${meta.oneLetterWords} farklı sözcüğe önek; en çok sözcüğe önek olan harf)`,
     `- Ölçüm: ${THRESHOLDS.warmup} ısınma + ${SAMPLES} örnek, tek istemci HTTP, 127.0.0.1; p95 eşik dosyası \`scripts/load/thresholds.json\`.`,
     '',
     '| Uç nokta | Eşik anahtarı | Örnek | p50 ms | p95 ms | Eşik ms | Sonuç | Not |',
     '|---|---|---|---|---|---|---|---|',
-    ...evaluated.map((r) => `| ${r.name} | ${r.threshold ?? '-'} | ${r.n} | ${f(r.p50)} | ${f(r.p95)} | ${r.limit ?? '-'} | ${r.pass === null ? 'eşiksiz' : r.pass ? 'geçti' : 'AŞILDI'} | ${r.errors ? 'hata ' + JSON.stringify(r.codes) : r.capped !== undefined ? 'capped=' + r.capped : r.searches ? r.searches + ' arama' : ''} |`),
+    ...evaluated.map((r) => `| ${r.name} | ${r.threshold ?? '-'} | ${r.n} | ${f(r.p50)} | ${f(r.p95)} | ${r.limit ?? '-'} | ${r.pass === null ? 'eşiksiz' : r.pass ? 'geçti' : 'AŞILDI'} | ${r.errors ? 'hata ' + JSON.stringify(r.codes) : r.capped !== undefined ? 'capped=' + r.capped : r.searches ? r.searches + (r.name.includes('verify') ? ' doğrulama' : ' arama') : ''} |`),
     '',
     `## Karma koşu (${mixed.clients} istemci, ${mixed.seconds.toFixed(0)} sn; eşiksiz, yalnız rapor)`,
     '',

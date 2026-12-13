@@ -8630,6 +8630,28 @@
         ],
         "additionalProperties": false
       },
+      "AuditFacets": {
+        "type": "object",
+        "properties": {
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "actors",
+          "actions"
+        ],
+        "additionalProperties": false
+      },
       "AuditVerify": {
         "type": "object",
         "properties": {
@@ -31650,18 +31672,24 @@
           {
             "schema": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Virgüllü aktör listesi (en çok 20). Ajan çağırırsa yok sayılır: yalnız kendi satırları."
             },
             "required": false,
+            "description": "Virgüllü aktör listesi (en çok 20). Ajan çağırırsa yok sayılır: yalnız kendi satırları.",
             "name": "actor",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
-              "maxLength": 64
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Virgüllü eylem listesi (en çok 20)."
             },
             "required": false,
+            "description": "Virgüllü eylem listesi (en çok 20).",
             "name": "action",
             "in": "query"
           },
@@ -31697,6 +31725,32 @@
             "required": false,
             "description": "ISO 8601 UTC",
             "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Özet, eylem, kayıt kimliği ve aktörde alt dize araması; yalnız son 50000 satırda."
+            },
+            "required": false,
+            "description": "Özet, eylem, kayıt kimliği ve aktörde alt dize araması; yalnız son 50000 satırda.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "at:desc",
+                "at:asc"
+              ],
+              "description": "Varsayılan: yeniden eskiye (seq)."
+            },
+            "required": false,
+            "description": "Varsayılan: yeniden eskiye (seq).",
+            "name": "sort",
             "in": "query"
           }
         ],
@@ -31744,12 +31798,62 @@
         }
       }
     },
+    "/audit/facets": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Denetim süzgeç seçenekleri (aktörler, eylemler)",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditFacets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/audit/verify": {
       "get": {
         "tags": [
           "audit"
         ],
         "summary": "Denetim zincirini doğrula",
+        "description": "Tam zincir + çapa işçi iş parçacığında doğrulanır; eşzamanlı çağrılar tek çalışmaya katılır. İşçi yok/başarısızsa 503 (asla sahte ok:true).",
         "security": [
           {
             "cookieAuth": [],
@@ -31778,6 +31882,16 @@
             }
           },
           "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

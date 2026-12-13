@@ -1,4 +1,6 @@
-import { isUlid } from '@tabtab/api-contract'
+import { createHash } from 'node:crypto'
+import { AUDIT_SEARCH_WINDOW, decodeCursor, encodeCursor, isUlid } from '@tabtab/api-contract'
+import { AppError } from '../http/problem.js'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
@@ -8,6 +10,7 @@ import type { Scope } from '../core/scope.js'
 
 // Beklenenler, denetim listesi, bağ zinciri, görünürlük (T-21). Okumalar `Scope` ile (§20.7).
 
+const badCursor = (): AppError => new AppError(400, 'bad_cursor', 'Bad cursor', 'The cursor is malformed.')
 const ECOLS = { project: 'e.project_id', visibility: 'e.visibility' }
 
 export interface ExpectationRow {
@@ -120,21 +123,41 @@ export class MiscRepo {
 
   /* ---------- denetim ---------- */
 
-  listAudit(f: { record?: string | undefined; actor?: string | undefined; action?: string | undefined; result?: string | undefined; from?: string | undefined; to?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<AuditRow> {
+  /**
+   * `actor`/`action`: tekil ya da virgüllü liste (en çok 20, `IN`). `q`: kaçışlı parametreli LIKE, yalnız `seq > floor`
+   * (`floor` = MAX(seq) - pencere; sayfalar arasında imleçle sabitlenir). Sıra: `seq` azalan; `sort=at:asc` ile artan.
+   * İmleç süzgeç+sıra parmak izine bağlıdır: değer dizisi `[anahtar, parmakİzi, taban]`.
+   */
+  listAudit(f: {
+    record?: string | undefined
+    actor?: string | string[] | undefined
+    action?: string | string[] | undefined
+    result?: string | undefined
+    from?: string | undefined
+    to?: string | undefined
+    q?: string | undefined
+    sort?: 'at:desc' | 'at:asc' | undefined
+    window?: number | undefined
+    cursor?: string | undefined
+    limit?: number | undefined
+  }): Page<AuditRow> {
     const sql: string[] = ['1 = 1']
     const params: unknown[] = []
+    const list = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : v.split(','))
     if (f.record) {
       const [t, id] = f.record.includes(':') ? (f.record.split(':', 2) as [string, string]) : [null, f.record]
       sql.push(t ? 'a.record_type = ? AND a.record_id = ?' : 'a.record_id = ?')
       params.push(...(t ? [t, id] : [id]))
     }
-    if (f.actor) {
-      sql.push('a.actor_id = ?')
-      params.push(f.actor)
+    const actors = list(f.actor)
+    if (actors.length) {
+      sql.push(`a.actor_id IN (${actors.map(() => '?').join(', ')})`)
+      params.push(...actors)
     }
-    if (f.action) {
-      sql.push('a.action = ?')
-      params.push(f.action)
+    const actions = list(f.action)
+    if (actions.length) {
+      sql.push(`a.action IN (${actions.map(() => '?').join(', ')})`)
+      params.push(...actions)
     }
     if (f.result) {
       sql.push('a.result = ?')
@@ -148,7 +171,53 @@ export class MiscRepo {
       sql.push('a.at <= ?')
       params.push(f.to)
     }
-    return runPage<AuditRow>({ db: this.db, select: 'SELECT a.seq, a.id, a.at, a.actor_id, a.action, a.record_type, a.record_id, a.result, a.reason, a.summary FROM audit_event a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys: [{ expr: 'a.seq', dir: 'desc' }], cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as AuditRow[] })
+    const fp = createHash('sha256').update(JSON.stringify([f.record ?? null, actors, actions, f.result ?? null, f.from ?? null, f.to ?? null, f.q ?? null, f.sort ?? null])).digest('hex').slice(0, 16)
+    let cursor = f.cursor
+    let floor: number | null = null
+    if (cursor !== undefined) {
+      const d = decodeCursor(cursor)
+      if (!d.ok || d.values.length !== 3 || d.values[1] !== fp || typeof d.values[2] !== 'number') throw badCursor()
+      floor = d.values[2]
+      cursor = encodeCursor([d.values[0]!], d.id)
+    }
+    if (f.q !== undefined) {
+      if (floor === null) floor = Math.max(((this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m) - (f.window ?? AUDIT_SEARCH_WINDOW), 0)
+      sql.push('a.seq > ?')
+      params.push(floor)
+      const like = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      sql.push("(a.summary LIKE ? ESCAPE '\\' OR a.action LIKE ? ESCAPE '\\' OR a.record_id LIKE ? ESCAPE '\\' OR a.actor_id LIKE ? ESCAPE '\\')")
+      params.push(like, like, like, like)
+    }
+    // Kayıt yalnız eklenir: zaman sırası zincir sırasıdır (`seq`). `at` indeksi yok, `at` ile sıralamak bütün tabloyu sıralardı.
+    const keys = [{ expr: 'a.seq', dir: f.sort === 'at:asc' ? ('asc' as const) : ('desc' as const) }]
+    const page = runPage<AuditRow>({ db: this.db, select: 'SELECT a.seq, a.id, a.at, a.actor_id, a.action, a.record_type, a.record_id, a.result, a.reason, a.summary FROM audit_event a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor, limit: f.limit, map: (r) => r as unknown as AuditRow[] })
+    if (page.nextCursor !== null) {
+      const d = decodeCursor(page.nextCursor)
+      if (d.ok) page.nextCursor = encodeCursor([d.values[0]!, fp, floor ?? 0], d.id)
+    }
+    return page
+  }
+
+  /** Aktörler `(actor_id, at)` indeksinde gevşek tarama ile (O(aktör sayısı)). */
+  distinctActors(): string[] {
+    return (
+      this.db
+        .prepare('WITH RECURSIVE a(x) AS (SELECT MIN(actor_id) FROM audit_event UNION ALL SELECT (SELECT MIN(actor_id) FROM audit_event WHERE actor_id > a.x) FROM a WHERE a.x IS NOT NULL) SELECT x FROM a WHERE x IS NOT NULL ORDER BY x')
+        .all() as Array<{ x: string }>
+    ).map((r) => r.x)
+  }
+
+  maxAuditSeq(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
+  }
+
+  auditIdAt(seq: number): string | null {
+    return (this.db.prepare('SELECT id FROM audit_event WHERE seq = ?').get(seq) as { id: string } | undefined)?.id ?? null
+  }
+
+  /** `seq > after` aralığındaki `(aktör, eylem)` çiftleri ve son satırın kimliği (artımlı önbellek için). */
+  auditPairsAfter(after: number): Array<{ actor_id: string; action: string }> {
+    return this.db.prepare('SELECT actor_id, action FROM audit_event WHERE seq > ? GROUP BY actor_id, action').all(after) as Array<{ actor_id: string; action: string }>
   }
 
   lastAnchor(): { seq: number; at: string } | null {

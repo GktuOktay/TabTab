@@ -122,14 +122,26 @@ export const AuditEntry = z
     reason: z.string().nullable(),
   })
   .openapi('AuditEntry')
+/** `q` yalnız son bu kadar denetim satırında aranır (`seq > MAX(seq) - AUDIT_SEARCH_WINDOW`); ilk kullanıma önce bu pencere sınırlıdır. */
+export const AUDIT_SEARCH_WINDOW = 50_000
+export const AUDIT_CSV_MAX = 20
+const auditCsv = (what: string) =>
+  z
+    .string()
+    .min(1)
+    .max(2048)
+    .refine((v) => v.split(',').length <= AUDIT_CSV_MAX && v.split(',').every((x) => x.length > 0 && x.length <= 64), { message: `en çok ${AUDIT_CSV_MAX} ${what}, her biri 1-64 karakter` })
 export const ListAuditQuery = PageQuery.extend({
   record: z.string().max(64).optional(),
-  actor: Actor.optional(),
-  action: z.string().max(64).optional(),
+  actor: auditCsv('aktör').optional().openapi({ description: 'Virgüllü aktör listesi (en çok 20). Ajan çağırırsa yok sayılır: yalnız kendi satırları.' }),
+  action: auditCsv('eylem').optional().openapi({ description: 'Virgüllü eylem listesi (en çok 20).' }),
   result: z.enum(['ok', 'denied']).optional(),
   from: IsoDateTime.optional(),
   to: IsoDateTime.optional(),
+  q: z.string().min(1).max(100).optional().openapi({ description: `Özet, eylem, kayıt kimliği ve aktörde alt dize araması; yalnız son ${AUDIT_SEARCH_WINDOW} satırda.` }),
+  sort: z.enum(['at:desc', 'at:asc']).optional().openapi({ description: 'Varsayılan: yeniden eskiye (seq).' }),
 }).openapi('ListAuditQuery')
+export const AuditFacets = z.strictObject({ actors: z.array(z.string()), actions: z.array(z.string()) }).openapi('AuditFacets')
 export const AuditVerify = z
   .strictObject({
     ok: z.boolean(),
