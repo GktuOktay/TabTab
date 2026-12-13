@@ -166,7 +166,7 @@ describe('Belgeler: sunucu sayfaları, bağ çözümü, adresle açma (CB-9, CB-
   const docReqs = () => reqs.filter((u) => /\/documents(\?|$)/.test(u))
   const withBody = (md: string) => server.use(http.get(`${B}/documents/${D1}`, () => HttpResponse.json({ ...doc(), body: md, bodyHash: HASH }, { headers: { ETag: `W/"${D1}:2"` } })))
 
-  it('liste proje süzgeciyle ve limitle sunucudan istenir; /issues, /specs tam liste istemez; limitsiz /documents yok', async () => {
+  it('liste limitle istenir, tüm projeler kapsamdayken `project` gitmez; /issues, /specs tam liste istemez; limitsiz /documents yok', async () => {
     await mount('/belgeler')
     expect(await screen.findByText('Mimari notu')).toBeTruthy()
     const urls = docReqs()
@@ -174,9 +174,30 @@ describe('Belgeler: sunucu sayfaları, bağ çözümü, adresle açma (CB-9, CB-
     for (const u of urls) {
       const q = new URL(u).searchParams
       expect(q.get('limit')).toBeTruthy()
-      expect(q.get('project')).toBe(P1)
+      expect(q.has('project')).toBe(false)
     }
     expect(reqs.filter((u) => /\/(issues|specs)\?/.test(u) && /limit=200/.test(u)).length).toBe(0)
+  })
+
+  it('150 proje, hepsi kapsamda: istek `project` taşımaz ve liste çizilir', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => uid(200 + i))
+    server.use(http.get(`${B}/projects`, () => HttpResponse.json(page(many.map((id) => project(id))))))
+    await mount('/belgeler')
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    const urls = docReqs()
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) expect(new URL(u).searchParams.has('project')).toBe(false)
+  })
+
+  it('iki proje seçili: `project=` yalnız o iki kimliği taşır', async () => {
+    const P2 = uid(90)
+    const P3 = uid(91)
+    server.use(http.get(`${B}/projects`, () => HttpResponse.json(page([project(P1), project(P2), project(P3)]))))
+    await mount(`/belgeler?p=${P1},${P2}`)
+    expect(await screen.findByText('Mimari notu')).toBeTruthy()
+    const urls = docReqs()
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) expect(new URL(u).searchParams.get('project')).toBe([P1, P2].sort().join(','))
   })
 
   it('"Daha fazla yükle" ikinci sayfayı cursor ile ister ve ekler', async () => {

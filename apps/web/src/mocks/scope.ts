@@ -53,6 +53,14 @@ export function useScope(): ScopeApi {
   return { scope, ids, projects, isAll: scope.length === 0, multi: ids.length > 1, single: ids.length === 1 ? ids[0] : null, setScope, toggle }
 }
 
+/** Adresteki `?p=` kapsama işlendi mi? İşlenmeden kapsama bağlı istek atılırsa süzgeçsiz bir ilk istek gider. */
+export function useScopeSettled(): boolean {
+  const [params] = useSearchParams()
+  const projects = useRawProjects().data
+  const scope = useStore((s) => s.scope)
+  return key(parseScope(params.get(SCOPE_PARAM), projects)) === key(scope)
+}
+
 /**
  * Kapsam ile URL `?p=` iki yönlü eşitlenir (AppShell bir kez çağırır).
  * URL'ye gelen dolu `?p=` kazanır (bağlantı paylaşımı, geri tuşu); `?p=` olmayan bir adrese gidilirse mevcut kapsam adrese yazılır;

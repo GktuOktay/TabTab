@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FileText } from 'lucide-react'
 import { useCustomerView, useRawProjects } from '../../data'
-import { useScope } from '../../mocks/scope'
+import { useScope, useScopeSettled } from '../../mocks/scope'
 import type { DiffLine, DocFull, DocSummary, ProposalInfo, VersionInfo } from '../../repo'
 import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Select, Skeleton, Tabs } from '../../ui'
 import { MarkdownView } from './MarkdownView'
@@ -168,10 +168,12 @@ function DocDetail({ doc, customer }: { doc: DocFull; customer: boolean }) {
 
 export function DocsHttpPage() {
   const { id } = useParams()
-  const { ids } = useScope()
+  const { ids, isAll } = useScope()
+  // Tüm projeler kapsamdayken `project` gönderilmez (yüzlerce kimlik CSV sınırını aşar, 422); yalnız gerçek seçim kimlik taşır.
   // Kapsam (proje kimlikleri) yüklenmeden istek gitmez: süzgeçsiz ilk istek olmasın.
   const projects = useRawProjects()
-  const list = useDocPage(ids, projects.status !== 'loading')
+  const settled = useScopeSettled()
+  const list = useDocPage(isAll ? [] : ids, projects.status !== 'loading' && settled)
   const one = useDoc(id)
   const customerView = useCustomerView()
   const rows = list.rows
