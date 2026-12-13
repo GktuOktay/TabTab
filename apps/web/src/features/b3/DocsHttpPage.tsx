@@ -3,14 +3,14 @@ import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FileText } from 'lucide-react'
-import { useCustomerView, useIssues, useSpecs } from '../../data'
+import { useCustomerView, useRawProjects } from '../../data'
 import { useScope } from '../../mocks/scope'
 import type { DiffLine, DocFull, DocSummary, ProposalInfo, VersionInfo } from '../../repo'
 import { Button, EmptyState, Lozenge, PageHeader, RelativeTime, Select, Skeleton, Tabs } from '../../ui'
 import { MarkdownView } from './MarkdownView'
 import { useGlossaryTerms } from '../glossary/useGlossaryTerms'
 import type { WikiTarget } from './wiki'
-import { useDoc, useDocActions, useDocBacklinks, useDocDiff, useDocList, useDocProposals, useDocVersions } from './hooks'
+import { useDoc, useDocActions, useDocBacklinks, useDocDiff, useDocLinks, useDocPage, useDocProposals, useDocVersions } from './hooks'
 import './b3.css'
 import { PageGuideButton } from '../tour/PageGuideButton'
 
@@ -69,11 +69,14 @@ export function VersionPicker({ versions, from, to, setFrom, setTo }: { versions
   )
 }
 
-function DocDetail({ doc, customer, targets }: { doc: DocFull; customer: boolean; targets: WikiTarget[] }) {
+function DocDetail({ doc, customer }: { doc: DocFull; customer: boolean }) {
   const guard = useArchivedGuard(doc.projectId)
   const [tab, setTab] = useState('metin')
   const glossary = useGlossaryTerms(doc.projectId, !customer).terms
   const [msg, setMsg] = useState('')
+  // [[bağ]] çözümü yalnız sunucunun kararı (`target` anahtarıyla); yüklenirken ve hatada hedef yok: bağlar düz metin kalır.
+  const links = useDocLinks(doc.id, doc.versionN)
+  const targets = useMemo<WikiTarget[]>(() => (links.data ?? []).map((l) => ({ kind: l.kind, id: l.id, key: l.key, title: l.title, target: l.target })), [links.data])
   const versions = useDocVersions(doc.id)
   const proposals = useDocProposals(doc.id)
   const backlinks = useDocBacklinks(doc.id)
@@ -166,28 +169,22 @@ function DocDetail({ doc, customer, targets }: { doc: DocFull; customer: boolean
 export function DocsHttpPage() {
   const { id } = useParams()
   const { ids } = useScope()
-  const list = useDocList()
+  // Kapsam (proje kimlikleri) yüklenmeden istek gitmez: süzgeçsiz ilk istek olmasın.
+  const projects = useRawProjects()
+  const list = useDocPage(ids, projects.status !== 'loading')
   const one = useDoc(id)
   const customerView = useCustomerView()
-  const issues = useIssues().data
-  const specs = useSpecs().data
-  const targets = useMemo<WikiTarget[]>(
-    () => [
-      ...(list.data ?? []).map((d) => ({ kind: 'doc' as const, id: d.id, key: d.key, title: d.title })),
-      ...issues.map((d) => ({ kind: 'issue' as const, id: d.id, key: d.key, title: d.title })),
-      ...specs.map((d) => ({ kind: 'spec' as const, id: d.id, key: d.key, title: d.title })),
-    ],
-    [list.data, issues, specs],
-  )
+  const rows = list.rows
 
-  const rows = useMemo(() => (list.data ?? []).filter((d) => !ids.length || ids.includes(d.projectId)), [list.data, ids])
   return (
     <>
       <PageHeader meta={<PageGuideButton id="belgeler" />} title="Belgeler" description="Sürümlü belgeler: her kayıt yeni bir sürüm üretir, ajan değişiklikleri öneri olarak gelir." />
       <div className="b3-split">
         <nav aria-label="Belge listesi">
-          {list.isPending ? (
+          {list.status === 'loading' ? (
             <Skeleton lines={4} />
+          ) : list.status === 'error' ? (
+            <p role="alert" className="small">Belge listesi yüklenemedi. Sayfayı yenileyin; sorun sürerse yöneticiye bildirin.</p>
           ) : rows.length === 0 ? (
             <EmptyState icon={FileText} title="Belge yok" description="Belgeleri ajanlar açar; repo senkronu ya da aktarım da belge getirir." />
           ) : (
@@ -207,6 +204,11 @@ export function DocsHttpPage() {
               ))}
             </ul>
           )}
+          {list.status === 'ready' && list.hasMore && (
+            <div className="u-margin-top-8">
+              <Button onClick={list.loadMore} disabled={list.fetching}>{list.fetching ? 'Yükleniyor…' : 'Daha fazla yükle'}</Button>
+            </div>
+          )}
         </nav>
         <div>
           {!id ? (
@@ -216,7 +218,7 @@ export function DocsHttpPage() {
           ) : one.isError || !one.data ? (
             <EmptyState title="Belge bulunamadı" description="Adres yanlış olabilir ya da belge görünür değil." />
           ) : (
-            <DocDetail key={`${one.data.id}:${one.data.versionN}`} doc={one.data} customer={customerView} targets={targets} />
+            <DocDetail key={`${one.data.id}:${one.data.versionN}`} doc={one.data} customer={customerView} />
           )}
         </div>
       </div>

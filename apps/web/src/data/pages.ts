@@ -52,7 +52,7 @@ async function unwrapPage<T>(p: Promise<Result<ListPage<T>>>): Promise<ListPage<
   return r.data
 }
 
-function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor: string | undefined) => Promise<Result<ListPage<T>>>, enabled: boolean): PagedList<T> {
+export function useInfinite<T>(queryKey: readonly unknown[], fetchPage: (cursor: string | undefined) => Promise<Result<ListPage<T>>>, enabled: boolean): PagedList<T> {
   const q = useInfiniteQuery({
     queryKey,
     enabled,

@@ -46,6 +46,9 @@ const EVENT_NAMES = ['counter', 'notification', 'message', 'record.changed', 'ma
 export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] })
 
 /** Arşivleme/geri alma/oluşturma her modülün listesini, ayrıntısını, özetini ve sayacını değiştirir (sunucu arşivlileri gizler). */
+/** Yalnız belge `[[bağ]]` sorguları (`['b3','doc',id,'links',n]`): belge gövdesi, sürümler ve diyagramlar değişmez. */
+const DOC_LINKS = 'b3:doc-links'
+const docLinksFilter = { queryKey: ['b3', 'doc'] as readonly unknown[], predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] === 'b3' && q.queryKey[1] === 'doc' && q.queryKey[3] === 'links' }
 const WIDE_KEYS: ReadonlyArray<readonly unknown[]> = [['list'], ['detail'], ['sum'], keys.counters]
 
 type ProjState = { state: string; list: boolean }
@@ -145,7 +148,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     pending.clear()
     const check = projectCheck
     projectCheck = false
-    const runs = batch.map((k) => qc.invalidateQueries({ queryKey: k }))
+    const runs = batch.map((k) => (k[0] === DOC_LINKS ? qc.invalidateQueries(docLinksFilter) : qc.invalidateQueries({ queryKey: k })))
     if (!check) return
     void Promise.all(runs).then(() => {
       if (disposed) return
@@ -154,6 +157,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
       const failed = qc.getQueryState(keys.projects)?.status === 'error'
       if (failed || !baseHasList || projectsChanged(projBase, cur.snap)) {
         for (const k of WIDE_KEYS) void qc.invalidateQueries({ queryKey: k })
+        void qc.invalidateQueries(docLinksFilter) // arşivlenen hedef çözümden düşer: bağ düz metne döner
         if (!failed) {
           projBase = cur.snap
           baseHasList = cur.hasList
@@ -207,6 +211,7 @@ export function connectLive(qc: QueryClient, o: ConnectOptions = {}): () => void
     } else if (type === 'record.changed') {
       const t = String(data.type ?? '')
       const id = String(data.id ?? '')
+      if (t === 'issue' || t === 'spec' || t === 'document') queue([DOC_LINKS]) // bağ hedefi oluştu/adı değişti/arşivlendi
       queue(['dashboard']) // Pano özeti kayıt değişikliklerinden (soru, onay, beklenen, iş, teslim...) etkilenir
       if (t === 'channel') queue(chatKeys.channels)
       // WP-4: iş kilidi/ajan değişince Ajanlar masası ve iş satırı rozetleri yenilenir.

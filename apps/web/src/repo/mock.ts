@@ -322,6 +322,8 @@ export function createMockRepo(): Repo {
     // B3: mock modunda belge ve diyagram ekranları doğrudan store'u kullanır; bu modüller yalnız http içindir.
     docs: {
       list: UNSUPPORTED,
+      page: UNSUPPORTED,
+      links: UNSUPPORTED,
       get: UNSUPPORTED,
       versions: UNSUPPORTED,
       diff: UNSUPPORTED,

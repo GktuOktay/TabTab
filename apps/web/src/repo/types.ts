@@ -493,8 +493,20 @@ export interface ProposalInfo {
   body: string
 }
 
+/** `GET /documents/:id/links`: sunucunun çözdüğü `[[bağ]]` hedefi (`target` = normLink(ham metin)). */
+export interface DocLinkInfo {
+  target: string
+  kind: 'doc' | 'issue' | 'spec'
+  id: string
+  key: string
+  title: string
+}
 export interface DocsRepo {
   list(): Promise<Result<DocSummary[]>>
+  /** Sunucu sayfası (`project` CSV süzgeci, `limit`, `cursor`, `total`). */
+  page: PageFn<DocSummary>
+  /** Belgenin çözülmüş `[[bağ]]` hedefleri (çözüm yalnız sunucuda). */
+  links(id: string): Promise<Result<DocLinkInfo[]>>
   get(id: string): Promise<Result<DocFull>>
   versions(id: string): Promise<Result<VersionInfo[]>>
   diff(id: string, from?: number, to?: number): Promise<Result<DocDiff>>
