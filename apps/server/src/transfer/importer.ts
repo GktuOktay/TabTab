@@ -447,9 +447,8 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
       if (pub.created) created.add(j.sha)
       if (pub.reused) res.reused++
       else res.written++
-    } catch (e) {
-      await rm(tmp, { force: true })
-      throw e
+    } finally {
+      await rm(tmp, { force: true }) // `link` geçici dosyayı yerinde bırakır: başarıda da silinir
     }
   }
   return res

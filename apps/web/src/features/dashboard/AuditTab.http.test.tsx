@@ -42,6 +42,7 @@ const mk = (n: number): Row => ({
 })
 const ALL: Row[] = Array.from({ length: 250 }, (_, i) => mk(i + 1)).reverse()
 
+let data: Row[] = ALL
 let calls: URL[] = []
 let verifyCalls = 0
 let delayMs = 0
@@ -53,6 +54,7 @@ let verifyBody: () => Response = () => HttpResponse.json({ ok: true, checked: 25
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 beforeEach(() => {
+  data = ALL
   calls = []
   verifyCalls = 0
   delayMs = 0
@@ -77,7 +79,7 @@ beforeEach(() => {
       const sp = url.searchParams
       const cursor = sp.get('cursor')
       if (cursor && page2Fail) return problemResponse(500, 'internal')
-      let rows = ALL
+      let rows = data
       const act = sp.get('action')
       if (act) rows = rows.filter((r) => act.split(',').includes(r.action))
       const q = sp.get('q')
@@ -120,6 +122,17 @@ describe('denetim sekmesi (http): sunucu sayfaları', () => {
     const sent = decodeCursor(calls.at(-1)?.searchParams.get('cursor') ?? '')
     expect(sent.ok && sent.values[0]).toBe(100)
     expect(calls.every((u) => u.pathname.endsWith('/audit'))).toBe(true)
+  })
+
+  it('5.000 kayıtta çalışır: ilk açılışta tek sayfa istenir, "Kayıt yok." çıkmaz, ikinci sayfa eklenir', async () => {
+    data = Array.from({ length: 5000 }, (_, i) => mk(i + 1)).reverse()
+    await mount()
+    await waitFor(() => expect(rowsOf()).toBe(100))
+    expect(screen.getByText(/100 \/ 5\.000 kayıt/)).toBeTruthy()
+    expect(screen.queryByText('Kayıt yok.')).toBeNull()
+    expect(calls).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla yükle' }))
+    await waitFor(() => expect(rowsOf()).toBe(200))
   })
 
   it('süzgeç sunucuya gider, ilk sayfadan başlar; yeni sonuç gelene dek önceki satırlar kalır ("Kayıt yok." çıkmaz)', async () => {

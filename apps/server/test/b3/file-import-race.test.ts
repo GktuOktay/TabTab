@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync } from 'node:fs'
+import { copyFileSync, readdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuditService } from '../../src/audit/service.js'
 import { FileStore } from '../../src/files/store.js'
@@ -161,6 +162,18 @@ describe('yükleme x içe aktarma yarışı', () => {
     const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
     expect(res.some((r) => r.status === 'failed')).toBe(true)
     expect(store().has(sha(PNG))).toBe(false)
+    expect(store().heldCount()).toBe(0)
+  })
+
+  it('başarılı içe aktarma: bayt iner, geçici dosya kalmaz', async () => {
+    p = await pair()
+    const s = await seed(p.src)
+    const path = await exportTo(p.src, p.dir, [s.project.id as string])
+    const sess = await prepare(path)
+    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    expect(res.some((r) => r.status === 'applied')).toBe(true)
+    expect(await download(PNG)).toBe(200)
+    expect(readdirSync(dirname(store().path(sha(PNG))))).toEqual([sha(PNG)])
     expect(store().heldCount()).toBe(0)
   })
 
