@@ -18,7 +18,7 @@ test('Tab: cevap alanında hayalet öneri görünür, Tab kabul eder, yazmak kap
   const p = await api.project(projectCode('TG'))
   const q = await ask(api, p.id, 'Hangi veritabanı? (hayalet)')
   await ceo.goto(`/sorular/${q.id}`)
-  const box = ceo.getByLabel('Yorum (isteğe bağlı)')
+  const box = ceo.getByLabel('Kendi cevabım')
   await expect(box).toHaveAttribute('placeholder', 'SQLite, çünkü basit ve yeterli')
   await expect(ceo.getByText('⇥ öneriyi kabul et')).toBeVisible()
 
@@ -31,7 +31,7 @@ test('Tab: cevap alanında hayalet öneri görünür, Tab kabul eder, yazmak kap
 
   // Yazmak öneriyi kapatır (yeni sayfa yükü, boş alan).
   await ceo.reload()
-  const box2 = ceo.getByLabel('Yorum (isteğe bağlı)')
+  const box2 = ceo.getByLabel('Kendi cevabım')
   await expect(ceo.getByText('⇥ öneriyi kabul et')).toBeVisible()
   await box2.focus()
   await ceo.keyboard.type('x')

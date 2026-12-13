@@ -312,3 +312,48 @@ describe('yedek yoklama (fallbackInterval)', () => {
     expect(mock.fallbackInterval()).toBe(false)
   })
 })
+
+describe('belge bağ sorguları (CB-9)', () => {
+  const mount = () => {
+    const n = { links: 0, body: 0, diagram: 0 }
+    const watch = (key: readonly unknown[], k: keyof typeof n) => new QueryObserver(qc, { queryKey: key, staleTime: Infinity, queryFn: async () => (n[k]++, k) }).subscribe(() => undefined)
+    const subs = [watch(['b3', 'doc', 'D1', 'links', 2], 'links'), watch(['b3', 'doc', 'D1'], 'body'), watch(['b3', 'diagram', 'G1'], 'diagram')]
+    return { n, subs }
+  }
+  it('iş/spec/belge olayı yalnız bağ sorgularını bir kez yeniler; soru olayı ve belge gövdesi/diyagram yenilenmez', async () => {
+    const stop = connectLive(qc, { url: '/api/v1/events', EventSourceImpl: ES })
+    const es = FakeES.all[0]!
+    es.emit('ready')
+    const { n, subs } = mount()
+    await tick()
+    expect(n).toEqual({ links: 1, body: 1, diagram: 1 })
+    es.emit('record.changed', { type: 'question', id: 'Q1' })
+    await tick()
+    expect(n.links).toBe(1)
+    for (const t of ['issue', 'issue', 'spec', 'document']) es.emit('record.changed', { type: t, id: 'X' })
+    await tick()
+    expect(n).toEqual({ links: 2, body: 1, diagram: 1 })
+    subs.forEach((u) => u())
+    stop()
+  })
+  it('arşiv/proje durumu geniş yenilemesi de bağ sorgularını yeniler (arşivli hedef düz metne döner)', async () => {
+    let archived: string | null = null
+    const obs = new QueryObserver(qc, { queryKey: keys.projects, queryFn: async () => [{ id: 'P', archivedAt: archived, status: 'active' }] })
+    const unsubP = obs.subscribe(() => undefined)
+    await tick()
+    const stop = connectLive(qc, { url: '/api/v1/events', EventSourceImpl: ES })
+    const es = FakeES.all[0]!
+    es.emit('ready')
+    const { n, subs } = mount()
+    await tick()
+    archived = '2026-01-01'
+    es.emit('record.changed', { type: 'project', id: 'P' })
+    await tick()
+    await tick()
+    expect(n.links).toBe(2)
+    expect(n.body).toBe(1)
+    unsubP()
+    subs.forEach((u) => u())
+    stop()
+  })
+})

@@ -13,7 +13,7 @@ import { keyNumber, QUESTION_STATUS } from './labels'
 import { NotFound } from './Panels'
 import { Prose } from './Prose'
 import { AnswerInputs, AnswerValue, ChangeReports } from './typed'
-import { hasInput, initialState, isReady, isTyped, NONE, stateError, toDraft, type InputState } from './answerInput'
+import { hasInput, initialState, isReady, outgoingOf, stateError, toDraft, type InputState } from './answerInput'
 import './questions.css'
 
 // WP-12 (F-62): soru turu. Ajanın birlikte gönderdiği ilişkili sorular tek akışta; ilerleme çubuğu, yarım kalan tur taslakla saklanır
@@ -71,11 +71,9 @@ export function QuestionRoundPage() {
     setBusy(true)
     let sent = 0
     for (const q of ready) {
-      const s = stateOf(q)
-      const comment = s.comment.trim()
-      const r = isTyped(q)
-        ? await answerTyped(q.id, { value: s.typed!, ...(comment ? { comment } : {}) })
-        : await answerQuestion(q.id, { optionId: s.choice === NONE ? null : s.choice, custom: s.choice === NONE ? s.custom.trim() : undefined, comment })
+      const o = outgoingOf(q, stateOf(q))
+      if ('error' in o) break
+      const r = o.kind === 'typed' ? await answerTyped(q.id, o.input) : await answerQuestion(q.id, o.input)
       if (!r.ok) break
       sent++
     }

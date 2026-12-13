@@ -65,7 +65,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-6: iğne konuşması ve CEO işareti
       ['get', '/diagram-templates'], ['post', '/diagrams:from-template'], ['post', '/diagrams:from-compose'], ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       // WP-5: belge editörü
-      ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['post', '/render/dot'],
+      ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['get', '/documents/{id}/links'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
       ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['post', '/agent/runner-runs/start'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],

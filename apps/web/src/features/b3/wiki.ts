@@ -6,6 +6,8 @@ export interface WikiTarget {
   id: string
   key: string
   title: string
+  /** Sunucunun çözdüğü hedef (normLink(ham)); varsa çözüm yalnız buna bakar. */
+  target?: string
 }
 
 export const normLink = (s: string): string => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr')
@@ -20,12 +22,17 @@ export const KIND_NAME: Record<WikiKind, string> = { doc: 'Belge', issue: 'İş'
 export function buildResolver(targets: readonly WikiTarget[]): (text: string) => WikiTarget | undefined {
   const byKey = new Map<string, WikiTarget>()
   const byTitle = new Map<string, WikiTarget>()
+  const byTarget = new Map<string, WikiTarget>()
   for (const t of targets) {
+    if (t.target !== undefined) {
+      if (!byTarget.has(t.target)) byTarget.set(t.target, t)
+      continue
+    }
     if (t.key) byKey.set(normLink(t.key), t)
     const n = normLink(t.title)
     if (n && !byTitle.has(n)) byTitle.set(n, t)
   }
-  return (text) => byKey.get(normLink(text)) ?? byTitle.get(normLink(text))
+  return (text) => byTarget.get(normLink(text)) ?? byKey.get(normLink(text)) ?? byTitle.get(normLink(text))
 }
 
 export function filterTargets(targets: readonly WikiTarget[], query: string, limit = 8): WikiTarget[] {

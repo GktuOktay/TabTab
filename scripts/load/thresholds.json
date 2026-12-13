@@ -9,7 +9,8 @@
     "issues_by_status": 50,
     "questions_text_filter": 500,
     "search_common": 300,
-    "healthz_during_search": 350
+    "healthz_during_search": 350,
+    "doc_links": 100
   },
   "warmup": 1,
   "minSamples": 20,

@@ -173,12 +173,15 @@ export class QuestionService {
       if (!cur) throw notFound()
       guardProjectWrite(repo, cur)
       assertMatch(match, cur)
-      if ((cur.kind ?? 'single') !== 'single') throw validation({ path: 'kind', code: 'use_typed_answer' })
+      // CB-4: tipli soru yalnız CEO'nun kendi metniyle (custom, boş değil, optionId yok) bu yoldan cevaplanır; tipli değer satırı yazılmaz.
+      const typed = (cur.kind ?? 'single') !== 'single'
+      if (typed && (input.optionId != null || !input.custom?.trim())) throw validation({ path: 'kind', code: 'use_typed_answer' })
       unwrap(canAnswer(domainQuestion(this.d, cur), { optionId: input.optionId ?? null, ...(input.custom !== undefined ? { custom: input.custom } : {}), ...(input.comment !== undefined ? { comment: input.comment } : {}) }, ctx.principal))
       const now = clock.nowIso()
       // Cevap sırası küresel sayaçtan, aynı işlemde (§20.9 C-3); cevap bir kez yazılır (TR-5 `question_answer_once`).
       const seq = repo.nextCounter('*', 'answer')
       questions.insertAnswer({ questionId: cur.id, seq, optionId: input.optionId ?? null, custom: input.custom ?? null, comment: input.comment ?? null, at: now })
+      if (typed) questions.deleteDraft(cur.id)
       questions.update('question', cur.id, { status: 'answered', clarification: 0 }, now)
       notifications.markRecordRead('question', cur.id, ['soru'])
       notifications.notify({ event: 'info', title: `Cevaplandı: ${cur.title}`, meta: cur.key, projectId: cur.project_id, record: { type: 'question', id: cur.id, visibility: cur.visibility }, toPath: '/sorular', internalTitle: true })

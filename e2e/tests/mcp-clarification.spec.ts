@@ -17,7 +17,7 @@ test('spec-0005: "?" cevabı netleştirme sayılır → ajan yanıtlar → CEO k
     // CEO: şıksız serbest metin, "?" içeriyor → otomatik netleştirme notu.
     await ceo.goto(`/sorular/${q.s.id}`)
     await ceo.getByRole('radio', { name: 'Hiçbiri, şöyle olsun' }).check()
-    const ta = ceo.getByLabel('Nasıl olsun?')
+    const ta = ceo.getByLabel('Kendi cevabım')
     await ta.fill('Hangi ortamdan söz ediyorsunuz?')
     await expect(ceo.getByText('Netleştirme isteği olarak gönderilecek')).toBeVisible()
     // textarea içeriğe göre uzar: iç kaydırma yok

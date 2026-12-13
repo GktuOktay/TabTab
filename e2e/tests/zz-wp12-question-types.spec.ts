@@ -32,7 +32,7 @@ test('WP-12: soru turu (çoklu seçim + sıralama + sayı) -> Tab hayaleti, klav
     const kNum = num.s.key as string
 
     // Çoklu seçim: Tab hayaleti = önerilen şıklar + gerekçe; otomatik gönderilmez.
-    const mbox = sec(kMulti).getByLabel('Yorum (isteğe bağlı)')
+    const mbox = sec(kMulti).getByLabel('Kendi cevabım')
     await expect(mbox).toHaveAttribute('placeholder', 'E-posta ve Push yeterli')
     await mbox.focus()
     await ceo.keyboard.press('Tab')

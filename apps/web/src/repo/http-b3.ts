@@ -1,6 +1,6 @@
-import { CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z, BacklinkList, DocTemplateList, RenderDotResponse, DiagramTemplateList } from '@tabtab/api-contract'
+import { DocLinkList, CreateQuestionResponse, Diagram, DiagramDiff, DiagramMark, DiagramMarkList, DiagramPin, DiagramPinThreadList, PinMessage, DiagramPage, DiagramVersionList, Document, DocumentDiff, DocumentPage, DocumentVersionList, Proposal, ProposalList, SearchResponse, z, BacklinkList, DocTemplateList, RenderDotResponse, DiagramTemplateList } from '@tabtab/api-contract'
 import type { HttpClient } from './http-client'
-import { fetchAll } from './http-modules'
+import { fetchAll, fetchPage } from './http-modules'
 import { succeed, type DiagramFull, type DiagramsRepo, type DocFull, type DocsRepo, type DocSummary, type Result, type SearchHitInfo, type SearchRepo } from './types'
 
 // B3 HttpRepo modülleri (spec-0003): belgeler, diyagramlar, arama. Yanıtlar api-contract şemasıyla doğrulanır.
@@ -69,6 +69,11 @@ const diffQuery = (from?: number, to?: number): string => {
 export function makeDocs(c: HttpClient): DocsRepo {
   return {
     list: () => fetchAll(c, '/documents', DocumentPage, toSummary),
+    page: (params, cursor, limit) => fetchPage(c, '/documents', DocumentPage, toSummary, params, cursor, limit),
+    async links(id) {
+      const r = await c.request('GET', `/documents/${enc(id)}/links`, { schema: DocLinkList })
+      return r.ok ? succeed(r.data.items.map((l) => ({ target: l.target, kind: l.kind, id: l.id, key: l.key, title: l.title }))) : r
+    },
     async get(id) {
       const r = await c.request('GET', `/documents/${enc(id)}`, { schema: Document })
       return r.ok ? succeed(toDoc(r.data)) : r

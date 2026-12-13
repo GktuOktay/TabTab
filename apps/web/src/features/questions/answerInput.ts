@@ -1,17 +1,17 @@
 import { typedGhost, validateTypedValue, type DraftValue, type Question, type QuestionKind, type TypedValue } from '@tabtab/domain'
 import { ghostOf } from './recommend'
+import { bodyChoiceByLabel, bodyChoiceId, bodyChoicesOf, NONE, outgoing, type Outgoing } from './bodyChoices'
 
 // WP-12: tek soru için cevap girişi durumu (tüm türler). Detay sayfası ve soru turu sayfası aynı mantığı kullanır.
 
-export const NONE = 'none'
+export { NONE }
 
 export interface InputState {
   /** Tek seçim: seçilen şık kimliği, `none` ("Hiçbiri") ya da boş. */
   choice: string
-  /** `none` seçiliyken yazılan metin. */
-  custom: string
   /** Diğer türler: tipli değer (henüz girilmediyse null). */
   typed: TypedValue | null
+  /** "Kendi cevabım" metni: şıksızken cevabın kendisi, şıkla birlikte yorum. */
   comment: string
 }
 
@@ -21,16 +21,26 @@ export const isTyped = (q: Pick<Question, 'kind'>): boolean => kindOf(q) !== 'si
 /** Taslak varsa ondan, yoksa boş (tek seçimde önerilen şık hayalet olarak gelir, otomatik seçilmez). */
 export function initialState(q: Question): InputState {
   const d = q.draft
-  const empty: InputState = { choice: '', custom: '', typed: null, comment: d?.comment ?? '' }
+  const empty: InputState = { choice: '', typed: null, comment: d?.comment ?? '' }
   if (!d?.value) return empty
-  if (d.value.kind === 'single') return { ...empty, choice: d.value.optionId, custom: d.value.custom ?? '' }
-  return { ...empty, typed: d.value }
+  if (d.value.kind !== 'single') return { ...empty, typed: d.value }
+  const v = d.value
+  if (v.optionId !== NONE) return { ...empty, choice: v.optionId }
+  const label = bodyChoiceByLabel(q, v.custom ?? '')
+  if (label) return { ...empty, choice: label }
+  // etiketle eşleşmeyen "Hiçbiri" taslağı: metin "Kendi cevabım" alanına döner
+  return { ...empty, choice: NONE, comment: [v.custom ?? '', d.comment ?? ''].filter(Boolean).join('\n\n') }
 }
 
-/** Sunucuya kaydedilecek taslak: hiçbir şey girilmediyse boş değer. */
+/** Sunucuya kaydedilecek taslak: hiçbir şey girilmediyse boş değer. Gövde şıkkı `none` + etiket olarak saklanır (sunucu taslak kuralı değişmez). */
 export function toDraft(q: Question, s: InputState): { value: DraftValue | null; comment: string } {
   if (isTyped(q)) return { value: s.typed, comment: s.comment }
-  return { value: s.choice ? { kind: 'single', optionId: s.choice, ...(s.choice === NONE && s.custom ? { custom: s.custom } : {}) } : null, comment: s.comment }
+  if (!s.choice) return { value: null, comment: s.comment }
+  if (s.choice === NONE) return { value: { kind: 'single', optionId: NONE, ...(s.comment ? { custom: s.comment } : {}) }, comment: '' }
+  const i = Number(s.choice.startsWith('body:') ? s.choice.slice(5) : NaN)
+  const label = Number.isInteger(i) ? bodyChoicesOf(q)[i]?.label : undefined
+  if (s.choice === bodyChoiceId(i) && label !== undefined) return { value: { kind: 'single', optionId: NONE, custom: label }, comment: s.comment }
+  return { value: { kind: 'single', optionId: s.choice }, comment: s.comment }
 }
 
 export const hasInput = (q: Question, s: InputState): boolean => {
@@ -38,16 +48,17 @@ export const hasInput = (q: Question, s: InputState): boolean => {
   return d.value !== null || d.comment.trim() !== ''
 }
 
+/** Gönderilecek cevap (ya da hata): tek kaynak, bkz. `outgoing`. */
+export const outgoingOf = (q: Question, s: InputState): Outgoing =>
+  outgoing(q, s, (v) => {
+    const r = validateTypedValue(kindOf(q), q.typeSpec, q.options, v)
+    return r.ok ? '' : r.reason
+  })
+
 /** Boş dize = gönderilebilir. Sınırlar domain'deki sunucu kuralıyla aynıdır. */
 export function stateError(q: Question, s: InputState): string {
-  if (!isTyped(q)) {
-    if (!s.choice) return 'Bir şık seçin.'
-    if (s.choice === NONE && !s.custom.trim()) return 'Nasıl olmasını istediğinizi yazın.'
-    return ''
-  }
-  if (!s.typed) return kindOf(q) === 'ranking' ? 'Sırayı belirleyin: bir öğeyi taşıyın ya da "Bu sırayı onayla".' : 'Bir cevap girin.'
-  const r = validateTypedValue(kindOf(q), q.typeSpec, q.options, s.typed)
-  return r.ok ? '' : r.reason
+  const o = outgoingOf(q, s)
+  return 'error' in o ? o.error : ''
 }
 
 export const isReady = (q: Question, s: InputState): boolean => stateError(q, s) === ''
