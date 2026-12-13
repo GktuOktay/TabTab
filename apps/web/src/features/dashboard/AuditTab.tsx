@@ -1,71 +1,198 @@
-import { useMemo } from 'react'
-import { useAudit, useAuditVerify } from '../../data'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
+import { AUDIT_CSV_MAX, AUDIT_SEARCH_WINDOW } from '@tabtab/api-contract'
+import { AUDIT_PAGE_SIZE, useAuditFacets, useAuditRows, useAuditVerify, type AuditParams } from '../../data'
+import { dateBounds, csv } from '../../data/serverFilter'
 import type { AuditEvent } from '@tabtab/domain'
-import { applyFilter, DataTable, FilterBar, Lozenge, SortMenu, sortRows, useUrlFilter, useUrlSort, type Column, type FacetDef, type FilterSpec } from '../../ui'
-import type { SortOption } from '../../ui'
-import { fullDate } from '../../mocks/format'
+import { Button, FilterBar, Lozenge, Skeleton, SortMenu, useUrlFilter, useUrlSort, type FacetDef, type FilterState } from '../../ui'
+import type { SortOption, SortState } from '../../ui'
+import { fullDate, timeOfDay } from '../../mocks/format'
 
-const AUDIT_SORT: SortOption[] = [
-  { key: 'at', label: 'Zaman' },
-  { key: 'actor', label: 'Aktör' },
-  { key: 'action', label: 'Eylem' },
-  { key: 'result', label: 'Sonuç' },
+/** Sunucu yalnız zamana göre sıralar (`sort=at:asc|desc`); başka sütun menüde yok. */
+const AUDIT_SORT: SortOption[] = [{ key: 'at', label: 'Zaman' }]
+const DEFAULT: SortState = { key: 'at', dir: 'desc' }
+const MAX_Q = 100
+const DEBOUNCE_MS = 300
+const nf = new Intl.NumberFormat('tr-TR')
+const RESULTS = [
+  { value: 'ok', label: 'Başarılı' },
+  { value: 'denied', label: 'Reddedildi' },
 ]
-const ACC = {
-  at: (e: AuditEvent) => e.at,
-  actor: (e: AuditEvent) => e.actor,
-  action: (e: AuditEvent) => e.action,
-  result: (e: AuditEvent) => e.result,
-}
-const SPEC: FilterSpec<AuditEvent> = {
-  search: (e) => `${e.actor} ${e.action} ${e.recordType} ${e.recordId} ${e.summary}`,
-  facets: { actor: (e) => e.actor, action: (e) => e.action, result: (e) => e.result },
-  date: (e) => e.at,
-}
-const DEFAULT = { key: 'at', dir: 'desc' } as const
+const CSV_FACETS = [
+  { key: 'actor', noun: 'aktör' },
+  { key: 'action', noun: 'eylem' },
+] as const
 
-/** Ayarlar > Denetim: genel denetim kaydı (salt okunur; eklenir, değiştirilmez, silinmez). */
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
+}
+
+/** Süzgeç durumu -> sunucu sorgusu. Arama kırpılır ve 100 karaktere kesilir; aktör/eylem listesi 20 ile sınırlıdır. */
+function auditParams(filter: FilterState, q: string, sort: SortState): AuditParams {
+  const results = (filter.facets.result ?? []).filter((r) => RESULTS.some((o) => o.value === r))
+  return {
+    actor: csv(filter.facets.actor?.slice(0, AUDIT_CSV_MAX)),
+    action: csv(filter.facets.action?.slice(0, AUDIT_CSV_MAX)),
+    result: results.length === 1 ? results[0] : undefined,
+    q: q.trim().slice(0, MAX_Q) || undefined,
+    ...dateBounds(filter),
+    sort: `at:${sort.dir}`,
+  }
+}
+
+function VerifyLine() {
+  const v = useAuditVerify()
+  if (v.status === 'pending') return <p className="subtle" role="status">Zincir doğrulanıyor…</p>
+  if (v.status === 'ok') return <p className="subtle" role="status">{`Zincir doğrulandı (${nf.format(v.checked)} kayıt).`}</p>
+  if (v.status === 'broken') return <p className="dash-warn" role="alert">{`Zincir uyuşmazlığı: ${v.brokenAtSeq ? `#${v.brokenAtSeq} kaydında` : 'tespit edildi'}.`}</p>
+  return (
+    <p className="subtle" role="status">
+      Doğrulama yapılamadı.{' '}
+      <Button size="sm" variant="subtle" onClick={v.retry}>Doğrulamayı yeniden dene</Button>
+    </p>
+  )
+}
+
+const COLS: Array<{ key: string; header: string; small?: boolean }> = [
+  { key: 'at', header: 'Zaman' },
+  { key: 'actor', header: 'Aktör' },
+  { key: 'action', header: 'Eylem' },
+  { key: 'rec', header: 'Kayıt' },
+  { key: 'summary', header: 'Özet', small: true },
+  { key: 'result', header: 'Sonuç' },
+]
+
+function Row({ e }: { e: AuditEvent }) {
+  const summary = e.before !== null || e.after !== null ? `${e.summary} (${e.before ?? '—'} → ${e.after ?? '—'})` : e.summary
+  return (
+    <tr>
+      <td data-label="Zaman">{`${fullDate(e.at)} ${timeOfDay(e.at)}`}</td>
+      <td data-label="Aktör">{e.actor}</td>
+      <td data-label="Eylem">{e.action}</td>
+      <td data-label="Kayıt">{`${e.recordType} · ${e.recordId}`}</td>
+      <td data-label="Özet" className="hide-sm">{summary}</td>
+      <td data-label="Sonuç"><Lozenge tone={e.result === 'başarılı' ? 'done' : 'err'}>{e.result}</Lozenge></td>
+    </tr>
+  )
+}
+
+/** Ayarlar > Denetim: genel denetim kaydı (salt okunur; eklenir, değiştirilmez, silinmez). Süzgeç, arama ve sıra sunucuda; sayfalar "Daha fazla yükle" ile gelir. */
 export function AuditTab() {
-  const audit = useAudit().data
-  const verify = useAuditVerify().data
-  const [filter, setFilter] = useUrlFilter()
+  const [filter, setFilterRaw] = useUrlFilter()
   const [sort, setSort] = useUrlSort({ ...DEFAULT }, AUDIT_SORT.map((o) => o.key))
+  const [limitNote, setLimitNote] = useState<string | null>(null)
+  const q = useDebounced(filter.q, DEBOUNCE_MS)
+  const params = useMemo(() => auditParams(filter, q, sort), [filter, q, sort])
+  const list = useAuditRows(params)
+  const fac = useAuditFacets()
+
+  // Seçim üst sınırı: aşan değişiklik uygulanmaz, gerekçe görünür kalır (sunucu 20'den fazlasını 422 ile reddeder).
+  const setFilter = (next: FilterState) => {
+    for (const f of CSV_FACETS) {
+      if ((next.facets[f.key]?.length ?? 0) > AUDIT_CSV_MAX) {
+        setLimitNote(`En çok ${AUDIT_CSV_MAX} ${f.noun} seçilebilir; yeni seçim eklenmedi.`)
+        return
+      }
+    }
+    setLimitNote(null)
+    setFilterRaw(next)
+  }
+  const overUrl = CSV_FACETS.find((f) => (filter.facets[f.key]?.length ?? 0) > AUDIT_CSV_MAX)
+  const note = limitNote ?? (overUrl ? `En çok ${AUDIT_CSV_MAX} ${overUrl.noun} aranır; fazlası yok sayıldı.` : null)
+
   const facets = useMemo<FacetDef[]>(() => {
-    const uniq = (f: (e: AuditEvent) => string) => [...new Set(audit.map(f))].sort((a, b) => a.localeCompare(b, 'tr')).map((value) => ({ value }))
+    const opts = (all: string[], selected: string[] | undefined) => [...new Set([...all, ...(selected ?? [])])].map((value) => ({ value }))
     return [
-      { key: 'actor', label: 'Aktör', options: uniq((e) => e.actor) },
-      { key: 'action', label: 'Eylem', options: uniq((e) => e.action) },
-      { key: 'result', label: 'Sonuç', options: [{ value: 'başarılı' }, { value: 'reddedildi' }] },
+      { key: 'actor', label: 'Aktör', options: opts(fac.actors, filter.facets.actor) },
+      { key: 'action', label: 'Eylem', options: opts(fac.actions, filter.facets.action) },
+      { key: 'result', label: 'Sonuç', options: RESULTS },
     ]
-  }, [audit])
-  const rows = useMemo(() => sortRows(applyFilter(audit, filter, SPEC), sort, ACC), [audit, filter, sort])
-  const cols: Column<AuditEvent>[] = [
-    { key: 'at', header: 'Zaman', sortValue: (e) => e.at, render: (e) => fullDate(e.at) },
-    { key: 'actor', header: 'Aktör', sortValue: (e) => e.actor, render: (e) => e.actor },
-    { key: 'action', header: 'Eylem', sortValue: (e) => e.action, render: (e) => e.action },
-    { key: 'rec', header: 'Kayıt', render: (e) => `${e.recordType} · ${e.recordId}` },
-    { key: 'summary', header: 'Özet', hideOnSmall: true, render: (e) => (e.before !== null || e.after !== null ? `${e.summary} (${e.before ?? '—'} → ${e.after ?? '—'})` : e.summary) },
-    { key: 'result', header: 'Sonuç', sortValue: (e) => e.result, render: (e) => <Lozenge tone={e.result === 'başarılı' ? 'done' : 'err'}>{e.result}</Lozenge> },
-  ]
+  }, [fac.actors, fac.actions, filter.facets.actor, filter.facets.action])
+
+  const searching = Boolean(params.q)
+  const tooLong = filter.q.trim().length > MAX_Q
+  const { rows, total, status, stale, fetching, nextPageError } = list
+  const initialLoading = status === 'loading'
+  const failed = status === 'error' && !nextPageError
+  const empty = status === 'ready' && !stale && !fetching && rows.length === 0 && total === 0
+  const switching = stale && fetching
+  const asc = sort.dir === 'asc'
+
   return (
     <>
       <p className="subtle">Her CEO ve ajan eylemi burada kayıtlıdır; kayıtlar yalnız eklenir, değiştirilemez ve silinemez.</p>
-      <p className={verify.ok ? 'subtle' : 'dash-warn'} role="status">
-        {verify.ok ? `Zincir doğrulandı (${verify.checked} kayıt).` : `Zincir uyuşmazlığı: ${verify.brokenAtSeq ? `#${verify.brokenAtSeq} kaydında` : 'tespit edildi'}.`}
-      </p>
+      <VerifyLine />
       <FilterBar value={filter} onChange={setFilter} facets={facets} dateFilter searchLabel="Denetim kaydında ara" sort={<SortMenu value={sort} onChange={setSort} options={AUDIT_SORT} />} />
+      {note && <p className="dash-warn small" role="status">{note}</p>}
+      {fac.failed && <p className="subtle small">Aktör ve eylem seçenekleri okunamadı; liste etkilenmez.</p>}
+      {tooLong && <p className="subtle small" role="status">Arama en çok {MAX_Q} karakterdir; ilk {MAX_Q} karakter aranıyor.</p>}
+      {searching && <p className="subtle small">{`Arama yalnız son ${nf.format(AUDIT_SEARCH_WINDOW)} denetim satırında yapılır.`}</p>}
+
       <div className="u-margin-top-8">
-        <DataTable
-          caption="Denetim kaydı"
-          columns={cols}
-          rows={rows}
-          getRowId={(e) => e.id}
-          totalCount={audit.length}
-          sort={sort}
-          onSortChange={(s) => setSort(s)}
-          pageSizeKey="denetim"
-          empty={<p className="subtle u-padding-16">Kayıt yok.</p>}
-        />
+        {initialLoading && (
+          <div role="status" aria-label="Denetim kaydı yükleniyor">
+            <span className="sr-only">Denetim kaydı yükleniyor…</span>
+            {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} height={14} width={i % 2 ? '70%' : '90%'} />)}
+          </div>
+        )}
+        {failed && (
+          <div role="alert" className="empty">
+            <b>Denetim kaydı okunamadı.</b>
+            <div>
+              <Button onClick={list.retry} className="u-margin-top-8">Yeniden dene</Button>
+            </div>
+          </div>
+        )}
+        {empty && <p className="subtle u-padding-16">Kayıt yok.</p>}
+        {switching && <p className="subtle small" role="status">Süzgeç uygulanıyor…</p>}
+        {rows.length > 0 && (
+          <div aria-busy={fetching || undefined} className={fetching ? 'dt-busy' : undefined}>
+            <div className="dt-wrap">
+              <table className="dt">
+                <caption className="sr-only">Denetim kaydı</caption>
+                <thead>
+                  <tr>
+                    {COLS.map((c) =>
+                      c.key === 'at' ? (
+                        <th key={c.key} scope="col" className="sortable" aria-sort={asc ? 'ascending' : 'descending'}>
+                          <button type="button" onClick={() => setSort({ key: 'at', dir: asc ? 'desc' : 'asc' })}>
+                            {c.header}
+                            {asc ? <ArrowUp size={12} strokeWidth={1.75} aria-hidden="true" /> : <ArrowDown size={12} strokeWidth={1.75} aria-hidden="true" />}
+                          </button>
+                        </th>
+                      ) : (
+                        <th key={c.key} scope="col" className={c.small ? 'hide-sm' : undefined}>{c.header}</th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((e) => <Row key={e.id} e={e} />)}
+                </tbody>
+              </table>
+            </div>
+            <div className="dt-foot">
+              <span className="subtle small" aria-live="polite">{`${nf.format(rows.length)} / ${nf.format(total)} kayıt`}</span>
+            </div>
+          </div>
+        )}
+        {nextPageError && (
+          <div role="alert" className="u-margin-top-8">
+            <span>Sonraki kayıtlar yüklenemedi. </span>
+            <Button size="sm" onClick={list.retry}>Yeniden dene</Button>
+          </div>
+        )}
+        {list.hasMore && !nextPageError && rows.length > 0 && (
+          <div className="u-margin-top-8">
+            <Button onClick={list.loadMore} disabled={fetching}>{fetching && !stale ? 'Yükleniyor…' : 'Daha fazla yükle'}</Button>
+            <span className="subtle small"> {`Her seferinde en çok ${AUDIT_PAGE_SIZE} kayıt.`}</span>
+          </div>
+        )}
       </div>
     </>
   )

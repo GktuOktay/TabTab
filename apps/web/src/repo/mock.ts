@@ -1,8 +1,9 @@
-import type { NotifyPrefsValue, Spec } from '@tabtab/domain'
+import type { AuditEvent, NotifyPrefsValue, Spec } from '@tabtab/domain'
 import { DEFAULT_NOTIFY_PREFS, gateIndependence, hashBody, normalizePrefs } from '@tabtab/domain'
 import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
+import { applyAuditParams } from './auditParams'
 import { ulid } from './ulid'
 import { fail, succeed, type AgentAccount, type AgentToken, type ArchivePreview, type Project, type Repo, type SavedViewInfo, type SpecView } from './types'
 
@@ -250,8 +251,16 @@ export function createMockRepo(): Repo {
       externalTest: async () => succeed({ results: [] }),
     },
     audit: {
-      list: async () =>
-        succeed(st().audit),
+      page: async (params, cursor, limit = 100) => {
+        const all = applyAuditParams(st().audit, params)
+        const start = cursor ? Number(cursor) : 0
+        const next = start + limit
+        return succeed({ items: all.slice(start, next), nextCursor: next < all.length ? String(next) : null, total: all.length })
+      },
+      facets: async () => {
+        const uniq = (f: (e: AuditEvent) => string) => [...new Set(st().audit.map(f))].sort((a, b) => a.localeCompare(b, 'tr'))
+        return succeed({ actors: uniq((e) => e.actor), actions: uniq((e) => e.action) })
+      },
       verify: async () => succeed({ ok: true, checked: st().audit.length }),
     },
     counters: {

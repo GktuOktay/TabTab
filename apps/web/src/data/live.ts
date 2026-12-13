@@ -43,7 +43,7 @@ const EVENT_NAMES = ['counter', 'notification', 'message', 'record.changed', 'ma
  * Her şeyi yenile, AMA oturum sorgusunu (`me`) değil: `GET /me` CSRF belirtecini döndürür (rotateCsrf); olay kaynaklı toplu
  * yenileme bunu tetiklerse aynı oturumu paylaşan diğer istemcilerin belirteci düşer.
  */
-export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] })
+export const invalidateData = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.auditVerify[0] })
 
 /** Arşivleme/geri alma/oluşturma her modülün listesini, ayrıntısını, özetini ve sayacını değiştirir (sunucu arşivlileri gizler). */
 /** Yalnız belge `[[bağ]]` sorguları (`['b3','doc',id,'links',n]`): belge gövdesi, sürümler ve diyagramlar değişmez. */
