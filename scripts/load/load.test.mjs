@@ -99,7 +99,7 @@ test('yük çekirdek başına 1,5 üstündeyse çıkış 2; sandbox açılmaz', 
 
 test('küçük ölçekli uçtan uca koşu: çıkış 0, rapor yazıldı, sandbox ve çocuk süreç temizlendi', { timeout: 180000 }, () => {
   const report = join(scratch, 'rapor.md')
-  const r = spawnSync(process.execPath, [RUN, '--scale=small', '--mixed-seconds=2', `--report=${report}`], { encoding: 'utf8', timeout: 170000 })
+  const r = spawnSync(process.execPath, [RUN, '--scale=small', '--assume-load-per-core=0.1', '--mixed-seconds=2', `--report=${report}`], { encoding: 'utf8', timeout: 170000 })
   assert.equal(r.status, EXIT.PASS, r.stdout + r.stderr)
   const root = /sandbox: (\S+)/.exec(r.stdout)?.[1]
   assert.ok(root)
@@ -113,7 +113,7 @@ test('küçük ölçekli uçtan uca koşu: çıkış 0, rapor yazıldı, sandbox
 })
 
 test('SIGTERM: sandbox silinir, çocuk süreç ölür, çıkış 143', { timeout: 120000 }, async () => {
-  const p = spawn(process.execPath, [RUN, '--scale=small', `--report=${join(scratch, 'kesik.md')}`], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const p = spawn(process.execPath, [RUN, '--scale=small', '--assume-load-per-core=0.1', `--report=${join(scratch, 'kesik.md')}`], { stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   p.stdout.on('data', (d) => { out += d })
   for (let i = 0; i < 240 && !/server pid: \d+/.test(out); i++) await new Promise((r) => setTimeout(r, 250))

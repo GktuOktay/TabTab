@@ -111,6 +111,7 @@ test('Arşivleme: pencere, bayrak, her yüzeyde gizlenme, salt okunur kayıtlar,
   await expect(dialog).toBeHidden()
   expect((await api.call('GET', `/projects/${p.id}`)).json.status).toBe('active')
 
+  const openBefore = (await api.call('GET', '/counters')).json.questions as number
   // Onay: bayrak, afiş, odak gövdede kaybolmaz.
   await trigger.click()
   await dialog.getByRole('button', { name: 'Arşivle', exact: true }).click()
@@ -144,8 +145,9 @@ test('Arşivleme: pencere, bayrak, her yüzeyde gizlenme, salt okunur kayıtlar,
     await expect(ceo.getByRole('main')).toBeVisible()
     expect(await ceo.getByRole('main').innerText(), `${path} arşivliyi göstermemeli`).not.toContain(text)
   }
-  const counters = await api.call('GET', `/counters?project=${code}`)
-  expect(JSON.stringify(counters.json)).not.toMatch(/"questions":[1-9]/)
+  // Genel sayaç arşivli projeyi saymaz; CEO projeyi adıyla sorunca kendi açık sorusu sayılır (pano ile aynı kural, REQ-4).
+  expect((await api.call('GET', '/counters')).json.questions, 'genel sayaç arşivliyi saymamalı').toBe(openBefore - 1)
+  expect((await api.call('GET', `/counters?project=${code}`)).json.questions).toBe(1)
 
   // Süzgeç: açınca rozetli, URL'de kalır.
   await ceo.goto('/projeler')
