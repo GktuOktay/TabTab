@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -157,6 +157,24 @@ describe('CB-5/CB-7 sağlam tam yedek', () => {
     expect(w.withDb((db) => db.prepare("SELECT kind, spooled_at IS NOT NULL s FROM audit_anchor ORDER BY seq DESC LIMIT 1").get())).toEqual({ kind: 'sign', s: 1 })
   })
 
+  it('doğru baytlara işaret eden bağ, dosya sağlam sayılmaz: yerine düz dosya yazılır, bağın hedefine dokunulmaz', async () => {
+    const w = world()
+    const a = w.put(Buffer.from('birinci'))
+    w.write(2)
+    const bk = await w.backup()
+    const outside = join(w.dir, 'disarida')
+    writeFileSync(outside, 'birinci') // baytlar doğru
+    rmSync(w.at(a))
+    symlinkSync(outside, w.at(a))
+    const r = await w.restore(bk)
+    expect(r).toMatchObject({ status: 'restored', files: { total: 1, written: 1, present: 0, missing: 0 } })
+    expect(lstatSync(w.at(a)).isFile()).toBe(true)
+    expect(lstatSync(w.at(a)).isSymbolicLink()).toBe(false)
+    expect(readFileSync(w.at(a), 'utf8')).toBe('birinci')
+    expect(readFileSync(outside, 'utf8')).toBe('birinci')
+    expect(readdirSync(w.dir).includes('disarida')).toBe(true)
+  })
+
   it('dosyasız yedek: diskteki sağlam dosya eksik sayılmaz; eksik ad listelenir, denetim ve bildirimde yalnız sayı', async () => {
     const w = world()
     w.put(Buffer.from('duruyor'))
@@ -285,6 +303,88 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
     expect(err).toMatchObject({ name: 'RestoreError', code: 'archive_invalid' })
     expect(w.snap()).toBe(before)
     expect(existsSync(join(w.dir, 'kacak')) || existsSync('/etc/kacak')).toBe(false)
+  })
+
+  /** Arşivdeki veritabanını açıp `f` ile değiştirir; boyut ve özet manifestte yenilenir (özet geçerli kalır). */
+  const rewriteDb = (w: World, x: Parts, f: (db: Db) => void, raw?: (b: Buffer) => void): void => {
+    const p = join(w.dir, 'rewrite.db')
+    writeFileSync(p, gunzipSync(x.db))
+    const db = openDatabase(p)
+    f(db)
+    db.pragma('wal_checkpoint(TRUNCATE)')
+    db.close()
+    if (raw) {
+      const b = readFileSync(p)
+      raw(b)
+      writeFileSync(p, b)
+    }
+    const out = readFileSync(p)
+    x.db = gzipSync(out)
+    x.man.db = { size: out.length, sha256: sha(out) }
+  }
+
+  it('integrity_check geçmeyen ama denetim zinciri sağlam aday: integrity, hiçbir bayt değişmez', async () => {
+    const w = world()
+    w.put(A)
+    w.put(B)
+    w.write(3)
+    const evil = await build(w, (x) =>
+      rewriteDb(
+        w,
+        x,
+        (db) => {
+          db.exec('CREATE TABLE ek (a TEXT); CREATE INDEX ek_a ON ek (a)')
+          const ins = db.prepare('INSERT INTO ek VALUES (?)')
+          for (let i = 0; i < 200; i++) ins.run(`k${String(i).padStart(4, '0')}`)
+        },
+        (b) => {
+          const probe = openDatabase(join(w.dir, 'rewrite.db'), { readonly: true })
+          const root = (probe.prepare("SELECT rootpage r FROM sqlite_master WHERE name = 'ek_a'").get() as { r: number }).r
+          const size = probe.pragma('page_size', { simple: true }) as number
+          probe.close()
+          const page = b.subarray((root - 1) * size, root * size)
+          const i = page.indexOf('k0100')
+          page.write('k0999', i) // dizin sırası bozulur, tablo ve denetim zinciri dokunulmaz
+        },
+      ),
+    )
+    const chk = openDatabase(join(w.dir, 'rewrite.db'), { readonly: true })
+    expect(chk.pragma('integrity_check')).not.toEqual([{ integrity_check: 'ok' }]) // önkoşul: gerçekten bozuk, ama açılabiliyor
+    expect(verifyChain(chk).ok).toBe(true)
+    chk.close()
+    w.write(1)
+    const before = w.snap()
+    await expect(w.restore(evil, { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ name: 'RestoreError', code: 'integrity' })
+    expect(w.snap()).toBe(before)
+  })
+
+  it('denetim zinciri bozuk aday (özet geçerli): chain_broken, hiçbir bayt değişmez', async () => {
+    const w = world()
+    w.put(A)
+    w.put(B)
+    w.write(4)
+    const evil = await build(w, (x) => rewriteDb(w, x, (db) => {
+      db.exec('DROP TRIGGER IF EXISTS audit_event_no_update')
+      for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_event'").all() as Array<{ name: string }>) db.exec(`DROP TRIGGER "${t.name}"`)
+      db.prepare("UPDATE audit_event SET summary = 'degistirildi' WHERE seq = 2").run()
+    }))
+    w.write(1)
+    const before = w.snap()
+    await expect(w.restore(evil, { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ name: 'RestoreError', code: 'chain_broken', message: expect.stringContaining('yedekteki denetim zinciri bozuk') })
+    expect(w.snap()).toBe(before)
+  })
+
+  it('yedek klasöründe yer yoksa (veri klasöründe bol yer olsa da) no_space, hiçbir bayt değişmez', async () => {
+    const w = world()
+    w.put(A)
+    w.write(2)
+    const bk = await w.backup()
+    w.write(1)
+    const before = w.snap()
+    const MiB = 1024 * 1024
+    const err = await w.restore(bk, { acceptLoss: true, freeBytes: (d) => (d === w.p.backups ? 256 * MiB : 100_000 * MiB) }).catch((e: unknown) => e)
+    expect(err).toMatchObject({ name: 'RestoreError', code: 'no_space', message: expect.stringContaining('yedek klasöründe') })
+    expect(w.snap()).toBe(before)
   })
 
   it('tanınmayan içerik, boş alan yetersizliği ve eski gzip bombası da hiçbir şeyi değiştirmeden reddedilir', async () => {

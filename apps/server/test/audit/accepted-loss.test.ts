@@ -8,6 +8,7 @@ import { AuditService, type SealedAudit } from '../../src/audit/service.js'
 import {
   abandonedBranchCheck,
   computeLossBounds,
+  evaluateMarkers,
   lastCommonSeq,
   lostCount,
   markerKind,
@@ -361,5 +362,36 @@ describe('rastgele: yeniden yazma ve kesme asla gizlenmez', () => {
     // kesme: işaretsiz kısa aday, eski zincirin kayıtlı çapalarının hiçbirini gizleyemez
     const { e: cut } = candidate(old, 6, null)
     for (let k = 7; k <= 12; k++) expect(verifyAnchors(cut.db, logDir([line(k, rows[k - 1]!.hash, T(0), 'daily', `k${k}`, T(1))])).ok, `kes ${k}`).toBe(false)
+  })
+})
+
+describe('işaretin geri yükleme kaydına bağlanması', () => {
+  it('özet ve seq tutsa bile tek bir alanı değişen işaret `valid` olmaz', () => {
+    const { e: old } = oldChain(10)
+    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const r = restore!
+    const recv = T(30, 5)
+    const state = (l: string, db = c.db): string | undefined => {
+      const lines = readAnchorLog(logDir([l])).lines
+      return evaluateMarkers(db, lines)[0]?.state
+    }
+    expect(state(markerLine(r, 5, 10, recv))).toBe('valid') // taban çizgisi: değişmemiş işaret geçerli
+
+    // aynı seq+özetli, `restore` olmayan eylemli ama payload'u tutan satır (yalnız eylem farklı)
+    const other = new AuditService({ db: c.db, clock: domainClock(c.clock), ids: ulidIdGen(() => c.clock.now().getTime()) })
+    let notRestore!: SealedAudit
+    c.db.transaction(() => {
+      notRestore = other.append({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'createIssue', recordType: 'issue', recordId: 'x1', summary: 'sıradan', payload: { ...markerPayload(5, 10, false) } }, { anchor: false })
+    })()
+
+    const cases: Array<[string, string]> = [
+      ['eventId', line(r.seq, r.hash, r.at, markerKind(5, 10, false), 'baska-olay-kimligi', recv)],
+      ['at', line(r.seq, r.hash, T(31), markerKind(5, 10, false), r.id, recv)],
+      ['taban', line(r.seq, r.hash, r.at, markerKind(4, 10, false), r.id, recv)],
+      ['üst', line(r.seq, r.hash, r.at, markerKind(5, 9, false), r.id, recv)],
+      ['açıklanamayan', line(r.seq, r.hash, r.at, markerKind(5, 10, true), r.id, recv)],
+      ['eylem', line(notRestore.seq, notRestore.hash, notRestore.at, markerKind(5, 10, false), notRestore.id, recv)],
+    ]
+    for (const [alan, l] of cases) expect(state(l), alan).not.toBe('valid')
   })
 })

@@ -107,6 +107,8 @@ docker compose up -d
 
 Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa `docker compose down` yaz, veri ve iki çapa hacmini sil, baştan başla.
 
+Kaybı kabul eden bir geri yüklemeden hemen sonra ikinci bir geri yükleme gerekirse yaklaşık bir dakika bekle: çapa toplayıcı 30 saniyede bir çalışır, beklemezsen yanlış bir zincir alarmı (`/readyz` 503) çıkabilir. Bu alarm kayıt kaybı demek değildir.
+
 **Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 
 ## :user-check: Passkey (isteğe bağlı) {#passkey}

@@ -119,6 +119,17 @@ describe('CB-3 tutma, kalıntı, eşzamanlılık (karışık tür)', () => {
     expect(dailyDays.size).toBeLessThanOrEqual(KEEP_DAILY + 1) // + korunan en yeni full olabilir
   })
 
+  it('prune: en yeni full, tutma penceresinden eski olsa ve sonraki yedekler partial olsa da silinmez', async () => {
+    const m = make('2026-11-18T02:30:00.000Z')
+    const newestFull = 'daily-20261110.full.age' // 3 günlük pencerenin dışında
+    const names = [newestFull, 'daily-20261112.partial.age', 'daily-20261113.partial.age', 'daily-20261114.partial.age', 'daily-20261115.partial.age']
+    mkdirSync(m.backupDir, { recursive: true })
+    for (const n of names) writeFileSync(join(m.backupDir, n), 'x')
+    const removed = m.svc.prune()
+    expect(removed).toEqual(['daily-20261112.partial.age']) // eski gün gerçekten budanır
+    expect(readdirSync(m.backupDir).sort()).toEqual([newestFull, 'daily-20261113.partial.age', 'daily-20261114.partial.age', 'daily-20261115.partial.age'])
+  })
+
   it('yeni full aynı gün ve katmandaki db/partial dosyayı siler; tersi olmaz', async () => {
     const m = make()
     const filesDir = join(m.dir, 'files')

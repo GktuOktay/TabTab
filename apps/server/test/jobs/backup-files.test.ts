@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -185,6 +185,32 @@ describe('CB-2 eksik ve kurulamayan arşiv', () => {
     const r = await m.svc().run()
     expect(r.missing.find((x) => x.sha256 === s)).toBeDefined()
     expect(r.kind).toBe('partial')
+  })
+
+  it('boyutu tutan ama baytları farklı dosyalar (6 tane) listeleme aşamasında corrupt sayılır: arşiv yine partial kurulur, arşive girmezler', async () => {
+    // Yazım aşaması her turda yalnız ilk bozuğu yakalayıp baştan kurar (en çok 5 tur); listeleme hash'i olmazsa 6 bozuk dosya `files_failed` verir.
+    const m = make()
+    const good = m.put(Buffer.from('saglam'))
+    const bad = [0, 1, 2, 3, 4, 5].map((i) => m.put(Buffer.from(`dogru${i}`)))
+    for (const s of bad) writeFileSync(join(m.filesDir, s.slice(0, 2), s), 'YANLIS') // aynı boyut (6), farklı bayt
+    const r = await m.svc().run()
+    expect(r.kind).toBe('partial')
+    expect(r.reason).toBeNull()
+    expect(Object.fromEntries(r.missing.map((x) => [x.sha256, x.reason]))).toEqual(Object.fromEntries(bad.map((s) => [s, 'corrupt'])))
+    const zip = await m.open(r.file)
+    expect([...zip.entries.keys()].filter((k) => k.startsWith('files/'))).toEqual([fileEntryName(good)])
+  })
+
+  it('64 MiB üstü gerçek (seyrek) dosya, kayıtlı boyutu tutsa bile unreadable sayılır, arşive girmez', async () => {
+    const m = make()
+    const over = ARCHIVE_LIMITS.maxFileBytes + 1
+    const s = m.put(Buffer.from('kucuk'), { size: over })
+    truncateSync(join(m.filesDir, s.slice(0, 2), s), over) // seyrek: diskte yer tutmaz, boyut kayıtla aynı
+    const r = await m.svc().run()
+    expect(statSync(join(m.filesDir, s.slice(0, 2), s)).size).toBe(over)
+    expect(r.missing).toEqual([{ sha256: s, reason: 'unreadable' }])
+    const zip = await m.open(r.file)
+    expect([...zip.entries.keys()].filter((k) => k.startsWith('files/'))).toEqual([])
   })
 
   it('veritabanı yedeklenemezse hata, eskiler silinmez', async () => {
