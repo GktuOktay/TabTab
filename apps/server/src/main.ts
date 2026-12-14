@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import { buildApp } from './app.js'
 import { ConfigError, loadConfig } from './config.js'
 import { assertProxyTrust, proxyTrustReadyCheck, ProxyTrustError } from './http/proxy-guard.js'
@@ -8,6 +9,7 @@ import { AuditService } from './audit/service.js'
 import { FileAnchorSpool } from './audit/anchor-spool.js'
 import { anchorReadyCheck, auditChainReadyCheck } from './audit/ready.js'
 import { AgeCli } from './backup/age.js'
+import { cleanupLeftovers } from './backup/archive.js'
 import { BackupService } from './backup/service.js'
 import { JobRunner } from './jobs/runner.js'
 import { standardJobs } from './jobs/standard.js'
@@ -62,8 +64,11 @@ async function main(): Promise<void> {
 
   // Ağır işler worker_threads içinde (A-10); zamanlayıcı yalnız tetikler.
   const backup = config.backupDir
-    ? new BackupService({ dbPath: config.dbFile, backupDir: config.backupDir, clock: systemClock, encryptor: new AgeCli({ bin: config.ageBin, recipientsFile: config.backupRecipients }), exec: workerExecutor, logger })
+    ? new BackupService({ dbPath: config.dbFile, backupDir: config.backupDir, clock: systemClock, encryptor: new AgeCli({ bin: config.ageBin, recipientsFile: config.backupRecipients }), exec: workerExecutor, logger, filesDir: config.filesDir, appVersion: config.version })
     : null
+  // Açılış temizliği: 6 saatten eski `.tmp-*`/`.restore-*` kalıntısı; takas öncesi kesilmiş geri yükleme adayı (`.restore-*`, veri klasöründe) yaşa bakmadan.
+  backup?.cleanup()
+  cleanupLeftovers(dirname(config.dbFile), { now: Date.now(), olderThanMs: 0, prefixes: ['.restore-'] })
   const runner = new JobRunner({
     db,
     clock: systemClock,
@@ -71,7 +76,7 @@ async function main(): Promise<void> {
     ids,
     logger,
     notifications,
-    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, git: services.git, agentWork: services.agentWork, ...(config.digest.enabled ? { digest: { service: services.digest, ...config.digest } } : {}) }),
+    jobs: standardJobs({ dbPath: config.dbFile, clock: systemClock, exec: workerExecutor, audit, backup, anchorsDir: config.anchorsDir, spoolDir: config.anchorSpoolDir, git: services.git, agentWork: services.agentWork, ...(config.digest.enabled ? { digest: { service: services.digest, ...config.digest } } : {}) }),
   })
   if (config.jobsEnabled) runner.start()
   // Dış bildirim (e-posta özeti, ntfy): yalnız yapılandırılmışsa 30 sn'de bir dağıtılır.

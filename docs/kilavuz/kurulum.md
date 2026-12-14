@@ -13,7 +13,7 @@ TabTab'ı bilgisayarına kurmak tek komuttur. Bir kez yaparsın.
 - :download: Docker lazım.
 - :terminal: `docker compose up -d --build` komutu yeter.
 - :user-round: Tarayıcıda admin hesabını oluşturursun.
-- :archive: Yedek anahtarı önerilir.
+- :archive: Yedek anahtarı önerilir. Yedekler aynı diskte durur; anahtarı kaybedersen açılamaz.
 - :plug: Sonra Claude'u bağlarsın.
 
 ## :rocket: Kur {#tek-komut}
@@ -39,11 +39,75 @@ Yedek anahtarı yoksa TabTab yedek **almaz**. Bir kez ayarla.
 3. **Gizli** anahtarı parola yöneticine kaydet.
 4. Komutu yeniden çalıştır: `docker compose up -d --build`
 
-> ⚠️ Gizli anahtarı kaybedersen yedekler açılamaz.
+> ⚠️ Gizli anahtarı kaybedersen yedekler açılamaz. Anahtar bir kez kaybolunca geri getirilemez.
 
-Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz.
+Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz. Kökteki kurulumda (`docker compose` ile kurduysan) şunu yaz:
 
-Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir.
+```sh
+docker compose exec tabtab node apps/server/dist/cli.js backup
+```
+
+Çıktıda `.full.age` ile biten bir dosya adı görürsün. Bu bir **tam yedek**.
+
+**Yedekte ne var:**
+- Bütün kayıtların.
+- Yüklediğin dosyalar (ekler, görseller).
+
+**Yedekte ne yok:**
+- `.env` dosyası ve parolalar.
+- TLS sertifikaları.
+- Ajanın Claude oturumu ve runner token'ı.
+- Çapa günlüğü.
+- Gizli yedek anahtarı.
+
+> ⚠️ 1.1.0 ve öncesinde alınan yedeklerde yüklenen dosyalar **yoktur**. Yalnız kayıtlar vardır. Güncelledikten hemen sonra yeni bir tam yedek al.
+
+> ⚠️ Yedekler TabTab'ın kendi diskinde durur. Disk bozulursa yedekler de gider. Arada bir yedek dosyasını başka bir yere kopyala: `docker compose cp tabtab:/backups/<dosya> .`
+
+Yedek dosyasının adı üç türden biridir:
+- `.full.age`: kayıtlar ve bütün dosyalar.
+- `.partial.age`: kayıtlar ve sağlam olan dosyalar. Bazı dosyalar bozuk olduğu için eksiktir. Ekranda uyarı çıkar.
+- `.db.age`: yalnız kayıtlar. Dosyalar çok büyükse ya da yedek alınamadıysa böyle olur.
+
+Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir. Yedek klasörü bu yüzden kabaca 8 kat yer tutar (kayıtlar + dosyalar).
+
+## :refresh-cw: Yedekten geri yükleme {#geri-yukleme}
+
+Önce gizli yedek anahtarının dosyasını bul (örnek: `~/tabtab-backup.key`). Anahtar yoksa yedek açılamaz.
+
+**Kökteki kurulum (`docker compose`):**
+
+```sh
+docker compose stop tabtab
+docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" tabtab \
+  node apps/server/dist/cli.js restore /backups/daily-YYYYMMDD.full.age --identity /tmp/age-identity
+docker compose up -d
+```
+
+`YYYYMMDD` yerine yedeğin tarihini yaz.
+
+**`./stack` ile kurduysan:**
+
+```sh
+./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key
+```
+
+> 💡 Linux'ta "permission denied" görürsen: anahtar dosyası yalnız senin kullanıcına açıktır, TabTab'ın kullanıcısı (10001) onu okuyamaz. Geri yüklemeden önce `sudo chown 10001 ~/tabtab-backup.key`, sonra `sudo chown "$USER" ~/tabtab-backup.key` yaz. macOS'ta buna gerek yok.
+
+**TabTab "kayıp var" derse:** Yedek, şu anki kayıtlardan eskidir. Aradaki yeni kayıtlar gider. Bunu kabul ediyorsan komuta `--accept-loss` ekle.
+
+**"İşaret yazılmadı" derse:** Şu anki veritabanı doğrulanamadı. Nedenini biliyorsan (örneğin disk bozuldu), sunucuyu açmadan komuta `--accept-loss --accept-unexplained` ekleyip yinele. Nedenini bilmiyorsan dur ve önce incele.
+
+**Yeni bir bilgisayara geri yükleme:**
+1. TabTab klasörünü ve `.env` dosyasını yeni bilgisayara koy.
+2. `docker compose build` yaz.
+3. `docker compose run --rm init` yaz.
+4. Yedek dosyasını bilgisayara kopyala ve yukarıdaki `run` komutuna şunu ekle: `-v "$PWD/<dosya>:/tmp/yedek.age:ro"`. Komutun sonunda `restore /tmp/yedek.age` yaz.
+5. `docker compose up -d` yaz.
+
+Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa `docker compose down` yaz, veri ve iki çapa hacmini sil, baştan başla.
+
+**Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 
 ## :user-check: Passkey (isteğe bağlı) {#passkey}
 
@@ -128,10 +192,10 @@ iOS'ta sertifikayı AirDrop ile gönder, Ayarlar > Genel > Hakkında > Sertifika
 
 ```sh
 ./stack tabtab update --image ghcr.io/<sahip>/<repo>/tabtab@sha256:<digest> --version <x.y.z>
-./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key
+./stack tabtab restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key
 ```
 
-Güncelleme sırası: imza doğrulama, bakım kipi, yedek, migration, sağlık denetimi. Hata olursa otomatik geri dönülür. Olay çapası yedekten ilerideyse `restore` önce uyarır. Kaybı bilerek kabul edersen `--accept-loss` ekle.
+Güncelleme sırası: imza doğrulama, bakım kipi, yedek, migration, sağlık denetimi. Hata olursa otomatik geri dönülür. Olay çapası yedekten ilerideyse `restore` önce uyarır. Kaybı bilerek kabul edersen `--accept-loss` ekle. Ayrıntı: [Yedekten geri yükleme](#geri-yukleme).
 
 ### Dış bildirim: e-posta ve ntfy {#dis-bildirim}
 

@@ -33,7 +33,7 @@ Komutların hepsi bilgisayarında, terminalde çalışır. Çıktıdaki `uyarı:
 ./stack tabtab backup
 ```
 
-Çıktıdaki dosya adını not et. Gizli yedek anahtarının (`~/tabtab-backup.key`) yerinde olduğunu kontrol et.
+Çıktıdaki dosya adını (`.full.age`) not et. Gizli yedek anahtarının (`~/tabtab-backup.key`) yerinde olduğunu kontrol et. Yedek yüklenen dosyaları da içerir. 1.1.0 ve öncesinde alınan yedeklerde dosyalar yoktur, o yüzden yeni bir yedek al. Yedek aynı diskte durur: istersen kopyasını başka yere al.
 
 Geri dönmek istersen:
 
