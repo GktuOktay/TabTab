@@ -280,14 +280,26 @@ describe('denetim sekmesi (http): zincir doğrulama satırı', () => {
       { at: '2026-12-10T10:00:00.000Z', fromSeq: 12, toSeq: 15, state: 'accepted', unproven: true },
       { at: '2026-12-11T10:00:00.000Z', fromSeq: 20, toSeq: 21, state: 'inactive', unproven: true },
       { at: '2026-12-12T10:00:00.000Z', fromSeq: 30, toSeq: 31, state: 'inactive', unproven: false },
+      { at: '2026-12-13T10:00:00.000Z', fromSeq: 1, toSeq: 0, state: 'accepted', unproven: true },
     ] })
     await mount()
     const note = await screen.findByText('Kabul edilmiş kayıp: 10 Aralık 2026, #12–#15. Bunu siz yapmadıysanız inceleyin.')
     expect(screen.getByRole('list', { name: 'Kabul edilmiş kayıp' }).contains(note)).toBe(true)
-    expect(screen.getAllByText('Kanıtsız')).toHaveLength(2)
+    expect(screen.getAllByText('Kanıtsız')).toHaveLength(3)
+    expect(screen.getByText('Kabul edilmiş kayıp: 13 Aralık 2026, #1 ve sonrası, kayıt sayısı bilinmiyor. Bunu siz yapmadıysanız inceleyin.')).toBeTruthy()
     expect(screen.getByText('Tamamlanmamış ya da geride kalmış kabul: 11 Aralık 2026 (etkisiz)')).toBeTruthy()
     expect(screen.getByText('Tamamlanmamış ya da geride kalmış kabul: 12 Aralık 2026 (etkisiz)')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /kapat/i })).toBeNull()
+  })
+
+  it('yinelenen etkisiz kabuller tek satırda: sayı ve son tarih; kabul edilmiş ve kanıtsız olanlar ayrı kalır', async () => {
+    const l = (day: number, state: string, unproven: boolean) => ({ at: `2026-12-${day}T10:00:00.000Z`, fromSeq: day, toSeq: day + 1, state, unproven })
+    verifyBody = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null, acceptedLosses: [l(10, 'inactive', false), l(12, 'inactive', false), l(11, 'inactive', false), l(13, 'inactive', true), l(14, 'inactive', true), l(15, 'accepted', false), l(16, 'accepted', true)] })
+    await mount()
+    expect(await screen.findByText('Tamamlanmamış ya da geride kalmış 3 kabul, sonuncusu 12 Aralık 2026 (etkisiz)')).toBeTruthy()
+    expect(screen.getByRole('list', { name: 'Kabul edilmiş kayıp' }).querySelectorAll('li')).toHaveLength(5)
+    expect(screen.getAllByText('Kanıtsız')).toHaveLength(3)
+    expect(screen.getAllByText(/^Kabul edilmiş kayıp: /)).toHaveLength(2)
   })
 
   it('bozuk zincir uyarısı ile "doğrulanamadı" (503) ayrıdır', async () => {

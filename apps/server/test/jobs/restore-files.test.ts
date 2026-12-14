@@ -462,4 +462,137 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
     expect(r2.preRestoreBackup).not.toBe(r.preRestoreBackup)
     expect(existsSync(r.preRestoreBackup!)).toBe(true)
   })
+
+  const hidden = (w: World): string[] => [...readdirSync(w.p.backups), ...readdirSync(w.p.data)].filter((f) => f.startsWith('.'))
+  const anchorTop = (w: World, seq: number): void => writeFileSync(join(w.p.anchors, '2026-11-18.log'), `${seq} ${'a'.repeat(64)} 2026-11-18T10:00:00Z daily 01KAAAAAAAAAAAAAAAAAAAAAAA 2026-11-18T10:00:30Z\n`)
+
+  it.each(['onaysız', 'başarısız', 'onaylı'] as const)('SIGKILL sonrası /backups altındaki düz aday yaşına bakılmadan silinir: %s koşu', async (mode) => {
+    const w = world()
+    w.write(2)
+    const bk = await w.backup()
+    w.write(1)
+    killAt(w, bk, 'prepared')
+    const left = readdirSync(w.p.backups).find((f) => f.startsWith('.restore-'))!
+    expect(existsSync(join(w.p.backups, left, 'candidate.db'))).toBe(true)
+    if (mode === 'onaysız') expect(await w.restore(bk)).toMatchObject({ status: 'needs_confirmation' })
+    else if (mode === 'onaylı') expect(await w.restore(bk, { acceptLoss: true })).toMatchObject({ status: 'restored' })
+    else {
+      const broken = join(w.dir, 'bozuk')
+      writeFileSync(broken, 'yedek değil, yedek değil')
+      await expect(w.restore(await w.seal(broken))).rejects.toMatchObject({ code: 'archive_invalid' })
+    }
+    expect(readdirSync(w.p.backups).filter((f) => f.startsWith('.'))).toEqual([])
+    if (mode !== 'başarısız') expect(hidden(w)).toEqual([])
+  })
+
+  it('SIGKILL sonrası sunucu açılışı iki klasörü de temizler', async () => {
+    const w = world()
+    w.write(2)
+    const bk = await w.backup()
+    w.write(1)
+    killAt(w, bk, 'prepared')
+    expect(hidden(w)).toHaveLength(2)
+    const env = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', TABTAB_DATA_DIR: w.p.data, TABTAB_DB_FILE: w.p.db, TABTAB_BACKUP_DIR: w.p.backups, PORT: String(20_000 + Math.floor(Math.random() * 20_000)), HOST: '127.0.0.1' }
+    const child = spawn(process.execPath, [MAIN], { env, stdio: 'ignore' })
+    cleanups.push(() => child.kill('SIGKILL'))
+    await expect.poll(() => hidden(w), { timeout: 15_000 }).toEqual([])
+  }, 20_000)
+
+  it('kilidi henüz almamış eşzamanlı geri yüklemenin klasörü silinmez', async () => {
+    const w = world()
+    w.write(2)
+    const bk = await w.backup()
+    let inner: RestoreResult | null = null
+    const r = await w.restore(bk, {
+      acceptLoss: true,
+      decryptor: { decrypt: async (i: string, o: string, k: string) => {
+        inner = await w.restore(bk) // dıştaki daha 1. adımda; içteki bütünüyle biter
+        await w.age.decrypt(i, o, k)
+      } },
+    })
+    expect(inner).toMatchObject({ status: 'restored' })
+    expect(r.status).toBe('restored')
+    expect(hidden(w)).toEqual([])
+  })
+
+  it.each(['0 bayt', 'yok'] as const)('ana dosya %s ama -wal dolu: onaysız koşu baytlara dokunmaz, onaylı koşu önce ham yedek alır', async (mode) => {
+    const w = world()
+    w.write(2)
+    const bk = await w.backup()
+    killedServer(w, 'waldaki', 5)
+    const wal = readFileSync(`${w.p.db}-wal`)
+    if (mode === 'yok') rmSync(w.p.db)
+    else truncateSync(w.p.db, 0)
+    const before = w.snap()
+    const ask = await w.restore(bk)
+    expect(ask).toMatchObject({ status: 'needs_confirmation', lostAtLeast: true, unproven: true })
+    expect(ask.notes.join()).toMatch(/-wal/)
+    expect(w.snap()).toBe(before)
+    await expect(w.restore(bk, { acceptLoss: true, encryptor: { encrypt: () => Promise.reject(new Error('age yok')) } })).rejects.toMatchObject({ code: 'pre_backup_failed' })
+    expect(w.snap()).toBe(before)
+    const r = await w.restore(bk, { acceptLoss: true })
+    expect(r.preRestoreBackup).toMatch(/\.raw\.age$/)
+    const z = await ZipReader.open(await w.open(r.preRestoreBackup!))
+    expect(await z.read('tabtab.db-wal')).toEqual(wal)
+    expect(z.has('tabtab.db')).toBe(mode === '0 bayt')
+    expect(w.withDb((db) => [db.pragma('integrity_check', { simple: true }), verifyChain(db).ok])).toEqual(['ok', true])
+    expect(w.summaries().join()).not.toContain('waldaki')
+    expect(hidden(w)).toEqual([])
+  })
+
+  it('ana dosya 0 bayta düşmüş ama sunucu hâlâ açık: db_in_use; süren koşuda sunucu başlayamaz', async () => {
+    const w = world()
+    w.write(2)
+    const bk = await w.backup()
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `const { openDatabase } = await import(${dist('db/connection.js')}); const db = openDatabase(${JSON.stringify(w.p.db)}); db.exec('CREATE TABLE deneme (x)'); console.log('acik'); setInterval(() => { db.open }, 1000)`])
+    cleanups.push(() => child.kill('SIGKILL'))
+    await new Promise((ok) => child.stdout.once('data', ok))
+    truncateSync(w.p.db, 0)
+    const before = w.snap()
+    await expect(w.restore(bk, { acceptLoss: true })).rejects.toMatchObject({ code: 'db_in_use' })
+    expect(w.snap()).toBe(before)
+    const gone = new Promise((ok) => child.once('exit', ok))
+    child.kill('SIGKILL')
+    await gone
+    let code: string | null = null
+    await w.restore(bk, { acceptLoss: true, onStep: (s) => {
+      if (s !== 'prepared') return
+      const p = spawnSync(process.execPath, ['--input-type=module', '-e', `const { openDatabase } = await import(${dist('db/connection.js')}); try { openDatabase(${JSON.stringify(w.p.db)}).exec('CREATE TABLE y (x)'); console.log('acildi') } catch (e) { console.log(e.code) }`], { encoding: 'utf8' })
+      code = p.stdout.trim()
+    } })
+    expect(code).toMatch(/^SQLITE_BUSY/)
+  }, 20_000)
+
+  it('sunucunun durduğu doğrulanamıyorsa söylenir (bozuk, silinmiş); boş günlüklü yeni kurulumda söylenmez', async () => {
+    const RX = /sunucunun durdurulduğu doğrulanamadı/
+    for (const mode of ['bozuk', 'silinmiş', 'yeni'] as const) {
+      const w = world()
+      w.write(2)
+      const bk = await w.backup()
+      if (mode === 'bozuk') writeFileSync(w.p.db, Buffer.alloc(8192, 0x5a))
+      else rmSync(w.p.db)
+      if (mode !== 'yeni') {
+        anchorTop(w, 4)
+        const ask = await w.restore(bk)
+        expect(ask.status).toBe('needs_confirmation')
+        expect(ask.notes.join()).toMatch(RX)
+        expect((await w.restore(bk, { acceptLoss: true })).warnings.join()).toMatch(RX)
+      } else expect(await w.restore(bk)).toMatchObject({ status: 'restored', notes: [], warnings: [] })
+    }
+  })
+
+  it('bozuk veritabanında yana kopyalama başarısızsa onaysız koşu yine -wal ve ana dosyayı korur', async () => {
+    const w = world()
+    w.write(400, 'ortak')
+    const bk = await w.backup()
+    killedServer(w, 'waldaki', 5)
+    const b = readFileSync(w.p.db)
+    for (let o = 4096 * 8; o + 4096 <= b.length; o += 4096) b.fill(0xee, o, o + 4096)
+    writeFileSync(w.p.db, b)
+    rmSync(`${w.p.db}-shm`)
+    mkdirSync(`${w.p.db}-shm`) // klasör: ham kopya betiği burada düşer (özel kilitte SQLite -shm kullanmaz)
+    const before = w.snap()
+    expect(await w.restore(bk)).toMatchObject({ status: 'needs_confirmation' })
+    expect(w.snap()).toBe(before)
+  })
 })

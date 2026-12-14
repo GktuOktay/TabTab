@@ -285,7 +285,7 @@ Güncelleme **yalnız host'ta, CEO kullanıcısıyla** yürür; arayüzden başl
 
 Sıra: cosign doğrulama (kimlik ve sağlayıcı kodda sabit; gevşetme bayrağı yok) → bakım (yazma 503) → şifreli yedek + geri dönüş anlık görüntüsü → `docker pull` → migration → başlat → sağlık. Çıkış kodu 0 kuruldu, 1 imza/politika reddi (hiçbir şey değişmedi), 2 otomatik geri dönüldü (eski imaj, veritabanı anlık görüntüden), 3 geri dönüş de başarısız: bakım açık kalır; `/backups/pre-update-*.db` dosyası silinmez, elle müdahale edin.
 
-Geri yükleme (şifreli yedekten): `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key` (çapa yedekten ilerideyse önce uyarır; bilinçli kayıp için `--accept-loss`).
+Geri yükleme (şifreli yedekten): `./stack tabtab restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key` (çapa yedekten ilerideyse önce uyarır; bilinçli kayıp için `--accept-loss`).
 
 ## Döndürme (CA ömrü 1 yıl, §11.4)
 

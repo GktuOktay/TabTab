@@ -334,7 +334,7 @@ export function BackupPanel({ ctx }: { ctx: Ctx }) {
     <StepFrame ctx={ctx} canContinue hideSkip continueLabel="Anladım, devam" onContinue={proceed} art={<BackupArt />}>
       {err && <p className="auth-error" role="alert">{err}</p>}
       <ul className="sw-facts" aria-label="Yedekler hakkında">
-        <li><Archive size={16} aria-hidden="true" /> <span><b>Nerede?</b> Sunucudaki <code>/backups</code> klasöründe (Docker hacmi <code>tabtab-backups</code>). Dosya adları <code>daily-…db.age</code>.</span></li>
+        <li><Archive size={16} aria-hidden="true" /> <span><b>Nerede?</b> Sunucudaki <code>/backups</code> klasöründe (Docker hacmi <code>tabtab-backups</code>). Dosya adları <code>daily-….full.age</code>.</span></li>
         <li><KeyRound size={16} aria-hidden="true" /> <span><b>Güvenli mi?</b> Her yedek <code>age</code> ile şifrelenir. Açmak için yalnız sizde duran gizli anahtar gerekir; sunucuda yoktur.</span></li>
         <li><Sparkles size={16} aria-hidden="true" /> <span><b>Ne sıklıkla?</b> Her gün kendiliğinden. Sizin bir şey yapmanız gerekmez.</span></li>
       </ul>

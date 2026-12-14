@@ -169,10 +169,24 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       // aynı günde eşitlik: son yazılan kazanır
       put('weekly-20261202.partial.age', 500, 7)
       w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/data/backups/daily-20261202.db.age', weeklyFile: '/data/backups/weekly-20261202.partial.age', kind: 'partial', filesMissing: 2 }))
+      rmSync(join(bd, 'daily-20261202.db.age'))
       expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastBackup: 'weekly-20261202.partial.age', lastKind: 'partial', missingFiles: 2, problem: 'files_missing' })
       // son iş kaydı en yeni yedeği göstermiyorsa missingFiles null, problem null
       put('daily-20261203.full.age', 600, 1)
       expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastBackup: 'daily-20261203.full.age', lastKind: 'full', missingFiles: null, problem: null })
+      // Aynı gün: gece işi full (haftalık/aylık kopyalı), sonra konsoldan eksik yedek; haftalık kopya full'dan tazelendiği için en son yazılandır
+      put('daily-20261204.full.age', 700, 1)
+      w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/data/backups/daily-20261204.full.age', weeklyFile: '/data/backups/weekly-20261204.full.age', monthlyFile: '/data/backups/monthly-20261204.full.age', kind: 'full', filesMissing: 0 }))
+      put('daily-20261204.partial.age', 800, 1)
+      put('weekly-20261204.full.age', 801, 1)
+      put('monthly-20261204.full.age', 802, 1)
+      expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastBackup: 'daily-20261204.partial.age', lastKind: 'partial', missingFiles: null, problem: null })
+      // Aynı adlı yedek iş kaydından SONRA konsoldan yeniden yazıldıysa eski iş kaydının sayısı gösterilmez
+      w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/data/backups/daily-20261204.partial.age', weeklyFile: null, monthlyFile: null, kind: 'partial', filesMissing: 2 }))
+      expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastKind: 'partial', missingFiles: 2 })
+      put('daily-20261204.partial.age', Date.parse('2026-12-04T09:00:00Z') / 1000, 1)
+      expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastKind: 'partial', missingFiles: null, problem: null })
+      for (const t of ['daily-20261204.full', 'daily-20261204.partial', 'weekly-20261204.full', 'monthly-20261204.full']) rmSync(join(bd, `${t}.age`))
       // problem sabit koddur: bilinmeyen/serbest metin sızmaz
       w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/secret/path/daily-20261203.full.age', reason: 'ENOENT /secret/path', filesMissing: 0 }))
       const leak = await w.ceo('GET', '/setup/backup')

@@ -84,7 +84,7 @@ docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:
 docker compose up -d
 ```
 
-`YYYYMMDD` yerine yedeğin tarihini yaz.
+`YYYYMMDD` yerine yedeğin tarihini yaz. Docker "Address already in use" derse sunucu hâlâ çalışıyordur: önce `docker compose stop tabtab` ile durdur, sonra yinele.
 
 **`./stack` ile kurduysan:**
 

@@ -46,19 +46,23 @@ function auditParams(filter: FilterState, q: string, sort: SortState): AuditPara
   }
 }
 
-/** Kabul edilmiş kayıp işaretleri: kapatılamaz; boşsa hiçbir şey çizilmez. */
+/** Kabul edilmiş kayıp işaretleri: kapatılamaz; boşsa hiçbir şey çizilmez. Yalnız kanıtlı etkisizler (yinelenen kesintiler) tek satırda toplanır. */
 function LossNotes({ losses }: { losses: AcceptedLoss[] }) {
   if (losses.length === 0) return null
+  const quiet = losses.filter((l) => l.state === 'inactive' && !l.unproven)
+  const folded = quiet.length > 1 ? quiet : []
+  const latest = folded.reduce((a, l) => (l.at > a ? l.at : a), '')
   return (
     <ul className="dash-warn dash-losses" aria-label="Kabul edilmiş kayıp">
-      {losses.map((l) => (
+      {losses.filter((l) => !folded.includes(l)).map((l) => (
         <li key={`${l.fromSeq}-${l.toSeq}-${l.at}`}>
           {l.unproven && <><b>Kanıtsız</b>{' '}</>}
           {l.state === 'accepted'
-            ? `Kabul edilmiş kayıp: ${fullDate(l.at)}, #${l.fromSeq}–#${l.toSeq}. Bunu siz yapmadıysanız inceleyin.`
+            ? `Kabul edilmiş kayıp: ${fullDate(l.at)}, ${l.toSeq < l.fromSeq ? `#${l.fromSeq} ve sonrası, kayıt sayısı bilinmiyor` : `#${l.fromSeq}–#${l.toSeq}`}. Bunu siz yapmadıysanız inceleyin.`
             : `Tamamlanmamış ya da geride kalmış kabul: ${fullDate(l.at)} (etkisiz)`}
         </li>
       ))}
+      {folded.length > 0 && <li>{`Tamamlanmamış ya da geride kalmış ${folded.length} kabul, sonuncusu ${fullDate(latest)} (etkisiz)`}</li>}
     </ul>
   )
 }

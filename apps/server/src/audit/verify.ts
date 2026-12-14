@@ -250,7 +250,7 @@ export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number): Anchor
   if (atMs === null || nowMs - atMs > SPOOL_MARKER_TTL_MS || nowMs - atMs < -60_000) return null
   let fd: number | null = null
   try {
-    fd = openSync(join(spoolDir, `${row.seq}-${row.id}.json`), constants.O_RDONLY | constants.O_NOFOLLOW)
+    fd = openSync(join(spoolDir, `${row.seq}-${row.id}.json`), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) // FIFO'da asılı kalmaz
     const st = fstatSync(fd)
     if (!st.isFile() || st.size < 1 || st.size > 4096) return null
     const buf = Buffer.alloc(4097)
@@ -406,24 +406,52 @@ export interface BranchCheck {
   /** Dönemdeki son eşleşen çapadan sonra satır var: `--accept-unexplained` şart; yeni işaret kanıtsız. */
   requiresAcceptUnexplained: boolean
   message: string | null
+  /** İşaretten SONRAKİ (işaretin kendi `restore` satırı dahil) ve adayla çelişen çapalar: bu kola dönmekle geride bırakılan kanıtlı kayıtlar. */
+  contradicting: ContradictingAnchors | null
+}
+export interface ContradictingAnchors {
+  /** Farklı (seq, özet) sayısı; her biri adayda olmayan ya da farklı olan en az bir kaydı kanıtlar. */
+  count: number
+  fromSeq: number
+  toSeq: number
+  /** Son toplanma zamanı (yoksa çapanın `at`'i); biçim dışıysa null. */
+  lastAt: string | null
+}
+function contradictingAnchors(lines: AnchorLine[]): ContradictingAnchors | null {
+  if (lines.length === 0) return null
+  const seqs = lines.map((l) => l.seq)
+  const times = lines.map((l) => strictIsoMs(l.receivedAt) ?? strictIsoMs(l.at)).filter((t): t is number => t !== null)
+  return {
+    count: new Set(lines.map((l) => `${l.seq}:${l.hash}`)).size,
+    fromSeq: seqs.reduce((a, b) => Math.min(a, b)),
+    toSeq: seqs.reduce((a, b) => Math.max(a, b)),
+    lastAt: times.length > 0 ? `${new Date(times.reduce((a, b) => Math.max(a, b))).toISOString().slice(0, 19)}Z` : null,
+  }
 }
 /**
  * Vazgeçilmiş kola dönüş. Dönem yalnız, aynı seq + özeti taşıyan `daily` satırı günlükte olan işaret için sayılır; aday o işaretin
  * `restore` satırını içermemeli; işaretten ÖNCEKİ günlük satırlarının (işaretle aynı seq + özetli satırlar ve işaret satırları
  * hariç) hepsi adayla eşleşmeli ve en az biri olmalı. Birden çok işaret varsa en az kanıtsız kuyruk bırakan seçilir.
+ *
+ * Adayın son seq'i işaretin `üst` değerini aşamaz: `üst` = max(günlük tepesi, eski son seq) olduğundan gerçek kolun ucu onun içindedir;
+ * aşan satırlar kayıptan sonra uydurulmuştur (`at`'i geriye alınmış olsa da, S-01). BİLEREK KABUL: işaret eski veritabanı okunamadan ya da
+ * kuyruğu kesikken yazıldıysa `üst` yalnız bilinen tepedir; o kolun daha uzun, çapasız kuyruklu GERÇEK bir yedeği de burada reddedilir.
+ * KALAN PENCERE: son eşleşen çapa ile `üst` arasındaki çapasız satırların içeriği kanıtlanamaz; bu yüzden iki bayrak ve `contradicting` gösterilir.
  */
 export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): BranchCheck {
-  const none: BranchCheck = { branch: false, markerSeq: null, matchedLastSeq: 0, unprovenCount: 0, unprovenFromSeq: null, unprovenToSeq: null, requiresAcceptUnexplained: false, message: null }
+  const none: BranchCheck = { branch: false, markerSeq: null, matchedLastSeq: 0, unprovenCount: 0, unprovenFromSeq: null, unprovenToSeq: null, requiresAcceptUnexplained: false, message: null, contradicting: null }
   const at = hashAt(candidate)
   const candLast = (candidate.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
   const seen = new Set<string>()
   let best: BranchCheck | null = null
   lines.forEach((m, mi) => {
-    if (parseMarkerKind(m.kind) === null) return
+    const k = parseMarkerKind(m.kind)
+    if (k === null) return
     const key = `${m.seq}:${m.hash}`
     if (seen.has(key)) return
     seen.add(key)
     if (!lines.some((d) => d.kind === 'daily' && d.seq === m.seq && d.hash === m.hash)) return
+    if (candLast > k.top) return // gerçek kolun ucu üst sınırı aşamaz
     if (m.seq <= candLast && at(m.seq) === m.hash) return // aday işaretin restore satırını içeriyor: kola dönüş değil
     let matched = 0
     for (const l of lines.slice(0, mi)) {
@@ -442,6 +470,9 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
       unprovenToSeq: count > 0 ? candLast : null,
       requiresAcceptUnexplained: count > 0,
       message: count > 0 ? `${count} kayıt (#${matched + 1}–#${candLast}) hiçbir çapayla doğrulanamadı, yeniden yazılmış olabilir` : null,
+      contradicting: contradictingAnchors(
+        lines.filter((l, i) => parseMarkerKind(l.kind) === null && (i > mi || (l.seq === m.seq && l.hash === m.hash)) && (l.seq > candLast || at(l.seq) !== l.hash)),
+      ),
     }
     if (best === null || cand.unprovenCount < best.unprovenCount) best = cand
   })

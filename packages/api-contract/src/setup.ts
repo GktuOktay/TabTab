@@ -61,7 +61,7 @@ export const SetupBackup = z
     jobsEnabled: z.boolean(),
     backupCount: z.number().int().min(0),
     lastBackup: z.string().nullable(),
-    lastKind: z.enum(['full', 'partial', 'db']).nullable().openapi({ description: 'Son yedeğin türü (güne göre en yeni; eşitlikte son yazılan).' }),
+    lastKind: z.enum(['full', 'partial', 'db']).nullable().openapi({ description: 'Son yedeğin türü (güne göre en yeni; aynı günde son çalışmanın günlük dosyası).' }),
     lastFull: z.string().nullable().openapi({ description: 'En yeni `full` yedeğin dosya adı.' }),
     fullCount: z.number().int().min(0),
     missingFiles: z.number().int().min(0).nullable().openapi({ description: 'Son gece işi kaydı son yedeği gösteriyorsa eksik dosya sayısı; göstermiyorsa null.' }),

@@ -66,9 +66,9 @@ async function main(): Promise<void> {
   const backup = config.backupDir
     ? new BackupService({ dbPath: config.dbFile, backupDir: config.backupDir, clock: systemClock, encryptor: new AgeCli({ bin: config.ageBin, recipientsFile: config.backupRecipients }), exec: workerExecutor, logger, filesDir: config.filesDir, appVersion: config.version })
     : null
-  // Açılış temizliği: 6 saatten eski `.tmp-*`/`.restore-*` kalıntısı; takas öncesi kesilmiş geri yükleme adayı (`.restore-*`, veri klasöründe) yaşa bakmadan.
+  // Açılış temizliği: 6 saatten eski `.tmp-*` kalıntısı; kesilmiş geri yüklemenin düz verisi (`.restore-*`, veri ve yedek klasöründe) yaşa bakmadan.
   backup?.cleanup()
-  cleanupLeftovers(dirname(config.dbFile), { now: Date.now(), olderThanMs: 0, prefixes: ['.restore-'] })
+  for (const dir of [dirname(config.dbFile), config.backupDir ?? `${config.dataDir}/backups`]) cleanupLeftovers(dir, { now: Date.now(), olderThanMs: 0, prefixes: ['.restore-'] })
   const runner = new JobRunner({
     db,
     clock: systemClock,

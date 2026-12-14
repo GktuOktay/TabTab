@@ -8717,7 +8717,8 @@
           },
           "toSeq": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 0,
+            "description": "`fromSeq`ten küçükse aralık boştur: kaç kaydın kaybolduğu bilinmiyor (eski veritabanı okunamadı, günlükte sonraki çapa yok)."
           },
           "state": {
             "type": "string",
@@ -16662,7 +16663,7 @@
               "db",
               null
             ],
-            "description": "Son yedeğin türü (güne göre en yeni; eşitlikte son yazılan)."
+            "description": "Son yedeğin türü (güne göre en yeni; aynı günde son çalışmanın günlük dosyası)."
           },
           "lastFull": {
             "type": [

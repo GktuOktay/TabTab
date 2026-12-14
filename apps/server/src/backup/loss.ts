@@ -50,8 +50,14 @@ export function checkCandidate(candidate: Db, s: AnchorSources): CandidateCheck 
   return branch.branch && tailPredatesMarker(candidate, lines, branch) ? { lines, branch, mismatchSeqs: [] } : { lines, branch: null, mismatchSeqs: [...new Set(bad.map((b) => b.seq))] }
 }
 
-/** Canlı veritabanı: okunabiliyor, hiç yok (ya da boş) veya bozuk/açılamıyor. */
-export type OldDb = { state: 'ok'; db: Db } | { state: 'missing' } | { state: 'unreadable' }
+/** Canlı veritabanı: okunabiliyor, hiç yok (ya da boş) veya bozuk/açılamıyor. `logOnly`: ana dosya yok/0 bayt ama `-wal`/`-journal` dolu. */
+export type OldDb = { state: 'ok'; db: Db } | { state: 'missing' } | { state: 'unreadable'; logOnly?: boolean }
+
+/** Özel kilit yalnız açılabilen veritabanında kesin kanıttır: bozuk ya da silinmiş dosyada çalışan sunucu fark edilmeyebilir. */
+export const SERVER_UNVERIFIED = 'sunucunun durdurulduğu doğrulanamadı: açıksa önce durdurun, yoksa yazdıkları kaybolur'
+
+/** "N kayıt kayıp"; hiçbir kanıt yokken "0 kayıp" denmez. */
+export const lossText = (lost: number, atLeast: boolean, noun = 'kayıt'): string => (atLeast && lost === 0 ? 'kaç kaydın kaybolduğu bilinmiyor' : `${atLeast ? 'en az ' : ''}${lost} ${noun} kayıp`)
 
 export interface LossPlan {
   /** Kaybolan denetim kaydı sayısı; `atLeast` ise alt sınır (eski veritabanı okunamadı). */
@@ -69,6 +75,8 @@ export interface LossPlan {
   marker: { base: number; top: number; unproven: boolean } | null
   /** Onay isteyen çıktıda gösterilecek gerekçeler. */
   notes: string[]
+  /** Onaylı koşuda da uyarı olarak yinelenecek notlar (sunucu doğrulanamadı, sonraki çapalarla çelişki). */
+  cautions: string[]
 }
 
 /**
@@ -78,7 +86,8 @@ export interface LossPlan {
  */
 export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: AnchorSources, acceptUnexplained: boolean): LossPlan {
   const unreadable = old.state === 'unreadable'
-  const none: LossPlan = { lost: 0, atLeast: unreadable, logTopSeq: null, needsAcceptLoss: unreadable, needsAcceptUnexplained: false, oldUnproven: unreadable, marker: null, notes: unreadable ? ['mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir'] : [] }
+  const unreadableNote = old.state === 'unreadable' && old.logOnly ? 'ana veritabanı dosyası yok ya da boş, ama ona işlenmemiş kayıtlar (-wal) duruyor; kayıp sayısı en az değerdir' : 'mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir'
+  const none: LossPlan = { lost: 0, atLeast: unreadable, logTopSeq: null, needsAcceptLoss: unreadable, needsAcceptUnexplained: false, oldUnproven: unreadable, marker: null, notes: unreadable ? [unreadableNote, SERVER_UNVERIFIED] : [], cautions: unreadable ? [SERVER_UNVERIFIED] : [] }
   if (!s.anchorsDir) return none
 
   const readable = old.state === 'ok' && hasAuditTable(old.db) ? old.db : null
@@ -86,14 +95,17 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const common = readable ? lastCommonSeq(readable, candidate) : 0
   const b = computeLossBounds(candidate, check.lines, oldLast)
   const hasLog = check.lines.length > 0
-  const lost = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
+  const counted = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
+  // Canlı veritabanı adayın kendisi (sahtesi) olabilir: sonraki çapaların kanıtladığı kayıtlar yine kayıptır, "0 kayıp" denmez.
+  const against = check.branch?.contradicting ?? null
+  const lost = Math.max(counted, against?.count ?? 0)
 
   let clean: boolean
   let lostUnprovenMarker = false
   const notes: string[] = []
   if (unreadable) {
     clean = false
-    notes.push('mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir')
+    notes.push(unreadableNote)
   } else if (!readable) {
     clean = !hasLog
     if (!clean) notes.push('mevcut veritabanı yok ama çapa günlüğü dolu')
@@ -107,18 +119,23 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const needsAcceptUnexplained = check.branch?.requiresAcceptUnexplained === true
   if (check.branch) notes.push('yedek, daha önce geride bırakılmış bir kola ait')
   if (check.branch?.message) notes.push(check.branch.message)
+  const cautions: string[] = []
+  if (against) cautions.push(`bu yedek, sonraki ${against.count} çapayla (#${against.fromSeq}${against.toSeq > against.fromSeq ? `–#${against.toSeq}` : ''}${against.lastAt ? `, son ${against.lastAt}` : ''}) çelişiyor: o çapaların kanıtladığı kayıtlar bu yedekte yok ya da farklı`)
+  if (unreadable || (old.state === 'missing' && hasLog)) cautions.push(SERVER_UNVERIFIED) // boş günlüklü yeni kurulumda uyarı yok
+  notes.push(...cautions)
 
   const needsAcceptLoss = lost > 0 || unreadable || check.branch !== null || (!readable && hasLog)
   const mark = needsAcceptLoss && (clean || acceptUnexplained)
   return {
     lost,
-    atLeast: unreadable || (!readable && hasLog),
+    atLeast: unreadable || (!readable && hasLog) || (against !== null && (!clean || against.count > counted)),
     logTopSeq: check.lines.some((l) => parseMarkerKind(l.kind) === null) ? b.logTopSeq : null,
     needsAcceptLoss,
     needsAcceptUnexplained,
     oldUnproven: !clean,
     marker: mark ? { base: b.base, top: Math.max(b.top, b.base), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
     notes,
+    cautions,
   }
 }
 

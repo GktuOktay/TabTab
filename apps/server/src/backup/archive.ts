@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { closeSync, constants, createReadStream, createWriteStream, fsyncSync, openSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs'
+import { closeSync, constants, createReadStream, createWriteStream, fsyncSync, lstatSync, openSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
 import { createGzip } from 'node:zlib'
+import Database from 'better-sqlite3'
 import { openDatabase } from '../db/connection.js'
 import { MAX_CENTRAL_DIR_BYTES, MAX_ZIP_ENTRIES, ZipError, ZipWriter } from '../transfer/zip.js'
 
@@ -159,9 +160,40 @@ export function freeBytes(dir: string): number {
 
 export const requiredFreeBytes = (dbBytes: number, filesBytes: number): number => ARCHIVE_LIMITS.spaceFactor * (dbBytes + filesBytes) + ARCHIVE_LIMITS.reserveBytes
 
+const OWNER_FILE = 'sahip.lock'
+/**
+ * Çalışma klasörünün sahibi yaşadığı sürece tuttuğu kilit: süreç ölünce (SIGKILL dahil) çekirdek bırakır; PID'den farklı olarak aynı hacmi
+ * kullanan başka konteynerden de görülür. Dönen işlev kilidi bırakır.
+ */
+export function holdWorkDir(dir: string): () => void {
+  const c = new Database(join(dir, OWNER_FILE), { timeout: 0 })
+  try {
+    c.exec('BEGIN EXCLUSIVE')
+  } catch (e) {
+    c.close()
+    throw e
+  }
+  return () => void c.close()
+}
+/** Klasörü yaşayan bir süreç mi tutuyor; kilit dosyası yoksa ya da bozuksa hayır. */
+function workDirHeld(dir: string): boolean {
+  const p = join(dir, OWNER_FILE)
+  let c: Database.Database | null = null
+  try {
+    if (!lstatSync(p).isFile()) return false
+    c = new Database(p, { timeout: 0, fileMustExist: true })
+    c.exec('BEGIN EXCLUSIVE')
+    return false
+  } catch (e) {
+    return /^SQLITE_(BUSY|LOCKED)/.test(String((e as { code?: unknown }).code ?? ''))
+  } finally {
+    c?.close()
+  }
+}
+
 /**
  * Klasördeki ara kalıntıları siler (varsayılan: `.tmp-*`, `.restore-*`; 6 saatten eski). `olderThanMs: 0` yaşa bakmadan siler:
- * takas öncesi kesilmiş geri yükleme adayı için (restore.ts çağırır). Silinen adları döner; hata yutulur (en iyi çaba).
+ * kesilmiş geri yüklemenin düz verisi için (restore.ts ve sunucu açılışı çağırır). Sahibi yaşayan klasör (`holdWorkDir`) hiç silinmez. Silinen adları döner; hata yutulur (en iyi çaba).
  */
 export function cleanupLeftovers(dir: string, o: { now: number; olderThanMs?: number; prefixes?: readonly string[] }): string[] {
   const olderThanMs = o.olderThanMs ?? ARCHIVE_LIMITS.leftoverMs
@@ -178,6 +210,7 @@ export function cleanupLeftovers(dir: string, o: { now: number; olderThanMs?: nu
     const p = join(dir, n)
     try {
       if (olderThanMs > 0 && o.now - statSync(p).mtimeMs < olderThanMs) continue
+      if (workDirHeld(p)) continue
       rmSync(p, { recursive: true, force: true })
       removed.push(n)
     } catch {
@@ -233,12 +266,12 @@ class Rejected extends Error {
   }
 }
 
-/** Baytı `O_NOFOLLOW` ile açar; düz dosya, boyut ve sınır denetimi. */
+/** Baytı `O_NOFOLLOW` ile (FIFO'da beklemeden, `O_NONBLOCK`) açar; düz dosya, boyut ve sınır denetimi. */
 async function openChecked(dir: string, l: Listed) {
   if (!SHA.test(l.sha)) throw new Rejected('corrupt')
   let fh
   try {
-    fh = await open(filePath(dir, l.sha), constants.O_RDONLY | constants.O_NOFOLLOW)
+    fh = await open(filePath(dir, l.sha), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   } catch (e) {
     throw new Rejected((e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable')
   }

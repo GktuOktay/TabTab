@@ -1,5 +1,7 @@
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -226,3 +228,28 @@ describe('CB-2 eksik ve kurulamayan arşiv', () => {
 })
 
 const statDirMode = (p: string): number => statSync(p).mode & 0o777
+
+it('dosya yerinde FIFO varsa yedek asılı kalmaz: unreadable, kısmi yedek', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tabtab-fifo-'))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  const s = 'ab'.repeat(32)
+  mkdirSync(join(dir, 'files', 'ab'), { recursive: true })
+  execFileSync('mkfifo', [join(dir, 'files', 'ab', s)])
+  const dist = (p: string): string => JSON.stringify(new URL(`../../dist/${p}`, import.meta.url).href)
+  // Ayrı süreç: engelleyen `open` iş parçacığı havuzunu tutar, testi de kilitlerdi.
+  const child = `
+    const { buildArchive } = await import(${dist('backup/archive.js')})
+    const { openDatabase } = await import(${dist('db/connection.js')})
+    const fs = await import('node:fs')
+    const d = ${JSON.stringify(dir)}
+    const db = openDatabase(d + '/s.db')
+    db.exec("CREATE TABLE file (id, sha256, size, created_at); INSERT INTO file VALUES ('a', '${s}', 3, 'z')")
+    db.close()
+    fs.writeFileSync(d + '/db.gz', 'x')
+    const r = await buildArchive({ snapshotPath: d + '/s.db', dbGzPath: d + '/db.gz', db: { size: 1, sha256: '${s}' }, zipPath: d + '/o.zip', filesDir: d + '/files', appVersion: '1', createdAt: '2026-11-18T00:00:00.000Z', freeBytes: () => 1e12 })
+    console.log(r.kind, r.manifest.files.missing[0].reason)
+  `
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' })
+  expect(r.signal, r.stderr).toBeNull()
+  expect(r.stdout.trim()).toBe('partial unreadable')
+})

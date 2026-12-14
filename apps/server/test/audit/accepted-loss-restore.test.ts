@@ -118,15 +118,15 @@ function world() {
   const tail = (): number => withDb((_d, a) => a.tail()?.seq ?? 0)
   const log = () => readAnchorLog(p.anchors).lines
   /** `from`..son satırları içerik değiştirip zinciri yeniden kurar (DB'ye yazabilen saldırgan). */
-  const rewrite = (from: number, to = Number.MAX_SAFE_INTEGER): void =>
+  const rewrite = (from: number, to = Number.MAX_SAFE_INTEGER, at?: string): void =>
     withDb((db) => {
       db.exec('DROP TRIGGER IF EXISTS audit_no_update')
       const rows = db.prepare('SELECT * FROM audit_event WHERE seq >= ? ORDER BY seq').all(from) as Array<Parameters<typeof rowToSealed>[0]>
       let prev = from === 1 ? rowToSealed(rows[0]!).prevHash : (db.prepare('SELECT hash FROM audit_event WHERE seq = ?').get(from - 1) as { hash: string }).hash
       for (const raw of rows) {
-        const row = { ...rowToSealed(raw), ...(raw.seq <= to ? { summary: 'SAHTE' } : {}) }
+        const row = { ...rowToSealed(raw), ...(raw.seq <= to ? { summary: 'SAHTE', ...(at ? { at } : {}) } : {}) }
         const s = sealAuditRecord(row, prev)
-        db.prepare('UPDATE audit_event SET summary = ?, prev_hash = ?, hash = ? WHERE seq = ?').run(s.summary, s.prevHash, s.hash, raw.seq)
+        db.prepare('UPDATE audit_event SET summary = ?, at = ?, prev_hash = ?, hash = ? WHERE seq = ?').run(s.summary, s.at, s.prevHash, s.hash, raw.seq)
         prev = s.hash
       }
       expect(verifyChain(db).ok).toBe(true)
@@ -136,7 +136,8 @@ function world() {
       db.exec('DROP TRIGGER IF EXISTS audit_no_delete')
       db.prepare('DELETE FROM audit_event WHERE seq > ?').run(after)
     })
-  return { dir, p, age, withDb, write, anchor, collect, backup, deps, restore, check, losses, tail, log, rewrite, cut }
+  const atOf = (seq: number): string => withDb((db) => (db.prepare('SELECT at FROM audit_event WHERE seq = ?').get(seq) as { at: string }).at)
+  return { dir, p, age, withDb, write, anchor, collect, backup, deps, restore, check, losses, tail, log, rewrite, cut, atOf }
 }
 type World = ReturnType<typeof world>
 const OK = { job: 'ok', ready: true }
@@ -224,6 +225,30 @@ describe('CB-10 devam eden hayat', () => {
     expect(await w.check()).toEqual(OK)
   })
 
+  it('eski günlük tepesinin ALTINDA kalan yeni yedek yüklenir, sonraki yedek de', async () => {
+    const w = world()
+    w.write(2)
+    w.anchor()
+    const b0 = await w.backup()
+    w.write(8)
+    w.anchor()
+    w.collect()
+    await w.restore(b0, { acceptLoss: true })
+    w.collect()
+    for (const n of [3, 2]) {
+      w.write(n)
+      w.anchor()
+      w.collect()
+      const b = await w.backup()
+      w.write(1)
+      w.anchor()
+      w.collect()
+      expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ status: 'restored', marker: { unproven: false } })
+      w.collect()
+      expect(await w.check()).toEqual(OK)
+    }
+  })
+
   it('art arda üç kayıplı yükleme: her biri temiz kabul, hepsi listelenir', async () => {
     const w = world()
     w.write(3)
@@ -282,6 +307,7 @@ describe('CB-10 devam eden hayat', () => {
     const ask = await w.restore(r1.preRestoreBackup!, { acceptLoss: true })
     expect(ask).toMatchObject({ status: 'needs_confirmation', needsAcceptUnexplained: true })
     expect(ask.notes.join()).toContain('3 kayıt (#5–#7) hiçbir çapayla doğrulanamadı')
+    expect(ask.notes.join()).toMatch(/sonraki 1 çapayla \(#3, son \d{4}-\d{2}-\d{2}T[0-9:]+Z\) çelişiyor/)
     expect(w.tail()).toBe(before)
     const r2 = await w.restore(r1.preRestoreBackup!, { acceptLoss: true, acceptUnexplained: true })
     expect(r2).toMatchObject({ status: 'restored', marker: { unproven: true } })
@@ -469,6 +495,102 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
     w.rewrite(6)
     expect(await w.check()).toEqual(ALARM)
     await expect(w.restore(await w.backup(), { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ code: 'anchor_mismatch' })
+  })
+
+  /** 3 çapalı satır, yedek, 2 çapasız satır, kayıplı yükleme (işaret 3..5), sonra 10 çapalı satır (tepe 14). */
+  const afterLoss = async (): Promise<{ w: World; old: string }> => {
+    const w = world()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    const b = await w.backup()
+    w.write(2)
+    const old = w.atOf(3)
+    expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ marker: { base: 3, top: 5 } })
+    w.collect()
+    w.write(10)
+    w.anchor()
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    return { w, old }
+  }
+
+  it('(g) `at` değerleri geriye alınmış yeniden yazım: işaretin üst sınırını aşan aday vazgeçilmiş kol sayılmaz', async () => {
+    const { w, old } = await afterLoss()
+    w.rewrite(4, undefined, old)
+    expect(await w.check()).toEqual(ALARM)
+    await expect(w.restore(await w.backup(), { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ code: 'anchor_mismatch' })
+  })
+
+  it('(g) üst sınırın içine sığan sahte kol (kalan pencere): iki bayrak ister, sonraki çapalarla çeliştiğini söyler, "0 kayıt kayıp" demez', async () => {
+    const { w, old } = await afterLoss()
+    w.cut(5)
+    w.withDb((db) => db.prepare("UPDATE sqlite_sequence SET seq = 5 WHERE name = 'audit_event'").run())
+    w.rewrite(4, undefined, old)
+    const f = await w.backup()
+    const ask = await w.restore(f, { acceptLoss: true })
+    expect(ask).toMatchObject({ status: 'needs_confirmation', needsAcceptUnexplained: true, lostAtLeast: true })
+    expect(ask.lost).toBeGreaterThanOrEqual(2)
+    expect(ask.notes.join('\n')).toMatch(/sonraki 2 çapayla \(#4–#14, son \S+Z\) çelişiyor/)
+    const r = await w.restore(f, { acceptLoss: true, acceptUnexplained: true })
+    expect(r).toMatchObject({ status: 'restored', marker: { unproven: true } })
+    expect(r.lost).toBeGreaterThanOrEqual(2)
+    expect(r.warnings.join('\n')).toMatch(/sonraki 2 çapayla/)
+  })
+
+  it('(g) kesilmiş yükleme + audit_anchor üzerinden üretilmiş `daily` satırı + geriye alınmış `at`: anchor_mismatch', async () => {
+    const w = world()
+    w.write(2)
+    w.anchor()
+    const b = await w.backup()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    killAt(w, b, 'marker')
+    w.collect()
+    const m = w.log().find((l) => l.kind.startsWith('restore'))!
+    w.write(6)
+    w.anchor()
+    w.collect()
+    w.rewrite(6, undefined, w.atOf(5))
+    const f = await w.backup()
+    w.withDb((db, audit) => {
+      db.prepare("INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FAV', ?, ?, ?, 'daily')").run(m.seq, m.hash, new Date().toISOString())
+      audit.flushAnchors()
+    })
+    w.collect()
+    expect(w.log().some((l) => l.kind === 'daily' && l.seq === m.seq && l.hash === m.hash)).toBe(true)
+    await expect(w.restore(f, { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ code: 'anchor_mismatch' })
+  })
+
+  it('spool\'da işaretin adıyla FIFO: doğrulama asılı kalmaz', async () => {
+    const w = world()
+    const b = await lossy(w)
+    await w.restore(b, { acceptLoss: true })
+    w.collect()
+    const row = w.withDb((db) => db.prepare("SELECT seq, id FROM audit_event WHERE action = 'restore'").get() as { seq: number; id: string })
+    execFileSync('mkfifo', [join(w.p.spool, `${row.seq}-${row.id}.json`)])
+    const dist = (p: string): string => JSON.stringify(new URL(`../../dist/${p}`, import.meta.url).href)
+    const child = `
+      const { openDatabase } = await import(${dist('db/connection.js')})
+      const { verifyAnchors } = await import(${dist('audit/verify.js')})
+      const db = openDatabase(${JSON.stringify(w.p.db)})
+      console.log(verifyAnchors(db, ${JSON.stringify(w.p.anchors)}, { spoolDir: ${JSON.stringify(w.p.spool)} }).ok)
+    `
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8', timeout: 4000, killSignal: 'SIGKILL' })
+    expect(r.signal).toBeNull()
+    expect(r.stdout.trim()).toBe('true')
+  })
+
+  it('okunamayan eski veritabanı + boş günlük: işaret aralığı boştur (üst = taban), kabul geçerli ve kanıtsız', async () => {
+    const w = world()
+    w.write(5)
+    const b = await w.backup()
+    writeFileSync(w.p.db, Buffer.alloc(8192, 0x5a))
+    expect(await w.restore(b, { acceptLoss: true, acceptUnexplained: true })).toMatchObject({ status: 'restored', marker: { base: 5, top: 5, unproven: true } })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(w.losses()).toMatchObject([{ fromSeq: 6, toSeq: 5, state: 'accepted', unproven: true }])
   })
 
   it('(i) kanıtsız kabulden sonra daha eski yedeğe dönüşte "kanıtsız" kaybolmaz', async () => {

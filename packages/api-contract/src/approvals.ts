@@ -143,7 +143,7 @@ export const ListAuditQuery = PageQuery.extend({
 }).openapi('ListAuditQuery')
 export const AuditFacets = z.strictObject({ actors: z.array(z.string()), actions: z.array(z.string()) }).openapi('AuditFacets')
 export const AcceptedLoss = z
-  .strictObject({ at: IsoDateTime, fromSeq: z.number().int().min(1), toSeq: z.number().int().min(1), state: z.enum(['accepted', 'inactive']), unproven: z.boolean() })
+  .strictObject({ at: IsoDateTime, fromSeq: z.number().int().min(1), toSeq: z.number().int().min(0).openapi({ description: '`fromSeq`ten küçükse aralık boştur: kaç kaydın kaybolduğu bilinmiyor (eski veritabanı okunamadı, günlükte sonraki çapa yok).' }), state: z.enum(['accepted', 'inactive']), unproven: z.boolean() })
   .openapi('AcceptedLoss')
 export const AuditVerify = z
   .strictObject({

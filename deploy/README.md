@@ -47,7 +47,7 @@ age-keygen -y ~/tabtab-backup.key > deploy/backup.pub   # açık anahtar -> kont
 chmod 600 ~/tabtab-backup.key
 ```
 
-`deploy/backup.pub` yoksa `./stack up` başlamaz (Docker dosya yerine boş dizin yaratırdı). Geri yükleme: `cli.js restore <dosya.age> --identity ~/tabtab-backup.key` (§14.2).
+`deploy/backup.pub` yoksa `./stack up` başlamaz (Docker dosya yerine boş dizin yaratırdı). Geri yükleme: `cli.js restore <dosya.age> --identity ~/tabtab-backup.key` (§14.2). `docker compose run` "Address already in use" ile biterse sunucu hâlâ çalışıyordur: önce durdurun.
 
 ### Yedek biçimi ve sınırları (spec 0021, ADR-0011)
 - Gece yedeği `daily-YYYYMMDD.full.age`: tek şifreli arşiv (veritabanı + yüklenen dosyalar). Türler: `full` hepsi, `partial` veritabanı + sağlam dosyalar, `db` yalnız veritabanı. `age -d` + `unzip` ile TabTab'sız da açılır.

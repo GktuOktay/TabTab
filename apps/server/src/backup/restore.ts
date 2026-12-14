@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
@@ -19,8 +19,8 @@ import { NotificationService } from '../notifications/service.js'
 import type { JobExecutor } from '../jobs/worker.js'
 import { ZipError, ZipReader, ZipWriter } from '../transfer/zip.js'
 import type { Decryptor, Encryptor } from './age.js'
-import { ARCHIVE_LIMITS, BackupFormatError, cleanupLeftovers, ENTRY_DB, ENTRY_MANIFEST, fileEntryName, freeBytes as diskFree, fsyncPath, listFileShas, parseManifest, shaOfEntryName, type BackupManifest } from './archive.js'
-import { checkCandidate, hasAuditTable, planLoss, unexplainedAnchors, type AnchorSources, type CandidateCheck, type LossPlan, type OldDb } from './loss.js'
+import { ARCHIVE_LIMITS, BackupFormatError, cleanupLeftovers, ENTRY_DB, ENTRY_MANIFEST, fileEntryName, freeBytes as diskFree, fsyncPath, holdWorkDir, listFileShas, parseManifest, shaOfEntryName, type BackupManifest } from './archive.js'
+import { checkCandidate, hasAuditTable, lossText, planLoss, unexplainedAnchors, type AnchorSources, type CandidateCheck, type LossPlan, type OldDb } from './loss.js'
 
 // Geri yükleme (spec-0001 §14.2, B-6, T-8b; spec 0021). Sıra:
 //   1 adayı doğrula → 2 eski veritabanını kilitle ve denetle → 3 pre-restore → 4 dosyaları ekle → 5 yeni veritabanını hazırla
@@ -313,7 +313,40 @@ interface Locked {
   old: OldDb
   /** Dosya yoktu, kilit için boş dosya bu süreçte yaratıldı. */
   placeholder: boolean
+  /** Kilit yan addan tutuluyor (`lockAside`): bağlantı kapanırken canlı `-wal`'a dokunmaz. */
+  aside?: boolean
 }
+
+/** Ana dosyaya işlenmemiş kayıt taşıyabilen yan dosyalardan dolu olan var mı. */
+const hasLogBytes = (dbPath: string): boolean => sizeOf(`${dbPath}-wal`) > 0 || sizeOf(`${dbPath}-journal`) > 0
+
+/**
+ * Ana dosya yok/0 bayt ama `-wal` dolu: SQLite bu adı açarsa WAL'ı siler (son kayıtların tek kopyası). Bu yüzden aynı inode'a verilen geçici
+ * sabit bağ kilitlenir: fcntl kilidi inode'a aittir, açık duran (0 bayta düşmüş) sunucuda `db_in_use` verir ve sunucunun açılmasını da
+ * engeller; SQLite WAL'ı bağın adıyla aradığı için canlı `-wal`'a dokunmaz. Dosya silinmişse eski sunucunun inode'u görülemez (uyarı yazılır).
+ * Sabit bağ desteklenmiyorsa kilitsiz sürer (aynı uyarı).
+ */
+function lockAside(dbPath: string, placeholder: boolean): Locked {
+  const old: OldDb = { state: 'unreadable', logOnly: true }
+  const link = join(dirname(dbPath), `.restore-kilit-${randomBytes(8).toString('hex')}`)
+  let conn: Database.Database | null = null
+  try {
+    if (placeholder) closeSync(openSync(dbPath, 'wx', 0o600))
+    if (!lstatSync(dbPath).isFile()) return { conn: null, old, placeholder, aside: true }
+    linkSync(dbPath, link)
+    conn = new Database(link, { timeout: 2000, fileMustExist: true })
+    conn.exec('BEGIN EXCLUSIVE') // açık tutulur; hiçbir sayfa yazılmaz
+    return { conn, old, placeholder, aside: true }
+  } catch (e) {
+    conn?.close()
+    if (/^SQLITE_(BUSY|LOCKED)/.test(sqliteCode(e)) || (placeholder && sqliteCode(e) === 'EEXIST')) throw new RestoreError('db_in_use', IN_USE)
+    return { conn: null, old, placeholder, aside: true }
+  } finally {
+    rmSync(link, { force: true })
+  }
+}
+
+const IN_USE = 'veritabanı kullanımda (sunucu açık mı?); önce sunucuyu durdurun'
 
 /**
  * Özel kilit takasa dek tutulur: sunucu açıksa `db_in_use`, sonradan açılmak istenirse sunucu `SQLITE_BUSY` ile başlayamaz (böylece
@@ -322,6 +355,7 @@ interface Locked {
 function lockLive(dbPath: string): Locked {
   mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
   const placeholder = !existsSync(dbPath)
+  if (sizeOf(dbPath) === 0 && hasLogBytes(dbPath)) return lockAside(dbPath, placeholder)
   let conn: Database.Database | null = null
   try {
     conn = new Database(dbPath, { timeout: 2000 })
@@ -337,7 +371,7 @@ function lockLive(dbPath: string): Locked {
     const code = sqliteCode(e)
     if (/^SQLITE_(BUSY|LOCKED)/.test(code)) {
       conn?.close()
-      throw new RestoreError('db_in_use', 'veritabanı kullanımda (sunucu açık mı?); önce sunucuyu durdurun')
+      throw new RestoreError('db_in_use', IN_USE)
     }
     // Açılamıyor ya da bozuk: kilit alınabildiyse bağlantı tutulur.
     return { conn, old: { state: 'unreadable' }, placeholder }
@@ -366,18 +400,25 @@ async function encryptInto(d: RestoreDeps, work: string, plain: string, dest: st
 }
 
 const COPY_SCRIPT = "const fs=require('node:fs');const [f,t,...n]=process.argv.slice(1);for(const x of n){fs.copyFileSync(f+'/'+x,t+'/'+x);fs.chmodSync(t+'/'+x,0o600)}"
-const rawNames = (dbPath: string): string[] => ['', '-wal', '-shm'].map((s) => basename(dbPath) + s).filter((n) => existsSync(join(dirname(dbPath), n)))
+const rawNames = (dbPath: string): string[] => ['', '-wal', '-shm', '-journal'].map((s) => basename(dbPath) + s).filter((n) => existsSync(join(dirname(dbPath), n)))
 
 /**
  * Takas olmadan bırakılan BOZUK veritabanı: SQLite kapanırken WAL'ı bozuk dosyaya işleyip silerdi (ham kanıt kaybolurdu). Kapanmadan
- * önce ham baytlar yana kopyalanır, kapandıktan sonra değişen ya da silinen dosya yerine konur.
+ * önce ham baytlar yana kopyalanır, kapandıktan sonra değişen ya da silinen dosya yerine konur. Kopya alınamazsa (ör. `/data` dolu)
+ * `closeMoved` yer gerektirmeden aynı sonucu verir.
  */
 function closeKeepingBytes(conn: Database.Database, dbPath: string): void {
   const dir = dirname(dbPath)
-  const keep = mkdtempSync(join(dir, '.restore-ham-'))
+  const names = rawNames(dbPath)
+  let keep: string | null = null
   try {
-    const names = rawNames(dbPath)
+    keep = mkdtempSync(join(dir, '.restore-ham-'))
     execFileSync(process.execPath, ['-e', COPY_SCRIPT, dir, keep, ...names], { stdio: 'ignore' })
+  } catch {
+    if (keep) rmSync(keep, { recursive: true, force: true })
+    return closeMoved(conn, dbPath)
+  }
+  try {
     conn.close()
     for (const n of names.filter((x) => !x.endsWith('-shm'))) {
       if (sizeOf(join(keep, n)) === 0 && sizeOf(join(dir, n)) === 0) continue
@@ -390,11 +431,31 @@ function closeKeepingBytes(conn: Database.Database, dbPath: string): void {
   }
 }
 
-/** Ham `db`/`-wal`/`-shm` kopyası alt süreçte alınır (dosya başındaki kilit notu), zip'lenir ve şifrelenir. */
-async function backupRaw(d: RestoreDeps, work: string): Promise<string> {
+/**
+ * Yedek yol: SQLite, dosyası adından ayrılmışsa (inode farklı) kapanışta WAL'ı işlemez ve silmez. Ana dosya kapanış süresince yan ada alınır.
+ * Yan ad bilerek `.restore-` ile başlamaz: tam arada ölünürse açılış temizliği veritabanını silemez. Adlandırma da olmazsa bağlantı yine
+ * kapanır (WAL işlenebilir): süreç çıkışı da aynı şeyi yapardı.
+ */
+function closeMoved(conn: Database.Database, dbPath: string): void {
+  const aside = `${dbPath}.ham-${randomBytes(8).toString('hex')}`
+  let moved = false
+  try {
+    renameSync(dbPath, aside)
+    moved = true
+  } finally {
+    try {
+      conn.close()
+    } finally {
+      if (moved) renameSync(aside, dbPath)
+    }
+  }
+}
+
+/** Ham `db`/`-wal`/`-shm`/`-journal` kopyası alt süreçte alınır (dosya başındaki kilit notu), zip'lenir ve şifrelenir. */
+async function backupRaw(d: RestoreDeps, work: string, placeholder: boolean): Promise<string> {
   const raw = join(work, 'raw')
   mkdirSync(raw, { mode: 0o700 })
-  const names = rawNames(d.dbPath)
+  const names = rawNames(d.dbPath).filter((n) => !placeholder || n !== basename(d.dbPath)) // kilit için yaratılan boş dosya kanıt değildir
   await promisify(execFile)(process.execPath, ['-e', COPY_SCRIPT, dirname(d.dbPath), raw, ...names])
   const zipPath = join(work, 'raw.zip')
   const zip = new ZipWriter(zipPath)
@@ -439,7 +500,7 @@ async function backupOld(d: RestoreDeps, work: string, l: Locked, warnings: stri
       }
       if (snap) return await encryptInto(d, work, plain, preRestoreName(d, 'db.age'))
     }
-    const raw = await backupRaw(d, work)
+    const raw = await backupRaw(d, work, l.placeholder)
     warnings.push(`mevcut veritabanı bozuk ya da açılamıyor; ham dosyaları şifrelenip saklandı: ${raw}`)
     return raw
   } catch (e) {
@@ -561,7 +622,6 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
     // Spool verilmez: bu aşamada hiçbir çapa dışarı çıkamaz.
     const audit = new AuditService({ db, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
     const notes = new NotificationService(db, d.clock, d.ids)
-    const lostText = `${plan.atLeast ? 'en az ' : ''}${plan.lost}`
     const row = db
       .transaction(() => {
         const r = audit.append(
@@ -571,7 +631,7 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
             action: 'restore',
             recordType: 'database',
             recordId: 'main',
-            summary: `Veritabanı geri yüklendi (seq ${restoredSeq})${lossy ? `; yedek sonrası ${lostText} kayıt kayıp` : ''}${files.missing > 0 ? `; ${files.missing} dosya eksik` : ''}`,
+            summary: `Veritabanı geri yüklendi (seq ${restoredSeq})${lossy ? `; yedek sonrası ${lossText(plan.lost, plan.atLeast)}` : ''}${files.missing > 0 ? `; ${files.missing} dosya eksik` : ''}`,
             payload: { restoredSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, missingFiles: files.missing, ...(marker ? markerPayload(marker.base, marker.top, marker.unproven) : {}) },
           },
           { anchor: false },
@@ -580,7 +640,7 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
           // Yedeğin gönderilmemiş eski çapaları gönderilmiş sayılır. `restore` kaydının çapası `sign` olamaz (adı işaretle çakışır).
           db.prepare('UPDATE audit_anchor SET spooled_at = ? WHERE spooled_at IS NULL').run(d.clock.nowIso())
           audit.recordAnchor(r, 'daily', d.ids.next('an'))
-          notes.notify({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lostText} denetim kaydı kayıp${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
+          notes.notify({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
         } else audit.recordAnchor(r, 'sign')
         if (files.missing > 0) notes.notify({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
         return r
@@ -601,6 +661,9 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
 const NO_FILES: RestoreFiles = { total: 0, written: 0, present: 0, missing: 0, missingNames: [] }
 
 export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
+  // Kesilmiş bir koşunun düz verisi (aday, açılmış yedek) yaşına bakılmadan silinir: bu koşu onaysız bitse ya da hata verse de. Kilidi henüz
+  // almamış eşzamanlı geri yüklemenin klasörüne dokunulmaz (`holdWorkDir`).
+  cleanupLeftovers(d.backupDir, { now: d.clock.nowDate().getTime(), olderThanMs: 0, prefixes: ['.restore-'] })
   if (!existsSync(d.file)) throw new RestoreError('file_missing', `yedek bulunamadı: ${d.file}`)
   const free = d.freeBytes ?? diskFree
   const step = (s: RestoreStep): void => d.onStep?.(s)
@@ -608,6 +671,13 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
   cleanupLeftovers(d.backupDir, { now: d.clock.nowDate().getTime() })
   const work = mkdtempSync(join(d.backupDir, '.restore-'))
   chmodSync(work, 0o700)
+  let letGo: () => void
+  try {
+    letGo = holdWorkDir(work)
+  } catch (e) {
+    rmSync(work, { recursive: true, force: true })
+    throw new RestoreError('prepare_failed', `çalışma klasörü kilitlenemedi: ${errText(e)}`)
+  }
   const dataDir = dirname(d.dbPath)
   const incoming = join(dataDir, `.restore-${randomBytes(8).toString('hex')}.db`)
   const warnings: string[] = []
@@ -620,12 +690,12 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     // Kilit için yaratılan boş dosya, takas olmadıysa kilit bırakılmadan kaldırılır.
     if (l.placeholder && !swapped) rmSync(d.dbPath, { force: true })
     try {
-      if (l.conn && l.old.state === 'unreadable' && !swapped && !l.placeholder) closeKeepingBytes(l.conn, d.dbPath)
+      if (l.conn && l.old.state === 'unreadable' && !swapped && !l.placeholder && !l.aside) closeKeepingBytes(l.conn, d.dbPath)
       else l.conn?.close()
     } catch (e) {
       d.logger?.warn({ err: errText(e) }, 'eski veritabanı bağlantısı kapatılamadı')
     }
-    if (l.placeholder && !swapped) rmSync(`${d.dbPath}-journal`, { force: true })
+    if (l.placeholder && !l.aside && !swapped) rmSync(`${d.dbPath}-journal`, { force: true })
   }
   try {
     // 1) Yalnız okur: canlı veritabanı, dosya klasörü ve spool'a dokunulmaz.
@@ -662,6 +732,7 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     if ((plan.needsAcceptLoss && d.acceptLoss !== true) || (plan.needsAcceptUnexplained && !acceptUnexplained)) {
       return { ...base, status: 'needs_confirmation', preRestoreBackup: null, chain: cand.chain, marker: null, unexplained: [], files: NO_FILES, warnings }
     }
+    warnings.push(...plan.cautions)
 
     // 3) Mevcut veritabanının şifreli yedeği. Başarısızsa durur.
     const preRestoreBackup = await backupOld(d, work, lock, warnings)
@@ -702,7 +773,7 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
 
     // 7) Takas. Eski WAL/günlük yeni veritabanına uygulanmasın diye önce kaldırılır (sağlam eskide WAL 3. adımda içeri alındı).
     try {
-      if (lock.old.state === 'unreadable') {
+      if (lock.old.state === 'unreadable' && !lock.aside) {
         // Bozuk veritabanının bağlantısı WAL kipinde kalmış olabilir: takastan sonra kapanırsa yeni `-wal`'ı silebilirdi.
         lock.conn?.close()
         lock = { ...lock, conn: null }
@@ -745,6 +816,7 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
   } finally {
     release()
     rmSync(incoming, { force: true })
+    letGo()
     rmSync(work, { recursive: true, force: true })
   }
 }

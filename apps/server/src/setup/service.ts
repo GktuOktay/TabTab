@@ -182,11 +182,26 @@ export class SetupService {
     return out.sort((a, b) => (a.day === b.day ? a.mtime - b.mtime || (a.name < b.name ? -1 : 1) : a.day < b.day ? -1 : 1))
   }
 
-  /** Son `backup` iş kaydının ayrıntısı, yalnız en yeni yedeği gösteriyorsa. Ad/yol ve hata metni dışarı çıkmaz. */
-  private lastJobFor(name: string | undefined): { filesMissing: number; reason: string | null } | null {
-    if (name === undefined) return null
-    const row = this.d.db.prepare("SELECT detail FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1").get() as { detail: string | null } | undefined
+  /**
+   * En son yedek ÇALIŞMASININ dosyası: her çalışma bir `daily` yazar; haftalık/aylık yalnız kopyadır ve eksik bir çalışmada bile o günün
+   * `full`'ından tazelenir, bu yüzden aynı günde `daily` önceliklidir. Yeni `full` aynı günün öbür türlerini sildiği için zaman eşitse
+   * `full` olmayan daha yenidir.
+   */
+  private lastRun(files: ReturnType<SetupService['backupEntries']>): ReturnType<SetupService['backupEntries']>[number] | undefined {
+    const day = files.at(-1)?.day
+    const today = files.filter((f) => f.day === day)
+    const daily = today.filter((f) => f.name.startsWith('daily-'))
+    return (daily.length > 0 ? daily : today).sort((a, b) => a.mtime - b.mtime || Number(a.kind !== 'full') - Number(b.kind !== 'full')).at(-1)
+  }
+
+  /** Son `backup` iş kaydının ayrıntısı, yalnız en yeni yedeği gösteriyorsa (konsoldan sonradan aynı adla yazılan yedeği göstermez). Ad/yol ve hata metni dışarı çıkmaz. */
+  private lastJobFor(newest: { name: string; mtime: number } | undefined): { filesMissing: number; reason: string | null } | null {
+    if (newest === undefined) return null
+    const { name } = newest
+    const row = this.d.db.prepare("SELECT detail, finished_at FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1").get() as { detail: string | null; finished_at: string | null } | undefined
     if (!row?.detail) return null
+    const finished = Date.parse(row.finished_at ?? '')
+    if (newest.mtime > finished + 1000) return null
     try {
       const d = JSON.parse(row.detail) as Record<string, unknown>
       const names = [d.file, d.weeklyFile, d.monthlyFile].filter((x): x is string => typeof x === 'string').map((x) => basename(x))
@@ -201,9 +216,9 @@ export class SetupService {
     const dir = this.backupDir
     const dirWritable = dir !== undefined && writable(dir)
     const files = this.backupEntries(dir)
-    const newest = files.at(-1)
+    const newest = this.lastRun(files)
     const fulls = files.filter((f) => f.kind === 'full')
-    const job = this.lastJobFor(newest?.name)
+    const job = this.lastJobFor(newest)
     const reason = job?.reason
     const problem = reason === 'no_space' || reason === 'too_large' || reason === 'files_failed' ? reason : job !== null && job.filesMissing > 0 ? ('files_missing' as const) : null
     const recipientPresent = this.recipientPresent()

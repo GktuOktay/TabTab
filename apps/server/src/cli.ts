@@ -9,6 +9,7 @@ import { AgeCli } from './backup/age.js'
 import { describeIncomplete } from './backup/archive.js'
 import { BackupService, type BackupResult } from './backup/service.js'
 import { restoreBackup, RestoreError, type RestoreResult } from './backup/restore.js'
+import { lossText } from './backup/loss.js'
 import { FileAnchorSpool } from './audit/anchor-spool.js'
 import { openDatabase } from './db/connection.js'
 import { migrate } from './db/migrate.js'
@@ -129,10 +130,9 @@ function reportIncomplete(config: ReturnType<typeof loadConfig>, r: BackupResult
 
 /** Geri yükleme çıktısı; son satır her zaman `restore ok: …` (başarı) ya da onay isteği. Dönüş: çıkış kodu. */
 function reportRestore(r: RestoreResult): number {
-  const lost = `${r.lostAtLeast ? 'en az ' : ''}${r.lost}`
   for (const w of r.warnings) console.warn(`UYARI: ${plain(w)}`)
   if (r.status === 'needs_confirmation') {
-    console.error(`UYARI: yedek sonrası ${lost} kayıt kayıp (yedek seq ${r.restoredSeq}, çapa seq ${r.anchorSeq ?? '-'}). Hiçbir şey değiştirilmedi.`)
+    console.error(`UYARI: yedek sonrası ${lossText(r.lost, r.lostAtLeast)} (yedek seq ${r.restoredSeq}, çapa seq ${r.anchorSeq ?? '-'}). Hiçbir şey değiştirilmedi.`)
     for (const n of r.notes) console.error(`  ${n}`)
     if (r.needsAcceptUnexplained) console.error('Bu yedek yalnız --accept-loss --accept-unexplained ile yüklenir ve kabul "kanıtsız" olarak kaydedilir.')
     else {
@@ -141,7 +141,7 @@ function reportRestore(r: RestoreResult): number {
     }
     return 1
   }
-  if (r.marker) console.warn(`Kabul edilmiş kayıp kaydedildi: #${r.marker.base + 1}–#${r.marker.top}${r.marker.unproven ? ' (kanıtsız)' : ''}`)
+  if (r.marker) console.warn(`Kabul edilmiş kayıp kaydedildi: ${r.marker.top > r.marker.base ? `#${r.marker.base + 1}–#${r.marker.top}` : `#${r.marker.base + 1} ve sonrası, kayıt sayısı bilinmiyor`}${r.marker.unproven ? ' (kanıtsız)' : ''}`)
   else if (r.unproven || r.unexplained.length > 0) {
     console.warn(`UYARI: kabul işareti YAZILMADI; ${r.unexplained.length} çapa açıklanamıyor${r.unexplained.length > 0 ? ', zincir alarmı (/readyz 503) sürer' : ''}`)
     for (const n of r.notes) console.warn(`  ${n}`)
