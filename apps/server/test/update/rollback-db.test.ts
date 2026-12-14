@@ -1,9 +1,11 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { verifyChain } from '../../src/audit/verify.js'
-import { restoreBackup } from '../../src/backup/restore.js'
+import { FileAnchorSpool } from '../../src/audit/anchor-spool.js'
+import { AuditService } from '../../src/audit/service.js'
+import { verifyAnchors, verifyChain } from '../../src/audit/verify.js'
+import { restoreBackup, type RestoreDeps } from '../../src/backup/restore.js'
 import { domainClock } from '../../src/clock.js'
 import { openDatabase } from '../../src/db/connection.js'
 import { DEFAULT_MIGRATIONS_DIR, migrate, MigrationError } from '../../src/db/migrate.js'
@@ -42,6 +44,8 @@ class LocalPorts implements UpdaterPorts {
   recorded: UpdateRunRecord | null = null
   running: Current = { image: OLD, version: '1.0.0' }
   healthy = true
+  /** Çapa günlüğü/spool'lu kurulum (varsayılan: yok). */
+  extra: Partial<RestoreDeps> = {}
   readonly age = new FakeAge()
   constructor(
     private readonly e: ReturnType<typeof auditEnv>,
@@ -91,7 +95,7 @@ class LocalPorts implements UpdaterPorts {
   }
   health = (): Promise<{ ok: boolean }> => Promise.resolve({ ok: this.running.image === NEW ? this.healthy : true })
   async restore(_old: string, snapshot: string): Promise<void> {
-    await restoreBackup({ file: snapshot, dbPath: this.e.path, backupDir: this.backupDir, encryptor: this.age, exec: runInline, clock: { ...domainClock(this.e.clock), nowDate: () => this.e.clock.now() }, ids: this.e.ids, acceptLoss: true })
+    await restoreBackup({ file: snapshot, dbPath: this.e.path, backupDir: this.backupDir, encryptor: this.age, exec: runInline, clock: { ...domainClock(this.e.clock), nowDate: () => this.e.clock.now() }, ids: this.e.ids, acceptLoss: true, ...this.extra })
   }
   dropSnapshot(s: string): Promise<void> {
     rmSync(s, { force: true })
@@ -176,5 +180,30 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
       expect(verifyChain(db).ok).toBe(true)
     })
     expect(s.ports.running).toEqual({ image: NEW, version: '2.0.0' })
+  })
+
+  it('güncelleme sırasında çapalanmış kayıt varken geri dönüş (yalnız --accept-loss): temiz kabul işareti, çapa denetimi ok, dosyalara dokunulmaz (CB-8, CB-10)', async () => {
+    const s = setup('CREATE TABLE extra_t (x INTEGER);')
+    const [spoolDir, anchorsDir, filesDir] = ['spool', 'anchors', 'files'].map((n) => join(s.e.dir, n)) as [string, string, string]
+    for (const d of [spoolDir, anchorsDir, filesDir]) mkdirSync(d)
+    writeFileSync(join(filesDir, 'dokunma'), 'x')
+    s.ports.extra = { spoolDir, anchorsDir, filesDir, spool: new FileAnchorSpool(spoolDir), clock: { nowIso: () => new Date().toISOString(), nowDate: () => new Date() } }
+    s.ports.healthy = false
+    const migrateOk = s.ports.migrate.bind(s.ports)
+    s.ports.migrate = async () => {
+      await migrateOk()
+      // Yeni imaj bir denetim satırı yazar ve çapalar; toplayıcı günlüğe alır.
+      s.inspect((db) => {
+        const audit = new AuditService({ db, clock: domainClock(s.e.clock), ids: s.e.ids })
+        const row = db.transaction(() => audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'x', summary: 'yeni imaj' }))()
+        writeFileSync(join(anchorsDir, '2026-11-18.log'), `${row.seq} ${row.hash} ${row.at} daily ${s.e.ids.next('an')} ${row.at}\n`)
+      })
+    }
+    expect((await s.go()).status).toBe('rolled_back')
+    s.inspect((db) => {
+      expect(verifyChain(db).ok).toBe(true)
+      expect(verifyAnchors(db, anchorsDir, { spoolDir })).toMatchObject({ ok: true, acceptedLosses: [{ fromSeq: 6, toSeq: 6, state: 'accepted', unproven: false }] })
+    })
+    expect(readdirSync(filesDir)).toEqual(['dokunma'])
   })
 })

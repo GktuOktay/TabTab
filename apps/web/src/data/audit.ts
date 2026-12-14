@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { applyAuditParams } from '../repo/auditParams'
 import { DATA_SOURCE, repo } from '../repo'
+import type { AcceptedLoss } from '../repo/types'
 import type { AuditEvent } from '@tabtab/domain'
 import { useStore } from '../mocks/store'
 import { cleanParams, useInfinite, type PagedList } from './pages'
@@ -59,7 +60,7 @@ function useMockAuditFacets(): AuditFacetData {
 }
 export const useAuditFacets: () => AuditFacetData = DATA_SOURCE === 'http' ? useHttpAuditFacets : useMockAuditFacets
 
-export type AuditVerifyState = { status: 'pending' } | { status: 'ok'; checked: number } | { status: 'broken'; checked: number; brokenAtSeq?: number } | { status: 'unavailable'; retry: () => void }
+export type AuditVerifyState = { status: 'pending' } | { status: 'ok'; checked: number; losses: AcceptedLoss[] } | { status: 'broken'; checked: number; brokenAtSeq?: number; losses: AcceptedLoss[] } | { status: 'unavailable'; retry: () => void }
 const PENDING: AuditVerifyState = { status: 'pending' }
 /**
  * Zincir doğrulaması (`GET /audit/verify`, tam zincir taraması): süzgeç değişince, pencere odağında, olayla ya da aralıkla yeniden çalışmaz;
@@ -70,10 +71,10 @@ function useHttpAuditVerify(): AuditVerifyState {
   if (q.isPending) return PENDING
   if (q.isError) return { status: 'unavailable', retry: () => void q.refetch() }
   const d = q.data
-  return d.ok ? { status: 'ok', checked: d.checked } : { status: 'broken', checked: d.checked, ...(d.brokenAtSeq ? { brokenAtSeq: d.brokenAtSeq } : {}) }
+  return d.ok ? { status: 'ok', checked: d.checked, losses: d.acceptedLosses } : { status: 'broken', checked: d.checked, losses: d.acceptedLosses, ...(d.brokenAtSeq ? { brokenAtSeq: d.brokenAtSeq } : {}) }
 }
 function useMockAuditVerify(): AuditVerifyState {
   const n = useStore((s) => s.audit.length)
-  return useMemo(() => ({ status: 'ok', checked: n }), [n])
+  return useMemo(() => ({ status: 'ok', checked: n, losses: [] }), [n])
 }
 export const useAuditVerify: () => AuditVerifyState = DATA_SOURCE === 'http' ? useHttpAuditVerify : useMockAuditVerify

@@ -1,0 +1,128 @@
+import type { Db } from '../db/connection.js'
+import { abandonedBranchCheck, computeLossBounds, findSpoolMarker, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
+
+// Geri yüklemede kayıp kararı (spec 0021, "Kabul edilen kayıp nasıl kaydedilir?"). Saf okuma: aday + günlük + (kilitli) eski veritabanı
+// → ne kayboluyor, kim kabul etmeli, çapalı işaret yazılacak mı. Yazma ve sıra restore.ts'dedir.
+
+/** Kanıt kaynakları: salt okunur günlük ve (toplayıcıya henüz düşmemiş son işaret için) spool. */
+export interface AnchorSources {
+  anchorsDir?: string | undefined
+  spoolDir?: string | undefined
+  nowMs: number
+}
+
+export interface CandidateCheck {
+  /** Günlük + (varsa) adayın henüz toplanmamış işareti. */
+  lines: AnchorLine[]
+  /** Aday vazgeçilmiş bir kola aitse ayrıntısı; değilse null. */
+  branch: BranchCheck | null
+  /** Doluysa aday reddedilir (`anchor_mismatch`): hiçbir bayrak geçemez. */
+  mismatchSeqs: number[]
+}
+
+const maxSeq = (db: Db): number => (db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
+export const hasAuditTable = (db: Db): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_event'").get() !== undefined
+const opts = (s: AnchorSources) => ({ nowMs: s.nowMs, ...(s.spoolDir ? { spoolDir: s.spoolDir } : {}) })
+
+/**
+ * Gerçek vazgeçilmiş kolda çapasız kuyruk işaretten ÖNCE yazılmıştır. Daha yeni satır taşıyan aday o kol olamaz (kayıptan sonra yeniden
+ * yazılmış veritabanı, CB-11 g): `anchor_mismatch`. Aynı seq'te birden çok işaret varsa en geç olanın zamanı sınırdır.
+ */
+function tailPredatesMarker(candidate: Db, lines: AnchorLine[], b: BranchCheck): boolean {
+  const limit = lines.reduce((mx, l) => (l.seq === b.markerSeq && parseMarkerKind(l.kind) !== null ? Math.max(mx, strictIsoMs(l.at) ?? -Infinity) : mx), -Infinity)
+  const rows = candidate.prepare('SELECT at FROM audit_event WHERE seq > ?').iterate(b.matchedLastSeq) as IterableIterator<{ at: string }>
+  for (const r of rows) {
+    const t = strictIsoMs(r.at)
+    if (t === null || t > limit) return false
+  }
+  return true
+}
+
+/** Yıkıcı adımdan önce, yalnız aday ve günlük: çelişki mi, vazgeçilmiş kol mu. */
+export function checkCandidate(candidate: Db, s: AnchorSources): CandidateCheck {
+  if (!s.anchorsDir) return { lines: [], branch: null, mismatchSeqs: [] }
+  const lines = [...readAnchorLog(s.anchorsDir).lines]
+  const spooled = s.spoolDir ? findSpoolMarker(candidate, s.spoolDir, s.nowMs) : null
+  if (spooled && !lines.some((l) => l.seq === spooled.seq && l.hash === spooled.hash && parseMarkerKind(l.kind) !== null)) lines.push(spooled)
+  const bad = verifyAnchors(candidate, s.anchorsDir, opts(s)).mismatches.filter((m) => m.kind === 'hash_mismatch' || m.kind === 'missing_row')
+  if (bad.length === 0) return { lines, branch: null, mismatchSeqs: [] }
+  const branch = abandonedBranchCheck(candidate, lines)
+  return branch.branch && tailPredatesMarker(candidate, lines, branch) ? { lines, branch, mismatchSeqs: [] } : { lines, branch: null, mismatchSeqs: [...new Set(bad.map((b) => b.seq))] }
+}
+
+/** Canlı veritabanı: okunabiliyor, hiç yok (ya da boş) veya bozuk/açılamıyor. */
+export type OldDb = { state: 'ok'; db: Db } | { state: 'missing' } | { state: 'unreadable' }
+
+export interface LossPlan {
+  /** Kaybolan denetim kaydı sayısı; `atLeast` ise alt sınır (eski veritabanı okunamadı). */
+  lost: number
+  atLeast: boolean
+  /** İşaret satırları dışında günlükteki en yüksek seq; günlük boşsa null. */
+  logTopSeq: number | null
+  /** `--accept-loss` olmadan hiçbir şey değişmez. */
+  needsAcceptLoss: boolean
+  /** `--accept-unexplained` de olmadan hiçbir şey değişmez (vazgeçilmiş kolun çapasız kuyruğu). */
+  needsAcceptUnexplained: boolean
+  /** `--accept-loss` yeter ama işaret yazılmaz, 503 sürer; `--accept-unexplained` verilirse kanıtsız işaret yazılır. */
+  oldUnproven: boolean
+  /** Verilen bayraklarla yazılacak işaret; yazılmayacaksa null. */
+  marker: { base: number; top: number; unproven: boolean } | null
+  /** Onay isteyen çıktıda gösterilecek gerekçeler. */
+  notes: string[]
+}
+
+/**
+ * Temizlik sıkı yorumlanır: eski veritabanı zincir + günlük + önceki işaretlerle temiz değilse, bozuksa ya da yokken günlük doluysa
+ * işaret yalnız `acceptUnexplained` ile ve "kanıtsız" yazılır. Günlük ayarlı değilse (geliştirme) kayıp kararı verilemez: yalnız bozuk eski
+ * veritabanı onay ister.
+ */
+export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: AnchorSources, acceptUnexplained: boolean): LossPlan {
+  const unreadable = old.state === 'unreadable'
+  const none: LossPlan = { lost: 0, atLeast: unreadable, logTopSeq: null, needsAcceptLoss: unreadable, needsAcceptUnexplained: false, oldUnproven: unreadable, marker: null, notes: unreadable ? ['mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir'] : [] }
+  if (!s.anchorsDir) return none
+
+  const readable = old.state === 'ok' && hasAuditTable(old.db) ? old.db : null
+  const oldLast = readable ? maxSeq(readable) : 0
+  const common = readable ? lastCommonSeq(readable, candidate) : 0
+  const b = computeLossBounds(candidate, check.lines, oldLast)
+  const hasLog = check.lines.length > 0
+  const lost = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
+
+  let clean: boolean
+  let lostUnprovenMarker = false
+  const notes: string[] = []
+  if (unreadable) {
+    clean = false
+    notes.push('mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir')
+  } else if (!readable) {
+    clean = !hasLog
+    if (!clean) notes.push('mevcut veritabanı yok ama çapa günlüğü dolu')
+  } else {
+    const c = oldDbCleanCheck(readable, s.anchorsDir, opts(s))
+    clean = c.clean
+    if (!clean) notes.push(c.chain.ok ? 'mevcut veritabanı çapa günlüğüyle uyuşmuyor' : `mevcut veritabanının denetim zinciri bozuk (seq ${c.chain.brokenAtSeq})`)
+    const at = candidate.prepare('SELECT 1 FROM audit_event WHERE seq = ? AND hash = ?')
+    lostUnprovenMarker = c.anchors.excusedByUnproven.some((m) => at.get(m.seq, m.hash) === undefined)
+  }
+  const needsAcceptUnexplained = check.branch?.requiresAcceptUnexplained === true
+  if (check.branch) notes.push('yedek, daha önce geride bırakılmış bir kola ait')
+  if (check.branch?.message) notes.push(check.branch.message)
+
+  const needsAcceptLoss = lost > 0 || unreadable || check.branch !== null || (!readable && hasLog)
+  const mark = needsAcceptLoss && (clean || acceptUnexplained)
+  return {
+    lost,
+    atLeast: unreadable || (!readable && hasLog),
+    logTopSeq: check.lines.some((l) => parseMarkerKind(l.kind) === null) ? b.logTopSeq : null,
+    needsAcceptLoss,
+    needsAcceptUnexplained,
+    oldUnproven: !clean,
+    marker: mark ? { base: b.base, top: Math.max(b.top, b.base), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
+    notes,
+  }
+}
+
+/** İşaretsiz biten kayıplı geri yüklemede 503'ün nedeni olan çapalar (yeni veritabanına göre). */
+export function unexplainedAnchors(db: Db, s: AnchorSources): AnchorMismatch[] {
+  return s.anchorsDir ? verifyAnchors(db, s.anchorsDir, opts(s)).mismatches : []
+}

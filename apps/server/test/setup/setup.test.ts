@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -142,6 +142,75 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       expect(problem(await w.ceo('POST', '/setup/steps/bitti:complete', { body: {} })).code).toBe('step_not_verified')
       const t = await w.ceo('POST', '/setup/backup:test', { body: {} })
       expect(body(t)).toMatchObject({ ok: false, code: 'recipient_missing' })
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('0021 CB-13: durum alanları (en yeni gün, tür, tam yedek sayısı, eksik/problem, toplam bayt); yedek yokken boş değerler', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      const empty = body(await w.ceo('GET', '/setup/backup'))
+      expect(empty).toMatchObject({ backupCount: 0, lastBackup: null, lastKind: null, lastFull: null, fullCount: 0, missingFiles: null, problem: null, totalBytes: 0 })
+      const bd = join(L.root, 'backups')
+      mkdirSync(bd, { recursive: true })
+      const put = (n: string, t: number, size: number): void => {
+        writeFileSync(join(bd, n), 'x'.repeat(size))
+        utimesSync(join(bd, n), t, t)
+      }
+      put('daily-20261201.full.age', 100, 10)
+      put('daily-20261202.db.age', 200, 20) // daha yeni gün, yalnız veritabanı
+      put('weekly-20261201.full.age', 300, 5) // eski gün: en yeni sayılmaz
+      put('pre-restore-x.age', 400, 99) // tanınmayan ad sayılmaz
+      w.env.db.prepare("INSERT INTO job_run (id, job, started_at, finished_at, result, detail) VALUES ('j1','backup','2026-12-02T02:30:00.000Z','2026-12-02T02:31:00.000Z','failed',?)").run(JSON.stringify({ file: '/data/backups/daily-20261202.db.age', weeklyFile: null, monthlyFile: null, kind: 'db', reason: 'no_space', filesMissing: 0 }))
+      const r = body(await w.ceo('GET', '/setup/backup'))
+      expect(r).toMatchObject({ backupCount: 3, lastBackup: 'daily-20261202.db.age', lastKind: 'db', lastFull: 'weekly-20261201.full.age', fullCount: 2, missingFiles: 0, problem: 'no_space', totalBytes: 35 })
+      // aynı günde eşitlik: son yazılan kazanır
+      put('weekly-20261202.partial.age', 500, 7)
+      w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/data/backups/daily-20261202.db.age', weeklyFile: '/data/backups/weekly-20261202.partial.age', kind: 'partial', filesMissing: 2 }))
+      expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastBackup: 'weekly-20261202.partial.age', lastKind: 'partial', missingFiles: 2, problem: 'files_missing' })
+      // son iş kaydı en yeni yedeği göstermiyorsa missingFiles null, problem null
+      put('daily-20261203.full.age', 600, 1)
+      expect(body(await w.ceo('GET', '/setup/backup'))).toMatchObject({ lastBackup: 'daily-20261203.full.age', lastKind: 'full', missingFiles: null, problem: null })
+      // problem sabit koddur: bilinmeyen/serbest metin sızmaz
+      w.env.db.prepare("UPDATE job_run SET detail = ? WHERE id = 'j1'").run(JSON.stringify({ file: '/secret/path/daily-20261203.full.age', reason: 'ENOENT /secret/path', filesMissing: 0 }))
+      const leak = await w.ceo('GET', '/setup/backup')
+      expect(body(leak)).toMatchObject({ problem: null })
+      expect(leak.body).not.toContain('/secret')
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('0021 CB-13: test yedeği yalnız veritabanını şifreler ve dosyaların varlığını denetler: eksikte ok:false, code incomplete', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      const sha = 'ab'.repeat(32)
+      w.env.db.prepare('INSERT INTO file (id, sha256, name, mime, size, kind, visibility, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run('fl1', sha, 'sahte.pdf', 'application/pdf', 3, 'attachment', 'internal', 'ceo', '2026-12-01T00:00:00.000Z')
+      w.env.db.exec(`VACUUM INTO '${join(L.data, 'tabtab.db')}'`)
+      const miss = body<{ ok: boolean; code: string; bytes: number }>(await w.ceo('POST', '/setup/backup:test', { body: {} }))
+      expect(miss).toMatchObject({ ok: false, code: 'incomplete' })
+      expect(miss.bytes).toBeGreaterThan(0)
+      mkdirSync(join(L.data, 'files', 'ab'), { recursive: true })
+      writeFileSync(join(L.data, 'files', 'ab', sha), 'abc')
+      expect(body(await w.ceo('POST', '/setup/backup:test', { body: {} }))).toMatchObject({ ok: true, code: 'ok' })
+    } finally {
+      await w.close()
+    }
+  })
+
+  it('0021: yedek durumu ve test yedeği yalnız CEO; ajan 403, müşteri görünümünde 404', async () => {
+    const L = layout()
+    const w = await workEnv(L.cfg)
+    try {
+      const ag = await w.agent('dev', ['read'])
+      expect((await ag.req('GET', '/setup/backup')).statusCode).toBe(403)
+      expect((await ag.req('POST', '/setup/backup:test', { body: {} })).statusCode).toBe(403)
+      expect((await w.ceo('PUT', '/me/customer-view', { body: { on: true } })).statusCode).toBe(200)
+      expect((await w.ceo('GET', '/setup/backup')).statusCode).toBe(404)
+      expect((await w.ceo('POST', '/setup/backup:test', { body: {} })).statusCode).toBe(404)
     } finally {
       await w.close()
     }

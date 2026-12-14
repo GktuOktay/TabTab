@@ -61,12 +61,18 @@ export const SetupBackup = z
     jobsEnabled: z.boolean(),
     backupCount: z.number().int().min(0),
     lastBackup: z.string().nullable(),
+    lastKind: z.enum(['full', 'partial', 'db']).nullable().openapi({ description: 'Son yedeğin türü (güne göre en yeni; eşitlikte son yazılan).' }),
+    lastFull: z.string().nullable().openapi({ description: 'En yeni `full` yedeğin dosya adı.' }),
+    fullCount: z.number().int().min(0),
+    missingFiles: z.number().int().min(0).nullable().openapi({ description: 'Son gece işi kaydı son yedeği gösteriyorsa eksik dosya sayısı; göstermiyorsa null.' }),
+    problem: z.enum(['files_missing', 'no_space', 'too_large', 'files_failed']).nullable().openapi({ description: 'Sabit kod; yol ya da hata metni yok.' }),
+    totalBytes: z.number().int().min(0),
     ok: z.boolean(),
   })
   .openapi('SetupBackup')
 
 export const SetupBackupTestResult = z
-  .strictObject({ ok: z.boolean(), bytes: z.number().int().min(0), ms: z.number().int().min(0), code: z.enum(['ok', 'age_not_found', 'age_failed', 'recipient_missing', 'failed']) })
+  .strictObject({ ok: z.boolean(), bytes: z.number().int().min(0), ms: z.number().int().min(0), code: z.enum(['ok', 'age_not_found', 'age_failed', 'recipient_missing', 'incomplete', 'failed']) })
   .openapi('SetupBackupTestResult')
 
 export const SetupStepData = z

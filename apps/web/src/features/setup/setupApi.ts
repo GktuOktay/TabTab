@@ -85,7 +85,7 @@ export function createMockSetupApi(): SetupApi {
   return {
     status: () => ok(snapshot()),
     environment: () => ok({ ok: true, production: false, origin: 'http://localhost:5173', rpId: 'localhost', checks: [{ id: 'proxy', status: 'ok', code: 'ok' }, { id: 'tls', status: 'warn', code: 'origin_not_https' }, { id: 'rpid', status: 'ok', code: 'ok' }, { id: 'data', status: 'ok', code: 'ok' }, { id: 'backups', status: 'ok', code: 'ok' }, { id: 'anchors', status: 'ok', code: 'ok' }] }),
-    backup: () => ok({ dirConfigured: true, dirWritable: true, recipientPresent: true, ageAvailable: true, jobsEnabled: true, backupCount: 0, lastBackup: null, ok: true }),
+    backup: () => ok({ dirConfigured: true, dirWritable: true, recipientPresent: true, ageAvailable: true, jobsEnabled: true, backupCount: 0, lastBackup: null, lastKind: null, lastFull: null, fullCount: 0, missingFiles: null, problem: null, totalBytes: 0, ok: true }),
     testBackup: () => ok({ ok: true, bytes: 40960, ms: 120, code: 'ok' as const }),
     complete(id) {
       state.set(id, { status: 'done', data: state.get(id)?.data ?? {} })

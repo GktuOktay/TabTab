@@ -1,11 +1,12 @@
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { z } from 'zod'
 import { SETUP_STEP_IDS, type SetupBackup, type SetupBackupTestResult, type SetupCheck, type SetupEnvironment, type SetupStatus, type SetupStep } from '@tabtab/api-contract'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import { AgeCli, BackupToolError } from '../backup/age.js'
+import { listFileShas, parseBackupName, type BackupKind } from '../backup/archive.js'
 import { BackupService } from '../backup/service.js'
 import type { Config } from '../config.js'
 import type { Db } from '../db/connection.js'
@@ -164,10 +165,47 @@ export class SetupService {
     }
   }
 
+  /** Yedek dizinindeki tanınan dosyalar; en yeni gün başta değil, sıralı (gün, sonra yazılma zamanı). */
+  private backupEntries(dir: string | undefined): Array<{ name: string; day: string; kind: BackupKind; mtime: number; size: number }> {
+    if (dir === undefined || !existsSync(dir)) return []
+    const out: Array<{ name: string; day: string; kind: BackupKind; mtime: number; size: number }> = []
+    for (const name of readdirSync(dir)) {
+      const p = parseBackupName(name)
+      if (!p) continue
+      try {
+        const st = statSync(join(dir, name))
+        if (st.isFile()) out.push({ name, day: p.day, kind: p.kind, mtime: st.mtimeMs, size: st.size })
+      } catch {
+        /* yarışta silinmiş */
+      }
+    }
+    return out.sort((a, b) => (a.day === b.day ? a.mtime - b.mtime || (a.name < b.name ? -1 : 1) : a.day < b.day ? -1 : 1))
+  }
+
+  /** Son `backup` iş kaydının ayrıntısı, yalnız en yeni yedeği gösteriyorsa. Ad/yol ve hata metni dışarı çıkmaz. */
+  private lastJobFor(name: string | undefined): { filesMissing: number; reason: string | null } | null {
+    if (name === undefined) return null
+    const row = this.d.db.prepare("SELECT detail FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1").get() as { detail: string | null } | undefined
+    if (!row?.detail) return null
+    try {
+      const d = JSON.parse(row.detail) as Record<string, unknown>
+      const names = [d.file, d.weeklyFile, d.monthlyFile].filter((x): x is string => typeof x === 'string').map((x) => basename(x))
+      if (!names.includes(name)) return null
+      return { filesMissing: typeof d.filesMissing === 'number' && d.filesMissing >= 0 ? Math.floor(d.filesMissing) : 0, reason: typeof d.reason === 'string' ? d.reason : null }
+    } catch {
+      return null
+    }
+  }
+
   async backup(): Promise<z.infer<typeof SetupBackup>> {
     const dir = this.backupDir
     const dirWritable = dir !== undefined && writable(dir)
-    const files = dir !== undefined && existsSync(dir) ? readdirSync(dir).filter((f) => /^(daily|weekly)-.*\.db\.age$/.test(f)).sort() : []
+    const files = this.backupEntries(dir)
+    const newest = files.at(-1)
+    const fulls = files.filter((f) => f.kind === 'full')
+    const job = this.lastJobFor(newest?.name)
+    const reason = job?.reason
+    const problem = reason === 'no_space' || reason === 'too_large' || reason === 'files_failed' ? reason : job !== null && job.filesMissing > 0 ? ('files_missing' as const) : null
     const recipientPresent = this.recipientPresent()
     const ageAvailable = await this.ageAvailable()
     const jobsEnabled = this.d.config.jobsEnabled
@@ -178,9 +216,28 @@ export class SetupService {
       ageAvailable,
       jobsEnabled,
       backupCount: files.length,
-      lastBackup: files.at(-1) ?? null,
+      lastBackup: newest?.name ?? null,
+      lastKind: newest?.kind ?? null,
+      lastFull: fulls.at(-1)?.name ?? null,
+      fullCount: fulls.length,
+      missingFiles: job === null ? null : job.filesMissing,
+      problem,
+      totalBytes: files.reduce((n, f) => n + f.size, 0),
       ok: dirWritable && recipientPresent && ageAvailable && (jobsEnabled || !this.production),
     }
+  }
+
+  /** Canlı veritabanında kayıtlı dosyalardan depoda düz dosya olarak bulunmayanların sayısı (yalnız varlık; içerik okunmaz). */
+  private missingFileCount(): number {
+    let n = 0
+    for (const l of listFileShas(this.d.config.dbFile)) {
+      try {
+        if (!/^[0-9a-f]{64}$/.test(l.sha) || !lstatSync(join(this.d.config.filesDir, l.sha.slice(0, 2), l.sha)).isFile()) n++
+      } catch {
+        n++
+      }
+    }
+    return n
   }
 
   /** Geçici dizine şifreli yedek alır, sonucu bildirir, dosyayı siler (gerçek yedek dizinine dokunmaz). */
@@ -193,7 +250,9 @@ export class SetupService {
       try {
         const svc = new BackupService({ dbPath: this.d.config.dbFile, backupDir: dir, clock: { now: () => new Date(this.d.clock.nowIso()) }, encryptor: new AgeCli({ bin: this.d.config.ageBin, recipientsFile: this.d.config.backupRecipients }), exec: this.d.exec ?? workerExecutor })
         const r = await svc.run()
-        result = { ok: true, bytes: r.bytes, ms: Date.now() - started, code: 'ok' }
+        // Test yedeği yalnız veritabanını şifreler (dosya deposu verilmez); dosyaların yerinde olduğu ayrıca denetlenir.
+        const incomplete = this.missingFileCount() > 0
+        result = { ok: !incomplete, bytes: r.bytes, ms: Date.now() - started, code: incomplete ? 'incomplete' : 'ok' }
       } catch (e) {
         result = { ok: false, bytes: 0, ms: Date.now() - started, code: e instanceof BackupToolError ? e.code : 'failed' }
       } finally {

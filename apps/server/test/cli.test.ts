@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -126,5 +127,89 @@ describe('cli.js', () => {
     } finally {
       db2.close()
     }
+  })
+})
+
+describe('cli.js backup / restore çıktısı (spec 0021 CB-2, CB-7, CB-10)', () => {
+  const FAKE_AGE = `const fs = require('node:fs'); const a = process.argv.slice(2); const M = Buffer.from('SAHTE-AGE\\n'); const v = (f) => a[a.indexOf(f) + 1]
+const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') ? i.subarray(M.length) : Buffer.concat([M, i]))
+`
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-cli-'))
+    dirs.push(dir)
+    writeFileSync(join(dir, 'age.cjs'), FAKE_AGE)
+    writeFileSync(join(dir, 'age'), `#!/bin/sh\nexec '${process.execPath}' '${join(dir, 'age.cjs')}' "$@"\n`) // node yolunda boşluk olabilir
+    chmodSync(join(dir, 'age'), 0o755)
+    writeFileSync(join(dir, 'key'), 'x')
+    for (const d of ['spool', 'anchors', 'data']) mkdirSync(join(dir, d))
+    const env = { NODE_ENV: 'test', TABTAB_DATA_DIR: join(dir, 'data'), TABTAB_BACKUP_DIR: join(dir, 'b'), TABTAB_AGE_BIN: join(dir, 'age'), TABTAB_BACKUP_RECIPIENTS: join(dir, 'pub'), TABTAB_ANCHOR_SPOOL_DIR: join(dir, 'spool'), TABTAB_ANCHORS_DIR: join(dir, 'anchors') }
+    expect(run(['migrate'], env).status).toBe(0)
+    const q = <T>(f: (db: ReturnType<typeof openDatabase>) => T): T => {
+      const db = openDatabase(join(dir, 'data', 'tabtab.db'))
+      try {
+        return f(db)
+      } finally {
+        db.close()
+      }
+    }
+    const missing = (n: number, name = (i: number) => `belge-${i}.pdf`): void =>
+      q((db) => {
+        for (let i = 0; i < n; i++) db.prepare('INSERT INTO file (id, sha256, name, mime, size, kind, visibility, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(`f${i}`, createHash('sha256').update(`d${i}`).digest('hex'), name(i), 'application/pdf', 2, 'attachment', 'internal', 'ceo', `2026-11-18T00:00:${10 + i}Z`)
+      })
+    return { dir, env, q, missing }
+  }
+  const lines = (r: { stderr: string }): string[] => r.stderr.trim().split('\n').filter((l) => !l.startsWith('{'))
+
+  it('backup: ilk satır `backup ok:`; eksikte UYARI + en çok 20 ad ve neden, bildirim yazılır, job_run yazılmaz, çıkış 0', () => {
+    const s = setup()
+    s.missing(25, (i) => (i === 0 ? '\u001b]0;kotu\u0007\u009b31mad.pdf' : `belge-${i}.pdf`))
+    const r = run(['backup'], s.env)
+    expect(r.status, r.stderr).toBe(0)
+    expect((r.stdout + r.stderr).split('\n')[0]).toMatch(/^backup ok: \S+daily-\d{8}\.partial\.age \(/)
+    const l = lines(r)
+    expect(l[1]).toBe('UYARI: yedek EKSİK: 25 dosya')
+    expect(l).toHaveLength(22)
+    expect(l[3]).toBe('  belge-1.pdf (missing)')
+    // eslint-disable-next-line no-control-regex
+    expect(r.stderr.replace(/\n/g, '')).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
+    s.q((db) => {
+      expect(db.prepare('SELECT title, urgent FROM notification').all()).toEqual([{ title: 'Yedek eksik: 25 dosya yedeğe giremedi', urgent: 1 }])
+      expect(db.prepare('SELECT COUNT(*) c FROM job_run').get()).toEqual({ c: 0 })
+    })
+  })
+
+  it('restore: eksik dosya uyarısı ve son satır alanları; --accept-unexplained tek başına 2', () => {
+    const s = setup()
+    s.missing(2)
+    expect(run(['backup'], s.env).status).toBe(0)
+    const file = join(s.dir, 'b', readdirSync(join(s.dir, 'b')).find((f) => f.startsWith('daily-'))!)
+    expect(run(['restore', file, '--identity', join(s.dir, 'key'), '--accept-unexplained'], s.env).status).toBe(2)
+    const r = run(['restore', file, '--identity', join(s.dir, 'key')], s.env)
+    expect(r.status, r.stderr).toBe(0)
+    const l = lines(r)
+    expect(l.slice(0, 3)).toEqual(['UYARI: bu yedekte 2 dosya yok; kayıtları duruyor, içerikleri açılmaz', '  belge-0.pdf', '  belge-1.pdf'])
+    expect(l.at(-1)).toMatch(/^restore ok: seq=0 lost=0 preRestoreBackup=\S+\.db\.age files=2 written=0 present=0 missing=2$/)
+  })
+
+  it('restore: onay isteyen çıktı nedenini ve kanıtsız kabul yolunu önceden söyler; --accept-loss ve --accept-unexplained uçtan uca', () => {
+    const s = setup()
+    expect(run(['backup'], s.env).status).toBe(0)
+    const file = join(s.dir, 'b', readdirSync(join(s.dir, 'b')).find((f) => f.startsWith('daily-'))!)
+    writeFileSync(join(s.dir, 'anchors', '2026-11-18.log'), `4 ${'a'.repeat(64)} 2026-11-18T10:00:00Z daily 01KAAAAAAAAAAAAAAAAAAAAAAA 2026-11-18T10:00:30Z\n`)
+    const args = ['restore', file, '--identity', join(s.dir, 'key')]
+    const before = readFileSync(join(s.dir, 'data', 'tabtab.db'))
+    const ask = run(args, s.env)
+    expect(ask.status).toBe(1)
+    expect(ask.stderr).toMatch(/UYARI: yedek sonrası 4 kayıt kayıp \(yedek seq 0, çapa seq 4\)\. Hiçbir şey değiştirilmedi\./)
+    expect(ask.stderr).toMatch(/--accept-loss --accept-unexplained/)
+    expect(readFileSync(join(s.dir, 'data', 'tabtab.db'))).toEqual(before)
+    const a = run([...args, '--accept-loss'], s.env)
+    expect(a.status, a.stderr).toBe(0)
+    expect(a.stderr).toMatch(/kabul işareti YAZILMADI; 1 çapa açıklanamıyor, zincir alarmı \(\/readyz 503\) sürer/)
+    expect(a.stderr).toMatch(/seq 4 ahead_of_db/)
+    const u = run([...args, '--accept-loss', '--accept-unexplained'], s.env)
+    expect(u.status, u.stderr).toBe(0)
+    expect(u.stderr).toMatch(/Kabul edilmiş kayıp kaydedildi: #1–#4 \(kanıtsız\)/)
+    expect(readdirSync(join(s.dir, 'spool')).some((f) => readFileSync(join(s.dir, 'spool', f), 'utf8').includes('"restore-u.0.4"'))).toBe(true)
   })
 })

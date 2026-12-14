@@ -49,7 +49,7 @@ let delayMs = 0
 let listFail = false
 let page2Fail = false
 let facetsFail = false
-let verifyBody: () => Response = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null })
+let verifyBody: () => Response = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null, acceptedLosses: [] })
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -61,7 +61,7 @@ beforeEach(() => {
   listFail = false
   page2Fail = false
   facetsFail = false
-  verifyBody = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null })
+  verifyBody = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null, acceptedLosses: [] })
   vi.stubEnv('VITE_DATA_SOURCE', 'http')
   vi.stubEnv('VITE_API_BASE', B)
   vi.resetModules()
@@ -271,8 +271,27 @@ describe('denetim sekmesi (http): zincir doğrulama satırı', () => {
     expect(verifyCalls).toBe(1)
   })
 
+  it('kabul edilmiş kayıp: kapatılamaz not, Kanıtsız etiketi, etkisiz kabul; boşsa satır yok', async () => {
+    const first = await mount()
+    await screen.findByText(/Zincir doğrulandı/)
+    expect(screen.queryByText(/Kabul edilmiş kayıp/)).toBeNull()
+    first.unmount()
+    verifyBody = () => HttpResponse.json({ ok: true, checked: 250, lastAnchor: null, acceptedLosses: [
+      { at: '2026-12-10T10:00:00.000Z', fromSeq: 12, toSeq: 15, state: 'accepted', unproven: true },
+      { at: '2026-12-11T10:00:00.000Z', fromSeq: 20, toSeq: 21, state: 'inactive', unproven: true },
+      { at: '2026-12-12T10:00:00.000Z', fromSeq: 30, toSeq: 31, state: 'inactive', unproven: false },
+    ] })
+    await mount()
+    const note = await screen.findByText('Kabul edilmiş kayıp: 10 Aralık 2026, #12–#15. Bunu siz yapmadıysanız inceleyin.')
+    expect(screen.getByRole('list', { name: 'Kabul edilmiş kayıp' }).contains(note)).toBe(true)
+    expect(screen.getAllByText('Kanıtsız')).toHaveLength(2)
+    expect(screen.getByText('Tamamlanmamış ya da geride kalmış kabul: 11 Aralık 2026 (etkisiz)')).toBeTruthy()
+    expect(screen.getByText('Tamamlanmamış ya da geride kalmış kabul: 12 Aralık 2026 (etkisiz)')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /kapat/i })).toBeNull()
+  })
+
   it('bozuk zincir uyarısı ile "doğrulanamadı" (503) ayrıdır', async () => {
-    verifyBody = () => HttpResponse.json({ ok: false, checked: 250, brokenAtSeq: 17, lastAnchor: null })
+    verifyBody = () => HttpResponse.json({ ok: false, checked: 250, brokenAtSeq: 17, lastAnchor: null, acceptedLosses: [] })
     const first = await mount()
     expect((await screen.findByText(/Zincir uyuşmazlığı: #17 kaydında/)).closest('[role="alert"]')).toBeTruthy()
     first.unmount()

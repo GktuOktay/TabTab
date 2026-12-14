@@ -142,12 +142,16 @@ export const ListAuditQuery = PageQuery.extend({
   sort: z.enum(['at:desc', 'at:asc']).optional().openapi({ description: 'Varsayılan: yeniden eskiye (seq).' }),
 }).openapi('ListAuditQuery')
 export const AuditFacets = z.strictObject({ actors: z.array(z.string()), actions: z.array(z.string()) }).openapi('AuditFacets')
+export const AcceptedLoss = z
+  .strictObject({ at: IsoDateTime, fromSeq: z.number().int().min(1), toSeq: z.number().int().min(1), state: z.enum(['accepted', 'inactive']), unproven: z.boolean() })
+  .openapi('AcceptedLoss')
 export const AuditVerify = z
   .strictObject({
     ok: z.boolean(),
     checked: z.number().int().min(0),
     brokenAtSeq: z.number().int().min(1).optional(),
     lastAnchor: z.strictObject({ seq: z.number().int(), at: IsoDateTime }).nullable(),
+    acceptedLosses: z.array(AcceptedLoss).openapi({ description: 'Günlükteki bütün kabul edilmiş kayıp işaretleri (etkisizler dahil).' }),
   })
   .openapi('AuditVerify')
 
