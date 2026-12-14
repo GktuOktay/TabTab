@@ -18,6 +18,7 @@ import {
   readAnchorLog,
   verifyAnchors,
 } from '../../src/audit/verify.js'
+import { checkCandidate } from '../../src/backup/loss.js'
 import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { auditEnv } from './helpers.js'
@@ -393,5 +394,83 @@ describe('işaretin geri yükleme kaydına bağlanması', () => {
       ['eylem', line(notRestore.seq, notRestore.hash, notRestore.at, markerKind(5, 10, false), notRestore.id, recv)],
     ]
     for (const [alan, l] of cases) expect(state(l), alan).not.toBe('valid')
+  })
+})
+
+// A-2: adayın son seq'inden SONRAKİ günlük satırı atlanır (kayıptır); korumalar yerinde kalır. Her koruma tek tek sınanır.
+describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
+  /** A: 10 satır, çapalar 4 ve 8; B: A'nın 5'i + restore(6), işaret (5,10). Günlük: A çapaları, işaret, işaretin `daily` satırı. */
+  function scene() {
+    const { e: a, rows } = oldChain(10)
+    const b = candidate(a, 5, { base: 5, top: 10 })
+    const R = b.restore!
+    const a4 = line(4, rows[3]!.hash, T(0), 'daily', 'a4', T(1))
+    const a8 = line(8, rows[7]!.hash, T(2), 'daily', 'a8', T(3))
+    const tail = [markerLine(R, 5, 10, T(30, 5)), line(R.seq, R.hash, R.at, 'daily', 'rd', T(31))]
+    const lines = (pre: string[]) => readAnchorLog(logDir([...pre, ...tail])).lines
+    return { a, b, rows, a4, a8, lines }
+  }
+
+  it('adayın son seq\'inden sonraki satır atlanır: kola dönüş sayılır, kuyruk istemez, kayıp sayımı onu görür', () => {
+    const { a, a4, a8, lines } = scene()
+    const c = candidate(a, 8, null) // son seq 8; günlükte 10'a kadar çapa var
+    const a10 = line(10, a.db.prepare('SELECT hash FROM audit_event WHERE seq = 10').pluck().get() as string, T(0), 'daily', 'a10', T(1))
+    const r = abandonedBranchCheck(c.e.db, lines([a4, a8, a10]))
+    expect(r).toMatchObject({ branch: true, matchedLastSeq: 8, unprovenCount: 0, requiresAcceptUnexplained: false })
+    expect(computeLossBounds(c.e.db, lines([a4, a8, a10]), 8)).toMatchObject({ logTopSeq: 10, candidateLastSeq: 8 }) // kayıp sayımı onu görür
+  })
+
+  it('adayın son seq\'i altında günlükle uyuşmayan satır varsa kola dönüş değil (uyuşan başka çapa olsa da)', () => {
+    const { a, a4, a8, lines } = scene()
+    const forged4 = line(4, H('e'), T(0), 'daily', 'x4', T(1))
+    expect(abandonedBranchCheck(a.db, lines([forged4, a8])).branch).toBe(false)
+    expect(abandonedBranchCheck(a.db, lines([a4, a8])).branch).toBe(true) // kontrol: gerçek satırla dal sayılır
+  })
+
+  it('son eşleşen çapadan sonraki çapasız kuyruk iki bayrak ister', () => {
+    const { a, a4, a8, lines } = scene()
+    const r = abandonedBranchCheck(a.db, lines([a4, a8])) // aday 10 satır, son çapa 8
+    expect(r).toMatchObject({ branch: true, matchedLastSeq: 8, unprovenCount: 2, unprovenFromSeq: 9, unprovenToSeq: 10, requiresAcceptUnexplained: true })
+  })
+
+  it('eşleşen hiçbir çapası olmayan aday reddedilir (tüm satırlar atlansa da)', () => {
+    const { a, a4, a8, lines } = scene()
+    const short = candidate(a, 3, null) // 3 satır: 4 ve 8 adayın ötesinde
+    expect(abandonedBranchCheck(short.e.db, lines([a4, a8])).branch).toBe(false)
+  })
+
+  it('günlük tepesinin altına kesilmiş, yeniden yazılmış veritabanı çapayla çelişince reddedilir', () => {
+    const { a, rows, a4, a8, lines } = scene()
+    const fake = candidate(a, 3, null) // ilk 3 satır gerçek
+    fake.e.write(3) // 4-6 uydurma: aynı seq, farklı özet
+    const a3 = line(3, rows[2]!.hash, T(0), 'daily', 'a3', T(1))
+    expect(abandonedBranchCheck(fake.e.db, lines([a3, a4, a8])).branch).toBe(false)
+  })
+
+  it('adayın son seq\'i işaretin üstünü aşarsa reddedilir', () => {
+    const { a, a4, a8, lines } = scene()
+    const over = candidate(a, 10, null)
+    over.e.write(2) // 11-12 > üst 10
+    expect(abandonedBranchCheck(over.e.db, lines([a4, a8])).branch).toBe(false)
+  })
+
+  it('kuyruk işaretten sonra yazılmışsa (yeniden yazılmış veritabanı) vazgeçilmiş kol sayılmaz; öncesi yazılmışsa sayılır', () => {
+    const { a, a4, a8, lines } = scene()
+    const dir = logDir([a4, a8, ...lines([]).map((l) => line(l.seq, l.hash, l.at, l.kind, l.eventId, l.receivedAt))])
+    const run = (tailAt: string) => {
+      const c = candidate(a, 8, null)
+      c.e.clock.set(tailAt)
+      c.e.write(2) // 9-10: günlükte çapası yok
+      return checkCandidate(c.e.db, { anchorsDir: dir, nowMs: Date.parse(T(60)) })
+    }
+    expect(run(T(10))).toMatchObject({ branch: { branch: true, matchedLastSeq: 8 }, mismatchSeqs: [] })
+    const late = run(T(50)) // işaret 10:30
+    expect(late.branch).toBeNull()
+    expect(late.mismatchSeqs.length).toBeGreaterThan(0)
+  })
+
+  it('işaretin restore satırını içeren aday kola dönüş değildir', () => {
+    const { b, a4, a8, lines } = scene()
+    expect(abandonedBranchCheck(b.e.db, lines([a4, a8])).branch).toBe(false)
   })
 })

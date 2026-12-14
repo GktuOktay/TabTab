@@ -609,3 +609,86 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
     expect(w0.losses().find((l) => l.state === 'accepted')).toMatchObject({ unproven: true })
   })
 })
+
+// Yanlış yedeği yükleyip hemen doğrusunu yüklemek (A-1) ve arada toplama olması (A-2): iş "ok", /readyz hazır, sonraki yedek yüklenir.
+describe('CB-10 yanlış yedek, sonra doğrusu', () => {
+  /** eski yedek A (seq a), sonra daha yeni B (seq b), sonra canlıda 3 satır daha. */
+  async function twoDays() {
+    const w = world()
+    w.write(2, 'eski')
+    w.anchor()
+    w.collect()
+    const A = await w.backup()
+    const aTail = w.tail()
+    w.write(6, 'yeni')
+    w.anchor()
+    w.collect()
+    const B = await w.backup()
+    const bTail = w.tail()
+    w.write(3, 'son')
+    w.anchor()
+    w.collect()
+    return { w, A, B, aTail, bTail }
+  }
+  const count = (w: World, tag: string): number => w.withDb((db) => (db.prepare('SELECT COUNT(*) AS c FROM audit_event WHERE summary LIKE ?').get(`${tag}%`) as { c: number }).c)
+  /** Eski tepenin ötesine satır geçirir, her turda toplar; sonra yeni bir yedek alıp yükler. */
+  async function laterBackupRestores(w: World): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+      w.write(4, `sonra${i}`)
+      w.anchor()
+      w.collect()
+      expect(await w.check()).toEqual(OK)
+    }
+    const L = await w.backup()
+    expect(await w.restore(L, { acceptLoss: true })).toMatchObject({ status: 'restored' })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  }
+
+  it.each([false, true])('(a) önce eski, sonra yeni yedek; arada toplama=%s', async (between) => {
+    const { w, A, B, aTail, bTail } = await twoDays()
+    const liveTop = w.tail()
+    const r1 = await w.restore(A, { acceptLoss: true })
+    expect(r1).toMatchObject({ status: 'restored', restoredSeq: aTail })
+    if (between) w.collect()
+    const r2 = await w.restore(B, { acceptLoss: true })
+    expect(r2).toMatchObject({ status: 'restored', restoredSeq: bTail, lost: liveTop - bTail })
+    expect(count(w, 'yeni')).toBe(6)
+    expect(count(w, 'son')).toBe(0)
+    expect(w.tail()).toBe(bTail + 1)
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(w.losses().map((l) => l.state).at(-1)).toBe('accepted')
+    await laterBackupRestores(w)
+  })
+
+  it.each([false, true])('(b) hemen geri al (pre-restore); arada toplama=%s', async (between) => {
+    const { w, A, bTail } = await twoDays()
+    const live = w.tail()
+    const r1 = await w.restore(A, { acceptLoss: true })
+    if (between) w.collect()
+    const r2 = await w.restore(r1.preRestoreBackup!, { acceptLoss: true, acceptUnexplained: true })
+    expect(r2.status).toBe('restored')
+    expect(r2.restoredSeq).toBe(live)
+    expect(count(w, 'son')).toBe(3)
+    expect(count(w, 'yeni')).toBe(6)
+    expect(w.tail()).toBe(live + 1)
+    expect(bTail).toBeLessThan(live)
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    await laterBackupRestores(w)
+  })
+
+  it('canlı veritabanı bozukken: eski, toplama, yeni: yeni yüklenir, kabul kanıtsız kalır', async () => {
+    const { w, A, B, bTail } = await twoDays()
+    writeFileSync(w.p.db, 'bozuk'.repeat(2000))
+    expect(await w.restore(A, { acceptLoss: true, acceptUnexplained: true })).toMatchObject({ status: 'restored' })
+    w.collect()
+    const r2 = await w.restore(B, { acceptLoss: true, acceptUnexplained: true })
+    expect(r2).toMatchObject({ status: 'restored', restoredSeq: bTail })
+    expect(count(w, 'yeni')).toBe(6)
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(w.losses().at(-1)).toMatchObject({ state: 'accepted', unproven: true })
+  })
+})

@@ -94,6 +94,9 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const oldLast = readable ? maxSeq(readable) : 0
   const common = readable ? lastCommonSeq(readable, candidate) : 0
   const b = computeLossBounds(candidate, check.lines, oldLast)
+  // Taban: eski veritabanı okunabiliyorsa iki zincirin son ortak seq'ini de aşamaz. Önceki kayıplı yüklemenin kendi `restore` çapası henüz
+  // toplanmamış olabilir (spool'da): günlükte görünmez, ama eski veritabanında o satır var; yeni işaretin aralığı onu kapsamalı.
+  const base = readable ? Math.min(b.base, common) : b.base
   const hasLog = check.lines.length > 0
   const counted = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
   // Canlı veritabanı adayın kendisi (sahtesi) olabilir: sonraki çapaların kanıtladığı kayıtlar yine kayıptır, "0 kayıp" denmez.
@@ -133,7 +136,7 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
     needsAcceptLoss,
     needsAcceptUnexplained,
     oldUnproven: !clean,
-    marker: mark ? { base: b.base, top: Math.max(b.top, b.base), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
+    marker: mark ? { base, top: Math.max(b.top, base), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
     notes,
     cautions,
   }

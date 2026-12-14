@@ -374,7 +374,9 @@ export interface LossBounds {
   logTopSeq: number
   candidateLastSeq: number
 }
-/** `taban` = min(adayın son seq'i, ilk açıklanmamış satırın seq'i - 1); `üst` = max(günlük tepesi, eski son seq). */
+/**
+ * `taban` = min(adayın son seq'i, ilk açıklanmamış satırın seq'i - 1); eski veritabanı okunabiliyorsa `planLoss` bunu iki zincirin son ortak
+ * seq'iyle de keser (burada eski veritabanı yok). `üst` = max(günlük tepesi, eski son seq). */
 export function computeLossBounds(candidate: Db, lines: AnchorLine[], oldLastSeq: number): LossBounds {
   const candidateLastSeq = (candidate.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
   const at = hashAt(candidate)
@@ -431,7 +433,10 @@ function contradictingAnchors(lines: AnchorLine[]): ContradictingAnchors | null 
 /**
  * Vazgeçilmiş kola dönüş. Dönem yalnız, aynı seq + özeti taşıyan `daily` satırı günlükte olan işaret için sayılır; aday o işaretin
  * `restore` satırını içermemeli; işaretten ÖNCEKİ günlük satırlarının (işaretle aynı seq + özetli satırlar ve işaret satırları
- * hariç) hepsi adayla eşleşmeli ve en az biri olmalı. Birden çok işaret varsa en az kanıtsız kuyruk bırakan seçilir.
+ * hariç) adayın son seq'ine kadar olanların hepsi adayla eşleşmeli ve en az biri olmalı; adayın son seq'inden sonraki satırlar atlanır: o kayıtlar
+ * adayda yoktur, `lost` sayısına günlük tepesi üzerinden girer (`contradicting` yalnız işaretten sonrakileri taşır). Böylece yanlış yedekten
+ * sonra doğru (daha yeni) yedek yüklenebilir; adayın son seq'ine kadar farklı olan satır ise çelişkidir. Birden çok işaret varsa en az
+ * kanıtsız kuyruk bırakan seçilir.
  *
  * Adayın son seq'i işaretin `üst` değerini aşamaz: `üst` = max(günlük tepesi, eski son seq) olduğundan gerçek kolun ucu onun içindedir;
  * aşan satırlar kayıptan sonra uydurulmuştur (`at`'i geriye alınmış olsa da, S-01). BİLEREK KABUL: işaret eski veritabanı okunamadan ya da
@@ -456,7 +461,8 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
     let matched = 0
     for (const l of lines.slice(0, mi)) {
       if (parseMarkerKind(l.kind) !== null || (l.seq === m.seq && l.hash === m.hash)) continue
-      if (l.seq > candLast || at(l.seq) !== l.hash) return
+      if (l.seq > candLast) continue // adayda yok: çelişki değil kayıp, `lost` sayar
+      if (at(l.seq) !== l.hash) return
       matched = Math.max(matched, l.seq)
     }
     if (matched === 0) return
