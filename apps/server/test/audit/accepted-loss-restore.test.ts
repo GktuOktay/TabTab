@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -759,5 +759,50 @@ describe('S-11/S-13 vazgeçilmiş kola dönüş ve toplanmamış son çapa', () 
     expect(r2.notes.join(' ')).toContain('daha önce geride bırakılmış bir kola')
     expect(r2.lostAtLeast).toBe(true)
     expect(lossText(r2.lost, r2.lostAtLeast)).toMatch(/^en az \d+ kayıt kayıp$/)
+  })
+})
+
+describe('S-16/S-17 spool klasörü listelenmez', () => {
+  /** macOS imzalı kurulumdaki gibi: spool'da yazma var, listeleme yok (-wx). */
+  async function withNoListing<T>(w: World, f: () => Promise<T>): Promise<T> {
+    chmodSync(w.p.spool, 0o300)
+    try {
+      return await f()
+    } finally {
+      chmodSync(w.p.spool, 0o700)
+    }
+  }
+
+  it('(S-16) listeleme yasak spool: kayıplı yükleme yüklenir, toplamadan sonra iş ok', async () => {
+    const w = world()
+    const b = await lossy(w)
+    const r = await withNoListing(w, () => w.restore(b, { acceptLoss: true }))
+    expect(r).toMatchObject({ status: 'restored', lost: 1 })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  })
+
+  it('(S-16) listeleme yasak spool: kayıpsız yükleme yüklenir, toplamadan sonra iş ok', async () => {
+    const w = world()
+    w.write(2)
+    w.anchor()
+    w.collect()
+    const b = await w.backup()
+    const r = await withNoListing(w, () => w.restore(b, {}))
+    expect(r).toMatchObject({ status: 'restored', lost: 0 })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  })
+
+  it('(S-17) spool\'a konan uydurma ad (dosya, klasör, sembolik bağ) işaretin üstünü değiştirmez', async () => {
+    const w = world()
+    const b = await lossy(w)
+    writeFileSync(join(w.p.spool, '999999999999-x.json'), '{}')
+    mkdirSync(join(w.p.spool, '999999999998-d.json'))
+    symlinkSync('/nonexistent', join(w.p.spool, '999999999997-l.json'))
+    expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ status: 'restored', lost: 1 })
+    const top = w.losses().at(-1)!.toSeq
+    expect(top).toBeLessThan(1000)
+    expect(top).toBeGreaterThanOrEqual(1)
   })
 })
