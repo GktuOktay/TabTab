@@ -99,10 +99,12 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const base = readable ? Math.min(b.base, common) : b.base
   // Önceki işaretlerin üstü (eski veritabanına karşı geçerli olanlar). Spool KLASÖRÜ listelenmez: imzalı macOS kurulumunda spool'un ACL'i
   // listelemeyi bilerek yasaklar (EACCES), ayrıca listelenen adlar saldırganın denetiminde ve toplayıcının kurallarından gevşektir.
-  // Toplanmamış işaret yalnız adıyla (`<seq>-<olay>.json`) okunur; önceki işaretin aralığı yenisine devredilir.
+  // Toplanmamış işaret yalnız adıyla (`<seq>-<olay>.json`) okunur; önceki işaretin aralığı yenisine devredilir. Toplayıcı kapalıyken ikinci
+  // yükleme ilk işaretten 15 dk sonra olabilir: burada yaş sınırı yok (`Infinity`); eşleşme yine eski DB'nin en yeni `restore` satırıyla
+  // ad, seq ve hash iledir. 15 dk kuralı yalnız spool işaretini kanıt sayarken geçerlidir (CB-11 f), burada değil.
   const prevMarkerTop = (() => {
     if (!readable) return 0
-    const sm = s.spoolDir ? findSpoolMarker(readable, s.spoolDir, s.nowMs) : null
+    const sm = s.spoolDir ? findSpoolMarker(readable, s.spoolDir, s.nowMs, Infinity) : null
     const ls = sm && !check.lines.some((l) => l.seq === sm.seq && l.hash === sm.hash) ? [...check.lines, sm] : check.lines
     return evaluateMarkers(readable, ls).filter((m) => m.state === 'valid').reduce((a, m) => Math.max(a, m.top), 0)
   })()

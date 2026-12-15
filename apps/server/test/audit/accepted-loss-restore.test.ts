@@ -762,6 +762,48 @@ describe('S-11/S-13 vazgeçilmiş kola dönüş ve toplanmamış son çapa', () 
   })
 })
 
+describe('S-18 toplayıcı kapalıyken ikinci geri yükleme ilk işaretten 15 dk sonra', () => {
+  const late = { clock: { ...dclock, nowDate: () => new Date(Date.now() + 20 * 60_000) } }
+
+  it('(S-18) b1 kabul, saat +20 dk, b2 kabul, sonra toplama: iş ok, hazır, sonraki yedek yüklenir', async () => {
+    const w = world()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    const b1 = await w.backup()
+    w.write(5)
+    w.anchor() // toplanmaz
+    const b2 = await w.backup()
+    w.write(4)
+    w.anchor() // toplanmaz
+    expect(await w.restore(b1, { acceptLoss: true })).toMatchObject({ status: 'restored' })
+    expect(await w.restore(b2, { acceptLoss: true, ...late })).toMatchObject({ status: 'restored' })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool }).mismatches)).toEqual([])
+    w.write(6)
+    w.anchor()
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    const next = await w.backup()
+    w.write(1)
+    expect(await w.restore(next, { acceptLoss: true })).toMatchObject({ status: 'restored' })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  })
+
+  it('(S-18, CB-11 f) 15 dk\'dan eski spool işareti kanıt sayılmaz; taze olan sayılır', async () => {
+    const w = world()
+    const b = await lossy(w)
+    await w.restore(b, { acceptLoss: true }) // işaret spool'da, toplanmadı
+    const now = Date.now()
+    const fresh = w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool, nowMs: now }).acceptedLosses)
+    const old = w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool, nowMs: now + 20 * 60_000 }).acceptedLosses)
+    expect(fresh.length).toBeGreaterThan(0)
+    expect(old).toEqual([])
+  })
+})
+
 describe('S-16/S-17 spool klasörü listelenmez', () => {
   /** macOS imzalı kurulumdaki gibi: spool'da yazma var, listeleme yok (-wx). */
   async function withNoListing<T>(w: World, f: () => Promise<T>): Promise<T> {

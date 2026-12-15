@@ -241,13 +241,16 @@ export interface AnchorOpts {
 const NAME_ID = /^[0-9A-Z]{26}$/
 /**
  * Son `restore` satırının işaretini spool'da adıyla arar; toplayıcının TÜM kurallarıyla okur (ad, `O_NOFOLLOW`, düz dosya,
- * 1..4096 bayt, alan desenleri, ad/seq tutarlılığı). Yalnız satırın ilk 15 dk'sında; okunamazsa ya da kural dışıysa null.
+ * 1..4096 bayt, alan desenleri, ad/seq tutarlılığı). Varsayılan: yalnız satırın ilk 15 dk'sında (spool işaretini KANIT sayma kuralı,
+ * CB-11 f); okunamazsa ya da kural dışıysa null. `ttlMs`: yalnız önceki işareti bir sonrakine devreden yükleme (loss.ts) `Infinity`
+ * verir; dosya yine eski veritabanının en yeni `restore` satırıyla ad, seq ve hash ile eşleşmek zorundadır. Gelecek zaman denetimi
+ * (`nowMs - atMs < -60_000`) ttl ne olursa olsun geçerlidir.
  */
-export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number): AnchorLine | null {
+export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number, ttlMs: number = SPOOL_MARKER_TTL_MS): AnchorLine | null {
   const row = db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq DESC LIMIT 1").get() as { seq: number; id: string; hash: string; at: string } | undefined
   if (!row || !NAME_ID.test(row.id)) return null
   const atMs = strictIsoMs(row.at)
-  if (atMs === null || nowMs - atMs > SPOOL_MARKER_TTL_MS || nowMs - atMs < -60_000) return null
+  if (atMs === null || nowMs - atMs > ttlMs || nowMs - atMs < -60_000) return null
   let fd: number | null = null
   try {
     fd = openSync(join(spoolDir, `${row.seq}-${row.id}.json`), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) // FIFO'da asılı kalmaz
