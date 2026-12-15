@@ -107,7 +107,7 @@ docker compose up -d
 
 Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa `docker compose down` yaz, veri ve iki çapa hacmini sil, baştan başla.
 
-Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o yedekte bulunmayan kayıtların sayısı gösterilir ve onayın istenir.
+Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o yedekte bulunmayan kayıtların sayısı gösterilir ve onayın istenir. Çıktı isterse `--accept-unexplained` da eklenir.
 
 **Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 

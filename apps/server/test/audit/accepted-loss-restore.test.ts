@@ -10,6 +10,7 @@ import { auditChainReadyCheck } from '../../src/audit/ready.js'
 import { AuditService, rowToSealed } from '../../src/audit/service.js'
 import { readAnchorLog, verifyAnchors, verifyChain } from '../../src/audit/verify.js'
 import { BackupService } from '../../src/backup/service.js'
+import { lossText } from '../../src/backup/loss.js'
 import { restoreBackup, type RestoreDeps, type RestoreResult } from '../../src/backup/restore.js'
 import { domainClock, systemClock } from '../../src/clock.js'
 import { openDatabase, type Db } from '../../src/db/connection.js'
@@ -690,5 +691,73 @@ describe('CB-10 yanlış yedek, sonra doğrusu', () => {
     w.collect()
     expect(await w.check()).toEqual(OK)
     expect(w.losses().at(-1)).toMatchObject({ state: 'accepted', unproven: true })
+  })
+})
+
+describe('S-11/S-13 vazgeçilmiş kola dönüş ve toplanmamış son çapa', () => {
+  /** b1 (seq 3), b2 (seq 8); canlının son çapası spool'da, toplanmamış. */
+  async function spooled() {
+    const w = world()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    const b1 = await w.backup()
+    w.write(5)
+    w.anchor()
+    w.collect()
+    const b2 = await w.backup()
+    w.write(4)
+    w.anchor() // toplanmaz
+    const liveTop = w.tail()
+    expect(readdirSync(w.p.spool).length).toBeGreaterThan(0)
+    return { w, b1, b2, liveTop }
+  }
+  /** Bayrakları sırayla dener: önce yalnız kabul, gerekirse kanıtsız kabul de. */
+  async function restoreAny(w: World, file: string): Promise<RestoreResult> {
+    for (const o of [{ acceptLoss: true }, { acceptLoss: true, acceptUnexplained: true }]) {
+      const r = await w.restore(file, o)
+      if (r.status === 'restored') return r
+    }
+    throw new Error('yüklenmedi')
+  }
+  async function afterOk(w: World): Promise<void> {
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool }).mismatches)).toEqual([])
+    w.write(6)
+    w.anchor()
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    const next = await w.backup()
+    w.write(1)
+    expect(await restoreAny(w, next)).toMatchObject({ status: 'restored' })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  }
+
+  it('(S-11) b1, sonra b2, toplama yok: son çapa spool\'da kalsa da iş ok, hazır, sonraki yedek yüklenir', async () => {
+    const { w, b1, b2 } = await spooled()
+    await restoreAny(w, b1)
+    await restoreAny(w, b2)
+    await afterOk(w)
+  })
+
+  it('(S-11) b1 iki kez, sonra b2', async () => {
+    const { w, b1, b2 } = await spooled()
+    await restoreAny(w, b1)
+    await restoreAny(w, b1)
+    await restoreAny(w, b2)
+    await afterOk(w)
+  })
+
+  it('(S-13) gerçek kol #12; #3 sonra #10 yüklenince "en az" denir (atLeast + metin)', async () => {
+    const { w, b1, b2 } = await spooled()
+    const r1 = await restoreAny(w, b1)
+    expect(r1.lostAtLeast).toBe(false)
+    w.collect()
+    const r2 = await restoreAny(w, b2)
+    expect(r2.notes.join(' ')).toContain('daha önce geride bırakılmış bir kola')
+    expect(r2.lostAtLeast).toBe(true)
+    expect(lossText(r2.lost, r2.lostAtLeast)).toMatch(/^en az \d+ kayıt kayıp$/)
   })
 })

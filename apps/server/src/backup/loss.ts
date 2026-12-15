@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs'
 import type { Db } from '../db/connection.js'
 import { abandonedBranchCheck, computeLossBounds, findSpoolMarker, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
 
@@ -97,6 +98,8 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   // Taban: eski veritabanı okunabiliyorsa iki zincirin son ortak seq'ini de aşamaz. Önceki kayıplı yüklemenin kendi `restore` çapası henüz
   // toplanmamış olabilir (spool'da): günlükte görünmez, ama eski veritabanında o satır var; yeni işaretin aralığı onu kapsamalı.
   const base = readable ? Math.min(b.base, common) : b.base
+  // Spool'daki toplanmamış çapaların en yüksek seq'i (yalnız dosya adları okunur, içerik açılmaz). Üst sınıra girer: toplanınca işaret onları da kapsamalı.
+  const spoolTop = s.spoolDir && existsSync(s.spoolDir) ? readdirSync(s.spoolDir).reduce((mx, n) => { const m = /^([0-9]{1,12})-[A-Za-z0-9_-]{1,64}\.json$/.exec(n); return m ? Math.max(mx, Number(m[1])) : mx }, 0) : 0
   const hasLog = check.lines.length > 0
   const counted = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
   // Canlı veritabanı adayın kendisi (sahtesi) olabilir: sonraki çapaların kanıtladığı kayıtlar yine kayıptır, "0 kayıp" denmez.
@@ -131,12 +134,12 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const mark = needsAcceptLoss && (clean || acceptUnexplained)
   return {
     lost,
-    atLeast: unreadable || (!readable && hasLog) || (against !== null && (!clean || against.count > counted)),
+    atLeast: unreadable || (!readable && hasLog) || check.branch !== null || (against !== null && (!clean || against.count > counted)),
     logTopSeq: check.lines.some((l) => parseMarkerKind(l.kind) === null) ? b.logTopSeq : null,
     needsAcceptLoss,
     needsAcceptUnexplained,
     oldUnproven: !clean,
-    marker: mark ? { base, top: Math.max(b.top, base), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
+    marker: mark ? { base, top: Math.max(b.top, base, spoolTop), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
     notes,
     cautions,
   }
