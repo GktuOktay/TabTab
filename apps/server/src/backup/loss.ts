@@ -1,5 +1,5 @@
 import type { Db } from '../db/connection.js'
-import { abandonedBranchCheck, computeLossBounds, evaluateMarkers, findSpoolMarker, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
+import { abandonedBranchCheck, computeLossBounds, evaluateMarkers, findSpoolMarker, findSpoolMarkers, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
 
 // Geri yüklemede kayıp kararı (spec 0021, "Kabul edilen kayıp nasıl kaydedilir?"). Saf okuma: aday + günlük + (kilitli) eski veritabanı
 // → ne kayboluyor, kim kabul etmeli, çapalı işaret yazılacak mı. Yazma ve sıra restore.ts'dedir.
@@ -96,18 +96,17 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const b = computeLossBounds(candidate, check.lines, oldLast)
   // Taban: eski veritabanı okunabiliyorsa iki zincirin son ortak seq'ini de aşamaz. Önceki kayıplı yüklemenin kendi `restore` çapası henüz
   // toplanmamış olabilir (spool'da): günlükte görünmez, ama eski veritabanında o satır var; yeni işaretin aralığı onu kapsamalı.
-  const base = readable ? Math.min(b.base, common) : b.base
-  // Önceki işaretlerin üstü (eski veritabanına karşı geçerli olanlar). Spool KLASÖRÜ listelenmez: imzalı macOS kurulumunda spool'un ACL'i
+  // Önceki işaretler (eski veritabanına karşı geçerli olanlar). Spool KLASÖRÜ listelenmez: imzalı macOS kurulumunda spool'un ACL'i
   // listelemeyi bilerek yasaklar (EACCES), ayrıca listelenen adlar saldırganın denetiminde ve toplayıcının kurallarından gevşektir.
-  // Toplanmamış işaret yalnız adıyla (`<seq>-<olay>.json`) okunur; önceki işaretin aralığı yenisine devredilir. Toplayıcı kapalıyken ikinci
-  // yükleme ilk işaretten 15 dk sonra olabilir: burada yaş sınırı yok (`Infinity`); eşleşme yine eski DB'nin en yeni `restore` satırıyla
-  // ad, seq ve hash iledir. 15 dk kuralı yalnız spool işaretini kanıt sayarken geçerlidir (CB-11 f), burada değil.
-  const prevMarkerTop = (() => {
-    if (!readable) return 0
-    const sm = s.spoolDir ? findSpoolMarker(readable, s.spoolDir, s.nowMs, Infinity) : null
-    const ls = sm && !check.lines.some((l) => l.seq === sm.seq && l.hash === sm.hash) ? [...check.lines, sm] : check.lines
-    return evaluateMarkers(readable, ls).filter((m) => m.state === 'valid').reduce((a, m) => Math.max(a, m.top), 0)
-  })()
+  // Toplanmamış işaret yalnız adıyla (`<seq>-<olay>.json`) okunur: eski veritabanındaki HER `restore` satırı için, yaş sınırı olmadan
+  // (toplayıcı kapalıyken üç yükleme arka arkaya olabilir). Yeni işaret bunların tabanını (en küçük) ve üstünü (en büyük) devralır;
+  // yoksa araya giren aralık kimseye ait olmaz ve alarm kalıcı olur. 15 dk kuralı yalnız spool işaretini kanıt sayarken geçerlidir (CB-11 f).
+  const same = (a: AnchorLine, l: AnchorLine): boolean => a.seq === l.seq && a.hash === l.hash && parseMarkerKind(l.kind) !== null
+  const pending = readable && s.spoolDir ? findSpoolMarkers(readable, s.spoolDir, s.nowMs) : []
+  const prev = readable ? evaluateMarkers(readable, [...check.lines.filter((l) => !pending.some((q) => same(q, l))), ...pending]).filter((m) => m.state === 'valid') : []
+  const prevMarkerTop = prev.reduce((a, m) => Math.max(a, m.top), 0)
+  const prevBase = prev.filter((m) => pending.includes(m.line)).reduce((a, m) => Math.min(a, m.base), Infinity)
+  const base = readable ? Math.min(b.base, common, prevBase) : b.base
   const hasLog = check.lines.length > 0
   const counted = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)
   // Canlı veritabanı adayın kendisi (sahtesi) olabilir: sonraki çapaların kanıtladığı kayıtlar yine kayıptır, "0 kayıp" denmez.

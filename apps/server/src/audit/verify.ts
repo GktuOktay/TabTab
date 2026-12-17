@@ -239,15 +239,23 @@ export interface AnchorOpts {
 }
 
 const NAME_ID = /^[0-9A-Z]{26}$/
+type RestoreRow = { seq: number; id: string; hash: string; at: string }
 /**
- * Son `restore` satırının işaretini spool'da adıyla arar; toplayıcının TÜM kurallarıyla okur (ad, `O_NOFOLLOW`, düz dosya,
- * 1..4096 bayt, alan desenleri, ad/seq tutarlılığı). Varsayılan: yalnız satırın ilk 15 dk'sında (spool işaretini KANIT sayma kuralı,
- * CB-11 f); okunamazsa ya da kural dışıysa null. `ttlMs`: yalnız önceki işareti bir sonrakine devreden yükleme (loss.ts) `Infinity`
- * verir; dosya yine eski veritabanının en yeni `restore` satırıyla ad, seq ve hash ile eşleşmek zorundadır. Gelecek zaman denetimi
- * (`nowMs - atMs < -60_000`) ttl ne olursa olsun geçerlidir.
+ * Son `restore` satırının işaretini spool'da adıyla arar; yalnız satırın ilk 15 dk'sında (spool işaretini KANIT sayma kuralı, CB-11 f).
+ * Okunamazsa ya da kural dışıysa null. Aralık devri için bkz. `findSpoolMarkers`.
  */
-export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number, ttlMs: number = SPOOL_MARKER_TTL_MS): AnchorLine | null {
-  const row = db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq DESC LIMIT 1").get() as { seq: number; id: string; hash: string; at: string } | undefined
+export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number): AnchorLine | null {
+  return readSpoolMarker(db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq DESC LIMIT 1").get() as RestoreRow | undefined, spoolDir, nowMs, SPOOL_MARKER_TTL_MS)
+}
+/** Veritabanındaki her `restore` satırının spool'daki işareti (adıyla okunur, klasör listelenmez), yaş sınırı olmadan; yalnız aralık devri içindir, kanıt sayılmaz. */
+export function findSpoolMarkers(db: Db, spoolDir: string, nowMs: number): AnchorLine[] {
+  return (db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq").all() as RestoreRow[]).map((r) => readSpoolMarker(r, spoolDir, nowMs, Infinity)).filter((l): l is AnchorLine => l !== null)
+}
+/**
+ * Spool işaretini toplayıcının TÜM kurallarıyla okur (ad, `O_NOFOLLOW`, düz dosya, 1..4096 bayt, alan desenleri, ad/seq tutarlılığı); dosya
+ * satırla ad, seq ve hash ile eşleşmek zorundadır. Gelecek zaman denetimi (`nowMs - atMs < -60_000`) ttl ne olursa olsun geçerlidir.
+ */
+function readSpoolMarker(row: RestoreRow | undefined, spoolDir: string, nowMs: number, ttlMs: number): AnchorLine | null {
   if (!row || !NAME_ID.test(row.id)) return null
   const atMs = strictIsoMs(row.at)
   if (atMs === null || nowMs - atMs > ttlMs || nowMs - atMs < -60_000) return null
@@ -450,6 +458,7 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
   const none: BranchCheck = { branch: false, markerSeq: null, matchedLastSeq: 0, unprovenCount: 0, unprovenFromSeq: null, unprovenToSeq: null, requiresAcceptUnexplained: false, message: null, contradicting: null }
   const at = hashAt(candidate)
   const candLast = (candidate.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_event').get() as { m: number }).m
+  const own = evaluateMarkers(candidate, lines).filter((m) => m.state === 'valid')
   const seen = new Set<string>()
   let best: BranchCheck | null = null
   lines.forEach((m, mi) => {
@@ -465,7 +474,11 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
     for (const l of lines.slice(0, mi)) {
       if (parseMarkerKind(l.kind) !== null || (l.seq === m.seq && l.hash === m.hash)) continue
       if (l.seq > candLast) continue // adayda yok: çelişki değil kayıp, `lost` sayar
-      if (at(l.seq) !== l.hash) return
+      if (at(l.seq) !== l.hash) {
+        // Adayın kendi geçerli işareti bu çapayı örtüyorsa (kayıp zaten kabul edilmiş) çelişki değildir; eşleşmiş de sayılmaz.
+        if (coveringMarker(l, own)) continue
+        return
+      }
       matched = Math.max(matched, l.seq)
     }
     if (matched === 0) return
