@@ -111,7 +111,14 @@ macOS'ta çapa toplayıcıyı `deploy/host/KURULUM.md` ile kurduysan, geri yükl
 4. Yedek dosyasını bilgisayara kopyala ve yukarıdaki `run` komutuna şunu ekle: `-v "$PWD/<dosya>:/tmp/yedek.age:ro"`. Komutun sonunda `restore /tmp/yedek.age` yaz.
 5. `docker compose up -d` yaz.
 
-Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa `docker compose down` yaz, veri ve iki çapa hacmini sil, baştan başla.
+Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa şunları yaz, sonra baştan başla:
+
+```sh
+docker compose down
+docker volume rm tabtab-single_tabtab-data tabtab-single_tabtab-anchor-spool tabtab-single_tabtab-anchors
+```
+
+Yedek hacmine (`tabtab-single_tabtab-backups`) dokunma.
 
 Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o yedekte bulunmayan kayıtların sayısı gösterilir ve onayın istenir. Çıktı isterse `--accept-unexplained` da eklenir.
 
@@ -131,6 +138,14 @@ Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 
 ## :refresh-cw: Güncelleme {#guncelleme}
 
+**Güncellemeden önce** (kökteki `docker compose` kurulumu):
+
+1. Çalışan imajı ayrı bir adla sakla, çünkü güncelleme `:local` adını yeni imaja verir: `docker tag tabtab/tabtab:local tabtab/tabtab:onceki`
+2. Yedek al: `docker compose exec tabtab node apps/server/dist/cli.js backup`
+3. Çıktıda adı yazan dosyayı dışarı kopyala: `docker compose cp tabtab:/backups/<dosya> .` 1.2.0'ın ilk tam yedeği aynı günün `.db.age` dosyalarını siler, 1.1.0 ise `.full.age` yükleyemez.
+
+**Güncelle:**
+
 1. TabTab klasöründe depoyu güncelle: `git pull`
 2. Aynı kurulum komutunu yeniden çalıştır.
 
@@ -138,7 +153,17 @@ Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 docker compose up -d --build
 ```
 
-Verilerin silinmez.
+Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `backup` komutu). Dosya adı `.full.age` ile bitmeli ve `UYARI` çıkmamalı.
+
+**Eski sürüme dönmek:**
+
+Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0'da veritabanı değişikliği yok.
+
+1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
+2. `docker compose up -d --no-build tabtab` yaz.
+3. Hemen bir yedek al.
+
+Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalmak istediğin sürece `.env` satırını silme, yoksa sonraki `docker compose up` yeni sürümü başlatır. Yeniden güncellemeden önce bu satırı sil.
 
 ## :wrench: Sorun giderme {#sorun-giderme}
 
@@ -176,7 +201,7 @@ Bu modda imza doğrulaması yoktur. Yalnız kendi makinende dene. Başkasına da
 
 ### Süper admin ve kurulum kodu {#admin}
 
-Süper admin bir kez oluşur. Aynı makineden kod gerekmez. Başka cihazdan kuruyorsan sunucu günlüğündeki kodu gir: `./stack tabtab logs tabtab | grep "kurulum kodu"`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
+Süper admin bir kez oluşur. Docker kurulumunda aynı makineden de kurulum kodu gerekir. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
 
 ### Mimari {#mimari}
 

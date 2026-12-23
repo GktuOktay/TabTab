@@ -16,7 +16,7 @@ Hayır. Giriş kullanıcı adı ve parolayladır. Passkey isteğe bağlıdır. �
 
 ### İlk kurulumu başka cihazdan yapabilir miyim? {#kurulum-kodu}
 
-Evet, ama kurulum kodu gerekir. Kodu sunucuda `./stack tabtab setup-code` ile alırsın. Aynı makineden kurarsan kod gerekmez.
+Evet, ama kurulum kodu gerekir. Docker kurulumunda aynı makineden kurarken de gerekir. Kökteki kurulumda kodu `docker compose exec tabtab cat /data/setup-code.txt` ile alırsın, `./stack` ile kurduysan `./stack tabtab setup-code` ile.
 
 ## :globe: Erişim {#erisim}
 
