@@ -71,6 +71,8 @@ Yedek dosyasının adı üç türden biridir:
 
 Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir. Yedek klasörü bu yüzden kabaca 8 kat yer tutar (kayıtlar + dosyalar).
 
+İki istisna var: en yeni tam yedek (`.full.age`) ve geri yüklemeden önce alınan `pre-restore-*` dosyaları kendiliğinden silinmez. İşin bitince `pre-restore-*` dosyalarını elle sil. TabTab'dan sildiğin bir veri, onu içeren yedekler silinene kadar yedeklerde kalır. İmzalı güncelleme başarısız olur ve geri dönüş de tamamlanamazsa şifresiz `pre-update-*.db` dosyası da kalır.
+
 ## :refresh-cw: Yedekten geri yükleme {#geri-yukleme}
 
 Önce gizli yedek anahtarının dosyasını bul (örnek: `~/tabtab-backup.key`). Anahtar yoksa yedek açılamaz.
@@ -93,6 +95,8 @@ docker compose up -d
 ```sh
 ./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key
 ```
+
+macOS'ta çapa toplayıcıyı `deploy/host/KURULUM.md` ile kurduysan, geri yüklemeden önce `sudo launchctl print system/local.tabtab.anchor | head -n 12` ile yüklü olduğuna bak: çıktıda `watch paths` görünmeli (`state = not running` normaldir, tetiklenince çalışır).
 
 > 💡 Linux'ta "permission denied" görürsen: anahtar dosyası yalnız senin kullanıcına açıktır, TabTab'ın kullanıcısı (10001) onu okuyamaz. Geri yüklemeden önce `sudo chown 10001 ~/tabtab-backup.key`, sonra `sudo chown "$USER" ~/tabtab-backup.key` yaz. macOS'ta buna gerek yok.
 
