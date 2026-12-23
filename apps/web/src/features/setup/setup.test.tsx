@@ -26,6 +26,8 @@ const accounts = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('../../data', async (orig) => ({ ...(await orig<typeof import('../../data')>()), useAgentAccounts: () => ({ data: accounts.list as AgentAccount[], status: 'ready', error: null }) }))
 
 /** Mock API'yi geçersiz kılar; durum kaynağı mock'un belleğidir. */
+const BK_NONE = { lastKind: null, lastFull: null, fullCount: 0, missingFiles: null, problem: null, totalBytes: 0 } as const
+const BK_BASE = { dirConfigured: true, dirWritable: true, recipientPresent: true, ageAvailable: true, jobsEnabled: true, backupCount: 3, ok: true } as const
 function api(over: Partial<SetupApi> = {}): SetupApi {
   return { ...createMockSetupApi(), ...over }
 }
@@ -227,10 +229,57 @@ describe('Sihirbaz', () => {
     expect(testBackup).toHaveBeenCalledTimes(1)
   })
 
+  describe('yedek durumu (CB-13)', () => {
+    const withBackup = (d: Record<string, unknown>) => api({ backup: () => ok({ ...BK_BASE, lastBackup: 'daily-20261214.full.age', ...BK_NONE, ...d } as never) })
+    it('yüklenirken "Yedek durumu okunuyor…" görünür', async () => {
+      renderWizard(api({ backup: () => new Promise(() => {}) }), '/baslangic?s=yedek')
+      expect((await screen.findByText('Yedek durumu okunuyor…')).closest('[role="status"]')).toBeTruthy()
+    })
+    it('okunamazsa alert gösterir, hazır demez', async () => {
+      renderWizard(api({ backup: () => Promise.resolve({ ok: false as const, reason: 'Sunucuya ulaşılamadı.' } as never) }), '/baslangic?s=yedek')
+      expect((await screen.findByText('Sunucuya ulaşılamadı.')).closest('[role="alert"]')).toBeTruthy()
+      expect(screen.queryByText(/Yedekleme hazır/)).toBeNull()
+      expect(screen.queryByText('Yedek durumu okunuyor…')).toBeNull()
+    })
+    it('full: son tam yedek tarihi ve "yüklenen dosyalar dahil"', async () => {
+      renderWizard(withBackup({ lastKind: 'full', lastFull: 'daily-20261214.full.age', fullCount: 2 }), '/baslangic?s=yedek')
+      expect((await screen.findByText('Yedekleme hazır. Son tam yedek: 14 Aralık 2026, yüklenen dosyalar dahil.')).closest('[role="status"]')).toBeTruthy()
+    })
+    it('partial: eksik dosya sayısı ve son tam yedek (yoksa "yok")', async () => {
+      const r = renderWizard(withBackup({ lastKind: 'partial', lastFull: 'weekly-20261207.full.age', missingFiles: 4, problem: 'files_missing', ok: false }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Son yedekte 4 dosya eksik. Son tam yedek: 7 Aralık 2026.')).toBeTruthy()
+      r.unmount()
+      renderWizard(withBackup({ lastKind: 'partial', lastFull: null, missingFiles: 1, ok: false }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Son yedekte 1 dosya eksik. Son tam yedek: yok.')).toBeTruthy()
+    })
+    it('partial, sayı bilinmiyorsa sayısız cümle', async () => {
+      renderWizard(withBackup({ lastKind: 'partial', lastFull: null, missingFiles: null, ok: false }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Son yedekte bazı yüklenen dosyalar eksik. Son tam yedek: yok.')).toBeTruthy()
+    })
+    it('db: yalnız veritabanı ve neden (sorun kodu yoksa nedensiz)', async () => {
+      const r = renderWizard(withBackup({ lastKind: 'db', problem: 'no_space', ok: false }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Son yedekte yalnız veritabanı var, yüklenen dosyalar yok.')).toBeTruthy()
+      expect(screen.getByText(/Yedek diskinde yer kalmadı/)).toBeTruthy()
+      r.unmount()
+      renderWizard(withBackup({ lastKind: 'db', problem: null, ok: false }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Son yedekte yalnız veritabanı var, yüklenen dosyalar yok.')).toBeTruthy()
+      expect(screen.queryByText(/Yedek diskinde/)).toBeNull()
+    })
+    it('yedek yok: bugünkü metin korunur', async () => {
+      renderWizard(withBackup({ backupCount: 0, lastBackup: null }), '/baslangic?s=yedek')
+      expect(await screen.findByText('Yedekleme hazır.')).toBeTruthy()
+    })
+    it('test yedeği "incomplete" anlaşılır metin verir', async () => {
+      renderWizard(api({ testBackup: () => ok({ ok: false, bytes: 0, ms: 5, code: 'incomplete' as const }) }), '/baslangic?s=yedek')
+      fireEvent.click(await screen.findByRole('button', { name: 'Şimdi test yedeği al' }))
+      expect(await screen.findByText(/yüklenen dosyalardan bazıları eksik/)).toBeTruthy()
+    })
+  })
+
   it('yedek yapılandırması eksikse takılmaz: ipucu görünür, "Anladım, devam" adımı atlar ve ilerler', async () => {
     const skip = vi.fn((id) => api().skip(id))
     const complete = vi.fn((id) => api().complete(id))
-    renderWizard(api({ skip, complete, backup: () => ok({ dirConfigured: false, dirWritable: false, recipientPresent: false, ageAvailable: false, jobsEnabled: true, backupCount: 0, lastBackup: null, ok: false }) }), '/baslangic?s=yedek')
+    renderWizard(api({ skip, complete, backup: () => ok({ dirConfigured: false, dirWritable: false, recipientPresent: false, ageAvailable: false, jobsEnabled: true, backupCount: 0, lastBackup: null, ...BK_NONE, ok: false }) }), '/baslangic?s=yedek')
     expect(await screen.findByText(/deploy\/backup\.pub/)).toBeTruthy()
     expect(screen.getByText(/henüz tam hazır değil/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Anladım, devam' }))

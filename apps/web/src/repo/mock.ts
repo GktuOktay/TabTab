@@ -261,7 +261,7 @@ export function createMockRepo(): Repo {
         const uniq = (f: (e: AuditEvent) => string) => [...new Set(st().audit.map(f))].sort((a, b) => a.localeCompare(b, 'tr'))
         return succeed({ actors: uniq((e) => e.actor), actions: uniq((e) => e.action) })
       },
-      verify: async () => succeed({ ok: true, checked: st().audit.length }),
+      verify: async () => succeed({ ok: true, checked: st().audit.length, acceptedLosses: [] }),
     },
     counters: {
       get: async (scope) => {

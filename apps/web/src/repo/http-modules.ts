@@ -482,7 +482,7 @@ export function makeAudit(c: HttpClient): AuditRepo {
     },
     async verify() {
       const r = await c.request('GET', '/audit/verify', { schema: AuditVerify })
-      return r.ok ? succeed({ ok: r.data.ok, checked: r.data.checked, brokenAtSeq: r.data.brokenAtSeq }) : r
+      return r.ok ? succeed({ ok: r.data.ok, checked: r.data.checked, brokenAtSeq: r.data.brokenAtSeq, acceptedLosses: r.data.acceptedLosses }) : r
     },
   }
 }

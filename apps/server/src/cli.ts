@@ -6,8 +6,10 @@ import { ConfigError, loadConfig } from './config.js'
 import { systemClock, domainClock } from './clock.js'
 import { ulidIdGen } from './ids.js'
 import { AgeCli } from './backup/age.js'
-import { BackupService } from './backup/service.js'
-import { restoreBackup, RestoreError } from './backup/restore.js'
+import { describeIncomplete } from './backup/archive.js'
+import { BackupService, type BackupResult } from './backup/service.js'
+import { restoreBackup, RestoreError, type RestoreResult } from './backup/restore.js'
+import { lossText } from './backup/loss.js'
 import { FileAnchorSpool } from './audit/anchor-spool.js'
 import { openDatabase } from './db/connection.js'
 import { migrate } from './db/migrate.js'
@@ -20,13 +22,14 @@ import { DemoSeedError, runDemoSeed } from './cli/demo-seed.js'
 import { backupSnapshotJob } from './jobs/handlers.js'
 import { NotificationService } from './notifications/service.js'
 import { UpdateService } from './update/service.js'
+import { cleanFileName } from './files/detect.js'
 import { runDocsSync, runImportBookStack, runImportPlane, runImportVerify, runRepairImport } from './cli/b3.js'
 import { runExport, runImport } from './cli/transfer.js'
 
-// Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss]`.
+// Yönetim komutları (spec-0001 §14): `node dist/cli.js migrate | backup | restore <dosya> [--identity <anahtar>] [--accept-loss [--accept-unexplained]]`.
 // `./stack tabtab backup|restore` bunları `docker exec` ile çağırır. Çıktı insan okurdur; çıkış kodu 0/1/2/78.
 
-const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | repair-import --source bookstack <dump.json> [--ceo "Ad"] [--dry-run] | export (--project KOD… | --all) --out dosya.tabtab (--passphrase-file f | --no-encrypt) | import <dosya.tabtab> [--passphrase-file f] [--dry-run] [--map "KOD=merge|new:YENI|skip"] | restore <dosya.age> --identity <anahtar> [--accept-loss]\n'
+const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|off | update-record (stdin JSON) | reset-password | enroll-code | recover | demo-seed | docs-sync <dizin> --project <KOD> | import-bookstack <dump.json> [--dry-run] | import-plane <dump.json> [--dry-run] | import-verify --source bookstack|plane <dump.json> | repair-import --source bookstack <dump.json> [--ceo "Ad"] [--dry-run] | export (--project KOD… | --all) --out dosya.tabtab (--passphrase-file f | --no-encrypt) | import <dosya.tabtab> [--passphrase-file f] [--dry-run] [--map "KOD=merge|new:YENI|skip"] | restore <dosya.age> --identity <anahtar> [--accept-loss [--accept-unexplained]]\n'
 
 /**
  * Kayıt (`enroll-code`, eski) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4); ikisi de yalnız isteğe bağlı passkey içindir
@@ -96,6 +99,61 @@ function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnTyp
   } finally {
     db.close()
   }
+}
+
+/** Konsola yazılacak güvenilmez metin: denetim karakterleri (C0, DEL, C1) terminale ulaşmaz. */
+// eslint-disable-next-line no-control-regex
+const plain = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+const safeName = (name: string): string => cleanFileName(plain(name))
+
+/** Eksik yedek: aynı bildirim (gece işiyle) ve konsol uyarısı. `job_run` yazılmaz; hiçbir hata yedeği başarısız yapmaz. */
+function reportIncomplete(config: ReturnType<typeof loadConfig>, r: BackupResult): void {
+  const names = new Map<string, string>()
+  try {
+    const db = openDatabase(config.dbFile)
+    try {
+      new NotificationService(db, domainClock(systemClock), ulidIdGen(() => systemClock.now().getTime())).notify({ event: 'job_failed', title: describeIncomplete(r).title, meta: 'sistem · yedek (konsol)', toPath: '/ayarlar/sistem', record: null })
+      const sel = db.prepare('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1')
+      for (const m of r.missing.slice(0, 20)) {
+        const row = sel.get(m.sha256) as { name: string } | undefined
+        if (row) names.set(m.sha256, safeName(row.name))
+      }
+    } finally {
+      db.close()
+    }
+  } catch (e) {
+    console.error(`UYARI: eksik yedek bildirimi yazılamadı: ${plain(e instanceof Error ? e.message : String(e))}`)
+  }
+  console.warn(r.kind === 'db' ? `UYARI: yedek EKSİK: ${describeIncomplete(r).title}` : `UYARI: yedek EKSİK: ${r.missing.length} dosya`)
+  for (const m of r.missing.slice(0, 20)) console.warn(`  ${names.get(m.sha256) ?? m.sha256} (${m.reason})`)
+}
+
+/** Geri yükleme çıktısı; son satır her zaman `restore ok: …` (başarı) ya da onay isteği. Dönüş: çıkış kodu. */
+function reportRestore(r: RestoreResult): number {
+  for (const w of r.warnings) console.warn(`UYARI: ${plain(w)}`)
+  if (r.status === 'needs_confirmation') {
+    console.error(`UYARI: yedek sonrası ${lossText(r.lost, r.lostAtLeast)} (yedek seq ${r.restoredSeq}, çapa seq ${r.anchorSeq ?? '-'}). Hiçbir şey değiştirilmedi.`)
+    for (const n of r.notes) console.error(`  ${n}`)
+    if (r.needsAcceptUnexplained) console.error('Bu yedek yalnız --accept-loss --accept-unexplained ile yüklenir ve kabul "kanıtsız" olarak kaydedilir.')
+    else {
+      console.error('Bilinçli geri yükleme için --accept-loss ile tekrar çalıştırın.')
+      if (r.unproven) console.error('Yalnız --accept-loss ile geri yükleme biter ama kabul işareti YAZILMAZ ve zincir alarmı (/readyz 503) sürer. Nedenini biliyorsanız --accept-loss --accept-unexplained kaybı "kanıtsız" olarak kabul eder.')
+    }
+    return 1
+  }
+  if (r.marker) console.warn(`Kabul edilmiş kayıp kaydedildi: ${r.marker.top > r.marker.base ? `#${r.marker.base + 1}–#${r.marker.top}` : `#${r.marker.base + 1} ve sonrası, kayıt sayısı bilinmiyor`}${r.marker.unproven ? ' (kanıtsız)' : ''}`)
+  else if (r.unproven || r.unexplained.length > 0) {
+    console.warn(`UYARI: kabul işareti YAZILMADI; ${r.unexplained.length} çapa açıklanamıyor${r.unexplained.length > 0 ? ', zincir alarmı (/readyz 503) sürer' : ''}`)
+    for (const n of r.notes) console.warn(`  ${n}`)
+    for (const a of r.unexplained.slice(0, 20)) console.warn(`  seq ${a.seq} ${a.kind} (${plain(a.file)})`)
+  }
+  const f = r.files
+  if (f.missing > 0) {
+    console.warn(`UYARI: bu yedekte ${f.missing} dosya yok; kayıtları duruyor, içerikleri açılmaz`)
+    for (const n of f.missingNames) console.warn(`  ${safeName(n)}`)
+  }
+  console.warn(`restore ok: seq=${r.restoredSeq} lost=${r.lost} preRestoreBackup=${r.preRestoreBackup ?? '-'} files=${f.total} written=${f.written} present=${f.present} missing=${f.missing}`)
+  return 0
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -213,42 +271,43 @@ async function main(argv: string[]): Promise<number> {
       }
     }
     case 'backup': {
-      const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger }).run()
+      const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger, filesDir: config.filesDir, appVersion: config.version }).run()
       console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}${r.monthlyFile ? ` + ${r.monthlyFile}` : ''}`)
+      if (!r.complete) reportIncomplete(config, r)
       return 0
     }
     case 'restore': {
-      const { values, positionals } = parseArgs({ args: rest, options: { identity: { type: 'string' }, 'accept-loss': { type: 'boolean' } }, allowPositionals: true })
+      const { values, positionals } = parseArgs({ args: rest, options: { identity: { type: 'string' }, 'accept-loss': { type: 'boolean' }, 'accept-unexplained': { type: 'boolean' } }, allowPositionals: true })
       const file = positionals[0]
       if (!file) {
         console.error(USAGE)
         return 2
       }
+      if (values['accept-unexplained'] && !values['accept-loss']) {
+        console.error('--accept-unexplained yalnız --accept-loss ile birlikte verilir')
+        return 2
+      }
       try {
-        const r = await restoreBackup({
+        return reportRestore(await restoreBackup({
           file,
           dbPath: config.dbFile,
           backupDir,
+          filesDir: config.filesDir,
           anchorsDir: config.anchorsDir,
+          spoolDir: config.anchorSpoolDir,
           identityFile: values.identity,
           decryptor: age,
           encryptor: age,
-          exec: runInline,
           clock: { ...domainClock(systemClock), nowDate: () => systemClock.now() },
           ids: ulidIdGen(() => systemClock.now().getTime()),
           spool: config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined,
           acceptLoss: values['accept-loss'] === true,
+          acceptUnexplained: values['accept-unexplained'] === true,
           logger,
-        })
-        if (r.status === 'needs_confirmation') {
-          console.error(`UYARI: yedek sonrası ${r.lost} kayıt kayıp (yedek seq ${r.restoredSeq}, çapa seq ${r.anchorSeq}). Hiçbir şey değiştirilmedi. Bilinçli geri yükleme için --accept-loss ile tekrar çalıştırın.`)
-          return 1
-        }
-        console.warn(`restore ok: seq=${r.restoredSeq} lost=${r.lost} preRestoreBackup=${r.preRestoreBackup ?? '-'}`)
-        return 0
+        }))
       } catch (e) {
         if (e instanceof RestoreError) {
-          console.error(`restore başarısız (${e.code}): ${e.message}`)
+          console.error(`restore başarısız (${e.code}): ${plain(e.message)}`)
           return 1
         }
         throw e

@@ -47,7 +47,16 @@ age-keygen -y ~/tabtab-backup.key > deploy/backup.pub   # açık anahtar -> kont
 chmod 600 ~/tabtab-backup.key
 ```
 
-`deploy/backup.pub` yoksa `./stack up` başlamaz (Docker dosya yerine boş dizin yaratırdı). Geri yükleme: `cli.js restore <dosya.age> --identity ~/tabtab-backup.key` (§14.2).
+`deploy/backup.pub` yoksa `./stack up` başlamaz (Docker dosya yerine boş dizin yaratırdı). Geri yükleme: `cli.js restore <dosya.age> --identity ~/tabtab-backup.key` (§14.2). `docker compose run` "Address already in use" ile biterse sunucu hâlâ çalışıyordur: önce durdurun.
+
+### Yedek biçimi ve sınırları (spec 0021, ADR-0011)
+- Gece yedeği `daily-YYYYMMDD.full.age`: tek şifreli arşiv (veritabanı + yüklenen dosyalar). Türler: `full` hepsi, `partial` veritabanı + sağlam dosyalar, `db` yalnız veritabanı. `age -d` + `unzip` ile TabTab'sız da açılır.
+- **1.1.0 ve öncesinin yedeklerinde yüklenen dosyalar YOK** (yalnız `.db.age`). Güncellemeden sonra hemen tam yedek alın: `./stack backup`, çıktıda `.full.age`.
+- Yedekler `tabtab-backups` hacminde, VERİYLE AYNI DİSKTE: disk giderse yedek de gider. Elle dışarı alın: `docker compose cp tabtab:/backups/<dosya> .` (kök yığın). Otomatik dışarı kopya ayrı bir iş.
+- Gizli anahtar kaybolursa yedekler açılamaz ve yeniden şifrelenemez; sızarsa eski yedekler açıktır.
+- Yedekte değil: `.env`, parolalar, TLS sertifikaları, ajanın Claude oturumu, runner token'ı, çapa günlüğü, gizli anahtar. Klasör boyutu kabaca 8 × (veritabanı + dosyalar); toplam tavanı 4 GiB (aşılırsa her gece uyarı, yalnız veritabanı).
+- Linux'ta anahtar dosyası 0600 ise konteynerdeki kullanıcı (uid 10001) okuyamaz ("permission denied"): geri yüklemeden önce `sudo chown 10001 ~/tabtab-backup.key`, sonra `sudo chown "$USER" ~/tabtab-backup.key`. macOS'ta (Docker Desktop/Colima) gerekmez.
+- Kayıplı geri yükleme: `--accept-loss`. "İşaret yazılmadı" ise eski veritabanı doğrulanamıyor: nedenini biliyorsanız (disk bozuldu) sunucuyu açmadan `--accept-loss --accept-unexplained`; bilmiyorsanız durun. Ayrıntı: `docs/kilavuz/kurulum.md#geri-yukleme`.
 
 ## İlk kurulum
 
@@ -60,7 +69,7 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 ./stack recover                         # isteğe bağlı passkey için kurtarma kodu
 ./stack backup                          # şifreli yedek -> /backups hacmi
 ./stack update --image <ref@sha256:…> --version <x.y.z>   # doğrula -> yedek -> migration -> sağlık; hatada otomatik geri dönüş
-./stack restore <daily-….db.age> --identity <anahtar>     # şifreli yedekten geri yükle
+./stack restore <daily-….full|partial|db.age> --identity <anahtar> [--accept-loss [--accept-unexplained]]   # şifreli yedekten geri yükle
 ```
 
 ## Ortam değişkenleri (tabtab servisi)

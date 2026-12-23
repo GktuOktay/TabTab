@@ -4,6 +4,7 @@ import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, 
 import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import { keyFor, type NotifyPrefsValue, type Principal, type Visibility } from '@tabtab/domain'
+import type { AcceptedLoss } from '../audit/verify.js'
 import type { VerifyJobResult } from '../jobs/handlers.js'
 import { workerExecutor, type JobExecutor } from '../jobs/worker.js'
 import type { CoreDeps } from '../core/deps.js'
@@ -272,12 +273,12 @@ export class MiscService {
    * Zincir + çapa doğrulaması (§13, §20.8-4), işçi iş parçacığında (`auditVerifyJob`, TAM zincir). Uçuştaki bir koşu varsa ona katılır:
    * katılan çağrı, koşu başlamadan sonra yapılan değişikliği görmeyebilir (koşu başlangıç anının görüntüsüdür). İşçi yok/başarısız: 503.
    */
-  async verify(): Promise<{ ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null }> {
+  async verify(): Promise<{ ok: boolean; checked: number; brokenAtSeq?: number; lastAnchor: { seq: number; at: string } | null; acceptedLosses: AcceptedLoss[] }> {
     let cur = this.verifyRun
     if (!cur) {
       // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
       const expected = this.repo.auditCount()
-      const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir } : {})
+      const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir, ...(this.d.config.anchorSpoolDir ? { spoolDir: this.d.config.anchorSpoolDir } : {}) } : {})
       cur = { run, expected }
       this.verifyRun = cur
       const clear = (): void => {
@@ -296,7 +297,7 @@ export class MiscService {
     const { chain, anchors } = r
     const lastAnchor = anchors?.lastAnchorSeq != null && anchors.lastAnchorAt ? { seq: anchors.lastAnchorSeq, at: anchors.lastAnchorAt } : this.repo.lastAnchor()
     const broken = !chain.ok ? Math.max(chain.brokenAtSeq, 1) : anchors && !anchors.ok ? Math.max(anchors.mismatches[0]?.seq ?? 1, 1) : undefined
-    return { ok: chain.ok && (anchors?.ok ?? true), checked: chain.count, ...(broken !== undefined ? { brokenAtSeq: broken } : {}), lastAnchor }
+    return { ok: chain.ok && (anchors?.ok ?? true), checked: chain.count, ...(broken !== undefined ? { brokenAtSeq: broken } : {}), lastAnchor, acceptedLosses: anchors?.acceptedLosses ?? [] }
   }
 
   /* ===================== bağ zinciri ===================== */

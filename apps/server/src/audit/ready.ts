@@ -1,7 +1,7 @@
 import type { Clock } from '../clock.js'
 import type { Db } from '../db/connection.js'
 import type { CheckResult, ReadyCheck } from '../http/ready.js'
-import { readAnchorLog } from './verify.js'
+import { readAnchorLog, strictIsoMs } from './verify.js'
 
 // `/readyz` denetim kontrolleri (§13, KA-16). `auditChain`: son doğrulama işinin sonucu (`broken` ise 503);
 // `anchor`: son host çapasının yaşı. `auditTail` yalnız loopback isteğinde döner (localData).
@@ -34,8 +34,16 @@ export function anchorReadyCheck(anchorsDir: string, clock: Clock): ReadyCheck {
       try {
         const { lines } = readAnchorLog(anchorsDir)
         if (lines.length === 0) return { ok: true, detail: 'none' }
-        const last = lines.reduce((m, l) => (l.at > m ? l.at : m), '')
-        const age = clock.now().getTime() - Date.parse(last)
+        // Taze sayılan zaman min(at, received_at): ileri `at` tazeliği uzatamaz; biçimi bozuk zaman satırı sayılmaz.
+        let lastMs = -Infinity
+        for (const l of lines) {
+          const a = strictIsoMs(l.at)
+          const r = strictIsoMs(l.receivedAt)
+          if (a === null || r === null) continue
+          lastMs = Math.max(lastMs, Math.min(a, r))
+        }
+        if (lastMs === -Infinity) return { ok: false, detail: 'stale' }
+        const age = clock.now().getTime() - lastMs
         return age > ANCHOR_MAX_AGE_MS ? { ok: false, detail: 'stale' } : { ok: true, detail: 'fresh', localData: { anchorAgeSeconds: Math.max(Math.round(age / 1000), 0) } }
       } catch {
         return { ok: false, detail: 'error' }

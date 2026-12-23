@@ -11,6 +11,10 @@ import { crc32, createInflateRaw, deflateRawSync } from 'node:zlib'
 
 const MAX_U32 = 0xffff_ffff
 const DOS_DATE = 33 // 1980-01-01: çıktı belirleyicidir
+/** Girdi sayısı 0xffff zip64 işaretidir: en çok 65.534 girdi yazılır (65.535. girdi `zip_too_large`). */
+export const MAX_ZIP_ENTRIES = 0xffff - 1
+/** Okuyucunun belleğe alacağı merkezi dizin sınırı (zip bombası). */
+export const MAX_CENTRAL_DIR_BYTES = 16 * 1024 * 1024
 export class ZipError extends Error {
   constructor(readonly code: 'zip_corrupt' | 'zip_too_large' | 'zip_entry_missing' | 'zip_bomb', message: string) {
     super(message)
@@ -32,15 +36,26 @@ export class ZipWriter {
   private offset = 0
   private readonly central: Buffer[] = []
   private count = 0
+  /** Akışın ilk yazma hatası: sonraki her çağrı bunu reddeder (yakalanmamış 'error' olayı süreci düşürmez). */
+  private failure: Error | null = null
 
   constructor(path: string) {
     this.out = createWriteStream(path, { mode: 0o600 })
+    this.out.on('error', (err) => {
+      this.failure ??= err
+    })
   }
 
   private async write(buf: Buffer): Promise<void> {
+    if (this.failure) throw this.failure
     this.offset += buf.length
     if (this.offset > MAX_U32) throw new ZipError('zip_too_large', 'Paket 4 GiB sınırını aşıyor (zip64 desteklenmez).')
-    if (!this.out.write(buf)) await once(this.out, 'drain')
+    if (!this.out.write(buf)) await once(this.out, 'drain') // 'error' olursa söz reddedilir
+    if (this.failure) throw this.failure
+  }
+
+  private assertRoom(): void {
+    if (this.count >= MAX_ZIP_ENTRIES) throw new ZipError('zip_too_large', 'Pakette en çok 65.534 girdi olabilir (zip64 desteklenmez).')
   }
 
   private header(name: Buffer, method: number): Buffer {
@@ -79,6 +94,7 @@ export class ZipWriter {
 
   /** Bellekteki veriyi ekler (deflate); özet ve boyut döner (manifest için). */
   async addBuffer(path: string, data: Buffer, opts: { compress?: boolean } = {}): Promise<{ sha256: string; size: number }> {
+    this.assertRoom()
     const name = Buffer.from(path, 'utf8')
     const offset = this.offset
     const method = opts.compress === false ? 0 : 8
@@ -91,6 +107,7 @@ export class ZipWriter {
 
   /** Akıştan ekler (store): bellekte tutmaz; özet ve boyut akarken hesaplanır. */
   async addStream(path: string, src: Readable, onChunk?: (bytes: number) => void): Promise<{ sha256: string; size: number }> {
+    this.assertRoom()
     const name = Buffer.from(path, 'utf8')
     const offset = this.offset
     await this.write(this.header(name, 0))
@@ -121,6 +138,7 @@ export class ZipWriter {
     await this.write(e)
     this.out.end()
     await once(this.out, 'finish')
+    if (this.failure) throw this.failure
   }
 
   abort(): void {
@@ -155,9 +173,11 @@ export class ZipReader {
       const cdOffset = tail.readUInt32LE(eocd + 16)
       if (total === 0xffff || cdSize === MAX_U32 || cdOffset === MAX_U32) throw new ZipError('zip_corrupt', 'Zip64 desteklenmez.')
       if (total > (limits.maxEntries ?? 500_000)) throw new ZipError('zip_bomb', 'Pakette çok fazla girdi var.')
+      if (cdSize > MAX_CENTRAL_DIR_BYTES) throw new ZipError('zip_bomb', 'Zip merkezi dizini çok büyük.')
       if (cdOffset + cdSize > size) throw new ZipError('zip_corrupt', 'Zip merkezi dizini dosya dışında.')
       const cd = Buffer.alloc(cdSize)
-      await fh.read(cd, 0, cdSize, cdOffset)
+      const got = (await fh.read(cd, 0, cdSize, cdOffset)).bytesRead
+      if (got !== cdSize) throw new ZipError('zip_corrupt', 'Zip merkezi dizini eksik okundu.')
       const entries = new Map<string, CentralEntry>()
       let p = 0
       for (let i = 0; i < total; i++) {
@@ -219,7 +239,7 @@ export class ZipReader {
     raw.on('error', (err) => guard.destroy(err))
     if (e.method === 8) {
       const inf = createInflateRaw()
-      inf.on('error', (err) => guard.destroy(err))
+      inf.on('error', (err) => guard.destroy(new ZipError('zip_corrupt', `Girdi sıkıştırması bozuk: ${name} (${err.message})`)))
       return raw.pipe(inf).pipe(guard)
     }
     return raw.pipe(guard)

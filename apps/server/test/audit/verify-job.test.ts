@@ -188,7 +188,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
 
   it('readyz anchor: taze ok, 3 saatten eski stale', async () => {
     const e = env()
-    const dir = anchorsDir([`1 ${'a'.repeat(64)} 2026-11-18T09:30:00.000Z daily e r`])
+    const dir = anchorsDir([`1 ${'a'.repeat(64)} 2026-11-18T09:30:00.000Z daily e 2026-11-18T09:30:05.000Z`])
     const check = anchorReadyCheck(dir, e.clock)
     expect(await check.run()).toMatchObject({ ok: true, detail: 'fresh' })
     e.clock.set('2026-11-18T13:00:00.000Z')

@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgeCli, BackupToolError } from '../../src/backup/age.js'
+import { cleanupLeftovers } from '../../src/backup/archive.js'
 import { BackupService, KEEP_DAILY } from '../../src/backup/service.js'
 import { runInline } from '../../src/jobs/worker.js'
 import { tempDb } from '../db/testdb.js'
@@ -86,6 +87,105 @@ describe('T-8b yedek (§14.2)', () => {
     await m.svc.run()
     await m.svc.run()
     expect(m.svc.list()).toEqual(['daily-20261118.db.age', 'monthly-20261118.db.age', 'weekly-20261118.db.age'])
+  })
+})
+
+describe('CB-3 tutma, kalıntı, eşzamanlılık (karışık tür)', () => {
+  const mixed = (m: ReturnType<typeof make>, files: boolean, dir: string) =>
+    new BackupService({ dbPath: m.path, backupDir: m.backupDir, clock: m.clock, encryptor: m.age, exec: runInline, ...(files ? { filesDir: dir } : {}) })
+
+  it('120 gün karışık tür: gün başına en çok 2 dosya, en yeni full hiç silinmez, katman başına eşik kuralı korunur', async () => {
+    const m = make('2026-10-01T02:30:00.000Z')
+    const filesDir = join(m.dir, 'files')
+    mkdirSync(filesDir)
+    const DAY = 24 * 3600 * 1000
+    let newestFullDate = ''
+    for (let i = 0; i < 120; i++) {
+      const full = i % 7 !== 3 && !(i > 60 && i < 90) // 61-89 arası hep db
+      await mixed(m, full, filesDir).run()
+      if (full) newestFullDate = m.clock.now().toISOString().slice(0, 10).replace(/-/g, '')
+      const files = readdirSync(m.backupDir)
+      expect(files.some((f) => f.startsWith('.'))).toBe(false)
+      const perDay = new Map<string, number>()
+      for (const f of files) {
+        const k = f.replace(/\.(full|partial|db)\.age$|\.db\.age$/, '')
+        perDay.set(k, (perDay.get(k) ?? 0) + 1)
+      }
+      for (const n of perDay.values()) expect(n).toBeLessThanOrEqual(2)
+      expect(files.filter((f) => f.endsWith('.full.age')).some((f) => f.includes(newestFullDate))).toBe(true)
+      m.clock.set(new Date(m.clock.now().getTime() + DAY).toISOString())
+    }
+    const dailyDays = new Set(readdirSync(m.backupDir).filter((f) => f.startsWith('daily-')).map((f) => f.slice(6, 14)))
+    expect(dailyDays.size).toBeLessThanOrEqual(KEEP_DAILY + 1) // + korunan en yeni full olabilir
+  })
+
+  it('prune: en yeni full, tutma penceresinden eski olsa ve sonraki yedekler partial olsa da silinmez', async () => {
+    const m = make('2026-11-18T02:30:00.000Z')
+    const newestFull = 'daily-20261110.full.age' // 3 günlük pencerenin dışında
+    const names = [newestFull, 'daily-20261112.partial.age', 'daily-20261113.partial.age', 'daily-20261114.partial.age', 'daily-20261115.partial.age']
+    mkdirSync(m.backupDir, { recursive: true })
+    for (const n of names) writeFileSync(join(m.backupDir, n), 'x')
+    const removed = m.svc.prune()
+    expect(removed).toEqual(['daily-20261112.partial.age']) // eski gün gerçekten budanır
+    expect(readdirSync(m.backupDir).sort()).toEqual([newestFull, 'daily-20261113.partial.age', 'daily-20261114.partial.age', 'daily-20261115.partial.age'])
+  })
+
+  it('yeni full aynı gün ve katmandaki db/partial dosyayı siler; tersi olmaz', async () => {
+    const m = make()
+    const filesDir = join(m.dir, 'files')
+    mkdirSync(filesDir)
+    await mixed(m, false, filesDir).run()
+    expect(readdirSync(m.backupDir)).toContain('daily-20261118.db.age')
+    await mixed(m, true, filesDir).run()
+    const a = readdirSync(m.backupDir).sort()
+    expect(a).toContain('daily-20261118.full.age')
+    expect(a).not.toContain('daily-20261118.db.age')
+    expect(a).toContain('weekly-20261118.full.age')
+    await mixed(m, false, filesDir).run() // sonradan db: full kalır
+    expect(readdirSync(m.backupDir)).toContain('daily-20261118.full.age')
+    expect(readdirSync(m.backupDir).filter((f) => f.startsWith('daily-20261118')).length).toBe(2)
+  })
+
+  it('haftalık/aylık full yoksa en yeni türden kopyalanır; pre-restore/pre-update dokunulmaz', async () => {
+    const m = make()
+    mkdirSync(m.backupDir, { recursive: true })
+    writeFileSync(join(m.backupDir, 'pre-restore-20200101T000000.db.age'), 'x')
+    writeFileSync(join(m.backupDir, 'pre-update-20200101.db.age'), 'x')
+    await m.svc.run()
+    const f = readdirSync(m.backupDir)
+    expect(f).toContain('weekly-20261118.db.age')
+    expect(f).toContain('pre-restore-20200101T000000.db.age')
+    expect(f).toContain('pre-update-20200101.db.age')
+  })
+
+  it('6 saatten eski .tmp-*/.restore-* kalıntısı bir sonraki yedekte silinir, yenisi kalır; cleanupLeftovers yaşa bakar', async () => {
+    const m = make()
+    mkdirSync(m.backupDir, { recursive: true })
+    const old = join(m.backupDir, '.tmp-eski')
+    const young = join(m.backupDir, '.restore-yeni')
+    const oldR = join(m.backupDir, '.restore-eski')
+    for (const p of [old, young, oldR]) {
+      mkdirSync(p)
+      writeFileSync(join(p, 'duz.db'), 'x')
+    }
+    const t = (m.clock.now().getTime() - 7 * 3600 * 1000) / 1000
+    utimesSync(old, t, t)
+    utimesSync(oldR, t, t)
+    await m.svc.run()
+    expect(existsSync(old)).toBe(false)
+    expect(existsSync(oldR)).toBe(false)
+    expect(existsSync(young)).toBe(true)
+    const removed = cleanupLeftovers(m.backupDir, { now: m.clock.now().getTime(), olderThanMs: 0, prefixes: ['.restore-'] })
+    expect(removed).toEqual(['.restore-yeni'])
+    expect(existsSync(young)).toBe(false)
+  })
+
+  it('eşzamanlı iki yedek karışmaz: ikisi de tamamlanır, kalıntı yok', async () => {
+    const m = make()
+    const [a, b] = await Promise.all([m.svc.run(), m.svc.run()])
+    expect(a.file).toBe(b.file)
+    expect(readdirSync(m.backupDir).sort()).toEqual(['daily-20261118.db.age', 'monthly-20261118.db.age', 'weekly-20261118.db.age'])
+    expect(readFileSync(a.file, 'utf8').startsWith('FAKE-AGE-V1')).toBe(true)
   })
 })
 
