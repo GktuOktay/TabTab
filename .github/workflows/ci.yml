@@ -21,12 +21,11 @@ jobs:
     timeout-minutes: 15
     steps:
       # Not: spec-0001 §20.12 gereği üçüncü taraf action'lar commit SHA ile sabitlenmeli.
-      # TODO(T-1 kapanış): aşağıdaki sürüm etiketlerini SHA'ya çevir (ağ erişimi gerekir).
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -63,7 +62,7 @@ jobs:
       GITLEAKS_VERSION: 8.28.0
       GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb # gitleaks_8.28.0_linux_x64.tar.gz
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -94,10 +93,10 @@ jobs:
             args: --project=webkit
             browser: chromium webkit  # global-setup launches chromium
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -118,7 +117,7 @@ jobs:
         run: npm run e2e -w e2e -- ${{ matrix.args }}
         env:
           E2E_PERF_ONLY: ${{ matrix.perf_only }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: e2e-report-${{ matrix.name }}
