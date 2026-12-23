@@ -77,7 +77,7 @@ Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince e
 
 **Kökteki kurulum (`docker compose`):**
 
-Geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "running" olduğuna bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
+Var olan verinin üzerine geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "Up" yazdığına bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
 
 ```sh
 docker compose stop tabtab
