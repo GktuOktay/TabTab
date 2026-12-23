@@ -10,6 +10,8 @@ Takıldığında önce buraya bak. Cevaplar kısadır.
 2. Çıkan 8 kelimelik kodu kopyala. Kod 10 dakika geçerlidir.
 3. Giriş ekranında "Parolamı unuttum"a tıkla. Kodu ve yeni parolanı yaz.
 
+> ⚠️ Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır.
+
 ### Passkey zorunlu mu? {#ikinci-passkey}
 
 Hayır. Giriş kullanıcı adı ve parolayladır. Passkey isteğe bağlıdır. İstersen Ayarlar > Güvenlik'ten eklersin.
@@ -99,6 +101,15 @@ Bu bilgisayardaki Docker hacimlerinde. Dışarı çıkmaz.
 ### Yedek ne zaman alınır, nasıl geri yüklerim? {#yedek-geri}
 
 Her gün otomatik alınır. Son 3 gün, 1 hafta önceki ve 1 ay önceki saklanır, eskiler kendiliğinden silinir ([istisnalar](/yardim/kurulum#yedek)). Elle almak için `docker compose exec tabtab node apps/server/dist/cli.js backup` yaz (`./stack` ile kurduysan `./stack backup`). Yedekte bütün kayıtlar ve yüklediğin dosyalar vardır. 1.1.0 ve öncesinde alınan yedeklerde dosyalar **yoktur**. Yedekler aynı diskte durur: arada bir başka yere kopyala. Gizli anahtarı kaybedersen yedekler açılamaz. Anahtar: [Kurulum](/yardim/kurulum#yedek). Geri yükleme: [Yedekten geri yükleme](/yardim/kurulum#geri-yukleme).
+
+Geri yüklemeden sonra:
+
+- Yeniden giriş yaparsın. Şu anki veritabanı okunabiliyorsa iptal ettiğin token ve sildiğin passkey kapalı kalır. Yeni parolan ancak o veritabanı doğrulanırsa geçer.
+- Yedekten sonra oluşturduğun token ve passkey gelmez. Yenisini oluştur.
+- Token'lar duraklamışsa (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir) Ayarlar > Ajanlar'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
+- Çıktı "yedekteki parola geçerli" derse ve parolayı sonradan değiştirdiysen, ya da "Parola kapalı" derse `reset-password` çalıştır.
+
+> ⚠️ Hesabın ele geçirildiyse geri yüklemeden **önce** [bu adımları](/yardim/kurulum#geri-yukleme) oku.
 
 ### Başka bilgisayara taşıyabilir miyim? {#tasima}
 

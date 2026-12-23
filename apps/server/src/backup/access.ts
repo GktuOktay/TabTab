@@ -1,0 +1,185 @@
+import type Database from 'better-sqlite3'
+import { effectiveMode, POLICY_KINDS, strictness, type PolicyKind, type PolicyMode, type Clock as DomainClock } from '@tabtab/domain'
+import { effectivePolicyMode } from '../approvals/policy.js'
+import { strictIsoMs } from '../audit/verify.js'
+import { SessionService } from '../auth/sessions.js'
+import type { Db } from '../db/connection.js'
+
+// Geri yükleme kapatılmış erişimi geri açmaz (spec 0024). Kapatan bilgi eski veritabanının okunabilen her tablosundan alınır;
+// açık bırakan ya da yerine geçen bilgi yalnız DOĞRULANMIŞ olandan (`loss.ts`). Değerler (özet, sır) yalnız bellekte ve satırdadır.
+
+const DISABLED = 'scrypt$disabled'
+const UNPROVEN = 'restore_unproven'
+
+interface OldToken {
+  id: string
+  token_hash: string
+  revoked_at: string | null
+  revoked_reason: string | null
+  paused_at: string | null
+  paused_reason: string | null
+}
+interface UserRow {
+  username: string | null
+  password_hash: string | null
+  password_changed_at: string | null
+}
+interface GitRow {
+  id: string
+  project_id: string
+  mode: string
+  webhook_secret: string | null
+}
+
+/** null = o tür okunamadı: kanıt yok. */
+export interface OldAccess {
+  tokens: Map<string, OldToken> | null
+  /** ajan kimliği → duraklatma zamanı */
+  agents: Map<string, string | null> | null
+  /** passkey kimliği → silinme zamanı */
+  passkeys: Map<string, string | null> | null
+  user: UserRow | null
+  git: Map<string, GitRow> | null
+  /** `kapsam tür` → kip */
+  policies: Map<string, PolicyMode> | null
+  runnerEnabled: boolean | null
+}
+
+/**
+ * Kilidi tutan bağlantıdan okur (ikinci bağlantı ve `fs` açılışı yok: POSIX kilidi). Her tür ayrı sorgudur ve kendi başına düşer:
+ * bozuk tablo, eski ya da yeni şema yalnız o türü kanıtsız bırakır.
+ */
+export function readOldAccess(conn: Database.Database | null): OldAccess {
+  const read = <T>(sql: string): T[] | null => {
+    try {
+      return conn ? (conn.prepare(sql).all() as T[]) : null
+    } catch {
+      return null
+    }
+  }
+  const byId = <R extends { id: string }, V>(rows: R[] | null, value: (r: R) => V): Map<string, V> | null => (rows ? new Map(rows.map((r) => [r.id, value(r)])) : null)
+  const policies = read<{ scope: string; kind: string; mode: PolicyMode }>('SELECT scope, kind, mode FROM approval_policy')
+  const runner = read<{ value: string }>("SELECT value FROM runner_setting WHERE key = 'enabled'")
+  return {
+    tokens: byId(read<OldToken>('SELECT id, token_hash, revoked_at, revoked_reason, paused_at, paused_reason FROM agent_token'), (r) => r),
+    agents: byId(read<{ id: string; paused_at: string | null }>('SELECT id, paused_at FROM agent'), (r) => r.paused_at),
+    passkeys: byId(read<{ id: string; revoked_at: string | null }>('SELECT id, revoked_at FROM webauthn_credential'), (r) => r.revoked_at),
+    user: read<UserRow>("SELECT username, password_hash, password_changed_at FROM ceo_user WHERE id = 'ceo'")?.[0] ?? null,
+    git: byId(read<GitRow>('SELECT id, project_id, mode, webhook_secret FROM git_connection'), (r) => r),
+    policies: policies ? new Map(policies.map((p) => [`${p.scope} ${p.kind}`, p.mode])) : null,
+    runnerEnabled: runner ? runner[0]?.value === 'true' : null,
+  }
+}
+
+/** Yalnız sayılar ve durumlar. Alan adları denetimin gizleme listesine (`token`, `password`, `secret` …) takılmaz. */
+export interface AccessSummary {
+  verified: boolean
+  sessionsClosed: number
+  /** Yedekte açık olan token'ların sonucu: açık + iptal + duraklatıldı = yedekte açık olanlar. */
+  tokensOpen: number
+  tokensRevoked: number
+  tokensPaused: number
+  /** Duraklatılanların `restore_unproven` olanları. */
+  tokensUnproven: number
+  passkeysUnverified: number
+  /** Yedekte süper admin yoksa `none`. */
+  passwordState: 'none' | 'closed' | 'same' | 'current' | 'backup' | 'unproven'
+  passwordSource: 'current' | 'backup'
+  webhooksCleared: number
+  rulesKept: number
+  runnerKept: boolean
+  rulesUnverified: boolean
+}
+
+/** Aday veritabanında uygular; çağıran işlem açmıştır (`restore` denetim kaydıyla aynı işlem). */
+export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; clock: DomainClock }): AccessSummary {
+  const now = o.clock.nowIso()
+  const at = (v: unknown): string => (typeof v === 'string' && strictIsoMs(v) !== null ? v : now)
+  const all = <T>(sql: string, ...args: unknown[]): T[] => db.prepare(sql).all(...args) as T[]
+  const run = (sql: string, ...args: unknown[]): number => db.prepare(sql).run(...args).changes
+
+  const sessionsClosed = new SessionService(db, o.clock).revokeAll()
+  for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
+
+  // Token ve ajanlar. Sayım kümesi değişiklikten ÖNCE alınır.
+  const wasOpen = all<{ id: string }>('SELECT t.id FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.revoked_at IS NULL AND t.paused_at IS NULL AND a.paused_at IS NULL AND t.expires_at > ?', now)
+  for (const [id, pausedAt] of old.agents ?? []) if (pausedAt !== null) run('UPDATE agent SET paused_at = ? WHERE id = ? AND paused_at IS NULL', at(pausedAt), id)
+  for (const t of all<{ id: string; token_hash: string; paused_at: string | null }>('SELECT id, token_hash, paused_at FROM agent_token WHERE revoked_at IS NULL')) {
+    const was = old.tokens?.get(t.id)
+    if (was && was.revoked_at !== null) run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', at(was.revoked_at), was.revoked_reason, t.id)
+    else if (t.paused_at !== null) continue
+    else if (was && was.paused_at !== null) run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', at(was.paused_at), was.paused_reason, t.id)
+    else if (!(o.verified && was?.token_hash === t.token_hash && old.agents !== null)) run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', now, UNPROVEN, t.id)
+  }
+  const tokens = { tokensOpen: 0, tokensRevoked: 0, tokensPaused: 0, tokensUnproven: 0 }
+  const state = db.prepare('SELECT t.revoked_at, t.paused_at, t.paused_reason, a.paused_at AS agent_paused FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.id = ?')
+  for (const { id } of wasOpen) {
+    const r = state.get(id) as { revoked_at: string | null; paused_at: string | null; paused_reason: string | null; agent_paused: string | null }
+    if (r.revoked_at !== null) tokens.tokensRevoked++
+    else if (r.paused_at === null && r.agent_paused === null) tokens.tokensOpen++
+    else {
+      tokens.tokensPaused++
+      if (r.paused_reason === UNPROVEN) tokens.tokensUnproven++
+    }
+  }
+
+  let passkeysUnverified = 0
+  for (const { id } of all<{ id: string }>('SELECT id FROM webauthn_credential WHERE revoked_at IS NULL')) {
+    const revokedAt = old.passkeys?.get(id)
+    if (revokedAt != null) run('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', at(revokedAt), id)
+    else if (!(o.verified && revokedAt === null)) passkeysUnverified++
+  }
+
+  // Parola. Özet ve zaman birlikte taşınır.
+  let passwordState: AccessSummary['passwordState'] = 'none'
+  let passwordSource: AccessSummary['passwordSource'] = 'backup'
+  const mine = all<UserRow>("SELECT username, password_hash, password_changed_at FROM ceo_user WHERE id = 'ceo'")[0]
+  if (mine?.password_hash != null) {
+    const was = old.user
+    const take = (hash: string, changedAt: string | null): void => {
+      run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", hash, at(changedAt))
+      passwordSource = 'current'
+    }
+    const ms = (v: string | null): number => (v === null ? null : strictIsoMs(v)) ?? -Infinity
+    let effective = mine.password_hash
+    if (was?.password_hash === DISABLED) {
+      take(DISABLED, was.password_changed_at)
+      effective = DISABLED
+    } else if (o.verified && was?.password_hash && was.username === mine.username) {
+      if (was.password_hash === mine.password_hash) passwordState = 'same'
+      else if (ms(was.password_changed_at) > ms(mine.password_changed_at)) {
+        take(was.password_hash, was.password_changed_at)
+        effective = was.password_hash
+        passwordState = 'current'
+      } else passwordState = 'backup'
+    } else passwordState = 'unproven'
+    if (effective === DISABLED) passwordState = 'closed'
+  }
+  run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
+
+  let webhooksCleared = 0
+  for (const c of all<{ id: string; project_id: string }>('SELECT id, project_id FROM git_connection WHERE webhook_secret IS NOT NULL')) {
+    const was = old.git?.get(c.id)
+    const keep = o.verified && was?.project_id === c.project_id && was.mode === 'webhook' ? was.webhook_secret : null
+    if (!keep) webhooksCleared++
+    run('UPDATE git_connection SET webhook_secret = ? WHERE id = ?', keep || null, c.id)
+  }
+
+  // Onay kuralları: önce genel, sonra projeler (projenin etkin kipi güncellenmiş genele göre hesaplanır).
+  let rulesKept = 0
+  if (old.policies) {
+    const oldMode = (scope: string, kind: PolicyKind): PolicyMode | undefined => old.policies!.get(`${scope} ${kind}`)
+    for (const scope of ['*', ...all<{ id: string }>('SELECT id FROM project').map((p) => p.id)]) {
+      const project = scope === '*' ? null : scope
+      for (const kind of POLICY_KINDS) {
+        const was = effectiveMode(kind, { global: oldMode('*', kind), ...(project ? { project: oldMode(project, kind) } : {}) }).mode
+        if (!(strictness(was) > strictness(effectivePolicyMode(db, project, kind).mode))) continue
+        run('INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at', scope, kind, was, now)
+        rulesKept++
+      }
+    }
+  }
+  const runnerKept = old.runnerEnabled === false && run("UPDATE runner_setting SET value = 'false' WHERE key = 'enabled' AND value = 'true'") > 0
+
+  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, webhooksCleared, rulesKept, runnerKept, rulesUnverified: !(o.verified && old.policies !== null && old.runnerEnabled !== null) }
+}

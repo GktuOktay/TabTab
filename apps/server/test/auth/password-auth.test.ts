@@ -224,6 +224,43 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     expect((await env.req('POST', '/auth/password/reset', { body: { code: late.code, newPassword: 'bir-baska-parola-66-nar' } })).statusCode).toBe(401)
   })
 
+  it('REQ-13: kod üretildiği an eski parola ve açık oturumlar kapanır; süresi dolan kod reddedilir, yeniden üretilen çalışır', async () => {
+    env = identityEnv()
+    await env.seedAdmin()
+    const s = (await env.passwordLogin()).session!
+    const first = env.services.password.issueResetCode()
+    expect((await env.req('GET', '/me', { session: s })).statusCode).toBe(401)
+    expect((await env.passwordLogin()).res.statusCode).toBe(401) // eski parola
+    env.clock.set(new Date(env.clock.now().getTime() + RESET_TTL_MS + 1000).toISOString())
+    expect((await env.req('POST', '/auth/password/reset', { body: { code: first.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(401)
+    expect((await env.passwordLogin()).res.statusCode).toBe(401) // süre dolsa da açılmaz
+    const again = env.services.password.issueResetCode()
+    expect((await env.req('POST', '/auth/password/reset', { body: { code: again.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(204)
+    expect((await env.passwordLogin({ password: 'yepyeni-parola-55-incir' })).res.statusCode).toBe(200)
+  })
+
+  it('REQ-13: kod üretilirken süren giriş ve parola değiştirme 401 alır, oturum ya da parola yazılmaz', async () => {
+    env = identityEnv()
+    await env.seedAdmin()
+    const ctx = { ip: '127.0.0.1', userAgent: 'x', requestId: 'r' }
+    const login = env.services.password.login(ADMIN, null, ctx) // scrypt sürüyor
+    env.services.password.issueResetCode()
+    await expect(login).rejects.toMatchObject({ status: 401 })
+    expect(env.db.prepare('SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL').get()).toEqual({ c: 0 })
+    await env.seedAdmin()
+    const change = env.services.password.changePassword({ currentPassword: ADMIN.password, newPassword: 'yepyeni-parola-55-incir' }, { kind: 'ceo', sessionId: 'x' }, ctx)
+    env.services.password.issueResetCode()
+    await expect(change).rejects.toMatchObject({ status: 401 })
+    expect(env.db.prepare('SELECT password_hash h FROM ceo_user').get()).toEqual({ h: 'scrypt$disabled' })
+  })
+
+  it('REQ-13: yönetici yokken kod üretilmez, hiçbir şey yazılmaz', async () => {
+    env = identityEnv()
+    expect(() => env.services.password.issueResetCode()).toThrow()
+    expect(env.db.prepare('SELECT COUNT(*) c FROM password_reset_code').get()).toEqual({ c: 0 })
+    expect(env.db.prepare('SELECT COUNT(*) c FROM ceo_user WHERE password_hash IS NOT NULL').get()).toEqual({ c: 0 })
+  })
+
   it('passkey ek yöntemdir: oturum + parola yeniden doğrulamasıyla kayıt; yanlış parola 401; parola olmadan passkey kaydı yok', async () => {
     env = identityEnv()
     await env.seedAdmin()

@@ -41,6 +41,8 @@ Normalde bunu [Claude'u bağla](/yardim/mcp-baglantisi#baglan) düğmesi senin y
 
 > 💡 **Duraklat** geçicidir, geri açılır. **İptal** kalıcıdır.
 
+> ⚠️ Yedekten geri yükledikten sonra token'lar duraklamış olabilir (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir). Ayarlar > **Ajanlar**'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
+
 ## :eye: Kim ne yaptı? {#denetim}
 
 Ayarlar > **Denetim**'de her token olayı ve ajanın her yazması kayıtlıdır. Token'ın kendisi görünmez, yalnız başı görünür.

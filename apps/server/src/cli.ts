@@ -7,6 +7,7 @@ import { systemClock, domainClock } from './clock.js'
 import { ulidIdGen } from './ids.js'
 import { AgeCli } from './backup/age.js'
 import { describeIncomplete } from './backup/archive.js'
+import type { AccessSummary } from './backup/access.js'
 import { BackupService, type BackupResult } from './backup/service.js'
 import { restoreBackup, RestoreError, type RestoreResult } from './backup/restore.js'
 import { lossText } from './backup/loss.js'
@@ -93,7 +94,7 @@ function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnTyp
       })
       .immediate()
     audit.flushAnchors()
-    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın.`)
+    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın. Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın.`)
     process.stdout.write(`${issued.code}\n`)
     return 0
   } finally {
@@ -128,6 +129,29 @@ function reportIncomplete(config: ReturnType<typeof loadConfig>, r: BackupResult
   for (const m of r.missing.slice(0, 20)) console.warn(`  ${names.get(m.sha256) ?? m.sha256} (${m.reason})`)
 }
 
+const PASSWORD_LINE: Record<AccessSummary['passwordState'], string | null> = {
+  none: null,
+  same: null,
+  closed: 'Parola kapalı: reset-password çalıştırın.',
+  current: 'Parola: şu anki parola korundu. Hesabınız ele geçirildiyse reset-password çalıştırın.',
+  backup: 'Parola: yedekteki parola daha yeni, o geçerli.',
+  unproven: 'UYARI: Parola: yedekteki parola geçerli. Yedekten sonra değiştirdiyseniz ESKİ parola yeniden çalışır; reset-password çalıştırın.',
+}
+
+/** Erişim kurallarının sonucu (spec 0024 §4): yalnız sayılar ve durumlar. İlk ve son satır her geri yüklemede yazılır. */
+function reportAccess(a: AccessSummary): void {
+  console.warn(`Erişim: ${a.sessionsClosed} oturum kapatıldı. Token: ${a.tokensOpen} açık kaldı, ${a.tokensRevoked} iptal, ${a.tokensPaused} duraklatıldı.`)
+  if (a.tokensUnproven > 0) console.warn(`UYARI: ${a.tokensUnproven} token'ın hâlâ açık olduğu kanıtlanamadı, duraklatıldı. Ayarlar > Ajanlar'dan "Devam" ile açın.`)
+  if (a.passkeysUnverified > 0) console.warn(`UYARI: ${a.passkeysUnverified} passkey doğrulanamadı ve açık bırakıldı. Ayarlar > Güvenlik'ten gözden geçirin.`)
+  const password = PASSWORD_LINE[a.passwordState]
+  if (password) console.warn(password)
+  if (a.webhooksCleared > 0) console.warn(`UYARI: ${a.webhooksCleared} git bağlantısının webhook sırrı silindi; bağlantıyı yeniden kaydedip yeni sırrı alın.`)
+  if (a.rulesKept > 0) console.warn(`${a.rulesKept} onay kuralı şu anki daha sıkı haliyle korundu.`)
+  if (a.runnerKept) console.warn('Runner kapalı tutuldu.')
+  if (a.rulesUnverified) console.warn('UYARI: Onay kuralları ve runner ayarı doğrulanamadı; "Devam" demeden önce gözden geçirin.')
+  console.warn('Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döndü; gözden geçirin.')
+}
+
 /** Geri yükleme çıktısı; son satır her zaman `restore ok: …` (başarı) ya da onay isteği. Dönüş: çıkış kodu. */
 function reportRestore(r: RestoreResult): number {
   for (const w of r.warnings) console.warn(`UYARI: ${plain(w)}`)
@@ -152,6 +176,7 @@ function reportRestore(r: RestoreResult): number {
     console.warn(`UYARI: bu yedekte ${f.missing} dosya yok; kayıtları duruyor, içerikleri açılmaz`)
     for (const n of f.missingNames) console.warn(`  ${safeName(n)}`)
   }
+  if (r.access) reportAccess(r.access)
   console.warn(`restore ok: seq=${r.restoredSeq} lost=${r.lost} preRestoreBackup=${r.preRestoreBackup ?? '-'} files=${f.total} written=${f.written} present=${f.present} missing=${f.missing}`)
   return 0
 }

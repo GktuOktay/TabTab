@@ -77,6 +77,8 @@ Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince e
 
 Önce gizli yedek anahtarının dosyasını bul (örnek: `~/tabtab-backup.key`). Anahtar yoksa yedek açılamaz.
 
+> ⚠️ Hesabın ele geçirildiği için geri yüklüyorsan **önce** aşağıdaki "Hesabın ele geçirildiyse" adımlarını oku. İlk adım geri yüklemeden öncedir.
+
 **Kökteki kurulum (`docker compose`):**
 
 Var olan verinin üzerine geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "Up" yazdığına bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
@@ -124,6 +126,62 @@ Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o ye
 
 **Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 
+**Geri yüklemeden sonra:**
+
+- Yeniden giriş yaparsın.
+- Şu anki veritabanı okunabiliyorsa, iptal ettiğin token ve sildiğin passkey kapalı kalır. Yeni parolan ise ancak o veritabanı doğrulanırsa geçer.
+- Yedekten sonra oluşturduğun token ve passkey gelmez. Yenisini oluştur.
+- Token'lar duraklamış olabilir (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir). Ayarlar > **Ajanlar**'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
+- Çıktı "yedekteki parola geçerli" derse ve parolayı sonradan değiştirdiysen, ya da "Parola kapalı" derse `reset-password` çalıştır (komut: aşağıda, [Sorun giderme](#sorun-giderme) tablosunda).
+- Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner. Gözden geçir.
+- Onay gerektiren bir iş passkey istiyorsa ve passkey'in yoksa Ayarlar > **Güvenlik**'ten ekle ya da onay kuralını değiştir.
+
+> ⚠️ Daha önce yapılmış bir işi yeniden onaylama. İş iki kez yapılır.
+
+**Hesabın ele geçirildiyse** sırayla dört adım:
+
+**1. adım: parolayı kapat.** Komut eski parolayı hemen kapatır ve bütün oturumları sonlandırır.
+
+```sh
+# Kökteki kurulum
+docker compose exec tabtab node apps/server/dist/cli.js reset-password
+# ./stack ile kurduysan
+./stack reset-password
+```
+
+**2. adım: geri yükle.** `--accept-loss` gerekir, çünkü 1. adım yeni bir denetim kaydı yazar. Kökteki kurulumda önce `anchor` servisine bak (yukarıda):
+
+```sh
+docker compose stop tabtab
+docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" tabtab \
+  node apps/server/dist/cli.js restore /backups/daily-YYYYMMDD.full.age --identity /tmp/age-identity --accept-loss
+docker compose up -d
+```
+
+`./stack` ile kurduysan:
+
+```sh
+./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key --accept-loss
+```
+
+**3. adım: yeni kod üret ve 10 dakika içinde kullan.** 1. adımdaki komutu yeniden çalıştır. Çıkan kodu giriş ekranındaki "Parolamı unuttum" sayfasına yaz.
+
+**4. adım: gözden geçir.** Ajanları, token'ları ve passkey'leri kontrol et. Tanımadığını sil ya da iptal et. Webhook'lu git bağlantısını yeniden kaydet.
+
+> ⚠️ Geri yükleme 1. adımın kodunu geçersiz kılar. Kapalı parola, şu anki veritabanı okunabiliyorsa kapalı kalır. Okunamıyorsa ya da 1. adımı atladıysan, geçerli parola 3. adıma kadar çalışır.
+
+**Eski sürümle geri yüklediysen:**
+
+> ⚠️ **1.2.0 ve öncesinde bu korumalar yoktur.** O sürümle geri yüklediysen:
+
+- `reset-password` ile yeni parola koy.
+- İptal ettiğin ya da duraklattığın token'ları yeniden iptal et. Emin değilsen hepsini iptal edip yenisini üret.
+- Sildiğin passkey'leri yeniden sil.
+- Webhook kullanıyorsan git bağlantısını yeniden kaydet.
+- Onay kurallarını sıkılaştırdıysan yeniden ayarla.
+
+İmzalı güncelleme başarısız olup geri dönerse geri yüklemeyi güncellemeden önceki sürüm yapar. 1.2.0 ya da öncesinden güncellerken o geri dönüşte bu korumalar yoktur; yukarıdaki adımları uygula.
+
 ## :user-check: Passkey (isteğe bağlı) {#passkey}
 
 Parola yeter. Passkey zorunlu değildir. İstersen Ayarlar > **Güvenlik**'ten eklersin.
@@ -170,7 +228,7 @@ Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalm
 | Ne oluyor | Ne yap |
 |---|---|
 | Sayfa açılmıyor | `docker compose ps` yaz. Hepsi listede olmalı ve durumu "Up" ile başlamalı. Değilse `docker compose up -d --build` komutunu yeniden çalıştır. |
-| Parolamı unuttum | `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. |
+| Parolamı unuttum | `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır. |
 | Başka cihazdan kuruyorum, kod istiyor | Sunucuda `docker compose exec tabtab cat /data/setup-code.txt` çalıştır (`./stack` ile kurduysan `./stack tabtab setup-code`). Çıkan kodu yaz. |
 | Port 7300 dolu | Teknik ayrıntıdaki "Port" bölümüne bak. |
 | Her şey karışık | `docker compose ps` yaz, sonra `http://localhost:7300/readyz` adresini aç. `ready` yazmıyorsa sorunlu kontrolün adını gösterir. `./stack` ile kurduysan `./stack tabtab doctor` yaz: salt okunur bir kontrol yapar, neyin eksik olduğunu yazar. |

@@ -57,5 +57,6 @@ describe('RecoveryPage sıfırlama komutu', () => {
     const { container } = render(<MemoryRouter><RecoveryPage /></MemoryRouter>)
     expect(container.textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
     expect(container.textContent).toContain('./stack tabtab reset-password')
+    expect(container.textContent).toContain('Komut eski parolanızı hemen kapatır; süre dolarsa yeniden çalıştırın.')
   })
 })

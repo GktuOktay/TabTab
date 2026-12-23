@@ -52,7 +52,7 @@ export function RecoveryPage() {
   return (
     <AuthLayout title="Parolamı unuttum" intro={<>Sunucu konsolunda <code>{RESET_CMD_DOCKER}</code> komutunu çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>); verdiği kodu ve yeni parolanızı girin.</>}>
       <form className="auth-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-        <Input label="Sıfırlama kodu" help="Kod tek kullanımlıktır ve 10 dakika geçerlidir." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
+        <Input label="Sıfırlama kodu" help="Kod tek kullanımlıktır ve 10 dakika geçerlidir. Komut eski parolanızı hemen kapatır; süre dolarsa yeniden çalıştırın." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
         <Input label="Yeni parola" type="password" help="En az 12 karakter." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
         <Input label="Yeni parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
         {errorCode === 'origin' ? <OriginNotice code={errorCode} canonicalOrigin={auth?.canonicalOrigin} /> : error ? <p className="auth-error" role="alert">{error}</p> : null}

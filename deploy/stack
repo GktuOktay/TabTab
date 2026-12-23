@@ -9,7 +9,7 @@
 #   ./stack status    konteyner durumu
 #   ./stack logs [servis]
 #   ./stack doctor        salt okunur ortam denetimi (Docker, portlar; macOS'ta ayrıca Colima/CA/ajan kullanıcısı) + sıradaki adımlar
-#   ./stack reset-password  parola sıfırlama kodu (8 kelime, 10 dk, tek kullanım; giriş ekranında "Parolamı unuttum")
+#   ./stack reset-password  parola sıfırlama kodu (eski parolayı hemen kapatır; 8 kelime, 10 dk, tek kullanım; giriş ekranında "Parolamı unuttum")
 #   ./stack enroll-code   (eski, isteğe bağlı passkey) ilk passkey için kayıt kodu; kurulum artık parolayla
 #   ./stack recover       isteğe bağlı passkey için kurtarma kodu
 #   ./stack backup        şifreli yedek al (/backups hacmine)
