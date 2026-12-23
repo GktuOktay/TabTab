@@ -111,7 +111,7 @@ describe('Ayarlar > Güncelleme sekmesi (B4)', () => {
     await screen.findByText('2.0.0')
     const paragraphs = [...container.querySelectorAll('p')].map((p) => p.textContent)
     expect(paragraphs).toContain('Kök klasörde docker compose ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: Kurulum > Güncelleme), sonra TabTab klasöründe git pull ve docker compose up -d --build çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.')
-    expect(paragraphs).toContain('./stack ile kurduysanız: ./stack tabtab update --image …@sha256:… --version x.y.z. Güncelleme host\'ta, sizin kullanıcınızla yürür; imza doğrulanmadan hiçbir şey kurulmaz.')
+    expect(paragraphs).toContain('./stack ile kurduysanız: ./stack tabtab update --image …@sha256:… --version x.y.z. Bu komut host\'ta, sizin kullanıcınızla yürür; imzayı doğrulamadan hiçbir şey kurmaz.')
     expect(paragraphs).toContain('Yalnız ./stack ile yapılan güncellemede geçerlidir: yalnız şu kimlikten imzalı imaj kurulur; ayardan, ortamdan ya da bayraktan gevşetilemez.')
     expect(paragraphs).toContain('Yalnız ./stack tabtab update çalışmaları burada görünür; kök kurulumdaki güncellemeler kaydedilmez.')
     expect(screen.getByRole('link', { name: 'Kurulum > Güncelleme' }).getAttribute('href')).toBe('/yardim/kurulum#guncelleme')

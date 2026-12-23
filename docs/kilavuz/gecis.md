@@ -43,13 +43,13 @@ docker compose exec tabtab node apps/server/dist/cli.js backup
 ./stack tabtab backup
 ```
 
-Çıktıdaki dosya adını (`.full.age`) not et. Gizli yedek anahtarının (`~/tabtab-backup.key`) yerinde olduğunu kontrol et. Yedek yüklenen dosyaları da içerir. 1.1.0 ve öncesinde alınan yedeklerde dosyalar yoktur, o yüzden yeni bir yedek al. Yedek aynı diskte durur: istersen kopyasını başka yere al.
+Çıktıdaki dosya adını (`.full.age`) not et. Gizli yedek anahtarının elinde olduğunu kontrol et (parola yöneticinde ya da `~/tabtab-backup.key` dosyasında). Yedek yüklenen dosyaları da içerir. 1.1.0 ve öncesinde alınan yedeklerde dosyalar yoktur, o yüzden yeni bir yedek al. Yedek aynı diskte durur: istersen kopyasını başka yere al.
 
 Geri dönmek istersen [Yedekten geri yükleme](/yardim/kurulum#geri-yukleme) bölümüne bak. İki kurulumun komutu da orada.
 
 ## :workflow: 2. Plane'i taşı {#plane}
 
-1. Plane anahtarını `plane.token` adlı bir dosyaya yaz. Dosyada yalnız anahtar olsun.
+1. Plane anahtarını `plane.token` adlı bir dosyaya yaz. Dosyada yalnız anahtar olsun. Dosyayı git'e ekleme, aktarım bitince sil.
 2. Dosyayı TabTab'a ver ve **denemeyi** çalıştır. Deneme hiçbir şeyi kaydetmez:
 
 **Kökteki kurulum (`docker compose`):**

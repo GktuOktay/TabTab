@@ -43,7 +43,7 @@ export function UpdateTab({ api }: { api?: GitApi }) {
           Kök klasörde <code>docker compose</code> ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: <Link to="/yardim/kurulum#guncelleme">Kurulum &gt; Güncelleme</Link>), sonra TabTab klasöründe <code>git pull</code> ve <code>docker compose up -d --build</code> çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.
         </p>
         <p className="subtle small">
-          <code>./stack</code> ile kurduysanız: <code>./stack tabtab update --image …@sha256:… --version x.y.z</code>. Güncelleme host'ta, sizin kullanıcınızla yürür; imza doğrulanmadan hiçbir şey kurulmaz.
+          <code>./stack</code> ile kurduysanız: <code>./stack tabtab update --image …@sha256:… --version x.y.z</code>. Bu komut host'ta, sizin kullanıcınızla yürür; imzayı doğrulamadan hiçbir şey kurmaz.
         </p>
       </Card>
       <Card aria-labelledby="up-pol">

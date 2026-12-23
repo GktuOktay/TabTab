@@ -549,6 +549,7 @@ describe('geçiş kılavuzu iki kurulumu da anlatır (spec-0026 CB-6)', () => {
     expect(stack.length).toBeGreaterThan(5)
     expect(stack.filter((a) => !rootArgs.includes(a))).toEqual([])
     for (const f of ['plane.token', '<dosya>']) expect(md).toContain(`cat > /data/import/${f}`)
+    expect(code.filter((l) => l.includes('cat > /data/import/<dosya>'))).toHaveLength(1)
   })
   it('eski proje adı, ikinci geri dönüş kopyası ve cp talimatı yok; fetch belirteçleri geçirir', () => {
     expect(md).not.toContain('--project-name')

@@ -246,7 +246,7 @@ TABTAB_NTFY_TOPIC=tabtab-gizli-konu
 TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token
 ```
 
-Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `docker compose up -d`. `./stack` ile kurduysan ayarları `release.env` dosyasına yaz, `./secrets:/run/secrets/tabtab:ro` satırını `deploy/compose.yaml` içindeki `tabtab` servisinin `volumes` listesine ekle, sonra `./stack up`. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
+Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `docker compose up -d`. `./stack` ile kurduysan ayarları `release.env` dosyasına yaz, `./secrets:/run/secrets/tabtab:ro` satırını `tabtab` servisinin `volumes` listesine ekle (`deploy/compose.yaml`; `TABTAB_LOCAL=1` ile kurduysan `deploy/compose.local.yaml`), sonra kurarken kullandığın `./stack up` komutunu yeniden çalıştır. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
 
 ### Sınırı doğrulama {#verify-boundary}
 
