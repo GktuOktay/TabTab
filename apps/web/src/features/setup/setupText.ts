@@ -34,8 +34,8 @@ export const NEXT_URL = '/baslangic?s=sonraki'
 /** Sunucuda kurulum kodunu okuma komutları (kod sunucu günlüğünde ve veri hacmindeki `setup-code.txt` dosyasındadır). */
 export const CODE_CMD_LOGS = `./stack tabtab logs tabtab | grep 'kurulum kodu'`
 export const CODE_CMD_FILE = './stack tabtab setup-code'
-export const CODE_CMD_DOCKER_LOGS = `docker compose --project-name tabtab logs tabtab | grep 'kurulum kodu'`
-export const CODE_CMD_DOCKER_FILE = 'docker compose --project-name tabtab exec tabtab cat /data/setup-code.txt'
+export const CODE_CMD_DOCKER_LOGS = `docker compose logs tabtab | grep 'kurulum kodu'`
+export const CODE_CMD_DOCKER_FILE = 'docker compose exec tabtab cat /data/setup-code.txt'
 
 export const STEPS: Record<StepKey, StepInfo> = {
   admin: {
@@ -130,7 +130,7 @@ export const BACKUP_CODE_TEXT: Record<string, string> = {
   age_failed: 'age şifrelemesi başarısız. Alıcı (açık anahtar) dosyasının biçimini kontrol edin: satır age1… ile başlamalı.',
   recipient_missing: 'Alıcı (açık anahtar) dosyası yok ya da boş. deploy/backup.pub içine `age-keygen` çıktısındaki açık anahtarı yazın.',
   incomplete: 'Test yedeği tamamlanmadı: yüklenen dosyalardan bazıları eksik. Veritabanı şifrelendi ama dosyalar yedeğe girmeyecek; sunucudaki dosya klasörünü kontrol edin.',
-  failed: 'Test yedeği alınamadı. Sunucu günlüğüne bakın (./stack tabtab logs tabtab).',
+  failed: 'Test yedeği alınamadı. Sunucu günlüğüne bakın: docker compose logs tabtab (./stack ile kurduysanız ./stack tabtab logs tabtab).',
 }
 
 export interface ImportCmd {

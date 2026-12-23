@@ -146,11 +146,23 @@ describe('Sihirbaz', () => {
   it('kurulum kodu yardımı: sunucuda okuma komutu, kopyala düğmesi ve dosya/günlük seçenekleri görünür', () => {
     render(<SetupCodeHelp />)
     expect(screen.getByRole('heading', { name: /Kurulum kodu nerede\?/ })).toBeTruthy()
-    expect(screen.getByLabelText('Kurulum kodunu okuma komutu').textContent).toBe('./stack tabtab setup-code')
+    expect(screen.getByLabelText('Kurulum kodunu okuma komutu').textContent).toBe('docker compose exec tabtab cat /data/setup-code.txt')
     expect(screen.getByRole('button', { name: 'Kurulum kodunu okuma komutu: kopyala' })).toBeTruthy()
     expect(screen.getByLabelText('Günlükten kod bulma komutu').textContent).toContain("grep 'kurulum kodu'")
-    expect(screen.getByLabelText('Docker ile dosyadan okuma').textContent).toContain('/data/setup-code.txt')
+    expect(screen.getByLabelText('Docker ile günlükten okuma').textContent).toBe("docker compose logs tabtab | grep 'kurulum kodu'")
+    expect(screen.getByLabelText('./stack ile dosyadan okuma').textContent).toBe('./stack tabtab setup-code')
+    for (const l of ['Kurulum kodunu okuma komutu', 'Docker ile günlükten okuma']) expect(screen.getByLabelText(l).textContent).not.toContain('--project-name')
     expect(screen.getAllByRole('listitem').filter((li) => /^\d\./.test(li.textContent ?? '')).length).toBe(3)
+  })
+
+  it('admin oluşmuşsa parola sıfırlama için kök kurulum komutu görünür; yedek hatası kök günlük komutunu verir', async () => {
+    const { AdminPanel } = await import('./panels')
+    const { BACKUP_CODE_TEXT } = await import('./setupText')
+    const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
+    const ctx = { api: api(), status: { ...status.data, phase: 'ready' as const }, step: status.data.steps[0]!, authed: true, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
+    const { container } = render(<MemoryRouter><AdminPanel ctx={ctx as never} /></MemoryRouter>)
+    expect(container.textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
+    expect(BACKUP_CODE_TEXT.failed).toContain('docker compose logs tabtab')
   })
 
   it('admin formu: yerel doğrulama (kısa parola, uyuşmayan tekrar); geçerli girişte oluşturma çağrılır', async () => {
