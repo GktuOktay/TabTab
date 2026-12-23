@@ -77,6 +77,8 @@ Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince e
 
 **Kökteki kurulum (`docker compose`):**
 
+Geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "running" olduğuna bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
+
 ```sh
 docker compose stop tabtab
 docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" tabtab \
@@ -96,7 +98,7 @@ docker compose up -d
 
 **TabTab "kayıp var" derse:** Yedek, şu anki kayıtlardan eskidir. Aradaki yeni kayıtlar gider. Bunu kabul ediyorsan komuta `--accept-loss` ekle.
 
-**"İşaret yazılmadı" derse:** Şu anki veritabanı doğrulanamadı. Nedenini biliyorsan (örneğin disk bozuldu), sunucuyu açmadan komuta `--accept-loss --accept-unexplained` ekleyip yinele. Nedenini bilmiyorsan dur ve önce incele.
+**"İşaret yazılmadı" derse:** Şu anki veritabanı doğrulanamadı. Nedenini biliyorsan (örneğin disk bozuldu), sunucuyu açmadan komuta `--accept-loss --accept-unexplained` ekleyip yinele. Kökteki kurulumda yinelemeden önce yine `anchor` servisine bak (yukarıda). Nedenini bilmiyorsan dur ve önce incele.
 
 **Yeni bir bilgisayara geri yükleme:**
 1. TabTab klasörünü ve `.env` dosyasını yeni bilgisayara koy.
