@@ -133,10 +133,14 @@ export const BACKUP_CODE_TEXT: Record<string, string> = {
   failed: 'Test yedeği alınamadı. Sunucu günlüğüne bakın: docker compose logs tabtab (./stack ile kurduysanız ./stack tabtab logs tabtab).',
 }
 
+export const importCmdDocker = (args: string) => `docker compose exec tabtab node apps/server/dist/cli.js ${args}`
+export const importCmdStack = (args: string) => `./stack tabtab ${args}`
+
 export interface ImportCmd {
   key: string
   label: string
-  cmd: string
+  /** CLI argümanları; iki kurulumun komutu bundan türetilir. */
+  args: string
 }
 
 export const IMPORT_SOURCES: Array<{ id: 'bookstack' | 'plane'; title: string; cmds: ImportCmd[] }> = [
@@ -144,18 +148,18 @@ export const IMPORT_SOURCES: Array<{ id: 'bookstack' | 'plane'; title: string; c
     id: 'bookstack',
     title: 'BookStack',
     cmds: [
-      { key: 'bsDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run' },
-      { key: 'bsRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız"' },
-      { key: 'bsVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify --source bookstack /data/import/bs.json' },
+      { key: 'bsDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', args: 'import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run' },
+      { key: 'bsRun', label: '2. Gerçek aktarım', args: 'import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız"' },
+      { key: 'bsVerify', label: '3. Doğrulama', args: 'import-verify --source bookstack /data/import/bs.json' },
     ],
   },
   {
     id: 'plane',
     title: 'Plane',
     cmds: [
-      { key: 'plDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', cmd: './stack tabtab import-plane /data/import/plane.json --map "SRI=KOD" --dry-run' },
-      { key: 'plRun', label: '2. Gerçek aktarım', cmd: './stack tabtab import-plane /data/import/plane.json --map "SRI=KOD"' },
-      { key: 'plVerify', label: '3. Doğrulama', cmd: './stack tabtab import-verify --source plane /data/import/plane.json' },
+      { key: 'plDry', label: '1. Deneme çalıştırma (hiçbir şey yazmaz)', args: 'import-plane /data/import/plane.json --map "SRI=KOD" --dry-run' },
+      { key: 'plRun', label: '2. Gerçek aktarım', args: 'import-plane /data/import/plane.json --map "SRI=KOD"' },
+      { key: 'plVerify', label: '3. Doğrulama', args: 'import-verify --source plane /data/import/plane.json' },
     ],
   },
 ]

@@ -6,7 +6,7 @@ import { ImportArt } from './art'
 import { FollowUpWizard } from './FollowUp'
 import { CopyBlock } from './panels'
 import type { SetupApi } from './setupApi'
-import { GUIDE_DATA_IMPORT, IMPORT_SOURCES, ROUTE_IMPORT } from './setupText'
+import { GUIDE_DATA_IMPORT, IMPORT_SOURCES, ROUTE_IMPORT, importCmdDocker, importCmdStack } from './setupText'
 
 const ITEMS = [
   { key: 'kaynak', label: 'Nereden taşıyoruz?', Icon: Database },
@@ -16,6 +16,18 @@ const ITEMS = [
   { key: 'dogrula', label: 'Doğrulama', Icon: ShieldCheck },
   { key: 'bitti', label: 'Bitti', Icon: PartyPopper },
 ]
+
+/** Aynı işin iki komutu: önce kök kurulum (`docker compose`), sonra `./stack`. */
+function TwoInstallCmds({ label, docker, stack }: { label: string; docker: string; stack: string }) {
+  return (
+    <>
+      <p className="subtle small">Kök klasörde <code>docker compose</code> ile kurduysanız:</p>
+      <CopyBlock label={label} text={docker} />
+      <p className="subtle small"><code>./stack</code> ile kurduysanız:</p>
+      <CopyBlock label={`${label} (./stack)`} text={stack} />
+    </>
+  )
+}
 
 /** Veri aktarımı sihirbazı (kendi rotası: /baslangic/aktarim). BookStack ya da Plane; her adım tek bir iş. */
 export function ImportWizard({ api }: { api?: SetupApi }) {
@@ -37,7 +49,7 @@ export function ImportWizard({ api }: { api?: SetupApi }) {
             body: (
               <>
                 <p className="sw-what">{intro}</p>
-                <CopyBlock label={`${source.title} ${cmd.label}`} text={cmd.cmd} />
+                <TwoInstallCmds label={`${source.title} ${cmd.label}`} docker={importCmdDocker(cmd.args)} stack={importCmdStack(cmd.args)} />
                 <Toggle label="Tamamlandı" size="sm" checked={c.step.data[cmd.key] === true} disabled={!present} onChange={(v) => void c.saveData({ [cmd.key]: v })} />
                 {!present && <p className="subtle small">Aktarıcı bu kurulumda henüz yok; komut hazır olunca çalışır.</p>}
               </>
@@ -67,7 +79,11 @@ export function ImportWizard({ api }: { api?: SetupApi }) {
               body: (
                 <>
                   <p className="sw-what">{source.title} dökümünü (<code>{file}</code>) kendi bilgisayarınızda alın, sonra bu komutla sunucuya koyun. Komut host'ta, sizin kullanıcınızla çalışır.</p>
-                  <CopyBlock label="Dökümü sunucuya koy" text={`./stack tabtab import-put ./${file}`} />
+                  <TwoInstallCmds
+                    label="Dökümü sunucuya koy"
+                    docker={`docker compose exec -T tabtab sh -c 'umask 077 && mkdir -p /data/import && cat > /data/import/${file}' < ./${file}`}
+                    stack={`./stack tabtab import-put ./${file}`}
+                  />
                   <p className="sw-note">Ayrıntılı anlatım: <Link to={GUIDE_DATA_IMPORT}>Plane ve BookStack'ten geçiş</Link></p>
                 </>
               ),

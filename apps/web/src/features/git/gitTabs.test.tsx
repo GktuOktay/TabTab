@@ -78,6 +78,8 @@ describe('Proje > Git sekmesi (B4)', () => {
   })
 })
 
+const renderUpdate = (el: React.ReactElement) => render(<MemoryRouter>{el}</MemoryRouter>)
+
 const status = (over: Partial<UpdateStatusT> = {}): UpdateStatusT => ({
   current: { version: '2.0.0', commit: 'abc1234', migration: '0300_git_updates' },
   maintenance: false,
@@ -92,7 +94,7 @@ const status = (over: Partial<UpdateStatusT> = {}): UpdateStatusT => ({
 
 describe('Ayarlar > Güncelleme sekmesi (B4)', () => {
   it('sürüm, şema, sabit politika ve son çalışmalar (geri alındı / reddedildi) görünür', async () => {
-    render(<UpdateTab api={fakeApi({ updateStatus: () => ok(status({ maintenance: true })) })} />)
+    renderUpdate(<UpdateTab api={fakeApi({ updateStatus: () => ok(status({ maintenance: true })) })} />)
     expect(await screen.findByText('2.0.0')).toBeTruthy()
     expect(screen.getByText('0300_git_updates')).toBeTruthy()
     expect(screen.getByText('Bakım kipi: yazma durdu')).toBeTruthy()
@@ -104,11 +106,23 @@ describe('Ayarlar > Güncelleme sekmesi (B4)', () => {
     expect(screen.queryByRole('button')).toBeNull() // güncelleme arayüzden başlatılmaz: host komutu
   })
 
+  it('iki kurulumun güncelleme yolu: kökte imza doğrulaması yok, ./stack politikası ve kayıt notu (spec-0026 CB-3)', async () => {
+    const { container } = renderUpdate(<UpdateTab api={fakeApi({ updateStatus: () => ok(status({ runs: [] })) })} />)
+    await screen.findByText('2.0.0')
+    const paragraphs = [...container.querySelectorAll('p')].map((p) => p.textContent)
+    expect(paragraphs).toContain('Kök klasörde docker compose ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: Kurulum > Güncelleme), sonra TabTab klasöründe git pull ve docker compose up -d --build çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.')
+    expect(paragraphs).toContain('./stack ile kurduysanız: ./stack tabtab update --image …@sha256:… --version x.y.z. Güncelleme host\'ta, sizin kullanıcınızla yürür; imza doğrulanmadan hiçbir şey kurulmaz.')
+    expect(paragraphs).toContain('Yalnız ./stack ile yapılan güncellemede geçerlidir: yalnız şu kimlikten imzalı imaj kurulur; ayardan, ortamdan ya da bayraktan gevşetilemez.')
+    expect(paragraphs).toContain('Yalnız ./stack tabtab update çalışmaları burada görünür; kök kurulumdaki güncellemeler kaydedilmez.')
+    expect(screen.getByRole('link', { name: 'Kurulum > Güncelleme' }).getAttribute('href')).toBe('/yardim/kurulum#guncelleme')
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('çalışma yoksa boş durum; hata alert', async () => {
-    const { unmount } = render(<UpdateTab api={fakeApi({ updateStatus: () => ok(status({ runs: [] })) })} />)
+    const { unmount } = renderUpdate(<UpdateTab api={fakeApi({ updateStatus: () => ok(status({ runs: [] })) })} />)
     expect(await screen.findByText('Henüz güncelleme çalıştırılmadı.')).toBeTruthy()
     unmount()
-    render(<UpdateTab api={fakeApi({ updateStatus: () => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkisiz.', status: 403 }) })} />)
+    renderUpdate(<UpdateTab api={fakeApi({ updateStatus: () => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkisiz.', status: 403 }) })} />)
     expect((await screen.findByRole('alert')).textContent).toContain('Yetkisiz.')
   })
 })

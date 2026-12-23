@@ -44,7 +44,7 @@ export function TerminalArt() {
       <circle className="a-dot r" cx="36" cy="26" r="3.5" />
       <circle className="a-dot y" cx="48" cy="26" r="3.5" />
       <circle className="a-dot g" cx="60" cy="26" r="3.5" />
-      <text className="a-mono" x="32" y="55">$ ./stack tabtab logs…</text>
+      <text className="a-mono" x="32" y="55">$ docker compose logs…</text>
       <text className="a-mono dim" x="32" y="73">kurulum kodu:</text>
       <rect className="a-code" x="32" y="80" width="118" height="18" rx="4" />
       <text className="a-mono code" x="40" y="93">a1b2c-d3e4f-…</text>
