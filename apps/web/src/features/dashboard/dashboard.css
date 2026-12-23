@@ -149,3 +149,4 @@
 .pcard-prog .pt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .risk-sum{max-width:480px;margin:12px 0 4px}
+.dash-losses{flex-direction:column;list-style:none;margin-top:0;padding-left:12px;overflow-wrap:anywhere}

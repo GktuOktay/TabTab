@@ -4,6 +4,8 @@
 #   docker compose --profile tls up -d      # + Caddy (https://tabtab.home.arpa; .env: TABTAB_ORIGIN, deploy/pki gerekir)
 # İmzalı sürüm yolu (cosign + digest sabitli imaj) değişmedi: deploy/stack + deploy/compose.yaml. Bu dosya onunla AYNI ANDA çalıştırılmaz
 # (aynı portlar); eski kurulumdan geçiş: `./stack backup` -> burada `docker compose run --rm tabtab ... restore` (deploy/README.md).
+# Yedek: gece `daily-YYYYMMDD.full.age` (veritabanı + yüklenen dosyalar). 1.1.0 ve öncesinde dosyalar yedekte YOK. Yedekler `tabtab-backups` hacminde, veriyle AYNI diskte:
+# dışarı alın (`docker compose cp tabtab:/backups/<dosya> .`). Gizli anahtar kaybolursa yedekler açılamaz. Geri yükleme komutları: docs/kilavuz/kurulum.md#geri-yukleme.
 name: tabtab-single
 
 x-hardening: &hardening

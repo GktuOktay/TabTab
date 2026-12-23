@@ -19,7 +19,7 @@
 #                         sunucudaki aktarım komutları (docker compose exec ile); önce --dry-run. docs/kilavuz/gecis.md
 #   ./stack update --image <ghcr.io/…/tabtab@sha256:…> --version <x.y.z>
 #                         imzayı doğrula (sabit politika), yedek al, migration, sağlık denetimi; başarısızsa otomatik geri dönüş
-#   ./stack restore <daily-….db.age> --identity <age-anahtarı> [--accept-loss]
+#   ./stack restore <daily-….full|partial|db.age> --identity <age-anahtarı> [--accept-loss [--accept-unexplained]]
 #                         şifreli yedekten geri yükle (uygulama durdurulur, bitince yeniden başlar)
 #
 # `./stack up tabtab` ve `./stack tabtab up` biçimleri de kabul edilir (§11.5 örnekleri).
@@ -340,16 +340,21 @@ case "$cmd" in
     # Yalnız /backups hacmindeki dosya adı kabul edilir (yol yok); anahtar dosyası host'ta kalır, tek seferlik konteynere salt okur bağlanır.
     load_release
     file="${rest[0]:-}"
-    [[ "$file" =~ ^[A-Za-z0-9._-]+\.db\.age$ ]] || die "kullanım: ./stack restore <yedek-adı.db.age> --identity <age-anahtarı> [--accept-loss]"
-    identity=""; extra=()
+    [[ "$file" =~ ^[A-Za-z0-9._-]+\.(full|partial|db)\.age$ ]] || die "kullanım: ./stack restore <yedek-adı.full|partial|db.age> --identity <age-anahtarı> [--accept-loss [--accept-unexplained]]"
+    identity=""; extra=(); unexplained=0; loss=0
     for ((i=1; i<${#rest[@]}; i++)); do
       case "${rest[$i]}" in
         --identity) i=$((i+1)); identity="${rest[$i]:-}" ;;
-        --accept-loss) extra+=(--accept-loss) ;;
+        --accept-loss) loss=1 ;;
+        --accept-unexplained) unexplained=1 ;;
         *) die "bilinmeyen bayrak: ${rest[$i]}" ;;
       esac
     done
     [[ -f "$identity" ]] || die "--identity <age-anahtar-dosyası> gerekli ve var olmalı"
+    # --accept-unexplained tek başına geçmez: önce kaybın kabulü (--accept-loss) gerekir. Sıra sabit: --accept-loss, sonra --accept-unexplained.
+    [[ "$unexplained" == 0 || "$loss" == 1 ]] || die "--accept-unexplained yalnız --accept-loss ile birlikte verilir"
+    [[ "$loss" == 1 ]] && extra+=(--accept-loss)
+    [[ "$unexplained" == 1 ]] && extra+=(--accept-unexplained)
     compose stop tabtab
     compose run --rm --no-deps -T -v "${identity}:/tmp/age-identity:ro" tabtab node apps/server/dist/cli.js restore "/backups/${file}" --identity /tmp/age-identity ${extra[@]+"${extra[@]}"} \
       || { printf 'stack: geri yükleme başarısız; uygulama DURDURULDU (veritabanı değişmedi: geri yükleme önce doğrular)\n' >&2; exit 1; }

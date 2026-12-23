@@ -13,7 +13,8 @@ import { useAuthStatus } from '../auth/useAuthStatus'
 import { PhoneCa } from './PhoneCa'
 import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, SetupStatusT, SetupStepT } from './setupApi'
 import { BackupArt, TerminalArt, WelcomeArt } from './art'
-import { BACKUP_CODE_TEXT, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS } from './setupText'
+import { fullDate } from '../../mocks/format'
+import { BACKUP_CODE_TEXT, BACKUP_PROBLEM_TEXT, backupFileDate, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS } from './setupText'
 
 /** Sihirbazın adım paneline verdiği bağlam. */
 export interface Ctx {
@@ -273,6 +274,39 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
 
 /* ---------- yedekleme (bilgi) ---------- */
 
+function BackupState({ b }: { b: SetupBackupT }) {
+  const day = (name: string | null) => { const d = backupFileDate(name); return d ? fullDate(d) : null }
+  const full = day(b.lastFull)
+  const reason = b.problem ? BACKUP_PROBLEM_TEXT[b.problem] : undefined
+  if (b.lastKind === 'partial') {
+    const what = b.missingFiles === null ? 'Son yedekte bazı yüklenen dosyalar eksik.' : `Son yedekte ${b.missingFiles} dosya eksik.`
+    return (
+      <div className="sw-warn" role="status">
+        <TriangleAlert size={16} aria-hidden="true" />
+        <div><b>Uyarı:</b> {what} Son tam yedek: {full ?? 'yok'}.{reason && <> <span>{reason}</span></>}</div>
+      </div>
+    )
+  }
+  if (b.lastKind === 'db') {
+    return (
+      <div className="sw-warn" role="status">
+        <TriangleAlert size={16} aria-hidden="true" />
+        <div><b>Uyarı:</b> Son yedekte yalnız veritabanı var, yüklenen dosyalar yok.{reason && <> <span>{reason}</span></>}</div>
+      </div>
+    )
+  }
+  if (b.ok && b.lastKind === 'full' && full) {
+    return <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> {`Yedekleme hazır. Son tam yedek: ${full}, yüklenen dosyalar dahil.`}</p>
+  }
+  if (b.ok) return <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> {`Yedekleme hazır${b.backupCount > 0 ? `: ${b.backupCount} yedek var` : ''}.`}</p>
+  return (
+    <div className="sw-warn" role="note">
+      <TriangleAlert size={16} aria-hidden="true" />
+      <div>Yedekleme henüz tam hazır değil. Şimdi devam edebilirsiniz; "Ayrıntılar"dan eksiği görüp sonra tamamlarsınız. <span className="subtle">Rehber: <Link to={`${GUIDE}#yedek`}>Yardım</Link></span></div>
+    </div>
+  )
+}
+
 export function BackupPanel({ ctx }: { ctx: Ctx }) {
   const [b, setB] = useState<SetupBackupT | null>(null)
   const [err, setErr] = useState('')
@@ -300,18 +334,12 @@ export function BackupPanel({ ctx }: { ctx: Ctx }) {
     <StepFrame ctx={ctx} canContinue hideSkip continueLabel="Anladım, devam" onContinue={proceed} art={<BackupArt />}>
       {err && <p className="auth-error" role="alert">{err}</p>}
       <ul className="sw-facts" aria-label="Yedekler hakkında">
-        <li><Archive size={16} aria-hidden="true" /> <span><b>Nerede?</b> Sunucudaki <code>/backups</code> klasöründe (Docker hacmi <code>tabtab-backups</code>). Dosya adları <code>daily-…db.age</code>.</span></li>
+        <li><Archive size={16} aria-hidden="true" /> <span><b>Nerede?</b> Sunucudaki <code>/backups</code> klasöründe (Docker hacmi <code>tabtab-backups</code>). Dosya adları <code>daily-….full.age</code>.</span></li>
         <li><KeyRound size={16} aria-hidden="true" /> <span><b>Güvenli mi?</b> Her yedek <code>age</code> ile şifrelenir. Açmak için yalnız sizde duran gizli anahtar gerekir; sunucuda yoktur.</span></li>
         <li><Sparkles size={16} aria-hidden="true" /> <span><b>Ne sıklıkla?</b> Her gün kendiliğinden. Sizin bir şey yapmanız gerekmez.</span></li>
       </ul>
-      {b && (b.ok ? (
-        <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> Yedekleme hazır{b.backupCount > 0 ? `: ${b.backupCount} yedek var` : ''}.</p>
-      ) : (
-        <div className="sw-warn" role="note">
-          <TriangleAlert size={16} aria-hidden="true" />
-          <div>Yedekleme henüz tam hazır değil. Şimdi devam edebilirsiniz; "Ayrıntılar"dan eksiği görüp sonra tamamlarsınız. <span className="subtle">Rehber: <Link to={`${GUIDE}#yedek`}>Yardım</Link></span></div>
-        </div>
-      ))}
+      {!b && !err && <p className="subtle" role="status">Yedek durumu okunuyor…</p>}
+      {b && <BackupState b={b} />}
       <details className="sw-conn">
         <summary>Ayrıntılar ve test yedeği</summary>
         {b && (
@@ -320,7 +348,7 @@ export function BackupPanel({ ctx }: { ctx: Ctx }) {
             <Row ok={b.recipientPresent} label="age alıcı (açık) anahtarı var" hint={!b.recipientPresent ? <>Alıcı dosyası yok ya da boş: <code>age-keygen</code> çıktısındaki <code>age1…</code> açık anahtarını <code>deploy/backup.pub</code> dosyasına yazın. Gizli anahtarı sunucuya koymayın.</> : undefined} />
             <Row ok={b.ageAvailable} label="age çalışıyor" hint={!b.ageAvailable ? 'age ikilisi bulunamadı ya da çalışmıyor (üretim imajında hazırdır).' : undefined} />
             <Row ok={b.jobsEnabled} warn label="Günlük yedek işi açık" hint={!b.jobsEnabled ? 'TABTAB_JOBS kapalı: zamanlanmış yedek çalışmaz (yalnız geliştirmede normal).' : undefined} />
-            <Row ok={b.backupCount > 0} warn label="Daha önce alınmış yedek" hint={b.backupCount > 0 ? `${b.backupCount} yedek, sonuncusu ${b.lastBackup}` : 'Henüz yok; ilk günlük yedek zamanlanmış saatte alınır. Şimdi bir test yedeği alabilirsiniz.'} />
+            <Row ok={b.backupCount > 0} warn label="Daha önce alınmış yedek" hint={b.backupCount > 0 ? `${b.backupCount} yedek, sonuncusu ${(() => { const d = backupFileDate(b.lastBackup); return d ? fullDate(d) : 'bilinmiyor' })()}` : 'Henüz yok; ilk günlük yedek zamanlanmış saatte alınır. Şimdi bir test yedeği alabilirsiniz.'} />
           </ul>
         )}
         <div>

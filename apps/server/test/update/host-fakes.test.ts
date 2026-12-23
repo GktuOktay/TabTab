@@ -227,6 +227,33 @@ describe('B4 ./stack betiği (sahte docker/cosign)', () => {
     }
   })
 
+  it('restore (0021 CB-8): ad kuralı full|partial|db; --accept-unexplained geçer ama --accept-loss\'suz reddedilir; öbür redler aynı', () => {
+    const key = (h: ReturnType<typeof host>) => { const k = join(h.dir, 'age.key'); writeFileSync(k, 'AGE-SECRET-KEY-FAKE'); return k }
+    for (const name of ['daily-20261118.full.age', 'daily-20261118.partial.age', 'daily-20261118.db.age', 'A_b-1.2.full.age']) {
+      const h = host([])
+      const r = stackIn(h, ['restore', name, '--identity', key(h)])
+      expect(r.status, `${name}: ${r.stderr}`).toBe(0)
+      expect(h.docker().find((l) => l.includes(' run '))!).toContain(`cli.js restore /backups/${name} --identity /tmp/age-identity`)
+    }
+    const h = host([])
+    const k = key(h)
+    const ok = stackIn(h, ['restore', 'daily-20261118.full.age', '--identity', k, '--accept-loss', '--accept-unexplained'])
+    expect(ok.status, ok.stderr).toBe(0)
+    expect(h.docker().find((l) => l.includes(' run '))!).toContain('--identity /tmp/age-identity --accept-loss --accept-unexplained')
+    const h2 = host([])
+    const k2 = key(h2)
+    const no = stackIn(h2, ['restore', 'daily-20261118.full.age', '--identity', k2, '--accept-unexplained'])
+    expect(no.status).toBe(1)
+    expect(no.stderr).toMatch(/--accept-loss/)
+    expect(h2.docker().some((l) => l.includes(' stop tabtab') || l.includes(' run '))).toBe(false)
+    for (const bad of ['../x.full.age', 'x.full', 'x.zip.age', 'x.full.age.tar', 'a/b.full.age', 'x.FULL.age', '.age', 'x.files.age']) {
+      const hb = host([])
+      const x = stackIn(hb, ['restore', bad, '--identity', key(hb)])
+      expect(x.status, bad).toBe(1)
+      expect(hb.docker().some((l) => l.includes(' run ')), bad).toBe(false)
+    }
+  })
+
   it('update: derlenmiş güncelleyici yoksa yığına dokunmadan durur; betik sözdizimi geçerli', () => {
     const h = host([])
     expect(execFileSync('bash', ['-n', new URL('../../../../deploy/stack', import.meta.url).pathname])).toBeDefined()

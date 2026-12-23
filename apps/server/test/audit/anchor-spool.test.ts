@@ -82,10 +82,10 @@ describe('KA-34 çapa spool (§20.8)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-spool-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     const spool = new FileAnchorSpool(dir)
-    const entry = { seq: 7, hash: 'a'.repeat(64), at: '2026-11-18T10:00:00.000Z', kind: 'sign' as const, event_id: '01ABC' }
+    const entry = { seq: 7, hash: 'a'.repeat(64), at: '2026-11-18T10:00:00.000Z', kind: 'sign' as const, event_id: '01ABCDEFGHJKMNPQRSTVWXYZ01' }
     spool.write(entry)
-    expect(readdirSync(dir)).toEqual(['7-01ABC.json'])
-    expect(JSON.parse(readFileSync(join(dir, '7-01ABC.json'), 'utf8'))).toEqual(entry)
+    expect(readdirSync(dir)).toEqual(['7-01ABCDEFGHJKMNPQRSTVWXYZ01.json'])
+    expect(JSON.parse(readFileSync(join(dir, '7-01ABCDEFGHJKMNPQRSTVWXYZ01.json'), 'utf8'))).toEqual(entry)
     expect(() => spool.write(entry)).toThrow(/EEXIST/)
   })
 

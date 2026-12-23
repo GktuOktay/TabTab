@@ -17,11 +17,11 @@ export interface VerifyJobResult {
   anchors: AnchorCheck | null
 }
 
-export function auditVerifyJob(dbPath: string, args: { checkpoint?: ChainCheckpoint; anchorsDir?: string }): VerifyJobResult {
+export function auditVerifyJob(dbPath: string, args: { checkpoint?: ChainCheckpoint; anchorsDir?: string; spoolDir?: string; nowMs?: number }): VerifyJobResult {
   const db = openDatabase(dbPath, { readonly: true, busyTimeoutMs: 5000 })
   try {
     const chain = verifyChain(db, args.checkpoint)
-    const anchors = args.anchorsDir ? verifyAnchors(db, args.anchorsDir) : null
+    const anchors = args.anchorsDir ? verifyAnchors(db, args.anchorsDir, { ...(args.spoolDir ? { spoolDir: args.spoolDir } : {}), ...(args.nowMs !== undefined ? { nowMs: args.nowMs } : {}) }) : null
     return { chain, anchors }
   } finally {
     db.close()
@@ -96,7 +96,7 @@ export function backupSnapshotJob(dbPath: string, args: { outPath: string }): Sn
 export function runHandler(req: WorkerRequest): unknown {
   switch (req.job) {
     case 'audit-verify':
-      return auditVerifyJob(req.dbPath, req.args as { checkpoint?: ChainCheckpoint; anchorsDir?: string })
+      return auditVerifyJob(req.dbPath, req.args as { checkpoint?: ChainCheckpoint; anchorsDir?: string; spoolDir?: string; nowMs?: number })
     case 'wal-checkpoint':
       return walCheckpointJob(req.dbPath)
     case 'cleanup':

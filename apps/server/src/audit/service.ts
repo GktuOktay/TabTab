@@ -119,7 +119,7 @@ export class AuditService {
        VALUES (@id, @at, @actor_kind, @actor_id, @token_id, @via, @action, @record_type, @record_id, @result, @reason, @before, @after, @summary, @payload_json, @request_id, @prev_hash, @hash, 1)`,
     )
     this.insAnchor = this.db.prepare('INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)')
-    this.selPending = this.db.prepare('SELECT event_id, seq, hash, at, kind FROM audit_anchor WHERE spooled_at IS NULL ORDER BY seq, event_id')
+    this.selPending = this.db.prepare('SELECT event_id, seq, hash, at, kind FROM audit_anchor WHERE spooled_at IS NULL AND kind IN (\'daily\', \'sign\') ORDER BY seq, event_id')
     this.markSpooled = this.db.prepare('UPDATE audit_anchor SET spooled_at = ? WHERE event_id = ?')
   }
 
@@ -275,7 +275,12 @@ export class AuditService {
       try {
         this.spool.write({ seq: p.seq, hash: p.hash, at: p.at, kind: p.kind, event_id: p.event_id })
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+        const code = (e as NodeJS.ErrnoException).code
+        if (code === 'ANCHOR_ENTRY_INVALID') {
+          this.log?.error({ err: e, seq: p.seq }, 'anchor spool entry refused by allowlist')
+          continue // izin listesi dışı satır diğerlerini tıkamaz; işaretlenmez
+        }
+        if (code !== 'EEXIST') {
           this.log?.error({ err: e, seq: p.seq }, 'anchor spool write failed; will retry')
           break
         }

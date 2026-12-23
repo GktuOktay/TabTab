@@ -331,7 +331,7 @@ Ayrıntı ADR-0005.
   5. Yeni konteyneri başlat; `/readyz` (DB, migration sürümü, denetim zinciri son halka) 60 sn içinde yeşil olmalı; duman testi (`GET /counters`).
   6. Başarısızsa: eski imaj digest'ine dön, `pre-` yedeğini geri yükle, olay kaydı ve CEO bildirimi.
   7. Başarılıysa salt okur moddan çık; eski imaj 2 sürüm tutulur.
-- **Yedekleme:** günlük `VACUUM INTO` + dosyalar, 14 gün + 8 hafta tutma; `./stack tabtab restore <yedek>`; CI'da her sürümde geri yükleme denemesi (N-5). Yedek şifreleme isteğe bağlı (age), anahtar CEO'da.
+- **Yedekleme:** günlük tek şifreli arşiv `daily-YYYYMMDD.full.age` = `age`(zip(`manifest.json`, `database.db.gz`, `files/<sha256>`…)); veritabanı görüntüsü (`VACUUM INTO`) bayt dosyalarından ÖNCE alınır (bayt satırdan önce yazıldığı için kilit gerekmez). Ad türleri: `full`, `partial`, `db`. 3 gün + 1 hafta + 1 ay tutma (`pre-restore-*` hariç); `./stack tabtab restore <yedek>`; CI'da her sürümde geri yükleme denemesi (N-5). Kayıplı geri yükleme, çapa günlüğüne "kabul edilmiş kayıp" işareti yazar (ADR-0011). 1.1.0 ve öncesinin yedeklerinde dosyalar yoktur; yedekler veriyle aynı diskte durur. Karar: [ADR-0011](ADR-0011-yedek-bicimi.md). Yedek şifreleme isteğe bağlı (age), anahtar CEO'da.
 - Merkeze hiçbir veri gitmez; güncelleyici yalnız GHCR'den okur.
 
 ## 10. Ön yüz geçişi

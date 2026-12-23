@@ -129,7 +129,7 @@ age-keygen -o ~/tabtab-backup.key && chmod 600 ~/tabtab-backup.key
 age-keygen -y ~/tabtab-backup.key > "$REPO/deploy/backup.pub"
 cp "$REPO/deploy/backup.pub" ~/tabtab-deploy/backup.pub
 ```
-Beklenen: `backup.pub` tek satır, `age1...` ile başlar. `~/tabtab-backup.key` gizli anahtardır: **parola yöneticinize ve çevrimdışı bir yedeğe** koyun, sunucuya/ajana vermeyin. Kaybederseniz yedekler açılamaz.
+Beklenen: `backup.pub` tek satır, `age1...` ile başlar. `~/tabtab-backup.key` gizli anahtardır: **parola yöneticinize ve çevrimdışı bir yedeğe** koyun, sunucuya/ajana vermeyin. Kaybederseniz yedekler açılamaz. Yedekler veriyle AYNI diskte durur; 1.1.0 ve öncesinin yedeklerinde yüklenen dosyalar yoktur (güncellemeden sonra `./stack backup` ile `.full.age` alın). Geri yükleme: `./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key` (kayıp bildirirse `--accept-loss`; ayrıntı `docs/kilavuz/kurulum.md#geri-yukleme`). Linux'ta 0600 anahtar için uid 10001 gerekir: `deploy/README.md`.
 Geri alma: `rm` ile silinir; yeni anahtar eski yedekleri açmaz.
 
 ## 8. [CEO] Yığını başlat (`./stack up`)
@@ -285,7 +285,7 @@ Güncelleme **yalnız host'ta, CEO kullanıcısıyla** yürür; arayüzden başl
 
 Sıra: cosign doğrulama (kimlik ve sağlayıcı kodda sabit; gevşetme bayrağı yok) → bakım (yazma 503) → şifreli yedek + geri dönüş anlık görüntüsü → `docker pull` → migration → başlat → sağlık. Çıkış kodu 0 kuruldu, 1 imza/politika reddi (hiçbir şey değişmedi), 2 otomatik geri dönüldü (eski imaj, veritabanı anlık görüntüden), 3 geri dönüş de başarısız: bakım açık kalır; `/backups/pre-update-*.db` dosyası silinmez, elle müdahale edin.
 
-Geri yükleme (şifreli yedekten): `./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key` (çapa yedekten ilerideyse önce uyarır; bilinçli kayıp için `--accept-loss`).
+Geri yükleme (şifreli yedekten): `./stack tabtab restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key` (çapa yedekten ilerideyse önce uyarır; bilinçli kayıp için `--accept-loss`).
 
 ## Döndürme (CA ömrü 1 yıl, §11.4)
 
