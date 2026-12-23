@@ -7,7 +7,7 @@ import './auth.css'
 
 interface AuthLayoutProps {
   title: string
-  intro?: string
+  intro?: ReactNode
   children: ReactNode
   /** İki sütunlu düzen: solda basamak paneli, sağda form (yalnız /giris). */
   art?: boolean

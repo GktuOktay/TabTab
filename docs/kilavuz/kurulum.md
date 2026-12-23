@@ -169,11 +169,11 @@ Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalm
 
 | Ne oluyor | Ne yap |
 |---|---|
-| Sayfa açılmıyor | `docker compose ps` yaz. Hepsi "running" olmalı. Değilse komutu yeniden çalıştır. |
-| Parolamı unuttum | `./stack tabtab reset-password` çalıştır. Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. |
-| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `./stack tabtab setup-code` çalıştır. Çıkan kodu yaz. |
+| Sayfa açılmıyor | `docker compose ps` yaz. Hepsi listede olmalı ve durumu "Up" ile başlamalı. Değilse `docker compose up -d --build` komutunu yeniden çalıştır. |
+| Parolamı unuttum | `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. |
+| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `docker compose exec tabtab cat /data/setup-code.txt` çalıştır (`./stack` ile kurduysan `./stack tabtab setup-code`). Çıkan kodu yaz. |
 | Port 7300 dolu | Teknik ayrıntıdaki "Port" bölümüne bak. |
-| Her şey karışık | `./stack tabtab doctor` salt okunur bir kontrol yapar. Neyin eksik olduğunu yazar. |
+| Her şey karışık | `docker compose ps` yaz, sonra `http://localhost:7300/readyz` adresini aç. `ready` yazmıyorsa sorunlu kontrolün adını gösterir. `./stack` ile kurduysan `./stack tabtab doctor` yaz: salt okunur bir kontrol yapar, neyin eksik olduğunu yazar. |
 
 :::details Teknik ayrıntı
 ### Port, TLS ve çapa {#port}

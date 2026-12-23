@@ -78,3 +78,10 @@ describe('ayarlar > güvenlik (parola + isteğe bağlı passkey, ADR-0008)', () 
     expect(screen.queryAllByRole('row')).toHaveLength(0)
   })
 })
+
+describe('SecurityTab sıfırlama komutu', () => {
+  it('kök kurulum komutunu gösterir', () => {
+    const { container } = wrap(createMockSecurityApi())
+    expect(container.textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
+  })
+})

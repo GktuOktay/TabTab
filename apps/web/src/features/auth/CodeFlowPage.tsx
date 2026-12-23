@@ -4,11 +4,12 @@ import { Button, Input, buttonClass } from '../../ui'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import { AuthLayout } from './AuthLayout'
+import { RESET_CMD_DOCKER, RESET_CMD_STACK } from './loginCopy'
 import { OriginNotice } from './originNotice'
 import { useAuthStatus } from './useAuthStatus'
 
 /**
- * Parola sıfırlama (ADR-0008): host konsolunda `./stack tabtab reset-password` ile üretilen tek kullanımlık kod + yeni parola.
+ * Parola sıfırlama (ADR-0008): host konsolunda `reset-password` komutu (`loginCopy.ts`) ile üretilen tek kullanımlık kod + yeni parola.
  * Başarıda tüm oturumlar düşer; kullanıcı girişe yönlendirilir (oturum açılmaz).
  */
 export function RecoveryPage() {
@@ -49,7 +50,7 @@ export function RecoveryPage() {
       </AuthLayout>
     )
   return (
-    <AuthLayout title="Parolamı unuttum" intro="Sunucu konsolunda ./stack tabtab reset-password komutunu çalıştırın; verdiği kodu ve yeni parolanızı girin.">
+    <AuthLayout title="Parolamı unuttum" intro={<>Sunucu konsolunda <code>{RESET_CMD_DOCKER}</code> komutunu çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>); verdiği kodu ve yeni parolanızı girin.</>}>
       <form className="auth-form" onSubmit={(e) => void submit(e)} autoComplete="off">
         <Input label="Sıfırlama kodu" help="Kod tek kullanımlıktır ve 10 dakika geçerlidir." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />
         <Input label="Yeni parola" type="password" help="En az 12 karakter." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />

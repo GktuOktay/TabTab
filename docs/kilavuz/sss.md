@@ -6,7 +6,7 @@ Takıldığında önce buraya bak. Cevaplar kısadır.
 
 ### Parolamı ya da passkey'imi kaybettim (unuttum), nasıl girerim? {#passkey-kayip}
 
-1. Sunucuda `./stack tabtab reset-password` çalıştır.
+1. Sunucuda `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`).
 2. Çıkan 8 kelimelik kodu kopyala. Kod 10 dakika geçerlidir.
 3. Giriş ekranında "Parolamı unuttum"a tıkla. Kodu ve yeni parolanı yaz.
 
@@ -98,7 +98,7 @@ Bu bilgisayardaki Docker hacimlerinde. Dışarı çıkmaz.
 
 ### Yedek ne zaman alınır, nasıl geri yüklerim? {#yedek-geri}
 
-Her gün otomatik alınır. Son 3 gün, 1 hafta önceki ve 1 ay önceki saklanır, eskiler kendiliğinden silinir ([istisnalar](/yardim/kurulum#yedek)). Elle almak için `./stack backup` yaz. Yedekte bütün kayıtlar ve yüklediğin dosyalar vardır. 1.1.0 ve öncesinde alınan yedeklerde dosyalar **yoktur**. Yedekler aynı diskte durur: arada bir başka yere kopyala. Gizli anahtarı kaybedersen yedekler açılamaz. Anahtar: [Kurulum](/yardim/kurulum#yedek). Geri yükleme: [Yedekten geri yükleme](/yardim/kurulum#geri-yukleme).
+Her gün otomatik alınır. Son 3 gün, 1 hafta önceki ve 1 ay önceki saklanır, eskiler kendiliğinden silinir ([istisnalar](/yardim/kurulum#yedek)). Elle almak için `docker compose exec tabtab node apps/server/dist/cli.js backup` yaz (`./stack` ile kurduysan `./stack backup`). Yedekte bütün kayıtlar ve yüklediğin dosyalar vardır. 1.1.0 ve öncesinde alınan yedeklerde dosyalar **yoktur**. Yedekler aynı diskte durur: arada bir başka yere kopyala. Gizli anahtarı kaybedersen yedekler açılamaz. Anahtar: [Kurulum](/yardim/kurulum#yedek). Geri yükleme: [Yedekten geri yükleme](/yardim/kurulum#geri-yukleme).
 
 ### Başka bilgisayara taşıyabilir miyim? {#tasima}
 
@@ -128,11 +128,13 @@ Güncelleme ya da geri yükleme sürüyor. Birkaç dakika bekle.
 
 ### Pano "yüklenemedi" diyor. {#pano}
 
-Sunucuya ulaşılamıyor. Terminalde `docker compose ps` yaz. Hepsi "running" olmalı.
+Sunucuya ulaşılamıyor. Terminalde `docker compose ps` yaz. Hepsi listede olmalı ve durumu "Up" ile başlamalı. Değilse `docker compose up -d --build` komutunu yeniden çalıştır.
 
 ### Kurulumun neresinde olduğumu nasıl görürüm? {#doctor}
 
-`./stack tabtab doctor` yaz. Salt okunur bir kontrol yapar ve sıradaki adımı söyler.
+`docker compose ps` yaz, sonra `http://localhost:7300/readyz` adresini aç. `ready` yazmıyorsa sorunlu kontrolün adını gösterir.
+
+`./stack` ile kurduysan `./stack tabtab doctor` yaz. Salt okunur bir kontrol yapar ve sıradaki adımı söyler.
 
 ### Tarayıcı bildirimleri gelmiyor. {#bildirim-yok}
 

@@ -50,3 +50,12 @@ describe('RecoveryPage origin uyarısı (AC-15c)', () => {
     expect(alert.textContent).toBe('Kod geçersiz.')
   })
 })
+
+describe('RecoveryPage sıfırlama komutu', () => {
+  it('kök kurulum komutunu ve ./stack karşılığını gösterir', () => {
+    vi.spyOn(repo.auth, 'status').mockResolvedValue(succeed(base))
+    const { container } = render(<MemoryRouter><RecoveryPage /></MemoryRouter>)
+    expect(container.textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
+    expect(container.textContent).toContain('./stack tabtab reset-password')
+  })
+})
