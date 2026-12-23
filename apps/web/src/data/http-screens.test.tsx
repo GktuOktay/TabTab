@@ -55,7 +55,7 @@ beforeEach(() => {
     ...['phases', 'work-packages', 'goals', 'requirements', 'risks', 'deliveries', 'reports'].map((t) => http.get(`${B}/${t}`, () => HttpResponse.json(page([])))),
     http.get(`${B}/counters`, () => HttpResponse.json({ questions: 1, approvals: 1, expectations: 1, notifications: 1 })),
     http.get(`${B}/audit`, () => (customerView ? problemResponse(404, 'not_found') : HttpResponse.json(page([])))),
-    http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: true, checked: 0, lastAnchor: null })),
+    http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: true, checked: 0, lastAnchor: null, acceptedLosses: [] })),
     http.get(`${B}/agents`, () =>
       customerView
         ? problemResponse(404, 'not_found')

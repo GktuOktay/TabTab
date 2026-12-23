@@ -1,5 +1,6 @@
 import type { AuditService } from '../audit/service.js'
 import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handlers.js'
+import { describeIncomplete } from '../backup/archive.js'
 import type { BackupService } from '../backup/service.js'
 import type { Clock } from '../clock.js'
 import type { GitService } from '../git/service.js'
@@ -22,6 +23,8 @@ export interface StandardJobsDeps {
   audit: AuditService
   backup: BackupService | null
   anchorsDir?: string | undefined
+  /** Çapa spool'u: doğrulama işine `spoolDir` argümanı olarak geçer (toplama gecikmesi, spec 0021 CB-10). */
+  spoolDir?: string | undefined
   /** B4: `poll` kipindeki git bağlantılarını yoklar (yalnız yerel klon okuma). */
   git?: GitService | undefined
   /** WP-4: süresi dolan iş kilitlerini düşürür (dakikada bir). */
@@ -38,6 +41,7 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
     const r = await d.exec<VerifyJobResult>('audit-verify', d.dbPath, {
       ...(seq > 0 && hash ? { checkpoint: { seq, hash } } : {}),
       ...(d.anchorsDir ? { anchorsDir: d.anchorsDir } : {}),
+      ...(d.anchorsDir && d.spoolDir ? { spoolDir: d.spoolDir } : {}),
     })
     const chainOk = r.chain.ok
     const anchorsOk = r.anchors?.ok ?? true
@@ -112,7 +116,11 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
       schedule: { kind: 'daily', hour: 2, minute: 30 },
       run: async () => {
         const r = await backup.run()
-        return { ok: true, detail: { file: r.file, weeklyFile: r.weeklyFile, monthlyFile: r.monthlyFile, bytes: r.bytes, pruned: r.pruned } }
+        const detail: Record<string, unknown> = { file: r.file, weeklyFile: r.weeklyFile, monthlyFile: r.monthlyFile, bytes: r.bytes, pruned: r.pruned, kind: r.kind, filesBackedUp: r.filesBackedUp, filesMissing: r.missing.length }
+        if (r.complete) return { ok: true, detail }
+        // Eksik yedek: iş `failed` yazılır, CEO'ya bildirim gider. Ayrıntıda en çok 20 özet; ad/yol yok.
+        const inc = describeIncomplete(r)
+        return { ok: false, detail: { ...detail, reason: r.reason, missing: r.missing.slice(0, 20) }, alarmTitle: inc.title }
       },
     })
   }

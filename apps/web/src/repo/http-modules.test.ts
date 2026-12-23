@@ -500,7 +500,7 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
     let auditUrl = ''
     server.use(
       http.get(`${B}/audit`, ({ request }) => { auditUrl = request.url; return HttpResponse.json(page([{ seq: 7, at: AT, actor: 'ceo', action: 'signSpec', recordType: 'spec', recordId: ID.s1, summary: 'imzalandı', result: 'ok', reason: null }, { seq: 8, at: AT, actor: 'appsec', action: 'passGate', recordType: 'spec', recordId: ID.s1, summary: 'kapı', result: 'denied', reason: 'self_review' }])) }),
-      http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: false, checked: 8, brokenAtSeq: 5, lastAnchor: null })),
+      http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: false, checked: 8, brokenAtSeq: 5, lastAnchor: null, acceptedLosses: [] })),
     )
     const repo = make()
     const r = await repo.audit.page({ action: 'signSpec,passGate', sort: 'at:asc' }, '2', 50)
@@ -511,7 +511,7 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
     expect(auditUrl).toContain('sort=at%3Aasc')
     expect(auditUrl).toContain('cursor=2')
     expect(auditUrl).toContain('limit=50')
-    expect(await repo.audit.verify()).toEqual({ ok: true, data: { ok: false, checked: 8, brokenAtSeq: 5 } })
+    expect(await repo.audit.verify()).toEqual({ ok: true, data: { ok: false, checked: 8, brokenAtSeq: 5, acceptedLosses: [] } })
   })
 
   it('müşteri görünümü anahtarı PUT /me/customer-view; sunucu 403 customer_view_readonly yazma iletisi', async () => {

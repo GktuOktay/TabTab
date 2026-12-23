@@ -297,12 +297,15 @@ export interface AuditFacetOptions {
   actors: string[]
   actions: string[]
 }
+/** Günlükteki kabul edilmiş kayıp işareti (`GET /audit/verify`). */
+export interface AcceptedLoss { at: string; fromSeq: number; toSeq: number; state: 'accepted' | 'inactive'; unproven: boolean }
+
 export interface AuditRepo {
   /** Sunucu sayfası (süzgeç + sıra + imleç); `total` süzgeçli sayıdır. */
   page: PageFn<AuditEvent>
   /** Aktör ve eylem seçenekleri (`GET /audit/facets`). */
   facets(): Promise<Result<AuditFacetOptions>>
-  verify(): Promise<Result<{ ok: boolean; checked: number; brokenAtSeq?: number }>>
+  verify(): Promise<Result<{ ok: boolean; checked: number; brokenAtSeq?: number; acceptedLosses: AcceptedLoss[] }>>
 }
 
 export interface CountersRepo {

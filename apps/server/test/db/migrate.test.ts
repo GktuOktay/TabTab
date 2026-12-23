@@ -1,13 +1,15 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import Database from 'better-sqlite3'
+import type { Logger } from 'pino'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { pragmaValue } from '../../src/db/connection.js'
+import { pragmaValue, type Db } from '../../src/db/connection.js'
 import { DEFAULT_MIGRATIONS_DIR, MigrationError, loadMigrationBundle, migrate, migrationState } from '../../src/db/migrate.js'
 import * as schema from '../../src/db/schema.js'
-import { dbReadyCheck } from '../../src/db/ready.js'
+import { QUICK_CHECK_TTL_MS, dbReadyCheck } from '../../src/db/ready.js'
 import { openDatabase } from '../../src/db/connection.js'
 import { fakeClock } from '../helpers.js'
 import { tempDb } from './testdb.js'
@@ -177,25 +179,60 @@ describe('T-7 /readyz DB kontrolü', () => {
     expect((await dbReadyCheck(ro, fakeClock()).run()).detail).toMatch(/migration_pending/)
   })
 
+  it('spec-0022 CB-1: başka bağlantı search_fts yazdıktan sonra quick_check yanlış alarm vermez', async () => {
+    const t = mk()
+    const ro = openDatabase(t.path, { readonly: true, busyTimeoutMs: 200 })
+    cleanups.push(() => ro.close())
+    const clock = fakeClock()
+    const check = dbReadyCheck(ro, clock)
+    expect((await check.run()).ok).toBe(true)
+    t.db.exec("INSERT INTO search_fts (rowid, title, body) VALUES (1, 'deneme', 'deneme metni')")
+    clock.set(new Date(clock.now().getTime() + QUICK_CHECK_TTL_MS).toISOString())
+    expect(await check.run()).toMatchObject({ ok: true })
+  })
+
   it('quick_check 10 dk önbelleklenir', async () => {
     const t = mk()
     const ro = openDatabase(t.path, { readonly: true, busyTimeoutMs: 200 })
     cleanups.push(() => ro.close())
     const clock = fakeClock()
-    let calls = 0
-    const orig = ro.pragma.bind(ro)
-    ro.pragma = ((s: string, o?: unknown) => {
-      if (s === 'quick_check') calls++
-      return orig(s, o as never)
-    }) as typeof ro.pragma
+    const spy = vi.spyOn(Database.prototype, 'pragma')
+    cleanups.push(() => spy.mockRestore())
+    // quick_check koşan bağlantılar (her biri yeni açılmış olmalı)
+    const conns = () => spy.mock.contexts.filter((_, i) => spy.mock.calls[i]![0] === 'quick_check') as Db[]
     const check = dbReadyCheck(ro, clock)
     await check.run()
+    expect(conns()).toHaveLength(1)
     await check.run()
-    expect(calls).toBe(1)
+    expect(conns()).toHaveLength(1)
     clock.set('2026-11-18T10:11:00.000Z')
     await check.run()
-    expect(calls).toBe(2)
+    expect(conns()).toHaveLength(2)
+    expect(new Set([ro, ...conns()]).size).toBe(3)
+    expect(conns().map((c) => c.open)).toEqual([false, false])
   })
+
+  it('spec-0022 PB-1/CB-2: bozuk DB quick_check_failed; tek warn, en çok 5 satır, sonuçta satır yok', async () => {
+    const t = mk()
+    // NULL satırlar eklenir, sonra şema NOT NULL'a çevrilir (salt okunur bağlantı CHECK ihlalini raporlamıyor)
+    t.db.exec('CREATE TABLE bozuk (n INTEGER)')
+    t.db.exec('INSERT INTO bozuk (n) VALUES (NULL), (NULL), (NULL), (NULL), (NULL), (NULL), (NULL)')
+    t.db.unsafeMode(true)
+    t.db.pragma('writable_schema = ON')
+    t.db.exec("UPDATE sqlite_master SET sql = 'CREATE TABLE bozuk (n INTEGER NOT NULL)' WHERE name = 'bozuk'")
+    t.db.close()
+    const ro = openDatabase(t.path, { readonly: true, busyTimeoutMs: 200 })
+    cleanups.push(() => ro.close())
+    const warn = vi.fn()
+    const check = dbReadyCheck(ro, fakeClock(), undefined, { warn } as unknown as Logger)
+    expect(await check.run()).toEqual({ ok: false, detail: 'quick_check_failed' })
+    expect(await check.run()).toEqual({ ok: false, detail: 'quick_check_failed' })
+    expect(warn).toHaveBeenCalledTimes(1)
+    const { rows } = warn.mock.calls[0]![0] as { rows: string[] }
+    expect(rows).toHaveLength(5)
+    expect(rows[0]).toMatch(/NULL value in bozuk\.n/)
+  })
+
   it('spec-0011 AC-13: 3500 approval_policy yeniden kurar; satırlar aynen, kısıtlar ve tetikleyici sayısı korunur', () => {
     const KINDS = ['git_push', 'git_merge', 'git_tag', 'deploy', 'spec_sign', 'external_message', 'money', 'permanent_delete', 'dependency_add', 'prod_config_change']
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))

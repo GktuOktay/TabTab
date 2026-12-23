@@ -129,6 +129,7 @@ export const BACKUP_CODE_TEXT: Record<string, string> = {
   age_not_found: 'age bulunamadı. Üretim imajında age hazırdır; kendi kurulumunuzda `brew install age` / `apt install age` gerekir.',
   age_failed: 'age şifrelemesi başarısız. Alıcı (açık anahtar) dosyasının biçimini kontrol edin: satır age1… ile başlamalı.',
   recipient_missing: 'Alıcı (açık anahtar) dosyası yok ya da boş. deploy/backup.pub içine `age-keygen` çıktısındaki açık anahtarı yazın.',
+  incomplete: 'Test yedeği tamamlanmadı: yüklenen dosyalardan bazıları eksik. Veritabanı şifrelendi ama dosyalar yedeğe girmeyecek; sunucudaki dosya klasörünü kontrol edin.',
   failed: 'Test yedeği alınamadı. Sunucu günlüğüne bakın (./stack tabtab logs tabtab).',
 }
 
@@ -175,3 +176,17 @@ export const NEXT_CARDS: NextCard[] = [
   { id: 'ortam', title: 'Sistem kontrolü', text: 'Adres, TLS, veri ve yedek klasörleri yolunda mı, bir bakın.', to: '/baslangic?s=ortam' },
   { id: 'runner', title: 'Runner', text: 'Ajan işlerini sizin yerinize başlatan isteğe bağlı bileşen.', to: '/baslangic?s=runner' },
 ]
+
+/** Yedek dosya adından (daily-20261214.full.age) gün; tanınmazsa null. */
+export function backupFileDate(name: string | null): string | null {
+  const m = name ? /(\d{4})(\d{2})(\d{2})/.exec(name) : null
+  return m ? `${m[1]}-${m[2]}-${m[3]}T12:00:00` : null
+}
+
+/** Son yedeğin neden tam olmadığı (sabit kod -> sade cümle). */
+export const BACKUP_PROBLEM_TEXT: Record<string, string> = {
+  files_missing: 'Yüklenen dosyaların bir kısmı sunucuda bulunamadı.',
+  no_space: 'Yedek diskinde yer kalmadı.',
+  too_large: 'Yüklenen dosyalar yedek için çok büyük.',
+  files_failed: 'Yüklenen dosyalar yedeğe eklenemedi.',
+}

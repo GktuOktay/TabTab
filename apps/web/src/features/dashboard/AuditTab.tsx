@@ -4,6 +4,7 @@ import { AUDIT_CSV_MAX, AUDIT_SEARCH_WINDOW } from '@tabtab/api-contract'
 import { AUDIT_PAGE_SIZE, useAuditFacets, useAuditRows, useAuditVerify, type AuditParams } from '../../data'
 import { dateBounds, csv } from '../../data/serverFilter'
 import type { AuditEvent } from '@tabtab/domain'
+import type { AcceptedLoss } from '../../repo/types'
 import { Button, FilterBar, Lozenge, Skeleton, SortMenu, useUrlFilter, useUrlSort, type FacetDef, type FilterState } from '../../ui'
 import type { SortOption, SortState } from '../../ui'
 import { fullDate, timeOfDay } from '../../mocks/format'
@@ -45,8 +46,38 @@ function auditParams(filter: FilterState, q: string, sort: SortState): AuditPara
   }
 }
 
+/** Kabul edilmiş kayıp işaretleri: kapatılamaz; boşsa hiçbir şey çizilmez. Yalnız kanıtlı etkisizler (yinelenen kesintiler) tek satırda toplanır. */
+function LossNotes({ losses }: { losses: AcceptedLoss[] }) {
+  if (losses.length === 0) return null
+  const quiet = losses.filter((l) => l.state === 'inactive' && !l.unproven)
+  const folded = quiet.length > 1 ? quiet : []
+  const latest = folded.reduce((a, l) => (l.at > a ? l.at : a), '')
+  return (
+    <ul className="dash-warn dash-losses" aria-label="Kabul edilmiş kayıp">
+      {losses.filter((l) => !folded.includes(l)).map((l) => (
+        <li key={`${l.fromSeq}-${l.toSeq}-${l.at}`}>
+          {l.unproven && <><b>Kanıtsız</b>{' '}</>}
+          {l.state === 'accepted'
+            ? `Kabul edilmiş kayıp: ${fullDate(l.at)}, ${l.toSeq < l.fromSeq ? `#${l.fromSeq} ve sonrası, kayıt sayısı bilinmiyor` : `#${l.fromSeq}–#${l.toSeq}`}. Bunu siz yapmadıysanız inceleyin.`
+            : `Tamamlanmamış ya da geride kalmış kabul: ${fullDate(l.at)} (etkisiz)`}
+        </li>
+      ))}
+      {folded.length > 0 && <li>{`Tamamlanmamış ya da geride kalmış ${folded.length} kabul, sonuncusu ${fullDate(latest)} (etkisiz)`}</li>}
+    </ul>
+  )
+}
+
 function VerifyLine() {
   const v = useAuditVerify()
+  return (
+    <>
+      <VerifyStatus v={v} />
+      {(v.status === 'ok' || v.status === 'broken') && <LossNotes losses={v.losses} />}
+    </>
+  )
+}
+
+function VerifyStatus({ v }: { v: ReturnType<typeof useAuditVerify> }) {
   if (v.status === 'pending') return <p className="subtle" role="status">Zincir doğrulanıyor…</p>
   if (v.status === 'ok') return <p className="subtle" role="status">{`Zincir doğrulandı (${nf.format(v.checked)} kayıt).`}</p>
   if (v.status === 'broken') return <p className="dash-warn" role="alert">{`Zincir uyuşmazlığı: ${v.brokenAtSeq ? `#${v.brokenAtSeq} kaydında` : 'tespit edildi'}.`}</p>

@@ -136,3 +136,14 @@ describe('git spec uçları 502 (Delta 3)', () => {
     expect(doc.paths['/projects/{id}/git/specs/file']!.get.responses['502']).toBeDefined()
   })
 })
+
+describe('0021 CB-12/CB-13 sözleşme', () => {
+  it('AuditVerify.acceptedLosses ve SetupBackup yeni alanları şemada; test yedeği kodu `incomplete`', () => {
+    const c = JSON.parse(JSON.stringify(doc)).components.schemas as Record<string, { properties: Record<string, { enum?: string[] }>; required?: string[] }>
+    expect(c.AuditVerify!.required).toContain('acceptedLosses')
+    expect(Object.keys(c.AcceptedLoss!.properties).sort()).toEqual(['at', 'fromSeq', 'state', 'toSeq', 'unproven'])
+    expect(c.AcceptedLoss!.properties.state!.enum).toEqual(['accepted', 'inactive'])
+    for (const k of ['lastKind', 'lastFull', 'fullCount', 'missingFiles', 'problem', 'totalBytes']) expect(c.SetupBackup!.required, k).toContain(k)
+    expect(c.SetupBackupTestResult!.properties.code!.enum).toContain('incomplete')
+  })
+})

@@ -13,7 +13,7 @@ TabTab'ı bilgisayarına kurmak tek komuttur. Bir kez yaparsın.
 - :download: Docker lazım.
 - :terminal: `docker compose up -d --build` komutu yeter.
 - :user-round: Tarayıcıda admin hesabını oluşturursun.
-- :archive: Yedek anahtarı önerilir.
+- :archive: Yedek anahtarı önerilir. Yedekler aynı diskte durur; anahtarı kaybedersen açılamaz.
 - :plug: Sonra Claude'u bağlarsın.
 
 ## :rocket: Kur {#tek-komut}
@@ -39,11 +39,90 @@ Yedek anahtarı yoksa TabTab yedek **almaz**. Bir kez ayarla.
 3. **Gizli** anahtarı parola yöneticine kaydet.
 4. Komutu yeniden çalıştır: `docker compose up -d --build`
 
-> ⚠️ Gizli anahtarı kaybedersen yedekler açılamaz.
+> ⚠️ Gizli anahtarı kaybedersen yedekler açılamaz. Anahtar bir kez kaybolunca geri getirilemez.
 
-Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz.
+Yedek her gün otomatik alınır. İstediğin an elle almak için `./stack backup` yaz. Kökteki kurulumda (`docker compose` ile kurduysan) şunu yaz:
 
-Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir.
+```sh
+docker compose exec tabtab node apps/server/dist/cli.js backup
+```
+
+Çıktıda `.full.age` ile biten bir dosya adı görürsün. Bu bir **tam yedek**.
+
+**Yedekte ne var:**
+- Bütün kayıtların.
+- Yüklediğin dosyalar (ekler, görseller).
+
+**Yedekte ne yok:**
+- `.env` dosyası ve parolalar.
+- TLS sertifikaları.
+- Ajanın Claude oturumu ve runner token'ı.
+- Çapa günlüğü.
+- Gizli yedek anahtarı.
+
+> ⚠️ 1.1.0 ve öncesinde alınan yedeklerde yüklenen dosyalar **yoktur**. Yalnız kayıtlar vardır. Güncelledikten hemen sonra yeni bir tam yedek al.
+
+> ⚠️ Yedekler TabTab'ın kendi diskinde durur. Disk bozulursa yedekler de gider. Arada bir yedek dosyasını başka bir yere kopyala: `docker compose cp tabtab:/backups/<dosya> .`
+
+Yedek dosyasının adı üç türden biridir:
+- `.full.age`: kayıtlar ve bütün dosyalar.
+- `.partial.age`: kayıtlar ve sağlam olan dosyalar. Bazı dosyalar bozuk olduğu için eksiktir. Ekranda uyarı çıkar.
+- `.db.age`: yalnız kayıtlar. Dosyalar çok büyükse ya da yedek alınamadıysa böyle olur.
+
+Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince eskiler kendiliğinden silinir. Yedek klasörü bu yüzden kabaca 8 kat yer tutar (kayıtlar + dosyalar).
+
+İki istisna var: en yeni tam yedek (`.full.age`) ve geri yüklemeden önce alınan `pre-restore-*` dosyaları kendiliğinden silinmez. İşin bitince `pre-restore-*` dosyalarını elle sil. TabTab'dan sildiğin bir veri, onu içeren yedekler silinene kadar yedeklerde kalır. İmzalı güncelleme başarısız olur ve geri dönüş de tamamlanamazsa şifresiz `pre-update-*.db` dosyası da kalır.
+
+## :refresh-cw: Yedekten geri yükleme {#geri-yukleme}
+
+Önce gizli yedek anahtarının dosyasını bul (örnek: `~/tabtab-backup.key`). Anahtar yoksa yedek açılamaz.
+
+**Kökteki kurulum (`docker compose`):**
+
+Var olan verinin üzerine geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "Up" yazdığına bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
+
+```sh
+docker compose stop tabtab
+docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" tabtab \
+  node apps/server/dist/cli.js restore /backups/daily-YYYYMMDD.full.age --identity /tmp/age-identity
+docker compose up -d
+```
+
+`YYYYMMDD` yerine yedeğin tarihini yaz. Docker "Address already in use" derse sunucu hâlâ çalışıyordur: önce `docker compose stop tabtab` ile durdur, sonra yinele.
+
+**`./stack` ile kurduysan:**
+
+```sh
+./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key
+```
+
+macOS'ta çapa toplayıcıyı `deploy/host/KURULUM.md` ile kurduysan, geri yüklemeden önce `sudo launchctl print system/local.tabtab.anchor | head -n 12` ile yüklü olduğuna bak: çıktıda `watch paths` görünmeli (`state = not running` normaldir, tetiklenince çalışır).
+
+> 💡 Linux'ta "permission denied" görürsen: anahtar dosyası yalnız senin kullanıcına açıktır, TabTab'ın kullanıcısı (10001) onu okuyamaz. Geri yüklemeden önce `sudo chown 10001 ~/tabtab-backup.key`, sonra `sudo chown "$USER" ~/tabtab-backup.key` yaz. macOS'ta buna gerek yok.
+
+**TabTab "kayıp var" derse:** Yedek, şu anki kayıtlardan eskidir. Aradaki yeni kayıtlar gider. Bunu kabul ediyorsan komuta `--accept-loss` ekle.
+
+**"İşaret yazılmadı" derse:** Şu anki veritabanı doğrulanamadı. Nedenini biliyorsan (örneğin disk bozuldu), sunucuyu açmadan komuta `--accept-loss --accept-unexplained` ekleyip yinele. Kökteki kurulumda yinelemeden önce yine `anchor` servisine bak (yukarıda). Nedenini bilmiyorsan dur ve önce incele.
+
+**Yeni bir bilgisayara geri yükleme:**
+1. TabTab klasörünü ve `.env` dosyasını yeni bilgisayara koy.
+2. `docker compose build` yaz.
+3. `docker compose run --rm init` yaz.
+4. Yedek dosyasını bilgisayara kopyala ve yukarıdaki `run` komutuna şunu ekle: `-v "$PWD/<dosya>:/tmp/yedek.age:ro"`. Komutun sonunda `restore /tmp/yedek.age` yaz.
+5. `docker compose up -d` yaz.
+
+Sunucuyu geri yüklemeden önce başlattıysan `anchor_mismatch` hatası çıkar. İçinde veri yoksa şunları yaz, sonra baştan başla:
+
+```sh
+docker compose down
+docker volume rm tabtab-single_tabtab-data tabtab-single_tabtab-anchor-spool tabtab-single_tabtab-anchors
+```
+
+Yedek hacmine (`tabtab-single_tabtab-backups`) dokunma.
+
+Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o yedekte bulunmayan kayıtların sayısı gösterilir ve onayın istenir. Çıktı isterse `--accept-unexplained` da eklenir.
+
+**Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 
 ## :user-check: Passkey (isteğe bağlı) {#passkey}
 
@@ -59,6 +138,14 @@ Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 
 ## :refresh-cw: Güncelleme {#guncelleme}
 
+**Güncellemeden önce** (kökteki `docker compose` kurulumu):
+
+1. Çalışan imajı ayrı bir adla sakla, çünkü güncelleme `:local` adını yeni imaja verir: `docker tag tabtab/tabtab:local tabtab/tabtab:onceki`
+2. Yedek al: `docker compose exec tabtab node apps/server/dist/cli.js backup`
+3. Çıktıda adı yazan dosyayı dışarı kopyala: `docker compose cp tabtab:/backups/<dosya> .` 1.2.0'ın ilk tam yedeği aynı günün `.db.age` dosyalarını siler, 1.1.0 ise `.full.age` yükleyemez.
+
+**Güncelle:**
+
 1. TabTab klasöründe depoyu güncelle: `git pull`
 2. Aynı kurulum komutunu yeniden çalıştır.
 
@@ -66,7 +153,17 @@ Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 docker compose up -d --build
 ```
 
-Verilerin silinmez.
+Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `backup` komutu). Dosya adı `.full.age` ile bitmeli ve `UYARI` çıkmamalı.
+
+**Eski sürüme dönmek:**
+
+Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0'da veritabanı değişikliği yok.
+
+1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
+2. `docker compose up -d --no-build tabtab` yaz.
+3. Hemen bir yedek al.
+
+Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalmak istediğin sürece `.env` satırını silme, yoksa sonraki `docker compose up` yeni sürümü başlatır. Yeniden güncellemeden önce bu satırı sil.
 
 ## :wrench: Sorun giderme {#sorun-giderme}
 
@@ -104,7 +201,7 @@ Bu modda imza doğrulaması yoktur. Yalnız kendi makinende dene. Başkasına da
 
 ### Süper admin ve kurulum kodu {#admin}
 
-Süper admin bir kez oluşur. Aynı makineden kod gerekmez. Başka cihazdan kuruyorsan sunucu günlüğündeki kodu gir: `./stack tabtab logs tabtab | grep "kurulum kodu"`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
+Süper admin bir kez oluşur. Docker kurulumunda aynı makineden de kurulum kodu gerekir. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
 
 ### Mimari {#mimari}
 
@@ -128,10 +225,10 @@ iOS'ta sertifikayı AirDrop ile gönder, Ayarlar > Genel > Hakkında > Sertifika
 
 ```sh
 ./stack tabtab update --image ghcr.io/<sahip>/<repo>/tabtab@sha256:<digest> --version <x.y.z>
-./stack tabtab restore daily-YYYYMMDD.db.age --identity ~/tabtab-backup.key
+./stack tabtab restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key
 ```
 
-Güncelleme sırası: imza doğrulama, bakım kipi, yedek, migration, sağlık denetimi. Hata olursa otomatik geri dönülür. Olay çapası yedekten ilerideyse `restore` önce uyarır. Kaybı bilerek kabul edersen `--accept-loss` ekle.
+Güncelleme sırası: imza doğrulama, bakım kipi, yedek, migration, sağlık denetimi. Hata olursa otomatik geri dönülür. Olay çapası yedekten ilerideyse `restore` önce uyarır. Kaybı bilerek kabul edersen `--accept-loss` ekle. Ayrıntı: [Yedekten geri yükleme](#geri-yukleme).
 
 ### Dış bildirim: e-posta ve ntfy {#dis-bildirim}
 

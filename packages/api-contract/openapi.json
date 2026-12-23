@@ -8686,12 +8686,57 @@
               "at"
             ],
             "additionalProperties": false
+          },
+          "acceptedLosses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedLoss"
+            },
+            "description": "Günlükteki bütün kabul edilmiş kayıp işaretleri (etkisizler dahil)."
           }
         },
         "required": [
           "ok",
           "checked",
-          "lastAnchor"
+          "lastAnchor",
+          "acceptedLosses"
+        ],
+        "additionalProperties": false
+      },
+      "AcceptedLoss": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 UTC"
+          },
+          "fromSeq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "toSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "`fromSeq`ten küçükse aralık boştur: kaç kaydın kaybolduğu bilinmiyor (eski veritabanı okunamadı, günlükte sonraki çapa yok)."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "inactive"
+            ]
+          },
+          "unproven": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "fromSeq",
+          "toSeq",
+          "state",
+          "unproven"
         ],
         "additionalProperties": false
       },
@@ -16607,6 +16652,56 @@
               "null"
             ]
           },
+          "lastKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "full",
+              "partial",
+              "db",
+              null
+            ],
+            "description": "Son yedeğin türü (güne göre en yeni; aynı günde son çalışmanın günlük dosyası)."
+          },
+          "lastFull": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "En yeni `full` yedeğin dosya adı."
+          },
+          "fullCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "missingFiles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Son gece işi kaydı son yedeği gösteriyorsa eksik dosya sayısı; göstermiyorsa null."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "files_missing",
+              "no_space",
+              "too_large",
+              "files_failed",
+              null
+            ],
+            "description": "Sabit kod; yol ya da hata metni yok."
+          },
+          "totalBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -16619,6 +16714,12 @@
           "jobsEnabled",
           "backupCount",
           "lastBackup",
+          "lastKind",
+          "lastFull",
+          "fullCount",
+          "missingFiles",
+          "problem",
+          "totalBytes",
           "ok"
         ],
         "additionalProperties": false
@@ -16644,6 +16745,7 @@
               "age_not_found",
               "age_failed",
               "recipient_missing",
+              "incomplete",
               "failed"
             ]
           }

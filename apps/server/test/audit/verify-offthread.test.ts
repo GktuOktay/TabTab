@@ -16,6 +16,22 @@ const rows = (n: number): void => {
   })()
 }
 
+describe('GET /audit/verify acceptedLosses (0021 CB-12)', () => {
+  it('çapa klasörü ve toplayıcı klasörü işçiye geçer; kabul edilmiş kayıp işaretleri gövdeye aynen geçer', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const loss = { at: '2026-12-01T10:00:00.000Z', fromSeq: 6, toSeq: 10, state: 'inactive', unproven: true }
+    const exec = (async (_job: string, dbPath: string, args: Record<string, unknown>) => {
+      seen.push(args)
+      const real = await workerExecutor('audit-verify', dbPath, {})
+      return { ...(real as object), anchors: { ok: true, checked: 0, lastAnchorSeq: null, lastAnchorAt: null, malformed: 0, mismatches: [], acceptedLosses: [loss], excusedByUnproven: [] } }
+    }) as unknown as JobExecutor
+    w = await workEnv({ TABTAB_ANCHORS_DIR: '/tmp/x-anchors', TABTAB_ANCHOR_SPOOL_DIR: '/tmp/x-spool' }, withExec(exec))
+    const v = body(await w.ceo('GET', '/audit/verify'))
+    expect(v.acceptedLosses).toEqual([loss])
+    expect(seen[0]).toMatchObject({ anchorsDir: expect.any(String), spoolDir: '/tmp/x-spool' })
+  })
+})
+
 describe('GET /audit/verify işçide (CB-4)', () => {
   it('3.000 satır: işçi yürütücüsü çağrılır, gövde eskisiyle aynı, olay döngüsü gecikmesi sınırlı', async () => {
     const calls: string[] = []
@@ -36,7 +52,8 @@ describe('GET /audit/verify işçide (CB-4)', () => {
     expect(v).toMatchObject({ ok: true })
     expect(v.checked).toBe(verifyChain(w.env.db).count)
     expect(v.checked).toBeGreaterThanOrEqual(3000)
-    expect(Object.keys(v).sort()).toEqual(['checked', 'lastAnchor', 'ok'])
+    expect(Object.keys(v).sort()).toEqual(['acceptedLosses', 'checked', 'lastAnchor', 'ok'])
+    expect(v.acceptedLosses).toEqual([])
     expect(calls).toEqual(['audit-verify'])
     expect(maxGap).toBeLessThan(250)
     expect(res.headers['cache-control']).toBe('no-store')
