@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   const dclock = domainClock(systemClock)
   const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
   const notifications = new NotificationService(db, dclock, ids)
-  const readyChecks = [proxyTrustReadyCheck(config), dbReadyCheck(readDb, systemClock), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
+  const readyChecks = [proxyTrustReadyCheck(config), dbReadyCheck(readDb, systemClock, undefined, logger), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
   const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
   const app = buildApp({ config, logger, readyChecks, services })
 
