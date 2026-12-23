@@ -470,13 +470,15 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
     if (!lines.some((d) => d.kind === 'daily' && d.seq === m.seq && d.hash === m.hash)) return
     if (candLast > k.top) return // gerçek kolun ucu üst sınırı aşamaz
     if (m.seq <= candLast && at(m.seq) === m.hash) return // aday işaretin restore satırını içeriyor: kola dönüş değil
+    const ownBefore = own.filter((o) => o.index < mi)
     let matched = 0
     for (const l of lines.slice(0, mi)) {
       if (parseMarkerKind(l.kind) !== null || (l.seq === m.seq && l.hash === m.hash)) continue
       if (l.seq > candLast) continue // adayda yok: çelişki değil kayıp, `lost` sayar
       if (at(l.seq) !== l.hash) {
         // Adayın kendi geçerli işareti bu çapayı örtüyorsa (kayıp zaten kabul edilmiş) çelişki değildir; eşleşmiş de sayılmaz.
-        if (coveringMarker(l, own)) continue
+        // Yalnız kopuş noktasından ÖNCEKİ geçerli işaretler örter: günlükte sonra gelen işaret, yeniden yazılmış adayı aklayamaz (S-21).
+        if (coveringMarker(l, ownBefore)) continue
         return
       }
       matched = Math.max(matched, l.seq)

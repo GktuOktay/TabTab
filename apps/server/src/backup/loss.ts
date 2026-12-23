@@ -105,7 +105,9 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const pending = readable && s.spoolDir ? findSpoolMarkers(readable, s.spoolDir, s.nowMs) : []
   const prev = readable ? evaluateMarkers(readable, [...check.lines.filter((l) => !pending.some((q) => same(q, l))), ...pending]).filter((m) => m.state === 'valid') : []
   const prevMarkerTop = prev.reduce((a, m) => Math.max(a, m.top), 0)
-  const prevBase = prev.filter((m) => pending.includes(m.line)).reduce((a, m) => Math.min(a, m.base), Infinity)
+  // Yalnız restore satırı (seq + özet) adayda OLMAYAN bekleyen işaretin tabanı alınır: adayda varsa canlı satırlar yeniden yazılmıştır (S-22).
+  const inCand = candidate.prepare('SELECT 1 FROM audit_event WHERE seq = ? AND hash = ?')
+  const prevBase = prev.filter((m) => pending.includes(m.line) && inCand.get(m.line.seq, m.line.hash) === undefined).reduce((a, m) => Math.min(a, m.base), Infinity)
   const base = readable ? Math.min(b.base, common, prevBase) : b.base
   const hasLog = check.lines.length > 0
   const counted = lostCount(oldLast, common, b.logTopSeq, b.candidateLastSeq)

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { BOTH, OK, mismatches, runSeed, world } from './accepted-loss-world.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ALARM, BOTH, OK, mismatches, runSeed, world } from './accepted-loss-world.js'
 
 // Spec 0021 son düzeltme: F-1 (adayın kendi işareti örttüğü çapa çelişki değil) ve F-2 (üç yükleme, toplama yok: işaret aralığı devri).
 // Uydurma veri.
@@ -59,7 +59,17 @@ describe('F-1 geçmişte kabul edilmiş kayıp, sonra yanlış yükleme: o döne
 })
 
 describe('F-2 toplama olmadan üç yükleme', () => {
-  const at = (min: number) => ({ nowDate: () => new Date(Date.now() + min * 60_000) })
+  // Saat sahte ve sabit: makine uyusa bile (gerçek saat atlasa da) pencere hesapları (10/15 dk) değişmez; dakika kaydırması açıkça verilir.
+  let t0 = 0
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    t0 = Date.now()
+  })
+  afterEach(() => vi.useRealTimers())
+  const at = (min: number) => {
+    vi.setSystemTime(t0 + min * 60_000)
+    return { nowDate: () => new Date() }
+  }
   it.each([
     ['aynı dakika', [0, 0, 0]],
     ['15 dk sınırı aşılarak', [0, 20, 40]],
@@ -127,4 +137,86 @@ describe('rastgele geçmiş', () => {
       expect(r.problems, `tohum ${r.seed}: ${r.problems.join('; ')} | iz: ${r.trace}`).toEqual([])
     }
   }, 600_000)
+})
+
+// Spec 0021 appsec son turu: S-21 (vazgeçilmiş kol: yalnız kopuştan ÖNCEKİ işaret örter) ve S-22 (bekleyen işaretin tabanı yalnız restore satırı adayda olmayandan).
+const nap = () => new Promise((r) => setTimeout(r, 2100)) // iki yükleme aynı saniyede olmasın: işaret kimliği saniye çözünürlüklü
+const FLAGS = [{}, { acceptLoss: true }, BOTH]
+
+/** İki kez aynı yedek yüklenir (M0, M1), sonra canlı satırlar `at` geri alınarak yeniden yazılır; yedek T alınır. */
+async function twiceAndForge(inner: boolean, backdate: boolean, life: boolean) {
+  const w = world()
+  w.write(3)
+  w.anchor()
+  w.collect()
+  const old = await w.backup()
+  if (inner) {
+    w.write(1)
+    w.anchor()
+    w.collect()
+    w.write(8)
+  } else w.write(9)
+  w.anchor()
+  w.collect()
+  await w.restore(old, BOTH) // M0
+  w.collect()
+  await nap()
+  if (life) {
+    w.write(2)
+    w.anchor()
+    w.collect()
+  }
+  await w.restore(old, BOTH) // M1
+  w.collect()
+  await nap()
+  const s1 = w.tail()
+  w.write(4, 'gercek')
+  w.anchor()
+  w.collect()
+  w.rewrite(s1 + 1, undefined, backdate ? w.atOf(s1) : undefined)
+  return { w, forged: await w.backup() }
+}
+
+describe('S-21 vazgeçilmiş kol: kopuştan sonraki işaret yeniden yazılmış adayı aklayamaz', () => {
+  it.each([
+    ['A1 iç çapa, at geri alınmış', true, true, false],
+    ['A4 arada yaşam, at geri alınmış', true, true, true],
+    ['A2 kontrol: at geri alınmamış', true, false, false],
+  ])('%s: sahte aday her bayrakla anchor_mismatch', async (_n, inner, backdate, life) => {
+    const { w, forged } = await twiceAndForge(inner, backdate, life)
+    for (const f of FLAGS) await expect(w.restore(forged, f)).rejects.toMatchObject({ code: 'anchor_mismatch' })
+    expect(await w.check()).toEqual(ALARM) // yeniden yazım gizlenmedi
+  }, 60_000)
+})
+
+describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlardan devralınmaz', () => {
+  /** Toplanmamış işaret M1 + sonraki çapa; `forge`: işaretten sonraki canlı satırlar yeniden yazılır, yedek alınır; kayıplı yükleme. */
+  async function pending(forge: boolean) {
+    const w = world()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    const old = await w.backup()
+    w.write(9)
+    w.anchor()
+    w.collect()
+    await w.restore(old, { acceptLoss: true }) // M1 spool'da
+    await nap()
+    const s1 = w.tail()
+    w.write(4, 'gercek')
+    w.anchor()
+    if (forge) w.rewrite(s1 + 1)
+    const b = await w.backup()
+    w.write(2)
+    await nap()
+    expect((await w.restore(b, { acceptLoss: true })).status).toBe('restored')
+    w.collect()
+    return w
+  }
+  it('B1 sahte canlı satırlar kanıtlanmış işarete karışmaz: alarm kalır', async () => {
+    expect(await (await pending(true)).check()).toEqual(ALARM)
+  }, 60_000)
+  it('B0 kontrol: kurcalama yoksa temiz', async () => {
+    expect(await (await pending(false)).check()).toEqual(OK)
+  }, 60_000)
 })
