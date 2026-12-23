@@ -7,7 +7,7 @@ import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
 import { safeEqual } from './crypto.js'
-import { dummyVerify, hashPassword, passwordIssue, verifyPassword } from './password.js'
+import { DISABLED_HASH, dummyVerify, hashPassword, passwordIssue, verifyPassword } from './password.js'
 import type { RequestCtx } from './identity.js'
 import { SessionService, type CreatedSession } from './sessions.js'
 import { codeHash, generateCode, normalizeCode } from './words.js'
@@ -21,8 +21,6 @@ export const LOCK_BASE_MS = 30_000
 export const LOCK_MAX_MS = 15 * 60_000
 const RESET_AFTER_MS = 3_600_000
 export const RESET_TTL_MS = 10 * 60_000
-/** Kapalı parola (REQ-13): hiçbir parola doğrulanmaz, yönetici yine vardır. */
-const DISABLED_HASH = 'scrypt$disabled'
 
 /** Veri dizinindeki kurulum kodu dosyası (süper admin oluşunca silinir). */
 export const SETUP_CODE_FILE = 'setup-code.txt'

@@ -166,7 +166,7 @@ docker compose up -d
 
 **3. adım: yeni kod üret ve 10 dakika içinde kullan.** 1. adımdaki komutu yeniden çalıştır. Çıkan kodu giriş ekranındaki "Parolamı unuttum" sayfasına yaz.
 
-**4. adım: gözden geçir.** Ajanları, token'ları ve passkey'leri kontrol et. Tanımadığını sil ya da iptal et. Webhook'lu git bağlantısını yeniden kaydet.
+**4. adım: gözden geçir.** Önce passkey'leri kontrol et, tanımadığını sil. Saldırganın passkey'i varsa sen silene kadar giriş yapabilir. Sonra ajanlara ve token'lara bak, tanımadığını sil ya da iptal et. En son webhook'lu git bağlantısını yeniden kaydet.
 
 > ⚠️ Geri yükleme 1. adımın kodunu geçersiz kılar. Kapalı parola, şu anki veritabanı okunabiliyorsa kapalı kalır. Okunamıyorsa ya da 1. adımı atladıysan, geçerli parola 3. adıma kadar çalışır.
 
@@ -179,6 +179,7 @@ docker compose up -d
 - Sildiğin passkey'leri yeniden sil.
 - Webhook kullanıyorsan git bağlantısını yeniden kaydet.
 - Onay kurallarını sıkılaştırdıysan yeniden ayarla.
+- Duraklattığın ajanları yeniden duraklat; runner'ı kapattıysan yeniden kapat.
 
 İmzalı güncelleme başarısız olup geri dönerse geri yüklemeyi güncellemeden önceki sürüm yapar. 1.2.0 ya da öncesinden güncellerken o geri dönüşte bu korumalar yoktur; yukarıdaki adımları uygula.
 

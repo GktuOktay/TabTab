@@ -69,6 +69,8 @@ describe('0024 geri yükleme rehberi (AC-14)', () => {
       '10 dakika içinde kullan', '4. adım: gözden geçir', 'yeniden kaydet',
       'spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner', 'iki kez yapılır', 'Güvenlik',
       '1.2.0 ve öncesinde bu korumalar yoktur', 'yeniden iptal et', 'yeniden sil', 'Onay kurallarını sıkılaştırdıysan',
+      'Önce passkey\'leri kontrol et', 'Saldırganın passkey\'i varsa sen silene kadar giriş yapabilir.',
+      'Duraklattığın ajanları yeniden duraklat; runner\'ı kapattıysan yeniden kapat.',
     ])
     expect(section(kurulum, 'sorun-giderme')).toContain(closes)
   })

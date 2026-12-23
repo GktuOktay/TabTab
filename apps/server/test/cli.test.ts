@@ -232,6 +232,9 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
     exec("INSERT INTO git_connection (id, project_id, repo_path, mode, webhook_secret, created_at, updated_at) VALUES ('g1', 'p1', '/yok', 'webhook', ?, ?, ?)", hook, at, at)
     exec("INSERT INTO runner_setting (key, value) VALUES ('enabled', 'true')")
     exec("INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES ('*', 'deploy', 'session', ?)", at)
+    // İki veritabanında aynı parola: parola satırı yazılmaz.
+    expect(restore(backup())).toEqual(['Erişim: 0 oturum kapatıldı. Token: 1 açık kaldı, 0 iptal, 0 duraklatıldı.', last])
+
     const file = backup()
     exec("UPDATE ceo_user SET password_hash = 'scrypt$2$2$2$x$y', password_changed_at = '2026-11-02T00:00:00.000Z'")
     exec("UPDATE approval_policy SET mode = 'webauthn'")

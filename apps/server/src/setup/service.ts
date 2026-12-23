@@ -5,6 +5,7 @@ import type { z } from 'zod'
 import { SETUP_STEP_IDS, type SetupBackup, type SetupBackupTestResult, type SetupCheck, type SetupEnvironment, type SetupStatus, type SetupStep } from '@tabtab/api-contract'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
+import { DISABLED_HASH } from '../auth/password.js'
 import { AgeCli, BackupToolError } from '../backup/age.js'
 import { listFileShas, parseBackupName, type BackupKind } from '../backup/archive.js'
 import { BackupService } from '../backup/service.js'
@@ -385,7 +386,7 @@ export class SetupService {
       const now = this.d.clock.nowIso()
       this.d.db.transaction(() => {
         this.d.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
-        this.d.db.prepare("UPDATE ceo_user SET username = 'dev-login', password_hash = 'scrypt$disabled', password_changed_at = ? WHERE id = 'ceo'").run(now)
+        this.d.db.prepare("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(DISABLED_HASH, now)
       }).immediate()
     }
     const rows = this.rows()

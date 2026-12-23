@@ -2,13 +2,13 @@ import type Database from 'better-sqlite3'
 import { effectiveMode, POLICY_KINDS, strictness, type PolicyKind, type PolicyMode, type Clock as DomainClock } from '@tabtab/domain'
 import { effectivePolicyMode } from '../approvals/policy.js'
 import { strictIsoMs } from '../audit/verify.js'
+import { DISABLED_HASH } from '../auth/password.js'
 import { SessionService } from '../auth/sessions.js'
 import type { Db } from '../db/connection.js'
 
 // Geri yükleme kapatılmış erişimi geri açmaz (spec 0024). Kapatan bilgi eski veritabanının okunabilen her tablosundan alınır;
 // açık bırakan ya da yerine geçen bilgi yalnız DOĞRULANMIŞ olandan (`loss.ts`). Değerler (özet, sır) yalnız bellekte ve satırdadır.
 
-const DISABLED = 'scrypt$disabled'
 const UNPROVEN = 'restore_unproven'
 
 interface OldToken {
@@ -142,9 +142,9 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
     }
     const ms = (v: string | null): number => (v === null ? null : strictIsoMs(v)) ?? -Infinity
     let effective = mine.password_hash
-    if (was?.password_hash === DISABLED) {
-      take(DISABLED, was.password_changed_at)
-      effective = DISABLED
+    if (was?.password_hash === DISABLED_HASH) {
+      take(DISABLED_HASH, was.password_changed_at)
+      effective = DISABLED_HASH
     } else if (o.verified && was?.password_hash && was.username === mine.username) {
       if (was.password_hash === mine.password_hash) passwordState = 'same'
       else if (ms(was.password_changed_at) > ms(mine.password_changed_at)) {
@@ -153,7 +153,7 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
         passwordState = 'current'
       } else passwordState = 'backup'
     } else passwordState = 'unproven'
-    if (effective === DISABLED) passwordState = 'closed'
+    if (effective === DISABLED_HASH) passwordState = 'closed'
   }
   run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
 

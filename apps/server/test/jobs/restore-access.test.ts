@@ -207,6 +207,19 @@ describe('spec 0024: oturumlar ve kodlar (AC-1)', () => {
   })
 })
 
+describe('spec 0024: açık passkey sorusu (AC-1)', () => {
+  it('yedekten önce açılan soru, kayıtlı passkey ile de reddedilir; yeni soru çalışır', async () => {
+    const w = await world()
+    const { auth } = await w.env.enroll()
+    const { nonce, options } = (await w.env.req('POST', '/auth/login/options', { body: {} })).json() as { nonce: string; options: { challenge: string } }
+    await w.backup()
+    await w.restore() // saat ilerlemez: sorunun süresi dolmamıştır
+    const s = serve(w.env)
+    expect((await s.req('POST', '/auth/login/verify', { body: { nonce, assertion: auth.assertion(options.challenge) } })).statusCode).toBe(401)
+    expect(await s.passkeyLogin(auth)).toBe(200)
+  })
+})
+
 describe('spec 0024: token ve ajanlar', () => {
   it('AC-2: doğrulanmış eski veritabanında iptal ve duraklatmalar zaman ve nedeniyle taşınır, kapatılmayan açık kalır', async () => {
     const w = await world()
@@ -307,14 +320,15 @@ describe('spec 0024: passkey (AC-4)', () => {
   }
   const revoke = (w: World, a: FakeAuthenticator): void => run(w.env.path, 'UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', LATER, a.id)
 
-  it.each([
+  const oldDbs: Array<[name: string, spoil: (w: World) => Partial<RestoreDeps> | void, unverified: number]> = [
     ['doğrulanmış', () => {}, 0],
-    ['bozuk ama okunan', (w: World) => corrupt(w.env.path), 1],
-  ])('%s eski veritabanında silinen passkey reddedilir, silinmeyen girer', async (_n, spoil, unverified) => {
+    ['sağlam ama doğrulanmamış', (w) => ({ anchorsDir: join(w.env.dir, 'yok') }), 1],
+    ['bozuk ama okunan', (w) => corrupt(w.env.path), 1],
+  ]
+  it.each(oldDbs)('%s eski veritabanında silinen passkey reddedilir, silinmeyen girer', async (_n, spoil, unverified) => {
     const { w, gone, stays } = await twoKeys()
     revoke(w, gone)
-    spoil(w)
-    const r = await w.restore()
+    const r = await w.restore(spoil(w) ?? {})
     expect(r.access!.passkeysUnverified).toBe(unverified)
     const s = serve(w.env)
     expect(await s.passkeyLogin(gone)).toBe(401)
@@ -421,6 +435,23 @@ describe('spec 0024: webhook sırrı (AC-8)', () => {
     expect(await hook(s, S0)).toBe(oldStatus)
     expect(await hook(s, S1)).toBe(currentStatus)
   })
+
+  it('silinen sırdan sonra bağlantıyı yeniden kaydetmek yeni sır verir; yalnız o geçer', async () => {
+    const w = await world()
+    connect(w, 'aa', S0)
+    await w.backup()
+    expect((await w.restore({ anchorsDir: join(w.env.dir, 'yok') })).access!.webhooksCleared).toBe(1)
+    const gitRoot = join(w.env.dir, 'repos')
+    const repoPath = join(gitRoot, 'aa')
+    mkdirSync(join(repoPath, '.git'), { recursive: true })
+    const s = serve({ ...w.env, config: { ...w.env.config, gitRoot } })
+    const { session } = await s.login(PW.old)
+    const saved = await s.req('PUT', '/projects/AA/git', { session, body: { repoPath, mode: 'webhook' } })
+    expect(saved.statusCode, saved.body).toBe(200)
+    const { webhookSecret } = saved.json() as { webhookSecret: string }
+    expect(await hook(s, webhookSecret)).toBe(204)
+    expect(await hook(s, S0)).toBe(401)
+  })
 })
 
 describe('spec 0024: onay kuralı ve runner (AC-9)', () => {
@@ -449,6 +480,22 @@ describe('spec 0024: onay kuralı ve runner (AC-9)', () => {
     const r = await w.restore()
     expect(r.access).toMatchObject({ rulesKept: 3, runnerKept: true, rulesUnverified: false })
     expect(rules(w.env.path)).toEqual(['* agent_project_create=session', '* deploy=webauthn', '* external_message=session', 'p1 git_tag=session'])
+    expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'false' })
+  })
+
+  it.each([
+    ['sağlam ama doğrulanmamış', (w: World) => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['bozuk ama okunan', (w: World) => void corrupt(w.env.path)],
+  ])('eski veritabanı %s olsa da sıkı kural ve kapalı runner korunur', async (_n, spoil) => {
+    const w = await world()
+    rule(w.env.path, '*', 'external_message', 'auto')
+    enabled(w.env.path, true)
+    await w.backup()
+    rule(w.env.path, '*', 'external_message', 'session')
+    enabled(w.env.path, false)
+    const r = await w.restore(spoil(w) ?? {})
+    expect(r.access).toMatchObject({ verified: false, rulesKept: 1, runnerKept: true, rulesUnverified: true })
+    expect(rules(w.env.path)).toEqual(['* external_message=session'])
     expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'false' })
   })
 

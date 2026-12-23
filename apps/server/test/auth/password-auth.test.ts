@@ -1,4 +1,7 @@
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { request } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -252,6 +255,35 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     env.services.password.issueResetCode()
     await expect(change).rejects.toMatchObject({ status: 401 })
     expect(env.db.prepare('SELECT password_hash h FROM ceo_user').get()).toEqual({ h: 'scrypt$disabled' })
+  })
+
+  it('REQ-13: kod üretilmeden önce başlayıp yarım kalan istek 401 alır ve hiçbir şey yazmaz', async () => {
+    env = identityEnv()
+    await env.seedAdmin()
+    const s = (await env.passwordLogin()).session!
+    await env.app.listen({ host: '127.0.0.1', port: 0 })
+    const { port } = env.app.server.address() as AddressInfo
+    const body = JSON.stringify({ code: 'ZZ', title: 'x', startDate: '2026-01-01', targetDate: '2026-12-31' })
+    const arrived = once(env.app.server, 'request')
+    const parked = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/v1/projects',
+      agent: false,
+      headers: { cookie: `${env.config.sessionCookie.name}=${s.cookie}`, origin: env.config.origin, 'x-csrf-token': s.csrf, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    })
+    const status = new Promise<number | undefined>((ok, fail) => {
+      parked.on('response', (res) => ok(res.resume().statusCode))
+      parked.on('error', fail)
+    })
+    parked.write(body.slice(0, 1))
+    await arrived
+    await new Promise<void>((ok) => setImmediate(ok)) // onRequest (oturum doğrulaması) biter; gövde hâlâ eksik
+    env.services.password.issueResetCode()
+    parked.end(body.slice(1))
+    expect(await status).toBe(401)
+    expect(env.db.prepare('SELECT COUNT(*) c FROM project').get()).toEqual({ c: 0 })
   })
 
   it('REQ-13: yönetici yokken kod üretilmez, hiçbir şey yazılmaz', async () => {
