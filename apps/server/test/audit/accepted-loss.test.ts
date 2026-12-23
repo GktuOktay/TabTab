@@ -231,7 +231,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
     mkdirSync(join(dd, name))
     expect(verifyAnchors(c.db, empty, { spoolDir: dd, nowMs: nowOk }).ok).toBe(false)
     expect(verifyAnchors(c.db, empty, { spoolDir: tmp(), nowMs: nowOk }).ok).toBe(false)
-    expect(restore!.id).toMatch(/^[0-9A-Z]{26}$/) // ULID olmayan kimlik aranmaz (findSpoolMarker adı kurmaz)
+    expect(restore!.id).toMatch(/^[0-9A-Z]{26}$/) // ULID olmayan kimlik aranmaz (findSpoolMarkers adı kurmaz)
   })
 
   it('(h) geçerli işareti ileri at ile yeniden yollayıp satır yazmak: ilk satır sayılır, pencere oynamaz', () => {

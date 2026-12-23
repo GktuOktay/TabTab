@@ -67,7 +67,7 @@ describe('F-2 toplama olmadan üç yükleme', () => {
   })
   afterEach(() => vi.useRealTimers())
   const at = (min: number) => {
-    vi.setSystemTime(t0 + min * 60_000)
+    vi.setSystemTime(Math.max(Date.now() + 1, t0 + min * 60_000)) // saat geri gitmez: işaret, az önceki çapalardan sonradır
     return { nowDate: () => new Date() }
   }
   it.each([
@@ -140,7 +140,7 @@ describe('rastgele geçmiş', () => {
 })
 
 // Spec 0021 appsec son turu: S-21 (vazgeçilmiş kol: yalnız kopuştan ÖNCEKİ işaret örter) ve S-22 (bekleyen işaretin tabanı yalnız restore satırı adayda olmayandan).
-const nap = () => new Promise((r) => setTimeout(r, 2100)) // iki yükleme aynı saniyede olmasın: işaret kimliği saniye çözünürlüklü
+const nap = () => new Promise((r) => setTimeout(r, 2100)) // iki yükleme aynı saniyede olmasın: toplayıcının received_at'i saniye çözünürlüklü
 const FLAGS = [{}, { acceptLoss: true }, BOTH]
 
 /** İki kez aynı yedek yüklenir (M0, M1), sonra canlı satırlar `at` geri alınarak yeniden yazılır; yedek T alınır. */
@@ -189,6 +189,59 @@ describe('S-21 vazgeçilmiş kol: kopuştan sonraki işaret yeniden yazılmış 
   }, 60_000)
 })
 
+describe('S-23 günlük sırası zaman sırası değildir: toplayıcı bekleyen işaretleri seq\'e göre dizer', () => {
+  /** b1 @1, b3 @3, canlı kol 12+ (toplanmış); M1 = b3 yüklemesi (satırı yüksek seq'te), sonra M2 = b1 yüklemesi (düşük seq'te). */
+  async function twoBackups() {
+    const w = world()
+    w.write(1)
+    w.anchor()
+    w.collect()
+    const b1 = await w.backup()
+    w.write(2)
+    w.anchor()
+    w.collect()
+    const b3 = await w.backup()
+    w.write(9)
+    w.anchor()
+    w.collect()
+    await w.restore(b3, { acceptLoss: true }) // M1
+    return { w, b1, m1At: w.atOf(w.tail()) }
+  }
+  const markerSeqs = (w: ReturnType<typeof world>) => w.log().filter((l) => l.kind.startsWith('restore')).map((l) => l.seq)
+
+  it.each([true, false])('H1 dürüst: M1 döneminin yedeği, daha eski yedek yüklendikten sonra kabul edilir (arada toplama=%s)', async (between) => {
+    const { w, b1 } = await twoBackups()
+    if (between) w.collect()
+    await nap()
+    w.write(10)
+    const x = await w.backup()
+    await nap()
+    await w.restore(b1, BOTH) // M2
+    w.collect()
+    const seqs = markerSeqs(w)
+    expect(seqs[0]! > seqs[1]!).toBe(between) // toplama yoksa sonraki işaret günlükte önce gelir
+    expect((await w.restore(x, BOTH)).status).toBe('restored')
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+  }, 60_000)
+
+  it.each([10, 9])('V2 sahte: M2 sonrası yeniden yazılmış aday (%s satır) ters sırada da anchor_mismatch', async (n) => {
+    const { w, b1, m1At } = await twoBackups()
+    await nap()
+    await w.restore(b1, BOTH) // M2
+    w.collect()
+    await nap()
+    const s1 = w.tail()
+    w.write(n, 'gercek')
+    w.anchor()
+    w.collect()
+    w.rewrite(s1 + 1, undefined, m1At)
+    const forged = await w.backup()
+    for (const f of FLAGS) await expect(w.restore(forged, f)).rejects.toMatchObject({ code: 'anchor_mismatch' })
+    expect(await w.check()).toEqual(ALARM)
+  }, 60_000)
+})
+
 describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlardan devralınmaz', () => {
   /** Toplanmamış işaret M1 + sonraki çapa; `forge`: işaretten sonraki canlı satırlar yeniden yazılır, yedek alınır; kayıplı yükleme. */
   async function pending(forge: boolean) {
@@ -218,5 +271,52 @@ describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlarda
   }, 60_000)
   it('B0 kontrol: kurcalama yoksa temiz', async () => {
     expect(await (await pending(false)).check()).toEqual(OK)
+  }, 60_000)
+  it('dürüst geçmiş (tohum 50): bekleyen işareti içeren yedek yüklenince iki bekleyen işaret birlikte geçerlidir', async () => {
+    const w = world()
+    w.write(2)
+    w.anchor()
+    w.collect()
+    const old = await w.backup()
+    w.write(6)
+    await w.restore(old, { acceptLoss: true }) // M1
+    w.collect()
+    await w.restore(old, { acceptLoss: true }) // M2 spool'da; günlükteki M1 çapasını yalnız o örter
+    const b = await w.backup()
+    w.write(5)
+    const r = await w.restore(b, { acceptLoss: true }) // M3: tabanı M2'den devralmaz
+    expect(r.marker).toMatchObject({ base: 3, unproven: false })
+    expect(await w.check()).toEqual(OK) // toplamadan önce
+    expect((await w.restore(old, { acceptLoss: true })).marker).toMatchObject({ unproven: false })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(mismatches(w)).toEqual([])
+  }, 60_000)
+  it('T dürüst: toplayıcı kapalıyken art arda iki kayıplı yükleme toplamadan önce de sonra da temiz', async () => {
+    const w = world()
+    w.write(3)
+    w.anchor()
+    w.collect()
+    const old = await w.backup()
+    w.write(9)
+    w.anchor()
+    w.collect()
+    await w.restore(old, { acceptLoss: true })
+    await nap()
+    w.write(10)
+    w.anchor()
+    const b = await w.backup()
+    w.write(2)
+    await w.restore(b, { acceptLoss: true })
+    w.write(1)
+    const next = await w.backup()
+    w.write(1)
+    expect(await w.check()).toEqual(OK)
+    // Adayın iki bekleyen işareti de görülür: taban gereksiz genişlemez.
+    const r = await w.restore(next, { acceptLoss: true })
+    expect(r.marker).toMatchObject({ base: r.restoredSeq, unproven: false })
+    w.collect()
+    expect(await w.check()).toEqual(OK)
+    expect(mismatches(w)).toEqual([])
   }, 60_000)
 })

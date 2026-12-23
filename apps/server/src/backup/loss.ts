@@ -1,10 +1,10 @@
 import type { Db } from '../db/connection.js'
-import { abandonedBranchCheck, computeLossBounds, evaluateMarkers, findSpoolMarker, findSpoolMarkers, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
+import { abandonedBranchCheck, computeLossBounds, evaluateMarkers, findSpoolMarkers, lastCommonSeq, lostCount, oldDbCleanCheck, parseMarkerKind, readAnchorLog, strictIsoMs, verifyAnchors, SPOOL_MARKER_TTL_MS, type AnchorLine, type AnchorMismatch, type BranchCheck } from '../audit/verify.js'
 
 // Geri yüklemede kayıp kararı (spec 0021, "Kabul edilen kayıp nasıl kaydedilir?"). Saf okuma: aday + günlük + (kilitli) eski veritabanı
 // → ne kayboluyor, kim kabul etmeli, çapalı işaret yazılacak mı. Yazma ve sıra restore.ts'dedir.
 
-/** Kanıt kaynakları: salt okunur günlük ve (toplayıcıya henüz düşmemiş son işaret için) spool. */
+/** Kanıt kaynakları: salt okunur günlük ve (toplayıcıya henüz düşmemiş işaretler için) spool. */
 export interface AnchorSources {
   anchorsDir?: string | undefined
   spoolDir?: string | undefined
@@ -12,7 +12,7 @@ export interface AnchorSources {
 }
 
 export interface CandidateCheck {
-  /** Günlük + (varsa) adayın henüz toplanmamış işareti. */
+  /** Günlük + (varsa) adayın henüz toplanmamış işaretleri. */
   lines: AnchorLine[]
   /** Aday vazgeçilmiş bir kola aitse ayrıntısı; değilse null. */
   branch: BranchCheck | null
@@ -42,8 +42,8 @@ function tailPredatesMarker(candidate: Db, lines: AnchorLine[], b: BranchCheck):
 export function checkCandidate(candidate: Db, s: AnchorSources): CandidateCheck {
   if (!s.anchorsDir) return { lines: [], branch: null, mismatchSeqs: [] }
   const lines = [...readAnchorLog(s.anchorsDir).lines]
-  const spooled = s.spoolDir ? findSpoolMarker(candidate, s.spoolDir, s.nowMs) : null
-  if (spooled && !lines.some((l) => l.seq === spooled.seq && l.hash === spooled.hash && parseMarkerKind(l.kind) !== null)) lines.push(spooled)
+  const spooled = s.spoolDir ? findSpoolMarkers(candidate, s.spoolDir, s.nowMs, SPOOL_MARKER_TTL_MS) : []
+  for (const m of spooled) if (!lines.some((l) => l.seq === m.seq && l.hash === m.hash && parseMarkerKind(l.kind) !== null)) lines.push(m)
   const bad = verifyAnchors(candidate, s.anchorsDir, opts(s)).mismatches.filter((m) => m.kind === 'hash_mismatch' || m.kind === 'missing_row')
   if (bad.length === 0) return { lines, branch: null, mismatchSeqs: [] }
   const branch = abandonedBranchCheck(candidate, lines)
@@ -105,7 +105,8 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
   const pending = readable && s.spoolDir ? findSpoolMarkers(readable, s.spoolDir, s.nowMs) : []
   const prev = readable ? evaluateMarkers(readable, [...check.lines.filter((l) => !pending.some((q) => same(q, l))), ...pending]).filter((m) => m.state === 'valid') : []
   const prevMarkerTop = prev.reduce((a, m) => Math.max(a, m.top), 0)
-  // Yalnız restore satırı (seq + özet) adayda OLMAYAN bekleyen işaretin tabanı alınır: adayda varsa canlı satırlar yeniden yazılmıştır (S-22).
+  // Yalnız restore satırı (seq + özet) adayda OLMAYAN bekleyen işaretin tabanı alınır. Adayda varsa o işaret yeni
+  // veritabanında kendisi geçerlidir; tabanını devralmak ondan sonraki yeniden yazılmış satırları da örterdi (S-22).
   const inCand = candidate.prepare('SELECT 1 FROM audit_event WHERE seq = ? AND hash = ?')
   const prevBase = prev.filter((m) => pending.includes(m.line) && inCand.get(m.line.seq, m.line.hash) === undefined).reduce((a, m) => Math.min(a, m.base), Infinity)
   const base = readable ? Math.min(b.base, common, prevBase) : b.base

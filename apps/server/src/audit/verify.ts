@@ -233,7 +233,7 @@ export interface AnchorCheck {
 }
 
 export interface AnchorOpts {
-  /** Toplayıcıya henüz düşmemiş son `restore` işaretini ilk 15 dk içinde bu klasörde ara. */
+  /** Toplayıcıya henüz düşmemiş `restore` işaretlerini ilk 15 dk içinde bu klasörde ara. */
   spoolDir?: string
   nowMs?: number
 }
@@ -241,22 +241,18 @@ export interface AnchorOpts {
 const NAME_ID = /^[0-9A-Z]{26}$/
 type RestoreRow = { seq: number; id: string; hash: string; at: string }
 /**
- * Son `restore` satırının işaretini spool'da adıyla arar; yalnız satırın ilk 15 dk'sında (spool işaretini KANIT sayma kuralı, CB-11 f).
- * Okunamazsa ya da kural dışıysa null. Aralık devri için bkz. `findSpoolMarkers`.
+ * Veritabanındaki her `restore` satırının spool'daki işareti (adıyla okunur, klasör listelenmez). Kanıt sayılırken `SPOOL_MARKER_TTL_MS`
+ * verilir (CB-11 f, her satır kendi yaşıyla): arka arkaya yüklemede önceki işaret de sonraki kadar geçerlidir. Aralık devrinde yaş sınırı yoktur.
  */
-export function findSpoolMarker(db: Db, spoolDir: string, nowMs: number): AnchorLine | null {
-  return readSpoolMarker(db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq DESC LIMIT 1").get() as RestoreRow | undefined, spoolDir, nowMs, SPOOL_MARKER_TTL_MS)
-}
-/** Veritabanındaki her `restore` satırının spool'daki işareti (adıyla okunur, klasör listelenmez), yaş sınırı olmadan; yalnız aralık devri içindir, kanıt sayılmaz. */
-export function findSpoolMarkers(db: Db, spoolDir: string, nowMs: number): AnchorLine[] {
-  return (db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq").all() as RestoreRow[]).map((r) => readSpoolMarker(r, spoolDir, nowMs, Infinity)).filter((l): l is AnchorLine => l !== null)
+export function findSpoolMarkers(db: Db, spoolDir: string, nowMs: number, ttlMs = Infinity): AnchorLine[] {
+  return (db.prepare("SELECT seq, id, hash, at FROM audit_event WHERE action = 'restore' ORDER BY seq").all() as RestoreRow[]).map((r) => readSpoolMarker(r, spoolDir, nowMs, ttlMs)).filter((l): l is AnchorLine => l !== null)
 }
 /**
  * Spool işaretini toplayıcının TÜM kurallarıyla okur (ad, `O_NOFOLLOW`, düz dosya, 1..4096 bayt, alan desenleri, ad/seq tutarlılığı); dosya
  * satırla ad, seq ve hash ile eşleşmek zorundadır. Gelecek zaman denetimi (`nowMs - atMs < -60_000`) ttl ne olursa olsun geçerlidir.
  */
-function readSpoolMarker(row: RestoreRow | undefined, spoolDir: string, nowMs: number, ttlMs: number): AnchorLine | null {
-  if (!row || !NAME_ID.test(row.id)) return null
+function readSpoolMarker(row: RestoreRow, spoolDir: string, nowMs: number, ttlMs: number): AnchorLine | null {
+  if (!NAME_ID.test(row.id)) return null
   const atMs = strictIsoMs(row.at)
   if (atMs === null || nowMs - atMs > ttlMs || nowMs - atMs < -60_000) return null
   let fd: number | null = null
@@ -322,14 +318,13 @@ function evaluate(db: Db, all: AnchorLine[]): Evidence {
 /**
  * Her çapa `(seq, hash)` çifti DB ile eşleşmeli ve DB'deki son `seq` son çapa `seq`'inden küçük olmamalı (§20.8-4).
  * Çapa seq'i DB'nin ilerisindeyse kayıt silinmiş/geri yüklenmiştir (KA-16). İstisna: veritabanında doğrulanan geçerli işaretin
- * kapsamındaki çapalar (kabul edilmiş kayıp, spec 0021). `opts.spoolDir` verilirse toplanmamış son işaret de aranır.
+ * kapsamındaki çapalar (kabul edilmiş kayıp, spec 0021). `opts.spoolDir` verilirse toplanmamış işaretler de aranır.
  */
 export function verifyAnchors(db: Db, anchorsDir: string, opts: AnchorOpts = {}): AnchorCheck {
   const { lines, malformed } = readAnchorLog(anchorsDir)
   const all = [...lines]
   if (opts.spoolDir) {
-    const sm = findSpoolMarker(db, opts.spoolDir, opts.nowMs ?? Date.now())
-    if (sm && !lines.some((l) => l.seq === sm.seq && l.hash === sm.hash && parseMarkerKind(l.kind) !== null)) all.push(sm)
+    for (const sm of findSpoolMarkers(db, opts.spoolDir, opts.nowMs ?? Date.now(), SPOOL_MARKER_TTL_MS)) if (!lines.some((l) => l.seq === sm.seq && l.hash === sm.hash && parseMarkerKind(l.kind) !== null)) all.push(sm)
   }
   const ev = evaluate(db, all)
   const last = lines.reduce<AnchorLine | null>((a, l) => (a === null || l.seq >= a.seq ? l : a), null)
@@ -470,14 +465,15 @@ export function abandonedBranchCheck(candidate: Db, lines: AnchorLine[]): Branch
     if (!lines.some((d) => d.kind === 'daily' && d.seq === m.seq && d.hash === m.hash)) return
     if (candLast > k.top) return // gerçek kolun ucu üst sınırı aşamaz
     if (m.seq <= candLast && at(m.seq) === m.hash) return // aday işaretin restore satırını içeriyor: kola dönüş değil
-    const ownBefore = own.filter((o) => o.index < mi)
+    const ownBefore = own.filter((o) => (o.atMs ?? Infinity) < (strictIsoMs(m.at) ?? -Infinity))
     let matched = 0
     for (const l of lines.slice(0, mi)) {
       if (parseMarkerKind(l.kind) !== null || (l.seq === m.seq && l.hash === m.hash)) continue
       if (l.seq > candLast) continue // adayda yok: çelişki değil kayıp, `lost` sayar
       if (at(l.seq) !== l.hash) {
         // Adayın kendi geçerli işareti bu çapayı örtüyorsa (kayıp zaten kabul edilmiş) çelişki değildir; eşleşmiş de sayılmaz.
-        // Yalnız kopuş noktasından ÖNCEKİ geçerli işaretler örter: günlükte sonra gelen işaret, yeniden yazılmış adayı aklayamaz (S-21).
+        // Yalnız kopuş noktasından ÖNCEKİ geçerli işaretler örter: sonraki işaret, yeniden yazılmış adayı aklayamaz (S-21). Önce/sonra `at` ile
+        // belirlenir, günlük sırasıyla değil: toplayıcı bekleyenleri seq'e göre dizer (S-23).
         if (coveringMarker(l, ownBefore)) continue
         return
       }
