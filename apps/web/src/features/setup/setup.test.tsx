@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentAccount } from '../../repo'
 import { ImportWizard } from './ImportWizard'
 import { PenpotWizard } from './PenpotWizard'
+import { TerminalArt } from './art'
 import { SetupCodeHelp } from './panels'
 import { PhoneCa } from './PhoneCa'
 import { encodeQr } from './qr'
@@ -75,6 +76,19 @@ describe('QR üretici', () => {
   it('çok uzun metin null; aynı girdi aynı matris', () => {
     expect(encodeQr('x'.repeat(400))).toBeNull()
     expect(encodeQr('abc')).toEqual(encodeQr('abc'))
+  })
+  it('süs terminal çizimi kök kurulum komutunu gösterir (spec-0026 CB-4)', () => {
+    const { container } = render(<TerminalArt />)
+    expect(container.textContent).toContain('$ docker compose logs…')
+    expect(container.textContent).not.toContain('./stack')
+  })
+  it('telefon kartı adımlardan önce bunun yalnız ./stack TLS kurulumu için olduğunu söyler (spec-0026 CB-5)', () => {
+    const { container } = render(<PhoneCa />)
+    const note = 'Bu adımlar ./stack ile yapılan TLS\'li kurulum içindir. Kök klasörde docker compose ile kurduysanız TabTab yalnız bu bilgisayardan açılır; telefon bağlanamaz.'
+    const p = [...container.querySelectorAll('p')].find((el) => el.textContent === note)!
+    expect(p).toBeTruthy()
+    expect(p.compareDocumentPosition(screen.getByRole('list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('./stack tabtab doctor')).toBeTruthy()
   })
   it('telefon kartı QR ve indirme adresini gösterir; geçersiz adres hata verir', () => {
     render(<PhoneCa />)
@@ -333,7 +347,8 @@ describe('Sihirbaz', () => {
     fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
     expect(await screen.findByLabelText('Dökümü sunucuya koy')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
-    expect(await screen.findByText('./stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeTruthy()
+    expect(await screen.findByText('docker compose exec tabtab node apps/server/dist/cli.js import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeTruthy()
+    expect(screen.getByText('./stack tabtab import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız" --dry-run')).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: 'Tamamlandı' }))
     await waitFor(() => expect(saveData).toHaveBeenCalledWith('aktarim', { bsDry: true }))
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
@@ -489,6 +504,65 @@ describe('SetupGate ve devam kartı', () => {
 function cleanupAll() {
   document.body.innerHTML = ''
 }
+
+describe('aktarım komutları iki kurulum için (spec-0026 CB-1, CB-2)', () => {
+  const BS = 'import-bookstack /data/import/bs.json --map "Raf adı=KOD" --ceo "Adınız"'
+  const PL = 'import-plane /data/import/plane.json --map "SRI=KOD"'
+  it.each([
+    ['BookStack', 'bs.json', [`${BS} --dry-run`, BS, 'import-verify --source bookstack /data/import/bs.json']],
+    ['Plane', 'plane.json', [`${PL} --dry-run`, PL, 'import-verify --source plane /data/import/plane.json']],
+  ])('%s: dosyayı koyma ve üç komut, önce kök sonra ./stack', async (title, file, args) => {
+    renderWizard(withStatus(api(), (s) => ({ ...s, importers: { bookstack: true, plane: true } })), '/baslangic/aktarim')
+    fireEvent.click(await screen.findByRole('radio', { name: new RegExp(title) }))
+    const next = () => fireEvent.click(screen.getByRole('button', { name: 'İleri' }))
+    const text = (label: string) => screen.getByLabelText(label).textContent
+    const inOrder = (a: string, b: string) => expect(screen.getByLabelText(a).compareDocumentPosition(screen.getByLabelText(b)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const leads = () => [...document.querySelectorAll('p.small')].map((p) => p.textContent)
+    const LEADS = ['Kök klasörde docker compose ile kurduysanız:', './stack ile kurduysanız:']
+    next()
+    expect(text('Dökümü sunucuya koy')).toBe(`docker compose exec -T tabtab sh -c 'umask 077 && mkdir -p /data/import && cat > /data/import/${file}' < ./${file}`)
+    expect(text('Dökümü sunucuya koy (./stack)')).toBe(`./stack tabtab import-put ./${file}`)
+    inOrder('Dökümü sunucuya koy', 'Dökümü sunucuya koy (./stack)')
+    expect(leads()).toEqual(expect.arrayContaining(LEADS))
+    const labels = ['1. Deneme çalıştırma (hiçbir şey yazmaz)', '2. Gerçek aktarım', '3. Doğrulama']
+    for (const [i, l] of labels.entries()) {
+      next()
+      const label = `${title} ${l}`
+      expect(text(label)).toBe(`docker compose exec tabtab node apps/server/dist/cli.js ${args[i]}`)
+      expect(text(`${label} (./stack)`)).toBe(`./stack tabtab ${args[i]}`)
+      inOrder(label, `${label} (./stack)`)
+      expect(screen.getByRole('button', { name: `${label}: kopyala` })).toBeTruthy()
+      expect(screen.getByRole('button', { name: `${label} (./stack): kopyala` })).toBeTruthy()
+      expect(leads()).toEqual(expect.arrayContaining(LEADS))
+    }
+  })
+})
+
+describe('geçiş kılavuzu iki kurulumu da anlatır (spec-0026 CB-6)', () => {
+  const md = readFileSync('../../docs/kilavuz/gecis.md', 'utf8')
+  const code = [...md.matchAll(/^```[a-z]*\n([\s\S]*?)^```/gm)].flatMap((m) => m[1]!.split('\n'))
+  const inline = [...md.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]!)
+  const commands = [...code, ...inline].map((l) => l.trim())
+  const rootArgs = commands.flatMap((l) => /^docker compose exec (?:-e \S+ )*tabtab node apps\/server\/dist\/cli\.js (.+)$/.exec(l)?.[1] ?? [])
+  it('her ./stack aktarım ve yedek komutunun kök karşılığı var', () => {
+    const stack = commands.flatMap((l) => /^\.\/stack tabtab ((?:import-(?!put)|backup).*)$/.exec(l)?.[1] ?? [])
+    expect(stack.length).toBeGreaterThan(5)
+    expect(stack.filter((a) => !rootArgs.includes(a))).toEqual([])
+    for (const f of ['plane.token', '<dosya>']) expect(md).toContain(`cat > /data/import/${f}`)
+    expect(code.filter((l) => l.includes('cat > /data/import/<dosya>'))).toHaveLength(1)
+  })
+  it('eski proje adı, ikinci geri dönüş kopyası ve cp talimatı yok; fetch belirteçleri geçirir', () => {
+    expect(md).not.toContain('--project-name')
+    expect(code.join('\n')).not.toContain('docker compose cp')
+    expect(md).not.toMatch(/tabtab restore/)
+    expect(md).toContain('/yardim/kurulum#geri-yukleme')
+    expect(md).toContain('docker compose exec -e BOOKSTACK_TOKEN_ID -e BOOKSTACK_TOKEN_SECRET tabtab node apps/server/dist/cli.js import-bookstack --fetch')
+    expect(commands).toContain('docker compose exec tabtab rm -rf /data/import')
+    expect(commands).toContain('docker exec tabtab-tabtab-1 rm -rf /data/import')
+    expect(commands).toContain('docker compose exec tabtab mkdir -p -m 700 /data/import')
+    expect(commands).toContain('docker exec tabtab-tabtab-1 mkdir -p -m 700 /data/import')
+  })
+})
 
 describe('sihirbaz yardım bağlantıları', () => {
   it('her ipucu çapası gerçek bir kılavuz başlığına işaret eder', async () => {

@@ -12,6 +12,7 @@ export function PhoneCa() {
   const quiet = 4
   return (
     <div className="sw-ca">
+      <p className="subtle small">Bu adımlar <code>./stack</code> ile yapılan TLS'li kurulum içindir. Kök klasörde <code>docker compose</code> ile kurduysanız TabTab yalnız bu bilgisayardan açılır; telefon bağlanamaz.</p>
       <ol className="sw-steps-list">
         <li>Telefonun TabTab'a ulaşabildiği adresi yazın (aynı ağdaki LAN adresi; <code>./stack</code> kurulumundaki <code>--lan-ip</code> ile açtığınız dinleyici). Alan adı telefonda çözülmüyorsa LAN IP kullanın.</li>
         <li>Aşağıdaki QR kodu telefonun kamerasıyla okuyun; kök CA dosyası (<code>tabtab-ca.crt</code>) iner. Tarayıcı sertifika uyarısı verebilir: dosya herkese açık bir sertifikadır, parmak izini aşağıdaki adımda doğrulayacaksınız.</li>

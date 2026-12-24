@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { DATA_SOURCE } from '../../repo'
 import { Card, EmptyState, Lozenge, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitApi, type UpdateStatusT } from './gitApi'
@@ -39,12 +40,15 @@ export function UpdateTab({ api }: { api?: GitApi }) {
         <p className="u-margin-0"><b>{st.current.version}</b> · <code>{st.current.commit}</code></p>
         <p className="subtle small">Veritabanı şeması: <code>{st.current.migration ?? '-'}</code></p>
         <p className="subtle small">
-          Güncelleme host'ta, sizin kullanıcınızla yürür: <code>./stack tabtab update --image …@sha256:… --version x.y.z</code>. İmza doğrulanmadan hiçbir şey kurulmaz.
+          Kök klasörde <code>docker compose</code> ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: <Link to="/yardim/kurulum#guncelleme">Kurulum &gt; Güncelleme</Link>), sonra TabTab klasöründe <code>git pull</code> ve <code>docker compose up -d --build</code> çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.
+        </p>
+        <p className="subtle small">
+          <code>./stack</code> ile kurduysanız: <code>./stack tabtab update --image …@sha256:… --version x.y.z</code>. Bu komut host'ta, sizin kullanıcınızla yürür; imzayı doğrulamadan hiçbir şey kurmaz.
         </p>
       </Card>
       <Card aria-labelledby="up-pol">
         <h2 id="up-pol" className="dash-card-h u-font-size-14">Doğrulama politikası (sabit)</h2>
-        <p className="subtle small u-margin-0">Yalnız şu kimlikten imzalı imaj kurulur; ayardan, ortamdan ya da bayraktan gevşetilemez.</p>
+        <p className="subtle small u-margin-0">Yalnız <code>./stack</code> ile yapılan güncellemede geçerlidir: yalnız şu kimlikten imzalı imaj kurulur; ayardan, ortamdan ya da bayraktan gevşetilemez.</p>
         <ul className="dash-list" aria-label="Politika">
           <li><div className="t">Sağlayıcı<div className="m"><code>{st.policy.issuer}</code></div></div></li>
           <li><div className="t">İş akışı<div className="m"><code>{st.policy.workflow}</code></div></div></li>
@@ -53,6 +57,7 @@ export function UpdateTab({ api }: { api?: GitApi }) {
       </Card>
       <Card aria-labelledby="up-runs">
         <h2 id="up-runs" className="dash-card-h u-font-size-14">Son güncellemeler</h2>
+        <p className="subtle small">Yalnız <code>./stack tabtab update</code> çalışmaları burada görünür; kök kurulumdaki güncellemeler kaydedilmez.</p>
         {st.runs.length === 0 ? <p className="subtle">Henüz güncelleme çalıştırılmadı.</p> : (
           <ul className="dash-list" aria-label="Güncelleme çalışmaları">
             {st.runs.map((r) => (

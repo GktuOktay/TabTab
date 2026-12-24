@@ -178,7 +178,7 @@ Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalm
 :::details Teknik ayrıntı
 ### Port, TLS ve çapa {#port}
 
-- **Port:** varsayılan `7300`. Değiştirmek için: `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`.
+- **Port:** varsayılan `7300`. Değiştirmek için kökteki kurulumda `.env` dosyasına `TABTAB_PORT=7400` yaz, sonra `docker compose up -d`; adres `http://localhost:7400` olur. `./stack` ile kurduysan: `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`.
 - **TLS (isteğe bağlı):** `deploy/pki` hazırsa `docker compose --profile tls up -d`. `.env` içine `TABTAB_ORIGIN=https://tabtab.home.arpa` ve `TABTAB_RP_ID=tabtab.home.arpa` yaz.
 - **Çapa:** olay zincirinin kanıtını tutan ayrı bir konteynerdir. Haftalık özeti (`tabtab-anchors` hacmindeki `weekly-*.txt`) başka bir yere kopyala.
 - Eski `./stack` yığınıyla aynı anda çalıştırma. Aynı portları kullanırlar. Tam liste: `deploy/README.md`.
@@ -246,7 +246,7 @@ TABTAB_NTFY_TOPIC=tabtab-gizli-konu
 TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token
 ```
 
-Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `./stack up`. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
+Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `docker compose up -d`. `./stack` ile kurduysan ayarları `release.env` dosyasına yaz, `./secrets:/run/secrets/tabtab:ro` satırını `tabtab` servisinin `volumes` listesine ekle (`deploy/compose.yaml`; `TABTAB_LOCAL=1` ile kurduysan `deploy/compose.local.yaml`), sonra kurarken kullandığın `./stack up` komutunu yeniden çalıştır. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
 
 ### Sınırı doğrulama {#verify-boundary}
 
