@@ -31,6 +31,11 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 async function axe(page: Page, label: string): Promise<void> {
+  // axe geçiş ortasındaki rengi okumasın: sonlu animasyon/geçişler bitsin (en çok 5 sn; iptal edilen sayılır).
+  await page.evaluate(() => Promise.race([
+    Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)),
+    new Promise((r) => setTimeout(r, 5_000)),
+  ]))
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   const bad = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   expect(bad.map((v) => `[${v.impact}] ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), label).toEqual([])
@@ -153,7 +158,8 @@ test('Arşivleme: pencere, bayrak, her yüzeyde gizlenme, salt okunur kayıtlar,
   await ceo.goto('/projeler')
   await ceo.getByRole('button', { name: 'Arşivlenenleri göster' }).click()
   await expect(ceo.getByText(title).first()).toBeVisible()
-  await expect(ceo.getByText('Arşivli', { exact: true })).toBeVisible()
+  const card = ceo.locator('.pcard').filter({ has: ceo.getByRole('link', { name: title, exact: true }) })
+  await expect(card.getByText('Arşivli', { exact: true })).toBeVisible()
   await expect(ceo).toHaveURL(/archived/)
   await axe(ceo, 'süzgeçli liste')
   await shoot(ceo, 'projects-filter')

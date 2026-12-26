@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -188,6 +188,22 @@ describe('T-7 /readyz DB kontrolü', () => {
     expect((await check.run()).ok).toBe(true)
     t.db.exec("INSERT INTO search_fts (rowid, title, body) VALUES (1, 'deneme', 'deneme metni')")
     clock.set(new Date(clock.now().getTime() + QUICK_CHECK_TTL_MS).toISOString())
+    expect(await check.run()).toMatchObject({ ok: true })
+  })
+
+  it('spec-0022 L-1: quick_check bağlantısı açılamazsa db_error; hata önbelleklenmez', async () => {
+    const t = mk()
+    const ro = openDatabase(t.path, { readonly: true, busyTimeoutMs: 200 })
+    cleanups.push(() => ro.close())
+    const check = dbReadyCheck(ro, fakeClock())
+    expect(migrationState(ro).upToDate).toBe(true) // ro, WAL dosyalarını taşımadan önce açsın
+    renameSync(t.path, `${t.path}.tasindi`) // root'ta da açılamaz (chmod'un aksine)
+    try {
+      expect(migrationState(ro).upToDate).toBe(true) // açık bağlantı çalışıyor: hata yalnız yeni açılıştan
+      expect(await check.run()).toEqual({ ok: false, detail: 'db_error' })
+    } finally {
+      renameSync(`${t.path}.tasindi`, t.path)
+    }
     expect(await check.run()).toMatchObject({ ok: true })
   })
 

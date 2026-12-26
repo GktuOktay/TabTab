@@ -15,6 +15,7 @@ import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, Setup
 import { BackupArt, TerminalArt, WelcomeArt } from './art'
 import { fullDate } from '../../mocks/format'
 import { BACKUP_CODE_TEXT, BACKUP_PROBLEM_TEXT, backupFileDate, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS } from './setupText'
+import { RESET_CMD_DOCKER, RESET_CMD_STACK } from '../auth/loginCopy'
 
 /** Sihirbazın adım paneline verdiği bağlam. */
 export interface Ctx {
@@ -189,14 +190,15 @@ export function SetupCodeHelp() {
           </li>
         ))}
       </ol>
-      <CopyBlock label="Kurulum kodunu okuma komutu" text={CODE_CMD_FILE} />
+      <p className="subtle small">Kök klasörde <code>docker compose</code> ile kurduysanız:</p>
+      <CopyBlock label="Kurulum kodunu okuma komutu" text={CODE_CMD_DOCKER_FILE} />
       <details className="sw-conn">
         <summary>Çalışmadı mı? Başka yollar</summary>
         <p className="subtle small">Kod aynı zamanda sunucu günlüğünün başında yazar:</p>
-        <CopyBlock label="Günlükten kod bulma komutu" text={CODE_CMD_LOGS} />
-        <p className="subtle small"><code>./stack</code> kullanmıyorsanız doğrudan Docker ile:</p>
-        <CopyBlock label="Docker ile dosyadan okuma" text={CODE_CMD_DOCKER_FILE} />
         <CopyBlock label="Docker ile günlükten okuma" text={CODE_CMD_DOCKER_LOGS} />
+        <p className="subtle small"><code>./stack</code> ile kurduysanız:</p>
+        <CopyBlock label="./stack ile dosyadan okuma" text={CODE_CMD_FILE} />
+        <CopyBlock label="Günlükten kod bulma komutu" text={CODE_CMD_LOGS} />
         <p className="subtle small">Kod yalnız bir kez geçerlidir ve süper admin oluşturulunca sunucudan silinir. Sunucuyu yeniden başlatırsanız yeni bir kod üretilir.</p>
       </details>
     </section>
@@ -261,7 +263,7 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
       ) : (
         <>
           <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> Süper admin oluşturuldu{ctx.authed ? ' ve oturum açıldı' : ''}. Giriş, imza ve onaylar bu hesapla yapılır.</p>
-          <p className="subtle small">İsterseniz Passkey'i ek giriş yöntemi olarak sonradan ekleyebilirsiniz: <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link>. Parolanızı unutursanız sunucuda <code>./stack tabtab reset-password</code> çalıştırın.</p>
+          <p className="subtle small">İsterseniz Passkey'i ek giriş yöntemi olarak sonradan ekleyebilirsiniz: <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link>. Parolanızı unutursanız sunucuda <code>{RESET_CMD_DOCKER}</code> çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>).</p>
           <details className="sw-ca-box">
             <summary>Telefonu hazırlayın: yerel CA kurulumu (QR)</summary>
             <PhoneCa />

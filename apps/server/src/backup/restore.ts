@@ -18,6 +18,7 @@ import { migrate } from '../db/migrate.js'
 import { NotificationService } from '../notifications/service.js'
 import type { JobExecutor } from '../jobs/worker.js'
 import { ZipError, ZipReader, ZipWriter } from '../transfer/zip.js'
+import { applyAccess, readOldAccess, type AccessSummary, type OldAccess } from './access.js'
 import type { Decryptor, Encryptor } from './age.js'
 import { ARCHIVE_LIMITS, BackupFormatError, cleanupLeftovers, ENTRY_DB, ENTRY_MANIFEST, fileEntryName, freeBytes as diskFree, fsyncPath, holdWorkDir, listFileShas, parseManifest, shaOfEntryName, type BackupManifest } from './archive.js'
 import { checkCandidate, hasAuditTable, lossText, planLoss, unexplainedAnchors, type AnchorSources, type CandidateCheck, type LossPlan, type OldDb } from './loss.js'
@@ -64,6 +65,8 @@ export interface RestoreResult {
   /** İşaretsiz biten kayıplı geri yüklemede açıklanamayan çapalar. */
   unexplained: AnchorMismatch[]
   files: RestoreFiles
+  /** Uygulanan erişim kuralları (spec 0024); `needs_confirmation`'da null. */
+  access: AccessSummary | null
   /** Takası engellemeyen sorunlar (çapa gönderilemedi, ham pre-restore …). */
   warnings: string[]
 }
@@ -608,12 +611,13 @@ interface MarkerEntry {
 
 interface Prepared {
   chain: ChainResult
+  access: AccessSummary
   entry: MarkerEntry | null
   unexplained: AnchorMismatch[]
 }
 
-/** Migration, `restore` kaydı, bildirim ve çapa satırı aday dosyada yazılır; spool'a dokunulmaz. Dosya WAL'sız kapanır. */
-function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: LossPlan['marker'], files: RestoreFiles, sources: AnchorSources): Prepared {
+/** Migration, erişim kuralları, `restore` kaydı, bildirim ve çapa satırı aday dosyada yazılır; spool'a dokunulmaz. Dosya WAL'sız kapanır. */
+function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: LossPlan['marker'], files: RestoreFiles, sources: AnchorSources, old: OldAccess, verified: boolean): Prepared {
   const restoredSeq = c.chain.verifiedSeq
   const lossy = plan.needsAcceptLoss
   const db = openDatabase(c.path)
@@ -622,8 +626,9 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
     // Spool verilmez: bu aşamada hiçbir çapa dışarı çıkamaz.
     const audit = new AuditService({ db, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
     const notes = new NotificationService(db, d.clock, d.ids)
-    const row = db
+    const { row, access } = db
       .transaction(() => {
+        const access = applyAccess(db, old, { verified, clock: d.clock })
         const r = audit.append(
           {
             principal: { kind: 'system', job: 'restore' },
@@ -632,10 +637,12 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
             recordType: 'database',
             recordId: 'main',
             summary: `Veritabanı geri yüklendi (seq ${restoredSeq})${lossy ? `; yedek sonrası ${lossText(plan.lost, plan.atLeast)}` : ''}${files.missing > 0 ? `; ${files.missing} dosya eksik` : ''}`,
-            payload: { restoredSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, missingFiles: files.missing, ...(marker ? markerPayload(marker.base, marker.top, marker.unproven) : {}) },
+            payload: { restoredSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, missingFiles: files.missing, access, ...(marker ? markerPayload(marker.base, marker.top, marker.unproven) : {}) },
           },
           { anchor: false },
         )
+        // Kayıp bildiriminden önce yazılır: listede en üstte kayıp kalır.
+        notes.notify(accessNote(access))
         if (lossy) {
           // Yedeğin gönderilmemiş eski çapaları gönderilmiş sayılır. `restore` kaydının çapası `sign` olamaz (adı işaretle çakışır).
           db.prepare('UPDATE audit_anchor SET spooled_at = ? WHERE spooled_at IS NULL').run(d.clock.nowIso())
@@ -643,17 +650,27 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
           notes.notify({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
         } else audit.recordAnchor(r, 'sign')
         if (files.missing > 0) notes.notify({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
-        return r
+        return { row: r, access }
       })
       .immediate()
     const chain = verifyChain(db)
     if (!chain.ok) throw new RestoreError('chain_broken', `geri yükleme sonrası zincir bozuk (seq ${chain.brokenAtSeq})`)
     const unexplained = lossy && !marker ? unexplainedAnchors(db, sources) : []
     if (db.pragma('journal_mode = DELETE', { simple: true }) !== 'delete') throw new Error('yeni veritabanı WAL kipinden çıkarılamadı')
-    return { chain, unexplained, entry: marker ? { seq: row.seq, hash: row.hash, at: row.at, kind: markerKind(marker.base, marker.top, marker.unproven), event_id: row.id } : null }
+    return { chain, access, unexplained, entry: marker ? { seq: row.seq, hash: row.hash, at: row.at, kind: markerKind(marker.base, marker.top, marker.unproven), event_id: row.id } : null }
   } finally {
     db.close()
   }
+}
+
+function accessNote(a: AccessSummary) {
+  const meta = [
+    a.passwordState === 'unproven' ? 'yedekteki parola geçerli' : '',
+    a.passkeysUnverified > 0 ? `${a.passkeysUnverified} passkey doğrulanamadı` : '',
+    a.webhooksCleared > 0 ? `${a.webhooksCleared} webhook sırrı silindi` : '',
+    a.rulesUnverified ? 'onay kuralları doğrulanamadı' : '',
+  ].filter(Boolean)
+  return { event: 'audit_alarm' as const, title: `Geri yükleme: oturumlar kapatıldı, ${a.tokensPaused} token duraklatıldı`, meta: meta.join(' · '), toPath: '/ayarlar/ajanlar', record: null }
 }
 
 // --- Akış ----------------------------------------------------------------------------------------------------------------
@@ -730,9 +747,12 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     step('locked')
     const base = { restoredSeq: cand.chain.verifiedSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, lostAtLeast: plan.atLeast, needsAcceptUnexplained: plan.needsAcceptUnexplained, unproven: plan.needsAcceptLoss && plan.oldUnproven, notes: plan.notes }
     if ((plan.needsAcceptLoss && d.acceptLoss !== true) || (plan.needsAcceptUnexplained && !acceptUnexplained)) {
-      return { ...base, status: 'needs_confirmation', preRestoreBackup: null, chain: cand.chain, marker: null, unexplained: [], files: NO_FILES, warnings }
+      return { ...base, status: 'needs_confirmation', preRestoreBackup: null, chain: cand.chain, marker: null, unexplained: [], files: NO_FILES, access: null, warnings }
     }
     warnings.push(...plan.cautions)
+
+    // Erişim satırları (spec 0024) `backupOld`'dan önce, kilitli bağlantıdan okunur.
+    const oldAccess = readOldAccess(lock.conn)
 
     // 3) Mevcut veritabanının şifreli yedeği. Başarısızsa durur.
     const preRestoreBackup = await backupOld(d, work, lock, warnings)
@@ -750,7 +770,8 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     }
     let prepared: Prepared
     try {
-      prepared = prepareCandidate(d, cand, plan, marker, files, sources)
+      // `backupOld` eskiyi `unreadable`'a düşürdüyse kapatan bilgi kalır, "doğrulanmış" düşer.
+      prepared = prepareCandidate(d, cand, plan, marker, files, sources, oldAccess, plan.verified && lock.old.state === 'ok')
       if (existsSync(`${cand.path}-wal`)) throw new Error('yeni veritabanının WAL dosyası kaldı')
       copyFileSync(cand.path, incoming, constants.COPYFILE_EXCL)
       chmodSync(incoming, 0o600)
@@ -812,7 +833,7 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
         warnings.push(`çapalar gönderilemedi (${errText(e)}); sunucu açılışta yeniden dener`)
       }
     }
-    return { ...base, status: 'restored', preRestoreBackup, chain: prepared.chain, marker, unexplained: prepared.unexplained, files, warnings }
+    return { ...base, status: 'restored', preRestoreBackup, chain: prepared.chain, marker, unexplained: prepared.unexplained, files, access: prepared.access, warnings }
   } finally {
     release()
     rmSync(incoming, { force: true })

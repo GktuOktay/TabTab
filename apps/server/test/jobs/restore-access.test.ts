@@ -1,0 +1,615 @@
+import { createHmac, randomBytes } from 'node:crypto'
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
+import type { FastifyInstance, InjectOptions } from 'fastify'
+import { afterEach, describe, expect, it } from 'vitest'
+import { generateToken } from '../../src/agents/token.js'
+import { buildApp } from '../../src/app.js'
+import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
+import { AuditService } from '../../src/audit/service.js'
+import { sha256Hex } from '../../src/auth/crypto.js'
+import { hashPassword } from '../../src/auth/password.js'
+import { restoreBackup, type RestoreDeps, type RestoreStep } from '../../src/backup/restore.js'
+import { BackupService } from '../../src/backup/service.js'
+import { domainClock } from '../../src/clock.js'
+import { openDatabase, type Db } from '../../src/db/connection.js'
+import { migrate } from '../../src/db/migrate.js'
+import { ulidIdGen } from '../../src/ids.js'
+import { runInline } from '../../src/jobs/worker.js'
+import { NotificationService } from '../../src/notifications/service.js'
+import { createServices } from '../../src/services.js'
+import { ADMIN, identityEnv, type Env, type Session } from '../auth/env.js'
+import { FakeAuthenticator } from '../auth/fake-authenticator.js'
+import { memoryLogger } from '../helpers.js'
+import { FakeAge } from './fake-age.js'
+
+// Spec 0024: geri yükleme, kapatılmış erişimi geri açmaz. Gerçek SQLite + HTTP `inject`; yalnız uydurma veri.
+// Akış: veri hazırla → yedek al → canlıda kapat/değiştir → geri yükle → geri yüklenen veritabanında HTTP ile dene.
+
+const P = '/api/v1'
+const PW = { old: ADMIN.password, next: 'yepyeni-parola-55-incir', attacker: 'saldirgan-parola-88-ceviz', third: 'bir-baska-parola-66-nar' }
+const PAST = '2026-11-01T00:00:00.000Z'
+const LATER = '2026-12-01T00:00:00.000Z'
+const hashes = new Map<string, Promise<string>>()
+const hashOf = (p: string): Promise<string> => hashes.get(p) ?? hashes.set(p, hashPassword(p)).get(p)!
+
+const cleanups: Array<() => unknown> = []
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!()
+})
+
+const sql = <T>(path: string, f: (db: Db) => T): T => {
+  const db = openDatabase(path)
+  try {
+    return f(db)
+  } finally {
+    db.close()
+  }
+}
+const run = (path: string, q: string, ...args: unknown[]): void => sql(path, (db) => void db.prepare(q).run(...args))
+const rows = (path: string, q: string, ...args: unknown[]): Array<Record<string, unknown>> => sql(path, (db) => db.prepare(q).all(...args) as Array<Record<string, unknown>>)
+const row = (path: string, q: string, ...args: unknown[]): Record<string, unknown> | undefined => rows(path, q, ...args)[0]
+/** Tek bir denetim satırı (servis işlem ister). */
+const record = (db: Db, audit: AuditService, recordId: string): void =>
+  db.transaction(() => void audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId, summary: recordId }))()
+
+/** Geri yüklenen veritabanı üzerinde yeni sunucu. */
+function serve(env: Env, path = env.path) {
+  const db = openDatabase(path)
+  const clock = env.clock
+  const dclock = domainClock(clock)
+  const ids = ulidIdGen(() => clock.now().getTime())
+  const mem = memoryLogger()
+  const audit = new AuditService({ db, clock: dclock, ids, spool: new MemoryAnchorSpool() })
+  const notifications = new NotificationService(db, dclock, ids)
+  const services = createServices({ db, config: env.config, clock: dclock, ids, logger: mem.logger, audit, notifications })
+  const app: FastifyInstance = buildApp({ config: env.config, logger: mem.logger, clock, services })
+  cleanups.push(async () => {
+    await app.close()
+    if (db.open) db.close()
+  })
+  const req = (method: InjectOptions['method'], url: string, o: { session?: Session | undefined; body?: unknown; bearer?: string; headers?: Record<string, string>; payload?: string } = {}) => {
+    const headers: Record<string, string> = { ...(o.headers ?? {}) }
+    if (method !== 'GET' && !o.bearer) headers.origin = env.config.origin
+    if (o.bearer) headers.authorization = `Bearer ${o.bearer}`
+    if (o.session) {
+      headers.cookie = `${env.config.sessionCookie.name}=${o.session.cookie}`
+      if (method !== 'GET') headers['x-csrf-token'] = o.session.csrf
+    }
+    const payload = o.payload ?? (o.body as object | undefined)
+    return app.inject({ method, url: `${P}${url}`, headers, ...(payload !== undefined ? { payload } : {}) })
+  }
+  const me = async (token: string): Promise<number> => (await req('GET', '/me', { bearer: token })).statusCode
+  const login = async (password: string) => {
+    env.clock.set(new Date(env.clock.now().getTime() + 61_000).toISOString()) // hız sınırı kovası
+    const res = await req('POST', '/auth/login', { body: { username: ADMIN.username, password } })
+    const session = res.statusCode === 200 ? { cookie: res.cookies.find((c) => c.name === env.config.sessionCookie.name)!.value, csrf: (res.json() as { csrfToken: string }).csrfToken } : undefined
+    return { status: res.statusCode, session }
+  }
+  const passkeyLogin = async (auth: FakeAuthenticator): Promise<number> => {
+    const o = await req('POST', '/auth/login/options', { body: {} })
+    const { nonce, options } = o.json() as { nonce: string; options: { challenge: string } }
+    return (await req('POST', '/auth/login/verify', { body: { nonce, assertion: auth.assertion(options.challenge) } })).statusCode
+  }
+  const useResetCode = async (code: string, newPassword: string): Promise<number> => (await req('POST', '/auth/password/reset', { body: { code, newPassword } })).statusCode
+  return { db, req, me, login, passkeyLogin, useResetCode, services, mem }
+}
+
+/** Süper adminli kurulum + yedek/geri yükleme. `env.db` yedeğe girecek veriyi hazırlar. */
+async function world() {
+  const env = identityEnv()
+  cleanups.push(env.close)
+  await env.seedAdmin()
+  env.db.prepare("UPDATE ceo_user SET password_changed_at = ? WHERE id = 'ceo'").run(PAST)
+  const age = new FakeAge()
+  const backupDir = join(env.dir, 'backups')
+  const anchors = join(env.dir, 'anchors')
+  const identity = join(env.dir, 'identity.txt')
+  mkdirSync(anchors)
+  writeFileSync(identity, 'AGE-SECRET-KEY-FAKE')
+  const logger = memoryLogger()
+  const ids = ulidIdGen(() => env.clock.now().getTime())
+  let file = ''
+
+  /** Ajan + token doğrudan DB'ye (passkey imzası akışı bu testin konusu değil). */
+  const agent = (id: string): void => void env.db.prepare('INSERT OR IGNORE INTO agent (id, display_name, created_at) VALUES (?, ?, ?)').run(id, id, PAST)
+  const token = (agentId = 'a1'): { id: string; raw: string } => {
+    agent(agentId)
+    const id = ids.next('tk')
+    const raw = generateToken(id)
+    env.db.prepare("INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES (?, ?, ?, 'ttk_x', '[\"read\"]', '[\"*\"]', ?, '2027-11-18T00:00:00.000Z')").run(id, agentId, sha256Hex(raw), PAST)
+    return { id, raw }
+  }
+
+  /** Yedeği alır ve o anki son denetim satırını çapa günlüğüne yazar. */
+  const backup = async (): Promise<string> => {
+    record(env.db, env.audit, 'x')
+    file = (await new BackupService({ dbPath: env.path, backupDir, clock: env.clock, encryptor: age, exec: runInline }).run()).file
+    anchor()
+    return file
+  }
+  const anchor = (seq?: number, hash?: string): void => {
+    const r = row(env.path, 'SELECT seq, hash, at, id FROM audit_event ORDER BY seq DESC LIMIT 1') as { seq: number; hash: string; at: string; id: string }
+    writeFileSync(join(anchors, '2026-11-18.log'), `${seq ?? r.seq} ${hash ?? r.hash} ${r.at} daily ${r.id} ${r.at}\n`)
+  }
+
+  const deps = (over: Partial<RestoreDeps> = {}): RestoreDeps => ({
+    file,
+    dbPath: env.path,
+    backupDir,
+    anchorsDir: anchors,
+    identityFile: identity,
+    decryptor: age,
+    encryptor: age,
+    clock: { ...domainClock(env.clock), nowDate: () => env.clock.now() },
+    ids,
+    logger: logger.logger,
+    ...over,
+  })
+  /** Sunucu durdurulur (bağlantı kapanır), geri yüklenir. */
+  const restore = async (over: Partial<RestoreDeps> = {}) => {
+    if (env.db.open) env.db.close()
+    const r = await restoreBackup(deps({ acceptLoss: true, acceptUnexplained: true, ...over }))
+    expect(r.status).toBe('restored')
+    return r
+  }
+  const setPassword = async (password: string, changedAt: string): Promise<void> => run(env.path, "UPDATE ceo_user SET password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", await hashOf(password), changedAt)
+  return { env, anchors, backup, anchor, deps, restore, token, agent, setPassword, logger }
+}
+type World = Awaited<ReturnType<typeof world>>
+
+/** İndekslenmeyen bir tabloda CHECK ihlali: `integrity_check` düşer, öbür tablolar okunur. */
+const corrupt = (path: string): void =>
+  sql(path, (db) => {
+    db.pragma('ignore_check_constraints = ON')
+    db.prepare("INSERT INTO runner_baseline (id, day, label, source, created_at) VALUES ('bozuk', 'x', 'x', 'bozuk', 'x')").run()
+    db.pragma('ignore_check_constraints = OFF')
+    expect(db.pragma('integrity_check', { simple: true })).not.toBe('ok')
+  })
+/** Ana dosya SQLite değil: açılmaz. */
+const garble = (path: string): void => {
+  for (const s of ['-wal', '-shm']) rmSync(path + s, { force: true })
+  const fd = openSync(path, 'r+')
+  writeSync(fd, Buffer.alloc(8192, 0x5a), 0, 8192, 0)
+  closeSync(fd)
+}
+const remove = (path: string): void => {
+  for (const s of ['', '-wal', '-shm']) rmSync(path + s, { force: true })
+}
+const breakChain = (path: string): void =>
+  sql(path, (db) => {
+    db.exec('DROP TRIGGER audit_no_update')
+    db.prepare("UPDATE audit_event SET summary = 'degistirildi' WHERE seq = 1").run()
+  })
+
+describe('spec 0024: oturumlar ve kodlar (AC-1)', () => {
+  it('yedekte açık oturum, sıfırlama/kayıt/kurtarma kodu ve passkey sorusu kayıpsız geri yüklemede de reddedilir; yeni kod çalışır', async () => {
+    const w = await world()
+    const sessions = [(await w.env.passwordLogin()).session!, (await w.env.passwordLogin()).session!, (await w.env.passwordLogin()).session!]
+    const reset = 'balden-kimor-zenal-hasur-pelar-dikon-fumer-gasis'
+    w.env.db.prepare('INSERT INTO password_reset_code (code_hash, created_at, expires_at) VALUES (?, ?, ?)').run(sha256Hex(`pwreset:${reset}`), PAST, '2027-01-01T00:00:00.000Z')
+    const enroll = w.env.services.codes.issue('enroll').code
+    const recovery = w.env.services.codes.issue('recovery').code
+    const auth = new FakeAuthenticator({ origin: w.env.config.origin, rpId: w.env.config.rpId })
+    const o = await w.env.req('POST', '/auth/login/options', { body: {} })
+    const challenge = o.json() as { nonce: string; options: { challenge: string } }
+    await w.backup()
+    const r = await w.restore()
+    expect(r).toMatchObject({ lost: 0, access: { verified: true, sessionsClosed: 3 } })
+    const s = serve(w.env)
+    for (const session of sessions) expect((await s.req('GET', '/me', { session })).statusCode).toBe(401)
+    expect(await s.useResetCode(reset, PW.next)).toBe(401)
+    for (const body of [{ enrollCode: enroll }, { recoveryCode: recovery }]) expect((await s.req('POST', '/auth/register/options', { body })).statusCode).toBe(401)
+    expect((await s.req('POST', '/auth/login/verify', { body: { nonce: challenge.nonce, assertion: auth.assertion(challenge.options.challenge) } })).statusCode).toBe(401)
+    for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) expect(row(w.env.path, `SELECT COUNT(*) c FROM ${t} WHERE used_at IS NULL AND ${t === 'webauthn_challenge' ? "created_at < '2026-11-18T10:00:30'" : '1'}`)).toEqual({ c: 0 })
+    expect((await s.req('POST', '/auth/register/options', { body: { recoveryCode: s.services.codes.issue('recovery').code } })).statusCode).toBe(200)
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.next)).toBe(204)
+  })
+})
+
+describe('spec 0024: açık passkey sorusu (AC-1)', () => {
+  it('yedekten önce açılan soru, kayıtlı passkey ile de reddedilir; yeni soru çalışır', async () => {
+    const w = await world()
+    const { auth } = await w.env.enroll()
+    const { nonce, options } = (await w.env.req('POST', '/auth/login/options', { body: {} })).json() as { nonce: string; options: { challenge: string } }
+    await w.backup()
+    await w.restore() // saat ilerlemez: sorunun süresi dolmamıştır
+    const s = serve(w.env)
+    expect((await s.req('POST', '/auth/login/verify', { body: { nonce, assertion: auth.assertion(options.challenge) } })).statusCode).toBe(401)
+    expect(await s.passkeyLogin(auth)).toBe(200)
+  })
+})
+
+describe('spec 0024: token ve ajanlar', () => {
+  it('AC-2: doğrulanmış eski veritabanında iptal ve duraklatmalar zaman ve nedeniyle taşınır, kapatılmayan açık kalır', async () => {
+    const w = await world()
+    const [a, h, d1, d2, i1, i2] = [w.token(), w.token(), w.token(), w.token('a2'), w.token(), w.token()]
+    const keep = w.token('a3') // yedekte duraklatılmış: kendi zaman ve nedenini korur
+    w.env.db.prepare('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?').run(PAST, 'once', i1.id)
+    w.env.db.prepare('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?').run(PAST, 'yedekte', keep.id)
+    await w.backup()
+    const db = openDatabase(w.env.path)
+    for (const [t, at, why] of [[a, '2026-11-18T11:00:00.000Z', 'sizdi'], [h, '2026-11-18T11:01:00.000Z', 'rotated']] as const) db.prepare('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?').run(at, why, t.id)
+    db.prepare('UPDATE agent_token SET token_hash = ? WHERE id = ?').run('f'.repeat(64), h.id) // özeti farklı olsa da iptal
+    db.prepare('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?').run('2026-11-18T11:02:00.000Z', 'bekle', d1.id)
+    db.prepare('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?').run('2026-11-18T11:03:00.000Z', 'x', keep.id)
+    db.prepare('UPDATE agent SET paused_at = ? WHERE id = ?').run('2026-11-18T11:04:00.000Z', 'a2')
+    db.close()
+    const r = await w.restore()
+    expect(r.access).toMatchObject({ verified: true, tokensOpen: 1, tokensRevoked: 2, tokensPaused: 2, tokensUnproven: 0 })
+    const s = serve(w.env)
+    for (const t of [a, h, d1, d2, i1, keep]) expect(await s.me(t.raw)).toBe(401)
+    expect(await s.me(i2.raw)).toBe(200)
+    const tk = (id: string) => row(w.env.path, 'SELECT revoked_at, revoked_reason, paused_at, paused_reason FROM agent_token WHERE id = ?', id)
+    expect(tk(a.id)).toMatchObject({ revoked_at: '2026-11-18T11:00:00.000Z', revoked_reason: 'sizdi' })
+    expect(tk(h.id)).toMatchObject({ revoked_at: '2026-11-18T11:01:00.000Z', revoked_reason: 'rotated' })
+    expect(tk(d1.id)).toMatchObject({ revoked_at: null, paused_at: '2026-11-18T11:02:00.000Z', paused_reason: 'bekle' })
+    expect(tk(d2.id)).toMatchObject({ revoked_at: null, paused_at: null })
+    expect(row(w.env.path, "SELECT paused_at FROM agent WHERE id = 'a2'")).toEqual({ paused_at: '2026-11-18T11:04:00.000Z' })
+    expect(tk(i1.id)).toMatchObject({ revoked_at: PAST, revoked_reason: 'once' })
+    expect(tk(keep.id)).toMatchObject({ paused_at: PAST, paused_reason: 'yedekte' })
+  })
+
+  const unproven: Array<[string, (w: World, t: { id: string }) => Partial<RestoreDeps> | void]> = [
+    ['eski veritabanı yok', (w) => remove(w.env.path)],
+    ['eski veritabanı açılmıyor', (w) => garble(w.env.path)],
+    ['eski veritabanı bozuk', (w) => corrupt(w.env.path)],
+    ['zincir uyuşmuyor', (w) => breakChain(w.env.path)],
+    ['çapa uyuşmuyor', (w) => w.anchor(2, 'f'.repeat(64))],
+    ['çapa klasörü ayarsız', () => ({ anchorsDir: undefined })],
+    ['çapa klasörü yok', (w) => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['çapa klasörü boş', (w) => rmSync(join(w.anchors, '2026-11-18.log'))],
+    [
+      'yedekle ortak denetim kaydı yok',
+      (w) => {
+        // Aynı token satırlarını taşıyan ama başka bir zincire sahip veritabanı.
+        sql(w.env.path, (db) => {
+          db.exec('DROP TRIGGER audit_no_delete')
+          db.exec('DELETE FROM audit_anchor; DELETE FROM audit_event')
+          record(db, new AuditService({ db, clock: domainClock(w.env.clock), ids: ulidIdGen(() => w.env.clock.now().getTime()) }), 'y')
+        })
+        w.anchor()
+      },
+    ],
+    ['denetim tablosu yok', (w) => run(w.env.path, 'DROP TABLE audit_event')],
+    ['token satırı yok', (w, t) => run(w.env.path, 'DELETE FROM agent_token WHERE id = ?', t.id)],
+    ['özet farklı', (w, t) => run(w.env.path, 'UPDATE agent_token SET token_hash = ? WHERE id = ?', 'e'.repeat(64), t.id)],
+    ['token sorgusu hata veriyor', (w) => run(w.env.path, 'ALTER TABLE agent_token RENAME COLUMN paused_reason TO baska')],
+    ['ajan sorgusu hata veriyor', (w) => run(w.env.path, 'ALTER TABLE agent RENAME COLUMN paused_at TO baska')],
+  ]
+  it.each(unproven)('AC-3: %s → açık token restore_unproven ile duraklar, "Devam" ile açılır', async (_name, spoil) => {
+    const w = await world()
+    const t = w.token()
+    await w.backup()
+    w.env.db.close() // sunucu kapalı: bozma, kapanışın WAL aktarımıyla ezilmesin
+    const over = spoil(w, t) ?? {}
+    const r = await w.restore(over)
+    expect(r.access).toMatchObject({ tokensOpen: 0, tokensPaused: 1, tokensUnproven: 1 })
+    expect(row(w.env.path, 'SELECT paused_reason FROM agent_token WHERE id = ?', t.id)).toEqual({ paused_reason: 'restore_unproven' })
+    const s = serve(w.env)
+    expect(await s.me(t.raw)).toBe(401)
+    const { session } = await s.login(PW.old)
+    expect((await s.req('POST', `/agents/a1/tokens/${t.id}:resume`, { session })).statusCode).toBe(204)
+    expect(await s.me(t.raw)).toBe(200)
+  })
+
+  it.each([
+    ['doğrulanmamış', (w: World) => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['bozuk', (w: World) => void corrupt(w.env.path)],
+  ])('AC-3: %s ama token tablosu okunan eski veritabanındaki iptal, iptal olarak taşınır', async (_n, spoil) => {
+    const w = await world()
+    const t = w.token()
+    await w.backup()
+    run(w.env.path, 'UPDATE agent_token SET revoked_at = ? WHERE id = ?', LATER, t.id)
+    const r = await w.restore(spoil(w) ?? {})
+    expect(r.access).toMatchObject({ verified: false, tokensRevoked: 1, tokensPaused: 0 })
+    expect(await serve(w.env).me(t.raw)).toBe(401)
+  })
+})
+
+describe('spec 0024: passkey (AC-4)', () => {
+  async function twoKeys() {
+    const w = await world()
+    const gone = await w.env.enroll()
+    const stays = new FakeAuthenticator({ origin: w.env.config.origin, rpId: w.env.config.rpId })
+    const o = await w.env.req('POST', '/auth/register/options', { session: gone.session, body: { password: ADMIN.password } })
+    const { nonce, options } = o.json() as { nonce: string; options: { challenge: string } }
+    expect((await w.env.req('POST', '/auth/register/verify', { session: gone.session, body: { nonce, attestation: stays.attestation(options.challenge) } })).statusCode).toBe(200)
+    await w.backup()
+    return { w, gone: gone.auth, stays }
+  }
+  const revoke = (w: World, a: FakeAuthenticator): void => run(w.env.path, 'UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', LATER, a.id)
+
+  const oldDbs: Array<[name: string, spoil: (w: World) => Partial<RestoreDeps> | void, unverified: number]> = [
+    ['doğrulanmış', () => {}, 0],
+    ['sağlam ama doğrulanmamış', (w) => ({ anchorsDir: join(w.env.dir, 'yok') }), 1],
+    ['bozuk ama okunan', (w) => corrupt(w.env.path), 1],
+  ]
+  it.each(oldDbs)('%s eski veritabanında silinen passkey reddedilir, silinmeyen girer', async (_n, spoil, unverified) => {
+    const { w, gone, stays } = await twoKeys()
+    revoke(w, gone)
+    const r = await w.restore(spoil(w) ?? {})
+    expect(r.access!.passkeysUnverified).toBe(unverified)
+    const s = serve(w.env)
+    expect(await s.passkeyLogin(gone)).toBe(401)
+    expect(await s.passkeyLogin(stays)).toBe(200)
+  })
+
+  it('kanıtlanamayan passkey açık kalır ve sayılır', async () => {
+    const { w, gone, stays } = await twoKeys()
+    remove(w.env.path)
+    expect((await w.restore()).access!.passkeysUnverified).toBe(2)
+    const s = serve(w.env)
+    expect(await s.passkeyLogin(gone)).toBe(200)
+    expect(await s.passkeyLogin(stays)).toBe(200)
+  })
+})
+
+describe('spec 0024: parola (AC-5, AC-6)', () => {
+  type Case = [name: string, prepare: (w: World) => Promise<Partial<RestoreDeps> | void>, state: string, works: string, rejected: string | null]
+  const changed = async (w: World): Promise<void> => w.setPassword(PW.next, LATER)
+  const cases: Case[] = [
+    ['doğrulanmış, şu anki daha yeni', (w) => changed(w), 'current', PW.next, PW.old],
+    ['doğrulanmış, değişmemiş', async () => {}, 'same', PW.old, null],
+    ['doğrulanmış, yedekteki daha yeni', (w) => w.setPassword(PW.next, '2026-10-01T00:00:00.000Z'), 'backup', PW.old, PW.next],
+    ['doğrulanmamış', async (w) => (await changed(w), { anchorsDir: join(w.env.dir, 'yok') }), 'unproven', PW.old, PW.next],
+    ['bozuk', async (w) => (await changed(w), corrupt(w.env.path)), 'unproven', PW.old, PW.next],
+    ['yok', async (w) => remove(w.env.path), 'unproven', PW.old, null],
+    ['kullanıcı adı farklı', async (w) => (await changed(w), run(w.env.path, "UPDATE ceo_user SET username = 'baska'")), 'unproven', PW.old, PW.next],
+  ]
+  it.each(cases)('%s: geçerli parolayla ilk deneme girer (yedekte kilit olsa da), sonra üretilen reset-password kodu çalışır', async (_n, prepare, state, works, rejected) => {
+    const w = await world()
+    w.env.db.prepare("UPDATE ceo_user SET failed_logins = 7, locked_until = '2027-01-01T00:00:00.000Z', last_failed_at = '2026-11-18T09:59:00.000Z' WHERE id = 'ceo'").run()
+    await w.backup()
+    const over = (await prepare(w)) ?? {}
+    expect((await w.restore(over)).access!.passwordState).toBe(state)
+    const s = serve(w.env)
+    expect((await s.login(works)).status).toBe(200)
+    if (rejected) expect((await s.login(rejected)).status).toBe(401)
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(204)
+    expect((await s.login(PW.third)).status).toBe(200)
+  })
+
+  it.each([
+    ['doğrulanmış', (): void => {}],
+    ['doğrulanmamış', (w: World): Partial<RestoreDeps> => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['bozuk ama okunan', (w: World): void => corrupt(w.env.path)],
+  ])('AC-7: ele geçirilme sırası, eski veritabanı %s: saldırganın parolası bir an bile geçmez', async (_n, spoil) => {
+    const w = await world()
+    await w.backup()
+    await w.setPassword(PW.attacker, LATER) // yedekten sonra saldırgan
+    const before = serve(w.env)
+    const attacker = (await before.login(PW.attacker)).session!
+    // 1) Parolayı kapat.
+    before.services.password.issueResetCode()
+    expect((await before.req('GET', '/me', { session: attacker })).statusCode).toBe(401)
+    expect((await before.login(PW.attacker)).status).toBe(401)
+    before.db.close()
+    // 2) Geri yükle.
+    const r = await w.restore(spoil(w) ?? {})
+    expect(r.access!.passwordState).toBe('closed')
+    const s = serve(w.env)
+    expect((await s.login(PW.attacker)).status).toBe(401)
+    expect((await s.login(PW.old)).status).toBe(401)
+    // 3) Yeni kod.
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(204)
+    expect((await s.login(PW.third)).status).toBe(200)
+  })
+
+  it('kod üretilip kullanılmadan alınan yedek: daha yeni parola yoksa parola kapalı kalır', async () => {
+    const w = await world()
+    w.env.services.password.issueResetCode()
+    await w.backup()
+    remove(w.env.path)
+    expect((await w.restore()).access!.passwordState).toBe('closed')
+  })
+})
+
+describe('spec 0024: webhook sırrı (AC-8)', () => {
+  const S0 = 'a'.repeat(64)
+  const S1 = 'b'.repeat(64)
+  const connect = (w: World, id: string, secret: string | null): void => {
+    w.env.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES (?, ?, 'x', '2026-11-01', '2026-12-01', ?, ?)").run(id, id.toUpperCase(), PAST, PAST)
+    w.env.db.prepare('INSERT INTO git_connection (id, project_id, repo_path, mode, webhook_secret, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(`gc-${id}`, id, `/yok/${id}`, secret ? 'webhook' : 'poll', secret, PAST, PAST)
+  }
+  const hook = async (s: ReturnType<typeof serve>, secret: string): Promise<number> => {
+    const payload = '{}'
+    return (await s.req('POST', '/projects/AA/git/webhook', { payload, headers: { 'content-type': 'application/json', 'x-tabtab-signature': `sha256=${createHmac('sha256', secret).update(payload).digest('hex')}`, 'x-github-event': 'ping' } })).statusCode
+  }
+  const cases: Array<[name: string, change: (w: World) => Partial<RestoreDeps> | void, old: number, current: number, cleared: number]> = [
+    ['şu anki sır yazılır', (w) => run(w.env.path, "UPDATE git_connection SET webhook_secret = ? WHERE id = 'gc-aa'", S1), 401, 204, 0],
+    ['değişmemiş sır sürer', () => {}, 204, 401, 0],
+    ['bağlantı kaldırılmış', (w) => run(w.env.path, "DELETE FROM git_connection WHERE id = 'gc-aa'"), 401, 401, 1],
+    ["poll'a çevrilmiş", (w) => run(w.env.path, "UPDATE git_connection SET mode = 'poll', webhook_secret = NULL WHERE id = 'gc-aa'"), 401, 401, 1],
+    ['doğrulanmamış', (w) => ({ anchorsDir: join(w.env.dir, 'yok') }), 401, 401, 1],
+  ]
+  it.each(cases)('%s', async (_n, change, oldStatus, currentStatus, cleared) => {
+    const w = await world()
+    connect(w, 'aa', S0)
+    connect(w, 'bb', null)
+    await w.backup()
+    const over = change(w) ?? {}
+    expect((await w.restore(over)).access!.webhooksCleared).toBe(cleared)
+    expect(row(w.env.path, "SELECT mode, webhook_secret FROM git_connection WHERE id = 'gc-bb'")).toEqual({ mode: 'poll', webhook_secret: null })
+    const s = serve(w.env)
+    expect(await hook(s, S0)).toBe(oldStatus)
+    expect(await hook(s, S1)).toBe(currentStatus)
+  })
+
+  it('silinen sırdan sonra bağlantıyı yeniden kaydetmek yeni sır verir; yalnız o geçer', async () => {
+    const w = await world()
+    connect(w, 'aa', S0)
+    await w.backup()
+    expect((await w.restore({ anchorsDir: join(w.env.dir, 'yok') })).access!.webhooksCleared).toBe(1)
+    const gitRoot = join(w.env.dir, 'repos')
+    const repoPath = join(gitRoot, 'aa')
+    mkdirSync(join(repoPath, '.git'), { recursive: true })
+    const s = serve({ ...w.env, config: { ...w.env.config, gitRoot } })
+    const { session } = await s.login(PW.old)
+    const saved = await s.req('PUT', '/projects/AA/git', { session, body: { repoPath, mode: 'webhook' } })
+    expect(saved.statusCode, saved.body).toBe(200)
+    const { webhookSecret } = saved.json() as { webhookSecret: string }
+    expect(await hook(s, webhookSecret)).toBe(204)
+    expect(await hook(s, S0)).toBe(401)
+  })
+})
+
+describe('spec 0024: onay kuralı ve runner (AC-9)', () => {
+  const rule = (path: string, scope: string, kind: string, mode: string): void => run(path, 'INSERT OR REPLACE INTO approval_policy (scope, kind, mode, updated_at) VALUES (?, ?, ?, ?)', scope, kind, mode, PAST)
+  const unrule = (path: string, scope: string, kind: string): void => run(path, 'DELETE FROM approval_policy WHERE scope = ? AND kind = ?', scope, kind)
+  const enabled = (path: string, v: boolean): void => run(path, "INSERT OR REPLACE INTO runner_setting (key, value) VALUES ('enabled', ?)", String(v))
+  const rules = (path: string) => rows(path, 'SELECT scope, kind, mode FROM approval_policy ORDER BY scope, kind').map((r) => `${String(r.scope)} ${String(r.kind)}=${String(r.mode)}`)
+
+  it.each([
+    ['satır false', (p: string) => enabled(p, false)],
+    ['satır yok', (p: string) => run(p, "DELETE FROM runner_setting WHERE key = 'enabled'")],
+  ])('sıkılaştırılan kural sıkı kalır, gevşetilen yedeğe döner, kapatılan runner kapalı kalır (%s)', async (_n, off) => {
+    const w = await world()
+    w.env.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES ('p1', 'AA', 'x', '2026-11-01', '2026-12-01', ?, ?)").run(PAST, PAST)
+    rule(w.env.path, '*', 'agent_project_create', 'auto')
+    rule(w.env.path, '*', 'external_message', 'auto')
+    rule(w.env.path, 'p1', 'git_tag', 'auto')
+    rule(w.env.path, '*', 'deploy', 'webauthn')
+    enabled(w.env.path, true)
+    await w.backup()
+    rule(w.env.path, '*', 'agent_project_create', 'session')
+    unrule(w.env.path, '*', 'external_message')
+    unrule(w.env.path, 'p1', 'git_tag')
+    rule(w.env.path, '*', 'deploy', 'session')
+    off(w.env.path)
+    const r = await w.restore()
+    expect(r.access).toMatchObject({ rulesKept: 3, runnerKept: true, rulesUnverified: false })
+    expect(rules(w.env.path)).toEqual(['* agent_project_create=session', '* deploy=webauthn', '* external_message=session', 'p1 git_tag=session'])
+    expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'false' })
+  })
+
+  it.each([
+    ['sağlam ama doğrulanmamış', (w: World) => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['bozuk ama okunan', (w: World) => void corrupt(w.env.path)],
+  ])('eski veritabanı %s olsa da sıkı kural ve kapalı runner korunur', async (_n, spoil) => {
+    const w = await world()
+    rule(w.env.path, '*', 'external_message', 'auto')
+    enabled(w.env.path, true)
+    await w.backup()
+    rule(w.env.path, '*', 'external_message', 'session')
+    enabled(w.env.path, false)
+    const r = await w.restore(spoil(w) ?? {})
+    expect(r.access).toMatchObject({ verified: false, rulesKept: 1, runnerKept: true, rulesUnverified: true })
+    expect(rules(w.env.path)).toEqual(['* external_message=session'])
+    expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'false' })
+  })
+
+  it('yedekte kapalı, sonra açılmış runner kapalıdır', async () => {
+    const w = await world()
+    enabled(w.env.path, false)
+    await w.backup()
+    enabled(w.env.path, true)
+    expect((await w.restore()).access!.runnerKept).toBe(false)
+    expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'false' })
+  })
+})
+
+/** Geri yüklemenin dokunduğu bütün satırlar. */
+const accessRows = (path: string) =>
+  Object.fromEntries(['session', 'password_reset_code', 'enroll_code', 'webauthn_challenge', 'agent', 'agent_token', 'webauthn_credential', 'ceo_user', 'git_connection', 'approval_policy', 'runner_setting'].map((t) => [t, rows(path, `SELECT * FROM ${t} ORDER BY 1`)]))
+
+describe('spec 0024: kesinti ve onay bekleme (AC-10)', () => {
+  async function prepared() {
+    const w = await world()
+    const t = w.token()
+    await w.env.passwordLogin()
+    w.env.services.codes.issue('enroll')
+    await w.backup()
+    run(w.env.path, 'UPDATE agent_token SET revoked_at = ? WHERE id = ?', LATER, t.id)
+    record(w.env.db, w.env.audit, 'z')
+    w.env.db.close()
+    const spoolDir = join(w.env.dir, 'spool')
+    mkdirSync(spoolDir)
+    return { w, spoolDir }
+  }
+  const stopAt = (at: RestoreStep) => (s: RestoreStep) => {
+    if (s === at) throw new Error(`kesinti ${at}`)
+  }
+
+  it.each(['verified', 'locked', 'pre_restore', 'files', 'prepared', 'marker'] as const)('%s adımında kesilirse canlı erişim satırları aynıdır', async (at) => {
+    const { w, spoolDir } = await prepared()
+    const before = accessRows(w.env.path)
+    await expect(restoreBackup(w.deps({ acceptLoss: true, spoolDir, onStep: stopAt(at) }))).rejects.toThrow(`kesinti ${at}`)
+    expect(accessRows(w.env.path)).toEqual(before)
+  })
+
+  it('swapped adımında kesilirse bütün kurallar uygulanmıştır; onay beklerken hiçbir şey değişmez', async () => {
+    const { w, spoolDir } = await prepared()
+    const before = accessRows(w.env.path)
+    const ask = await restoreBackup(w.deps({ spoolDir }))
+    expect(ask).toMatchObject({ status: 'needs_confirmation', access: null })
+    expect(accessRows(w.env.path)).toEqual(before)
+    await expect(restoreBackup(w.deps({ acceptLoss: true, spoolDir, onStep: stopAt('swapped') }))).rejects.toThrow('kesinti swapped')
+    expect(row(w.env.path, 'SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL')).toEqual({ c: 0 })
+    expect(row(w.env.path, 'SELECT COUNT(*) c FROM enroll_code WHERE used_at IS NULL')).toEqual({ c: 0 })
+    expect(row(w.env.path, 'SELECT revoked_at FROM agent_token')).toEqual({ revoked_at: LATER })
+    expect(row(w.env.path, "SELECT COUNT(*) c FROM audit_event WHERE action = 'restore'")).toEqual({ c: 1 })
+  })
+})
+
+describe('spec 0024: bildirim, denetim, sızıntı (AC-11)', () => {
+  it('kanıtsız durumda tek erişim bildirimi dört maddeyi taşır; denetim sayıları gerçek satırlarla aynı; hiçbir yerde sır yok', async () => {
+    const w = await world()
+    const [t1, t2] = [w.token(), w.token()]
+    await w.env.passwordLogin()
+    await w.env.enroll()
+    const key = w.env.db.prepare('SELECT id FROM webauthn_credential').get() as { id: string }
+    w.env.db.prepare("UPDATE webauthn_credential SET label = 'gizli-anahtar-etiketi'").run()
+    const secret = randomBytes(32).toString('hex')
+    w.env.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES ('p1', 'AA', 'x', '2026-11-01', '2026-12-01', ?, ?)").run(PAST, PAST)
+    w.env.db.prepare("INSERT INTO git_connection (id, project_id, repo_path, mode, webhook_secret, created_at, updated_at) VALUES ('g', 'p1', '/yok', 'webhook', ?, ?, ?)").run(secret, PAST, PAST)
+    const code = w.env.services.codes.issue('recovery').code
+    const passwordHash = (w.env.db.prepare('SELECT password_hash h FROM ceo_user').get() as { h: string }).h
+    await w.backup()
+    const r = await w.restore({ anchorsDir: join(w.env.dir, 'yok') })
+    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', webhooksCleared: 1, rulesKept: 0, runnerKept: false, rulesUnverified: false }
+    // Eski veritabanı sağlam ama doğrulanmamış: kurallar okundu, yine de "doğrulanamadı".
+    expect(r.access).toEqual({ ...access, rulesUnverified: true })
+    expect(row(w.env.path, "SELECT COUNT(*) c FROM agent_token WHERE paused_reason = 'restore_unproven'")).toEqual({ c: 2 })
+    const payload = JSON.parse(row(w.env.path, "SELECT payload_json p FROM audit_event WHERE action = 'restore'")!.p as string) as { access: unknown }
+    expect(payload.access).toEqual(r.access)
+    const notes = rows(w.env.path, "SELECT title, meta, to_path FROM notification WHERE title LIKE 'Geri yükleme: oturumlar%'")
+    expect(notes).toEqual([{ title: 'Geri yükleme: oturumlar kapatıldı, 2 token duraklatıldı', meta: 'yedekteki parola geçerli · 1 passkey doğrulanamadı · 1 webhook sırrı silindi · onay kuralları doğrulanamadı', to_path: '/ayarlar/ajanlar' }])
+    const seen = JSON.stringify([rows(w.env.path, "SELECT * FROM audit_event WHERE action = 'restore'"), rows(w.env.path, 'SELECT * FROM notification'), w.logger.lines, r.notes, r.warnings, r.access])
+    for (const value of [t1.raw, t2.raw, sha256Hex(t1.raw), code, sha256Hex(code), passwordHash, secret, 'gizli-anahtar-etiketi', key.id]) expect(seen).not.toContain(value)
+    expect(seen).not.toMatch(/\[redacted\]|\[gizli\]/)
+  })
+})
+
+describe('spec 0024: yanlış yedekten dönüş ve boş bilgisayar (AC-13)', () => {
+  it('pre-restore-* ile dönülünce sahip girer; iki yerde açık token çalışır, yalnız dönülende olan duraklar, iptaller kapalı', async () => {
+    const w = await world()
+    const [both, revoked] = [w.token(), w.token()]
+    await w.backup()
+    migrate(w.env.db)
+    const newer = w.token()
+    w.env.db.prepare('UPDATE agent_token SET revoked_at = ? WHERE id = ?').run(LATER, revoked.id)
+    const wrong = await w.restore()
+    expect(wrong.preRestoreBackup).toMatch(/pre-restore-/)
+    const back = await w.restore({ file: wrong.preRestoreBackup! })
+    expect(back.access).toMatchObject({ verified: true, tokensOpen: 1, tokensPaused: 1, tokensUnproven: 1 })
+    const s = serve(w.env)
+    expect((await s.login(PW.old)).status).toBe(200)
+    expect(await s.me(both.raw)).toBe(200)
+    expect(await s.me(newer.raw)).toBe(401)
+    expect(await s.me(revoked.raw)).toBe(401)
+  })
+
+  it('boş bilgisayara yüklemede bütün açık token duraklar, yedekteki parola geçer', async () => {
+    const w = await world()
+    const [a, b] = [w.token(), w.token()]
+    await w.backup()
+    const path = join(w.env.dir, 'yeni', 'tabtab.db')
+    const r = await w.restore({ dbPath: path })
+    expect(r.access).toMatchObject({ verified: false, tokensPaused: 2, tokensUnproven: 2, passwordState: 'unproven' })
+    const s = serve(w.env, path)
+    expect((await s.login(PW.old)).status).toBe(200)
+    expect([await s.me(a.raw), await s.me(b.raw)]).toEqual([401, 401])
+    expect(readFileSync(path).subarray(0, 15).toString()).toBe('SQLite format 3')
+  })
+})
