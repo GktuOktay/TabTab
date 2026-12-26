@@ -122,7 +122,7 @@ describe('CB-9 baştan kurma', () => {
     const r = cli('yeni', ['restore', m![1]!, '--identity', join(dir, 'key')])
     expect(r.status, r.stderr).toBe(0)
     expect(r.stderr.trim().split('\n').at(-1)).toMatch(new RegExp(`^restore ok: seq=\\d+ lost=0 preRestoreBackup=- files=${shas.size} written=${shas.size} present=0 missing=0$`))
-    expect(counts('yeni')).toEqual({ ...before, audit_event: before.audit_event! + 1, audit_anchor: before.audit_anchor! + 1 })
+    expect(counts('yeni')).toEqual({ ...before, audit_event: before.audit_event! + 1, audit_anchor: before.audit_anchor! + 1, notification: before.notification! + 1 })
     expect(readdirSync(join(dir, 'yeni', 'backups'))).toEqual([])
 
     const dst = await serve(env('yeni'))

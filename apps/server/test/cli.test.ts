@@ -117,6 +117,7 @@ describe('cli.js', () => {
     const code = r.stdout.trim()
     expect(code.split('-')).toHaveLength(8)
     expect(r.stderr).not.toContain(code)
+    expect(r.stderr).toContain('Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın.')
     expect(run(['reset-password'], env).status).toBe(0)
     const db2 = openDatabase(join(dir, 'x.db'), { readonly: true })
     try {
@@ -190,6 +191,88 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
     expect(l.slice(0, 3)).toEqual(['UYARI: bu yedekte 2 dosya yok; kayıtları duruyor, içerikleri açılmaz', '  belge-0.pdf', '  belge-1.pdf'])
     expect(l.at(-1)).toMatch(/^restore ok: seq=0 lost=0 preRestoreBackup=\S+\.db\.age files=2 written=0 present=0 missing=2$/)
   })
+
+  it('restore: erişim satırları `restore ok:` öncesinde; sıfırlı durumda yalnız ilk ve son satır; hiçbir çıktıda sır yok (spec 0024 AC-11)', () => {
+    const s = setup()
+    const secrets = ['ttk_gizli-token-degeri', 'a'.repeat(64), 'b'.repeat(64), 'scrypt$1$1$1$gizlituz$gizliozet', 'gizli-etiket']
+    const [tokenValue, tokenHash, hook, passwordHash, label] = secrets as [string, string, string, string, string]
+    const at = '2026-11-01T00:00:00.000Z'
+    const exec = (sql: string, ...args: unknown[]): void => s.q((db) => void db.prepare(sql).run(...args))
+    const output: string[] = []
+    const cli = (args: string[]) => {
+      const r = run(args, s.env)
+      output.push(r.stderr)
+      return r
+    }
+    const backup = (): string => {
+      expect(run(['recover'], s.env).status).toBe(0) // yedekte bir denetim satırı
+      const last = s.q((db) => db.prepare('SELECT seq, hash, at, id FROM audit_event ORDER BY seq DESC LIMIT 1').get()) as { seq: number; hash: string; at: string; id: string }
+      writeFileSync(join(s.dir, 'anchors', '2026-11-18.log'), `${last.seq} ${last.hash} ${last.at} daily ${last.id} ${last.at}\n`)
+      rmSync(join(s.dir, 'b'), { recursive: true, force: true })
+      expect(cli(['backup']).status).toBe(0)
+      return join(s.dir, 'b', readdirSync(join(s.dir, 'b')).find((f) => f.startsWith('daily-'))!)
+    }
+    /** `restore ok:` satırından önceki erişim bloğu. */
+    const restore = (file: string): string[] => {
+      const r = cli(['restore', file, '--identity', join(s.dir, 'key'), '--accept-loss', '--accept-unexplained'])
+      expect(r.status, r.stderr).toBe(0)
+      const l = lines(r)
+      expect(l.at(-1)).toMatch(/^restore ok: /)
+      return l.slice(l.findIndex((x) => x.startsWith('Erişim:')), -1)
+    }
+    const last = 'Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döndü; gözden geçirin.'
+
+    expect(restore(backup())).toEqual(['Erişim: 0 oturum kapatıldı. Token: 0 açık kaldı, 0 iptal, 0 duraklatıldı.', last])
+
+    exec("INSERT INTO ceo_user (id, display_name, created_at, username, password_hash, password_changed_at) VALUES ('ceo', 'CEO', ?, 'ceo', ?, ?)", at, passwordHash, at)
+    exec("INSERT INTO agent (id, display_name, created_at) VALUES ('a1', 'a1', ?)", at)
+    exec("INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES ('t1', 'a1', ?, ?, '[\"read\"]', '[\"*\"]', ?, '2099-01-01T00:00:00.000Z')", tokenHash, tokenValue, at)
+    exec("INSERT INTO webauthn_credential (id, public_key, label, created_at) VALUES ('k1', x'00', ?, ?)", label, at)
+    exec("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES ('p1', 'AA', 'x', '2026-11-01', '2026-12-01', ?, ?)", at, at)
+    exec("INSERT INTO git_connection (id, project_id, repo_path, mode, webhook_secret, created_at, updated_at) VALUES ('g1', 'p1', '/yok', 'webhook', ?, ?, ?)", hook, at, at)
+    exec("INSERT INTO runner_setting (key, value) VALUES ('enabled', 'true')")
+    exec("INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES ('*', 'deploy', 'session', ?)", at)
+    // İki veritabanında aynı parola: parola satırı yazılmaz.
+    expect(restore(backup())).toEqual(['Erişim: 0 oturum kapatıldı. Token: 1 açık kaldı, 0 iptal, 0 duraklatıldı.', last])
+
+    const file = backup()
+    exec("UPDATE ceo_user SET password_hash = 'scrypt$2$2$2$x$y', password_changed_at = '2026-11-02T00:00:00.000Z'")
+    exec("UPDATE approval_policy SET mode = 'webauthn'")
+    exec("UPDATE runner_setting SET value = 'false'")
+    expect(restore(file)).toEqual([
+      'Erişim: 0 oturum kapatıldı. Token: 1 açık kaldı, 0 iptal, 0 duraklatıldı.',
+      'Parola: şu anki parola korundu. Hesabınız ele geçirildiyse reset-password çalıştırın.',
+      '1 onay kuralı şu anki daha sıkı haliyle korundu.',
+      'Runner kapalı tutuldu.',
+      last,
+    ])
+
+    const second = backup()
+    exec("UPDATE ceo_user SET password_changed_at = '2026-10-01T00:00:00.000Z', password_hash = 'scrypt$3$3$3$x$y'")
+    expect(restore(second)).toContain('Parola: yedekteki parola daha yeni, o geçerli.')
+
+    const third = backup()
+    rmSync(join(s.dir, 'anchors', '2026-11-18.log'))
+    expect(restore(third)).toEqual([
+      'Erişim: 0 oturum kapatıldı. Token: 0 açık kaldı, 0 iptal, 1 duraklatıldı.',
+      'UYARI: 1 token\'ın hâlâ açık olduğu kanıtlanamadı, duraklatıldı. Ayarlar > Ajanlar\'dan "Devam" ile açın.',
+      'UYARI: 1 passkey doğrulanamadı ve açık bırakıldı. Ayarlar > Güvenlik\'ten gözden geçirin.',
+      'UYARI: Parola: yedekteki parola geçerli. Yedekten sonra değiştirdiyseniz ESKİ parola yeniden çalışır; reset-password çalıştırın.',
+      'UYARI: 1 git bağlantısının webhook sırrı silindi; bağlantıyı yeniden kaydedip yeni sırrı alın.',
+      'UYARI: Onay kuralları ve runner ayarı doğrulanamadı; "Devam" demeden önce gözden geçirin.',
+      last,
+    ])
+
+    const fourth = backup()
+    expect(cli(['reset-password']).status).toBe(0)
+    expect(restore(fourth)).toContain('Parola kapalı: reset-password çalıştırın.')
+
+    // Onay isteyen ve hata veren çıktılar da dahil.
+    writeFileSync(join(s.dir, 'anchors', '2026-11-18.log'), `999 ${'c'.repeat(64)} 2026-11-18T10:00:00Z daily 01KAAAAAAAAAAAAAAAAAAAAAAA 2026-11-18T10:00:30Z\n`)
+    expect(cli(['restore', fourth, '--identity', join(s.dir, 'key')]).status).toBe(1)
+    expect(cli(['restore', join(s.dir, 'yok'), '--identity', join(s.dir, 'key')]).status).toBe(1)
+    for (const value of secrets) expect(output.join('\n')).not.toContain(value)
+  }, 120_000) // ~20 alt süreç
 
   it('restore: onay isteyen çıktı nedenini ve kanıtsız kabul yolunu önceden söyler; --accept-loss ve --accept-unexplained uçtan uca', () => {
     const s = setup()

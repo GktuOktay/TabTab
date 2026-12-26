@@ -5,6 +5,7 @@ import { DATA_SOURCE } from '../../repo'
 import { Button, Card, ConfirmDialog, EmptyState, Input, Modal, PasswordInput, pushFlag } from '../../ui'
 import { fullDate } from '../../mocks/format'
 import { createMockSecurityApi, DEVICE_LABEL, securityApi, type CredentialItem, type SecurityApi } from './securityApi'
+import { RESET_CMD_DOCKER, RESET_CMD_STACK } from '../auth/loginCopy'
 import './dashboard.css'
 
 let mock: SecurityApi | undefined
@@ -128,7 +129,7 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
       </p>
       <Card aria-labelledby="sec-pw">
         <h2 id="sec-pw" className="dash-card-h u-font-size-14">Parolayı değiştir</h2>
-        <p className="subtle">Mevcut parolanız gerekir. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır. Parolanızı unutursanız sunucuda <code>./stack tabtab reset-password</code> çalıştırın.</p>
+        <p className="subtle">Mevcut parolanız gerekir. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır. Parolanızı unutursanız sunucuda <code>{RESET_CMD_DOCKER}</code> çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>).</p>
         <form className="u-display-grid_gap-12 sec-form" onSubmit={(e) => { e.preventDefault(); void changePassword() }}>
           <PasswordInput label="Mevcut parola" value={curPw} onChange={(e) => setCurPw(e.target.value)} autoComplete="current-password" />
           <div className="sec-pw-new">

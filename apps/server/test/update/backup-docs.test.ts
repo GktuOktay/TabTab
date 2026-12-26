@@ -48,3 +48,43 @@ describe('0021 yedek rehberi (CB-14)', () => {
     for (const p of ['docs/kilavuz/kurulum.md', 'deploy/README.md', 'docs/mimari/ADR-0011-yedek-bicimi.md']) expect(read(p), p).not.toMatch(/AGE-SECRET-KEY-1[0-9A-Z]{20,}/)
   })
 })
+
+describe('0024 geri yükleme rehberi (AC-14)', () => {
+  const kurulum = read('docs/kilavuz/kurulum.md')
+  const sss = read('docs/kilavuz/sss.md')
+  const api = read('docs/kilavuz/api-anahtarlari.md')
+  const section = (md: string, id: string): string => md.split(`{#${id}}`)[1]?.split(/^#{2,3} /m)[0] ?? ''
+  const has = (text: string, keys: string[]): void => {
+    for (const k of keys) expect(text, k).toContain(k)
+  }
+  const item3 = ['çapa toplayıcı hiç çalışmadıysa', '**Devam** ile aç', 'tanımadığını iptal et']
+  const items1to4 = ['Yeniden giriş yaparsın', 'veritabanı okunabiliyorsa', 'veritabanı doğrulanırsa', 'token ve passkey gelmez', ...item3, 'yedekteki parola geçerli', 'Parola kapalı']
+  const closes = 'eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır'
+
+  it('kurulum.md#geri-yukleme: madde 1-7', () => {
+    has(section(kurulum, 'geri-yukleme'), [
+      ...items1to4,
+      'cli.js reset-password', './stack reset-password',
+      '--identity /tmp/age-identity --accept-loss', './stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key --accept-loss',
+      '10 dakika içinde kullan', '4. adım: gözden geçir', 'yeniden kaydet',
+      'spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner', 'iki kez yapılır', 'Güvenlik',
+      '1.2.0 ve öncesinde bu korumalar yoktur', 'yeniden iptal et', 'yeniden sil', 'Onay kurallarını sıkılaştırdıysan',
+      'Önce passkey\'leri kontrol et', 'Saldırganın passkey\'i varsa sen silene kadar giriş yapabilir.',
+      'Duraklattığın ajanları yeniden duraklat; runner\'ı kapattıysan yeniden kapat.',
+    ])
+    expect(section(kurulum, 'sorun-giderme')).toContain(closes)
+  })
+
+  it('sss.md: madde 1-4, kurulum bağlantısı, parola uyarısı; api-anahtarlari.md: madde 3', () => {
+    has(section(sss, 'yedek-geri'), [...items1to4, '/yardim/kurulum#geri-yukleme'])
+    expect(section(sss, 'passkey-kayip')).toContain(closes)
+    has(section(api, 'sizdi'), item3)
+  })
+
+  it('başlık çapaları aynı', () => {
+    const anchors = (md: string): string => [...md.matchAll(/^#{2,4} .*\{#([\w-]+)\}/gm)].map((m) => m[1]).join(' ')
+    expect(anchors(kurulum)).toBe('ozet tek-komut yedek geri-yukleme passkey claude guncelleme sorun-giderme port gereksinimler yerel-derleme admin mimari colima ca imzali-guncelleme dis-bildirim verify-boundary sorun-giderme-ek')
+    expect(anchors(sss)).toBe('passkey passkey-kayip ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri runner sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
+    expect(anchors(api)).toBe('olusturma saklama dondurme sizdi denetim turler kaynaklar saklama-ayrinti otomatik webhook rest openapi')
+  })
+})

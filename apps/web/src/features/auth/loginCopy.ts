@@ -15,3 +15,7 @@ export const COPY = {
   or: 'ya da',
   footLocal: 'Bu masa kendi makinenizde çalışır.',
 } as const
+
+/** Parola sıfırlama komutu: kök kurulum (`docker compose`) ve `./stack` kurulumu. */
+export const RESET_CMD_DOCKER = 'docker compose exec tabtab node apps/server/dist/cli.js reset-password'
+export const RESET_CMD_STACK = './stack tabtab reset-password'

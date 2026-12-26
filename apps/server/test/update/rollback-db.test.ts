@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { FileAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { AuditService } from '../../src/audit/service.js'
 import { verifyAnchors, verifyChain } from '../../src/audit/verify.js'
+import { generateToken } from '../../src/agents/token.js'
+import { buildApp } from '../../src/app.js'
+import { sha256Hex } from '../../src/auth/crypto.js'
 import { restoreBackup, type RestoreDeps } from '../../src/backup/restore.js'
+import { NotificationService } from '../../src/notifications/service.js'
+import { createServices } from '../../src/services.js'
+import { memoryLogger, testConfig } from '../helpers.js'
 import { domainClock } from '../../src/clock.js'
 import { openDatabase } from '../../src/db/connection.js'
 import { DEFAULT_MIGRATIONS_DIR, migrate, MigrationError } from '../../src/db/migrate.js'
@@ -20,6 +26,7 @@ import { NEW, OLD, REPO } from './fakes.js'
 // Çalışma zamanı (docker) sahte; veritabanı işlemleri üretimdeki kodun kendisi (migrate, VACUUM INTO, restoreBackup).
 
 const cleanups: Array<() => void> = []
+const token = generateToken('01KTTTTTTTTTTTTTTTTTTTTTTT')
 afterEach(() => {
   while (cleanups.length) cleanups.pop()!()
 })
@@ -205,5 +212,42 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
       expect(verifyAnchors(db, anchorsDir, { spoolDir })).toMatchObject({ ok: true, acceptedLosses: [{ fromSeq: 6, toSeq: 6, state: 'accepted', unproven: false }] })
     })
     expect(readdirSync(filesDir)).toEqual(['dokunma'])
+  })
+
+  it('spec 0024 AC-12: yeni şemalı doğrulanmış eski veritabanıyla açık token açık, bakımda değişen parola geçerli, kapatılan oturum kapalı kalır', async () => {
+    const s = setup('CREATE TABLE extra_t (x INTEGER); ALTER TABLE agent_token ADD COLUMN extra TEXT;')
+    const [spoolDir, anchorsDir] = ['spool', 'anchors'].map((n) => join(s.e.dir, n)) as [string, string]
+    for (const d of [spoolDir, anchorsDir]) mkdirSync(d)
+    const at = '2026-11-01T00:00:00.000Z'
+    s.inspect((db) => {
+      db.prepare("INSERT INTO ceo_user (id, display_name, created_at, username, password_hash, password_changed_at) VALUES ('ceo', 'CEO', ?, 'ceo', 'scrypt$eski', ?)").run(at, at)
+      db.prepare("INSERT INTO session (id_hash, created_at, last_seen_at, expires_at, csrf_token_hash) VALUES ('s1', ?, ?, '2099-01-01T00:00:00.000Z', 'c')").run(at, at)
+      db.prepare("INSERT INTO agent (id, display_name, created_at) VALUES ('a1', 'a1', ?)").run(at)
+      db.prepare("INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES ('t1', 'a1', ?, 'p', '[\"read\"]', '[\"*\"]', ?, '2099-01-01T00:00:00.000Z')").run(sha256Hex(token), at)
+    })
+    const last = s.inspect((db) => db.prepare('SELECT seq, hash, at, id FROM audit_event ORDER BY seq DESC LIMIT 1').get()) as { seq: number; hash: string; at: string; id: string }
+    writeFileSync(join(anchorsDir, '2026-11-18.log'), `${last.seq} ${last.hash} ${last.at} daily ${last.id} ${last.at}\n`)
+    s.ports.extra = { spoolDir, anchorsDir }
+    s.ports.healthy = false
+    const migrateOk = s.ports.migrate.bind(s.ports)
+    s.ports.migrate = async () => {
+      await migrateOk()
+      s.inspect((db) => db.prepare("UPDATE ceo_user SET password_hash = 'scrypt$yeni', password_changed_at = '2026-11-18T09:00:00.000Z'").run())
+    }
+    expect((await s.go()).status).toBe('rolled_back')
+    s.inspect((db) => {
+      expect(tableExists(db, 'extra_t')).toBe(false)
+      expect(db.prepare('SELECT password_hash h FROM ceo_user').get()).toEqual({ h: 'scrypt$yeni' })
+      expect(db.prepare('SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL').get()).toEqual({ c: 0 })
+    })
+    const db = openDatabase(s.e.path)
+    cleanups.push(() => db.close())
+    const config = testConfig()
+    const clock = domainClock(s.e.clock)
+    const { logger } = memoryLogger()
+    const services = createServices({ db, config, clock, ids: s.e.ids, logger, audit: new AuditService({ db, clock, ids: s.e.ids }), notifications: new NotificationService(db, clock, s.e.ids) })
+    const app = buildApp({ config, logger, clock: s.e.clock, services })
+    cleanups.push(() => void app.close())
+    expect((await app.inject({ method: 'GET', url: '/api/v1/me', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200)
   })
 })

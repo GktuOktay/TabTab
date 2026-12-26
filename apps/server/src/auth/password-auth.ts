@@ -7,7 +7,7 @@ import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
 import { safeEqual } from './crypto.js'
-import { dummyVerify, hashPassword, passwordIssue, verifyPassword } from './password.js'
+import { DISABLED_HASH, dummyVerify, hashPassword, passwordIssue, verifyPassword } from './password.js'
 import type { RequestCtx } from './identity.js'
 import { SessionService, type CreatedSession } from './sessions.js'
 import { codeHash, generateCode, normalizeCode } from './words.js'
@@ -165,7 +165,8 @@ export class PasswordAuthService {
   async login(input: { username: string; password: string }, previousSession: string | null, ctx: RequestCtx): Promise<CreatedSession> {
     const u = this.user()
     this.assertNotLocked(u)
-    const known = u?.password_hash != null && u.username !== null && u.username === input.username.trim().toLowerCase()
+    // Kapalı parolada da sahte doğrulama koşar: yanıt süresi kullanıcı adını ya da kapalı olduğunu sızdırmaz.
+    const known = u?.password_hash != null && u.password_hash !== DISABLED_HASH && u.username !== null && u.username === input.username.trim().toLowerCase()
     let ok = false
     if (known) ok = await verifyPassword(input.password, u!.password_hash!)
     else await dummyVerify(input.password)
@@ -176,6 +177,7 @@ export class PasswordAuthService {
     }
     return this.d.db
       .transaction(() => {
+        this.assertUnchanged(u!.password_hash)
         this.d.db.prepare("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'").run()
         if (previousSession) this.d.sessions.revoke(previousSession)
         const s = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
@@ -183,6 +185,11 @@ export class PasswordAuthService {
         return s
       })
       .immediate()
+  }
+
+  /** scrypt sürerken parola kapatıldıysa ya da değiştiyse (`reset-password`) istek düşer; yazma işleminin içinde çağrılır. */
+  private assertUnchanged(hash: string | null | undefined): void {
+    if (this.user()?.password_hash !== hash) throw unauthenticated()
   }
 
   /** Oturumlu işlemler için parola yeniden doğrulaması (passkey ekleme). Başarısızlık sayaca girer. */
@@ -200,6 +207,7 @@ export class PasswordAuthService {
   /** Ayarlar > Güvenlik: mevcut parola şart; başarıda diğer oturumlar düşer. */
   async changePassword(input: { currentPassword: string; newPassword: string }, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<void> {
     if (!principal.sessionId) throw unauthenticated()
+    const verifiedHash = this.user()?.password_hash
     await this.reauth(input.currentPassword, ctx)
     const username = this.username() ?? undefined
     const issue = passwordIssue(input.newPassword, username)
@@ -210,6 +218,7 @@ export class PasswordAuthService {
     const sessionId = principal.sessionId
     this.d.db
       .transaction(() => {
+        this.assertUnchanged(verifiedHash)
         this.d.db.prepare("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL WHERE id = 'ceo'").run(hash, now)
         const dropped = this.d.sessions.revokeAll(sessionId)
         this.d.audit.append({ principal, action: 'changePassword', recordType: 'ceo_user', recordId: 'ceo', summary: 'Parola değiştirildi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
@@ -217,15 +226,18 @@ export class PasswordAuthService {
       .immediate()
   }
 
-  /** Host CLI `reset-password`: tek kullanımlık kod (10 dk). Önceki kullanılmamış kodlar geçersiz olur. */
+  /** Host CLI `reset-password`: tek kullanımlık kod (10 dk). Önceki kullanılmamış kodlar geçersiz olur; aynı işlemde parola kapanır, oturumlar sonlanır. */
   issueResetCode(): { code: string; expiresAt: string } {
     const code = generateCode()
     const now = this.d.clock.nowIso()
     const expiresAt = new Date(Date.parse(now) + RESET_TTL_MS).toISOString()
     this.d.db
       .transaction(() => {
+        if (!this.user()?.password_hash) throw new Error('süper admin yok')
         this.d.db.prepare('UPDATE password_reset_code SET used_at = ? WHERE used_at IS NULL').run(now)
         this.d.db.prepare('INSERT INTO password_reset_code (code_hash, created_at, expires_at) VALUES (?, ?, ?)').run(codeHash(`pwreset:${code}`), now, expiresAt)
+        this.d.db.prepare("UPDATE ceo_user SET password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(DISABLED_HASH, now)
+        this.d.sessions.revokeAll()
       })
       .immediate()
     return { code, expiresAt }

@@ -71,6 +71,11 @@ export interface LossPlan {
   needsAcceptUnexplained: boolean
   /** `--accept-loss` yeter ama işaret yazılmaz, 503 sürer; `--accept-unexplained` verilirse kanıtsız işaret yazılır. */
   oldUnproven: boolean
+  /**
+   * Eski veritabanı "Doğrulanmış" (spec 0024): bütünlük + denetim tablosu + çapa klasörü + günlükle eşleşen en az bir çapa + yedekle
+   * ortak kayıt + temiz denetim. `oldUnproven` tek başına yetmez.
+   */
+  verified: boolean
   /** Verilen bayraklarla yazılacak işaret; yazılmayacaksa null. */
   marker: { base: number; top: number; unproven: boolean } | null
   /** Onay isteyen çıktıda gösterilecek gerekçeler. */
@@ -87,7 +92,7 @@ export interface LossPlan {
 export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: AnchorSources, acceptUnexplained: boolean): LossPlan {
   const unreadable = old.state === 'unreadable'
   const unreadableNote = old.state === 'unreadable' && old.logOnly ? 'ana veritabanı dosyası yok ya da boş, ama ona işlenmemiş kayıtlar (-wal) duruyor; kayıp sayısı en az değerdir' : 'mevcut veritabanı okunamıyor; kayıp sayısı en az değerdir'
-  const none: LossPlan = { lost: 0, atLeast: unreadable, logTopSeq: null, needsAcceptLoss: unreadable, needsAcceptUnexplained: false, oldUnproven: unreadable, marker: null, notes: unreadable ? [unreadableNote, SERVER_UNVERIFIED] : [], cautions: unreadable ? [SERVER_UNVERIFIED] : [] }
+  const none: LossPlan = { lost: 0, atLeast: unreadable, logTopSeq: null, needsAcceptLoss: unreadable, needsAcceptUnexplained: false, oldUnproven: unreadable, verified: false, marker: null, notes: unreadable ? [unreadableNote, SERVER_UNVERIFIED] : [], cautions: unreadable ? [SERVER_UNVERIFIED] : [] }
   if (!s.anchorsDir) return none
 
   const readable = old.state === 'ok' && hasAuditTable(old.db) ? old.db : null
@@ -118,6 +123,7 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
 
   let clean: boolean
   let lostUnprovenMarker = false
+  let verified = false
   const notes: string[] = []
   if (unreadable) {
     clean = false
@@ -131,6 +137,8 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
     if (!clean) notes.push(c.chain.ok ? 'mevcut veritabanı çapa günlüğüyle uyuşmuyor' : `mevcut veritabanının denetim zinciri bozuk (seq ${c.chain.brokenAtSeq})`)
     const at = candidate.prepare('SELECT 1 FROM audit_event WHERE seq = ? AND hash = ?')
     lostUnprovenMarker = c.anchors.excusedByUnproven.some((m) => at.get(m.seq, m.hash) === undefined)
+    const inOld = readable.prepare('SELECT 1 FROM audit_event WHERE seq = ? AND hash = ?')
+    verified = clean && common > 0 && readAnchorLog(s.anchorsDir).lines.some((l) => inOld.get(l.seq, l.hash) !== undefined)
   }
   const needsAcceptUnexplained = check.branch?.requiresAcceptUnexplained === true
   if (check.branch) notes.push('yedek, daha önce geride bırakılmış bir kola ait')
@@ -149,6 +157,7 @@ export function planLoss(candidate: Db, old: OldDb, check: CandidateCheck, s: An
     needsAcceptLoss,
     needsAcceptUnexplained,
     oldUnproven: !clean,
+    verified,
     marker: mark ? { base, top: Math.max(b.top, base, prevMarkerTop), unproven: !clean || needsAcceptUnexplained || lostUnprovenMarker } : null,
     notes,
     cautions,

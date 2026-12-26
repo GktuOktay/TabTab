@@ -77,6 +77,8 @@ Saklanan yedekler: son 3 gün, 1 hafta önceki ve 1 ay önceki. Yenisi gelince e
 
 Önce gizli yedek anahtarının dosyasını bul (örnek: `~/tabtab-backup.key`). Anahtar yoksa yedek açılamaz.
 
+> ⚠️ Hesabın ele geçirildiği için geri yüklüyorsan **önce** aşağıdaki "Hesabın ele geçirildiyse" adımlarını oku. İlk adım geri yüklemeden öncedir.
+
 **Kökteki kurulum (`docker compose`):**
 
 Var olan verinin üzerine geri yüklerken yalnız `tabtab` servisini durdur, `docker compose down` kullanma. Her geri yüklemeden ve her yinelemeden önce `docker compose ps` ile `anchor` servisinin "Up" yazdığına bak; değilse `docker compose up -d anchor` yaz ve 1 dakika bekle.
@@ -124,6 +126,63 @@ Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o ye
 
 **Bir dosya eksik çıkarsa:** Aynı dosyayı yeniden yükle. Dosya bozuksa önce diskteki halini kenara al. Kaynağı yoksa eski bir `.full.age` yedeğinden al: `age -d` ile aç, `unzip` ile içinden dosyayı çıkar. Sonraki yedek yine `full` olur.
 
+**Geri yüklemeden sonra:**
+
+- Yeniden giriş yaparsın.
+- Şu anki veritabanı okunabiliyorsa, iptal ettiğin token ve sildiğin passkey kapalı kalır. Yeni parolan ise ancak o veritabanı doğrulanırsa geçer.
+- Yedekten sonra oluşturduğun token ve passkey gelmez. Yenisini oluştur.
+- Token'lar duraklamış olabilir (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir). Ayarlar > **Ajanlar**'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
+- Çıktı "yedekteki parola geçerli" derse ve parolayı sonradan değiştirdiysen, ya da "Parola kapalı" derse `reset-password` çalıştır (komut: aşağıda, [Sorun giderme](#sorun-giderme) tablosunda).
+- Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner. Gözden geçir.
+- Onay gerektiren bir iş passkey istiyorsa ve passkey'in yoksa Ayarlar > **Güvenlik**'ten ekle ya da onay kuralını değiştir.
+
+> ⚠️ Daha önce yapılmış bir işi yeniden onaylama. İş iki kez yapılır.
+
+**Hesabın ele geçirildiyse** sırayla dört adım:
+
+**1. adım: parolayı kapat.** Komut eski parolayı hemen kapatır ve bütün oturumları sonlandırır.
+
+```sh
+# Kökteki kurulum
+docker compose exec tabtab node apps/server/dist/cli.js reset-password
+# ./stack ile kurduysan
+./stack reset-password
+```
+
+**2. adım: geri yükle.** `--accept-loss` gerekir, çünkü 1. adım yeni bir denetim kaydı yazar. Kökteki kurulumda önce `anchor` servisine bak (yukarıda):
+
+```sh
+docker compose stop tabtab
+docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" tabtab \
+  node apps/server/dist/cli.js restore /backups/daily-YYYYMMDD.full.age --identity /tmp/age-identity --accept-loss
+docker compose up -d
+```
+
+`./stack` ile kurduysan:
+
+```sh
+./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key --accept-loss
+```
+
+**3. adım: yeni kod üret ve 10 dakika içinde kullan.** 1. adımdaki komutu yeniden çalıştır. Çıkan kodu giriş ekranındaki "Parolamı unuttum" sayfasına yaz.
+
+**4. adım: gözden geçir.** Önce passkey'leri kontrol et, tanımadığını sil. Saldırganın passkey'i varsa sen silene kadar giriş yapabilir. Sonra ajanlara ve token'lara bak, tanımadığını sil ya da iptal et. En son webhook'lu git bağlantısını yeniden kaydet.
+
+> ⚠️ Geri yükleme 1. adımın kodunu geçersiz kılar. Kapalı parola, şu anki veritabanı okunabiliyorsa kapalı kalır. Okunamıyorsa ya da 1. adımı atladıysan, geçerli parola 3. adıma kadar çalışır.
+
+**Eski sürümle geri yüklediysen:**
+
+> ⚠️ **1.2.0 ve öncesinde bu korumalar yoktur.** O sürümle geri yüklediysen:
+
+- `reset-password` ile yeni parola koy.
+- İptal ettiğin ya da duraklattığın token'ları yeniden iptal et. Emin değilsen hepsini iptal edip yenisini üret.
+- Sildiğin passkey'leri yeniden sil.
+- Webhook kullanıyorsan git bağlantısını yeniden kaydet.
+- Onay kurallarını sıkılaştırdıysan yeniden ayarla.
+- Duraklattığın ajanları yeniden duraklat; runner'ı kapattıysan yeniden kapat.
+
+İmzalı güncelleme başarısız olup geri dönerse geri yüklemeyi güncellemeden önceki sürüm yapar. 1.2.0 ya da öncesinden güncellerken o geri dönüşte bu korumalar yoktur; yukarıdaki adımları uygula.
+
 ## :user-check: Passkey (isteğe bağlı) {#passkey}
 
 Parola yeter. Passkey zorunlu değildir. İstersen Ayarlar > **Güvenlik**'ten eklersin.
@@ -157,7 +216,7 @@ Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `back
 
 **Eski sürüme dönmek:**
 
-Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0'da veritabanı değişikliği yok.
+Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0 ve 1.2.1'de veritabanı değişikliği yok.
 
 1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
 2. `docker compose up -d --no-build tabtab` yaz.
@@ -169,16 +228,16 @@ Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalm
 
 | Ne oluyor | Ne yap |
 |---|---|
-| Sayfa açılmıyor | `docker compose ps` yaz. Hepsi "running" olmalı. Değilse komutu yeniden çalıştır. |
-| Parolamı unuttum | `./stack tabtab reset-password` çalıştır. Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. |
-| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `./stack tabtab setup-code` çalıştır. Çıkan kodu yaz. |
+| Sayfa açılmıyor | `docker compose ps` yaz. Hepsi listede olmalı ve durumu "Up" ile başlamalı. Değilse `docker compose up -d --build` komutunu yeniden çalıştır. |
+| Parolamı unuttum | `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır. |
+| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `docker compose exec tabtab cat /data/setup-code.txt` çalıştır (`./stack` ile kurduysan `./stack tabtab setup-code`). Çıkan kodu yaz. |
 | Port 7300 dolu | Teknik ayrıntıdaki "Port" bölümüne bak. |
-| Her şey karışık | `./stack tabtab doctor` salt okunur bir kontrol yapar. Neyin eksik olduğunu yazar. |
+| Her şey karışık | `docker compose ps` yaz, sonra `http://localhost:7300/readyz` adresini aç. `ready` yazmıyorsa sorunlu kontrolün adını gösterir. `./stack` ile kurduysan `./stack tabtab doctor` yaz: salt okunur bir kontrol yapar, neyin eksik olduğunu yazar. |
 
 :::details Teknik ayrıntı
 ### Port, TLS ve çapa {#port}
 
-- **Port:** varsayılan `7300`. Değiştirmek için: `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`.
+- **Port:** varsayılan `7300`. Değiştirmek için kökteki kurulumda `.env` dosyasına `TABTAB_PORT=7400` yaz, sonra `docker compose up -d`; adres `http://localhost:7400` olur. `./stack` ile kurduysan: `TABTAB_PORT=7400 TABTAB_LOCAL=1 ./stack up`.
 - **TLS (isteğe bağlı):** `deploy/pki` hazırsa `docker compose --profile tls up -d`. `.env` içine `TABTAB_ORIGIN=https://tabtab.home.arpa` ve `TABTAB_RP_ID=tabtab.home.arpa` yaz.
 - **Çapa:** olay zincirinin kanıtını tutan ayrı bir konteynerdir. Haftalık özeti (`tabtab-anchors` hacmindeki `weekly-*.txt`) başka bir yere kopyala.
 - Eski `./stack` yığınıyla aynı anda çalıştırma. Aynı portları kullanırlar. Tam liste: `deploy/README.md`.
@@ -246,7 +305,7 @@ TABTAB_NTFY_TOPIC=tabtab-gizli-konu
 TABTAB_NTFY_TOKEN_FILE=/run/secrets/tabtab/ntfy-token
 ```
 
-Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `./stack up`. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
+Sır dosyalarını `compose.override.yaml` içinde `tabtab` servisine `volumes: ["./secrets:/run/secrets/tabtab:ro"]` ile bağla (`chmod 600`). Sonra `docker compose up -d`. `./stack` ile kurduysan ayarları `release.env` dosyasına yaz, `./secrets:/run/secrets/tabtab:ro` satırını `tabtab` servisinin `volumes` listesine ekle (`deploy/compose.yaml`; `TABTAB_LOCAL=1` ile kurduysan `deploy/compose.local.yaml`), sonra kurarken kullandığın `./stack up` komutunu yeniden çalıştır. Dışarı yalnız bildirim başlığı ve bağlantısı gider. E-posta en fazla 10 dakikada bir özet olarak gelir.
 
 ### Sınırı doğrulama {#verify-boundary}
 
