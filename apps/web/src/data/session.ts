@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DATA_SOURCE, repo, type Session } from '../repo'
 import { keys } from './keys'
@@ -33,14 +34,15 @@ function useHttpSession(): SessionState {
     retry: (n, e) => (e as { rateLimited?: boolean }).rateLimited === true && n < 6,
     retryDelay: (n) => Math.min(10_000, 1_000 * 2 ** n),
   })
-  const refresh = () => void qc.invalidateQueries({ queryKey: keys.me })
+  const refresh = useCallback(() => void qc.invalidateQueries({ queryKey: keys.me }), [qc])
   const logout = async () => {
     await repo.auth.logout()
     qc.removeQueries({ predicate: (x) => x.queryKey[0] !== keys.me[0] })
     qc.setQueryData(keys.me, null)
   }
   if (q.isPending) return { status: 'loading', session: null, refresh, logout }
-  if (q.isError) return { status: 'error', session: null, error: q.error.message, refresh, logout }
+  // Açık oturumdayken yeniden okuma hatası (ağ, 5xx) ekranı değiştirmez (spec-0025 REQ-15: anahtar ekranı kaybolmasın); 401 veri `null` yapar.
+  if (q.isError && !q.data) return { status: 'error', session: null, error: q.error.message, refresh, logout }
   return { status: q.data ? 'authenticated' : 'unauthenticated', session: q.data, refresh, logout }
 }
 

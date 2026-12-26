@@ -60,11 +60,11 @@ export interface AuthRepo {
   /** İsteğe bağlı: passkey ile giriş (options -> WebAuthn -> verify). */
   loginWithPasskey(): Promise<Result<void>>
   /** İlk süper admin (kurulum sihirbazı adım 1); oturum açar. `setupCode`: loopback dışından gelirken sunucu günlüğündeki kod. */
-  setupAdmin(input: { username: string; password: string; setupCode?: string }): Promise<Result<void>>
+  setupAdmin(input: { username: string; password: string; setupCode?: string }): Promise<Result<{ recoveryKey: string }>>
   /** Ayarlar > Güvenlik: mevcut parola şart. */
   changePassword(currentPassword: string, newPassword: string): Promise<Result<void>>
-  /** Host CLI `reset-password` kodu ile yeni parola; oturum açmaz. */
-  resetPassword(code: string, newPassword: string): Promise<Result<void>>
+  /** Kurtarma anahtarı ya da host CLI `reset-password` kodu ile yeni parola; oturum açmaz, yeni anahtarı döner. */
+  resetPassword(code: string, newPassword: string): Promise<Result<{ recoveryKey: string }>>
   /** Eski yol (host CLI kayıt kodu): ilk passkey. Arayüz kullanmaz; ADR-0008 sonrası isteğe bağlı. */
   enroll(enrollCode: string): Promise<Result<void>>
   /** Kurtarma: kurtarma kodu + yeni passkey; oturum açmaz (§20.4). */

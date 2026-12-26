@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { KeyRound, Pencil, Plus } from 'lucide-react'
-import { useCustomerView } from '../../data'
+import { useCustomerView, useSession } from '../../data'
 import { DATA_SOURCE } from '../../repo'
 import { Button, Card, ConfirmDialog, EmptyState, Input, Modal, PasswordInput, pushFlag } from '../../ui'
 import { fullDate } from '../../mocks/format'
-import { createMockSecurityApi, DEVICE_LABEL, securityApi, type CredentialItem, type SecurityApi } from './securityApi'
-import { RESET_CMD_DOCKER, RESET_CMD_STACK } from '../auth/loginCopy'
+import { createMockSecurityApi, DEVICE_LABEL, securityApi, type CredentialItem, type KeyStatus, type SecurityApi } from './securityApi'
+import { RK, SEC_KEY } from '../auth/loginCopy'
+import { RecoveryKey } from '../auth/RecoveryKey'
 import './dashboard.css'
 
 let mock: SecurityApi | undefined
@@ -30,6 +31,89 @@ function StrengthMeter({ value }: { value: string }) {
       <span className="pw-bars" aria-hidden="true"><i /><i /><i /><i /></span>
       <span className="pw-meter-t small">{label}</span>
     </div>
+  )
+}
+
+/**
+ * Kurtarma anahtarı kartı (spec-0025). Anahtar yalnız bu bileşenin durumunda tutulur (sorgu önbelleğine girmez);
+ * devam düğmesine kadar kart içinde kalır, durum okuması onu kaldırmaz.
+ */
+function KeyCard({ api }: { api: SecurityApi }) {
+  const { refresh } = useSession()
+  const [status, setStatus] = useState<KeyStatus | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [issued, setIssued] = useState<string | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const refocus = useRef(false)
+
+  useEffect(() => {
+    let live = true
+    void api.keyStatus().then((r) => {
+      if (!live) return
+      if (r.ok) return setStatus(r.data)
+      setLoadFailed(true)
+      // 401: oturum yeniden okunur; gerçekten düştüyse AuthGate girişi açar.
+      if (r.status === 401) refresh()
+    })
+    return () => {
+      live = false
+    }
+  }, [api, attempt, refresh])
+  useEffect(() => {
+    if (issued !== null || !refocus.current) return
+    refocus.current = false
+    heading.current?.focus()
+  }, [issued])
+
+  const showError = (message: string) => {
+    setErr(message)
+    form.current?.querySelector('input')?.focus()
+  }
+  const create = async () => {
+    if (!pw) return showError(SEC_KEY.pwRequired)
+    setBusy(true)
+    setErr('')
+    const r = await api.createKey(pw)
+    setBusy(false)
+    if (!r.ok) {
+      if (r.status === 401) refresh()
+      return showError(r.reason)
+    }
+    setPw('')
+    setStatus({ exists: true, createdAt: r.data.createdAt })
+    setIssued(r.data.recoveryKey)
+  }
+
+  if (issued !== null)
+    return (
+      <Card>
+        <RecoveryKey recoveryKey={issued} continueLabel={RK.continue} onDone={() => { refocus.current = true; setIssued(null) }} />
+      </Card>
+    )
+  return (
+    <Card role="region" aria-labelledby="sec-key">
+      <h2 ref={heading} tabIndex={-1} id="sec-key" className="dash-card-h u-font-size-14">{SEC_KEY.title}</h2>
+      {status ? (
+        <form ref={form} className="u-display-grid_gap-12 sec-form" onSubmit={(e) => { e.preventDefault(); void create() }}>
+          <p className="subtle u-margin-0">{status.exists ? SEC_KEY.created(status.createdAt ? fullDate(status.createdAt) : '-') : SEC_KEY.none}</p>
+          {status.exists && <p className="u-margin-0">{SEC_KEY.replaceWarn}</p>}
+          <PasswordInput label="Mevcut parola" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" error={err || undefined} />
+          <div><Button type="submit" variant={status.exists ? 'secondary' : 'primary'} loading={busy}>{status.exists ? SEC_KEY.renew : SEC_KEY.create}</Button></div>
+        </form>
+      ) : loadFailed ? (
+        <div className="dash-warn" role="alert">
+          <span>{SEC_KEY.loadError}</span>
+          <Button size="sm" onClick={() => { setLoadFailed(false); setAttempt((n) => n + 1) }}>{SEC_KEY.retry}</Button>
+        </div>
+      ) : (
+        <p role="status" className="subtle">{SEC_KEY.loading}</p>
+      )}
+    </Card>
   )
 }
 
@@ -127,9 +211,10 @@ export function SecurityTab({ api }: { api?: SecurityApi }) {
       <p className="subtle u-margin-0">
         Giriş parolayladır; giriş, imza ve onaylar oturumunuzla yapılır. Passkey isteğe bağlı bir ek yöntemdir: kaydedilirse girişte seçenek olarak çıkar ve politikalarda &quot;passkey ile onay&quot; kipi kullanılabilir.
       </p>
+      <KeyCard api={a} />
       <Card aria-labelledby="sec-pw">
         <h2 id="sec-pw" className="dash-card-h u-font-size-14">Parolayı değiştir</h2>
-        <p className="subtle">Mevcut parolanız gerekir. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır. Parolanızı unutursanız sunucuda <code>{RESET_CMD_DOCKER}</code> çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>).</p>
+        <p className="subtle">Mevcut parolanız gerekir. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır. {SEC_KEY.forgotHint}</p>
         <form className="u-display-grid_gap-12 sec-form" onSubmit={(e) => { e.preventDefault(); void changePassword() }}>
           <PasswordInput label="Mevcut parola" value={curPw} onChange={(e) => setCurPw(e.target.value)} autoComplete="current-password" />
           <div className="sec-pw-new">

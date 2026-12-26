@@ -1,4 +1,4 @@
-import { Credential, RegisterOptionsResponse, RegisterVerifyResponse, z } from '@tabtab/api-contract'
+import { Credential, RecoveryKeyResponse, RecoveryKeyStatus, RegisterOptionsResponse, RegisterVerifyResponse, z } from '@tabtab/api-contract'
 import { HttpClient } from '../../repo/http-client'
 import { webauthnCreate, webauthnError } from '../../repo/webauthn'
 import { fail, succeed, type Result } from '../../repo/types'
@@ -10,7 +10,12 @@ export type CredentialItem = z.infer<typeof Credential>
 export type DeviceType = CredentialItem['deviceType']
 export const DEVICE_LABEL: Record<DeviceType, string> = { platform: 'Bu cihaz (dahili)', phone: 'Telefon', security_key: 'Güvenlik anahtarı', unknown: 'Bilinmiyor' }
 
+export type KeyStatus = z.infer<typeof RecoveryKeyStatus>
+
 export interface SecurityApi {
+  keyStatus(): Promise<Result<KeyStatus>>
+  /** Mevcut parolayla kurtarma anahtarı oluşturur ya da yeniler; anahtar yalnız bu yanıtta gelir. */
+  createKey(password: string): Promise<Result<z.infer<typeof RecoveryKeyResponse>>>
   list(): Promise<Result<CredentialItem[]>>
   /** Parolayı değiştirir (mevcut parola şart); diğer oturumlar düşer. */
   changePassword(currentPassword: string, newPassword: string): Promise<Result<void>>
@@ -25,6 +30,12 @@ const List = z.array(Credential)
 
 export function createSecurityApi(client: HttpClient): SecurityApi {
   return {
+    keyStatus: () => client.request('GET', '/auth/recovery-key', { schema: RecoveryKeyStatus }),
+    async createKey(password) {
+      // Yanlış parola 401 döner: girişe atılmamalı (noRedirect).
+      const r = await client.request('POST', '/auth/recovery-key', { body: { password }, schema: RecoveryKeyResponse, secret: true, noRedirect: true })
+      return !r.ok && r.code === 'unauthenticated' && r.status === 401 ? fail('unauthenticated', 'Mevcut parola hatalı.', 401) : r
+    },
     list: () => client.request('GET', '/credentials', { schema: List }),
     async changePassword(currentPassword, newPassword) {
       // Yanlış mevcut parola 401 döner: oturum düşmüş sayılıp girişe atılmamalı (noRedirect).
@@ -63,7 +74,13 @@ export const securityApi = (): SecurityApi => (shared ??= createSecurityApi(new 
 export function createMockSecurityApi(): SecurityApi {
   let items: CredentialItem[] = []
   let n = 0
+  let createdAt: string | undefined
   return {
+    keyStatus: () => Promise.resolve(succeed(createdAt ? { exists: true, createdAt } : { exists: false })),
+    createKey() {
+      createdAt = new Date().toISOString()
+      return Promise.resolve(succeed({ recoveryKey: 'örnek anahtar yalnız deneme için sekiz sözcük burada', createdAt }))
+    },
     list: () => Promise.resolve(succeed([...items])),
     changePassword: (cur, next) => Promise.resolve(cur === next ? fail('validation_failed', 'Yeni parola eskisiyle aynı olamaz.', 422) : succeed(undefined)),
     add(_password, label) {
