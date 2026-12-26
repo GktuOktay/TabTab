@@ -118,9 +118,9 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => shutdown('SIGINT'))
 
   await app.listen({ host: config.host, port: config.port })
-  // ADR-0008: süper admin yokken, LAN ele geçirmeye karşı tek kullanımlık kurulum kodu günlüğe basılır (loopback'ten kod gerekmez).
+  // ADR-0008, spec-0025: süper admin yokken tek kullanımlık kurulum kodu günlüğe basılır (boş kurulumda bu bilgisayardan kod gerekmez).
   const setupCode = services.password.setupCode()
-  if (setupCode) logger.warn(`İlk kurulum: süper admin yalnız bu makineden ya da şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic). Kod ayrıca ${config.dataDir}/setup-code.txt dosyasındadır.`)
+  if (setupCode) logger.warn(`İlk kurulum: boş kurulumda bu bilgisayardan kod gerekmez; diğer her durumda süper admin şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic). Kod ayrıca ${config.dataDir}/setup-code.txt dosyasındadır.`)
 }
 
 main().catch((err: unknown) => {

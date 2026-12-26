@@ -47,6 +47,8 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "POST /auth/logout": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/password": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/password/reset": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
+  "GET /auth/recovery-key": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
+  "POST /auth/recovery-key": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/register/options": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/register/verify": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],
   "POST /auth/setup-admin": ['exempt', "oturum/kimlik doğrulama: proje kaydı değil"],

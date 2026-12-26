@@ -262,7 +262,8 @@ describe('AC-7 yeniden verme ve iptal', () => {
     expect((await e.req('GET', '/me', { session: sess(d2) })).statusCode).toBe(200)
     const e2 = local()
     const { session: s1 } = await e2.enroll()
-    const s2 = (await e2.setupAdmin()).session!
+    // passkey kaydı veritabanını boş olmaktan çıkarır: kurulum kodu şart (spec-0025)
+    const s2 = (await e2.setupAdmin({ setupCode: e2.services.password.setupCode()! })).session!
     expect((await e2.req('GET', '/me', { session: s1 })).statusCode).toBe(200)
     expect((await e2.req('GET', '/me', { session: s2 })).statusCode).toBe(200)
   })

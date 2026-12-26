@@ -46,7 +46,7 @@ describe('spec-0018 AC-11 migration içeriği', () => {
     const e3601 = b.entries.find((e) => e.tag === '3601_archive_align')!
     expect(e3600).toBeDefined()
     expect(e3601).toBeDefined()
-    expect(b.entries.map((e) => e.idx).filter((i) => i >= 3600)).toEqual([3600, 3601])
+    expect(b.entries.map((e) => e.idx).filter((i) => i >= 3600 && i < 3700)).toEqual([3600, 3601])
     const s0 = strip(e3600.sql)
     expect(s0).toHaveLength(5)
     expect(s0.every((s) => /^CREATE INDEX /.test(s))).toBe(true)

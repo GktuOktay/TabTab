@@ -9,6 +9,7 @@ import {
   SetupAdminRequest,
   LoginOptionsRequest,
   LoginVerifyRequest,
+  RecoveryKeyRequest,
   CustomerViewRequest,
   RegisterOptionsRequest,
   RegisterVerifyRequest,
@@ -19,7 +20,6 @@ import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { RateLimiters } from '../http/rate-limit.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
-import { isLoopbackIp } from './password-auth.js'
 import { clear as clearSessionCookie, issue as issueSessionCookie } from './session-cookie.js'
 
 // Kimlik uçları (spec-0001 §8.2 "Sistem ve kimlik", §10, §20.4; ADR-0008 parola girişi): /auth/*, /me, /credentials, /sign/options.
@@ -37,6 +37,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     await verifyHourLimit(request, key)
   }
 
+  const socketIp = (request: FastifyRequest): string => request.raw.socket.remoteAddress ?? ''
+
   /* ----- parola girişi ve süper admin (ADR-0008) ----- */
   app.get('/auth/status', { config: { auth: 'public' } }, async (request, reply) => {
     await optionsLimit(request, `ip:${request.ip}`)
@@ -45,7 +47,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     // canonicalOrigin yalnız yerel kipte (REQ-7); sabit yapılandırma değeri, istemci girdisi yansıtılmaz (REQ-11).
     return AuthStatus.parse({
       adminExists,
-      setupCodeRequired: !adminExists && !isLoopbackIp(request.ip),
+      setupCodeRequired: !adminExists && !password.codelessSetup(deps.config, request.ip, socketIp(request)),
       passkeyLogin: identity.activeCredentialCount() > 0,
       ...(deps.config.localMode ? { canonicalOrigin: deps.config.origin } : {}),
     })
@@ -54,14 +56,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
   app.post('/auth/setup-admin', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
     await verifyBuckets(request, `ip:${request.ip}`)
     const body = parse(SetupAdminRequest, request.body)
-    // LAN ele geçirmeye karşı: loopback ya da sunucu günlüğündeki kurulum kodu. Hata gövdesi neden söylemez (kod oracle'ı yok).
-    const access = password.setupAccess(request.ip, body.setupCode)
+    // LAN ele geçirmeye karşı: boş kurulumda izinli adres ya da sunucu günlüğündeki kurulum kodu. Hata gövdesi neden söylemez (kod oracle'ı yok).
+    const access = password.setupAccess(deps.config, request.ip, socketIp(request), body.setupCode)
     if (access === 'admin_exists') throw new AppError(409, 'admin_exists', 'Admin exists', 'The super admin already exists.')
     if (access !== 'ok') throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
-    const created = await password.createAdmin({ username: body.username, password: body.password }, ctxOf(request))
+    const created = await password.createAdmin(body, ctxOf(request))
     setup.markAdminDone()
     issueSessionCookie(reply, deps.config, created.id)
-    return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken })
+    return reply.header('cache-control', 'no-store').send({ csrfToken: created.csrfToken, recoveryKey: created.recoveryKey })
   })
 
   app.post('/auth/login', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
@@ -81,12 +83,27 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     return reply.code(204).send()
   })
 
-  /** Host CLI `reset-password` kodu ile (oturum gerekmez): yeni parola, tüm oturumlar düşer. */
+  /** Kurtarma anahtarı ya da host CLI `reset-password` kodu ile (oturum gerekmez): yeni parola, tüm oturumlar düşer, yeni anahtar. */
   app.post('/auth/password/reset', { config: { auth: 'public', csrf: false } }, async (request, reply) => {
     await verifyBuckets(request, `ip:${request.ip}`)
     const body = parse(ResetPasswordRequest, request.body)
-    await password.resetPassword(body, ctxOf(request))
-    return reply.code(204).send()
+    const issued = await password.resetPassword(body, ctxOf(request))
+    return reply.header('cache-control', 'no-store').send(issued)
+  })
+
+  /* ----- kurtarma anahtarı (spec-0025) ----- */
+  app.get('/auth/recovery-key', { config: { auth: 'any', hiddenInCustomerView: true } }, async (request, reply) => {
+    ceoOf(request)
+    reply.header('cache-control', 'no-store')
+    return password.recoveryKeyStatus()
+  })
+
+  app.post('/auth/recovery-key', { config: { auth: 'any', hiddenInCustomerView: true } }, async (request, reply) => {
+    const p = ceoOf(request)
+    await verifyBuckets(request, `ip:${request.ip}`)
+    const body = parse(RecoveryKeyRequest, request.body)
+    const issued = await password.createRecoveryKey(body.password, p, ctxOf(request))
+    return reply.header('cache-control', 'no-store').send(issued)
   })
 
   /* ----- passkey kaydı (isteğe bağlı) ----- */

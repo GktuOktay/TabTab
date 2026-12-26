@@ -18,6 +18,9 @@ services:
       TABTAB_RP_ID: localhost
       # Docker, 127.0.0.1 yayınında bağlantıyı ağ geçidi adresinden (172.30.0.1) gösterir; ajan (MCP) yerel istemciden gelir.
       TABTAB_BEARER_SOURCES: 127.0.0.1,::1,172.30.0.1
+      # Boş kurulumda bu bilgisayardan (yayın portunun ağ geçidi) kurulum kodu istenmez.
+      # Port 127.0.0.1 dışında bir adrese yayınlanacaksa bu satır KALDIRILMALIDIR (ağdaki başka cihaz hesabı açabilir).
+      TABTAB_SETUP_OPEN_SOURCE: 172.30.0.1
       # Oturum boşta kalma süresi (saat); varsayılan 12.
       TABTAB_SESSION_IDLE_HOURS: ${TABTAB_SESSION_IDLE_HOURS:-12}
     volumes: !override

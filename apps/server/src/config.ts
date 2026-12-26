@@ -67,6 +67,11 @@ const schema = z.object({
     .transform((s) => s.split(',').map((p) => p.trim()).filter(Boolean))
     .refine((l) => l.length > 0 && l.every(isIpOrCidr), { message: 'TABTAB_BEARER_SOURCES: adres ya da CIDR listesi olmalı' })
     .default(['127.0.0.1', '::1']),
+  /** spec-0025: yerel kipte boş kuruluma loopback dışında kodsuz izin verilen TEK adres (Docker ağ geçidi). Yerel kip dışında etkisizdir. */
+  TABTAB_SETUP_OPEN_SOURCE: z
+    .string()
+    .refine((s) => isIP(s) !== 0 && !s.includes('%'), { message: 'TABTAB_SETUP_OPEN_SOURCE: tek bir IP adresi olmalı (liste ya da CIDR değil)' })
+    .optional(),
   TABTAB_DATA_DIR: z.string().min(1).default('/data'),
   /** Dosya deposu (B3, içerik adresli); boşsa `<DATA_DIR>/files`. */
   TABTAB_FILES_DIR: z.string().min(1).optional(),
@@ -164,6 +169,7 @@ export type Config = Readonly<{
   rpId: string
   trustedProxy: string[]
   bearerSources: string[]
+  setupOpenSource?: string
   dataDir: string
   dbFile: string
   filesDir: string
@@ -248,6 +254,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rpId: v.TABTAB_RP_ID ?? new URL(v.TABTAB_ORIGIN).hostname,
     trustedProxy: v.TABTAB_TRUSTED_PROXY,
     bearerSources: v.TABTAB_BEARER_SOURCES,
+    ...(v.TABTAB_SETUP_OPEN_SOURCE !== undefined ? { setupOpenSource: v.TABTAB_SETUP_OPEN_SOURCE } : {}),
     dataDir: v.TABTAB_DATA_DIR,
     dbFile: v.TABTAB_DB_FILE ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/tabtab.db`,
     filesDir: v.TABTAB_FILES_DIR ?? `${v.TABTAB_DATA_DIR.replace(/\/+$/, '')}/files`,

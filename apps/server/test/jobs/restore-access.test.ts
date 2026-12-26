@@ -203,7 +203,7 @@ describe('spec 0024: oturumlar ve kodlar (AC-1)', () => {
     expect((await s.req('POST', '/auth/login/verify', { body: { nonce: challenge.nonce, assertion: auth.assertion(challenge.options.challenge) } })).statusCode).toBe(401)
     for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) expect(row(w.env.path, `SELECT COUNT(*) c FROM ${t} WHERE used_at IS NULL AND ${t === 'webauthn_challenge' ? "created_at < '2026-11-18T10:00:30'" : '1'}`)).toEqual({ c: 0 })
     expect((await s.req('POST', '/auth/register/options', { body: { recoveryCode: s.services.codes.issue('recovery').code } })).statusCode).toBe(200)
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.next)).toBe(204)
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.next)).toBe(200)
   })
 })
 
@@ -366,7 +366,7 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
     const s = serve(w.env)
     expect((await s.login(works)).status).toBe(200)
     if (rejected) expect((await s.login(rejected)).status).toBe(401)
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(204)
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(200)
     expect((await s.login(PW.third)).status).toBe(200)
   })
 
@@ -392,7 +392,7 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
     expect((await s.login(PW.attacker)).status).toBe(401)
     expect((await s.login(PW.old)).status).toBe(401)
     // 3) Yeni kod.
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(204)
+    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(200)
     expect((await s.login(PW.third)).status).toBe(200)
   })
 

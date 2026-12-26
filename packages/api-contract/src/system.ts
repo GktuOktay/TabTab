@@ -78,7 +78,14 @@ export const NewPassword = z.string().min(12).max(256)
 export const SetupAdminRequest = z.strictObject({ username: Username, password: NewPassword, setupCode: z.string().min(8).max(64).optional() }).openapi('SetupAdminRequest')
 export const PasswordLoginRequest = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(256) }).openapi('PasswordLoginRequest')
 export const ChangePasswordRequest = z.strictObject({ currentPassword: z.string().min(1).max(256), newPassword: NewPassword }).openapi('ChangePasswordRequest')
+/** `code`: kurtarma anahtarı ya da host `reset-password` kodu (spec-0025). */
 export const ResetPasswordRequest = z.strictObject({ code: Secret, newPassword: NewPassword }).openapi('ResetPasswordRequest')
+const RecoveryKey = z.string().min(8).max(256)
+export const SetupAdminResponse = z.strictObject({ csrfToken: z.string().min(16), recoveryKey: RecoveryKey }).openapi('SetupAdminResponse')
+export const ResetPasswordResponse = z.strictObject({ recoveryKey: RecoveryKey }).openapi('ResetPasswordResponse')
+export const RecoveryKeyStatus = z.strictObject({ exists: z.boolean(), createdAt: z.string().optional() }).openapi('RecoveryKeyStatus')
+export const RecoveryKeyRequest = z.strictObject({ password: z.string().min(1).max(256) }).openapi('RecoveryKeyRequest')
+export const RecoveryKeyResponse = z.strictObject({ recoveryKey: RecoveryKey, createdAt: z.string() }).openapi('RecoveryKeyResponse')
 /** Kimliksiz: giriş ekranı hangi formu göstereceğini bilir (admin var mı, kurulum kodu gerekir mi). */
 /** `canonicalOrigin` yalnız sunucu yerel kipteyken (spec 0009 REQ-7): `http:`/`https:` origin, yol/arama/parça yok. */
 const CanonicalOrigin = z
