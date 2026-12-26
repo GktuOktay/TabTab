@@ -216,7 +216,7 @@ Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `back
 
 **Eski sürüme dönmek:**
 
-Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0'da veritabanı değişikliği yok.
+Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0 ve 1.2.1'de veritabanı değişikliği yok.
 
 1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
 2. `docker compose up -d --no-build tabtab` yaz.
