@@ -73,6 +73,9 @@ services:
       TABTAB_TRUSTED_PROXY: 172.30.0.2/32
       # Bearer (ajan token'ı) kaynakları: yerel istemci (docker-proxy ağ geçidi 172.30.0.1), runner konteyneri (172.30.0.4), loopback.
       TABTAB_BEARER_SOURCES: 127.0.0.1,::1,172.30.0.1,172.30.0.4
+      # Boş kurulumda bu bilgisayardan (yayın portunun ağ geçidi) kurulum kodu istenmez.
+      # Port 127.0.0.1 dışında bir adrese yayınlanacaksa bu satır KALDIRILMALIDIR (ağdaki başka cihaz hesabı açabilir).
+      TABTAB_SETUP_OPEN_SOURCE: 172.30.0.1
       TABTAB_SESSION_IDLE_HOURS: ${TABTAB_SESSION_IDLE_HOURS:-12}
       TABTAB_DATA_DIR: /data
       TABTAB_BACKUP_DIR: /backups

@@ -14,6 +14,8 @@ export const ceoUser = sqliteTable('ceo_user', {
   failedLogins: integer('failed_logins').notNull().default(0),
   lockedUntil: text('locked_until'),
   lastFailedAt: text('last_failed_at'),
+  recoveryKeyHash: text('recovery_key_hash'),
+  recoveryKeyCreatedAt: text('recovery_key_created_at'),
 })
 
 export const passwordResetCode = sqliteTable('password_reset_code', {

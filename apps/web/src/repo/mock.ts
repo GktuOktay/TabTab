@@ -19,6 +19,9 @@ export function toSpecView(s: Spec): SpecView {
   return { ...s, gateIndependence: ind.level, sharedTokenGates: ind.sharedGates, gateAgents: s.gateAgents ?? {}, versionN: total, bodyHash: hashBody(s.body), signatureValid: null, versions: s.versions.map((v, i) => ({ ...v, n: total - i })) }
 }
 
+/** Mock modunda gösterilen örnek anahtar (gerçek bir sır değil). */
+const MOCK_RECOVERY_KEY = 'örnek anahtar yalnız deneme için sekiz sözcük burada'
+
 /** Bugünkü zustand store'unu sarar (davranış aynı). Bileşen testleri ve `/_kit` için. Oturum her zaman açık. */
 export function createMockRepo(): Repo {
   const st = () => useStore.getState()
@@ -40,9 +43,9 @@ export function createMockRepo(): Repo {
       status: async () => succeed({ adminExists: true, setupCodeRequired: false, passkeyLogin: false }),
       login: async () => succeed(undefined),
       loginWithPasskey: async () => succeed(undefined),
-      setupAdmin: async () => succeed(undefined),
+      setupAdmin: async () => succeed({ recoveryKey: MOCK_RECOVERY_KEY }),
       changePassword: async () => succeed(undefined),
-      resetPassword: async () => succeed(undefined),
+      resetPassword: async () => succeed({ recoveryKey: MOCK_RECOVERY_KEY }),
       enroll: async () => succeed(undefined),
       recover: async () => succeed(undefined),
       logout: async () => succeed(undefined),

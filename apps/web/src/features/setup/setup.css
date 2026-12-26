@@ -20,6 +20,7 @@
 
 /* çerçeve */
 .sw-frame { display: flex; flex-direction: column; gap: 14px; position: relative; overflow: hidden; }
+.sw-frame .rk { width: 100%; margin-inline: auto; }
 .sw-frame-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sw-head-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--bg-neutral); color: var(--brand); }
 .sw-title { margin: 0; font-size: 20px; line-height: 28px; margin-right: 4px; }

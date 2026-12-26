@@ -57,3 +57,17 @@ describe('config: oturum çerezi (spec 0010)', () => {
     expect(loadConfig({ TABTAB_ORIGIN: origin }).sessionCookie).toEqual({ name, secure })
   })
 })
+
+describe('config: TABTAB_SETUP_OPEN_SOURCE (spec 0025)', () => {
+  it('tek IP kabul edilir; boş = ayar yok', () => {
+    expect(loadConfig({ TABTAB_SETUP_OPEN_SOURCE: '172.30.0.1' }).setupOpenSource).toBe('172.30.0.1')
+    expect(loadConfig({ TABTAB_SETUP_OPEN_SOURCE: 'fd00::1' }).setupOpenSource).toBe('fd00::1')
+    expect(loadConfig({ TABTAB_SETUP_OPEN_SOURCE: '' }).setupOpenSource).toBeUndefined()
+  })
+
+  it.each(['172.30.0.1,127.0.0.1', '172.30.0.0/24', '172.30.0.1/32', 'localhost', 'fe80::1%en0', '*', ' '])('"%s" her kipte açılışı durdurur', (v) => {
+    for (const origin of ['http://localhost:7300', 'https://tabtab.home.arpa']) {
+      expect(() => loadConfig({ TABTAB_ORIGIN: origin, TABTAB_SETUP_OPEN_SOURCE: v })).toThrow(/TABTAB_SETUP_OPEN_SOURCE/)
+    }
+  })
+})

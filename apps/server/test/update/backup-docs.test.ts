@@ -84,7 +84,24 @@ describe('0024 geri yükleme rehberi (AC-14)', () => {
   it('başlık çapaları aynı', () => {
     const anchors = (md: string): string => [...md.matchAll(/^#{2,4} .*\{#([\w-]+)\}/gm)].map((m) => m[1]).join(' ')
     expect(anchors(kurulum)).toBe('ozet tek-komut yedek geri-yukleme passkey claude guncelleme sorun-giderme port gereksinimler yerel-derleme admin mimari colima ca imzali-guncelleme dis-bildirim verify-boundary sorun-giderme-ek')
-    expect(anchors(sss)).toBe('passkey passkey-kayip ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri runner sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
+    expect(anchors(sss)).toBe('passkey passkey-kayip anahtar-kayip eposta hesap-baskasi ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri runner sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
     expect(anchors(api)).toBe('olusturma saklama dondurme sizdi denetim turler kaynaklar saklama-ayrinti otomatik webhook rest openapi')
+  })
+})
+
+describe('0025 kurtarma anahtarı rehberi (AC-15)', () => {
+  const kurulum = read('docs/kilavuz/kurulum.md')
+  const sss = read('docs/kilavuz/sss.md')
+
+  it('yeni akış, e-posta yokluğu, K-1 riski, hesabı silme ve eski imaja dönüş', () => {
+    for (const md of [kurulum, sss]) expect(md).toMatch(/E-posta/)
+    for (const t of ['yalnız bir kez gösterilir', 'TABTAB_SETUP_OPEN_SOURCE', '**mutlaka** sil', 'runner', 'başlamaz', 'TABTAB_IMAGE=tabtab/tabtab:onceki', 'restore /tmp/yedek.age']) expect(kurulum, t).toContain(t)
+    for (const t of ['Hesabı siz açmadıysanız parola sıfırlamayın; kurulumu silip yeniden kurun', 'yedek hacmini de', 'docker compose --profile tls down -v', 'Ayarlar > **Güvenlik**']) expect(sss, t).toContain(t)
+  })
+
+  it('ADR-0012 var; ADR-0008 ona işaret eder', () => {
+    const adr = read('docs/mimari/ADR-0012-kurtarma-anahtari.md')
+    for (const t of ['3700', '172.30.0.1', 'Kalan risk', 'Reddedilen seçenekler']) expect(adr, t).toContain(t)
+    expect(read('docs/mimari/ADR-0008-parola-girisi-super-admin.md')).toContain('ADR-0012-kurtarma-anahtari.md')
   })
 })

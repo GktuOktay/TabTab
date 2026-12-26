@@ -1,0 +1,7 @@
+.rk{display:grid;gap:14px;max-width:480px}
+.rk h2,.rk p{margin:0}
+.rk .sw-warn p+p{margin-top:8px}
+.rk-key{padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--bg-sunken);font:500 16px/28px "JetBrains Mono",ui-monospace,monospace;user-select:all;white-space:normal;overflow-wrap:anywhere}
+.rk-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rk .check{min-height:44px;align-items:center}
+.auth-card code{overflow-wrap:anywhere}

@@ -207,7 +207,7 @@ describe('HttpRepo auth', () => {
       http.post(`${B}/auth/setup-admin`, async ({ request }) => {
         const b = (await request.json()) as { setupCode?: string }
         bodies.push(b)
-        return b.setupCode === 'abcde-fghij-klmno-pqrst' ? HttpResponse.json({ csrfToken: 's'.repeat(32) }) : problemResponse(403, 'forbidden')
+        return b.setupCode === 'abcde-fghij-klmno-pqrst' ? HttpResponse.json({ csrfToken: 's'.repeat(32), recoveryKey: 'alfa bravo delta eko' }) : problemResponse(403, 'forbidden')
       }),
     )
     const repo = make()
@@ -215,7 +215,7 @@ describe('HttpRepo auth', () => {
     const denied = await repo.auth.setupAdmin({ username: 'ceo', password: 'kirmizi-armut-12-gece' })
     expect(denied).toMatchObject({ ok: false, status: 403 })
     if (!denied.ok) expect(denied.reason).toMatch(/bu makineden/)
-    expect((await repo.auth.setupAdmin({ username: 'ceo', password: 'kirmizi-armut-12-gece', setupCode: 'abcde-fghij-klmno-pqrst' })).ok).toBe(true)
+    expect(await repo.auth.setupAdmin({ username: 'ceo', password: 'kirmizi-armut-12-gece', setupCode: 'abcde-fghij-klmno-pqrst' })).toEqual({ ok: true, data: { recoveryKey: 'alfa bravo delta eko' } })
     expect(repo.client.csrf.get()).toBe('s'.repeat(32))
     expect(bodies[1]).toEqual({ username: 'ceo', password: 'kirmizi-armut-12-gece', setupCode: 'abcde-fghij-klmno-pqrst' })
   })
@@ -236,6 +236,11 @@ describe('HttpRepo auth', () => {
     expect((await repo.auth.changePassword('dogru-parola-12345', 'yepyeni-parola-5555')).ok).toBe(true)
     expect(bodies[1]).toEqual({ currentPassword: 'dogru-parola-12345', newPassword: 'yepyeni-parola-5555' })
     expect(await repo.auth.resetPassword('kod', 'yepyeni-parola-5555')).toMatchObject({ ok: false, reason: 'Kod geçersiz, süresi dolmuş ya da kullanılmış.' })
+  })
+
+  it('resetPassword: 200 yanıtındaki yeni kurtarma anahtarını döner (spec-0025)', async () => {
+    server.use(http.post(`${B}/auth/password/reset`, () => HttpResponse.json({ recoveryKey: 'alfa bravo delta eko' })))
+    expect(await make().auth.resetPassword('bir-kurtarma-anahtari', 'yepyeni-parola-5555')).toEqual({ ok: true, data: { recoveryKey: 'alfa bravo delta eko' } })
   })
 
   it('loginWithPasskey: WebAuthn iptali Türkçe mesaja çevrilir (yönlendirme yok)', async () => {

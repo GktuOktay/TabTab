@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `npm run dev:http [-- --port N] [--dev-login]`: gerçek sunucu (development) + Vite (VITE_DATA_SOURCE=http, /api proxy).
 // Veri `.dev-data/` altında kalır (git dışı); ilk çalıştırmada migrate + demo-seed. Giriş parolayladır (ADR-0008): süper admin yoksa
-// tarayıcıda ilk kurulum sihirbazı açılır (loopback'ten kod gerekmez). `--dev-login`: parolasız yerel oturum (yalnız geliştirme).
+// tarayıcıda ilk kurulum sihirbazı açılır (demo verisi yüklü olduğu için kurulum kodu ister: .dev-data/setup-code.txt). `--dev-login`: parolasız yerel oturum (yalnız geliştirme).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -110,7 +110,7 @@ if (devLogin) {
   console.log(`[dev:http] dev-login: ${origin}/dev/login adresini aç (parolasız CEO oturumu; yalnız yerel geliştirme)`)
   console.log('[dev:http] not: dev-login yer tutucu bir süper admin kaydı açar; gerçek parola için: node apps/server/dist/cli.js reset-password (host)')
 } else {
-  console.log(`[dev:http] giriş   : ${origin}  (ilk çalıştırmada kurulum sihirbazı süper admin kullanıcı adı + parola ister; sonra /giris)`)
+  console.log(`[dev:http] giriş   : ${origin}  (ilk çalıştırmada kurulum sihirbazı süper admin kullanıcı adı + parola ve kurulum kodu (.dev-data/setup-code.txt) ister; sonra /giris)`)
   console.log('[dev:http] parolasız hızlı giriş için: npm run dev:http -- --dev-login')
 }
 console.log('')

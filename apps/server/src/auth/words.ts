@@ -31,7 +31,8 @@ export function generateCode(): string {
 
 /** Kullanıcı girdisini kanonik biçime getirir; 8 geçerli kelime değilse null. Boşluk, `-`, büyük/küçük harf serbest. */
 export function normalizeCode(input: string): string | null {
-  const words = input.trim().toLowerCase().split(/[\s-]+/).filter(Boolean)
+  // `İ`.toLowerCase() `i` + birleşen nokta verir; Türkçe klavyede büyük harfle yazılan kod reddedilmesin.
+  const words = input.trim().replaceAll('İ', 'i').toLowerCase().split(/[\s-]+/).filter(Boolean)
   if (words.length !== CODE_WORDS) return null
   const idx = wordIndex()
   return words.every((w) => idx.has(w)) ? words.join('-') : null

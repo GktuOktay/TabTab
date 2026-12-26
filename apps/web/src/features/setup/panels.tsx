@@ -3,18 +3,18 @@ import { Link } from 'react-router-dom'
 import { Archive, Check, ClipboardCopy, Copy, KeyRound, Sparkles, Terminal, TriangleAlert, UserRound, X, type LucideIcon } from 'lucide-react'
 import { useSession } from '../../data'
 import { repo } from '../../repo'
+import type { AuthStatus } from '../../repo/types'
 import { Button, Card, Input, Lozenge, Toggle, pushFlag } from '../../ui'
 import { STEP_ICON } from './panels.lib'
 import { BrowserNotifyPrefs } from '../dashboard/BrowserNotifyPrefs'
 import { ProjectFormModal } from '../dashboard/ProjectFormModal'
 import { copyText } from '../dashboard/agentsLib'
 import { OriginNotice } from '../auth/originNotice'
-import { useAuthStatus } from '../auth/useAuthStatus'
 import { PhoneCa } from './PhoneCa'
 import type { SetupApi, SetupBackupT, SetupBackupTestT, SetupEnvironmentT, SetupStatusT, SetupStepT } from './setupApi'
 import { BackupArt, TerminalArt, WelcomeArt } from './art'
 import { fullDate } from '../../mocks/format'
-import { BACKUP_CODE_TEXT, BACKUP_PROBLEM_TEXT, backupFileDate, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, STEPS } from './setupText'
+import { BACKUP_CODE_TEXT, BACKUP_PROBLEM_TEXT, backupFileDate, CHECK_HINT, CHECK_LABEL, CODE_CMD_DOCKER_FILE, CODE_CMD_DOCKER_LOGS, CODE_CMD_FILE, CODE_CMD_LOGS, GUIDE, SETUP, STEPS } from './setupText'
 import { RESET_CMD_DOCKER, RESET_CMD_STACK } from '../auth/loginCopy'
 
 /** Sihirbazın adım paneline verdiği bağlam. */
@@ -179,7 +179,7 @@ export function SetupCodeHelp() {
   return (
     <section className="sw-codehelp" aria-label="Kurulum kodu nerede?">
       <h3 className="sw-h3"><KeyRound size={16} aria-hidden="true" /> Kurulum kodu nerede?</h3>
-      <p className="subtle u-margin-0">Bu sayfaya başka bir cihazdan bağlandığınız için güvenlik amacıyla bir kurulum kodu istiyoruz. Kod, TabTab sunucusunun kendisinde yazıyor; ağdaki başkası göremez.</p>
+      <p className="subtle u-margin-0">{SETUP.codeNeeded}</p>
       <div className="sw-art-wrap sm"><TerminalArt /></div>
       <ol className="sw-tiles">
         {tiles.map((x) => (
@@ -205,7 +205,16 @@ export function SetupCodeHelp() {
   )
 }
 
-export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username: string; password: string; setupCode?: string }) => Promise<{ ok: true } | { ok: false; reason: string; code?: string }> }) {
+/** `setup.forgotHint`; `{komut}` = kurulum türüne göre sıfırlama komutu. */
+function ForgotHint() {
+  return (
+    <p className="subtle small">
+      {SETUP.forgotHintBefore} <code>{RESET_CMD_DOCKER}</code> (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>) {SETUP.forgotHintAfter}
+    </p>
+  )
+}
+
+export function AdminPanel({ ctx, create, onKey }: { ctx: Ctx; create?: typeof repo.auth.setupAdmin; /** Hesap açıldı: kurtarma anahtarını sihirbaz tutar. */ onKey: (recoveryKey: string) => void }) {
   const { refresh } = useSession()
   const [username, setUsername] = useState('')
   const [pw, setPw] = useState('')
@@ -214,15 +223,37 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
   const [errCode, setErrCode] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const exists = ctx.status.phase === 'ready'
+  const [existed, setExisted] = useState(false)
+  const ready = ctx.status.phase === 'ready'
   const doCreate = create ?? ((i: { username: string; password: string; setupCode?: string }) => repo.auth.setupAdmin(i))
 
-  // Loopback dışından gelirken sunucudaki kurulum kodu istenir (LAN'dan ele geçirmeyi önler).
-  const auth = useAuthStatus(!exists)
-  const needCode = auth?.setupCodeRequired ?? false
+  // Kurulum kodu gerekiyor mu? Okunamazsa "gerekmiyor" sayılmaz: form gönderilemez, yeniden denenir.
+  const [auth, setAuth] = useState<AuthStatus | 'error' | null>(null)
+  const readAuth = useCallback(async () => {
+    const r = await repo.auth.status()
+    // Okunmuş durum, başarısız yeniden okumayla silinmez (alanlar kaybolmasın).
+    setAuth((prev) => (r.ok ? r.data : prev && prev !== 'error' ? prev : 'error'))
+  }, [])
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!ready) void readAuth()
+  }, [ready, readAuth])
+  const known = auth !== null && auth !== 'error' ? auth : null
+  const needCode = known?.setupCodeRequired ?? false
+
+  /** 409 ya da kayıp yanıt: hesap açılmış olabilir. 401 yalnız süper admin varken döner. */
+  const accountExists = async (): Promise<boolean> => {
+    const s = await ctx.api.status()
+    if (s.ok ? s.data.phase !== 'ready' : s.code !== 'unauthenticated') return false
+    refresh()
+    // Oturumsuzken sihirbazın durumunu yenileme: 401 bu ekranın yerine girişi açardı.
+    if (s.ok) await ctx.reload()
+    return true
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!known || busy) return
     const u = username.trim().toLowerCase()
     if (!USERNAME_RE.test(u)) return setErr('Kullanıcı adı 3-40 karakter olmalı (harf, rakam, nokta, tire, alt çizgi).')
     if (pw.length < 12) return setErr('Parola en az 12 karakter olmalı.')
@@ -232,38 +263,57 @@ export function AdminPanel({ ctx, create }: { ctx: Ctx; create?: (i: { username:
     setErr('')
     setErrCode(undefined)
     const r = await doCreate({ username: u, password: pw, ...(needCode ? { setupCode: code.trim() } : {}) })
-    setBusy(false)
     if (!r.ok) {
+      const lost = r.status === 409 || r.code === 'network' || r.code === 'bad_response' || (r.status ?? 0) >= 500
+      const found = lost && (await accountExists())
+      setBusy(false)
+      if (found) return setExisted(true)
+      if (r.code === 'forbidden') {
+        setErr(SETUP.codeNeeded)
+        return void readAuth()
+      }
       setErrCode(r.code)
       return setErr(r.reason)
     }
+    setBusy(false)
     setPw('')
     setPw2('')
     setCode('')
+    // Önce anahtar, sonra oturum: ekran yenilenmeden sihirbaz anahtarı tutar.
+    onKey(r.data.recoveryKey)
     refresh()
-    await ctx.reload()
   }
 
   return (
-    <StepFrame ctx={ctx} canContinue={exists && ctx.authed} continueLabel="Devam">
-      {!exists ? (
+    <StepFrame ctx={ctx} canContinue={ready && ctx.authed} continueLabel="Devam">
+      {existed ? (
+        <>
+          <p className="sw-ok" role="status">{SETUP.adminExists}</p>
+          <ForgotHint />
+          {!ctx.authed && <p><Link to="/giris">{SETUP.toLogin}</Link></p>}
+        </>
+      ) : !ready ? (
         <form className="auth-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-          {needCode ? (
-            <SetupCodeHelp />
-          ) : (
-            <p className="sw-ok" role="note"><Check size={14} aria-hidden="true" /> Bu bilgisayardan bağlandığınız için kurulum koduna gerek yok.</p>
+          {auth === null && <p className="subtle" role="status">{SETUP.statusLoading}</p>}
+          {auth === 'error' && (
+            <div className="sw-error" role="alert">
+              {SETUP.statusError} <Button size="sm" onClick={() => { setAuth(null); void readAuth() }}>{SETUP.statusRetry}</Button>
+            </div>
           )}
+          {needCode && <SetupCodeHelp />}
+          {known && !needCode && <p className="sw-ok" role="note"><Check size={14} aria-hidden="true" /> {SETUP.codeNotNeeded}</p>}
           {needCode && <Input label="Kurulum kodu" help="Örnek: a1b2c-d3e4f-a5b6c-d7e8f" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} required />}
           <Input label="Kullanıcı adı" help="3-40 karakter: harf, rakam, nokta, tire, alt çizgi." value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} required />
           <Input label="Parola" type="password" help="En az 12 karakter. Parola yöneticisi kullanmanızı öneririz." value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
           <Input label="Parola (tekrar)" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-          {errCode === 'origin' ? <OriginNotice code={errCode} canonicalOrigin={auth?.canonicalOrigin} /> : err && <p className="auth-error" role="alert">{err}</p>}
-          <div><Button variant="primary" type="submit" loading={busy}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Süper admin oluştur</Button></div>
+          {errCode === 'origin' ? <OriginNotice code={errCode} canonicalOrigin={known?.canonicalOrigin} /> : err && <p className="auth-error" role="alert">{err}</p>}
+          <div><Button variant="primary" type="submit" loading={busy} disabled={!known}><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Süper admin oluştur</Button></div>
         </form>
       ) : (
         <>
           <p className="sw-ok" role="status"><Check size={14} aria-hidden="true" /> Süper admin oluşturuldu{ctx.authed ? ' ve oturum açıldı' : ''}. Giriş, imza ve onaylar bu hesapla yapılır.</p>
-          <p className="subtle small">İsterseniz Passkey'i ek giriş yöntemi olarak sonradan ekleyebilirsiniz: <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link>. Parolanızı unutursanız sunucuda <code>{RESET_CMD_DOCKER}</code> çalıştırın (<code>./stack</code> ile kurduysanız <code>{RESET_CMD_STACK}</code>).</p>
+          <p className="subtle small">İsterseniz Passkey'i ek giriş yöntemi olarak sonradan ekleyebilirsiniz: <Link to="/ayarlar?t=guvenlik">Ayarlar &gt; Güvenlik</Link>.</p>
+          <ForgotHint />
           <details className="sw-ca-box">
             <summary>Telefonu hazırlayın: yerel CA kurulumu (QR)</summary>
             <PhoneCa />

@@ -39,6 +39,8 @@ export interface OldAccess {
   /** passkey kimliği → silinme zamanı */
   passkeys: Map<string, string | null> | null
   user: UserRow | null
+  /** Kurtarma anahtarının özeti; null = anahtar yok ya da okunamadı. */
+  keyHash: string | null
   git: Map<string, GitRow> | null
   /** `kapsam tür` → kip */
   policies: Map<string, PolicyMode> | null
@@ -65,6 +67,8 @@ export function readOldAccess(conn: Database.Database | null): OldAccess {
     agents: byId(read<{ id: string; paused_at: string | null }>('SELECT id, paused_at FROM agent'), (r) => r.paused_at),
     passkeys: byId(read<{ id: string; revoked_at: string | null }>('SELECT id, revoked_at FROM webauthn_credential'), (r) => r.revoked_at),
     user: read<UserRow>("SELECT username, password_hash, password_changed_at FROM ceo_user WHERE id = 'ceo'")?.[0] ?? null,
+    // Ayrı sorgu: sütun 1.2.1 ve öncesinde yok; `user` sorgusuna eklenirse kapatılmış parola bilgisi de kaybolur.
+    keyHash: read<{ h: string | null }>("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'")?.[0]?.h ?? null,
     git: byId(read<GitRow>('SELECT id, project_id, mode, webhook_secret FROM git_connection'), (r) => r),
     policies: policies ? new Map(policies.map((p) => [`${p.scope} ${p.kind}`, p.mode])) : null,
     runnerEnabled: runner ? runner[0]?.value === 'true' : null,
@@ -85,6 +89,8 @@ export interface AccessSummary {
   /** Yedekte süper admin yoksa `none`. */
   passwordState: 'none' | 'closed' | 'same' | 'current' | 'backup' | 'unproven'
   passwordSource: 'current' | 'backup'
+  /** Kurtarma anahtarı: iki tarafta da yoktu, korundu ya da geçersiz kaldı (spec 0025 REQ-13). */
+  recoveryState: 'none' | 'kept' | 'invalidated'
   webhooksCleared: number
   rulesKept: number
   runnerKept: boolean
@@ -157,6 +163,12 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
   }
   run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
 
+  // Kurtarma anahtarı yalnız doğrulanmış şu anki veritabanı aynı anahtarı tutuyorsa sürer.
+  const backupKey = all<{ h: string | null }>("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'")[0]?.h ?? null
+  const keyKept = o.verified && backupKey !== null && old.keyHash === backupKey
+  if (!keyKept) run("UPDATE ceo_user SET recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'")
+  const recoveryState: AccessSummary['recoveryState'] = keyKept ? 'kept' : backupKey !== null || old.keyHash !== null ? 'invalidated' : 'none'
+
   let webhooksCleared = 0
   for (const c of all<{ id: string; project_id: string }>('SELECT id, project_id FROM git_connection WHERE webhook_secret IS NOT NULL')) {
     const was = old.git?.get(c.id)
@@ -181,5 +193,5 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
   }
   const runnerKept = old.runnerEnabled === false && run("UPDATE runner_setting SET value = 'false' WHERE key = 'enabled' AND value = 'true'") > 0
 
-  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, webhooksCleared, rulesKept, runnerKept, rulesUnverified: !(o.verified && old.policies !== null && old.runnerEnabled !== null) }
+  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, runnerKept, rulesUnverified: !(o.verified && old.policies !== null && old.runnerEnabled !== null) }
 }

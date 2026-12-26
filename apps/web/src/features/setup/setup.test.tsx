@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentAccount } from '../../repo'
@@ -36,6 +36,9 @@ const withStatus = (base: SetupApi, patch: (s: SetupStatusT) => SetupStatusT): S
   ...base,
   status: () => base.status().then((r) => (r.ok ? { ok: true as const, data: patch(r.data) } : r)),
 })
+
+const submitButton = () => screen.getByRole('button', { name: /Süper admin oluştur/ }) as HTMLButtonElement
+const canSubmit = () => waitFor(() => expect(submitButton().disabled).toBe(false))
 
 function Where() {
   const l = useLocation()
@@ -174,20 +177,21 @@ describe('Sihirbaz', () => {
     const { BACKUP_CODE_TEXT } = await import('./setupText')
     const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
     const ctx = { api: api(), status: { ...status.data, phase: 'ready' as const }, step: status.data.steps[0]!, authed: true, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
-    const { container } = render(<MemoryRouter><AdminPanel ctx={ctx as never} /></MemoryRouter>)
+    const { container } = render(<MemoryRouter><AdminPanel ctx={ctx as never} onKey={vi.fn()} /></MemoryRouter>)
     expect(container.textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
     expect(BACKUP_CODE_TEXT.failed).toContain('docker compose logs tabtab')
   })
 
   it('admin formu: yerel doğrulama (kısa parola, uyuşmayan tekrar); geçerli girişte oluşturma çağrılır', async () => {
     const { AdminPanel } = await import('./panels')
-    const create = vi.fn(() => Promise.resolve({ ok: true as const }))
+    const create = vi.fn(() => Promise.resolve({ ok: true as const, data: { recoveryKey: 'a b' } }))
     const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
     const ctx = { api: api(), status: { ...status.data, phase: 'pre-admin' as const }, step: { ...status.data.steps[0]!, status: 'pending' as const }, authed: false, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
-    render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create} /></MemoryRouter>)
+    render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create} onKey={vi.fn()} /></MemoryRouter>)
     fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
     fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kisa' } })
     fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'kisa' } })
+    await canSubmit()
     fireEvent.click(screen.getByRole('button', { name: /Süper admin oluştur/ }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/en az 12 karakter/)
     fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kirmizi-armut-12-gece' } })
@@ -211,8 +215,8 @@ describe('Sihirbaz', () => {
       const { AdminPanel } = await import('./panels')
       const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
       const ctx = { api: api(), status: { ...status.data, phase: 'pre-admin' as const }, step: { ...status.data.steps[0]!, status: 'pending' as const }, authed: false, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
-      render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create as never} /></MemoryRouter>)
-      await waitFor(() => expect(repo.auth.status).toHaveBeenCalled())
+      render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create as never} onKey={vi.fn()} /></MemoryRouter>)
+      await canSubmit()
       fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
       fireEvent.change(screen.getAllByLabelText(/^Parola/)[0]!, { target: { value: 'kirmizi-armut-12-gece' } })
       fireEvent.change(screen.getAllByLabelText(/^Parola/)[1]!, { target: { value: 'kirmizi-armut-12-gece' } })
@@ -235,7 +239,7 @@ describe('Sihirbaz', () => {
 
     it('başka kodda r.reason aynen, bildirim yok', async () => {
       vi.stubGlobal('location', new URL('http://localhost:7300/baslangic'))
-      const alert = await fill(vi.fn(() => Promise.resolve({ ok: false as const, code: 'conflict', reason: 'Admin zaten var.' })), 'http://localhost:7300')
+      const alert = await fill(vi.fn(() => Promise.resolve({ ok: false as const, code: 'rate_limited', reason: 'Admin zaten var.' })), 'http://localhost:7300')
       expect(alert.textContent).toBe('Admin zaten var.')
     })
   })
@@ -714,4 +718,198 @@ describe('SetupPage logo (spec-0015 AC-5, AC-11)', () => {
     const second = render(<MemoryRouter><SetupPage animate>z</SetupPage></MemoryRouter>)
     expect(lockup(second.container).classList.contains('lm-in')).toBe(false)
   })
+})
+
+describe('hesap adımı durumları (spec-0025 AC-11)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+  const NOT_NEEDED = 'Bu bilgisayardan bağlandığınız için kurulum kodu gerekmiyor.'
+  const NEEDED = 'Kurulum kodu gerekiyor: sunucu bu bağlantıyı bu bilgisayardan saymıyor ya da bu kurulumda önceden kalma kayıtlar var.'
+  const EXISTS = "Süper admin hesabı oluşturuldu. Kurtarma anahtarını saklamadıysanız Ayarlar > Güvenlik'ten, mevcut parolanızla yenisini oluşturun. Bu hesabı siz açmadıysanız parolayı sıfırlamayın; kurulumu silip yeniden kurun."
+  const authOk = (setupCodeRequired: boolean) => ({ ok: true as const, data: { adminExists: false, setupCodeRequired, passkeyLogin: false } })
+  const refused = (code: string, status: number) => ({ ok: false as const, code, reason: 'Sunucu reddetti.', status })
+
+  async function mountPanel({ create = vi.fn(), setupStatus, auth = [authOk(false)] }: { create?: ReturnType<typeof vi.fn>; setupStatus?: SetupApi['status']; auth?: Array<unknown> } = {}) {
+    const { repo } = await import('../../repo')
+    const spy = vi.spyOn(repo.auth, 'status')
+    for (const a of auth) spy.mockResolvedValueOnce(a as never)
+    spy.mockResolvedValue(auth.at(-1) as never)
+    const { AdminPanel } = await import('./panels')
+    const status = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
+    const onKey = vi.fn()
+    const ctx = { api: api(setupStatus ? { status: setupStatus } : {}), status: { ...status.data, phase: 'pre-admin' as const }, step: { ...status.data.steps[0]!, status: 'pending' as const }, authed: false, busy: false, error: '', complete: vi.fn(), skip: vi.fn(), reload: vi.fn(() => Promise.resolve()), saveData: vi.fn(), back: vi.fn(), hasPrev: false }
+    render(<MemoryRouter><AdminPanel ctx={ctx as never} create={create as never} onKey={onKey} /></MemoryRouter>)
+    return { onKey, ctx, spy }
+  }
+  const fillAndSubmit = async () => {
+    await canSubmit()
+    fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+    for (const el of screen.getAllByLabelText(/^Parola/)) fireEvent.change(el, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(submitButton())
+  }
+
+  it('kod gerekmiyor: metin görünür, kod alanı yok', async () => {
+    await mountPanel()
+    expect(await screen.findByText(NOT_NEEDED)).toBeTruthy()
+    expect(screen.queryByLabelText(/^Kurulum kodu/)).toBeNull()
+  })
+
+  it('kod gerekiyor: kod alanı ve yardım', async () => {
+    await mountPanel({ auth: [authOk(true)] })
+    expect(await screen.findByRole('textbox', { name: /^Kurulum kodu/ })).toBeTruthy()
+    expect(screen.getByText(NEEDED)).toBeTruthy()
+  })
+
+  it('durum yükleniyor: form gönderilemez', async () => {
+    const create = vi.fn()
+    await mountPanel({ create, auth: [new Promise(() => undefined)] })
+    expect(screen.getByRole('status').textContent).toBe('Yükleniyor…')
+    expect(submitButton().disabled).toBe(true)
+    fireEvent.submit(submitButton().closest('form')!)
+    expect(create).not.toHaveBeenCalled()
+    expect(screen.queryByText(NOT_NEEDED)).toBeNull()
+  })
+
+  it('durum alınamadı: uyarı, gönderilemez, "Yeniden dene" durumu yeniden okur', async () => {
+    await mountPanel({ auth: [{ ok: false, code: 'network', reason: 'x' }, authOk(false)] })
+    expect((await screen.findByRole('alert')).textContent).toContain('Kurulum durumu alınamadı.')
+    expect(submitButton().disabled).toBe(true)
+    expect(screen.queryByText(NOT_NEEDED)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }))
+    expect(await screen.findByText(NOT_NEEDED)).toBeTruthy()
+    expect(submitButton().disabled).toBe(false)
+  })
+
+  it('gönderiliyor: düğme meşgul; hata: neden gösterilir, alanlar korunur', async () => {
+    let done: (v: unknown) => void = () => undefined
+    const create = vi.fn(() => new Promise((r) => (done = r)))
+    await mountPanel({ create })
+    await fillAndSubmit()
+    expect(submitButton().disabled).toBe(true)
+    done(refused('rate_limited', 429))
+    expect((await screen.findByRole('alert')).textContent).toBe('Sunucu reddetti.')
+    expect((screen.getByLabelText(/Kullanıcı adı/) as HTMLInputElement).value).toBe('ceo')
+    expect((screen.getAllByLabelText(/^Parola/)[0] as HTMLInputElement).value).toBe('kirmizi-armut-12-gece')
+  })
+
+  it('403: codeNeeded gösterilir, kimlik durumu yeniden okunur ve kod alanı çıkar', async () => {
+    await mountPanel({ create: vi.fn(() => Promise.resolve(refused('forbidden', 403))), auth: [authOk(false), authOk(true)] })
+    await fillAndSubmit()
+    expect(await screen.findByRole('textbox', { name: /^Kurulum kodu/ })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(NEEDED)
+    expect((screen.getByLabelText(/Kullanıcı adı/) as HTMLInputElement).value).toBe('ceo')
+  })
+
+  it.each([
+    // Gerçek istemci: `admin_exists` sözleşmedeki ErrorCode listesinde yok, problem gövdesi ayrıştırılamaz ve kod `http_409` olur.
+    ['409', 'http_409', 409],
+    ['kayıp yanıt', 'network', 0],
+    ['okunamayan yanıt', 'bad_response', 201],
+  ])('%s + oturum yok: kurulum durumu yeniden okunur (401), hesap var metni ve /giris bağlantısı', async (_n, code, st) => {
+    const setupStatus = vi.fn(() => Promise.resolve({ ok: false as const, code: 'unauthenticated', reason: 'x', status: 401 }))
+    const { ctx } = await mountPanel({ create: vi.fn(() => Promise.resolve(refused(code, st))), setupStatus })
+    await fillAndSubmit()
+    expect(await screen.findByText(EXISTS)).toBeTruthy()
+    expect(setupStatus).toHaveBeenCalled()
+    expect(screen.getByText(/Anahtar da yoksa son çare/).textContent).toContain('docker compose exec tabtab node apps/server/dist/cli.js reset-password')
+    expect(screen.getByRole('link', { name: 'Girişe git' }).getAttribute('href')).toBe('/giris')
+    expect(screen.queryByLabelText(/Kullanıcı adı/)).toBeNull()
+    expect(ctx.reload).not.toHaveBeenCalled()
+  })
+
+  it('kayıp yanıt ama hesap oluşmamış: hata ve form kalır', async () => {
+    const base = createMockSetupApi()
+    const setupStatus = () => base.status().then((r) => (r.ok ? { ok: true as const, data: { ...r.data, phase: 'pre-admin' as const } } : r))
+    await mountPanel({ create: vi.fn(() => Promise.resolve(refused('network', 0))), setupStatus })
+    await fillAndSubmit()
+    expect((await screen.findByRole('alert')).textContent).toBe('Sunucu reddetti.')
+    expect(screen.getByLabelText(/Kullanıcı adı/)).toBeTruthy()
+    expect(screen.queryByText(EXISTS)).toBeNull()
+  })
+})
+
+describe('kurulumda anahtar ekranı (spec-0025 AC-14 a): gerçek SetupWizard, AuthGate, sorgu istemcisi', () => {
+  const B = 'http://tabtab.test/api/v1'
+  const KEY = 'alfa bravo delta eko fokstrot golf hotel indiya'
+  type After = 'ready' | 'network' | '500' | '401'
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each<After>(['ready', 'network', '500', '401'])('oturum açılır, kurulum durumu "%s": anahtar düğmeye kadar kalır', async (after) => {
+    const [{ setupServer }, { http, HttpResponse }, { problemResponse }] = await Promise.all([import('msw/node'), import('msw'), import('../../test/fixtures')])
+    vi.stubEnv('VITE_DATA_SOURCE', 'http')
+    vi.stubEnv('VITE_API_BASE', B)
+    // Dosya başındaki `../../data` taklidi ilk (mock kipi) modülü tutar; burada gerçek oturum kancası gerekir.
+    vi.doUnmock('../../data')
+    vi.resetModules()
+    sessionStorage.clear()
+    localStorage.clear()
+    let created = false
+    let down = after
+    let statusAfter = 0
+    const saved: string[] = []
+    const snap = (await createMockSetupApi().status()) as { ok: true; data: SetupStatusT }
+    const steps = snap.data.steps.map((x) => (x.id === 'admin' ? { ...x, status: 'done' as const } : x))
+    const server = setupServer(
+      http.get(`${B}/me`, () => (created ? HttpResponse.json({ kind: 'ceo', customerView: false, csrfToken: 'c'.repeat(32) }) : problemResponse(401, 'unauthenticated'))),
+      http.get(`${B}/auth/status`, () => HttpResponse.json({ adminExists: false, setupCodeRequired: false, passkeyLogin: false })),
+      http.post(`${B}/auth/setup-admin`, () => {
+        created = true
+        return HttpResponse.json({ recoveryKey: KEY, csrfToken: 'c'.repeat(32) }, { status: 201 })
+      }),
+      http.get(`${B}/setup`, () => {
+        if (!created) return HttpResponse.json({ ...snap.data, phase: 'pre-admin', complete: false, credentialCount: 0, steps: snap.data.steps })
+        statusAfter += 1
+        if (down === 'network') return HttpResponse.error()
+        if (down === '500') return problemResponse(500, 'internal_error')
+        if (down === '401') return problemResponse(401, 'unauthenticated')
+        return HttpResponse.json({ ...snap.data, steps })
+      }),
+      http.put(`${B}/setup/steps/:id/data`, async ({ request }) => {
+        saved.push(await request.text())
+        return HttpResponse.json(snap.data)
+      }),
+      http.get(`${B}/setup/backup`, () => problemResponse(500, 'internal_error')),
+    )
+    server.listen({ onUnhandledFrame: 'error' })
+    try {
+      const { AppTree } = await import('../../app/App')
+      render(
+        <MemoryRouter initialEntries={['/baslangic?s=admin']}>
+          <AppTree />
+          <Where />
+        </MemoryRouter>,
+      )
+      await screen.findByRole('heading', { name: 'Süper admin oluştur' }, { timeout: 5000 })
+      await fillForm()
+      const box = await screen.findByRole('group', { name: 'Kurtarma anahtarı' })
+      await waitFor(() => expect(statusAfter).toBeGreaterThan(0))
+      // Oturum ve durum okumaları bitsin.
+      await act(() => new Promise((r) => setTimeout(r, 50)))
+      expect(screen.getByRole('group', { name: 'Kurtarma anahtarı' })).toBe(box)
+      expect(box.textContent).toBe(KEY)
+      expect(screen.getByRole('list', { name: 'Kurulum ilerlemesi' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^(Geri|Şimdilik atla|Sonraki adım)$/ })).toBeNull()
+      // Anahtar hiçbir depoda, adreste, canlı bölgede ya da sihirbaz verisinde değil.
+      const stored = JSON.stringify([{ ...localStorage }, { ...sessionStorage }, saved, screen.getByTestId('where').textContent])
+      expect(stored).not.toContain('bravo')
+      for (const live of document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')) expect(live.textContent).not.toContain('bravo')
+      down = 'ready'
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Anahtarı sakladım' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Devam' }))
+      expect(await screen.findByRole('heading', { name: 'Yedekleriniz nereye gider?' })).toBeTruthy()
+      expect(screen.queryByRole('group', { name: 'Kurtarma anahtarı' })).toBeNull()
+    } finally {
+      server.close()
+    }
+  })
+
+  async function fillForm() {
+    await canSubmit()
+    fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+    for (const el of screen.getAllByLabelText(/^Parola/)) fireEvent.change(el, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(submitButton())
+  }
 })

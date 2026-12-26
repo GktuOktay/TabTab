@@ -15,6 +15,12 @@ describe('kayıt kodu (B-13, §11.3)', () => {
     expect(normalizeCode(c.toUpperCase().replaceAll('-', '  '))).toBe(c)
   })
 
+  it('Türkçe klavyeden büyük İ ile yazılan kod kabul edilir', () => {
+    const c = 'balden-kimor-zenal-hasur-pelen-dikon-fumer-gasis'
+    expect(normalizeCode(c)).toBe(c)
+    expect(normalizeCode(c.toLocaleUpperCase('tr-TR'))).toBe(c)
+  })
+
   it('eksik, fazla ya da bilinmeyen kelime reddedilir', () => {
     const c = generateCode().split('-')
     expect(normalizeCode(c.slice(0, 7).join('-'))).toBeNull()

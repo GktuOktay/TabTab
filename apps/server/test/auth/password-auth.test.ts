@@ -215,7 +215,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     const weak = await env.req('POST', '/auth/password/reset', { body: { code, newPassword: 'kisa' } })
     expect(weak.statusCode).toBe(422)
     const ok = await env.req('POST', '/auth/password/reset', { body: { code, newPassword: 'yepyeni-parola-55-incir' } })
-    expect(ok.statusCode, ok.body).toBe(204)
+    expect(ok.statusCode, ok.body).toBe(200)
     expect((await env.req('GET', '/me', { session: s })).statusCode).toBe(401)
     expect((await env.req('POST', '/auth/password/reset', { body: { code, newPassword: 'bir-baska-parola-66-nar' } })).statusCode).toBe(401) // tek kullanım
     expect((await env.passwordLogin({ password: 'yepyeni-parola-55-incir' })).res.statusCode).toBe(200)
@@ -238,7 +238,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     expect((await env.req('POST', '/auth/password/reset', { body: { code: first.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(401)
     expect((await env.passwordLogin()).res.statusCode).toBe(401) // süre dolsa da açılmaz
     const again = env.services.password.issueResetCode()
-    expect((await env.req('POST', '/auth/password/reset', { body: { code: again.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(204)
+    expect((await env.req('POST', '/auth/password/reset', { body: { code: again.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(200)
     expect((await env.passwordLogin({ password: 'yepyeni-parola-55-incir' })).res.statusCode).toBe(200)
   })
 

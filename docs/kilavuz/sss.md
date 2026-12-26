@@ -6,11 +6,55 @@ Takıldığında önce buraya bak. Cevaplar kısadır.
 
 ### Parolamı ya da passkey'imi kaybettim (unuttum), nasıl girerim? {#passkey-kayip}
 
-1. Sunucuda `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`).
-2. Çıkan 8 kelimelik kodu kopyala. Kod 10 dakika geçerlidir.
-3. Giriş ekranında "Parolamı unuttum"a tıkla. Kodu ve yeni parolanı yaz.
+**Kurtarma anahtarın varsa** terminal gerekmez:
 
-> ⚠️ Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır.
+1. Giriş ekranında "Parolamı unuttum"a tıkla.
+2. Anahtarı ve yeni parolanı yaz.
+3. Gösterilen **yeni** anahtarı sakla. Eski anahtar artık çalışmaz.
+
+**Anahtarın yoksa son çare:**
+
+1. Sunucuda `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`).
+2. Çıkan 8 kelimelik sıfırlama kodunu kopyala. Kod 10 dakika geçerlidir ve bir kez kullanılır.
+3. "Parolamı unuttum" sayfasında kodu ve yeni parolanı yaz. Gösterilen yeni anahtarı sakla.
+
+> ⚠️ Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır. Eski kurtarma anahtarın da hemen geçersiz olur ve oturumlar kapanır.
+
+### Kurtarma anahtarımı kaybettim. {#anahtar-kayip}
+
+Giriş yapabiliyorsan Ayarlar > **Güvenlik**'te mevcut parolanla anahtarı yenile. Eski anahtar hemen çalışmaz olur. Anahtarı başkasının gördüğünü düşünüyorsan da yenile. Parolanı birinin öğrendiğini düşünüyorsan yalnız parolayı değiştirmen yetmez, anahtarı da yenile. Hem parolanı hem anahtarı kaybettiysen yukarıdaki son çareyi kullan.
+
+Geri yüklemeden sonra anahtar geçersiz olabilir. O zaman yine Ayarlar > Güvenlik'ten yenisini oluştur.
+
+### Parolamı neden e-postayla sıfırlayamıyorum? {#eposta}
+
+TabTab yerel çalışır. E-postayla sıfırlama, giriş yolunu internete ve bir posta hesabına bağlardı.
+
+### Hesabı ben açmadım. {#hesap-baskasi}
+
+Hesabı siz açmadıysanız parola sıfırlamayın; kurulumu silip yeniden kurun.
+
+Belirtisi: TabTab'ı ilk açtığında kurulum yerine giriş ekranı gelir ya da sen açmadan hesap oluşturulmuştur. Boş kurulumda, hesap açılana kadar bu bilgisayardaki başka bir program (TabTab'ın ajan çalıştırıcısı dahil) hesabı açabilir.
+
+> ⚠️ Aşağıdaki silme **yedek hacmini de** siler. Kayıtlar, dosyalar, yedekler, ajanın Claude oturumu ve runner token'ı geri gelmez.
+
+**Kökteki kurulum (`docker compose`).** Komutları TabTab klasöründe yaz.
+
+1. Daha önceki bir kurulumundan sakladığın yedek hacimdeyse önce dışarı al: `docker compose exec tabtab ls /backups`, sonra `docker compose cp tabtab:/backups/<dosya> .` Başkasının açtığı hesapla alınan yedeği geri yükleme.
+2. `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil. Böylece yeni hesabı yalnız kurulum koduyla açarsın.
+3. Kurulumu ve bütün hacimlerini sil: `docker compose --profile tls down -v`
+4. Yeniden kur: `docker compose up -d --build`
+5. Kodu al: `docker compose exec tabtab cat /data/setup-code.txt`
+6. `http://localhost:7300` adresinde hesabını aç ve kurtarma anahtarını sakla. Ajan kullanıyorsan token'ı ve Claude girişini yeniden yap.
+
+**`./stack` ile yerel kurulum (`TABTAB_LOCAL=1`).** Komutları `deploy` klasöründe, kurarken kullandığın ortam değişkenleriyle yaz.
+
+1. Saklamak istediğin eski yedek varsa: `docker cp tabtab-tabtab-1:/backups/<dosya> .`
+2. `compose.local.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil.
+3. Durdur: `./stack down`
+4. Hacimleri sil: `docker volume rm tabtab_tabtab-data tabtab_tabtab-backups tabtab_tabtab-anchor-spool tabtab_tabtab-anchors`
+5. Yeniden kur: `./stack up`
+6. Kodu al: `./stack setup-code`, sonra hesabını aç ve kurtarma anahtarını sakla.
 
 ### Passkey zorunlu mu? {#ikinci-passkey}
 
@@ -18,7 +62,7 @@ Hayır. Giriş kullanıcı adı ve parolayladır. Passkey isteğe bağlıdır. �
 
 ### İlk kurulumu başka cihazdan yapabilir miyim? {#kurulum-kodu}
 
-Evet, ama kurulum kodu gerekir. Docker kurulumunda aynı makineden kurarken de gerekir. Kökteki kurulumda kodu `docker compose exec tabtab cat /data/setup-code.txt` ile alırsın, `./stack` ile kurduysan `./stack tabtab setup-code` ile.
+Evet, ama kurulum kodu gerekir. Aynı bilgisayardan, boş kurulumda kod gerekmez. Hesap yokken kurulumda kayıt (proje, ajan token'ı) varsa aynı bilgisayardan da gerekir. Kökteki kurulumda kodu `docker compose exec tabtab cat /data/setup-code.txt` ile alırsın, `./stack` ile kurduysan `./stack tabtab setup-code` ile.
 
 ## :globe: Erişim {#erisim}
 
@@ -106,6 +150,7 @@ Geri yüklemeden sonra:
 
 - Yeniden giriş yaparsın. Şu anki veritabanı okunabiliyorsa iptal ettiğin token ve sildiğin passkey kapalı kalır. Yeni parolan ancak o veritabanı doğrulanırsa geçer.
 - Yedekten sonra oluşturduğun token ve passkey gelmez. Yenisini oluştur.
+- Kurtarma anahtarın geçersiz olmuş olabilir. Ayarlar > Güvenlik'ten yenisini oluştur.
 - Token'lar duraklamışsa (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir) Ayarlar > Ajanlar'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
 - Çıktı "yedekteki parola geçerli" derse ve parolayı sonradan değiştirdiysen, ya da "Parola kapalı" derse `reset-password` çalıştır.
 

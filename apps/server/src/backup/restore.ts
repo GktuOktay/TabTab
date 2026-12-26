@@ -666,6 +666,7 @@ function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: 
 function accessNote(a: AccessSummary) {
   const meta = [
     a.passwordState === 'unproven' ? 'yedekteki parola geçerli' : '',
+    a.recoveryState === 'invalidated' ? 'kurtarma anahtarı geçersiz' : '',
     a.passkeysUnverified > 0 ? `${a.passkeysUnverified} passkey doğrulanamadı` : '',
     a.webhooksCleared > 0 ? `${a.webhooksCleared} webhook sırrı silindi` : '',
     a.rulesUnverified ? 'onay kuralları doğrulanamadı' : '',

@@ -94,7 +94,7 @@ function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnTyp
       })
       .immediate()
     audit.flushAnchors()
-    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın. Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın.`)
+    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın. Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın. Kurtarma anahtarı da geçersiz oldu; kod kullanılınca yenisi gösterilir.`)
     process.stdout.write(`${issued.code}\n`)
     return 0
   } finally {
@@ -145,6 +145,7 @@ function reportAccess(a: AccessSummary): void {
   if (a.passkeysUnverified > 0) console.warn(`UYARI: ${a.passkeysUnverified} passkey doğrulanamadı ve açık bırakıldı. Ayarlar > Güvenlik'ten gözden geçirin.`)
   const password = PASSWORD_LINE[a.passwordState]
   if (password) console.warn(password)
+  if (a.recoveryState === 'invalidated') console.warn("UYARI: Kurtarma anahtarı geçersiz; Ayarlar > Güvenlik'ten yenisini oluşturun.")
   if (a.webhooksCleared > 0) console.warn(`UYARI: ${a.webhooksCleared} git bağlantısının webhook sırrı silindi; bağlantıyı yeniden kaydedip yeni sırrı alın.`)
   if (a.rulesKept > 0) console.warn(`${a.rulesKept} onay kuralı şu anki daha sıkı haliyle korundu.`)
   if (a.runnerKept) console.warn('Runner kapalı tutuldu.')

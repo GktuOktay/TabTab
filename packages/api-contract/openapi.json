@@ -233,16 +233,22 @@
         ],
         "additionalProperties": false
       },
-      "LoginVerifyResponse": {
+      "SetupAdminResponse": {
         "type": "object",
         "properties": {
           "csrfToken": {
             "type": "string",
             "minLength": 16
+          },
+          "recoveryKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 256
           }
         },
         "required": [
-          "csrfToken"
+          "csrfToken",
+          "recoveryKey"
         ],
         "additionalProperties": false
       },
@@ -272,6 +278,19 @@
       "Username": {
         "type": "string",
         "pattern": "^[a-z0-9._-]{3,40}$"
+      },
+      "LoginVerifyResponse": {
+        "type": "object",
+        "properties": {
+          "csrfToken": {
+            "type": "string",
+            "minLength": 16
+          }
+        },
+        "required": [
+          "csrfToken"
+        ],
+        "additionalProperties": false
       },
       "PasswordLoginRequest": {
         "type": "object",
@@ -313,6 +332,20 @@
         ],
         "additionalProperties": false
       },
+      "ResetPasswordResponse": {
+        "type": "object",
+        "properties": {
+          "recoveryKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "recoveryKey"
+        ],
+        "additionalProperties": false
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "properties": {
@@ -330,6 +363,53 @@
         "required": [
           "code",
           "newPassword"
+        ],
+        "additionalProperties": false
+      },
+      "RecoveryKeyStatus": {
+        "type": "object",
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exists"
+        ],
+        "additionalProperties": false
+      },
+      "RecoveryKeyResponse": {
+        "type": "object",
+        "properties": {
+          "recoveryKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 256
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recoveryKey",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "RecoveryKeyRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "password"
         ],
         "additionalProperties": false
       },
@@ -19214,7 +19294,7 @@
           "auth"
         ],
         "summary": "İlk süper admini oluştur",
-        "description": "Yalnız süper admin yokken ve istek loopback adresten ya da sunucu günlüğündeki tek kullanımlık kurulum koduyla gelirse (aksi 403). Oturum açar: Set-Cookie + csrfToken. İkinci çağrı 409.",
+        "description": "Yalnız süper admin yokken; kodsuz kurulum yalnız boş veritabanında ve izinli adresten (loopback ya da yerel kipte TABTAB_SETUP_OPEN_SOURCE), aksi halde sunucu günlüğündeki tek kullanımlık kurulum koduyla (yoksa 403). Oturum açar: Set-Cookie + csrfToken. Kurtarma anahtarını bir kez döner. İkinci çağrı 409.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -19232,7 +19312,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginVerifyResponse"
+                  "$ref": "#/components/schemas/SetupAdminResponse"
                 }
               }
             }
@@ -19407,8 +19487,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "Parolayı sıfırla (host CLI kodu)",
-        "description": "Kod host konsolunda `reset-password` ile üretilir (10 dk, tek kullanım). Tüm oturumlar düşer.",
+        "summary": "Parolayı sıfırla (kurtarma anahtarı ya da host CLI kodu)",
+        "description": "`code` alanı kurtarma anahtarı (süresiz) ya da host konsolunda `reset-password` ile üretilen koddur (10 dk, tek kullanım). Tüm oturumlar düşer; yeni anahtar bir kez döner.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -19421,10 +19501,158 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                }
+              }
+            }
           },
           "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/recovery-key": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Kurtarma anahtarı var mı",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Kurtarma anahtarı oluştur ya da yenile",
+        "description": "Mevcut parola şart. Eski anahtar geçersiz olur; yenisi bir kez döner.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Problem",
             "content": {
               "application/problem+json": {
