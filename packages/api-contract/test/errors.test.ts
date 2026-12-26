@@ -11,9 +11,18 @@ const SPEC_20_6 = [
   'precondition_required', 'idempotency_required', 'rate_limited', 'maintenance', 'not_ready', 'upstream_error',
 ]
 
+// spec-0027 CB-1: sunucunun ürettiği, tabloya sonradan eklenen kodlar.
+const SPEC_0027 = {
+  forbidden: 403, method_not_allowed: 405, admin_exists: 409, direct_create_disabled: 409, not_configured: 409, not_pending: 409,
+  step_not_available: 409, step_not_verified: 409, step_not_skippable: 409, bad_host: 421, invalid_repo_path: 422, project_quota: 429, verify_unavailable: 503,
+}
+
 describe('§20.6 hata kodları', () => {
   it('tablodaki her kod var (+ internal_error)', () => {
-    expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, 'internal_error'].sort())
+    expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, ...Object.keys(SPEC_0027), 'internal_error'].sort())
+  })
+  it('spec-0027: 13 kodun durumu', () => {
+    for (const [code, status] of Object.entries(SPEC_0027)) expect([code, (STATUS_BY_CODE as Record<string, number>)[code]]).toEqual([code, status])
   })
   it('kodlar benzersiz ve her kodun durumu bir', () => {
     expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length)

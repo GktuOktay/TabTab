@@ -29,6 +29,10 @@ const BY_CODE: Record<string, string> = {
   maintenance: 'Sunucu bakımda; biraz sonra yeniden deneyin.',
   not_ready: 'Sunucu henüz hazır değil.',
   internal_error: 'Sunucu hatası. Yeniden deneyin.',
+  not_configured: 'Dış bildirim kanalı yapılandırılmamış.',
+  step_not_available: 'Bu adım bu kurulumda yok; atlayabilirsiniz.',
+  step_not_verified: 'Adım doğrulanamadı; önce eksikleri giderin.',
+  step_not_skippable: 'Bu adım atlanamaz.',
   'list.truncated': LIST_TRUNCATED_TEXT,
   upstream_error: 'Sunucu bir dış hizmete ulaşamadı. Biraz sonra yeniden deneyin.',
 }

@@ -2,7 +2,7 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, r
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { z } from 'zod'
-import { SETUP_STEP_IDS, type SetupBackup, type SetupBackupTestResult, type SetupCheck, type SetupEnvironment, type SetupStatus, type SetupStep } from '@tabtab/api-contract'
+import { SETUP_STEP_IDS, type ErrorCodeT, type SetupBackup, type SetupBackupTestResult, type SetupCheck, type SetupEnvironment, type SetupStatus, type SetupStep } from '@tabtab/api-contract'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import { DISABLED_HASH } from '../auth/password.js'
@@ -64,7 +64,7 @@ export interface SetupDeps {
   exec?: JobExecutor
 }
 
-const conflict = (code: string, detail: string): AppError => new AppError(409, code, 'Conflict', detail)
+const conflict = (code: ErrorCodeT, detail: string): AppError => new AppError(409, code, 'Conflict', detail)
 
 /** Kaynakta ya da derlenmiş çıktıda modül var mı (paralel geliştirilen aktarıcı/runner için koruma). */
 function moduleExists(rel: string): boolean {

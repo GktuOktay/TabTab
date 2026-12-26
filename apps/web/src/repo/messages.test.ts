@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { messageFor } from './messages'
+import { HttpClient } from './http-client'
+import { problemResponse } from '../test/fixtures'
+
+const viaClient = (status: number, code: string) => new HttpClient({ fetchImpl: async () => problemResponse(status, code) }).request('GET', '/x')
 
 describe('messageFor git alt kodları', () => {
   it('git_not_connected, git_ref_missing ve git_read_failed ayrı metin verir', () => {
@@ -10,5 +14,29 @@ describe('messageFor git alt kodları', () => {
     expect(a).toMatch(/bağlantı/i)
     expect(b).toMatch(/dal/i)
     expect(c).toMatch(/depo okunamadı/i)
+  })
+})
+
+describe('spec-0027: hata kodları', () => {
+  it.each([
+    ['not_configured', 'Dış bildirim kanalı yapılandırılmamış.'],
+    ['step_not_available', 'Bu adım bu kurulumda yok; atlayabilirsiniz.'],
+    ['step_not_verified', 'Adım doğrulanamadı; önce eksikleri giderin.'],
+    ['step_not_skippable', 'Bu adım atlanamaz.'],
+  ])('%s kendi metnini verir', async (code, text) => {
+    expect(await viaClient(409, code)).toMatchObject({ ok: false, code, reason: text, status: 409 })
+  })
+
+  it('409 admin_exists gövdesi gerçek istemciden kodu ve metniyle gelir', async () => {
+    expect(await viaClient(409, 'admin_exists')).toMatchObject({ ok: false, code: 'admin_exists', reason: 'Süper admin zaten oluşturulmuş; giriş yapın.' })
+  })
+
+  it('bilinmeyen kod http_<status> ve genel metin olur', async () => {
+    expect(await viaClient(409, 'nope')).toMatchObject({ ok: false, code: 'http_409', reason: 'İşlem tamamlanamadı.' })
+  })
+
+  it('403 forbidden ve 503 verify_unavailable metinleri aynı kalır', async () => {
+    expect(await viaClient(403, 'forbidden')).toMatchObject({ code: 'forbidden', reason: 'İşlem reddedildi.' })
+    expect(await viaClient(503, 'verify_unavailable')).toMatchObject({ code: 'verify_unavailable', reason: 'Sunucu hatası. Yeniden deneyin.' })
   })
 })
