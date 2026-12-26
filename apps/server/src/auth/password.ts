@@ -19,6 +19,9 @@ export async function hashPassword(password: string): Promise<string> {
   return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64url'), key.toString('base64url')].join('$')
 }
 
+/** Kapalı parola (spec 0024 REQ-13): hiçbir parola doğrulanmaz, yönetici yine vardır. */
+export const DISABLED_HASH = 'scrypt$disabled'
+
 /** Biçim bozuksa ya da parola yanlışsa false. Parametreler özetin içinden okunur (ileride artırılabilir). */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [alg, n, r, p, salt, hash] = stored.split('$')
