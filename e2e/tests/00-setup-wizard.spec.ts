@@ -40,6 +40,11 @@ test('taze kurulum: sihirbaz → gerekli adımlar → Pano; isteğe bağlılar a
     await expect(page.getByRole('alert')).toContainText('en az 12 karakter')
     await createAdminViaUi(page, ADMIN)
 
+    // Anahtar ekranına geri dönüş yok: yeniden yükleme ve admin adımı anahtarı göstermez.
+    await page.goto('/baslangic?s=admin')
+    await expect(page.getByText(/Süper admin oluşturuldu/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('group', { name: 'Kurtarma anahtarı' })).toHaveCount(0)
+
     // Telefon CA (isteğe bağlı TLS hazırlığı): QR görünür, 375px'te yatay kaydırma yok.
     await page.getByText('Telefonu hazırlayın: yerel CA kurulumu (QR)').click()
     await expect(page.getByRole('img', { name: /QR kod: .*tabtab-ca\.crt/ })).toBeVisible()

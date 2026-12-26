@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Archive, PartyPopper, Smile, UserRound } from 'lucide-react'
 import { useSession } from '../../data'
+import { Card } from '../../ui'
+import { RecoveryKey } from '../auth/RecoveryKey'
+import { RK } from '../auth/loginCopy'
 import { useDocumentTitle } from '../../app/useDocumentTitle'
 import { AgentPanel } from './AgentPanel'
 import { DonePanel, NextStepsPanel } from './CorePanels'
@@ -33,13 +36,15 @@ const prevOf = (from: ScreenKey): ScreenKey => (from === 'admin' ? 'hos' : from 
  * Oturum gerektirmez: süper admin oluşturulana kadar sunucu durumu kimliksiz verir (ADR-0008).
  */
 export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
-  const { status: auth } = useSession()
+  const { status: auth, refresh } = useSession()
   const authed = auth === 'authenticated'
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const { api, st, setSt, loadErr, load } = useSetupStatus(apiProp, authed)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Yalnız bellekte; devam düğmesine dek hiçbir kapı ya da durum okuması bu ekranın yerine geçmez (spec-0025 REQ-15).
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
 
   const wanted = params.get('s')
   const locked = st?.phase !== 'ready' || !authed
@@ -53,6 +58,23 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
   useEffect(() => { document.getElementById('sw-h')?.focus() }, [current, st === null])
 
   useDocumentTitle('Başlangıç')
+
+  const keyDone = async (): Promise<void> => {
+    refresh()
+    await load()
+    go('yedek')
+    setRecoveryKey(null)
+  }
+  if (recoveryKey !== null)
+    return (
+      <SetupPage animate>
+        <Stepper items={CORE_ITEMS} current="admin" label="Kurulum ilerlemesi" />
+        <Card className="sw-frame">
+          <RecoveryKey recoveryKey={recoveryKey} continueLabel={RK.continue} onDone={() => void keyDone()} />
+        </Card>
+      </SetupPage>
+    )
+
   const gate = loadState(st, loadErr, () => void load(), '/baslangic')
   if (gate || !st) return gate
 
@@ -122,7 +144,7 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
   const panel = (() => {
     switch (current) {
       case 'hos': return <WelcomePanel onStart={() => go('admin')} />
-      case 'admin': return <AdminPanel ctx={ctx!} />
+      case 'admin': return <AdminPanel ctx={ctx!} onKey={setRecoveryKey} />
       case 'yedek': return <BackupPanel ctx={ctx!} />
       case 'bitti': return <DonePanel status={st} busy={busy} error={error} onNext={() => void finish('next')} onFinish={() => void finish('dash')} />
       case 'sonraki': return <NextStepsPanel status={st} busy={busy} onFinish={() => void finish('dash')} />

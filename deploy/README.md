@@ -65,7 +65,7 @@ cp release.env.example release.env      # TABTAB_REPO, TABTAB_IMAGE (digest), TA
 ./stack up                              # cosign verify -> compose up
 # tarayıcıda http://localhost:7300 (yerel) ya da https://tabtab.home.arpa; sihirbaz /baslangic süper admin oluşturmanızı ister
 ./stack doctor                          # salt okunur ortam denetimi (Docker, portlar; macOS'ta Colima/CA/ajan kullanıcısı da) + sıradaki adımlar
-./stack reset-password                  # parola unutuldu: eski parolayı hemen kapatır; tek kullanımlık kod (10 dk); giriş ekranında "Parolamı unuttum"
+./stack reset-password                  # parola unutuldu: eski parolayı hemen kapatır; tek kullanımlık kod (10 dk); giriş ekranında "Parolamı unuttum"; kurtarma anahtarı da geçersiz olur
 ./stack recover                         # isteğe bağlı passkey için kurtarma kodu
 ./stack backup                          # şifreli yedek -> /backups hacmi
 ./stack update --image <ref@sha256:…> --version <x.y.z>   # doğrula -> yedek -> migration -> sağlık; hatada otomatik geri dönüş

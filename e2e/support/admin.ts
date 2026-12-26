@@ -1,9 +1,9 @@
 import { expect, type Page, type Response } from '@playwright/test'
 
-// ADR-0008: e2e süper admini (parola girişi). İlk kurulum arayüzden yapılır (loopback: kurulum kodu gerekmez).
+// ADR-0008: e2e süper admini (parola girişi). İlk kurulum arayüzden yapılır (loopback + boş veritabanı: kurulum kodu gerekmez).
 export const ADMIN = { username: 'ceo', password: 'kirmizi-armut-12-gece' } as const
 
-/** Sihirbazın ilk adımı: "Süper admin oluştur" formunu doldurur ve gönderir; oturum açılır. */
+/** Sihirbazın ilk adımı: "Süper admin oluştur" formunu gönderir, kurtarma anahtarı ekranını geçer; sonraki adım (yedek) açılır. */
 export async function createAdminViaUi(page: Page, creds: { username: string; password: string } = ADMIN): Promise<void> {
   // Karşılama ekranı varsa "Başlayalım" ile süper admin adımına geç.
   const start = page.getByRole('button', { name: 'Başlayalım' })
@@ -14,8 +14,13 @@ export async function createAdminViaUi(page: Page, creds: { username: string; pa
   await page.getByLabel(/^Parola(?! \(tekrar\))/).fill(creds.password)
   await page.getByLabel('Parola (tekrar)').fill(creds.password)
   await page.getByRole('button', { name: 'Süper admin oluştur' }).click()
-  // Oluşunca aynı ekranda onay görünür ("Devam" ile yedek bilgi ekranına geçilir).
-  await expect(page.getByText(/Süper admin oluşturuldu/)).toBeVisible({ timeout: 20_000 })
+  // Kurtarma anahtarı yalnız bir kez gösterilir; "Devam" kutu işaretlenene dek kapalıdır.
+  await expect(page.getByRole('group', { name: 'Kurtarma anahtarı' })).toBeVisible({ timeout: 20_000 })
+  const next = page.getByRole('button', { name: 'Devam', exact: true })
+  await expect(next).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Anahtarı sakladım' }).check()
+  await next.click()
+  await expect(page.getByRole('heading', { name: 'Yedekleriniz nereye gider?' })).toBeVisible({ timeout: 20_000 })
 }
 
 /**

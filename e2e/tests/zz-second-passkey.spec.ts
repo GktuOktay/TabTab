@@ -36,12 +36,12 @@ test('Ayarlar > Güvenlik: parola değişir, isteğe bağlı passkey eklenir/gir
     await expect(page.getByText(/Kayıtlı passkey yok/)).toBeVisible({ timeout: 20_000 })
 
     // Parola değiştirme: mevcut parola şart (yanlış parola reddedilir).
-    await page.getByLabel('Mevcut parola').fill('yanlis-parola-77-limon')
+    await page.getByLabel('Parolayı değiştir').getByLabel('Mevcut parola').fill('yanlis-parola-77-limon')
     await page.getByLabel('Yeni parola', { exact: true }).fill(NEW_PASSWORD)
     await page.getByLabel('Yeni parola (tekrar)').fill(NEW_PASSWORD)
     await page.getByRole('button', { name: 'Parolayı değiştir' }).click()
     await expect(page.getByText('Mevcut parola hatalı.')).toBeVisible()
-    await page.getByLabel('Mevcut parola').fill(ADMIN.password)
+    await page.getByLabel('Parolayı değiştir').getByLabel('Mevcut parola').fill(ADMIN.password)
     await page.getByRole('button', { name: 'Parolayı değiştir' }).click()
     await expect(page.getByText('Parola değiştirildi').first()).toBeVisible({ timeout: 20_000 })
     // Bildirim fare üstündeyken kapanmaz (FlagHost onMouseEnter) ve altındaki "Passkey ekle"yi örter: fareyi çek, kapanmasını bekle.

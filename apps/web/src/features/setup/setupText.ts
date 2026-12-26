@@ -42,7 +42,7 @@ export const STEPS: Record<StepKey, StepInfo> = {
     title: 'Süper admin oluştur',
     short: 'Süper admin',
     what: 'Bir kullanıcı adı ve parola seçin; hepsi bu. Bu hesap TabTab\'ın tek süper adminidir: giriş, imza ve onaylar bu hesapla yapılır.',
-    why: 'TabTab yerel, tek kullanıcılı bir web uygulamasıdır; giriş parolayladır. İlk kurulum yalnız bu makineden (ya da sunucuda yazan tek kullanımlık kurulum koduyla) yapılabilir; böylece ağdaki başkası süper admin olamaz. Passkey isteğe bağlı bir ek giriş yöntemidir (Ayarlar > Güvenlik).',
+    why: 'TabTab yerel, tek kullanıcılı bir web uygulamasıdır; giriş parolayladır. İlk kurulum, boş bir kurulumda bu bilgisayardan kodsuz, diğer durumlarda sunucuda yazan tek kullanımlık kurulum koduyla yapılır; böylece ağdaki başkası süper admin olamaz. Passkey isteğe bağlı bir ek giriş yöntemidir (Ayarlar > Güvenlik).',
   },
   ortam: {
     title: 'Ortam kontrolü',
@@ -194,3 +194,16 @@ export const BACKUP_PROBLEM_TEXT: Record<string, string> = {
   too_large: 'Yüklenen dosyalar yedek için çok büyük.',
   files_failed: 'Yüklenen dosyalar yedeğe eklenemedi.',
 }
+
+/** Kurulum hesap adımı (spec-0025; docs/kanit/0025-copy.md, harfi harfine). `{komut}` iki `forgotHint` parçasının arasına girer. */
+export const SETUP = {
+  codeNotNeeded: 'Bu bilgisayardan bağlandığınız için kurulum kodu gerekmiyor.',
+  codeNeeded: 'Kurulum kodu gerekiyor: sunucu bu bağlantıyı bu bilgisayardan saymıyor ya da bu kurulumda önceden kalma kayıtlar var.',
+  adminExists: "Süper admin hesabı oluşturuldu. Kurtarma anahtarını saklamadıysanız Ayarlar > Güvenlik'ten, mevcut parolanızla yenisini oluşturun. Bu hesabı siz açmadıysanız parolayı sıfırlamayın; kurulumu silip yeniden kurun.",
+  forgotHintBefore: 'Parolanızı unutursanız giriş ekranındaki "Parolamı unuttum" sayfasında kurtarma anahtarınızı girin. Anahtar da yoksa son çare',
+  forgotHintAfter: 'komutudur.',
+  toLogin: 'Girişe git',
+  statusLoading: 'Yükleniyor…',
+  statusError: 'Kurulum durumu alınamadı.',
+  statusRetry: 'Yeniden dene',
+} as const
