@@ -22,7 +22,7 @@ Takıldığında önce buraya bak. Cevaplar kısadır.
 
 ### Kurtarma anahtarımı kaybettim. {#anahtar-kayip}
 
-Giriş yapabiliyorsan Ayarlar > **Güvenlik**'te mevcut parolanla anahtarı yenile. Eski anahtar hemen çalışmaz olur. Anahtarı başkasının gördüğünü düşünüyorsan da yenile. Hem parolanı hem anahtarı kaybettiysen yukarıdaki son çareyi kullan.
+Giriş yapabiliyorsan Ayarlar > **Güvenlik**'te mevcut parolanla anahtarı yenile. Eski anahtar hemen çalışmaz olur. Anahtarı başkasının gördüğünü düşünüyorsan da yenile. Parolanı birinin öğrendiğini düşünüyorsan yalnız parolayı değiştirmen yetmez, anahtarı da yenile. Hem parolanı hem anahtarı kaybettiysen yukarıdaki son çareyi kullan.
 
 Geri yüklemeden sonra anahtar geçersiz olabilir. O zaman yine Ayarlar > Güvenlik'ten yenisini oluştur.
 

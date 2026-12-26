@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -54,6 +54,7 @@ async function mount(path: string) {
   const { AuthGate } = await import('./AuthGate')
   const { RecoveryPage } = await import('./CodeFlowPage')
   const { SecurityTab } = await import('../dashboard/SecurityTab')
+  const { SetupWizard } = await import('../setup/SetupWizard')
   const { useSession } = await import('../../data/session')
   const Status = () => <p>{useSession().status}</p>
   const qc = createQueryClient()
@@ -64,6 +65,7 @@ async function mount(path: string) {
           <Route path="giris" element={<p>GIRIS-SAYFASI</p>} />
           <Route path="kurtarma" element={<RecoveryPage />} />
           <Route path="durum" element={<Status />} />
+          <Route path="baslangic" element={<SetupWizard />} />
           <Route path="ayarlar" element={<AuthGate><SecurityTab /></AuthGate>} />
         </Routes>
       </MemoryRouter>
@@ -108,7 +110,7 @@ describe('AC-14 (b): sıfırlama', () => {
     fireEvent.change(screen.getByLabelText(/^Kurtarma anahtarı ya da/), { target: { value: 'eski bir kurtarma anahtari' } })
     for (const el of screen.getAllByLabelText(/^Yeni parola/)) fireEvent.change(el, { target: { value: 'kirmizi-armut-12-gece' } })
     fireEvent.click(screen.getByRole('button', { name: 'Parolayı sıfırla' }))
-    await screen.findByRole('group', { name: 'Kurtarma anahtarı' })
+    expect((await screen.findByRole('group', { name: 'Kurtarma anahtarı' })).getAttribute('translate')).toBe('no')
     for (const mode of ['closed', 'network', '500', 'open'] as const) {
       me = mode
       await reread()
@@ -120,6 +122,22 @@ describe('AC-14 (b): sıfırlama', () => {
     finish('Girişe git')
     expect(await screen.findByText('GIRIS-SAYFASI')).toBeTruthy()
     expect(keyBox()).toBeNull()
+  })
+})
+
+describe('AC-14 (b): sıfırlama, okuma açık oturum döndürürse', () => {
+  it('ekran çizildikten sonra da anahtar kalır', async () => {
+    me = 'closed'
+    const { reread } = await mount('/kurtarma')
+    fireEvent.change(screen.getByLabelText(/^Kurtarma anahtarı ya da/), { target: { value: 'eski bir kurtarma anahtari' } })
+    for (const el of screen.getAllByLabelText(/^Yeni parola/)) fireEvent.change(el, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Parolayı sıfırla' }))
+    await screen.findByRole('group', { name: 'Kurtarma anahtarı' })
+    me = 'open'
+    await reread()
+    // Sorgu istemcisi aboneleri bir sonraki makro görevde bilgilendirir; beklemeden yapılan denetim yeniden çizimden önce koşar.
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(keyBox()?.textContent).toBe(KEY)
   })
 })
 
@@ -156,6 +174,80 @@ describe('AC-14 (c): Ayarlar > Güvenlik', () => {
     )
     await mount('/ayarlar')
     expect(await screen.findByText('GIRIS-SAYFASI')).toBeTruthy()
+  })
+})
+
+describe('AC-11: kurulum hesap adımı (gerçek istemci)', () => {
+  async function submitSetup(refusal: () => Response) {
+    me = 'closed'
+    const { createMockSetupApi } = await import('../setup/setupApi')
+    const snap = await createMockSetupApi().status()
+    if (!snap.ok) throw new Error('mock')
+    let created = false
+    let setupReads = 0
+    server.use(
+      http.get(`${B}/setup`, () => {
+        setupReads += 1
+        // Süper admin varken kimliksiz okuma 401 döner (ADR-0008).
+        return created ? problemResponse(401, 'unauthenticated') : HttpResponse.json({ ...snap.data, phase: 'pre-admin', credentialCount: 0 })
+      }),
+      http.get(`${B}/auth/status`, () => HttpResponse.json({ adminExists: false, setupCodeRequired: false, passkeyLogin: false })),
+      http.post(`${B}/auth/setup-admin`, () => {
+        created = true
+        return refusal()
+      }),
+    )
+    await mount('/baslangic?s=admin')
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: /Süper admin oluştur/ })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.change(screen.getByLabelText(/Kullanıcı adı/), { target: { value: 'ceo' } })
+    for (const el of screen.getAllByLabelText(/^Parola/)) fireEvent.change(el, { target: { value: 'kirmizi-armut-12-gece' } })
+    fireEvent.click(button)
+    return { reads: () => setupReads }
+  }
+
+  it('409 admin_exists + oturum yok: hesap var ekranı kalır, 401 girişe atmaz', async () => {
+    const { reads } = await submitSetup(() => problemResponse(409, 'admin_exists'))
+    expect(await screen.findByText(/^Süper admin hesabı oluşturuldu/)).toBeTruthy()
+    await act(() => new Promise((r) => setTimeout(r, 100)))
+    expect(reads()).toBeGreaterThan(1)
+    expect(screen.getByText(/^Süper admin hesabı oluşturuldu/)).toBeTruthy()
+    expect(screen.getByText(/Anahtar da yoksa son çare/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Girişe git' }).getAttribute('href')).toBe('/giris')
+    expect(screen.queryByText('GIRIS-SAYFASI')).toBeNull()
+  })
+
+  it('403 origin: kaynak uyarısı görünür, kurulum kodu metni değil', async () => {
+    await submitSetup(() => problemResponse(403, 'origin'))
+    expect((await screen.findByRole('alert')).textContent).toBe('İstek kaynağı kabul edilmedi.')
+  })
+})
+
+describe('AC-14 (c): anahtar isteğine kullanılabilir yanıt gelmezse', () => {
+  const NO_RESPONSE = 'Yanıt alınamadı; size gösterilemeyen yeni bir anahtar oluşturulmuş olabilir. Bu durumda varsa eski anahtarınız artık çalışmaz. Anahtarı burada yeniden oluşturun.'
+
+  it.each([
+    ['ağ hatası', () => HttpResponse.error()],
+    ['okunamayan yanıt', () => new HttpResponse('x', { status: 201 })],
+    ['5xx', () => problemResponse(500, 'internal_error')],
+  ] as const)('%s: alan hatası, durum yeniden okunur, form kalır', async (_n, answer) => {
+    let exists = false
+    server.use(
+      http.get(`${B}/auth/recovery-key`, () => HttpResponse.json(exists ? { exists, createdAt: '2026-12-26T10:00:00.000Z' } : { exists })),
+      http.post(`${B}/auth/recovery-key`, () => {
+        exists = true
+        return answer()
+      }),
+    )
+    await mount('/ayarlar')
+    fireEvent.click(await screen.findByRole('button', { name: 'Anahtar oluştur' }))
+    const card = screen.getByRole('region', { name: 'Kurtarma anahtarı' })
+    const input = within(card).getByLabelText('Mevcut parola')
+    fireEvent.change(input, { target: { value: 'parolam-12345-x' } })
+    fireEvent.click(within(card).getByRole('button', { name: 'Anahtar oluştur' }))
+    expect(await within(card).findByRole('button', { name: 'Anahtarı yenile' })).toBeTruthy()
+    expect(within(card).getByRole('alert').textContent).toBe(NO_RESPONSE)
+    expect(within(card).getByLabelText('Mevcut parola')).toBe(input)
   })
 })
 

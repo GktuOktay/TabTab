@@ -64,5 +64,6 @@ export const SEC_KEY = {
   loadError: 'Kurtarma anahtarı bilgisi alınamadı.',
   retry: 'Yeniden dene',
   pwRequired: 'Mevcut parolanızı girin.',
+  noResponse: 'Yanıt alınamadı; size gösterilemeyen yeni bir anahtar oluşturulmuş olabilir. Bu durumda varsa eski anahtarınız artık çalışmaz. Anahtarı burada yeniden oluşturun.',
   forgotHint: 'Parolanızı unutursanız giriş ekranındaki "Parolamı unuttum" sayfasında kurtarma anahtarınızı kullanın.',
 } as const

@@ -264,7 +264,7 @@ export function AdminPanel({ ctx, create, onKey }: { ctx: Ctx; create?: typeof r
     setErrCode(undefined)
     const r = await doCreate({ username: u, password: pw, ...(needCode ? { setupCode: code.trim() } : {}) })
     if (!r.ok) {
-      const lost = r.code === 'conflict' || r.code === 'network' || r.code === 'bad_response' || (r.status ?? 0) >= 500
+      const lost = r.status === 409 || r.code === 'network' || r.code === 'bad_response' || (r.status ?? 0) >= 500
       const found = lost && (await accountExists())
       setBusy(false)
       if (found) return setExisted(true)

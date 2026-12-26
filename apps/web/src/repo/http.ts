@@ -60,7 +60,7 @@ function makeAuth(c: HttpClient): AuthRepo {
     },
     async setupAdmin(input) {
       const v = await c.request('POST', '/auth/setup-admin', { body: input, schema: SetupAdminResponse, secret: true, noRedirect: true })
-      if (!v.ok) return v.status === 403 ? fail('forbidden', 'İlk kurulum yalnız bu makineden ya da sunucu günlüğündeki kurulum koduyla yapılabilir.', 403) : v
+      if (!v.ok) return v.status === 403 && v.code !== 'origin' ? fail('forbidden', 'İlk kurulum yalnız bu makineden ya da sunucu günlüğündeki kurulum koduyla yapılabilir.', 403) : v
       c.csrf.set(v.data.csrfToken)
       return succeed({ recoveryKey: v.data.recoveryKey })
     },

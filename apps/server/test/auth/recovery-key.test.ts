@@ -267,3 +267,21 @@ describe('AC-8 anahtar ve kod hiçbir yere sızmaz', () => {
     }
   })
 })
+
+describe('AC-2 yerel kip: request.ip de izinli olmalı (yalnız soket adresi yetmez)', () => {
+  it('izinli soketten güvenilen proxy başlığı LAN adresi gösteriyorsa kod istenir', async () => {
+    env = identityEnv({ ...OPEN, TABTAB_TRUSTED_PROXY: `${PROXY_NET}/32` })
+    const lan = { 'x-forwarded-for': '192.168.1.50' }
+    expect(await status(PROXY_NET, lan)).toBe(true)
+    expect((await setup(PROXY_NET, { headers: lan })).statusCode).toBe(403)
+  })
+})
+
+describe('AC-2 yabancı Origin ile kodsuz kurulum', () => {
+  it('izinli adresten bile 403, hesap oluşmaz', async () => {
+    env = identityEnv(OPEN)
+    const r = await env.req('POST', '/auth/setup-admin', { remoteAddress: PROXY_NET, origin: 'http://evil.example', headers: { host: 'localhost:7300' }, body: { username: ADMIN.username, password: ADMIN.password } })
+    expect(code403(r)).toEqual([403, 'origin'])
+    expect(env.db.prepare('SELECT COUNT(*) c FROM ceo_user').get()).toEqual({ c: 0 })
+  })
+})

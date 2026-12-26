@@ -82,6 +82,11 @@ function KeyCard({ api }: { api: SecurityApi }) {
     setBusy(false)
     if (!r.ok) {
       if (r.status === 401) refresh()
+      // Kullanılabilir yanıt yok: anahtar yenilenmiş olabilir, kart durumu yeniden okunur (hata metni ve form kalır).
+      if (r.code === 'network' || r.code === 'bad_response' || (r.status ?? 0) >= 500) {
+        setAttempt((n) => n + 1)
+        return showError(SEC_KEY.noResponse)
+      }
       return showError(r.reason)
     }
     setPw('')

@@ -41,7 +41,7 @@ export function RecoveryKey({ recoveryKey, continueLabel, onDone }: { recoveryKe
           <p>{RK.keepHint}</p>
         </div>
       </div>
-      <div className="rk-key" role="group" aria-label={RK.keyLabel} tabIndex={0}>{recoveryKey}</div>
+      <div className="rk-key" translate="no" role="group" aria-label={RK.keyLabel} tabIndex={0}>{recoveryKey}</div>
       <div className="rk-actions">
         <Button size="lg" onClick={() => void copyText(recoveryKey).then(setCopied)}>
           <Copy size={16} strokeWidth={1.75} aria-hidden="true" /> {RK.copy}
