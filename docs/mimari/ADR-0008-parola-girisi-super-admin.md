@@ -2,6 +2,7 @@
 
 - Durum: Kabul edildi · Tarih: 2026-11-19 · Karar: CEO (sohbet, 2026-11-19)
 - Değiştirir: [ADR-0002](ADR-0002-kimlik-ve-webauthn-imza.md) (giriş = passkey, imza = WebAuthn assertion kararı) ve spec-0001 Q-3 (passkey zorunlu, en az iki kimlik bilgisi). ADR-0003 (ajan sınırı) ve ADR-0004 (denetim zinciri) DEĞİŞMEZ.
+- İlk kurulum kodu ve parola kurtarma [ADR-0012](ADR-0012-kurtarma-anahtari.md) ile kısmen değişti.
 
 ## Karar
 "Bu yerel çalışan bir web projesi; macOS şart değil. Parola girişi. İlk girişte oluşturulan kullanıcı süper admin. İmzalar bununla atılır; giriş yapılmışsa imzalayabilir."

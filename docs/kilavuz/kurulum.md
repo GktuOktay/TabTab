@@ -12,7 +12,7 @@ TabTab'ı bilgisayarına kurmak tek komuttur. Bir kez yaparsın.
 
 - :download: Docker lazım.
 - :terminal: `docker compose up -d --build` komutu yeter.
-- :user-round: Tarayıcıda admin hesabını oluşturursun.
+- :user-round: Tarayıcıda admin hesabını kullanıcı adı ve parolayla oluşturursun. Kurtarma anahtarını saklarsın.
 - :archive: Yedek anahtarı önerilir. Yedekler aynı diskte durur; anahtarı kaybedersen açılamaz.
 - :plug: Sonra Claude'u bağlarsın.
 
@@ -23,12 +23,21 @@ TabTab'ı bilgisayarına kurmak tek komuttur. Bir kez yaparsın.
 3. Bu komutu yapıştır. İlk seferde birkaç dakika sürer.
 4. Tarayıcıda `http://localhost:7300` adresini aç.
 5. Karşılama sihirbazında kullanıcı adı ve parola seç. Parola en az 12 karakter olmalı. Bu hesap süper admindir.
+6. Ekrana gelen **kurtarma anahtarını** sakla. Anahtar yalnız bir kez gösterilir. Kopyala ya da indir, parola yöneticine kaydet. Parolanı unutursan bununla yenisini belirlersin.
 
 ```sh
 docker compose up -d --build
 ```
 
 > 💡 Her şey yalnız bu bilgisayarda çalışır. Ağdaki başka cihazlar erişemez.
+
+**Kurulum kodu ne zaman sorulur?** Aynı bilgisayardan boş bir kurulum açıyorsan sorulmaz: kullanıcı adı ve parola yeter. Başka bir cihazdan bağlanıyorsan ya da hesap yokken kurulumda kayıt (proje, ajan token'ı) varsa sorulur. Kodun nasıl alınacağı: [Süper admin ve kurulum kodu](#admin).
+
+> ⚠️ Kod sormamanın bir bedeli var. Hesabı açana kadar, yalnız boş kurulumda, bu bilgisayardaki başka bir program hesabı senden önce açabilir. TabTab'ın ajan çalıştırıcısı (runner) da buna dahildir. Kurulumdan hemen sonra hesabını aç. Kurulum yerine giriş ekranı gelirse [hesabı siz açmadıysanız](/yardim/sss#hesap-baskasi) adımlarını uygula.
+>
+> Kodsuz kurulumu kapatmak için `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil (`./stack` ile yerel kurulumda `deploy/compose.local.yaml`), sonra `docker compose up -d` yaz (`./stack` ile `./stack up`). Portu `127.0.0.1` dışındaki bir adrese yayınlayacaksan bu satırı **mutlaka** sil.
+
+**E-posta neden yok?** TabTab yerel çalışır. E-postayla sıfırlama, giriş yolunu internete ve bir posta hesabına bağlardı. Onun yerine kurtarma anahtarı vardır.
 
 ## :archive: Yedek anahtarı (önerilir) {#yedek}
 
@@ -131,6 +140,7 @@ Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o ye
 - Yeniden giriş yaparsın.
 - Şu anki veritabanı okunabiliyorsa, iptal ettiğin token ve sildiğin passkey kapalı kalır. Yeni parolan ise ancak o veritabanı doğrulanırsa geçer.
 - Yedekten sonra oluşturduğun token ve passkey gelmez. Yenisini oluştur.
+- Kurtarma anahtarın geçersiz olmuş olabilir. Konsol bunu söyler. Ayarlar > **Güvenlik**'ten yenisini oluştur.
 - Token'lar duraklamış olabilir (yeni bilgisayarda ve çapa toplayıcı hiç çalışmadıysa hep böyledir). Ayarlar > **Ajanlar**'da tanıdıklarını **Devam** ile aç, tanımadığını iptal et.
 - Çıktı "yedekteki parola geçerli" derse ve parolayı sonradan değiştirdiysen, ya da "Parola kapalı" derse `reset-password` çalıştır (komut: aşağıda, [Sorun giderme](#sorun-giderme) tablosunda).
 - Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner. Gözden geçir.
@@ -140,7 +150,7 @@ Yanlış yedeği yüklediysen aynı adımlarla doğrusunu yükleyebilirsin; o ye
 
 **Hesabın ele geçirildiyse** sırayla dört adım:
 
-**1. adım: parolayı kapat.** Komut eski parolayı hemen kapatır ve bütün oturumları sonlandırır.
+**1. adım: parolayı kapat.** Komut eski parolayı ve kurtarma anahtarını hemen geçersiz kılar, bütün oturumları sonlandırır.
 
 ```sh
 # Kökteki kurulum
@@ -164,7 +174,7 @@ docker compose up -d
 ./stack restore daily-YYYYMMDD.full.age --identity ~/tabtab-backup.key --accept-loss
 ```
 
-**3. adım: yeni kod üret ve 10 dakika içinde kullan.** 1. adımdaki komutu yeniden çalıştır. Çıkan kodu giriş ekranındaki "Parolamı unuttum" sayfasına yaz.
+**3. adım: yeni kod üret ve 10 dakika içinde kullan.** 1. adımdaki komutu yeniden çalıştır. Çıkan kodu giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Ardından gösterilen yeni kurtarma anahtarını sakla.
 
 **4. adım: gözden geçir.** Önce passkey'leri kontrol et, tanımadığını sil. Saldırganın passkey'i varsa sen silene kadar giriş yapabilir. Sonra ajanlara ve token'lara bak, tanımadığını sil ya da iptal et. En son webhook'lu git bağlantısını yeniden kaydet.
 
@@ -216,21 +226,44 @@ Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `back
 
 **Eski sürüme dönmek:**
 
-Sürüm notunda veritabanı değişikliği yazıyorsa bu yolla dönme, güncelleme öncesi yedeği geri yükle. 1.2.0 ve 1.2.1'de veritabanı değişikliği yok.
+Sürüm notunda "veritabanı değişti" yazıyorsa aşağıdaki "veritabanı değiştiyse" adımlarını izle. Kurtarma anahtarını getiren sürümde veritabanı değişikliği vardır. 1.2.0 ve 1.2.1'de veritabanı değişikliği yok.
+
+*Veritabanı değişmediyse:*
 
 1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
 2. `docker compose up -d --no-build tabtab` yaz.
 3. Hemen bir yedek al.
 
-Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur. Eski sürümde kalmak istediğin sürece `.env` satırını silme, yoksa sonraki `docker compose up` yeni sürümü başlatır. Yeniden güncellemeden önce bu satırı sil.
+Güncellemeden sonra eklediğin kayıtlar ve dosyalar durur.
+
+*Veritabanı değiştiyse:* Eski imaj yeni şemalı veritabanında **başlamaz**. Güncelleme öncesi yedeği eski imajla geri yüklersin.
+
+> ⚠️ Güncellemeden sonra eklediğin kayıtlar ve dosyalar gider.
+
+Gerekenler: güncellemeden önce sakladığın `tabtab/tabtab:onceki` imajı, dışarı kopyaladığın `.full.age` dosyası ve gizli yedek anahtarı. Aynı gün alınan yeni yedek aynı adı taşır; bu yüzden hacimdeki dosyayı değil, dışarı kopyaladığını kullan. Önce `docker image ls tabtab/tabtab:onceki` ile imajın durduğuna bak.
+
+1. `.env` dosyasına şu satırı ekle: `TABTAB_IMAGE=tabtab/tabtab:onceki`
+2. Yedeği bu imajla geri yükle. `<dosya>` yerine kopyaladığın dosyanın adını yaz. Önce `anchor` servisine bak ([Yedekten geri yükleme](#geri-yukleme)).
+
+```sh
+docker compose stop tabtab
+docker compose run --rm --no-deps -v "$HOME/tabtab-backup.key:/tmp/age-identity:ro" -v "$PWD/<dosya>:/tmp/yedek.age:ro" tabtab \
+  node apps/server/dist/cli.js restore /tmp/yedek.age --identity /tmp/age-identity --accept-loss
+```
+
+3. Başlat: `docker compose up -d --no-build`
+
+Komut "İşaret yazılmadı" derse ya da Linux'ta "permission denied" görürsen [Yedekten geri yükleme](#geri-yukleme) bölümüne bak.
+
+İki durumda da: eski sürümde kalmak istediğin sürece `.env` satırını silme, yoksa sonraki `docker compose up` yeni sürümü başlatır. Yeniden güncellemeden önce bu satırı sil.
 
 ## :wrench: Sorun giderme {#sorun-giderme}
 
 | Ne oluyor | Ne yap |
 |---|---|
 | Sayfa açılmıyor | `docker compose ps` yaz. Hepsi listede olmalı ve durumu "Up" ile başlamalı. Değilse `docker compose up -d --build` komutunu yeniden çalıştır. |
-| Parolamı unuttum | `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir. Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır. |
-| Başka cihazdan kuruyorum, kod istiyor | Sunucuda `docker compose exec tabtab cat /data/setup-code.txt` çalıştır (`./stack` ile kurduysan `./stack tabtab setup-code`). Çıkan kodu yaz. |
+| Parolamı unuttum | Giriş ekranındaki "Parolamı unuttum" sayfasına kurtarma anahtarını ve yeni parolanı yaz. Anahtar yoksa son çare: `docker compose exec tabtab node apps/server/dist/cli.js reset-password` çalıştır (`./stack` ile kurduysan `./stack tabtab reset-password`). Çıkan 8 kelimeyi giriş ekranındaki "Parolamı unuttum" sayfasına yaz. Kod 10 dakika geçerlidir ve bir kez kullanılır. Kurtarma anahtarı da geçersiz olur. Bu komut eski parolanı hemen kapatır; kodun süresi dolarsa yeniden çalıştır. |
+| Kurulum kodu isteniyor | Sunucuda `docker compose exec tabtab cat /data/setup-code.txt` çalıştır (`./stack` ile kurduysan `./stack tabtab setup-code`). Çıkan kodu yaz. |
 | Port 7300 dolu | Teknik ayrıntıdaki "Port" bölümüne bak. |
 | Her şey karışık | `docker compose ps` yaz, sonra `http://localhost:7300/readyz` adresini aç. `ready` yazmıyorsa sorunlu kontrolün adını gösterir. `./stack` ile kurduysan `./stack tabtab doctor` yaz: salt okunur bir kontrol yapar, neyin eksik olduğunu yazar. |
 
@@ -260,7 +293,7 @@ Bu modda imza doğrulaması yoktur. Yalnız kendi makinende dene. Başkasına da
 
 ### Süper admin ve kurulum kodu {#admin}
 
-Süper admin bir kez oluşur. Docker kurulumunda aynı makineden de kurulum kodu gerekir. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
+Süper admin bir kez oluşur. Aynı bilgisayardan, boş kurulumda kod gerekmez. Başka bir cihazdan, TLS kurulumunda, kodsuz kurulum kapatıldıysa ya da hesap yokken kurulumda kayıt varsa kurulum kodu gerekir. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
 
 ### Mimari {#mimari}
 
