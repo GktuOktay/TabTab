@@ -118,6 +118,7 @@ describe('cli.js', () => {
     expect(code.split('-')).toHaveLength(8)
     expect(r.stderr).not.toContain(code)
     expect(r.stderr).toContain('Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın.')
+    expect(r.stderr).toContain('Kurtarma anahtarı da geçersiz oldu; kod kullanılınca yenisi gösterilir.')
     expect(run(['reset-password'], env).status).toBe(0)
     const db2 = openDatabase(join(dir, 'x.db'), { readonly: true })
     try {
@@ -263,9 +264,13 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
       last,
     ])
 
+    exec("UPDATE ceo_user SET recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", 'd'.repeat(64), at)
     const fourth = backup()
     expect(cli(['reset-password']).status).toBe(0)
-    expect(restore(fourth)).toContain('Parola kapalı: reset-password çalıştırın.')
+    const closed = restore(fourth)
+    expect(closed).toContain('Parola kapalı: reset-password çalıştırın.')
+    expect(closed).toContain("UYARI: Kurtarma anahtarı geçersiz; Ayarlar > Güvenlik'ten yenisini oluşturun.")
+    expect(output.join('\n')).not.toContain('d'.repeat(64))
 
     // Onay isteyen ve hata veren çıktılar da dahil.
     writeFileSync(join(s.dir, 'anchors', '2026-11-18.log'), `999 ${'c'.repeat(64)} 2026-11-18T10:00:00Z daily 01KAAAAAAAAAAAAAAAAAAAAAAA 2026-11-18T10:00:30Z\n`)

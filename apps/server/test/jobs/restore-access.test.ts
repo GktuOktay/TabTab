@@ -8,7 +8,8 @@ import { buildApp } from '../../src/app.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { AuditService } from '../../src/audit/service.js'
 import { sha256Hex } from '../../src/auth/crypto.js'
-import { hashPassword } from '../../src/auth/password.js'
+import { DISABLED_HASH, hashPassword } from '../../src/auth/password.js'
+import { codeHash, generateCode } from '../../src/auth/words.js'
 import { restoreBackup, type RestoreDeps, type RestoreStep } from '../../src/backup/restore.js'
 import { BackupService } from '../../src/backup/service.js'
 import { domainClock } from '../../src/clock.js'
@@ -405,6 +406,56 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
   })
 })
 
+describe('spec 0025: kurtarma anahtarı (REQ-13, AC-9)', () => {
+  const setKey = (path: string, key: string): void => run(path, "UPDATE ceo_user SET recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", codeHash(`reckey:${key}`), PAST)
+  const INVALID = 'kurtarma anahtarı geçersiz'
+  type Case = [name: string, change: (w: World) => Partial<RestoreDeps> | void, state: 'kept' | 'invalidated']
+  const cases: Case[] = [
+    ['doğrulanmış ve aynı anahtar', () => {}, 'kept'],
+    ['farklı anahtar', (w) => setKey(w.env.path, generateCode()), 'invalidated'],
+    ['şu anki veritabanında anahtar yok', (w) => run(w.env.path, "UPDATE ceo_user SET recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'"), 'invalidated'],
+    ['veritabanı yok', (w) => remove(w.env.path), 'invalidated'],
+    ['doğrulanmamış', (w) => ({ anchorsDir: join(w.env.dir, 'yok') }), 'invalidated'],
+  ]
+  it.each(cases)('%s', async (_n, change, state) => {
+    const w = await world()
+    const key = generateCode()
+    setKey(w.env.path, key)
+    await w.backup()
+    const over = change(w) ?? {}
+    expect((await w.restore(over)).access!.recoveryState).toBe(state)
+    const notes = rows(w.env.path, "SELECT meta FROM notification WHERE title LIKE 'Geri yükleme: oturumlar kapatıldı%'")
+    expect(notes).toHaveLength(1)
+    expect(String(notes[0]!.meta ?? '').split(' · ').includes(INVALID)).toBe(state === 'invalidated')
+    const audit = row(w.env.path, "SELECT payload_json p FROM audit_event WHERE action = 'restore' ORDER BY seq DESC LIMIT 1")!
+    expect((JSON.parse(String(audit.p)) as { access: { recoveryState: string } }).access.recoveryState).toBe(state)
+    expect(String(audit.p)).not.toContain(codeHash(`reckey:${key}`))
+    const left = row(w.env.path, "SELECT recovery_key_hash h, recovery_key_created_at at FROM ceo_user WHERE id = 'ceo'")!
+    if (state === 'invalidated') expect(left).toEqual({ h: null, at: null })
+    expect(await serve(w.env).useResetCode(key, PW.next)).toBe(state === 'kept' ? 200 : 401)
+  })
+
+  it.each([
+    ['yalnız şu anki veritabanında anahtar var', true, 'invalidated'],
+    ['iki tarafta da anahtar yok', false, 'none'],
+  ] as const)('yedekte anahtar yok, %s', async (_n, currentHasKey, state) => {
+    const w = await world()
+    await w.backup()
+    const key = generateCode()
+    if (currentHasKey) setKey(w.env.path, key)
+    expect((await w.restore()).access!.recoveryState).toBe(state)
+    expect(await serve(w.env).useResetCode(key, PW.next)).toBe(401)
+  })
+
+  it('anahtar sütunu olmayan (1.2.1 ve öncesi) veritabanında kapalı parola yine kapalı kalır', async () => {
+    const w = await world()
+    await w.backup()
+    run(w.env.path, "UPDATE ceo_user SET password_hash = ? WHERE id = 'ceo'", DISABLED_HASH)
+    for (const c of ['recovery_key_hash', 'recovery_key_created_at']) run(w.env.path, `ALTER TABLE ceo_user DROP COLUMN ${c}`)
+    expect((await w.restore()).access!.passwordState).toBe('closed')
+  })
+})
+
 describe('spec 0024: webhook sırrı (AC-8)', () => {
   const S0 = 'a'.repeat(64)
   const S1 = 'b'.repeat(64)
@@ -567,7 +618,7 @@ describe('spec 0024: bildirim, denetim, sızıntı (AC-11)', () => {
     const passwordHash = (w.env.db.prepare('SELECT password_hash h FROM ceo_user').get() as { h: string }).h
     await w.backup()
     const r = await w.restore({ anchorsDir: join(w.env.dir, 'yok') })
-    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', webhooksCleared: 1, rulesKept: 0, runnerKept: false, rulesUnverified: false }
+    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', recoveryState: 'none', webhooksCleared: 1, rulesKept: 0, runnerKept: false, rulesUnverified: false }
     // Eski veritabanı sağlam ama doğrulanmamış: kurallar okundu, yine de "doğrulanamadı".
     expect(r.access).toEqual({ ...access, rulesUnverified: true })
     expect(row(w.env.path, "SELECT COUNT(*) c FROM agent_token WHERE paused_reason = 'restore_unproven'")).toEqual({ c: 2 })
