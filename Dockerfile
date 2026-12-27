@@ -50,8 +50,6 @@ COPY --from=build /app/apps/server/dist ./apps/server/dist
 # Migration SQL ve triggers.sql (§14.1): dist/db'den ../../migrations olarak çözülür.
 COPY --from=build /app/apps/server/migrations ./apps/server/migrations
 COPY --from=build /app/apps/web/dist ./apps/web/dist
-# Ajan kiti şablonları (agentkit/service.ts: dist/agentkit'ten ../../../../templates/agent).
-COPY templates/agent ./templates/agent
 
 # Şifreli yedek için `age` (§14.2, T-8b).
 RUN apt-get update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends age \
