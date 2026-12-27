@@ -3,7 +3,6 @@ import type { Principal } from '@tabtab/domain'
 import { computeDigest } from '../../src/digest/aggregate.js'
 import { weekOf, weekWindow } from '../../src/digest/tz.js'
 import { RUNNER_DEFAULTS } from '../../src/runner/service.js'
-import { activeSessionKey } from '../../src/runner/session-key.js'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
 import { countRows } from './seed.js'
 
@@ -74,14 +73,6 @@ describe('REQ-7 runner olay akışı', () => {
     expect(after.filter((e) => e.projectId === s.live.id).map((e) => e.sourceId)).toEqual(liveBefore)
     await s.unarchive()
     expect(collect(ids).some((e) => e.projectId === s.arch.id)).toBe(true)
-  })
-
-  it('oturum anahtarı: arşivli projenin etkin işi anahtar vermez', async () => {
-    const s = await setup()
-    w.env.db.prepare("INSERT INTO runner_active (agent_id, item_kind, item_id, started_at) VALUES ('dev', 'issue', ?, ?)").run(s.sa.issue, new Date().toISOString())
-    expect(activeSessionKey(w.env.db, 'dev', Date.now())).toEqual({ kind: 'issue', id: s.sa.issue })
-    await s.archive()
-    expect(activeSessionKey(w.env.db, 'dev', Date.now())).toBeNull()
   })
 })
 

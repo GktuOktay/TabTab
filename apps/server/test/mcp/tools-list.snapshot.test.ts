@@ -25,6 +25,7 @@ const EXPECTED = [
   'get_project',
   'get_question',
   'get_spec',
+  'get_work_summary',
   'list_available_work',
   'list_commits',
   'list_cycles_modules',

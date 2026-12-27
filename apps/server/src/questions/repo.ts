@@ -39,7 +39,7 @@ export interface QuestionRow {
   spec_json?: string | null
   recommended_json?: string | null
   round_id?: string | null
-  /** Sorunun ait olduğu iş kaydı; yoksa soruyu soran runner çalışmasının oturum anahtarı (`kind:id`). Oturum anahtarı: üst kayıt, kaynak, soru kendisi. */
+  /** Sorunun ait olduğu iş kaydı. `origin_session_key` yalnız eski satırlarda doludur; yeni sorularda boş kalır (spec-0029 REQ-9). */
   parent_kind?: string | null
   parent_id?: string | null
   origin_session_key?: string | null
