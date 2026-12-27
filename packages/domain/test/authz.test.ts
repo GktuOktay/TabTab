@@ -124,3 +124,11 @@ describe('spec-0018 REQ-2: arşiv eylemleri yalnız CEO', () => {
     expect(authorize({ kind: 'ceo', customerView: true }, 'archiveProject')).toMatchObject({ ok: false, code: 'customer_view_readonly' })
   })
 })
+
+describe('spec-0029 AC-5: kaldırılan eylemler', () => {
+  it('runner ve ajan kiti eylemleri matriste yok', () => {
+    for (const a of ['readAgentInbox', 'recordRunnerRun', 'recordRunnerStart', 'readRunner', 'setRunnerSettings', 'addRunnerBaseline', 'readAgentKit']) {
+      expect(Object.keys(ACTIONS), a).not.toContain(a)
+    }
+  })
+})

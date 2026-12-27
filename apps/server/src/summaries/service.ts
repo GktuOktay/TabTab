@@ -13,13 +13,13 @@ type Agent = Extract<Principal, { kind: 'agent' }>
 
 const SUMMARY_MAX_CHARS = 3200 // ≈ 800 token
 
-export const agentOnly = (p: Principal): Agent => {
-  if (p.kind !== 'agent') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only agents have an inbox.')
+const agentOnly = (p: Principal): Agent => {
+  if (p.kind !== 'agent') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only agents keep work summaries.')
   return p
 }
 
 /** Yazma yolu (spec-0018 K-2): kapsam dışı/yok proje 404, kapsamdaki arşivli proje 409 `project_archived`. */
-export function assertWritable(d: CoreDeps, agent: Agent, projectId: string): void {
+function assertWritable(d: CoreDeps, agent: Agent, projectId: string): void {
   const p = d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
   if (p === undefined || !Scope.of(agent).forWriteGuard().canSeeProject(p)) throw notFound()
   assertProjectRowWritable(p)

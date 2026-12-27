@@ -34,7 +34,7 @@ interface Req {
 
 /** Rota başına istek(ler); varsayılan: openapi gövdesi + bağlam kimlikleri. */
 function requests(key: string): Req[] {
-  const [method, path] = key.split(' ') as [Req['method'], string]
+  const [method] = key.split(' ') as [Req['method'], string]
   const ov = overrides(W)
   if (key === 'POST /sign/options') {
     return [
@@ -63,18 +63,12 @@ function requests(key: string): Req[] {
     'PATCH /specs/:id/lane': { lane: 2 },
     'PATCH /projects/:id': { title: 'Yeni ad' },
   }
-  if (key === 'POST /agent/runner-runs' || key === 'POST /agent/runner-runs/start') {
-    // işin kimliği arşivli projedeki gerçek iş olmalı (aksi hâlde hiçbir projeye ait değildir)
-    const b = gen(bodySchema(key), ov) as Record<string, unknown>
-    return [{ method, url: path, body: { ...b, itemKind: 'issue', itemId: W.ids.issue } }]
-  }
   const url = urlFor(key, W)
   if (key in BODY) return [{ method, url, body: BODY[key] }]
   const schema = bodySchema(key)
   return [{ method, url, ...(schema && method !== 'DELETE' ? { body: gen(schema, ov) } : {}) }]
 }
 
-const AGENT_ONLY = new Set(['POST /agent/runner-runs', 'POST /agent/runner-runs/start'])
 
 async function fire(who: 'ceo' | 'inA' | 'outB', r: Req) {
   const real = r.method === 'PATCH' && /^\/projects\/[^/]+$/.test(r.url) ? (await W.w.ceo('GET', r.url)).headers.etag : undefined
@@ -108,8 +102,7 @@ describe('AC-5 yazma matrisi: arşivli projede her mutasyon', () => {
       expect(r.url, `${key}: tohum kimliği eksik`).not.toContain('MISSING')
       const before = snapshot(W.w)
       const ceo = await fire('ceo', r)
-      if (AGENT_ONLY.has(key)) expect(ceo.statusCode, `CEO ${key}`).toBe(403)
-      else expect([ceo.statusCode, ceo.statusCode === 409 ? problem(ceo).subcode : null], `CEO ${r.method} ${r.url} ${ceo.body.slice(0, 200)}`).toEqual([409, 'project_archived'])
+      expect([ceo.statusCode, ceo.statusCode === 409 ? problem(ceo).subcode : null], `CEO ${r.method} ${r.url} ${ceo.body.slice(0, 200)}`).toEqual([409, 'project_archived'])
       const inA = await fire('inA', r)
       let denied = false
       // CEO'ya özel eylemi ajan zaten yapamaz (403/401); yapabiliyorsa 409

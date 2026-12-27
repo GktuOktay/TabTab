@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "toolCount": 70,
-  "sha256": "b1470c20a63cf70af8ef9a0827c0e5cb62462e1f0c75973ca1d7732b1960c80f",
-  "totalSchemaBytes": 126446,
+  "toolCount": 69,
+  "sha256": "51885fd2a7c50d8960039276ec38dc7835400de1d9a6a96b8480e0d984eba7ef",
+  "totalSchemaBytes": 125481,
   "tools": [
     {
       "name": "ack_answers",
@@ -105,12 +105,6 @@
       "readOnly": false,
       "inputSchemaSha": "4d0433d9e1b9e3d69ceb2ab83d92ff941fdd7ac32e245ab569e5dc8724b3ab4a",
       "schemaBytes": 1309
-    },
-    {
-      "name": "get_agent_guide",
-      "readOnly": true,
-      "inputSchemaSha": "1aeb028d41bb199aa395df48852cb55d49cec4da57711cb3d0fa2ff9ff434774",
-      "schemaBytes": 965
     },
     {
       "name": "get_answers_since",

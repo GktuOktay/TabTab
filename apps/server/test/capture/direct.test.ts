@@ -228,17 +228,6 @@ describe('AC-8 şema', () => {
     expect((await direct({ code: 'AB' })).isError).toBe(false)
   })
 
-  it('ajan kiti: ajan projesinde PROJECT_NAME tek satır, # ve ` kaçışlı; CEO projesinde aynen', async () => {
-    const { direct } = await setup()
-    const r = await direct({ title: 'Plan `x` #1 [a] *b* _c_ <d> |e| \\f' })
-    expect(r.isError, r.text).toBe(false)
-    const get = async (id: string) => (await m.ceo('GET', `/projects/${id}/agent-kit?scopes=read`)).json() as { files: Array<{ path: string; content: string }> }
-    const agentKit = (await get(r.s.projectId)).files[0]!.content
-    expect(agentKit).toContain('Plan \\`x\\` \\#1 \\[a\\] \\*b\\* \\_c\\_ \\<d\\> \\|e\\| \\\\f')
-    expect(agentKit).not.toContain('Plan `x`')
-    const ceoP = await m.project('CE', { title: 'Plan `x` #1' })
-    expect((await get(ceoP.id)).files[0]!.content).toContain('Plan `x` #1')
-  })
 })
 
 describe('AC-9 idempotency', () => {

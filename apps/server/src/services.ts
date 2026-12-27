@@ -2,7 +2,6 @@ import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
-import { RunnerService } from './runner/service.js'
 import { WorkSummaryService } from './summaries/service.js'
 import { PlansService } from './plans/service.js'
 import { TransferService } from './transfer/service.js'
@@ -55,7 +54,6 @@ import { PenpotService } from './penpot/service.js'
 import { InsightService } from './insight/service.js'
 import { DigestService } from './digest/service.js'
 import { GlossaryService } from './glossary/service.js'
-import { AgentKitService } from './agentkit/service.js'
 import { CommentService, DecisionService, QuestionService } from './questions/service.js'
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
@@ -121,9 +119,6 @@ export interface Services {
   /** Haftalık CEO özeti (report kaydı, tür haftalik_ozet) */
   digest: DigestService
   glossary: GlossaryService
-  agentKit: AgentKitService
-  /** spec-0007: TabTab Runner */
-  runner: RunnerService
   summaries: WorkSummaryService
   /** WP-10: hızlı yakalama, proje açılışı, proje isteği */
   capture: CaptureService
@@ -239,8 +234,6 @@ export function createServices(d: ServicesDeps): Services {
     insight: new InsightService(core),
     digest: new DigestService(core, planning, d.config.digest.timezone),
     glossary: new GlossaryService(core),
-    agentKit: new AgentKitService(d.config, projects),
-    runner: new RunnerService(core),
     summaries: new WorkSummaryService(core),
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals, git }),
     gitCi,

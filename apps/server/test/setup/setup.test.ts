@@ -283,7 +283,7 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       const st = async () => body<S>(await w.ceo('GET', '/setup'))
       const before = await st()
       expect(before.steps.find((x) => x.id === 'proje')?.status).toBe('pending')
-      expect(before.runnerPresent).toBe(true)
+      expect(before.runnerPresent).toBe(false) // spec-0029: runner kodu yok; alan sonraki pakette kalkar
       expect((await w.ceo('POST', '/setup/steps/proje:skip', { body: {} })).statusCode).toBe(200)
       expect((await st()).steps.find((x) => x.id === 'proje')?.status).toBe('skipped')
       await w.project('SR')

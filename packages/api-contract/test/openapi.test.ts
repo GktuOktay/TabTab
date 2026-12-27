@@ -68,7 +68,6 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/document-templates'], ['get', '/documents/{id}/backlinks'], ['get', '/documents/{id}/links'], ['post', '/render/dot'],
       // WP-4: ajan masası ve iş kilitleri
       ['get', '/agent-work/desk'], ['get', '/agent-work/claims'], ['post', '/agent-work/claims/{id}:release'], ['get', '/agent-work/settings'], ['patch', '/agent-work/settings'],
-      ['get', '/agent/inbox'], ['post', '/agent/runner-runs'], ['post', '/agent/runner-runs/start'], ['get', '/runner/settings'], ['patch', '/runner/settings'], ['get', '/runner/metrics'], ['post', '/runner/baseline'],
       // WP-10: hızlı yakalama, proje açılışı; WP-11: CI, PR geri bağı, sürüm notu
       ['post', '/captures'], ['post', '/projects:init'], ['get', '/issues/{id}/git'], ['put', '/projects/{id}/git/github'], ['post', '/projects/{id}/git/ci/poll'], ['post', '/projects/{id}/git/release-notes'],
       // WP-8
@@ -79,7 +78,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       // WP-9: Penpot bağlantıları
       ['get', '/penpot/config'], ['get', '/penpot/links'], ['post', '/penpot/links'], ['delete', '/penpot/links/{id}'], ['get', '/penpot/links/{id}/thumbnail'],
       // WP-19: karar zaman çizelgesi, ajan karnesi, sözlük, draw.io
-      ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/projects/{id}/agent-kit'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
+      ['get', '/decisions/timeline'], ['get', '/agents/scorecards'], ['get', '/glossary'], ['post', '/glossary'], ['patch', '/glossary/{id}'], ['delete', '/glossary/{id}'], ['post', '/diagrams:from-drawio'],
       // Haftalık CEO özeti
       ['get', '/digests/this-week'], ['get', '/digests/{id}'], ['post', '/digests:generate'],
       // Taşıma paketi (spec-0008)
@@ -89,6 +88,9 @@ describe('OpenAPI 3.1 belgesi', () => {
     ]
     for (const [m, p] of expected) expect(has(m, p), `${m} ${p}`).toBe(true)
     expect(ops.length).toBe(expected.length)
+  })
+  it('spec-0029 AC-4: runner ve ajan kiti yolları belgede yok', () => {
+    expect(Object.keys(doc.paths ?? {}).filter((p) => /^\/(agent\/(inbox|runner-runs)|runner\/)|agent-kit/.test(p))).toEqual([])
   })
   it('If-Match zorunlu uçlar başlığı ve 412 taşır; muaflar taşımaz (C-15)', () => {
     const find = (m: string, p: string) => ops.find((o) => o.method === m && o.path === p)!

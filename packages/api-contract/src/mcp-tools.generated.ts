@@ -19,7 +19,6 @@ export const MCP_TOOL_CATALOG: readonly McpToolRow[] = [
   {"name":"create_requirement","title":"Create requirement","action":"createRequirement","write":true,"scope":"write:questions"},
   {"name":"create_risk","title":"Create risk","action":"createRisk","write":true,"scope":"write:issues"},
   {"name":"create_spec_from_decision","title":"Create spec from decision","action":"createSpecFromDecision","write":true,"scope":"write:specs"},
-  {"name":"get_agent_guide","title":"Get agent working guide","action":"readRecords","write":false,"scope":"read"},
   {"name":"get_answers_since","title":"Get new CEO answers","action":"readRecords","write":false,"scope":"read"},
   {"name":"get_approval","title":"Get own approval request","action":"readRecords","write":false,"scope":"read"},
   {"name":"get_approval_policy","title":"Get approval policies (read-only)","action":"readRecords","write":false,"scope":"read"},
