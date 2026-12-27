@@ -35,7 +35,7 @@ docker compose up -d --build
 
 > ⚠️ Kod sormamanın bir bedeli var. Hesabı açana kadar, yalnız boş kurulumda, bu bilgisayardaki başka bir program hesabı senden önce açabilir. TabTab'ın ajan çalıştırıcısı (runner) da buna dahildir. Kurulumdan hemen sonra hesabını aç. Kurulum yerine giriş ekranı gelirse [hesabı siz açmadıysanız](/yardim/sss#hesap-baskasi) adımlarını uygula.
 >
-> Kodsuz kurulumu kapatmak için `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil (`./stack` ile yerel kurulumda `deploy/compose.local.yaml`), sonra `docker compose up -d` yaz (`./stack` ile `./stack up`). Portu `127.0.0.1` dışındaki bir adrese yayınlayacaksan bu satırı **mutlaka** sil. TLS kurulumunda bu satırı silmek kodsuz kurulumu kapatmaz: aynı bilgisayardan açılan boş kurulumda yine kod sorulmaz.
+> Kodsuz kurulumu kapatmak için `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil (`./stack` ile yerel kurulumda `deploy/compose.local.yaml`), sonra `docker compose up -d` yaz (`./stack` ile `./stack up`). Portu `127.0.0.1` dışındaki bir adrese yayınlayacaksan bu satırı **mutlaka** sil. TLS kurulumunda bu satırı silmek kodsuz kurulumu kapatmaz: aynı bilgisayardan açılan boş kurulumda yine kod sorulmaz. TLS'te Caddy'nin 443 dinleyicisini ağa **açma**: oradan gelen her istek bu bilgisayardan sayılır ve boş kurulumda kod sorulmaz. Yerel ağın dinleyicisi 444'tür. Hazır ayarda ikisi de yalnız bu bilgisayara yayınlanır.
 
 **E-posta neden yok?** TabTab yerel çalışır. E-postayla sıfırlama, giriş yolunu internete ve bir posta hesabına bağlardı. Onun yerine kurtarma anahtarı vardır.
 
@@ -293,7 +293,7 @@ Bu modda imza doğrulaması yoktur. Yalnız kendi makinende dene. Başkasına da
 
 ### Süper admin ve kurulum kodu {#admin}
 
-Süper admin bir kez oluşur. Aynı bilgisayardan, boş kurulumda kod gerekmez. Başka bir cihazdan (TLS kurulumunda yerel ağ adresinden bağlanman dahil), kodsuz kurulum kapatıldıysa ya da hesap yokken kurulumda kayıt varsa kurulum kodu gerekir. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
+Süper admin bir kez oluşur. Aynı bilgisayardan, boş kurulumda kod gerekmez. Başka bir cihazdan (TLS'te 444 dinleyicisinden bağlanman dahil), kodsuz kurulum kapatıldıysa ya da hesap yokken kurulumda kayıt varsa kurulum kodu gerekir. TLS'te 443 dinleyicisinden gelen istek ise her zaman bu bilgisayardan sayılır; onu ağa açma. Kökteki kurulumda: `docker compose exec tabtab cat /data/setup-code.txt`. `./stack` ile kurduysan: `./stack tabtab setup-code`. Kod veri hacminde `/data/setup-code.txt` dosyasındadır ve tek kullanımlıktır.
 
 ### Mimari {#mimari}
 
@@ -305,7 +305,7 @@ Yerel modda tek yığındır: sunucu, ön yüz, runner ve çapa toplayıcı. Tü
 
 ### Telefon ve sertifika (CA) {#ca}
 
-Telefonda kullanmak için TLS ve sabit yerel IP gerekir. Kök sertifika Mac'te şöyle güvenilir yapılır:
+Telefonda kullanmak için TLS ve sabit yerel IP gerekir. Telefon için Caddy'nin 443 dinleyicisini ağa açma; yerel ağın dinleyicisi 444'tür. Kök sertifika Mac'te şöyle güvenilir yapılır:
 
 ```sh
 security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db ~/tabtab-ca-root.crt

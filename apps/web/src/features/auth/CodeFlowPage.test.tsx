@@ -82,6 +82,8 @@ describe('RecoveryPage giriş ekranı (spec-0025 AC-13)', () => {
     ['yanıt yok', fail('network', 'x', 0), "Yanıt alınamadı; parolanız değişmiş olabilir. Önce yeni parolanızla giriş yapmayı deneyin. Girebilirseniz Ayarlar > Güvenlik'ten yeni anahtar oluşturun. Giremezseniz bu sayfada yeniden deneyin."],
     ['okunamayan yanıt', fail('bad_response', 'x', 200), "Yanıt alınamadı; parolanız değişmiş olabilir. Önce yeni parolanızla giriş yapmayı deneyin. Girebilirseniz Ayarlar > Güvenlik'ten yeni anahtar oluşturun. Giremezseniz bu sayfada yeniden deneyin."],
     ['429', fail('rate_limited', 'Çok fazla deneme. Biraz bekleyip yeniden deneyin.', 429), 'Çok fazla deneme. Biraz bekleyip yeniden deneyin.'],
+    ['502', fail('http_502', 'x', 502), "Yanıt alınamadı; parolanız değişmiş olabilir. Önce yeni parolanızla giriş yapmayı deneyin. Girebilirseniz Ayarlar > Güvenlik'ten yeni anahtar oluşturun. Giremezseniz bu sayfada yeniden deneyin."],
+    ['500', fail('internal_error', 'x', 500), "Yanıt alınamadı; parolanız değişmiş olabilir. Önce yeni parolanızla giriş yapmayı deneyin. Girebilirseniz Ayarlar > Güvenlik'ten yeni anahtar oluşturun. Giremezseniz bu sayfada yeniden deneyin."],
   ])('%s: metin dosyasındaki hata', async (_n, r, text) => {
     at('http://localhost:7300/kurtarma')
     expect((await renderPage({}, r)).textContent).toBe(text)

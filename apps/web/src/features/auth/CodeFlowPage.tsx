@@ -39,8 +39,8 @@ export function RecoveryPage() {
     setBusy(false)
     if (!r.ok) {
       setErrorCode(r.code)
-      // `bad_response`: yanıt okunamadı; parola değişmiş ve yeni anahtar görülmemiş olabilir.
-      return setError(r.code === 'unauthenticated' ? FORGOT.rejected : r.code === 'network' || r.code === 'bad_response' ? FORGOT.noResponse : r.reason)
+      // `bad_response` ya da 5xx: sonuç bilinmiyor; parola değişmiş ve yeni anahtar görülmemiş olabilir.
+      return setError(r.code === 'unauthenticated' ? FORGOT.rejected : r.code === 'network' || r.code === 'bad_response' || (r.status ?? 0) >= 500 ? FORGOT.noResponse : r.reason)
     }
     setCode('')
     setPw('')
