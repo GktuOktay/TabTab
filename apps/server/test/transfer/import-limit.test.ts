@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { body, type Json } from '../records/env.js'
+import { body, etagOf, type Json } from '../records/env.js'
 import { TransferError } from '../../src/transfer/bundle.js'
 import { loadRows, openBundle } from '../../src/transfer/importer.js'
 import { ZipError, ZipWriter } from '../../src/transfer/zip.js'
@@ -56,6 +56,18 @@ const tooLarge = async (files: Record<string, string>): Promise<TransferError> =
 }
 const WAY_OUT = 'Projeleri ayrı ayrı dışa aktarın; masanın tamamını yedek alıp geri yükleyerek taşıyın.'
 
+/** Bir yanıt ve bir netleştirme: ikisi de içe aktarmada sayaçtan numara alır. */
+async function answerAndClarify(w: Pair['src'], projectId: string): Promise<void> {
+  for (const kind of ['answer', 'clarify'] as const) {
+    const r = await w.ceo('POST', '/questions', { body: { projectId, title: 'Soru', body: 'b', options: [{ label: 'A', pros: 'x', cons: 'y' }, { label: 'B', pros: 'x', cons: 'y' }] } })
+    expect(r.statusCode, r.body).toBe(201)
+    const id = body<Json>(r).id as string
+    const d = await w.ceo('GET', `/questions/${id}`)
+    const done = kind === 'answer' ? await w.ceoMatch('POST', `/questions/${id}/answer`, etagOf(d), { optionId: body<Json>(d).options[0].id }) : await w.ceoMatch('POST', `/questions/${id}:clarify`, etagOf(d), { text: 'Açar mısın?' })
+    expect(done.statusCode, done.body).toBe(200)
+  }
+}
+
 describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
   it('CB-1: db.prepare sayısı satır sayısıyla büyümez (new ve merge)', async () => {
     const counts: Array<{ fresh: number; merge: number }> = []
@@ -63,6 +75,7 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
       p = await pair()
       const projectId = (await p.src.project('SR')).id
       for (let i = 0; i < n; i++) expect((await p.src.ceo('POST', '/labels', { body: { projectId, name: `e${i}`, color: '#ff0000' } })).statusCode).toBe(201)
+      for (let i = 0; i < n; i++) await answerAndClarify(p.src, projectId)
       const labels = (p.src.env.db.prepare('SELECT COUNT(*) c FROM label WHERE project_id = ?').get(projectId) as { c: number }).c
       const t = p.dst.env.services.transfer
       const session = await t.prepareImport(await exportTo(p.src, p.dir, [projectId], undefined, 'a.tabtab'), undefined)
@@ -72,6 +85,7 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
         const r = await t.applyNow(session, [{ projectId, action, ...(action === 'new' ? { newCode: 'ZZ' } : {}) }], { dryRun: false, confirmMerge: true }, ACTOR)
         expect(r.map((x) => x.status), JSON.stringify(r)).toEqual(['applied'])
         expect(r[0]!.inserted.label).toBe(labels)
+        expect([r[0]!.inserted.question_answer, r[0]!.inserted.question_clarification]).toEqual([n, n])
         return spy.mock.calls.length
       }
       counts.push({ fresh: await run('new'), merge: await run('merge') })
@@ -98,6 +112,17 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
     expect((await load(ok.path, ok.dir)).size).toBe(2)
     const e = await tooLarge({ 'records/glossary_term.jsonl': wide(half), 'records/label.jsonl': wide(half + 1) })
     expect(e.message).toBe(`Paket içe aktarma sınırını aşıyor: 101 MB kayıt verisi var, sınır 100 MB. ${WAY_OUT}`)
+  })
+
+  it('CB-2: boş satırlar diziye bölünmeden geçilir', async () => {
+    const b = await packet({ 'records/label.jsonl': '\n'.repeat(1_000_000) })
+    const split = vi.spyOn(String.prototype, 'split')
+    try {
+      expect((await load(b.path, b.dir)).get('label')).toEqual([])
+      expect(split.mock.contexts.filter((s) => String(s).length >= 1_000_000)).toHaveLength(0)
+    } finally {
+      split.mockRestore()
+    }
   })
 
   it('CB-2: boyutunu küçük bildiren girdi açılmaz', async () => {

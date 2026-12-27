@@ -30,16 +30,15 @@ const MAX_RECORDS = 30_000
 const MAX_RECORDS_BYTES = 100 * 1024 * 1024
 const overLimit = (what: string): TransferError => new TransferError('too_large', `Paket içe aktarma sınırını aşıyor: ${what}. Projeleri ayrı ayrı dışa aktarın; masanın tamamını yedek alıp geri yükleyerek taşıyın.`)
 
-function countLines(text: string): number {
-  let n = 0
+/** Boş olmayan satırları tek tek gezer; `split` yalnız satır sonu dolu girdide yüz milyonluk dizi kurar. */
+function eachLine(text: string, fn: (line: string) => void): void {
   let i = 0
   while (i < text.length) {
     const nl = text.indexOf('\n', i)
     const end = nl < 0 ? text.length : nl
-    if (end > i) n++
+    if (end > i) fn(text.slice(i, end))
     i = end + 1
   }
-  return n
 }
 
 export interface BundleHandle {
@@ -146,14 +145,13 @@ export async function loadRows(h: BundleHandle, upgraders: readonly SchemaUpgrad
     const name = `records/${spec.table}.jsonl`
     if (!h.zip.has(name)) continue
     const text = (await h.zip.read(name, MAX_RECORDS_BYTES)).toString('utf8')
-    count += countLines(text)
+    eachLine(text, () => count++)
     if (count > MAX_RECORDS) {
       rows.clear() // sınır aşıldı: kalan girdiler yalnız sayılır
       continue
     }
     const list: Row[] = []
-    for (const line of text.split('\n')) {
-      if (line === '') continue
+    eachLine(text, (line) => {
       let o: Row
       try {
         o = JSON.parse(line) as Row
@@ -162,7 +160,7 @@ export async function loadRows(h: BundleHandle, upgraders: readonly SchemaUpgrad
       }
       for (const k of Object.keys(o)) o[k] = decodeValue(o[k])
       list.push(upgradeRow(spec.table, o, h.manifest.schemaLevel, upgraders))
-    }
+    })
     rows.set(spec.table, list)
   }
   if (count > MAX_RECORDS) throw overLimit(`${count.toLocaleString('tr-TR')} kayıt var, sınır ${MAX_RECORDS.toLocaleString('tr-TR')}`)
@@ -551,7 +549,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
   const sigHash = new Map<string, string>()
   for (const v of g.rows.get('spec_version') ?? []) sigHash.set(`${String(v.spec_id)}:${String(v.n)}`, String(v.body_hash))
-  const counters = new WorkRepo(db)
+  const counters = new WorkRepo({ prepare } as unknown as Db) // nextCounter yalnız `prepare` kullanır; aynı önbellek
 
   for (const spec of REGISTRY) {
     if (isNew && spec.skipInNew) continue
