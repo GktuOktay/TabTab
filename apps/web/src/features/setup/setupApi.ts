@@ -70,7 +70,7 @@ export const setupApi = (): SetupApi => (shared ??= createSetupApi(new HttpClien
 /* ---------- mock modu: bellek içi, gerçek sunucu yok ---------- */
 
 const ORDER: Array<[SetupStepId, boolean, boolean]> = [
-  ['admin', true, false], ['ortam', false, true], ['yedek', false, true], ['proje', false, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['runner', false, true], ['bitti', false, false],
+  ['admin', true, false], ['ortam', false, true], ['yedek', false, true], ['proje', false, true], ['ajan', false, true], ['bildirim', false, true], ['aktarim', false, true], ['penpot', false, true], ['bitti', false, false],
 ]
 
 /** Demo/geliştirme (mock) kipi için sahte API: her şey doğrulanmış sayılır, adımlar bellekte ilerler. */
@@ -79,7 +79,7 @@ export function createMockSetupApi(): SetupApi {
   const snapshot = (): SetupStatusT => {
     const steps: SetupStepT[] = ORDER.map(([id, required, skippable]) => ({ id, required, skippable, status: state.get(id)?.status ?? 'pending', verified: ['admin', 'ortam', 'yedek', 'proje'].includes(id) ? true : null, data: state.get(id)?.data ?? {}, completedAt: null }))
     const doneCount = steps.filter((s) => s.status === 'done').length
-    return { phase: 'ready' as const, complete: steps.filter((s) => s.required).every((s) => s.status !== 'pending'), percent: Math.floor((doneCount * 100) / steps.length), nextStep: steps.find((s) => s.status === 'pending')?.id ?? null, steps, importers: { bookstack: true, plane: false }, runnerPresent: false, credentialCount: 1 }
+    return { phase: 'ready' as const, complete: steps.filter((s) => s.required).every((s) => s.status !== 'pending'), percent: Math.floor((doneCount * 100) / steps.length), nextStep: steps.find((s) => s.status === 'pending')?.id ?? null, steps, importers: { bookstack: true, plane: false }, credentialCount: 1 }
   }
   const ok = <T,>(data: T): Promise<Result<T>> => Promise.resolve(succeed(data))
   return {

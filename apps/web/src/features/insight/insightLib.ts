@@ -55,10 +55,8 @@ export function scorecardFromMock(agent: { id: string; name: string }, doneByAge
     questions: { asked: 0, answered: 0, avgAnswerHours: null },
     gates: { passed: 0, failed: 0, passRate: null },
     rejections: 0,
-    tokens: null,
   }
 }
 
 export const fmtHours = (h: number | null): string => (h === null ? '-' : h < 1 ? `${Math.round(h * 60)} dk` : `${h.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sa`)
 export const fmtPct = (r: number | null): string => (r === null ? '-' : `%${Math.round(r * 100)}`)
-export const fmtTokens = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} Mn` : n >= 1000 ? `${(n / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} B` : String(n))

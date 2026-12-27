@@ -1,7 +1,7 @@
 // Sihirbaz metinleri (Türkçe). Sunucu yalnız durum tutar; açıklama, "neden gerekli" ve ipuçları burada.
 // Tür dosyası (setupApi.ts) zod ister; burada yalnız dize kimlikleri kullanılır ki ana pakete zod girmesin.
 
-export type StepKey = 'admin' | 'ortam' | 'yedek' | 'proje' | 'ajan' | 'bildirim' | 'aktarim' | 'penpot' | 'runner' | 'bitti'
+export type StepKey = 'admin' | 'ortam' | 'yedek' | 'proje' | 'ajan' | 'bildirim' | 'aktarim' | 'penpot' | 'bitti'
 
 export interface StepInfo {
   title: string
@@ -20,13 +20,13 @@ export const SETUP_DONE_KEY = 'tabtab-kurulum-tamam'
 export const GUIDE = '/yardim/kurulum'
 export const GUIDE_DATA_IMPORT = '/yardim/gecis#hazirlik'
 
-export const STEP_ORDER: StepKey[] = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti']
+export const STEP_ORDER: StepKey[] = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'bitti']
 
 /** Ekranlar: çekirdek akış (hos → admin → yedek → bitti) + "Sonraki adımlar" + isteğe bağlı ek sihirbazlar (`?s=`). */
-export type ScreenKey = 'hos' | 'admin' | 'yedek' | 'bitti' | 'sonraki' | 'proje' | 'ajan' | 'bildirim' | 'ortam' | 'runner'
+export type ScreenKey = 'hos' | 'admin' | 'yedek' | 'bitti' | 'sonraki' | 'proje' | 'ajan' | 'bildirim' | 'ortam'
 export const CORE_FLOW = ['hos', 'admin', 'yedek', 'bitti'] as const
 /** Ek sihirbaz ekranları (Sonraki adımlar kartlarından açılır); `aktarim` ve `penpot` kendi rotalarındadır. */
-export const FOLLOW_UP: ScreenKey[] = ['proje', 'ajan', 'bildirim', 'ortam', 'runner']
+export const FOLLOW_UP: ScreenKey[] = ['proje', 'ajan', 'bildirim', 'ortam']
 export const ROUTE_IMPORT = '/baslangic/aktarim'
 export const ROUTE_PENPOT = '/baslangic/penpot'
 export const NEXT_URL = '/baslangic?s=sonraki'
@@ -85,12 +85,6 @@ export const STEPS: Record<StepKey, StepInfo> = {
     short: 'Penpot',
     what: 'Tasarımlar için Penpot kullanıyorsanız adresini kaydedersiniz; TabTab ilgili yerlerde bağlantı verir.',
     why: 'Tasarım dosyalarına işten, specten ya da belgeden tek tıkla ulaşmanızı sağlar. Kullanmıyorsanız atlayın.',
-  },
-  runner: {
-    title: 'Runner',
-    short: 'Runner',
-    what: 'Runner, ajan işlerini sizin yerinize başlatan isteğe bağlı bileşendir. Varsayılan kapalıdır.',
-    why: 'Her çalıştırma ajan token\'ı (Claude kullanımı) harcar: iş hızlanır ama maliyet artar. Bilinçli açılması için varsayılan kapalıdır. Adımlar: Yardım > Runner kurulumu.',
   },
   bitti: {
     title: 'Bitti',
@@ -178,7 +172,6 @@ export const NEXT_CARDS: NextCard[] = [
   { id: 'penpot', title: 'Penpot\'u bağla', text: 'Tasarım dosyalarınıza işten ve specten tek tıkla ulaşın.', to: ROUTE_PENPOT },
   { id: 'bildirim', title: 'Bildirimler', text: 'Sizi bekleyen soru ve imzalar için tarayıcı bildirimi.', to: '/baslangic?s=bildirim' },
   { id: 'ortam', title: 'Sistem kontrolü', text: 'Adres, TLS, veri ve yedek klasörleri yolunda mı, bir bakın.', to: '/baslangic?s=ortam' },
-  { id: 'runner', title: 'Runner', text: 'Ajan işlerini sizin yerinize başlatan isteğe bağlı bileşen.', to: '/baslangic?s=runner' },
 ]
 
 /** Yedek dosya adından (daily-20261214.full.age) gün; tanınmazsa null. */

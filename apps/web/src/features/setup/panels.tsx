@@ -4,7 +4,7 @@ import { Archive, Check, ClipboardCopy, Copy, KeyRound, Sparkles, Terminal, Tria
 import { useSession } from '../../data'
 import { repo } from '../../repo'
 import type { AuthStatus } from '../../repo/types'
-import { Button, Card, Input, Lozenge, Toggle, pushFlag } from '../../ui'
+import { Button, Card, Input, Lozenge, pushFlag } from '../../ui'
 import { STEP_ICON } from './panels.lib'
 import { BrowserNotifyPrefs } from '../dashboard/BrowserNotifyPrefs'
 import { ProjectFormModal } from '../dashboard/ProjectFormModal'
@@ -441,25 +441,6 @@ export function NotifyPanel({ ctx }: { ctx: Ctx }) {
   return (
     <StepFrame ctx={ctx} canContinue continueLabel="Tamam, devam">
       <BrowserNotifyPrefs />
-    </StepFrame>
-  )
-}
-
-/* ---------- runner ---------- */
-
-export function RunnerPanel({ ctx }: { ctx: Ctx }) {
-  const present = ctx.status.runnerPresent
-  const on = ctx.step.data.runner === 'on'
-  return (
-    <StepFrame ctx={ctx} canContinue={present} continueLabel="Tercihi kaydet ve devam">
-      <div className="sw-warn" role="note">
-        <TriangleAlert size={16} aria-hidden="true" />
-        <div>
-          <b>Maliyet dengesi.</b> Runner açıkken ajan işleri sizin onayınız olmadan da başlayabilir ve her çalıştırma Claude kullanımı (token) harcar. Kapalıyken ajanlar yalnız siz tetikleyince çalışır; daha yavaş ama öngörülebilir maliyet.
-        </div>
-      </div>
-      <Toggle label="Runner'ı etkinleştir" checked={on && present} disabled={!present} onChange={(v) => void ctx.saveData({ runner: v ? 'on' : 'off' })} />
-      {!present && <p className="subtle small" role="status">Bu kurulumda runner bileşeni yok, bu yüzden anahtar kapalı ve devre dışıdır. Bileşen eklenince buradan açabilirsiniz; şimdilik adımı atlayın.</p>}
     </StepFrame>
   )
 }
