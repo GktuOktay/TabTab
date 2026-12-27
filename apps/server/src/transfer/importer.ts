@@ -9,6 +9,7 @@ import { hashBody, type IdGen, type Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
 import { isProjectArchived } from '../core/scope.js'
+import { WorkRepo } from '../work/repo.js'
 import { detectFileType } from '../files/detect.js'
 import type { FileStore } from '../files/store.js'
 import { ContentError, sanitizeSvg } from '../content/sanitize.js'
@@ -519,7 +520,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
   const sigHash = new Map<string, string>()
   for (const v of g.rows.get('spec_version') ?? []) sigHash.set(`${String(v.spec_id)}:${String(v.n)}`, String(v.body_hash))
-  let nextAnswerSeq = (db.prepare('SELECT COALESCE(MAX(seq), 0) AS s FROM question_answer').get() as { s: number }).s
+  const counters = new WorkRepo(db)
 
   for (const spec of REGISTRY) {
     if (isNew && spec.skipInNew) continue
@@ -545,7 +546,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
         const values = vals()
         if (spec.renumber) {
           names.push(spec.renumber)
-          values.push(++nextAnswerSeq)
+          values.push(counters.nextCounter('*', 'answer'))
         }
         db.prepare(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...values)
         bump(res.inserted, spec.table)
