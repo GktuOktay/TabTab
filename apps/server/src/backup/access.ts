@@ -44,7 +44,6 @@ export interface OldAccess {
   git: Map<string, GitRow> | null
   /** `kapsam tür` → kip */
   policies: Map<string, PolicyMode> | null
-  runnerEnabled: boolean | null
 }
 
 /**
@@ -61,7 +60,6 @@ export function readOldAccess(conn: Database.Database | null): OldAccess {
   }
   const byId = <R extends { id: string }, V>(rows: R[] | null, value: (r: R) => V): Map<string, V> | null => (rows ? new Map(rows.map((r) => [r.id, value(r)])) : null)
   const policies = read<{ scope: string; kind: string; mode: PolicyMode }>('SELECT scope, kind, mode FROM approval_policy')
-  const runner = read<{ value: string }>("SELECT value FROM runner_setting WHERE key = 'enabled'")
   return {
     tokens: byId(read<OldToken>('SELECT id, token_hash, revoked_at, revoked_reason, paused_at, paused_reason FROM agent_token'), (r) => r),
     agents: byId(read<{ id: string; paused_at: string | null }>('SELECT id, paused_at FROM agent'), (r) => r.paused_at),
@@ -71,7 +69,6 @@ export function readOldAccess(conn: Database.Database | null): OldAccess {
     keyHash: read<{ h: string | null }>("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'")?.[0]?.h ?? null,
     git: byId(read<GitRow>('SELECT id, project_id, mode, webhook_secret FROM git_connection'), (r) => r),
     policies: policies ? new Map(policies.map((p) => [`${p.scope} ${p.kind}`, p.mode])) : null,
-    runnerEnabled: runner ? runner[0]?.value === 'true' : null,
   }
 }
 
@@ -93,7 +90,6 @@ export interface AccessSummary {
   recoveryState: 'none' | 'kept' | 'invalidated'
   webhooksCleared: number
   rulesKept: number
-  runnerKept: boolean
   rulesUnverified: boolean
 }
 
@@ -191,7 +187,6 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
       }
     }
   }
-  const runnerKept = old.runnerEnabled === false && run("UPDATE runner_setting SET value = 'false' WHERE key = 'enabled' AND value = 'true'") > 0
 
-  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, runnerKept, rulesUnverified: !(o.verified && old.policies !== null && old.runnerEnabled !== null) }
+  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, rulesUnverified: !(o.verified && old.policies !== null) }
 }

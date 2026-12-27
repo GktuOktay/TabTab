@@ -41,7 +41,6 @@ export const STEP_DEFS: readonly StepDef[] = [
   { id: 'bildirim', required: false, skippable: true },
   { id: 'aktarim', required: false, skippable: true },
   { id: 'penpot', required: false, skippable: true },
-  { id: 'runner', required: false, skippable: true },
   { id: 'bitti', required: false, skippable: false },
 ]
 
@@ -66,7 +65,7 @@ export interface SetupDeps {
 
 const conflict = (code: ErrorCodeT, detail: string): AppError => new AppError(409, code, 'Conflict', detail)
 
-/** Kaynakta ya da derlenmiş çıktıda modül var mı (paralel geliştirilen aktarıcı/runner için koruma). */
+/** Kaynakta ya da derlenmiş çıktıda modül var mı (paralel geliştirilen aktarıcı için koruma). */
 function moduleExists(rel: string): boolean {
   return ['.js', '.ts', '/index.js', '/index.ts'].some((ext) => existsSync(new URL(`../${rel}${ext}`, import.meta.url)))
 }
@@ -338,7 +337,6 @@ export class SetupService {
       nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
       steps,
       importers: { bookstack: moduleExists('import/bookstack'), plane: moduleExists('import/plane') },
-      runnerPresent: moduleExists('runner/service'),
       credentialCount,
     }
   }
@@ -397,7 +395,6 @@ export class SetupService {
   async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
     const rows = this.rows()
-    if (def.id === 'runner' && !moduleExists('runner/service')) throw conflict('step_not_available', 'Runner bu kurulumda yok; adım atlanabilir.')
     if (def.id === 'bitti') {
       const st = await this.status()
       if (!st.complete) throw conflict('step_not_verified', 'Gerekli adımlar bitmeden kurulum bitirilemez.')

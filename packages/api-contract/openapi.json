@@ -15639,7 +15639,6 @@
               "bildirim",
               "aktarim",
               "penpot",
-              "runner",
               "bitti",
               null
             ]
@@ -15666,9 +15665,6 @@
             ],
             "additionalProperties": false
           },
-          "runnerPresent": {
-            "type": "boolean"
-          },
           "credentialCount": {
             "type": "integer",
             "minimum": 0
@@ -15681,7 +15677,6 @@
           "nextStep",
           "steps",
           "importers",
-          "runnerPresent",
           "credentialCount"
         ],
         "additionalProperties": false
@@ -15700,7 +15695,6 @@
               "bildirim",
               "aktarim",
               "penpot",
-              "runner",
               "bitti"
             ]
           },
@@ -42896,7 +42890,6 @@
                 "bildirim",
                 "aktarim",
                 "penpot",
-                "runner",
                 "bitti"
               ]
             },
@@ -42974,7 +42967,6 @@
                 "bildirim",
                 "aktarim",
                 "penpot",
-                "runner",
                 "bitti"
               ]
             },
@@ -43072,7 +43064,6 @@
                 "bildirim",
                 "aktarim",
                 "penpot",
-                "runner",
                 "bitti"
               ]
             },

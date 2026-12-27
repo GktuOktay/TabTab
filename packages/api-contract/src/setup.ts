@@ -3,7 +3,7 @@ import { ProjectAccess } from './system.js'
 
 // İlk kurulum sihirbazı (setup). `GET /setup` yalnız süper admin oluşturulana kadar kimliksiz; sonrasında yalnız CEO (ADR-0008).
 
-export const SETUP_STEP_IDS = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const
+export const SETUP_STEP_IDS = ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'bitti'] as const
 export const SetupStepId = z.enum(SETUP_STEP_IDS)
 export const SetupStepStatus = z.enum(['pending', 'done', 'skipped'])
 
@@ -34,7 +34,6 @@ export const SetupStatus = z
     steps: z.array(SetupStep),
     /** Aktarım yardımcıları sunucuda var mı (yoksa arayüz komut listesi gösterir). */
     importers: z.strictObject({ bookstack: z.boolean(), plane: z.boolean() }),
-    runnerPresent: z.boolean(),
     /** Kayıtlı (isteğe bağlı) passkey sayısı. */
     credentialCount: z.number().int().min(0),
   })

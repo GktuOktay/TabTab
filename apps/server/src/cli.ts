@@ -148,8 +148,7 @@ function reportAccess(a: AccessSummary): void {
   if (a.recoveryState === 'invalidated') console.warn("UYARI: Kurtarma anahtarı geçersiz; Ayarlar > Güvenlik'ten yenisini oluşturun.")
   if (a.webhooksCleared > 0) console.warn(`UYARI: ${a.webhooksCleared} git bağlantısının webhook sırrı silindi; bağlantıyı yeniden kaydedip yeni sırrı alın.`)
   if (a.rulesKept > 0) console.warn(`${a.rulesKept} onay kuralı şu anki daha sıkı haliyle korundu.`)
-  if (a.runnerKept) console.warn('Runner kapalı tutuldu.')
-  if (a.rulesUnverified) console.warn('UYARI: Onay kuralları ve runner ayarı doğrulanamadı; "Devam" demeden önce gözden geçirin.')
+  if (a.rulesUnverified) console.warn('UYARI: Onay kuralları doğrulanamadı; "Devam" demeden önce gözden geçirin.')
   console.warn('Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döndü; gözden geçirin.')
 }
 

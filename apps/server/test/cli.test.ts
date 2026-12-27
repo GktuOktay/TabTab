@@ -244,7 +244,6 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
       'Erişim: 0 oturum kapatıldı. Token: 1 açık kaldı, 0 iptal, 0 duraklatıldı.',
       'Parola: şu anki parola korundu. Hesabınız ele geçirildiyse reset-password çalıştırın.',
       '1 onay kuralı şu anki daha sıkı haliyle korundu.',
-      'Runner kapalı tutuldu.',
       last,
     ])
 
@@ -260,7 +259,7 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
       'UYARI: 1 passkey doğrulanamadı ve açık bırakıldı. Ayarlar > Güvenlik\'ten gözden geçirin.',
       'UYARI: Parola: yedekteki parola geçerli. Yedekten sonra değiştirdiyseniz ESKİ parola yeniden çalışır; reset-password çalıştırın.',
       'UYARI: 1 git bağlantısının webhook sırrı silindi; bağlantıyı yeniden kaydedip yeni sırrı alın.',
-      'UYARI: Onay kuralları ve runner ayarı doğrulanamadı; "Devam" demeden önce gözden geçirin.',
+      'UYARI: Onay kuralları doğrulanamadı; "Devam" demeden önce gözden geçirin.',
       last,
     ])
 
@@ -271,6 +270,7 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
     expect(closed).toContain('Parola kapalı: reset-password çalıştırın.')
     expect(closed).toContain("UYARI: Kurtarma anahtarı geçersiz; Ayarlar > Güvenlik'ten yenisini oluşturun.")
     expect(output.join('\n')).not.toContain('d'.repeat(64))
+    expect(output.join('\n')).not.toMatch(/runner/i)
 
     // Onay isteyen ve hata veren çıktılar da dahil.
     writeFileSync(join(s.dir, 'anchors', '2026-11-18.log'), `999 ${'c'.repeat(64)} 2026-11-18T10:00:00Z daily 01KAAAAAAAAAAAAAAAAAAAAAAA 2026-11-18T10:00:30Z\n`)
