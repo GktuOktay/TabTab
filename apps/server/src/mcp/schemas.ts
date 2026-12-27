@@ -433,3 +433,10 @@ export const RequestGitActionToolInput = z
   })
   .strict()
 export const RequestGitActionToolOutput = z.object({ actionId: S, approvalId: S, approvalKey: S, state: z.enum(['requested', 'approved']), authMode: z.enum(['webauthn', 'session', 'auto']) }).strict()
+
+// İş özeti (spec-0029)
+const SummaryItem = S.trim().min(1).max(64).describe('Item key or id (issue, question, spec, diagram or approval), e.g. SR-12.')
+export const SaveWorkSummaryInput = z.object({ item: SummaryItem, summary: S.min(1).max(3200), ...OptIdem }).strict()
+export const SaveWorkSummaryOutput = z.object({ itemKey: S, itemKind: S, chars: z.number().int() }).strict()
+export const GetWorkSummaryInput = z.object({ item: SummaryItem }).strict()
+export const GetWorkSummaryOutput = z.object({ itemKey: S, itemKind: S, summaryAt: S.nullable(), untrusted: z.object({ summary: S.nullable() }).strict() }).strict()

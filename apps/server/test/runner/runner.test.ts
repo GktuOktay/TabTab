@@ -171,30 +171,6 @@ describe('POST /agent/runner-runs ve metrikler', () => {
     }
   })
 
-  it('oturum eşlemesi + save_work_summary; özet gelen kutusunda oturumla döner; başkasının işine yazamaz', async () => {
-    m = await mcpEnv()
-    m.env.clock.set(T0)
-    const sr = await m.project('SR')
-    const tt = await m.project('TT')
-    const a = await m.agent('dev-a', ALL_SCOPES, ['SR'])
-    await enable([sr.id])
-    const issue = await m.issue(sr.id, { title: 'x', status: 'todo', assignee: 'dev-a' })
-    const foreign = await m.issue(tt.id, { title: 'y', status: 'todo' })
-    const ca = await m.client(a.token)
-    expect((await call(ca, 'save_work_summary', { item: issue.key, summary: 'Yapıldı: A. Bekleyen: B.' })).isError).toBe(false)
-    expect((await call(ca, 'save_work_summary', { item: foreign.key, summary: 'x' })).s.code).toBe('not_found')
-    expect((await call(ca, 'save_work_summary', { item: issue.key, summary: 'x'.repeat(3300) })).isError).toBe(true)
-    await a.req('POST', '/agent/runner-runs', { body: run({ itemId: issue.id, itemKey: issue.key, sessionId: 'sess-9', transcriptTokens: 1000 }) })
-    m.env.clock.set('2026-11-18T10:10:00.000Z')
-    await m.issue(sr.id, { title: 'yeni', status: 'todo', assignee: 'dev-a' })
-    const row = m.env.db.prepare('UPDATE issue SET updated_at = ? WHERE id = ?').run('2026-11-18T10:11:00.000Z', issue.id)
-    expect(row.changes).toBe(1)
-    const box = await inbox(a, T0)
-    const s = box.sessions.find((x) => x.itemId === issue.id)
-    expect(s).toMatchObject({ sessionId: 'sess-9', summary: 'Yapıldı: A. Bekleyen: B.' })
-    expect(m.env.auditRows("action='saveWorkSummary' AND result='ok'")).toHaveLength(1)
-  })
-
   it('metrikler: iş başına token, önbellek isabeti, resumed/fresh, günlük, sınır ve bildirim; elle temel ölçüm karşılaştırması', async () => {
     m = await mcpEnv()
     m.env.clock.set('2026-11-18T12:00:00.000Z')

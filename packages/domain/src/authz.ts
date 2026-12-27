@@ -132,11 +132,13 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   readAgentDesk: C({ mutating: false, audited: false }),
   /** Ajan kiti (CLAUDE.md şablonu) indirme: yalnız CEO. Ajan kılavuz metnini `get_agent_guide` (readRecords) ile alır. */
   readAgentKit: C({ mutating: false, audited: false }),
-  // TabTab Runner (spec-0007): ajan gelen kutusunu okur, ölçüm yazar, çalışma özeti saklar; CEO ayar/ölçüm yönetir. İmza/onay/cevap yok.
+  // TabTab Runner (spec-0007): ajan gelen kutusunu okur, ölçüm yazar; CEO ayar/ölçüm yönetir. İmza/onay/cevap yok.
   readAgentInbox: A('read', { mutating: false, audited: false }),
   recordRunnerRun: A('read', { audited: false }),
   recordRunnerStart: A('read', { audited: false }),
-  saveWorkSummary: A('read'),
+  // iş özeti (spec-0029): yazmak write:issues ister; okuma read ve yalnız kendi özeti.
+  saveWorkSummary: A('write:issues'),
+  readWorkSummary: A('read', { mutating: false, audited: false }),
   readRunner: C({ mutating: false, audited: false }),
   setRunnerSettings: C(),
   addRunnerBaseline: C(),

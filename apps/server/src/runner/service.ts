@@ -1,11 +1,11 @@
 import type { Principal } from '@tabtab/domain'
 import type { z } from 'zod'
 import type { BaselineEntry, BaselineInput, RunnerInbox, RunnerInboxEvent, RunnerMetrics, RunnerRun, RunnerRunInput, RunnerSessionInfo, RunnerSettings } from '@tabtab/api-contract'
-import { notFound, validation } from '../core/errors.js'
-import { assertProjectRowWritable, Scope } from '../core/scope.js'
+import { validation } from '../core/errors.js'
+import { Scope } from '../core/scope.js'
 import type { CoreDeps } from '../core/deps.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { AppError } from '../http/problem.js'
+import { agentOnly, assertWritable } from '../summaries/service.js'
 import { questionSessionKey } from './session-key.js'
 
 // TabTab Runner sunucu tarafı (spec-0007). Gelen kutusu yeni bir olay tablosu değil, mevcut kayıtların zaman damgalarından türetilir
@@ -45,7 +45,6 @@ export function isAck(text: string): boolean {
   return t === '' || ACKS.has(t) || /^(👍|✅|🙏)+$/u.test(t)
 }
 
-const SUMMARY_MAX_CHARS = 3200 // ≈ 800 token
 const trunc = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const dayOf = (iso: string): string => iso.slice(0, 10)
 const TOTAL = (r: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number }): number => r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens
@@ -64,25 +63,8 @@ interface Ev {
   subjectKey?: string
 }
 
-const agentOnly = (p: Principal): Extract<Principal, { kind: 'agent' }> => {
-  if (p.kind !== 'agent') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only agents have an inbox.')
-  return p
-}
-
 export class RunnerService {
   constructor(private readonly d: CoreDeps) {}
-
-  /** Yazma yolu (spec-0018 K-2): kapsam dışı/yok proje 404, kapsamdaki arşivli proje 409 `project_archived`. */
-  private assertWritable(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): void {
-    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
-    if (p === undefined || !Scope.of(agent).forWriteGuard().canSeeProject(p)) throw notFound()
-    assertProjectRowWritable(p)
-  }
-
-  private canWriteLookup(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
-    const p = this.d.db.prepare('SELECT id, code, visibility, archived_at FROM project WHERE id = ?').get(projectId) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
-    return p !== undefined && Scope.of(agent).forWriteGuard().canSeeProject(p)
-  }
 
   /** Ajan token'ının proje listesi kod ya da id içerebilir (`Scope` ile aynı kural). */
   private sees(agent: Extract<Principal, { kind: 'agent' }>, projectId: string): boolean {
@@ -255,38 +237,6 @@ export class RunnerService {
     return out
   }
 
-  /** `save_work_summary`: anahtar → kayıt (ajanın erişimindeki projeler), özet ≤ 800 token (~3200 karakter). */
-  saveSummary(ctx: WriteCtx, ref: string, summary: string): Written<{ itemKey: string; itemKind: ItemKind; chars: number }> {
-    const agent = agentOnly(ctx.principal)
-    const text = summary.trim()
-    if (text.length === 0) throw validation({ path: 'summary', code: 'required' })
-    if (text.length > SUMMARY_MAX_CHARS) throw validation({ path: 'summary', code: 'too_long' })
-    const item = this.resolveItem(agent, ref)
-    return this.d.uow.write(ctx, (tx) => {
-      this.assertWritable(agent, item.projectId)
-      const now = this.d.clock.nowIso()
-      this.d.db
-        .prepare(
-          `INSERT INTO runner_session (agent_id, item_kind, item_id, item_key, summary, summary_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(agent_id, item_kind, item_id) DO UPDATE SET summary = excluded.summary, summary_at = excluded.summary_at, updated_at = excluded.updated_at`,
-        )
-        .run(agent.agentId, item.kind, item.id, item.key, text, now, now)
-      tx.audit({ action: 'saveWorkSummary', recordType: item.kind, recordId: item.id, summary: `${item.key} çalışma özeti kaydedildi`, payload: { chars: text.length } })
-      return { itemKey: item.key, itemKind: item.kind, chars: text.length }
-    })
-  }
-
-  private resolveItem(agent: Extract<Principal, { kind: 'agent' }>, ref: string): { kind: ItemKind; id: string; key: string; projectId: string } {
-    const tables: Array<[ItemKind, string]> = [['issue', 'issue'], ['question', 'question'], ['spec', 'spec'], ['diagram', 'diagram'], ['approval', 'approval']]
-    for (const [kind, table] of tables) {
-      const rows = this.d.db.prepare(`SELECT id, key, project_id FROM ${table} WHERE key = ? OR id = ?`).all(ref, ref) as Array<{ id: string; key: string; project_id: string }>
-      // Yazma yolu: arşivli proje de bulunur (belirteç kapsamındaki ajan 409 project_archived alır); kapsam dışı hâlâ 404.
-      const row = rows.find((r) => this.canWriteLookup(agent, r.project_id))
-      if (row) return { kind, id: row.id, key: row.key, projectId: row.project_id }
-    }
-    throw notFound()
-  }
-
   /* ---------- ölçüm ---------- */
 
   todayTokens(): number {
@@ -302,7 +252,7 @@ export class RunnerService {
     const agent = agentOnly(p)
     const now = this.d.clock.nowIso()
     const projectId = this.projectOf(input.itemKind, input.itemId)
-    if (projectId !== null) this.assertWritable(agent, projectId)
+    if (projectId !== null) assertWritable(this.d, agent, projectId)
     const id = this.d.ids.next('rr')
     const before = this.todayTokens()
     this.d.db.exec('BEGIN IMMEDIATE')
@@ -347,7 +297,7 @@ export class RunnerService {
   runStarted(p: Principal, input: { itemKind: ItemKind; itemId: string }): void {
     const agent = agentOnly(p)
     const projectId = this.projectOf(input.itemKind, input.itemId)
-    if (projectId !== null) this.assertWritable(agent, projectId)
+    if (projectId !== null) assertWritable(this.d, agent, projectId)
     // Çalışan iş: bu sırada ajan soru açarsa kaynak oturum buradan bulunur (spec-0007 §5).
     this.d.db
       .prepare('INSERT INTO runner_active (agent_id, item_kind, item_id, started_at) VALUES (?, ?, ?, ?) ON CONFLICT(agent_id) DO UPDATE SET item_kind = excluded.item_kind, item_id = excluded.item_id, started_at = excluded.started_at')

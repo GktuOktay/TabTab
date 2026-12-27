@@ -3,6 +3,7 @@ import type { Logger } from 'pino'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
 import { RunnerService } from './runner/service.js'
+import { WorkSummaryService } from './summaries/service.js'
 import { PlansService } from './plans/service.js'
 import { TransferService } from './transfer/service.js'
 import { DashboardService } from './dashboard/service.js'
@@ -123,6 +124,7 @@ export interface Services {
   agentKit: AgentKitService
   /** spec-0007: TabTab Runner */
   runner: RunnerService
+  summaries: WorkSummaryService
   /** WP-10: hızlı yakalama, proje açılışı, proje isteği */
   capture: CaptureService
   /** WP-11: CI sonucu ve sürüm notu */
@@ -239,6 +241,7 @@ export function createServices(d: ServicesDeps): Services {
     glossary: new GlossaryService(core),
     agentKit: new AgentKitService(d.config, projects),
     runner: new RunnerService(core),
+    summaries: new WorkSummaryService(core),
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals, git }),
     gitCi,
     releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
