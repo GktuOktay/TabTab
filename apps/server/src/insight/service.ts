@@ -5,7 +5,7 @@ import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound } from '../core/errors.js'
 
-// WP-19: karar zaman çizelgesi (F-74) ve ajan karnesi (F-106). Yeni tablo yok: mevcut kayıt, denetim, iş alımı ve Runner ölçümlerinden
+// WP-19: karar zaman çizelgesi (F-74) ve ajan karnesi (F-106). Yeni tablo yok: mevcut kayıt, denetim ve iş alımı verilerinden
 // salt okunur türetilir. Serbest metin (karar bağlamı/cevap notu) düz metin olarak döner.
 
 type TimelineQuery = z.infer<typeof DecisionTimelineQuery>
@@ -109,7 +109,6 @@ export class InsightService {
       const passed = gate('passed')
       const failed = gate('failed')
       const rejections = (db.prepare("SELECT COUNT(*) AS c FROM spec WHERE author = ? AND status IN ('rejected','changes_requested') AND updated_at >= ?").get(a.id, since) as { c: number }).c
-      const t = db.prepare('SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens),0) AS i, COALESCE(SUM(output_tokens),0) AS o, COALESCE(SUM(cache_read_tokens),0) AS cr, COALESCE(SUM(cache_write_tokens),0) AS cw FROM runner_run WHERE agent_id = ? AND created_at >= ?').get(a.id, since) as { runs: number; i: number; o: number; cr: number; cw: number }
       return {
         agentId: a.id,
         displayName: a.display_name,
@@ -120,7 +119,6 @@ export class InsightService {
         questions: { asked: qs.length, answered: answered.length, avgAnswerHours: latency === null ? null : round1(latency) },
         gates: { passed, failed, passRate: passed + failed > 0 ? passed / (passed + failed) : null },
         rejections,
-        tokens: t.runs > 0 ? { runs: t.runs, inputTokens: t.i, outputTokens: t.o, cacheReadTokens: t.cr, cacheWriteTokens: t.cw } : null,
       }
     })
     return { days, items }

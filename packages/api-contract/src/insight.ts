@@ -58,8 +58,6 @@ export const AgentScorecard = z
     gates: z.strictObject({ passed: z.number().int().min(0), failed: z.number().int().min(0), passRate: z.number().min(0).max(1).nullable() }),
     /** Dönemde reddedilen ya da değişiklik istenen (yazarı bu ajan olan) spec sayısı. */
     rejections: z.number().int().min(0),
-    /** Runner ölçümü; runner verisi yoksa `null`. */
-    tokens: z.strictObject({ runs: z.number().int().min(0), inputTokens: z.number().int().min(0), outputTokens: z.number().int().min(0), cacheReadTokens: z.number().int().min(0), cacheWriteTokens: z.number().int().min(0) }).nullable(),
   })
   .openapi('AgentScorecard')
 

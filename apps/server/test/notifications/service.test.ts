@@ -131,3 +131,12 @@ describe('T-8c bildirim servisi', () => {
     expect(svc.list(CEO)).toEqual([])
   })
 })
+
+describe('spec-0029: kaldırılan runner bildirimi', () => {
+  it('artık üretilen bir olay değil; eski satır listede kalır', () => {
+    const { svc, db } = make()
+    expect(Object.keys(NOTIFICATION_EVENTS)).not.toContain('runner_cap')
+    db.prepare("INSERT INTO notification (id, kind, title, meta, to_path, tone, urgent, visibility, created_at) VALUES ('nt-old', 'bildirim', 'Günlük sınır', '', '/ajanlar', 'warning', 0, 'internal', '2026-11-01T00:00:00.000Z')").run()
+    expect(svc.list(CEO).map((n) => n.id)).toEqual(['nt-old'])
+  })
+})

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { WeeklyDigestData } from '@tabtab/api-contract'
 import { latestScheduledAt, isDue } from '../../src/jobs/runner.js'
 import { isoWeekOfDay, parseWeekKey, previousWeek, weekOf, weekWindow, zonedToUtc } from '../../src/digest/tz.js'
 import { standardJobs, JOB_WEEKLY_DIGEST } from '../../src/jobs/standard.js'
@@ -73,7 +74,7 @@ interface Data {
   waiting: { questions: { count: number; oldest: { key: string } | null }; approvals: { count: number } }
   stuck: Array<{ key: string; reason: string }>
   risks: Array<{ key: string; change: string; level: string }>
-  agents: Array<{ agentId: string; completed: number; questionsAsked: number; tokens: { runs: number; inputTokens: number; outputTokens: number } | null }>
+  agents: Array<{ agentId: string; completed: number; questionsAsked: number; tokens?: { runs: number; inputTokens: number; outputTokens: number } | null }>
   nextWeek: { overdue: number; issues: Array<{ key: string }> }
 }
 
@@ -117,7 +118,7 @@ describe('haftalık özet toplulaştırması', () => {
     await w.ceo('POST', '/risks', { body: { projectId: A.id, title: 'Büyük risk', probability: 5, impact: 4 } })
     await w.ceo('POST', '/questions', { body: { projectId: B.id, title: 'Açık soru', body: 'b', options: [{ label: 'x', pros: '', cons: '' }, { label: 'y', pros: '', cons: '' }] } })
 
-    // Ajan: soru sormuş ve Runner çalışması.
+    // Ajan ve eski ölçüm satırı (spec-0029: okunmaz).
     await w.agent('rapor-ajan', ['read', 'write:issues'], ['*'])
     const db = w.env.db
     db.prepare("INSERT INTO runner_run (id, agent_id, item_kind, item_id, item_key, project_id, model, mode, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, duration_ms, outcome, created_at) VALUES ('r1', 'rapor-ajan', 'issue', ?, 'AA-1', ?, 'm', 'fresh', 100, 50, 0, 0, 10, 'done', '2026-11-17T15:00:00.000Z')").run(i1.id, A.id)
@@ -146,7 +147,9 @@ describe('haftalık özet toplulaştırması', () => {
     expect(d.waiting.questions.oldest).toMatchObject({ key: expect.any(String) })
     expect(d.stuck.map((s) => [s.key, s.reason])).toEqual([[blocked.key, 'blocked']])
     expect(d.risks).toEqual([expect.objectContaining({ change: 'new', level: 'high' })])
-    expect(d.agents.find((a) => a.agentId === 'rapor-ajan')).toMatchObject({ completed: 0, questionsAsked: 0, tokens: { runs: 1, inputTokens: 100, outputTokens: 50 } })
+    expect(d.agents.find((a) => a.agentId === 'rapor-ajan')).toMatchObject({ completed: 0, questionsAsked: 0 })
+    for (const a of d.agents) expect(a).not.toHaveProperty('tokens')
+    expect(res.report.body).not.toContain('token')
     expect(d.nextWeek.issues.map((i) => i.key)).toEqual([dueNext.key])
     expect(d.nextWeek.overdue).toBe(1)
     // Spec imza bekliyor (imzalanmadı): imzalanan spec listesi boş.
@@ -158,6 +161,26 @@ describe('haftalık özet toplulaştırması', () => {
     expect(body<{ items: unknown[] }>(await w.ceo('GET', '/reports?f.kind=rapor')).items).toHaveLength(0)
     // Proje süzgeci özeti elemez (çok projeli).
     expect(body<{ items: unknown[] }>(await w.ceo('GET', `/reports?project=${B.key}`)).items).toHaveLength(1)
+  })
+
+  it('token bilgisi olan eski kayıtlı özet 200 döner, sözleşmeye uyar ve token satırını korur', async () => {
+    w = await recEnv()
+    await w.project('ES')
+    await w.agent('eski-ajan', ['read'], ['*'])
+    w.env.clock.set('2026-11-18T10:00:00.000Z')
+    const id = body<{ report: { id: string } }>(await w.ceo('POST', '/digests:generate', { body: {} })).report.id
+    const tokens = { runs: 1, inputTokens: 100, outputTokens: 50 }
+    const line = '- eski-ajan: 150 token (1 çalışma)'
+    const row = w.env.db.prepare('SELECT data_json FROM report WHERE id = ?').get(id) as { data_json: string }
+    const data = JSON.parse(row.data_json) as Data
+    data.agents = data.agents.map((a) => ({ ...a, tokens }))
+    w.env.db.prepare('UPDATE report SET data_json = ?, body = ? WHERE id = ?').run(JSON.stringify(data), line, id)
+
+    const v = await w.ceo('GET', `/digests/${id}`)
+    expect(v.statusCode, v.body).toBe(200)
+    const got = body<{ data: unknown; report: { body: string } }>(v)
+    expect(WeeklyDigestData.parse(got.data).agents[0]!.tokens).toEqual(tokens)
+    expect(got.report.body).toContain(line)
   })
 
   it('imzalanan spec haftanın özetine girer', async () => {

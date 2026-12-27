@@ -134,8 +134,7 @@ export function computeDigest(db: Db, { win, tz, now }: DigestInput): DigestData
   const agents = (db.prepare('SELECT id, display_name AS displayName FROM agent ORDER BY id').all() as Array<{ id: string; displayName: string }>).map((a) => {
     const completed = (db.prepare(`SELECT COUNT(DISTINCT issue_id) AS c FROM issue_activity WHERE actor = ? AND kind = 'updated' AND field = 'status' AND "to" = 'done' AND at >= ? AND at < ?`).get(a.id, from, to) as { c: number }).c
     const asked = (db.prepare('SELECT COUNT(*) AS c FROM question WHERE asked_by = ? AND created_at >= ? AND created_at < ?').get(a.id, from, to) as { c: number }).c
-    const t = db.prepare('SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS i, COALESCE(SUM(output_tokens), 0) AS o FROM runner_run WHERE agent_id = ? AND created_at >= ? AND created_at < ?').get(a.id, from, to) as { runs: number; i: number; o: number }
-    return { agentId: a.id, displayName: a.displayName, completed, questionsAsked: asked, tokens: t.runs > 0 ? { runs: t.runs, inputTokens: t.i, outputTokens: t.o } : null }
+    return { agentId: a.id, displayName: a.displayName, completed, questionsAsked: asked }
   })
 
   /* ---------- Gelecek hafta ---------- */

@@ -55,7 +55,8 @@ export const WeeklyDigestData = z
         displayName: z.string(),
         completed: z.number().int().min(0),
         questionsAsked: z.number().int().min(0),
-        tokens: z.strictObject({ runs: z.number().int().min(0), inputTokens: z.number().int().min(0), outputTokens: z.number().int().min(0) }).nullable(),
+        /** Yalnız eski kayıtlı özetlerde bulunur; yeni özet yazmaz (spec-0029 REQ-11). */
+        tokens: z.strictObject({ runs: z.number().int().min(0), inputTokens: z.number().int().min(0), outputTokens: z.number().int().min(0) }).nullable().optional(),
       }),
     ),
     nextWeek: z.strictObject({
