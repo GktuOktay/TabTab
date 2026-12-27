@@ -66,6 +66,8 @@ export class WorkRepo {
   /** Sayaçtan sıradaki numara (aynı işlemde; satır yoksa 1'den başlar). */
   nextCounter(projectId: string, kind: string): number {
     this.db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)').run(projectId, kind)
+    // Yanıt ve netleştirme tek sırayı paylaşır; sayaç geride kalmışsa (eski aktarım) kullanılmış en büyük numaranın üstüne çekilir.
+    if (kind === 'answer') this.db.prepare('UPDATE project_counter SET next = MAX(next, COALESCE((SELECT MAX(seq) FROM question_answer), 0) + 1, COALESCE((SELECT MAX(seq) FROM question_clarification), 0) + 1) WHERE project_id = ? AND kind = ?').run(projectId, kind)
     const r = this.db.prepare('UPDATE project_counter SET next = next + 1 WHERE project_id = ? AND kind = ? RETURNING next - 1 AS n').get(projectId, kind) as { n: number }
     return r.n
   }
