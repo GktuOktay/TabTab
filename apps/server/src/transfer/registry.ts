@@ -42,7 +42,7 @@ export interface TableSpec {
   naturalKey?: readonly string[]
   /** Otomatik artan sütun: eklemede atlanır, satırlar bu sütuna göre sıralı eklenir. */
   autoSeq?: string
-  /** Genel benzersiz sayaç: eklemede `MAX+1`'den yeniden verilir (`question_answer.seq`). */
+  /** Ortak `*`/answer sayacı: eklemede yeniden verilir (`question_answer.seq`, `question_clarification.seq`). */
   renumber?: string
   /** Yalnız tüm örnek dışa aktarımında (`all`) gider. */
   allOnly?: boolean
@@ -135,7 +135,7 @@ export const REGISTRY: readonly TableSpec[] = [
   child('diagram_mark', 'diagram', 'diagram_id', { softJson: ['node_ids'] }),
   // yorumlar (çok biçimli: kayıt kimliği bir kök kayıt)
   { table: 'comment', select: `SELECT t.* FROM comment t WHERE t.record_id IN ${ROOT_IDS}`, owner: { poly: 'record_id' } },
-  { table: 'question_clarification', select: `SELECT t.* FROM question_clarification t WHERE t.question_id IN ${proj('question')}`, idCols: [], autoSeq: 'seq', naturalKey: ['question_id', 'comment_id'], owner: { parent: { col: 'question_id', table: 'question' } }, parents: [{ col: 'question_id', table: 'question' }] },
+  { table: 'question_clarification', select: `SELECT t.* FROM question_clarification t WHERE t.question_id IN ${proj('question')}`, idCols: [], renumber: 'seq', naturalKey: ['question_id', 'comment_id'], owner: { parent: { col: 'question_id', table: 'question' } }, parents: [{ col: 'question_id', table: 'question' }] },
   // sohbet (proje ve kayıt kanalları; DM/genel hariç)
   {
     table: 'chat_channel',
