@@ -3,7 +3,7 @@
 //
 // DIŞARIDA KALANLAR (asla pakete girmez): `ceo_user` (parola özeti), `session`, `agent`, `agent_token`, `agent_cursor`, `agent_schedule`,
 // `webauthn_credential` (yalnız imzaların açık anahtarı imzayla gider), `webauthn_challenge`, `enroll_code`, `password_reset_code`,
-// `git_connection` (webhook gizli anahtarı), `notification`, `notify_*`, `idempotency_key`, `job_run`, `runner_*`, `update_run`,
+// `git_connection` (webhook gizli anahtarı), `notification`, `notify_*`, `idempotency_key`, `job_run`, `runner_session` ve öteki eski tablolar (spec-0029), `update_run`,
 // `system_flag`, `setup_state`, `approval_policy`, `agent_work_setting`, `issue_claim`, `capture`, `event_log`, `import_map`,
 // `proposal`, `search_*`, `audit_anchor`, `penpot_meta`, `git_*` önbellekleri, bekleyen onaylar, haftalık özet raporları.
 

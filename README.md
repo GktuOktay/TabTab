@@ -41,7 +41,7 @@ npm run e2e            # sunucu + ön yüz + uçtan uca testler (parola girişi;
 
 | Komut | Ne çalışır |
 |---|---|
-| `npm run dev [-- --port N]` | Yalnız ön yüz, **mock veri** (sunucu yok). Sohbet kutusu, Runner, arama, planlama, diyagram tuvali gibi http moduna özgü özellikler görünmez. |
+| `npm run dev [-- --port N]` | Yalnız ön yüz, **mock veri** (sunucu yok). Sohbet kutusu, arama, planlama, diyagram tuvali gibi http moduna özgü özellikler görünmez. |
 | `npm run dev:http [-- --port N] [--dev-login]` | Gerçek sunucu (development) + ön yüz **http modunda**; Vite `/api`, `/dev`, `/healthz` isteklerini sunucuya vekiller. |
 
 `dev:http` veriyi `.dev-data/` altında tutar (git dışı; silmek sıfırlar). İlk çalıştırmada migrate + demo verisi (projeler, işler, sorular, kayıt sohbetleri) yüklenir. Sunucu yalnız `127.0.0.1`'de dinler, `RP_ID=localhost`, zamanlanmış işler kapalı, git yürütücüsü sahte.

@@ -142,6 +142,7 @@ describe('topoloji şablonları ve tipli gövde', () => {
     for (const t of ['reverse_proxy', 'container', 'volume', 'user', 'device', 'agent', 'trust_boundary', 'network_zone', 'environment']) expect(types.has(t)).toBe(true)
     expect(g.body.edges.map((e: L) => e.label)).toEqual(expect.arrayContaining(['HTTPS 443', 'SSE', 'MCP /mcp', 'SQLite file']))
     expect(g.body.nodes.find((n: { id: string }) => n.id === 'net').parentId).toBe('tb-vm')
+    expect(JSON.stringify(g.body)).not.toMatch(/runner/i)
     expect((await w.ceo('POST', '/diagrams:from-template', { body: { projectId: p.id, templateId: 'yok' } })).statusCode).toBe(422)
   })
 

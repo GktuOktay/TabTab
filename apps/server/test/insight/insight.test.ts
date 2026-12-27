@@ -38,7 +38,7 @@ describe('karar zaman çizelgesi', () => {
 })
 
 describe('ajan karnesi', () => {
-  it('iş alma, Runner ve kapı verisinden türetilir; yalnız CEO okur', async () => {
+  it('iş alma ve kapı verisinden türetilir, eski ölçüm tablosu okunmaz; yalnız CEO okur', async () => {
     w = await recEnv()
     const p = await w.project('AK')
     const issue = await w.issue(p.id)
@@ -53,7 +53,7 @@ describe('ajan karnesi', () => {
     const c = body<{ items: Array<Record<string, any>> }>(r).items.find((x) => x.agentId === 'karne-ajan')! // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(c.claims).toMatchObject({ total: 1, released: 1 })
     expect(c.avgCycleHours).toBe(2)
-    expect(c.tokens).toMatchObject({ runs: 1, inputTokens: 100, outputTokens: 50 })
+    expect(c).not.toHaveProperty('tokens')
     expect(c.gates).toMatchObject({ passed: 0, failed: 0, passRate: null })
     expect((await ag.req('GET', '/agents/scorecards')).statusCode).toBe(403)
   })

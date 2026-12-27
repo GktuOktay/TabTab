@@ -12,7 +12,7 @@ const S = z.string()
 const Id = S.trim().min(1).max(64)
 const IdemKey = z.string().regex(IDEMPOTENCY_KEY_RE).describe('Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result.')
 const Code = ProjectCode.describe('Project code, 2-5 uppercase letters A-Z (e.g. SRI). Codes are permanent.')
-// eslint-disable-next-line no-control-regex -- tek satır kuralı: denetim karakterleri bilerek aranır (ajan kiti ve denetim satırı enjeksiyonu)
+// eslint-disable-next-line no-control-regex -- tek satır kuralı: denetim karakterleri bilerek aranır (denetim satırı enjeksiyonu)
 const OneLine = /^[^\u0000-\u001F\u007F]*$/
 const Date10 = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 

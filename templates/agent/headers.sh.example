@@ -1,3 +1,0 @@
-#!/bin/sh
-# Token yapılandırmaya yazılmaz: dosyadan okunur (chmod 600 ~/.config/tabtab/<ajan>.token).
-printf '{"Authorization":"Bearer %s"}' "$(cat ~/.config/tabtab/agent.token)"

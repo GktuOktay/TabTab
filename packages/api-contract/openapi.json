@@ -16374,42 +16374,6 @@
           "rejections": {
             "type": "integer",
             "minimum": 0
-          },
-          "tokens": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "runs": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "inputTokens": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "outputTokens": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "cacheReadTokens": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "cacheWriteTokens": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "runs",
-              "inputTokens",
-              "outputTokens",
-              "cacheReadTokens",
-              "cacheWriteTokens"
-            ],
-            "additionalProperties": false
           }
         },
         "required": [
@@ -16421,8 +16385,7 @@
           "claims",
           "questions",
           "gates",
-          "rejections",
-          "tokens"
+          "rejections"
         ],
         "additionalProperties": false
       },
@@ -17234,8 +17197,7 @@
                 "agentId",
                 "displayName",
                 "completed",
-                "questionsAsked",
-                "tokens"
+                "questionsAsked"
               ],
               "additionalProperties": false
             }

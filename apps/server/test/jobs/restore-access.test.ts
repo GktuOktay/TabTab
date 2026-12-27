@@ -658,7 +658,8 @@ describe('spec 0029: runner verisi olan eski veritabanı (AC-11)', () => {
     q("INSERT INTO runner_baseline (id, day, label, source, created_at) VALUES ('b1', '2026-11-01', 'x', 'manual', ?)", PAST)
     q("INSERT INTO runner_active (agent_id, item_kind, item_id, started_at) VALUES ('a1', 'issue', 'i1', ?)", PAST)
     q("INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES ('runner', 'done', '{}', ?, ?)", PAST, PAST)
-    w.env.services.notifications.notify({ event: 'runner_cap', title: 'Günlük sınır doldu', toPath: '/ayarlar' })
+    // `runner_cap` olayının eskiden yazdığı satır; olay artık yok.
+    q("INSERT INTO notification (id, kind, title, meta, to_path, tone, urgent, visibility, created_at) VALUES ('nt-old', 'bildirim', 'Günlük sınır doldu', '', '/ayarlar', 'warning', 0, 'internal', ?)", PAST)
   }
   const opens = async (w: World): Promise<void> => {
     const s = serve(w.env)
