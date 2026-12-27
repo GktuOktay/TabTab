@@ -76,7 +76,7 @@ Her token en az `read` ile başlar. Yazma izni ayrıca verilir.
 | Kapsam | İzin verdiği |
 |---|---|
 | `read` | Okuma ve arama |
-| `write:issues` | İş oluşturma, güncelleme, durum değiştirme |
+| `write:issues` | İş oluşturma, güncelleme, durum değiştirme, iş özeti yazma |
 | `write:questions` | Soru açma |
 | `write:specs` | Spec açma, revize etme, imzaya sunma |
 | `write:comments` | Yorum yazma |
@@ -146,9 +146,9 @@ Token sızdı ya da şüphelisin:
 4. Ayarlar > **Denetim**'de `agentTokenRevoked` satırını kontrol et: iptal ettiğin token için gerekçeyle bir kayıt olmalı; yenilemede `rotated` satırı da görünür.
 5. Sızıntı süresince yazılmış kapı sonuçlarına ve yorumlara bak: imza kartındaki hash ve tokenId ile doğrula.
 
-### Ajan kiti {#ajan-kiti}
+### Ajan kuralları {#ajan-kurallari}
 
-Ajanın çalışma kuralları [Ajan standardı](/yardim/ajan-standardi) sayfasındadır. Hazır paket: `CLAUDE.md`, `mcp.json.example`, `headers.sh.example`, `ajan-kontrol-listesi.md`. Ayarlar > Ajanlar ve Ayarlar > Bağlanma'dan her proje için **Ajan kitini indir** (zip). Kitte token yoktur. API: `GET /projects/{id}/agent-kit` ve `GET /projects/{id}/agent-kit.zip`. Ajan tarafında `get_agent_guide` aynı metni verir.
+Ajanın çalışma kuralları [Ajan standardı](/yardim/ajan-standardi) sayfasındadır.
 
 ### Bağlanma sekmesi {#baglanma-ekrani}
 
@@ -169,7 +169,7 @@ Ayarlar > **Bağlanma** aynı adımları elle yapmak isteyenler için komutları
 | Soru ve karar | `ask_question`, `get_question`, `get_answers_since`, `ack_answers`, `withdraw_question`, `reply_to_question`, `list_decisions`, `get_decision` |
 | Spec ve kapılar | `create_spec_from_decision`, `get_spec`, `revise_spec`, `submit_spec`, `record_gate_result`, `close_finding` |
 | Onay ve beklenen | `request_approval`, `get_approval`, `list_expectations`, `request_git_action`, `list_commits` |
-| Bağlam | `get_context`, `get_agent_guide`, `list_notifications`, `get_my_audit`, `comment` |
+| Bağlam | `get_context`, `list_notifications`, `get_my_audit`, `comment`, `save_work_summary`, `get_work_summary` |
 | Belge ve diyagram | `list_documents`, `read_document`, `propose_document_change`, `list_diagrams`, `read_diagram`, `propose_diagram_change`, `answer_pin`, `search_records` |
 | İş alımı (kilit) | `list_available_work`, `claim_issue`, `renew_claim`, `release_claim` |
 | Planlama kayıtları | `list_phases`, `list_work_packages`, `get_goal`, `list_requirements`, `create_requirement`, `update_requirement`, `list_risks`, `create_risk`, `update_risk`, `list_deliveries`, `create_delivery`, `update_delivery`, `list_reports`, `read_report`, `create_report` |

@@ -17,7 +17,6 @@ export const GUIDE_META: GuideMeta[] = [
   { slug: 'api-anahtarlari', title: 'API anahtarları', summary: 'Token nedir, nasıl iptal edilir?', icon: 'key-round' },
   { slug: 'gecis', title: "Plane ve BookStack'ten geçiş", summary: "Eski araçlardaki verini TabTab'a al.", icon: 'arrow-right-left' },
   { slug: 'tasima', title: 'Başka bilgisayara taşıma', summary: "TabTab'ı ya da bir projeyi başka bilgisayara taşı.", icon: 'package' },
-  { slug: 'runner', title: 'Runner kurulumu', summary: 'Sen yokken de ajanlar çalışsın.', icon: 'zap' },
   { slug: 'penpot', title: 'Penpot', summary: "Tasarımları TabTab'a bağla.", icon: 'pen-tool' },
 ]
 
