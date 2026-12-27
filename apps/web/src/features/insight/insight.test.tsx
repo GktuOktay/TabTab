@@ -36,7 +36,8 @@ const score = (over: Partial<ScorecardT> = {}): ScorecardT => ({
   questions: { asked: 3, answered: 2, avgAnswerHours: 0.5 },
   gates: { passed: 3, failed: 1, passRate: 0.75 },
   rejections: 1,
-  tokens: null,
+  // shortcut: spread ile; sözleşmeden `tokens` kalkınca bu satır silinir.
+  ...{ tokens: null },
   ...over,
 })
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data })
@@ -78,13 +79,14 @@ describe('karar zaman çizelgesi (F-74)', () => {
 })
 
 describe('ajan karnesi (F-106)', () => {
-  it('http: sayılar ve "veri yok" token durumu', async () => {
-    const scorecards = vi.fn(() => ok({ days: 30, items: [score()] }))
+  it('http: sayılar gösterilir; token alanı dolu gelse de gösterilmez (spec-0029 REQ-11)', async () => {
+    const tokens = { runs: 3, inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    const scorecards = vi.fn(() => ok({ days: 30, items: [{ ...score(), ...{ tokens } }] }))
     render(wrap(<AgentScorecardPage api={{ timeline: () => ok({ items: [], total: 0 }), scorecards }} />))
     const card = await screen.findByRole('listitem', { name: 'Analist karnesi' })
     expect(within(card).getByText('2,5 sa')).toBeTruthy()
     expect(within(card).getByText('%75 (3/4)')).toBeTruthy()
-    expect(within(card).getByText('Veri yok')).toBeTruthy()
+    expect(card.textContent).not.toMatch(/token|çalışma/i)
     fireEvent.click(screen.getByRole('button', { name: 'Son 7 gün' }))
     await waitFor(() => expect(scorecards).toHaveBeenLastCalledWith(7))
   })

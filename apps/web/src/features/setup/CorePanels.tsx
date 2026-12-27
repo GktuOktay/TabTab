@@ -38,13 +38,12 @@ export function DonePanel({ status, busy, error, onNext, onFinish }: { status: S
 
 /** "Sonraki adımlar": isteğe bağlı sihirbazlar kart olarak. Hiçbiri zorunlu değildir. */
 export function NextStepsPanel({ status, onFinish, busy }: { status: SetupStatusT; onFinish: () => void; busy: boolean }) {
-  const cards = NEXT_CARDS.filter((c) => c.id !== 'runner' || status.runnerPresent)
   return (
     <section aria-labelledby="sw-h" className="sw-next">
       <h2 id="sw-h" className="sw-title lg" tabIndex={-1}>Sonraki adımlar</h2>
       <p className="sw-what">Hepsi isteğe bağlı. Şimdi birini seçebilir, hiçbirini seçmeden Pano'ya geçebilir, sonra Ayarlar &gt; Genel'deki "Kurulum" kartından dönebilirsiniz.</p>
       <ul className="sw-cards">
-        {cards.map((c) => {
+        {NEXT_CARDS.map((c) => {
           const s = status.steps.find((x) => x.id === c.id)
           const Icon = STEP_ICON[c.id]
           return (

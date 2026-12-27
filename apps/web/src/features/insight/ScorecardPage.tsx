@@ -6,11 +6,11 @@ import { DATA_SOURCE } from '../../repo'
 import { Button, EmptyState, buttonClass, Lozenge, PageHeader, Skeleton } from '../../ui'
 import { ProgressRing, StackedBar } from '../../ui/charts'
 import { insightApi, type InsightApi, type ScorecardT } from './insightApi'
-import { fmtHours, fmtPct, fmtTokens, scorecardFromMock } from './insightLib'
+import { fmtHours, fmtPct, scorecardFromMock } from './insightLib'
 import './insight.css'
 
-// Ajan karnesi (F-106): ajan başına tamamlanan iş, ortalama çevrim süresi, soru gecikmesi, kapı geçme oranı, red ve token harcaması.
-// Salt okunur; sayılar denetim, iş alımı, soru, kapı ve Runner ölçümlerinden türetilir. Runner verisi yoksa token "veri yok" görünür.
+// Ajan karnesi (F-106): ajan başına tamamlanan iş, ortalama çevrim süresi, soru gecikmesi, kapı geçme oranı ve red.
+// Salt okunur; sayılar denetim, iş alımı, soru, ve kapı kayıtlarından türetilir.
 
 const PERIODS = [7, 30, 90] as const
 
@@ -53,7 +53,6 @@ function Viz({ c }: { c: ScorecardT }) {
 }
 
 function Card({ c }: { c: ScorecardT }) {
-  const t = c.tokens
   return (
     <li className="ins-score" aria-label={`${c.displayName} karnesi`}>
       <div className="ins-head">
@@ -70,7 +69,6 @@ function Card({ c }: { c: ScorecardT }) {
         <Stat label="Kapı geçme oranı" value={c.gates.passed + c.gates.failed === 0 ? '-' : `${fmtPct(c.gates.passRate)} (${c.gates.passed}/${c.gates.passed + c.gates.failed})`} />
         <Stat label="Red / değişiklik istenen" value={String(c.rejections)} hint="Yazarı bu ajan olan spec'ler" />
         <Stat label="İş alma" value={`${c.claims.total} (${c.claims.expired} süresi doldu, ${c.claims.forced} zorla)`} />
-        <Stat label="Token" value={t ? `${fmtTokens(t.inputTokens + t.outputTokens)} (${t.runs} çalışma)` : 'Veri yok'} hint={t ? `Girdi ${t.inputTokens}, çıktı ${t.outputTokens}, önbellek okuma ${t.cacheReadTokens}, yazma ${t.cacheWriteTokens}` : 'Runner ölçümü yok'} />
       </dl>
     </li>
   )
@@ -117,7 +115,7 @@ export function AgentScorecardPage({ api }: { api?: InsightApi }) {
       <PageHeader
         crumbs={[{ label: 'Çalışma' }, { label: 'Ajanlar', to: '/ajanlar' }, { label: 'Karne' }]}
         title="Ajan karnesi"
-        description="Ajan başına iş, süre, soru, kapı ve harcama özeti. Salt okunur."
+        description="Ajan başına iş, süre, soru ve kapı özeti. Salt okunur."
         actions={<Link className={buttonClass({ variant: 'link' })} to="/ajanlar">Ajan masası</Link>}
       />
       {customerView ? (

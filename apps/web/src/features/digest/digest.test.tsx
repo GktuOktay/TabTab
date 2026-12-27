@@ -108,6 +108,14 @@ describe('haftalık özet sayfası', () => {
     expect(screen.getByText(/2026-W47, Europe\/Istanbul/)).toBeTruthy()
   })
 
+  it('token bilgisi olmayan özet token satırı olmadan açılır (spec-0029 REQ-11)', async () => {
+    const d = data()
+    renderPage(api({ get: () => ok(view({ ...d, agents: d.agents.map((a) => ({ ...a, tokens: null })) })) }))
+    const agents = await screen.findByRole('region', { name: /Ajan özeti/ })
+    expect(within(agents).getByText('Analist')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/token/i)
+  })
+
   it('boş hafta: bölüm başına boş durum metni; kısmi özet etiketi', async () => {
     const empty = data({ partial: true, completed: { total: 0, groups: [] }, deliveries: [], decisions: [], signedSpecs: [], stuck: [], risks: [], agents: [], nextWeek: { from: '', to: '', overdue: 0, issues: [] } } as Partial<DigestDataT>)
     renderPage(api({ get: () => ok(view(empty)) }))

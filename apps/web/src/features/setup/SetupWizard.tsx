@@ -8,7 +8,7 @@ import { RK } from '../auth/loginCopy'
 import { useDocumentTitle } from '../../app/useDocumentTitle'
 import { AgentPanel } from './AgentPanel'
 import { DonePanel, NextStepsPanel } from './CorePanels'
-import { AdminPanel, BackupPanel, EnvPanel, NotifyPanel, ProjectPanel, RunnerPanel, WelcomePanel, type Ctx } from './panels'
+import { AdminPanel, BackupPanel, EnvPanel, NotifyPanel, ProjectPanel, WelcomePanel, type Ctx } from './panels'
 import { SetupPage } from './Shell'
 import { markSetupDone, useSetupStatus } from './Shell.lib'
 import { loadState } from './loadState'
@@ -31,7 +31,7 @@ const prevOf = (from: ScreenKey): ScreenKey => (from === 'admin' ? 'hos' : from 
 
 /**
  * İlk kurulum sihirbazı (/baslangic). Çekirdek akış yalnız: karşılama → süper admin → (isteğe bağlı) yedek bilgisi → bitti.
- * Gerisi (proje, Claude, bildirim, ortam, runner) "Sonraki adımlar" kartlarından açılan isteğe bağlı sihirbazlardır;
+ * Gerisi (proje, Claude, bildirim, ortam) "Sonraki adımlar" kartlarından açılan isteğe bağlı sihirbazlardır;
  * veri aktarımı ve Penpot kendi rotalarında (`/baslangic/aktarim`, `/baslangic/penpot`).
  * Oturum gerektirmez: süper admin oluşturulana kadar sunucu durumu kimliksiz verir (ADR-0008).
  */
@@ -152,7 +152,6 @@ export function SetupWizard({ api: apiProp }: { api?: SetupApi }) {
       case 'ajan': return <AgentPanel ctx={ctx!} />
       case 'bildirim': return <NotifyPanel ctx={ctx!} />
       case 'ortam': return <EnvPanel ctx={ctx!} />
-      case 'runner': return <RunnerPanel ctx={ctx!} />
     }
   })()
 

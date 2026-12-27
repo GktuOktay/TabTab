@@ -335,11 +335,18 @@ describe('Sihirbaz', () => {
     expect((screen.getByRole('button', { name: "Pano'ya git" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('runner yoksa anahtar devre dışı ve not görünür; maliyet dengesi açıklanır', async () => {
-    renderWizard(api(), '/baslangic?s=runner')
-    expect(await screen.findByText(/Maliyet dengesi/)).toBeTruthy()
-    expect((screen.getByRole('switch', { name: "Runner'ı etkinleştir" }) as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText(/bu kurulumda runner bileşeni yok/i)).toBeTruthy()
+  it.each(['runner', 'olmayan'])('?s=%s bilinmeyen ekrandır: ilk açık adım gösterilir (spec-0029 REQ-10)', async (screenKey) => {
+    renderWizard(api(), `/baslangic?s=${screenKey}`)
+    expect(await screen.findByRole('button', { name: 'Anladım, devam' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/runner/i)
+  })
+
+  it('kurulum adımlarında ve Sonraki adımlar kartlarında runner yoktur (spec-0029 REQ-10)', async () => {
+    const st = await createMockSetupApi().status()
+    expect(st.ok && st.data.steps.map((x) => x.id as string)).not.toContain('runner')
+    renderWizard(api(), '/baslangic?s=sonraki')
+    expect(await screen.findByRole('heading', { name: 'Sonraki adımlar' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/runner/i)
   })
 
   it('veri aktarımı kendi rotasında sihirbaz: kaynak seç → dosya → deneme → işaret kaydı; kurulum sihirbazında artık yok', async () => {
@@ -396,6 +403,7 @@ describe('Sihirbaz', () => {
     // izleme otomatik başlar (düğmeye basmadan) ve bağlanınca başarı görünür
     expect(await screen.findByText('Ajan bağlandı.')).toBeTruthy()
     expect(watch).toHaveBeenCalledWith('01J9Z3K8M6Q4W2T7V5X1B0C8DE', expect.any(Function))
+    expect(document.body.textContent).not.toMatch(/runner|ajan kiti/i)
   })
 
   it('Özelleştir: süre ve proje kapsamı; seçili projeler boşken bağlama kapalı; sunucu hatası gösterilir', async () => {
@@ -493,12 +501,12 @@ describe('SetupGate ve devam kartı', () => {
     await base.complete('admin')
     await base.complete('ortam')
     render(<MemoryRouter><SetupResumeCard api={base} /></MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: /Kurulum %20/ })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: /Kurulum %22/ })).toBeTruthy()
     expect(screen.getByText(/Yapılabilecek adımlar: Yedekleme/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Kuruluma devam et' }).getAttribute('href')).toBe('/baslangic?s=sonraki')
 
     const all = api()
-    for (const id of ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'] as const) await all.complete(id)
+    for (const id of ['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'bitti'] as const) await all.complete(id)
     const { container } = render(<MemoryRouter><SetupResumeCard api={all} /></MemoryRouter>)
     await new Promise((r) => setTimeout(r, 20))
     expect(container.textContent).toBe('')

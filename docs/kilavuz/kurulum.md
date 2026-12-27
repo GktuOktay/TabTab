@@ -277,7 +277,7 @@ Runner'ı macOS'ta launchd hizmeti olarak elle kurduysan hizmeti kaldır, token 
 
 ### Eski sürüme dönmek {#eski-surum}
 
-- Spec 0029 veritabanını değiştirmez; tek başına ele alınınca yalnız imaj değiştirerek dönülür.
+- Runner'ın kaldırılması veritabanını değiştirmez; tek başına ele alınınca yalnız imaj değiştirerek dönülür.
 - Aynı sürüm kurtarma anahtarı için veritabanını değiştirir (`3700_recovery_key.sql`). 1.2.x'ten gelen kullanıcı "Veritabanı değiştiyse" adımlarını izler. Bu yüzden güncelleme öncesi yedek zorunludur.
 - Eski sürüme dönersen ya da eski bir yedeği eski sürümle açarsan runner açık gelebilir. Yeni sürüm runner'ın kapalı durumunu korumaz, çünkü runner yoktur. O sürümde Ajanlar ekranından runner'ı kapat.
 
