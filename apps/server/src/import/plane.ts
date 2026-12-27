@@ -420,7 +420,8 @@ export class PlaneImportService {
     const est = Number(it.estimate_point)
     const mapped = { title: it.name.slice(0, 200), body, status, priority, assignee, start_date: day(it.start_date), due: day(it.target_date), estimate: Number.isFinite(est) && est >= 0 ? est : 0 }
     const srcHash = sha256(JSON.stringify({ ...mapped, parent: it.parent ?? null, cycle: cycleId, updated: it.updated_at ?? '' }))
-    const rowHash = (row: Pick<IssueRow, 'title' | 'body' | 'status' | 'priority' | 'assignee' | 'start_date' | 'due' | 'estimate'>): string => sha256(JSON.stringify({ title: row.title, body: row.body, status: row.status, priority: row.priority, assignee: row.assignee, start_date: row.start_date, due: row.due, estimate: row.estimate }))
+    // SQLite yarım vekil çiftini U+FFFD olarak saklar; özet aynı metni görmeli.
+    const rowHash = (row: Pick<IssueRow, 'title' | 'body' | 'status' | 'priority' | 'assignee' | 'start_date' | 'due' | 'estimate'>): string => sha256(JSON.stringify({ title: row.title.replace(/\p{Cs}/gu, '\ufffd'), body: row.body.replace(/\p{Cs}/gu, '\ufffd'), status: row.status, priority: row.priority, assignee: row.assignee, start_date: row.start_date, due: row.due, estimate: row.estimate }))
 
     const prev = this.mapGet('issue', it.id)
     if (prev) {

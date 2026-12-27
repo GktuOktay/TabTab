@@ -26,7 +26,20 @@ type Row = Record<string, unknown>
 export const INSTANCE_GROUP = '$instance'
 const ULID_RE = /[0-9A-HJKMNP-TV-Z]{26}/g
 const q = (id: string): string => `"${id.replace(/"/g, '""')}"`
-const MAX_RECORDS_ENTRY = 1024 * 1024 * 1024
+const MAX_RECORDS = 30_000
+const MAX_RECORDS_BYTES = 100 * 1024 * 1024
+const overLimit = (what: string): TransferError => new TransferError('too_large', `Paket içe aktarma sınırını aşıyor: ${what}. Projeleri ayrı ayrı dışa aktarın; masanın tamamını yedek alıp geri yükleyerek taşıyın.`)
+
+/** Boş olmayan satırları tek tek gezer; `split` yalnız satır sonu dolu girdide yüz milyonluk dizi kurar. */
+function eachLine(text: string, fn: (line: string) => void): void {
+  let i = 0
+  while (i < text.length) {
+    const nl = text.indexOf('\n', i)
+    const end = nl < 0 ? text.length : nl
+    if (end > i) fn(text.slice(i, end))
+    i = end + 1
+  }
+}
 
 export interface BundleHandle {
   manifest: Manifest
@@ -124,13 +137,21 @@ export async function loadRows(h: BundleHandle, upgraders: readonly SchemaUpgrad
     const m = /^records\/([a-z_]+)\.jsonl$/.exec(name)
     if (m && !TABLE_BY_NAME.has(m[1]!)) throw new TransferError('unexpected_entry', `Bilinmeyen kayıt türü: ${m[1]}`)
   }
+  // Sınır açmadan önce: bildirilen boyutlar toplanır (okuyucu bildirilenden büyük girdiyi açmaz).
+  const bytes = REGISTRY.reduce((sum, spec) => sum + (h.zip.entries.get(`records/${spec.table}.jsonl`)?.usize ?? 0), 0)
+  if (bytes > MAX_RECORDS_BYTES) throw overLimit(`${Math.ceil(bytes / (1024 * 1024)).toLocaleString('tr-TR')} MB kayıt verisi var, sınır 100 MB`)
+  let count = 0
   for (const spec of REGISTRY) {
     const name = `records/${spec.table}.jsonl`
     if (!h.zip.has(name)) continue
-    const text = (await h.zip.read(name, MAX_RECORDS_ENTRY)).toString('utf8')
+    const text = (await h.zip.read(name, MAX_RECORDS_BYTES)).toString('utf8')
+    eachLine(text, () => count++)
+    if (count > MAX_RECORDS) {
+      rows.clear() // sınır aşıldı: kalan girdiler yalnız sayılır
+      continue
+    }
     const list: Row[] = []
-    for (const line of text.split('\n')) {
-      if (line === '') continue
+    eachLine(text, (line) => {
       let o: Row
       try {
         o = JSON.parse(line) as Row
@@ -139,9 +160,10 @@ export async function loadRows(h: BundleHandle, upgraders: readonly SchemaUpgrad
       }
       for (const k of Object.keys(o)) o[k] = decodeValue(o[k])
       list.push(upgradeRow(spec.table, o, h.manifest.schemaLevel, upgraders))
-    }
+    })
     rows.set(spec.table, list)
   }
+  if (count > MAX_RECORDS) throw overLimit(`${count.toLocaleString('tr-TR')} kayıt var, sınır ${MAX_RECORDS.toLocaleString('tr-TR')}`)
   // Spec gövde özeti: imzalar buna dayanır; tutmayan paket reddedilir.
   for (const v of rows.get('spec_version') ?? []) {
     if (hashBody(String(v.body)) !== v.body_hash) throw new TransferError('integrity', 'Bir spec sürümünün gövde özeti gövdeyle tutmuyor; paket reddedildi.')
@@ -459,6 +481,13 @@ const SOFT = (spec: TableSpec): ReadonlySet<string> => new Set(spec.softJson ?? 
 
 function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'> {
   const { db } = env
+  // Her SQL metni çağrı başına bir kez hazırlanır: satır başına hazırlama yerel belleği sınırsız büyütür (spec 0038).
+  const statements = new Map<string, ReturnType<typeof db.prepare<unknown[]>>>()
+  const prepare = (sql: string): ReturnType<typeof db.prepare<unknown[]>> => {
+    let st = statements.get(sql)
+    if (!st) statements.set(sql, (st = db.prepare<unknown[]>(sql)))
+    return st
+  }
   const mode = m.action as 'merge' | 'new'
   const isNew = mode === 'new'
   const oldCode = g.code
@@ -507,10 +536,10 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
     for (const spec of REGISTRY) {
       if (!spec.versionOf) continue
       for (const r of g.rows.get(spec.table) ?? []) {
-        const localRow = db.prepare(`SELECT body_hash FROM ${q(spec.table)} WHERE ${q(spec.versionOf)} = ? AND n = ?`).get(r[spec.versionOf], r.n) as { body_hash: string } | undefined
+        const localRow = prepare(`SELECT body_hash FROM ${q(spec.table)} WHERE ${q(spec.versionOf)} = ? AND n = ?`).get(r[spec.versionOf], r.n) as { body_hash: string } | undefined
         if (localRow && localRow.body_hash !== r.body_hash) {
           const rootTable = spec.table.replace(/_version$/, '')
-          const root = db.prepare(`SELECT key FROM ${q(rootTable)} WHERE id = ?`).get(r[spec.versionOf]) as { key: string } | undefined
+          const root = prepare(`SELECT key FROM ${q(rootTable)} WHERE id = ?`).get(r[spec.versionOf]) as { key: string } | undefined
           if (!conflictRoots.has(String(r[spec.versionOf]))) res.conflicts.push(`${root?.key ?? rootTable}: iki tarafta da değişmiş (sürüm ${String(r.n)}); yerel korundu, pakettekiler eklenmedi.`)
           conflictRoots.add(String(r[spec.versionOf]))
         }
@@ -520,7 +549,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
   const sigHash = new Map<string, string>()
   for (const v of g.rows.get('spec_version') ?? []) sigHash.set(`${String(v.spec_id)}:${String(v.n)}`, String(v.body_hash))
-  const counters = new WorkRepo(db)
+  const counters = new WorkRepo({ prepare } as unknown as Db) // nextCounter yalnız `prepare` kullanır; aynı önbellek
 
   for (const spec of REGISTRY) {
     if (isNew && spec.skipInNew) continue
@@ -548,7 +577,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
           names.push(spec.renumber)
           values.push(counters.nextCounter('*', 'answer'))
         }
-        db.prepare(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...values)
+        prepare(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...values)
         bump(res.inserted, spec.table)
       }
 
@@ -561,16 +590,16 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
         // `spec_key_uq` genel benzersizdir (`spec-0001`, genel sayaç `*`/spec): yeni projede her zaman, birleştirmede yerelde çakışırsa yeniden numaralanır;
         // aksi halde sayaç gelen en büyük numaranın üstüne çekilir.
         const m = /^spec-(\d+)$/.exec(String(row.key))
-        const clash = db.prepare('SELECT 1 FROM spec WHERE key = ? AND id <> ?').get(row.key, row.id) !== undefined
+        const clash = prepare('SELECT 1 FROM spec WHERE key = ? AND id <> ?').get(row.key, row.id) !== undefined
         if (isNew || clash || !m) {
-          db.prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
-          const n = (db.prepare("UPDATE project_counter SET next = next + 1 WHERE project_id = '*' AND kind = 'spec' RETURNING next - 1 AS n").get() as { n: number }).n
+          prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
+          const n = (prepare("UPDATE project_counter SET next = next + 1 WHERE project_id = '*' AND kind = 'spec' RETURNING next - 1 AS n").get() as { n: number }).n
           const nk = `spec-${String(n).padStart(4, '0')}`
           if (!isNew && clash) res.conflicts.push(`${String(row.key)} bu kurulumda başka bir spec'te kullanılıyor; ${nk} olarak eklendi.`)
           row.key = nk
         } else {
-          db.prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
-          db.prepare("UPDATE project_counter SET next = MAX(next, ?) WHERE project_id = '*' AND kind = 'spec'").run(Number(m[1]) + 1)
+          prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
+          prepare("UPDATE project_counter SET next = MAX(next, ?) WHERE project_id = '*' AND kind = 'spec'").run(Number(m[1]) + 1)
         }
       }
 
@@ -586,7 +615,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
       // birleştirme
       const where = ident.map((c) => `${q(c)} = ?`).join(' AND ')
-      const local = db.prepare(`SELECT * FROM ${q(spec.table)} WHERE ${where}`).get(...ident.map((c) => row[c])) as Row | undefined
+      const local = prepare(`SELECT * FROM ${q(spec.table)} WHERE ${where}`).get(...ident.map((c) => row[c])) as Row | undefined
       if (!local) {
         insert()
         continue
@@ -595,7 +624,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
       if (spec.table === 'project_counter') {
         // Sayaç: iki tarafın büyüğü (anahtar çakışmasını önler).
         if (Number(row.next) > Number(local.next)) {
-          db.prepare('UPDATE project_counter SET next = ? WHERE project_id = ? AND kind = ?').run(row.next, row.project_id, row.kind)
+          prepare('UPDATE project_counter SET next = ? WHERE project_id = ? AND kind = ?').run(row.next, row.project_id, row.kind)
           bump(res.updated, spec.table)
         } else res.same++
         continue
@@ -611,7 +640,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
       }
       if (spec.mutable && typeof row.updated_at === 'string' && typeof local.updated_at === 'string' && row.updated_at > local.updated_at) {
         const set = insertCols.filter((c) => !ident.includes(c) && c !== 'version')
-        db.prepare(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`).run(...set.map((c) => row[c]), ...ident.map((c) => row[c]))
+        prepare(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`).run(...set.map((c) => row[c]), ...ident.map((c) => row[c]))
         bump(res.updated, spec.table)
       } else {
         res.keptLocal++
