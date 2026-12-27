@@ -802,8 +802,7 @@ describe('hesap adımı durumları (spec-0025 AC-11)', () => {
   })
 
   it.each([
-    // Gerçek istemci: `admin_exists` sözleşmedeki ErrorCode listesinde yok, problem gövdesi ayrıştırılamaz ve kod `http_409` olur.
-    ['409', 'http_409', 409],
+    ['409', 'admin_exists', 409],
     ['kayıp yanıt', 'network', 0],
     ['okunamayan yanıt', 'bad_response', 201],
   ])('%s + oturum yok: kurulum durumu yeniden okunur (401), hesap var metni ve /giris bağlantısı', async (_n, code, st) => {

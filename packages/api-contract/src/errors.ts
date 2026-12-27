@@ -1,20 +1,22 @@
 import { z, Ulid } from './common.js'
 
-/** §20.6 hata kodu tablosu: HTTP durumu -> kodlar. 421 Caddy'den gelir, uygulama üretmez. */
+/** §20.6 hata kodu tablosu: HTTP durumu -> kodlar. */
 export const ERROR_CODES_BY_STATUS = {
   400: ['bad_request', 'ambiguous_auth', 'bad_cursor'],
   401: ['unauthenticated'],
-  403: ['agent_not_allowed', 'scope_missing', 'self_review', 'self_review_token', 'webauthn_required', 'customer_view_readonly', 'csrf', 'origin'],
+  403: ['agent_not_allowed', 'scope_missing', 'self_review', 'self_review_token', 'webauthn_required', 'customer_view_readonly', 'csrf', 'origin', 'forbidden'],
+  405: ['method_not_allowed'],
   404: ['not_found'],
-  409: ['rule_violation', 'version_conflict', 'idempotency_in_flight', 'idempotent_replay_secret', 'enroll_used'],
+  409: ['rule_violation', 'version_conflict', 'idempotency_in_flight', 'idempotent_replay_secret', 'enroll_used', 'admin_exists', 'direct_create_disabled', 'not_configured', 'not_pending', 'step_not_available', 'step_not_verified', 'step_not_skippable'],
   412: ['precondition_failed'],
   415: ['unsupported_media_type'],
-  422: ['validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid'],
+  421: ['bad_host'],
+  422: ['validation_failed', 'hidden_characters', 'ambiguous_key', 'idempotency_mismatch', 'assertion_invalid', 'invalid_repo_path'],
   428: ['precondition_required', 'idempotency_required'],
-  429: ['rate_limited'],
+  429: ['rate_limited', 'project_quota'],
   // Üst akış hatası: depo klonu okunamadı (`subcode` git_read_failed).
   502: ['upstream_error'],
-  503: ['maintenance', 'not_ready'],
+  503: ['maintenance', 'not_ready', 'verify_unavailable'],
   // Tabloda yok: işlenmemiş hata (sunucu iskeleti, 500). İç ayrıntı sızmaz.
   500: ['internal_error'],
 } as const

@@ -1,21 +1,9 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify'
+import type { ErrorCodeT } from '@tabtab/api-contract'
 import type { Deny } from '@tabtab/domain'
 
 // RFC 9457 problem+json hata modeli (spec-0001 §8.1, §20.6).
-// Kod tablosu T-5'te `packages/api-contract/src/errors.ts` içine taşınır; o zamana dek burada.
-
-export const PROBLEM_CODES = [
-  'bad_request',
-  'unauthenticated',
-  'not_found',
-  'unsupported_media_type',
-  'validation_failed',
-  'rate_limited',
-  'not_ready',
-  'maintenance',
-  'internal_error',
-] as const
-export type ProblemCode = (typeof PROBLEM_CODES)[number]
+// Kod tablosu: `packages/api-contract/src/errors.ts`.
 
 export interface ProblemDetail {
   type: string
@@ -30,7 +18,7 @@ export interface ProblemDetail {
 export class AppError extends Error {
   constructor(
     readonly status: number,
-    readonly code: string,
+    readonly code: ErrorCodeT,
     readonly title: string,
     readonly detail: string = title,
     readonly extra: { errors?: ProblemDetail['errors']; [k: string]: unknown } = {},
@@ -42,7 +30,7 @@ export class AppError extends Error {
   }
 }
 
-export function problemBody(status: number, code: string, title: string, detail: string, extra: object = {}): ProblemDetail {
+export function problemBody(status: number, code: ErrorCodeT, title: string, detail: string, extra: object = {}): ProblemDetail {
   return { type: `urn:tabtab:problem:${code}`, title, status, code, detail, ...extra }
 }
 
