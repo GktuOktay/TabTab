@@ -57,6 +57,7 @@ const BY_SUBCODE: Record<string, string> = {
 
 /** `422 validation_failed` altında dosya yükleme alan kodları (spec-0003 §5). */
 const BY_FIELD: Record<string, string> = {
+  bundle_too_large: 'Paket içe aktarma sınırını aşıyor (en çok 30.000 kayıt ve 100 MB kayıt verisi). Projeleri ayrı ayrı dışa aktarın; masanın tamamını yedek alıp geri yükleyerek taşıyın.',
   forbidden_file_type: 'Bu dosya türüne izin verilmiyor (PNG, JPEG, WebP, GIF, PDF ya da SVG).',
   type_mismatch: 'Dosya uzantısı içeriğiyle uyuşmuyor.',
   file_too_large: 'Dosya çok büyük (logo en çok 1 MB, ek en çok 10 MB).',

@@ -27,7 +27,7 @@ export function transferProblem(e: unknown): unknown {
   if (e.code === 'busy' || e.code === 'merge_confirmation_required' || e.code === 'code_taken' || e.code === 'id_collision') {
     return new AppError(409, 'rule_violation', 'Rule violation', e.message, { errors: [{ path: 'transfer', message: e.code }] })
   }
-  return new AppError(422, 'validation_failed', 'Validation failed', e.message, { errors: [{ path: e.code === 'passphrase_required' || e.code === 'wrong_passphrase' ? 'passphrase' : 'file', message: e.code }] })
+  return new AppError(422, 'validation_failed', 'Validation failed', e.message, { errors: [{ path: e.code === 'passphrase_required' || e.code === 'wrong_passphrase' ? 'passphrase' : 'file', message: e.code === 'too_large' ? 'bundle_too_large' : e.code }] })
 }
 
 const wrap = async <T>(f: () => Promise<T> | T): Promise<T> => {
