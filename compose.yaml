@@ -1,4 +1,4 @@
-# TabTab TEK Compose yığını: sunucu + ön yüz, runner (ajan), çapa toplayıcı, isteğe bağlı Caddy. Taşımak: depoyu klonla + `docker compose up -d --build`.
+# TabTab TEK Compose yığını: sunucu + ön yüz, çapa toplayıcı, isteğe bağlı Caddy. Taşımak: depoyu klonla + `docker compose up -d --build`.
 # Ana makine yolu, kullanıcı, launchd, Colima gerekmez; tüm durum adlandırılmış hacimlerde; yayınlar YALNIZ 127.0.0.1'e bağlanır.
 #   docker compose up -d --build            # yerel mod: http://localhost:7300 (TABTAB_PORT ile değişir), kaynaktan derler (kayıt defteri/cosign gerekmez)
 #   docker compose --profile tls up -d      # + Caddy (https://tabtab.home.arpa; .env: TABTAB_ORIGIN, deploy/pki gerekir)
@@ -71,8 +71,8 @@ services:
       TABTAB_RP_ID: ${TABTAB_RP_ID:-localhost}
       # Yalnız Caddy (profil tls) güvenilir proxy; sabit adres aşağıda.
       TABTAB_TRUSTED_PROXY: 172.30.0.2/32
-      # Bearer (ajan token'ı) kaynakları: yerel istemci (docker-proxy ağ geçidi 172.30.0.1), runner konteyneri (172.30.0.4), loopback.
-      TABTAB_BEARER_SOURCES: 127.0.0.1,::1,172.30.0.1,172.30.0.4
+      # Bearer (ajan token'ı) kaynakları: yerel istemci (docker-proxy ağ geçidi 172.30.0.1), loopback.
+      TABTAB_BEARER_SOURCES: 127.0.0.1,::1,172.30.0.1
       # Boş kurulumda bu bilgisayardan (yayın portunun ağ geçidi) kurulum kodu istenmez.
       # Port 127.0.0.1 dışında bir adrese yayınlanacaksa bu satır KALDIRILMALIDIR (ağdaki başka cihaz hesabı açabilir).
       TABTAB_SETUP_OPEN_SOURCE: 172.30.0.1
@@ -124,29 +124,6 @@ services:
       - tabtab-anchor-spool:/anchor-spool
       - tabtab-anchors:/anchors
 
-  # Runner (spec-0007): ajanı (Claude Code) uyandırır. Varsayılan KAPALI davranış sunucu tarafındadır (Ajanlar > Runner anahtarı).
-  # Token yoksa bekler. Token: `docker compose run --rm -T runner set-token < token.txt`; Claude girişi: `docker compose run --rm -it runner claude login`.
-  runner:
-    <<: *hardening
-    image: ${TABTAB_RUNNER_IMAGE:-tabtab/runner:local}
-    build: { context: ., dockerfile: Dockerfile, target: runner }
-    user: "10003:10003"
-    tmpfs: ["/tmp:rw,nosuid,size=256m"]
-    mem_limit: 2g
-    pids_limit: 512
-    depends_on:
-      tabtab: { condition: service_healthy }
-    environment:
-      TABTAB_URL: http://tabtab:3000
-      TABTAB_AGENT_ID: ${TABTAB_AGENT_ID:-dev-a}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    volumes:
-      - runner-state:/state     # agent.token (0600), state.json
-      - runner-home:/home/agent # Claude Code oturumu (~/.claude)
-      - runner-work:/work       # ajanın çalışma kopyaları (git depoları)
-    networks:
-      tabtab-net: { ipv4_address: 172.30.0.4 }
-
   # İsteğe bağlı TLS (profil tls): ad kısıtlı CA gerekir (deploy/host/ca/make-intermediate-ca.sh -> deploy/pki).
   caddy:
     <<: *hardening
@@ -183,8 +160,5 @@ volumes:
   tabtab-config:
   tabtab-anchor-spool:
   tabtab-anchors:
-  runner-state:
-  runner-home:
-  runner-work:
   caddy-data:
   caddy-config:

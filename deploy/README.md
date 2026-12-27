@@ -2,14 +2,12 @@
 
 ## Tek komutla kurulum (önerilen): kök `compose.yaml`
 
-TabTab'ın tamamı (sunucu + ön yüz, **runner**, **çapa toplayıcı**, isteğe bağlı Caddy) tek Compose yığınındadır. Başka bir bilgisayara taşımak: depoyu klonla, `docker compose up -d --build`. Kaynaktan derler; kayıt defteri, cosign, ana makine yolu, launchd, Colima gerekmez. Tüm durum adlandırılmış hacimlerdedir; yayın yalnız `127.0.0.1`.
+TabTab'ın tamamı (sunucu + ön yüz, **çapa toplayıcı**, isteğe bağlı Caddy) tek Compose yığınındadır. Başka bir bilgisayara taşımak: depoyu klonla, `docker compose up -d --build`. Kaynaktan derler; kayıt defteri, cosign, ana makine yolu, launchd, Colima gerekmez. Tüm durum adlandırılmış hacimlerdedir; yayın yalnız `127.0.0.1`.
 
 ```sh
 git clone <depo> && cd TabTab
 echo 'TABTAB_BACKUP_PUBKEY=age1...' > .env     # önerilir: yedek alıcı AÇIK anahtarı (age-keygen; aşağıda). Yoksa yedekler şifrelenemez, uyarı basılır
 docker compose up -d --build                    # http://localhost:7300 -> /baslangic sihirbazı süper admin oluşturur
-docker exec -i tabtab-single-runner-1 /usr/local/bin/runner-entrypoint set-token < token.txt       # ajan token'ı (arayüzde Ajanlar'dan üretilir); runner o ana dek bekler
-docker exec -it tabtab-single-runner-1 claude login               # runner'daki Claude Code girişi (ya da .env: ANTHROPIC_API_KEY)
 docker compose --profile tls up -d              # isteğe bağlı: Caddy + TLS (deploy/pki gerekir; .env: TABTAB_ORIGIN=https://tabtab.home.arpa TABTAB_RP_ID=tabtab.home.arpa)
 ```
 
@@ -18,15 +16,12 @@ docker compose --profile tls up -d              # isteğe bağlı: Caddy + TLS (
 | `init` | tek seferlik: hacim sahipliği, `backup.pub` (`TABTAB_BACKUP_PUBKEY`'den) | root, yalnız CHOWN/FOWNER/DAC_OVERRIDE, sonra çıkar |
 | `tabtab` | sunucu + web, `127.0.0.1:7300` | 10001, salt okunur kök, tüm yetkiler atılı |
 | `anchor` | spool -> çapa günlüğü (`deploy/container/anchor-collect.sh`) | 10002, `network_mode: none` |
-| `runner` | ajanı uyandırır (Claude Code + git, `apps/runner`) | 10003, salt okunur kök, yetkisiz; Docker soketi YOK |
 | `caddy` (profil `tls`) | TLS, CSP, Host doğrulama | stok imaj, digest sabit |
 
-Hacimler: `tabtab-data`, `tabtab-backups`, `tabtab-config`, `tabtab-anchor-spool`, `tabtab-anchors`, `runner-state` (token), `runner-home` (Claude oturumu), `runner-work` (çalışma kopyaları), `caddy-*`. Proje adı `tabtab-single`: eski `deploy/compose.yaml` yığınından (proje `tabtab`) ayrıdır; ikisi aynı portları kullandığından aynı anda çalıştırılmaz. Eski kurulumdan geçiş: eskide `./stack backup`, yedeği `age` gizli anahtarıyla aç, yeni yığında `docker compose run --rm tabtab node apps/server/dist/cli.js restore ...`.
+Hacimler: `tabtab-data`, `tabtab-backups`, `tabtab-config`, `tabtab-anchor-spool`, `tabtab-anchors`, `caddy-*`. Proje adı `tabtab-single`: eski `deploy/compose.yaml` yığınından (proje `tabtab`) ayrıdır; ikisi aynı portları kullandığından aynı anda çalıştırılmaz. Eski kurulumdan geçiş: eskide `./stack backup`, yedeği `age` gizli anahtarıyla aç, yeni yığında `docker compose run --rm tabtab node apps/server/dist/cli.js restore ...`.
 
-Güvenlik farkları (ana makine runner'ına göre, bilerek):
+Güvenlik farkları (aşağıdaki macOS yoluna göre, bilerek):
 - **Çapa bağımsızlığı zayıflar:** ana makinede çapayı root yazar (tabtab ele geçirilse bile dokunamaz). Konteynerde toplayıcı ayrı kullanıcı ve ayrı imajdır, `tabtab` günlüğü salt okur görür, ama Docker'a erişen herkes hacmi değiştirebilir; yalnız-ekleme (`chflags uappnd`) bayrağı ve CEO bildirimi yoktur (uyarılar `anchors/alerts.log`). Dışarıdan kanıt için haftalık `anchors/weekly-*.txt` özetini hacimden alıp başka yere kopyalayın.
-- **Runner ayrı OS kullanıcısı yerine konteynerdedir:** CEO dosyalarına erişemez (hiçbir ana makine yolu bağlı değil, Docker soketi yok), kök dosya sistemi salt okunur. Ama `tabtab-net` ağında tabtab ve (varsa) Caddy ile aynı ağdadır ve internete çıkabilir (Anthropic API, git). Ana makine runner'ında `pf` kuralları bunu daraltabiliyordu; burada yok. Ajan token kapsamı değişmez: token'ın projeleri/kapsamı sunucuda zorlanır, Bearer yalnız `TABTAB_BEARER_SOURCES` adreslerinden (runner `172.30.0.4`) kabul edilir.
-- **Claude kimlik bilgisi** `runner-home` hacminde durur (ana makinede `tabtab-agent` ev dizini). Hacmi silmek oturumu kapatır; yedeklemeyin.
 - Docker erişimi olan kişi hacimlerin tümünü okur: Colima/ayrı kullanıcı sertleştirmesi (aşağıdaki macOS yolu) bu sınırı korumak isteyenler içindir.
 
 ---
@@ -54,7 +49,7 @@ chmod 600 ~/tabtab-backup.key
 - **1.1.0 ve öncesinin yedeklerinde yüklenen dosyalar YOK** (yalnız `.db.age`). Güncellemeden sonra hemen tam yedek alın: `./stack backup`, çıktıda `.full.age`.
 - Yedekler `tabtab-backups` hacminde, VERİYLE AYNI DİSKTE: disk giderse yedek de gider. Elle dışarı alın: `docker compose cp tabtab:/backups/<dosya> .` (kök yığın). Otomatik dışarı kopya ayrı bir iş.
 - Gizli anahtar kaybolursa yedekler açılamaz ve yeniden şifrelenemez; sızarsa eski yedekler açıktır.
-- Yedekte değil: `.env`, parolalar, TLS sertifikaları, ajanın Claude oturumu, runner token'ı, çapa günlüğü, gizli anahtar. Klasör boyutu kabaca 8 × (veritabanı + dosyalar); toplam tavanı 4 GiB (aşılırsa her gece uyarı, yalnız veritabanı).
+- Yedekte değil: `.env`, parolalar, TLS sertifikaları, çapa günlüğü, gizli anahtar. Klasör boyutu kabaca 8 × (veritabanı + dosyalar); toplam tavanı 4 GiB (aşılırsa her gece uyarı, yalnız veritabanı).
 - Linux'ta anahtar dosyası 0600 ise konteynerdeki kullanıcı (uid 10001) okuyamaz ("permission denied"): geri yüklemeden önce `sudo chown 10001 ~/tabtab-backup.key`, sonra `sudo chown "$USER" ~/tabtab-backup.key`. macOS'ta (Docker Desktop/Colima) gerekmez.
 - Kayıplı geri yükleme: `--accept-loss`. "İşaret yazılmadı" ise eski veritabanı doğrulanamıyor: nedenini biliyorsanız (disk bozuldu) sunucuyu açmadan `--accept-loss --accept-unexplained`; bilmiyorsanız durun. Ayrıntı: `docs/kilavuz/kurulum.md#geri-yukleme`.
 
