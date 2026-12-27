@@ -823,59 +823,6 @@ export interface SummaryRepo {
   deliveryContext(id: string): Promise<Result<DeliveryContextInfo>>
 }
 
-/* ---------- spec-0007: TabTab Runner ---------- */
-export interface RunnerSettingsInfo {
-  enabled: boolean
-  projects: string[]
-  debounceMinutes: number
-  cacheTtlMinutes: number
-  resumeMaxTranscriptTokens: number
-  maxConcurrent: number
-  dailyTokenCap: number
-  quietStart: string | null
-  quietEnd: string | null
-  triageEnabled: boolean
-  triageModel: string
-  workerModel: string
-}
-export interface BaselineEntryInfo {
-  id: string
-  day: string
-  label: string
-  items: number
-  inputTokens: number
-  outputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-  source: 'manual' | 'import'
-  createdAt: string
-}
-export interface BaselineInputInfo {
-  day: string
-  label: string
-  items: number
-  inputTokens?: number
-  outputTokens?: number
-  cacheReadTokens?: number
-  cacheWriteTokens?: number
-  usageJson?: string
-}
-export interface RunnerMetricsInfo {
-  days: number
-  totals: { runs: number; handledItems: number; tokens: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; tokensPerItem: number | null; cacheHitRatio: number | null }
-  byMode: Array<{ mode: 'resumed' | 'fresh' | 'triage'; runs: number; tokens: number; avgTokens: number | null }>
-  daily: Array<{ day: string; tokens: number; runs: number }>
-  today: { tokens: number; cap: number; capReached: boolean }
-  baseline: { entries: BaselineEntryInfo[]; items: number; tokens: number; tokensPerItem: number | null }
-  comparison: { runnerTokensPerItem: number | null; manualTokensPerItem: number | null; savingsRatio: number | null }
-}
-export interface RunnerRepo {
-  settings(): Promise<Result<RunnerSettingsInfo>>
-  updateSettings(patch: Partial<RunnerSettingsInfo>): Promise<Result<RunnerSettingsInfo>>
-  metrics(days: number): Promise<Result<RunnerMetricsInfo>>
-  addBaseline(input: BaselineInputInfo): Promise<Result<BaselineEntryInfo>>
-}
-
 /** WP-8: müşteri planı / teknik plan. Şekiller api-contract `plans.ts` ile eşittir (http modülü şemayla doğrular). */
 export type PlanLinkType = 'phase' | 'requirement' | 'issue' | 'document'
 export interface PlanLinkInfo {
@@ -958,8 +905,6 @@ export interface Repo {
   search: SearchRepo
   /** WP-4 */
   agentWork: AgentWorkRepo
-  /** spec-0007 */
-  runner: RunnerRepo
   /** Pano özeti: tek istek */
   dashboard: DashboardRepo
   /** WP-18: özet sayfaları, komşular, bağ çözümü */

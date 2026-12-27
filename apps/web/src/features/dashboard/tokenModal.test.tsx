@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { t } from './copy'
 
@@ -9,7 +10,8 @@ vi.mock('../../data', () => ({
   useAgentAccounts: () => ({ data: [], status: 'success', error: null }),
   useCustomerView: () => false,
 }))
-import { TokenModal } from './AgentsTab'
+import { AgentsTab, TokenModal } from './AgentsTab'
+import { ConnectTab } from './ConnectTab'
 
 const agent = { id: 'claude-code', displayName: 'Claude', pausedAt: null, tokens: [] }
 const box = () => screen.getByRole('checkbox', { name: t('agents.token.scope.projects.label') }) as HTMLInputElement
@@ -57,5 +59,13 @@ describe('spec-0011 AC-14 (web): token formu, Proje açma', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Oluştur' }))
     await waitFor(() => expect(createToken).toHaveBeenCalled())
     expect(createToken.mock.calls[0]![1].scopes).toContain('write:projects')
+  })
+})
+
+describe('spec 0029: ajan kiti kartı yok', () => {
+  it.each([['Ajanlar', AgentsTab], ['Bağlanma', ConnectTab]])('%s sekmesinde ajan kiti başlığı ve indirme bağlantısı yok', (_name, Tab) => {
+    render(<MemoryRouter><Tab /></MemoryRouter>)
+    expect(screen.queryByRole('heading', { name: /ajan kiti/i })).toBeNull()
+    expect(screen.queryByRole('link', { name: /ajan kitini indir/i })).toBeNull()
   })
 })

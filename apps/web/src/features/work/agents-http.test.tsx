@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { AT, P1, page, project, uid } from '../../test/fixtures'
-import { RUNNER_METRICS, RUNNER_SETTINGS } from './runner-fixtures'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -55,8 +54,6 @@ beforeEach(() => {
     http.get(`${B}/agents`, () => HttpResponse.json([])),
     http.get(`${B}/projects/:id/:sub`, () => HttpResponse.json([])),
     http.get(`${B}/agent-work/desk`, () => HttpResponse.json(desk)),
-    http.get(`${B}/runner/settings`, () => HttpResponse.json(RUNNER_SETTINGS)),
-    http.get(`${B}/runner/metrics`, () => HttpResponse.json(RUNNER_METRICS)),
     http.get(`${B}/agent-work/claims`, () => HttpResponse.json([claim])),
     http.get(`${B}/agent-work/settings`, () => HttpResponse.json({ maxActiveClaims: 1, defaultTtlSeconds: 900 })),
     http.patch(`${B}/agent-work/settings`, async ({ request }) => {
@@ -120,6 +117,17 @@ describe('Ajanlar (http)', () => {
     fireEvent.change(within(dlg).getByLabelText(/Gerekçe/), { target: { value: 'takıldı' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'Kilidi bırak' }))
     await waitFor(() => expect(released).toEqual({ id: C1, body: { reason: 'takıldı' } }))
+  })
+
+  it('runner kartı yok: başlık çizilmez, runner ucuna istek gitmez (spec 0029)', async () => {
+    const urls: string[] = []
+    const seen = ({ request }: { request: Request }) => urls.push(request.url)
+    server.events.on('request:start', seen)
+    await mount('/ajanlar')
+    await screen.findByLabelText('Ajan başına eşzamanlı iş')
+    server.events.removeListener('request:start', seen)
+    expect(screen.queryByRole('heading', { name: /runner/i })).toBeNull()
+    expect(urls.filter((u) => u.includes('/runner'))).toEqual([])
   })
 
   it('ayar: ajan başına eşzamanlı iş sunucuya yazılır', async () => {
