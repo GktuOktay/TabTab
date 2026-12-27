@@ -311,3 +311,41 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
     }
   })
 })
+
+describe('setup: ajan bağlantı testi (SSE)', () => {
+  it('token ilk kullanıldığında `connected` olayı gelir; önceden kullanılmışsa hemen', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      const ag = await w.agent('dev', ['read'])
+      const pending = w.env.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`, { session: w.session })
+      setTimeout(() => w.env.db.prepare('UPDATE agent_token SET last_used_at = ? WHERE id = ?').run('2026-11-18T10:00:05.000Z', ag.tokenId), 300)
+      const r = await pending
+      expect(r.headers['content-type']).toContain('text/event-stream')
+      expect(r.body).toContain('event: connected')
+      expect(r.body).toContain('2026-11-18T10:00:05.000Z')
+      const again = await w.env.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`, { session: w.session })
+      expect(again.body).toContain('event: connected')
+      expect((await w.env.req('GET', '/setup/agent-test?tokenId=01J9Z3K8M6Q4W2T7V5X1B0C8DE', { session: w.session })).statusCode).toBe(404)
+      expect((await w.env.req('GET', '/setup/agent-test?tokenId=x', { session: w.session })).statusCode).toBe(422)
+      expect((await ag.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`)).statusCode).toBe(403)
+    } finally {
+      await w.close()
+    }
+  })
+})
+
+describe('setup: mevcut kurulum (yükseltme)', () => {
+  it('passkey var ama parolalı süper admin yoksa (eski kurulum): faz pre-admin, admin adımı beklemede ve doğrulanmamış; eski passkey satırı taşınmaz', async () => {
+    const w = await workEnv(layout().cfg)
+    try {
+      w.env.db.exec("UPDATE ceo_user SET password_hash = NULL, username = NULL")
+      w.env.db.exec('DELETE FROM setup_state')
+      const s = body<{ phase: string; complete: boolean; credentialCount: number; steps: Array<{ id: string; status: string; verified: boolean | null }> }>(await w.ceo('GET', '/setup'))
+      expect([s.phase, s.complete, s.credentialCount]).toEqual(['pre-admin', false, 1])
+      expect(s.steps[0]).toMatchObject({ id: 'admin', status: 'pending', verified: false })
+      expect(s.steps.some((x) => x.id === ('passkey' as string))).toBe(false)
+    } finally {
+      await w.close()
+    }
+  })
+})
