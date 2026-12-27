@@ -4,7 +4,6 @@ import { HttpClient, type HttpClientOptions } from './http-client'
 import { CustomerViewResponse } from '@tabtab/api-contract'
 import { makeDiagrams, makeDocs, makeSearch } from './http-b3'
 import { makeAgentWork } from './http-agentwork'
-import { makeRunner } from './http-runner'
 import { makeDashboard } from './http-dashboard'
 import { makeSummary } from './http-summary'
 import { makePlans } from './http-plans'
@@ -235,7 +234,6 @@ export function createHttpRepo(o: HttpClientOptions = {}): Repo & { client: Http
     diagrams: makeDiagrams(client),
     search: makeSearch(client),
     agentWork: makeAgentWork(client),
-    runner: makeRunner(client),
     dashboard: makeDashboard(client),
     summary: makeSummary(client),
     plans: makePlans(client),

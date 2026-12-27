@@ -40,7 +40,7 @@ export function UpdateTab({ api }: { api?: GitApi }) {
         <p className="u-margin-0"><b>{st.current.version}</b> · <code>{st.current.commit}</code></p>
         <p className="subtle small">Veritabanı şeması: <code>{st.current.migration ?? '-'}</code></p>
         <p className="subtle small">
-          Kök klasörde <code>docker compose</code> ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: <Link to="/yardim/kurulum#guncelleme">Kurulum &gt; Güncelleme</Link>), sonra TabTab klasöründe <code>git pull</code> ve <code>docker compose up -d --build</code> çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.
+          Kök klasörde <code>docker compose</code> ile kurduysanız: önce yedek alın ve çalışan imajı saklayın (adımlar: <Link to="/yardim/kurulum#guncelleme">Kurulum &gt; Güncelleme</Link>), sonra TabTab klasöründe <code>git pull</code> ve <code>docker compose up -d --build --remove-orphans</code> çalıştırın. Bu yolda imza doğrulaması yoktur: indirdiğiniz kod olduğu gibi derlenir.
         </p>
         <p className="subtle small">
           <code>./stack</code> ile kurduysanız: <code>./stack tabtab update --image …@sha256:… --version x.y.z</code>. Bu komut host'ta, sizin kullanıcınızla yürür; imzayı doğrulamadan hiçbir şey kurmaz.

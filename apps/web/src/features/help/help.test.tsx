@@ -110,7 +110,7 @@ describe('markdown çizici', () => {
 
 describe('kılavuzlar', () => {
   it('tüm kılavuzlar derlenir ve gerçek token biçimi içermez', () => {
-    expect(GUIDES.map((g) => g.slug)).toEqual(['kullanim', 'kurulum', 'sss', 'mcp-baglantisi', 'ajan-standardi', 'api-anahtarlari', 'gecis', 'tasima', 'runner', 'penpot'])
+    expect(GUIDES.map((g) => g.slug)).toEqual(['kullanim', 'kurulum', 'sss', 'mcp-baglantisi', 'ajan-standardi', 'api-anahtarlari', 'gecis', 'tasima', 'penpot'])
     for (const g of GUIDES) {
       expect(g.blocks.length, g.slug).toBeGreaterThan(5)
       const all = JSON.stringify(g.blocks)
@@ -150,6 +150,12 @@ describe('kılavuzlar', () => {
         expect(target, `${g.slug} -> ${m[0]}`).toBeDefined()
         if (m[2]) expect(target!.sections.map((s) => s.id), `${g.slug} -> ${m[0]}`).toContain(m[2])
       }
+    }
+  })
+
+  it('sayfa içi çapa bağlantılarının hedefi var', () => {
+    for (const g of GUIDES) {
+      for (const m of JSON.stringify(g.blocks).matchAll(/\]\(#([a-z0-9-]+)\)/g)) expect(g.sections.map((s) => s.id), `${g.slug} -> #${m[1]}`).toContain(m[1])
     }
   })
 

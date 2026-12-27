@@ -58,10 +58,9 @@ describe('ayarlar > yetkiler (spec-0012)', () => {
     expect(SCOPE_DESCRIPTION['write:docs']).toMatch(/Penpot/)
   })
 
-  it('read kapsamı açıklaması çalıştırıcı kayıtlarını ve iş özeti yazımını açıkça söyler; terim "kapsam"', () => {
-    expect(SCOPE_DESCRIPTION.read).toMatch(/recordRunnerStart/)
-    expect(SCOPE_DESCRIPTION.read).toMatch(/recordRunnerRun/)
-    expect(SCOPE_DESCRIPTION.read).toMatch(/saveWorkSummary/)
+  it('read kapsamı salt okuma metni, iş özeti yazımı write:issues altında (spec 0029); terim "kapsam"', () => {
+    expect(SCOPE_DESCRIPTION.read).toBe('Kayıtları ve aynı ajan kimliğinin iş özetini (readWorkSummary) okur. Kayıt yazmaz.')
+    expect(SCOPE_DESCRIPTION['write:issues']).toMatch(/İş üstlenir, yeniler ve bırakır\. İş özeti yazar \(saveWorkSummary\)\.$/)
     const { container } = render(<PermissionGuideTab />)
     expect(container.textContent).not.toMatch(/yetki alanı/i)
   })

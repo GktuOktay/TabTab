@@ -34,15 +34,15 @@ TabTab yerel çalışır. E-postayla sıfırlama, giriş yolunu internete ve bir
 
 Hesabı siz açmadıysanız parola sıfırlamayın; kurulumu silip yeniden kurun.
 
-Belirtisi: TabTab'ı ilk açtığında kurulum yerine giriş ekranı gelir ya da sen açmadan hesap oluşturulmuştur. Boş kurulumda, hesap açılana kadar bu bilgisayardaki başka bir program (TabTab'ın ajan çalıştırıcısı dahil) hesabı açabilir.
+Belirtisi: TabTab'ı ilk açtığında kurulum yerine giriş ekranı gelir ya da sen açmadan hesap oluşturulmuştur. Boş kurulumda, hesap açılana kadar bu bilgisayardaki başka bir program (başka bir konteyner dahil) hesabı açabilir.
 
-> ⚠️ Aşağıdaki silme **yedek hacmini de** siler. Kayıtlar, dosyalar, yedekler, ajanın Claude oturumu ve runner token'ı geri gelmez.
+> ⚠️ Aşağıdaki silme **yedek hacmini de** siler. Kayıtlar, dosyalar ve yedekler geri gelmez.
 
 **Kökteki kurulum (`docker compose`).** Komutları TabTab klasöründe yaz.
 
 1. Daha önceki bir kurulumundan sakladığın yedek hacimdeyse önce dışarı al: `docker compose exec tabtab ls /backups`, sonra `docker compose cp tabtab:/backups/<dosya> .` Başkasının açtığı hesapla alınan yedeği geri yükleme.
 2. `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil. Böylece yeni hesabı yalnız kurulum koduyla açarsın.
-3. Kurulumu ve bütün hacimlerini sil: `docker compose --profile tls down -v`
+3. Kurulumu ve bütün hacimlerini sil: `docker compose --profile tls down -v --remove-orphans`. Eski sürümden kalan hacimler ayrıca silinir: [Kurulum](/yardim/kurulum#eski-hacimler).
 4. Yeniden kur: `docker compose up -d --build`
 5. Kodu al: `docker compose exec tabtab cat /data/setup-code.txt`
 6. `http://localhost:7300` adresinde hesabını aç ve kurtarma anahtarını sakla. Ajan kullanıyorsan token'ı ve Claude girişini yeniden yap.
@@ -110,10 +110,6 @@ Spec'i sen imzalamadan önce inceleyen ajanlardır: `spec-critic`, `appsec`, `ar
 
 Ajan çok istek atmış. Dakikada en çok 120 isteği vardır. Biraz bekleyince düzelir.
 
-### Runner nedir? {#runner}
-
-Runner, sen yokken ajanları çalıştıran isteğe bağlı parçadır. Varsayılan olarak kapalıdır. Kurulum: [Runner](/yardim/runner).
-
 ### Sohbet nerede? {#sohbet}
 
 Sohbet kaldırıldı. Ajanlar seninle soru, onay ve rapor ile konuşur.
@@ -164,7 +160,7 @@ Evet. Ayarlar > Taşıma'dan dosyaya al, yenisinde içe aktar. Ayrıntı: [Taş�
 
 ### Nasıl güncellerim? {#guncelleme-nasil}
 
-Depoyu güncelle (`git pull`), sonra `docker compose up -d --build` çalıştır. Ayrıntı: [Kurulum](/yardim/kurulum#guncelleme).
+Depoyu güncelle (`git pull`), sonra `docker compose up -d --build --remove-orphans` çalıştır. Ayrıntı: [Kurulum](/yardim/kurulum#guncelleme).
 
 ## :arrow-right-left: Geçiş ve Penpot {#gecis}
 

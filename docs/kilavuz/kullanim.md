@@ -95,9 +95,9 @@ Ajan bir belgeyi ya da diyagramı kendisi değiştiremez. Öneri gönderir.
 
 Müşteriye ekran gösterirken sol menünün altındaki **Müşteri görünümü**'nü aç. İç kayıtlar saklanır. İşin bitince kapat.
 
-## :zap: Ajanlar sayfası ve Runner {#ajanlar-sayfasi}
+## :zap: Ajanlar sayfası {#ajanlar-sayfasi}
 
-**Ajanlar** sayfası ajanların ne yaptığını gösterir. Sayfadaki **Runner** kartı ajanları sen yokken çalıştırır. Varsayılan olarak **kapalıdır**. Açmak için [Runner kılavuzuna](/yardim/runner) bak.
+**Ajanlar** sayfası ajanların ne yaptığını gösterir.
 
 ## :settings: Ayarlar ve güvenlik {#ayarlar}
 
