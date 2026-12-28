@@ -14,10 +14,10 @@ import { mapDecisionAsync, mapQuestionAsync } from '../../../src/questions/mappe
 import { QuestionRepo, type DecisionRow, type QuestionRow } from '../../../src/questions/repo.js'
 import { loadAggAsync } from '../../../src/specs/model.js'
 import { SpecRepo, type SpecRow } from '../../../src/specs/repo.js'
-import { guardProjectWrite, guardProjectWriteAsync, mustProject, mustProjectAsync } from '../../../src/work/common.js'
-import { namedScope, namedScopeAsync } from '../../../src/work/named-scope.js'
+import { guardProjectWriteAsync, mustProjectAsync } from '../../../src/work/common.js'
+import { namedScopeAsync } from '../../../src/work/named-scope.js'
 import { WorkRepo } from '../../../src/work/repo.js'
-import { loadWorld, loadWorldAsync, nodeOf } from '../../../src/work/world.js'
+import { loadWorldAsync, nodeOf } from '../../../src/work/world.js'
 import type { IssueRow } from '../../../src/work/rows.js'
 import { body, recEnv, type Project, type RecEnv } from '../../records/env.js'
 import { holdLock, queued, SYSTEM_TEST, tempDb, until } from '../testdb.js'
@@ -233,20 +233,16 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   it('mustProject, guardProjectWrite, namedScope', async () => {
     const a = asAsync(repo)
     const scope = Scope.of(ceo)
-    expect(await mustProjectAsync(a, scope, 'SR')).toEqual(mustProject(repo, scope, 'SR'))
-    expect(() => mustProject(repo, scope, 'YOK')).toThrow(AppError)
+    expect(await mustProjectAsync(a, scope, 'SR')).toMatchObject({ id: p.id, code: 'SR', archived_at: null })
+    await expect(mustProjectAsync(a, scope, 'YOK')).rejects.toThrow(AppError)
     await expect(mustProjectAsync(a, scope, 'YOK')).rejects.toMatchObject({ code: 'not_found' })
-    for (const refs of [undefined, ['SR'], ['SR', 'YOK']]) {
-      expect(await namedScopeAsync(a, ceo, refs)).toEqual(namedScope(repo, ceo, refs))
-      expect(await namedScopeAsync(a, outsider, refs)).toEqual(namedScope(repo, outsider, refs))
+    for (const [refs, ids, seen] of [[undefined, undefined, undefined], [['SR'], [p.id], []], [['SR', 'YOK'], [p.id], []]] as const) {
+      expect((await namedScopeAsync(a, ceo, refs)).ids).toEqual(ids)
+      expect((await namedScopeAsync(a, outsider, refs)).ids).toEqual(seen)
     }
-    const row = mustProject(repo, scope, 'SR')
+    const row = await mustProjectAsync(a, scope, 'SR')
     const archived = { ...row, archived_at: '2026-01-01T00:00:00.000Z' }
-    for (const target of [null, p.id, { project_id: p.id }, row]) {
-      expect(() => guardProjectWrite(repo, target)).not.toThrow()
-      await expect(guardProjectWriteAsync(a, target)).resolves.toBeUndefined()
-    }
-    expect(() => guardProjectWrite(repo, archived)).toThrow(AppError)
+    for (const target of [null, p.id, { project_id: p.id }, row]) await expect(guardProjectWriteAsync(a, target)).resolves.toBeUndefined()
     await expect(guardProjectWriteAsync(a, archived)).rejects.toThrow(AppError)
     w.env.db.prepare('UPDATE project SET archived_at = ? WHERE id = ?').run(archived.archived_at, p.id)
     try {
@@ -260,11 +256,11 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
 
   it('loadWorld, loadAgg, effectivePolicyMode', async () => {
     const first = nodeOf(w.env.db.prepare('SELECT * FROM issue WHERE id = ?').get(issueId) as IssueRow)
-    for (const opts of [{}, { extraImplementing: [specId] }]) {
-      const sync = loadWorld(repo, first, opts)
-      expect(await loadWorldAsync(asAsync(repo), first, opts)).toEqual(sync)
+    for (const [opts, specs] of [[{}, []], [{ extraImplementing: [specId] }, [specId]]] as const) {
+      const world = await loadWorldAsync(asAsync(repo), first, opts)
+      expect([world.issue.id, world.issues.length, world.specs.map((x) => x.id)]).toEqual([issueId, 2, specs])
     }
-    expect(loadWorld(repo, first, { extraImplementing: [specId] }).specs).toHaveLength(1)
+    expect((await loadWorldAsync(asAsync(repo), first, { extraImplementing: [specId] })).specs).toHaveLength(1)
 
     const specs = new SpecRepo(w.env.db)
     const row = (await specs.rawSpec(specId)) as SpecRow

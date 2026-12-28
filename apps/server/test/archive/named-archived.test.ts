@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Scope } from '../../src/core/scope.js'
 import { WorkRepo } from '../../src/work/repo.js'
-import { namedScope } from '../../src/work/named-scope.js'
+import { asAsync } from '../../src/db/async.js'
+import { namedScopeAsync } from '../../src/work/named-scope.js'
 import { asSystem } from '../helpers.js'
 import { buildWorld, type World } from './matrix-kit.js'
 
@@ -49,13 +50,13 @@ describe('projectIdsByRefs kapsamı değiştirmez', () => {
     const scope = Scope.of({ kind: 'ceo' })
     expect(await asSystem(() => repo.projectIdsByRefs(scope, [W.A.code]))).toEqual([])
     expect(scope.archived).toBe('hide')
-    const opened = await asSystem(() => namedScope(repo, { kind: 'ceo' }, [W.A.code]))
+    const opened = await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo' }, [W.A.code]))
     expect(opened.ids).toEqual([W.A.id])
     expect(opened.scope.archived).toBe('show')
     expect(scope.archived).toBe('hide')
     // iki ad: arşivli gizli kalır
-    expect((await asSystem(() => namedScope(repo, { kind: 'ceo' }, [W.A.code, W.B.code]))).ids).toEqual([W.B.id])
+    expect((await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo' }, [W.A.code, W.B.code]))).ids).toEqual([W.B.id])
     // müşteri görünümü: açılmaz
-    expect((await asSystem(() => namedScope(repo, { kind: 'ceo', customerView: true }, [W.A.code]))).ids).toEqual([])
+    expect((await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo', customerView: true }, [W.A.code]))).ids).toEqual([])
   })
 })

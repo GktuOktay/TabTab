@@ -2,13 +2,14 @@ import type { Principal } from '@tabtab/domain'
 import type { Db } from '../../src/db/connection.js'
 import { placeholders } from '../../src/core/rowops.js'
 import type { Scope } from '../../src/core/scope.js'
-import { namedScope } from '../../src/work/named-scope.js'
+import { asAsync } from '../../src/db/async.js'
+import { namedScopeAsync } from '../../src/work/named-scope.js'
 import type { WorkRepo } from '../../src/work/repo.js'
 import { makeSnippet, markText, queryTerms } from '../../src/search/highlight.js'
 import { toMatchQuery } from '../../src/search/service.js'
 
 // spec-0018 K-5 eşdeğerlik testi için BAŞVURU: aday sınırı gelmeden önceki `search/service.ts` (her eşleşme sayılır ve puanlanır).
-// Yalnız test kullanır. Eskiden farkı iki: proje süzgeci `namedScope` ile çözülür (REQ-4) ve `cap` parametresi vardır; verilirse K-5 tanımı en yalın haliyle uygulanır (tür başına
+// Yalnız test kullanır. Eskiden farkı iki: proje süzgeci `namedScopeAsync` ile çözülür (REQ-4) ve `cap` parametresi vardır; verilirse K-5 tanımı en yalın haliyle uygulanır (tür başına
 // tarihe göre en yeni `cap` eşleşme, sonra bm25). Üretim kodundan yalnız sorgu ayrıştırma ve vurgu alınır.
 
 export type SearchType = 'issue' | 'question' | 'decision' | 'spec' | 'document' | 'diagram' | 'chat' | 'pin'
@@ -171,11 +172,11 @@ export class ReferenceSearch {
     return { sql: parts.join(' AND '), params }
   }
 
-  search(p: Principal, q: SearchInput): SearchResult {
+  async search(p: Principal, q: SearchInput): Promise<SearchResult> {
     const match = toMatchQuery(q.q)
     const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0]))
     if (!match) return { items: [], total: 0, counts, capped: false, cappedTypes: [] }
-    const { scope, ids: projects } = namedScope(this.repo, p, q.project)
+    const { scope, ids: projects } = await namedScopeAsync(asAsync(this.repo), p, q.project)
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)

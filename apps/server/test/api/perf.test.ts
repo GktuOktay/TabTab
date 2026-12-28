@@ -1,5 +1,7 @@
 import { performance } from 'node:perf_hooks'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { asyncOf } from '../../src/db/async.js'
+import { asSystem } from '../helpers.js'
 import { QuestionRepo } from '../../src/questions/repo.js'
 import { WorkRepo } from '../../src/work/repo.js'
 import { body, recEnv, type Json, type RecEnv } from '../records/env.js'
@@ -52,12 +54,12 @@ beforeAll(async () => {
   const PRIO = ['none', 'low', 'medium', 'high', 'urgent'] as const
   const base = Date.parse('2026-01-01T00:00:00.000Z')
   const at = (i: number) => new Date(base + i * 60_000).toISOString()
-  const ins = db.transaction(() => {
+  const seed = async (): Promise<void> => {
     for (let i = 0; i < ISSUES; i++) {
       const p = i % 2 === 0 ? pa : pb
       const n = Math.floor(i / 2) + 2
       const status = STATUS[i % STATUS.length]!
-      work.insertIssue({
+      await work.insertIssue({
         id: `01PERF${String(i).padStart(20, '0')}`,
         key: `${p.key}-${n}`,
         project_id: p.id,
@@ -89,7 +91,7 @@ beforeAll(async () => {
     }
     for (let i = 0; i < QUESTIONS; i++) {
       const p = i % 2 === 0 ? pa : pb
-      qrepo.insertQuestion({
+      await qrepo.insertQuestion({
         id: `01PQST${String(i).padStart(20, '0')}`,
         key: `${p.key}-S${i + 1}`,
         project_id: p.id,
@@ -111,8 +113,9 @@ beforeAll(async () => {
         clarification: 0,
       })
     }
-  })
-  ins()
+  }
+  // 12.000 ekleme tek işlemde.
+  await asSystem(() => asyncOf(db).tx(seed))
   // Sayaç seed'in ötesine: yeni iş anahtarı çakışmaz.
   db.prepare("UPDATE project_counter SET next = ? WHERE kind = 'issue'").run(ISSUES / 2 + 10)
   db.prepare("UPDATE project_counter SET next = ? WHERE kind = 'question'").run(QUESTIONS + 10)

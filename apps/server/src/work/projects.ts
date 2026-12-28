@@ -166,7 +166,7 @@ export class ProjectService {
    * - arşivli proje: yalnız `{status:'active'}` (denetim `unarchiveProject`, `archived_at` NULL, kira geri gelmez); `{status:'archived'}` = değişiklik ve denetim yok;
    *   başka her şey 409 `project_archived`.
    */
-  async patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Promise<Written<{ row: ProjectRow; view: ProjectView & { archiveCounts?: ReturnType<WorkDeps['repo']['archiveCounts']> } }>> {
+  async patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Promise<Written<{ row: ProjectRow; view: ProjectView & { archiveCounts?: Awaited<ReturnType<WorkDeps['repo']['archiveCounts']>> } }>> {
     const { repo } = this
     const { clock } = this.d
     return this.d.uow.writeAsync(ctx, async (tx) => {
@@ -192,7 +192,7 @@ export class ProjectService {
       if (target < start) throw validation({ path: 'targetDate', code: 'range' })
       const f: Record<string, string | number | null> = {}
       const now = clock.nowIso()
-      let counts: ReturnType<WorkDeps['repo']['archiveCounts']> | undefined
+      let counts: Awaited<ReturnType<WorkDeps['repo']['archiveCounts']>> | undefined
       if (changed.includes('title')) f.title = input.title!
       if (changed.includes('description')) f.description = input.description!
       if (changed.includes('status')) {
