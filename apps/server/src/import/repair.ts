@@ -169,7 +169,6 @@ export class RepairService {
     const ver = db.prepare('SELECT body FROM spec_version WHERE spec_id = ? AND n = 1').get(specId) as { body: string } | undefined
     const now = this.d.clock.nowIso()
     const rid = this.d.ids.next('rp')
-    db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)').run(projectId, 'report')
     const n = this.d.repo.nextCounter(projectId, 'report')
     const key = keyFor.report(code, n)
     const body = sanitizeMarkdown(`${ver?.body ?? ''}${reviewComments(page)}`).text.slice(0, 100_000)
@@ -178,7 +177,7 @@ export class RepairService {
       `INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
        VALUES (?, ?, ?, ?, ?, 'read', 'internal', ?, ?, 1, NULL, ?, ?, ?, '[]', ?)`,
     ).run(rid, key, projectId, row.phase_id, title, row.created_at, row.created_at, REPAIR_ACTOR, REPAIR_ACTOR, body, now)
-    db.prepare('INSERT OR REPLACE INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?)').run(`${SOURCE}:page`, String(page.id), 'report', rid, sha256(`${page.name}\n${body}`))
+    db.prepare('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash').run(`${SOURCE}:page`, String(page.id), 'report', rid, sha256(`${page.name}\n${body}`))
     // eski spec: arşivlenir (sürümleri değişmez), eski anahtar/kimlik yeni rapora yönlenir
     bumpRow(db, 'spec', specId, { archived_at: now }, now)
     addRedirect(db, { from_type: 'spec', from_id: specId, from_key: row.key, to_type: 'report', to_id: rid, to_key: key }, REPAIR_ACTOR, now)
@@ -215,7 +214,7 @@ export class RepairService {
     if (one('SELECT COUNT(*) c FROM approval WHERE spec_id = ?') > 0) return 'onay kaydı var'
     if (one("SELECT COUNT(*) c FROM record_link WHERE (from_type = 'spec' AND from_id = ?) OR (to_type = 'spec' AND to_id = ?)", 2) > 0) return 'bağlantı var'
     if (one('SELECT COUNT(*) c FROM issue WHERE spec_ref = ?') > 0) return 'bağlı iş var'
-    if (one("SELECT COUNT(*) c FROM comment WHERE record_type = 'spec' AND record_id = ? AND author NOT LIKE 'bookstack:%' AND author <> 'system:import-bookstack'") > 0) return 'insan/ajan yorumu var'
+    if (one("SELECT COUNT(*) c FROM comment WHERE record_type = 'spec' AND record_id = ? AND lower(author) NOT LIKE lower('bookstack:%') AND author <> 'system:import-bookstack'") > 0) return 'insan/ajan yorumu var'
     if (db.prepare('SELECT 1 FROM decision WHERE id = (SELECT decision_id FROM spec WHERE id = ?)').get(row.id) !== undefined) return 'karara bağlı'
     return null
   }
