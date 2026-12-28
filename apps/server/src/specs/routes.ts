@@ -3,6 +3,7 @@ import { AddGateInput, CloseFindingInput, GateName, GateResultInput, ListSpecsQu
 import { authorize, type GateName as Gate } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { denyToError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -14,12 +15,12 @@ import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http
 const GATES = 'spec-critic|appsec|architecture-board'
 
 export function registerSpecRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { specs } = deps.services
+  const specs = asAsync(deps.services.specs)
 
   app.get('/specs', { config: READ('spec') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListSpecsQuery, request.query)
-    return specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), q: v['f.q'], from: v.from, to: v.to, openFindings: v['f.openFindings'], sort: v.sort, cursor: v.cursor, limit: v.limit })
+    return await specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), q: v['f.q'], from: v.from, to: v.to, openFindings: v['f.openFindings'], sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   app.get(`/specs/:id(${KEY})`, { config: READ('spec') }, async (request, reply) => {
@@ -28,22 +29,22 @@ export function registerSpecRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return body
   })
 
-  app.get(`/specs/:id(${KEY})/versions`, { config: READ('spec') }, async (request) => specs.versions(principalOf(request), param(request)))
+  app.get(`/specs/:id(${KEY})/versions`, { config: READ('spec') }, async (request) => await specs.versions(principalOf(request), param(request)))
 
-  app.get(`/specs/:id(${KEY})/versions/:n(\\d{1,6})`, { config: READ('spec') }, async (request) => specs.version(principalOf(request), param(request), Number(param(request, 'n'))))
+  app.get(`/specs/:id(${KEY})/versions/:n(\\d{1,6})`, { config: READ('spec') }, async (request) => await specs.version(principalOf(request), param(request), Number(param(request, 'n'))))
 
   app.get(`/specs/:id(${KEY})/diff`, { config: READ('spec') }, async (request) => {
     const q = query(request)
     const num = (v: unknown): number | undefined => (typeof v === 'string' && /^\d{1,6}$/.test(v) ? Number(v) : undefined)
-    return specs.diff(principalOf(request), param(request), { from: num(q.from), to: num(q.to) })
+    return await specs.diff(principalOf(request), param(request), { from: num(q.from), to: num(q.to) })
   })
 
-  app.get(`/specs/:id(${KEY})/signatures`, { config: { action: 'readSignatures', recordType: 'spec', hiddenInCustomerView: true } }, async (request) => specs.signatures(principalOf(request), param(request)))
+  app.get(`/specs/:id(${KEY})/signatures`, { config: { action: 'readSignatures', recordType: 'spec', hiddenInCustomerView: true } }, async (request) => await specs.signatures(principalOf(request), param(request)))
 
   /* ----- sürüm (K-6) ----- */
   app.post(`/specs/:id(${KEY})/versions`, { config: { action: 'reviseSpec', recordType: 'spec', idem: 'optional' } }, async (request, reply) => {
     const match = ifMatchOf(request)
-    const { row, body } = audited(reply, specs.revise(writeCtx(request), param(request), parse(ReviseSpecInput, request.body), match))
+    const { row, body } = audited(reply, await specs.revise(writeCtx(request), param(request), parse(ReviseSpecInput, request.body), match))
     setEtag(reply, row.id, row.version)
     return reply.code(201).send(body)
   })

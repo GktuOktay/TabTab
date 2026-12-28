@@ -25,6 +25,7 @@ import {
 import { ifMatchOf, setEtag, type IfMatch } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
@@ -36,32 +37,32 @@ import type { Kind } from './repo.js'
 type Result = { row: { id: string; version: number }; body: unknown }
 
 export function registerPlanningRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { planning } = deps.services
+  const planning = asAsync(deps.services.planning)
 
   const read = <S extends z.ZodType>(kind: Kind, record: string, schema: S) => {
     app.get(`/${kind}`, { config: READ(record) }, async (request) => {
       assertCursorShape(query(request).cursor)
-      return planning.list(kind, principalOf(request), parse(schema, request.query) as never)
+      return await planning.list(kind, principalOf(request), parse(schema, request.query) as never)
     })
     app.get(`/${kind}/:id(${KEY})`, { config: READ(record) }, async (request, reply) => {
-      const { row, body } = planning.get(kind, principalOf(request), param(request))
+      const { row, body } = await planning.get(kind, principalOf(request), param(request))
       setEtag(reply, row.id, row.version)
       return body
     })
   }
 
-  const create = <S extends z.ZodType>(kind: Kind, action: string, record: string, schema: S, run: (ctx: WriteCtx, input: z.infer<S>) => Written<Result>) => {
+  const create = <S extends z.ZodType>(kind: Kind, action: string, record: string, schema: S, run: (ctx: WriteCtx, input: z.infer<S>) => Promise<Written<Result>>) => {
     app.post(`/${kind}`, { config: { action, recordType: record, idem: 'create' } }, async (request, reply) => {
-      const { row, body } = audited(reply, run(writeCtx(request), parse(schema, request.body)))
+      const { row, body } = audited(reply, await run(writeCtx(request), parse(schema, request.body)))
       setEtag(reply, row.id, row.version)
       return reply.code(201).send(body)
     })
   }
 
-  const patch = <S extends z.ZodType>(kind: Kind, action: string, record: string, schema: S, run: (ctx: WriteCtx, ref: string, input: z.infer<S>, match: IfMatch) => Written<Result>) => {
+  const patch = <S extends z.ZodType>(kind: Kind, action: string, record: string, schema: S, run: (ctx: WriteCtx, ref: string, input: z.infer<S>, match: IfMatch) => Promise<Written<Result>>) => {
     app.patch(`/${kind}/:id(${KEY})`, { config: { action, recordType: record, idem: 'optional' } }, async (request, reply) => {
       const match = ifMatchOf(request)
-      const { row, body } = audited(reply, run(writeCtx(request), param(request), parse(schema, request.body), match))
+      const { row, body } = audited(reply, await run(writeCtx(request), param(request), parse(schema, request.body), match))
       setEtag(reply, row.id, row.version)
       return body
     })
@@ -96,7 +97,7 @@ export function registerPlanningRoutes(app: FastifyInstance, deps: ApiDeps): voi
   // POST /reports/:id::mark-read: arşivli projenin düz raporunda 409 project_archived (REQ-6); haftalık özet projesiz sayılır, işaretlenir.
   app.post(`/reports/:id(${KEY})::mark-read`, { config: { action: 'markReportRead', recordType: 'report', idem: 'optional' } }, async (request, reply) => {
     const match = ifMatchOf(request)
-    const { row, body } = audited(reply, planning.markReportRead(writeCtx(request), param(request), match))
+    const { row, body } = audited(reply, await planning.markReportRead(writeCtx(request), param(request), match))
     setEtag(reply, row.id, row.version)
     return body
   })

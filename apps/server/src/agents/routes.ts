@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
 import { z } from 'zod'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
@@ -16,11 +17,12 @@ const AGENT_ID_RE = '^[a-z][a-z0-9-]{1,39}'
 const ULID_RE = '^[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { agents, idempotency } = deps.services
+  const agents = asAsync(deps.services.agents)
+  const { idempotency } = deps.services
 
   app.get('/agents', { config: { action: 'listAgents', recordType: 'agent', ...hidden } }, async (request) => {
     ceoOf(request)
-    return agents.list()
+    return await agents.list()
   })
 
   /** Token formunun seçenekleri (kapsam listesi); proje listesi B1 T-16'da `projects` ile birleşir. */
@@ -32,23 +34,23 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.post('/agents', { config: { action: 'createAgent', recordType: 'agent', ...hidden } }, async (request, reply) => {
     const p = ceoOf(request)
     const body = parse(CreateAgentRequest, request.body)
-    return reply.code(201).send(agents.create(body, p, ctxOf(request)))
+    return reply.code(201).send(await agents.create(body, p, ctxOf(request)))
   })
 
   app.get('/agents/:id', { config: { action: 'listAgents', recordType: 'agent', ...hidden } }, async (request) => {
     ceoOf(request)
-    return agents.get((request.params as { id: string }).id)
+    return await agents.get((request.params as { id: string }).id)
   })
 
   app.patch('/agents/:id', { config: { action: 'updateAgent', recordType: 'agent', ...hidden } }, async (request) => {
     const p = ceoOf(request)
     const { displayName } = parse(RenameAgentRequest, request.body)
-    return agents.rename((request.params as { id: string }).id, displayName, p, ctxOf(request))
+    return await agents.rename((request.params as { id: string }).id, displayName, p, ctxOf(request))
   })
 
   app.delete('/agents/:id', { config: { action: 'deleteAgent', recordType: 'agent', ...hidden } }, async (request, reply) => {
     const p = ceoOf(request)
-    agents.remove((request.params as { id: string }).id, p, ctxOf(request))
+    await agents.remove((request.params as { id: string }).id, p, ctxOf(request))
     return reply.code(204).send()
   })
 
@@ -57,12 +59,12 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
   // yolda birden çok eylem için parametrenin regex ile sınırlanması gerekir (T-15 rota testine not).
   app.post(`/agents/:id(${AGENT_ID_RE})::pause`, { config: { action: 'toggleAgentPause', recordType: 'agent', ...hidden } }, async (request) => {
     const p = ceoOf(request)
-    return agents.setPaused((request.params as { id: string }).id, true, p, ctxOf(request))
+    return await agents.setPaused((request.params as { id: string }).id, true, p, ctxOf(request))
   })
 
   app.post(`/agents/:id(${AGENT_ID_RE})::resume`, { config: { action: 'toggleAgentPause', recordType: 'agent', ...hidden } }, async (request) => {
     const p = ceoOf(request)
-    return agents.setPaused((request.params as { id: string }).id, false, p, ctxOf(request))
+    return await agents.setPaused((request.params as { id: string }).id, false, p, ctxOf(request))
   })
 
   /**
@@ -93,7 +95,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const p = ceoOf(request)
     const { id, tokenId } = request.params as { id: string; tokenId: string }
     const { reason } = parse(RevokeTokenRequest, request.body)
-    agents.revokeToken(id, tokenId, reason, p, ctxOf(request))
+    await agents.revokeToken(id, tokenId, reason, p, ctxOf(request))
     return reply.code(204).send()
   })
 
@@ -101,14 +103,14 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const p = ceoOf(request)
     const { id, tokenId } = request.params as { id: string; tokenId: string }
     const { reason } = parse(PauseTokenRequest, request.body)
-    agents.pauseToken(id, tokenId, reason, p, ctxOf(request))
+    await agents.pauseToken(id, tokenId, reason, p, ctxOf(request))
     return reply.code(204).send()
   })
 
   app.post(`/agents/:id/tokens/:tokenId(${ULID_RE})::resume`, { config: { action: 'resumeAgentToken', recordType: 'agent_token', idParam: 'tokenId', ...hidden } }, async (request, reply) => {
     const p = ceoOf(request)
     const { id, tokenId } = request.params as { id: string; tokenId: string }
-    agents.resumeToken(id, tokenId, p, ctxOf(request))
+    await agents.resumeToken(id, tokenId, p, ctxOf(request))
     return reply.code(204).send()
   })
 }
