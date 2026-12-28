@@ -127,10 +127,23 @@ test('SIGTERM: sandbox silinir, çocuk süreç ölür, çıkış 143', { timeout
   const root = /sandbox: (\S+)/.exec(out)?.[1]
   assert.ok(pid && root, out)
   assert.ok(existsSync(root))
+  // Sunucu hazır olmadan kesilirse, öldürülmese de silinen sandbox yüzünden kendi çıkar ve test bunu göremez.
+  const port = /server pid: \d+ 127\.0\.0\.1:(\d+)/.exec(out)?.[1]
+  let ready = false
+  for (let i = 0; i < 240 && !ready; i++) {
+    ready = await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false)
+    if (!ready) await new Promise((r) => setTimeout(r, 250))
+  }
+  assert.ok(ready, out)
   const exited = new Promise((r) => p.on('exit', (code) => r(code)))
   p.kill('SIGTERM')
   assert.equal(await exited, 143)
   assert.ok(!existsSync(root), 'sandbox silinmeli')
+  // run.mjs SIGKILL sonrası hemen çıkar; yetim kalan çocuğu init henüz toplamamış olabilir, en çok ~5 sn bekle.
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(pid, 0) } catch { break }
+    await new Promise((r) => setTimeout(r, 50))
+  }
   assert.throws(() => process.kill(pid, 0), /ESRCH/)
 })
 
