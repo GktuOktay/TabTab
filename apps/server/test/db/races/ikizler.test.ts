@@ -100,7 +100,7 @@ describe('FileStore.releaseAsync (Y11)', () => {
     await until(() => queued(adb) === 1)
     store.hold(SHA)
     lock.sql('INSERT INTO used (sha) VALUES (?)', SHA)
-    store.release(SHA)
+    await store.releaseAsync(adb, SHA)
     lock.release()
     await p
     expect([store.has(SHA), store.heldCount(), errors]).toEqual([true, 0, []])
@@ -181,9 +181,9 @@ describe('FileStore.releaseAsync (Y11)', () => {
     expect([store.has(SHA), store.heldCount(), errors.length]).toEqual([true, 0, 1])
   })
 
-  it('senkron `release` değişmedi', async () => {
+  it('tutma yokken yaratan bırakınca bayt silinir', async () => {
     await create()
-    store.release(SHA, { created: true })
+    await asSystem(() => store.releaseAsync(adb, SHA, { created: true }))
     expect(existsSync(store.path(SHA))).toBe(false)
   })
 })

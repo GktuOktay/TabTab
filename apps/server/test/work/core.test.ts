@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { canonicalJson, sha256Hex } from '@tabtab/domain'
 import { body, etagOf, idemKey, problem, workEnv, type WorkEnv } from './env.js'
+import { asSystem } from '../helpers.js'
 
 let w: WorkEnv
 afterEach(async () => w?.close())
@@ -120,7 +121,7 @@ describe('T-15 Idempotency matrisi (§8.1, C-2, C-29, B-4)', () => {
     const a = await w.agent('backend-engineer', ['read', 'write:issues'])
     const key = idemKey()
     const payload = { projectId: p.id, ...create }
-    w.env.services.idem.begin('agent:backend-engineer', key, sha256Hex(canonicalJson({ method: 'POST', url: '/api/v1/issues', body: payload })))
+    await asSystem(() => w.env.services.idem.beginAsync('agent:backend-engineer', key, sha256Hex(canonicalJson({ method: 'POST', url: '/api/v1/issues', body: payload }))))
     const r = await a.req('POST', '/issues', { body: payload, headers: { 'idempotency-key': key } })
     expect(r.statusCode).toBe(409)
     expect(problem(r).code).toBe('idempotency_in_flight')

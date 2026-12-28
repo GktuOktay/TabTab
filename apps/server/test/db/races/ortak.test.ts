@@ -4,7 +4,7 @@ import { AuditService } from '../../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../../src/audit/anchor-spool.js'
 import { verifyChain } from '../../../src/audit/verify.js'
 import { domainClock } from '../../../src/clock.js'
-import { neighborIds, neighborIdsAsync, runPage, runPageAsync } from '../../../src/core/paging.js'
+import { neighborIdsAsync, runPageAsync } from '../../../src/core/paging.js'
 import { bumpRowAsync, nextCounterAsync } from '../../../src/core/rowops.js'
 import { Uow } from '../../../src/core/tx.js'
 import { EventService, type LiveEvent } from '../../../src/events/service.js'
@@ -205,16 +205,16 @@ describe('çekirdek ikizleri', () => {
     expect(await sys(() => t.adb.tx(async () => [await nextCounterAsync(t.adb, 'p', 'k', 5), await nextCounterAsync(t.adb, 'p', 'k')]))).toEqual([5, 6])
   })
 
-  it('runPageAsync ve neighborIdsAsync senkron biçimle aynı sonucu verir', async () => {
+  it('runPageAsync ve neighborIdsAsync sayfa, imleç ve komşu sonucunu verir', async () => {
     t.db.exec('CREATE TABLE s (id TEXT PRIMARY KEY, v TEXT NOT NULL)')
     for (const [id, v] of [['1', 'c'], ['2', 'a'], ['3', 'b']]) t.db.prepare('INSERT INTO s (id, v) VALUES (?, ?)').run(`01ARZ3NDEKTSV4RRFFQ69G5FA${id}`, v)
     const spec = { select: 'SELECT v FROM s', idExpr: 'id', where: { sql: '1 = 1', params: [] }, keys: [{ expr: 'v', dir: 'asc' as const }], limit: 2, map: (rows: Array<Record<string, unknown>>) => rows.map((r) => r.v) }
-    const first = runPage({ ...spec, db: t.db })
-    expect(await runPageAsync({ ...spec, db: t.adb })).toEqual(first)
+    const first = await runPageAsync({ ...spec, db: t.adb })
+    expect(first).toEqual({ items: ['a', 'b'], nextCursor: expect.any(String), total: 3 })
     const cursor = first.nextCursor!
-    expect(await runPageAsync({ ...spec, db: t.adb, cursor })).toEqual(runPage({ ...spec, db: t.db, cursor }))
+    expect(await runPageAsync({ ...spec, db: t.adb, cursor })).toEqual({ items: ['c'], nextCursor: null, total: 3 })
     const n = { from: 'FROM s', idExpr: 'id', where: spec.where, keys: spec.keys }
-    expect(await neighborIdsAsync({ ...n, db: t.adb }, '01ARZ3NDEKTSV4RRFFQ69G5FA2')).toEqual(neighborIds({ ...n, db: t.db }, '01ARZ3NDEKTSV4RRFFQ69G5FA2'))
+    expect(await neighborIdsAsync({ ...n, db: t.adb }, '01ARZ3NDEKTSV4RRFFQ69G5FA2')).toEqual({ index: 1, total: 3, prevId: null, nextId: '01ARZ3NDEKTSV4RRFFQ69G5FA3' })
   })
 
   it('bildirim ikizleri; senkron counters async sağlayıcıyı reddeder', async () => {
@@ -232,7 +232,7 @@ describe('çekirdek ikizleri', () => {
   })
 
   it('gizli yanıt: finishAsync COMMIT olmuş akışta anahtarı silmez', async () => {
-    const s = new SecretIdempotency(t.db, domainClock(fakeClock()))
+    const s = new SecretIdempotency(t.adb, domainClock(fakeClock()))
     const flow = async (key: string, write: boolean) => sys(async () => {
       await s.beginAsync('ceo', key, 'h')
       await expect(s.beginAsync('ceo', key, 'h')).rejects.toMatchObject({ code: 'idempotency_in_flight' })

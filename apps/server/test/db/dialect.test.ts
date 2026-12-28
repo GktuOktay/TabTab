@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { constraintError, contains, inList, insertOrder, jsonField, triggerAbortCode } from '../../src/db/dialect.js'
 import type { Db } from '../../src/db/connection.js'
-import { nextCounter, raiseCounter } from '../../src/core/rowops.js'
+import { nextCounterAsync, raiseCounterAsync } from '../../src/core/rowops.js'
+import { asSystem } from '../helpers.js'
 import { tempDb } from './testdb.js'
 
 let t: ReturnType<typeof tempDb>
@@ -84,15 +85,20 @@ describe('sorgu parçaları', () => {
   })
 })
 
-it('proje sayacı: 1\'den başlar, taban yalnız yukarı çeker', () => {
+it('proje sayacı: 1\'den başlar, taban yalnız yukarı çeker', async () => {
   const c = tempDb()
   try {
     c.db.pragma('foreign_keys = OFF')
-    expect([nextCounter(c.db, 'p', 'issue'), nextCounter(c.db, 'p', 'issue')]).toEqual([1, 2])
-    raiseCounter(c.db, 'p', 'issue', 10)
-    raiseCounter(c.db, 'p', 'issue', 5)
-    raiseCounter(c.db, 'p', 'issue')
-    expect([nextCounter(c.db, 'p', 'issue'), nextCounter(c.db, 'p', 'issue', 3), nextCounter(c.db, 'p', 'answer', 7)]).toEqual([10, 11, 7])
+    await asSystem(() =>
+      c.adb.tx(async () => {
+        const next = (kind: string, floor?: number) => nextCounterAsync(c.adb, 'p', kind, floor)
+        expect([await next('issue'), await next('issue')]).toEqual([1, 2])
+        await raiseCounterAsync(c.adb, 'p', 'issue', 10)
+        await raiseCounterAsync(c.adb, 'p', 'issue', 5)
+        await raiseCounterAsync(c.adb, 'p', 'issue')
+        expect([await next('issue'), await next('issue', 3), await next('answer', 7)]).toEqual([10, 11, 7])
+      }),
+    )
   } finally {
     c.cleanup()
   }
