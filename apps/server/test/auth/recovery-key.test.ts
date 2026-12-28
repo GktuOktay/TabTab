@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { codeHash, generateCode } from '../../src/auth/words.js'
 import { ADMIN, identityEnv, type Env, type Session } from './env.js'
 
@@ -44,7 +45,7 @@ describe('AC-1/AC-2 kodsuz kurulum', () => {
     expect(await status(PROXY_NET)).toBe(true)
     expect(await status('127.0.0.1')).toBe(false)
     expect(code403(await setup(PROXY_NET))).toEqual([403, 'forbidden'])
-    expect((await setup(PROXY_NET, { setupCode: env.services.password.setupCode()! })).statusCode).toBe(200)
+    expect((await setup(PROXY_NET, { setupCode: (await asSystem(() => env.services.password.setupCode()))! })).statusCode).toBe(200)
   })
 
   it('izinli olmayan adres, sahte X-Forwarded-For ve yerel kip dışı kod ister', async () => {
@@ -81,13 +82,13 @@ describe('AC-1/AC-2 kodsuz kurulum', () => {
       expect(await status(from), from).toBe(true)
       expect((await setup(from)).statusCode, from).toBe(403)
     }
-    expect((await setup('127.0.0.1', { setupCode: env.services.password.setupCode()! })).statusCode).toBe(200)
+    expect((await setup('127.0.0.1', { setupCode: (await asSystem(() => env.services.password.setupCode()))! })).statusCode).toBe(200)
   })
 
   it('denetim ile yazma arasında (scrypt sürerken) satır eklenirse kodsuz istek 403, hiçbir şey yazılmaz', async () => {
     env = identityEnv()
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const pending = env.services.password.createAdmin({ username: 'ceo', password: ADMIN.password }, CTX)
+    const pending = asSystem(() => env.services.password.createAdmin({ username: 'ceo', password: ADMIN.password }, CTX))
     ROWS.project!(env)
     await expect(pending).rejects.toMatchObject({ status: 403 })
     for (const t of ['ceo_user', 'session', 'audit_event']) expect(env.db.prepare(`SELECT COUNT(*) c FROM ${t}`).get(), t).toEqual({ c: 0 })
@@ -137,7 +138,7 @@ describe('AC-5 anahtar ya da kodla sıfırlama', () => {
   it('reset-password kodu anahtarı geçersiz kılar; kodla sıfırlama 200 + yeni anahtar, mevcut bildirim; parola değiştirme anahtara dokunmaz', async () => {
     env = identityEnv()
     const { key } = await installed()
-    const { code } = env.services.password.issueResetCode()
+    const { code } = await asSystem(() => env.services.password.issueResetCode())
     expect(stored()).toEqual({ h: null, at: null })
     expect((await reset(key)).statusCode).toBe(401)
     const r = await reset(code)
@@ -178,7 +179,7 @@ describe('AC-6 redler', () => {
     await rejected(generateCode())
     const next = keyOf(await reset(key))
     await rejected(key)
-    const { code } = env.services.password.issueResetCode()
+    const { code } = await asSystem(() => env.services.password.issueResetCode())
     await rejected(next) // anahtarsız hesap
     env.clock.set(new Date(env.clock.now().getTime() + 11 * 60_000).toISOString())
     await rejected(code)
@@ -242,7 +243,7 @@ describe('AC-7 oluştur / yenile', () => {
     const before = stored()
     const { idHash } = { idHash: (env.db.prepare('SELECT id_hash h FROM session').get() as { h: string }).h }
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const pending = env.services.password.createRecoveryKey(ADMIN.password, { kind: 'ceo', sessionId: idHash }, CTX)
+    const pending = asSystem(() => env.services.password.createRecoveryKey(ADMIN.password, { kind: 'ceo', sessionId: idHash }, CTX))
     env.db.prepare(sql).run()
     await expect(pending).rejects.toMatchObject({ status: 401 })
     expect(stored()).toEqual(before)
@@ -256,7 +257,7 @@ describe('AC-8 anahtar ve kod hiçbir yere sızmaz', () => {
     const { key, session } = await installed()
     const renewed = keyOf(await env.req('POST', '/auth/recovery-key', { session, body: { password: ADMIN.password }, headers: { 'idempotency-key': '01J00000000000000000000000' } }))
     const after = keyOf(await reset(renewed))
-    const { code } = env.services.password.issueResetCode()
+    const { code } = await asSystem(() => env.services.password.issueResetCode())
     await reset(code, 'kisa')
     const last = keyOf(await reset(code, 'bir-baska-parola-66-nar'))
     const tables = (env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((t) => t.name)

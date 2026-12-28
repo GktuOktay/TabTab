@@ -22,7 +22,7 @@ import { NotificationService } from '../../src/notifications/service.js'
 import { createServices } from '../../src/services.js'
 import { ADMIN, identityEnv, type Env, type Session } from '../auth/env.js'
 import { FakeAuthenticator } from '../auth/fake-authenticator.js'
-import { memoryLogger } from '../helpers.js'
+import { asSystem, memoryLogger } from '../helpers.js'
 import { FakeAge } from './fake-age.js'
 
 // Spec 0024: geri yükleme, kapatılmış erişimi geri açmaz. Gerçek SQLite + HTTP `inject`; yalnız uydurma veri.
@@ -191,8 +191,8 @@ describe('spec 0024: oturumlar ve kodlar (AC-1)', () => {
     const sessions = [(await w.env.passwordLogin()).session!, (await w.env.passwordLogin()).session!, (await w.env.passwordLogin()).session!]
     const reset = 'balden-kimor-zenal-hasur-pelar-dikon-fumer-gasis'
     w.env.db.prepare('INSERT INTO password_reset_code (code_hash, created_at, expires_at) VALUES (?, ?, ?)').run(sha256Hex(`pwreset:${reset}`), PAST, '2027-01-01T00:00:00.000Z')
-    const enroll = w.env.services.codes.issue('enroll').code
-    const recovery = w.env.services.codes.issue('recovery').code
+    const enroll = (await asSystem(() => w.env.services.codes.issue('enroll'))).code
+    const recovery = (await asSystem(() => w.env.services.codes.issue('recovery'))).code
     const auth = new FakeAuthenticator({ origin: w.env.config.origin, rpId: w.env.config.rpId })
     const o = await w.env.req('POST', '/auth/login/options', { body: {} })
     const challenge = o.json() as { nonce: string; options: { challenge: string } }
@@ -205,8 +205,8 @@ describe('spec 0024: oturumlar ve kodlar (AC-1)', () => {
     for (const body of [{ enrollCode: enroll }, { recoveryCode: recovery }]) expect((await s.req('POST', '/auth/register/options', { body })).statusCode).toBe(401)
     expect((await s.req('POST', '/auth/login/verify', { body: { nonce: challenge.nonce, assertion: auth.assertion(challenge.options.challenge) } })).statusCode).toBe(401)
     for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) expect(row(w.env.path, `SELECT COUNT(*) c FROM ${t} WHERE used_at IS NULL AND ${t === 'webauthn_challenge' ? "created_at < '2026-11-18T10:00:30'" : '1'}`)).toEqual({ c: 0 })
-    expect((await s.req('POST', '/auth/register/options', { body: { recoveryCode: s.services.codes.issue('recovery').code } })).statusCode).toBe(200)
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.next)).toBe(200)
+    expect((await s.req('POST', '/auth/register/options', { body: { recoveryCode: (await asSystem(() => s.services.codes.issue('recovery'))).code } })).statusCode).toBe(200)
+    expect(await s.useResetCode((await asSystem(() => s.services.password.issueResetCode())).code, PW.next)).toBe(200)
   })
 })
 
@@ -369,7 +369,7 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
     const s = serve(w.env)
     expect((await s.login(works)).status).toBe(200)
     if (rejected) expect((await s.login(rejected)).status).toBe(401)
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(200)
+    expect(await s.useResetCode((await asSystem(() => s.services.password.issueResetCode())).code, PW.third)).toBe(200)
     expect((await s.login(PW.third)).status).toBe(200)
   })
 
@@ -384,7 +384,7 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
     const before = serve(w.env)
     const attacker = (await before.login(PW.attacker)).session!
     // 1) Parolayı kapat.
-    before.services.password.issueResetCode()
+    await asSystem(() => before.services.password.issueResetCode())
     expect((await before.req('GET', '/me', { session: attacker })).statusCode).toBe(401)
     expect((await before.login(PW.attacker)).status).toBe(401)
     before.db.close()
@@ -395,13 +395,13 @@ describe('spec 0024: parola (AC-5, AC-6)', () => {
     expect((await s.login(PW.attacker)).status).toBe(401)
     expect((await s.login(PW.old)).status).toBe(401)
     // 3) Yeni kod.
-    expect(await s.useResetCode(s.services.password.issueResetCode().code, PW.third)).toBe(200)
+    expect(await s.useResetCode((await asSystem(() => s.services.password.issueResetCode())).code, PW.third)).toBe(200)
     expect((await s.login(PW.third)).status).toBe(200)
   })
 
   it('kod üretilip kullanılmadan alınan yedek: daha yeni parola yoksa parola kapalı kalır', async () => {
     const w = await world()
-    w.env.services.password.issueResetCode()
+    await asSystem(() => w.env.services.password.issueResetCode())
     await w.backup()
     remove(w.env.path)
     expect((await w.restore()).access!.passwordState).toBe('closed')
@@ -552,7 +552,7 @@ describe('spec 0024: kesinti ve onay bekleme (AC-10)', () => {
     const w = await world()
     const t = w.token()
     await w.env.passwordLogin()
-    w.env.services.codes.issue('enroll')
+    await asSystem(() => w.env.services.codes.issue('enroll'))
     await w.backup()
     run(w.env.path, 'UPDATE agent_token SET revoked_at = ? WHERE id = ?', LATER, t.id)
     record(w.env.db, w.env.audit, 'z')
@@ -597,7 +597,7 @@ describe('spec 0024: bildirim, denetim, sızıntı (AC-11)', () => {
     const secret = randomBytes(32).toString('hex')
     w.env.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES ('p1', 'AA', 'x', '2026-11-01', '2026-12-01', ?, ?)").run(PAST, PAST)
     w.env.db.prepare("INSERT INTO git_connection (id, project_id, repo_path, mode, webhook_secret, created_at, updated_at) VALUES ('g', 'p1', '/yok', 'webhook', ?, ?, ?)").run(secret, PAST, PAST)
-    const code = w.env.services.codes.issue('recovery').code
+    const code = (await asSystem(() => w.env.services.codes.issue('recovery'))).code
     const passwordHash = (w.env.db.prepare('SELECT password_hash h FROM ceo_user').get() as { h: string }).h
     await w.backup()
     const r = await w.restore({ anchorsDir: join(w.env.dir, 'yok') })

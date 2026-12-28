@@ -110,7 +110,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   tick()
 
   /* ---------------- ajanlar ---------------- */
-  for (const [id, name] of ROLES) s.agents.create({ id, displayName: name }, ceo, rctx)
+  for (const [id, name] of ROLES) await asCli(() => s.agents.create({ id, displayName: name }, ceo, rctx))
 
   /* ---------------- projeler (4) ---------------- */
   interface PDef { code: string; title: string; repo: string; color: string; client: string; description: string; start: number; target: number; status: 'active' | 'paused'; tags: string[]; links: Array<{ label: string; url: string }>; customer: boolean }

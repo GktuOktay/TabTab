@@ -240,7 +240,14 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       }
     } else request.log.warn({ code: err.code, action: cfg.action }, 'denial (counter only)')
     // C-22: ajanın CEO-eylem reddi sayılır; 5. red token'ı duraklatır.
-    if (p.kind === 'agent' && err.code === 'agent_not_allowed') await asAuth(request, () => agents.noteCeoActionDenied(p))
+    if (p.kind === 'agent' && err.code === 'agent_not_allowed') {
+      try {
+        await asAuth(request, () => agents.noteCeoActionDenied(p))
+      } catch (e) {
+        // Asıl ret yanıtı değişmez.
+        request.log.error({ err: e }, 'denial counter write failed')
+      }
+    }
   }
 
   registerAuthRoutes(app, deps, limit)

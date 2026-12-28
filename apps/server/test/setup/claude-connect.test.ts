@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { body, problem, workEnv } from '../work/env.js'
 
 // Tek tık Claude bağlantısı: token URL'ye/yanıta girmez; kod tek kullanımlık ve 10 dk; betik token'ı 0600 dosyaya yazar.
@@ -239,13 +240,13 @@ describe('setup: agency-gate kimliği (Connect rolü, izin listesi, döndürme)'
       const ceo = { kind: 'ceo' as const, sessionId: 'sess-test', customerView: false }
       const ctx = { requestId: null }
       const svc = (origin: string) => new ClaudeConnectService({ agents: w.env.services.agents, clock: { nowIso: () => w.env.clock.now().toISOString() }, origin })
-      const err = await svc('http://192.168.1.5:7300').issue({ role: 'agency-gate' }, ceo, ctx).catch((e: unknown) => e as { status: number; extra: Record<string, unknown> })
+      const err = await asSystem(() => svc('http://192.168.1.5:7300').issue({ role: 'agency-gate' }, ceo, ctx)).catch((e: unknown) => e as { status: number; extra: Record<string, unknown> })
       expect(err).toMatchObject({ status: 422, extra: { subcode: 'insecure_origin', errors: [{ path: 'role', message: 'insecure_origin' }] } })
       expect(await tokensOf(w, 'agency-gate')).toHaveLength(0)
       // claude-code rolü etkilenmez
-      expect((await svc('http://192.168.1.5:7300').issue({}, ceo, ctx)).agentId).toBe('claude-code')
+      expect((await asSystem(() => svc('http://192.168.1.5:7300').issue({}, ceo, ctx))).agentId).toBe('claude-code')
       for (const origin of ['http://localhost', 'http://127.0.0.1', 'http://[::1]', 'https://x.example']) {
-        expect((await svc(origin).issue({ role: 'agency-gate' }, ceo, ctx)).agentId, origin).toBe('agency-gate')
+        expect((await asSystem(() => svc(origin).issue({ role: 'agency-gate' }, ceo, ctx))).agentId, origin).toBe('agency-gate')
       }
     } finally {
       await w.close()

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { assertOutsideTx } from '../db/async.js'
 import { cosignVerifyArgs } from './policy.js'
 import { VerifyRejected, type Current, type UpdateRunRecord, type UpdaterPorts } from './updater.js'
 
@@ -15,6 +16,7 @@ export type Exec = (cmd: string, args: string[], o?: { env?: Record<string, stri
 
 export const realExec: Exec = (cmd, args, o = {}) =>
   new Promise((ok) => {
+    assertOutsideTx('update-exec')
     const child = execFile(cmd, args, { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...(process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {}), ...(o.env ?? {}) }, timeout: o.timeoutMs ?? 600_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 127) : 0
       ok({ code, stdout: String(stdout), stderr: String(stderr) })

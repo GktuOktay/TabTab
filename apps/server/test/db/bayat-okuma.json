@@ -1,9 +1,9 @@
 [
-  {"file":"src/agents/service.ts","function":"AgentService.authenticateBearer","table":"agent_token","reason":"Yalnız last_used_at damgası yazılır. Henüz çevrilmedi: T3a."},
+  {"file":"src/agents/service.ts","function":"AgentService.authenticateBearer","table":"agent_token","reason":"Yalnız last_used_at damgası yazılır."},
   {"file":"src/agents/service.ts","function":"AgentService.tokensOf","table":"agent_token","reason":"Token listesi yanıt için okunur; aynı akıştaki createToken yeni satır ekler ve işleminde yalnız ajanın varlığını okur, bu listeye dayanmaz. T3a."},
   {"file":"src/audit/service.ts","function":"AuditService.flushAnchorsAsync","table":"audit_anchor","reason":"Bilerek böyle: spool yazımı işlem dışındadır; MARK_SPOOLED event_id ile yinelenebilir, spooldaki kayıt \"done\" sayılır. Zaten async; T6a yalnız senkron ikizi siler."},
-  {"file":"src/auth/identity.ts","function":"IdentityService.isKnownCredential","table":"webauthn_credential","reason":"Henüz çevrilmedi: T3a."},
-  {"file":"src/auth/identity.ts","function":"IdentityService.stored","table":"webauthn_credential","reason":"Henüz çevrilmedi: T3a."},
+  {"file":"src/auth/identity.ts","function":"IdentityService.isKnownCredential","table":"webauthn_credential","reason":"Koşullu yazma: UPDATE ... revoked_at IS NULL AND sayaç ileri, 1 satır değilse düşer. T3a.","conditional":true,"test":{"file":"test/db/races/kimlik.test.ts","name":"loginVerify: oturum ve giriş kaydı yok"}},
+  {"file":"src/auth/identity.ts","function":"IdentityService.stored","table":"webauthn_credential","reason":"Koşullu yazma: UPDATE ... revoked_at IS NULL AND sayaç ileri, 1 satır değilse düşer. T3a.","conditional":true,"test":{"file":"test/db/races/kimlik.test.ts","name":"loginVerify: doğrulama sürerken sayaç ilerlemişse 422, oturum yok, alarm"}},
   {"file":"src/auth/password-auth.ts","function":"PasswordAuthService.resetPassword","table":"ceo_user","reason":"Koşullu tüketim: işlem içindeki UPDATE ... AND recovery_key_hash = ? 1 satır değilse düşer. T3a.","conditional":true,"test":{"file":"test/auth/recovery-key.test.ts","name":"aynı anahtarla eşzamanlı iki istekten biri 200, öbürü 401"}},
   {"file":"src/auth/password-auth.ts","function":"PasswordAuthService.resetPassword","table":"password_reset_code","reason":"Koşullu tüketim: UPDATE ... used_at IS NULL AND expires_at > ? 1 satır değilse düşer. T3a.","conditional":true,"test":{"file":"test/db/stale-guard.test.ts","name":"yarış: aynı host koduyla iki sıfırlamadan biri 200, öbürü 401"}},
   {"file":"src/auth/password-auth.ts","function":"PasswordAuthService.user","table":"ceo_user","reason":"resetPassword içindeki adminExists/username okuması; yazma işlemi koşullu tüketimle korunur. T3a.","conditional":true,"test":{"file":"test/auth/recovery-key.test.ts","name":"aynı anahtarla eşzamanlı iki istekten biri 200, öbürü 401"}},
@@ -21,8 +21,6 @@
   {"file":"src/jobs/runner.ts","function":"lastOk","table":"job_run","reason":"Önceki başarılı koşular okunur; yazılan yalnız bu koşunun kendi satırı (WHERE id = ?). T2c."},
   {"file":"src/notifications/external.ts","function":"ExternalNotifier.testRetryAfter","table":"notify_delivery","reason":"Arada await yok; çevrilirken ikisi tek işlemde olur: T6b."},
   {"file":"src/penpot/service.ts","function":"PenpotService.metaRow","table":"penpot_meta","reason":"Önbellek: başarılı yazım ON CONFLICT DO UPDATE (son yazan kazanır); \"unavailable\" yolu okuyup ekler, arada await yok. T3c."},
-  {"file":"src/setup/service.ts","function":"SetupService.adminExists","table":"ceo_user","reason":"markRequiredDoneForDevLogin: yönetici yoksa işlemde ON CONFLICT DO NOTHING + UPDATE; denetim işlemde yinelenmez, arada await yok. T3a."},
-  {"file":"src/setup/service.ts","function":"SetupService.rows","table":"setup_state","reason":"Adım durumu okunur, gerekirse upsert('admin','done') ON CONFLICT DO UPDATE ile yazılır; yinelenmesi sonucu değiştirmez. T3a."},
   {"file":"src/specs/repo.ts","function":"SpecRepo.signaturesOf","table":"webauthn_credential","reason":"İmza listesi yanıt için okunur. Repo T5b, servis T4a."},
   {"file":"src/transfer/bundle.ts","function":"instanceId","table":"system_flag","reason":"Al-ya-da-üret: ON CONFLICT DO NOTHING, ardından yeniden okunur. T3c."}
 ]

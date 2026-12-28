@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { problem } from '../work/env.js'
 import { body, etagOf, recEnv, type Json, type RecEnv } from './env.js'
 
@@ -26,7 +27,7 @@ describe('oturumla imza (method=session)', () => {
     expect(body(r)).toMatchObject({ signature: { by: 'ceo', versionN: 1, method: 'session', bodyHash: spec.bodyHash, signatureValid: true, credentialRevoked: false } })
     expect(w.env.db.prepare('SELECT credential_id, proof_kind, nonce IS NOT NULL AS n FROM signature WHERE spec_id = ?').get(spec.id)).toEqual({ credential_id: 'session', proof_kind: 'session', n: 1 })
     // sentinel passkey sayılmaz: etkin passkey listesi/sayısı etkilenmez
-    expect(w.env.services.identity.activeCredentialCount()).toBe(1)
+    expect(await asSystem(() => w.env.services.identity.activeCredentialCount())).toBe(1)
     const sigs = body(await w.ceo('GET', `/specs/${spec.id}/signatures`))
     expect(sigs).toMatchObject([{ versionN: 1, method: 'session', signatureValid: true, credentialRevoked: false }])
     const a = w.env.auditRows("action='signSpec'")

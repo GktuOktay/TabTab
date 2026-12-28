@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { ALL_SCOPES, call, mcpEnv, type McpEnv } from '../mcp/env.js'
 
 // WP-4 (F-102, F-103, F-64): ajan iş alımı + kilit. Gerçek SQLite + gerçek MCP taşıması.
@@ -110,11 +111,11 @@ describe('kira (lease)', () => {
     expect(renewed.isError, JSON.stringify(renewed.s)).toBe(false)
     expect(renewed.s.expiresAt).toBe('2026-11-18T10:03:00.000Z')
     // kira bitmeden iş hâlâ kilitli
-    expect(m.env.services.agentWork.expireDue()).toBe(0)
+    expect(await asSystem(() => m.env.services.agentWork.expireDue())).toBe(0)
     expect((await call(b, 'claim_issue', { issue: issue.key })).s.subcode).toBe('claim_conflict')
 
     m.env.clock.set('2026-11-18T10:05:00.000Z')
-    expect(m.env.services.agentWork.expireDue()).toBe(1)
+    expect(await asSystem(() => m.env.services.agentWork.expireDue())).toBe(1)
     expect(m.count('issue_claim', "release_reason = 'expired'")).toBe(1)
     const exp = m.env.auditRows("action='expireClaim'")
     expect(exp).toHaveLength(1)

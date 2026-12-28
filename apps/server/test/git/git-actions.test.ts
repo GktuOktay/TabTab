@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { call } from '../mcp/env.js'
 import { GitCliExecutor, UnsafeRepoConfigError } from '../../src/git/cli.js'
@@ -102,12 +103,12 @@ describe('B4 git eylemleri: ajan ister, CEO WebAuthn ile onaylar, sunucu yürüt
 
   it('bakım kipinde yazma 503, okuma çalışır; kip kapanınca yazma döner', async () => {
     const { p, ag, request } = await setup()
-    w.env.services.updates.setMaintenance(true)
+    await asSystem(() => w.env.services.updates.setMaintenance(true))
     const r = await request({ kind: 'push', branch: 'main' })
     expect([r.statusCode, problem(r).code]).toEqual([503, 'maintenance'])
     expect(r.headers['retry-after']).toBe('30')
     expect((await ag.req('GET', `/projects/${p.id}/git/actions`)).statusCode).toBe(200)
-    w.env.services.updates.setMaintenance(false)
+    await asSystem(() => w.env.services.updates.setMaintenance(false))
     expect((await request({ kind: 'push', branch: 'main' })).statusCode).toBe(201)
   })
 })
@@ -155,7 +156,7 @@ describe('B4 MCP: list_commits + request_git_action (yürütme aracı yok)', () 
     const weak = await w.client((await w.agent('mcp-weak', ['read'])).token)
     expect((await call(weak, 'request_git_action', { projectId: p.id, kind: 'push', branch: 'main', idempotencyKey: idemKey() })).isError).toBe(true)
     // bakım kipi: MCP yazma 503
-    w.env.services.updates.setMaintenance(true)
+    await asSystem(() => w.env.services.updates.setMaintenance(true))
     const m = await call(c, 'request_git_action', { projectId: p.id, kind: 'push', branch: 'main', idempotencyKey: idemKey() })
     expect(m.isError).toBe(true)
     expect(m.s, m.text).toMatchObject({ status: 503, code: 'maintenance' })

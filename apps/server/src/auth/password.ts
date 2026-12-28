@@ -1,4 +1,5 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto'
+import { assertOutsideTx } from '../db/async.js'
 
 // Parola özeti (ADR-0008): Node yerleşik `crypto.scrypt`, N=2^15, r=8, p=1, kullanıcıya özgü 16 bayt tuz, 64 bayt çıktı.
 // Biçim: `scrypt$N$r$p$tuz(b64url)$özet(b64url)`. Karşılaştırma sabit zamanlı (timingSafeEqual). Yeni bağımlılık yok.
@@ -9,6 +10,7 @@ const MAXMEM = 128 * SCRYPT.N * SCRYPT.r * 2
 
 const derive = (password: string, salt: Buffer, o: { N: number; r: number; p: number; keyLen: number }): Promise<Buffer> =>
   new Promise((ok, fail) => {
+    assertOutsideTx('scrypt')
     const opts: ScryptOptions = { N: o.N, r: o.r, p: o.p, maxmem: Math.max(MAXMEM, 128 * o.N * o.r * 2) }
     scrypt(password.normalize('NFKC'), salt, o.keyLen, opts, (err, key) => (err ? fail(err) : ok(key)))
   })

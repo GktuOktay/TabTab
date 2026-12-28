@@ -1,6 +1,7 @@
 import fastifyCookie from '@fastify/cookie'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isLoopbackHost, type Config } from '../config.js'
+import { declareAuthority } from '../db/async.js'
 import type { Services } from '../services.js'
 import { issue as issueSessionCookie } from './session-cookie.js'
 
@@ -20,24 +21,25 @@ export function assertDevLoginAllowed(config: Pick<Config, 'env' | 'host'>): voi
 export async function devLoginPlugin(app: FastifyInstance, deps: { config: Config; services: Services }): Promise<void> {
   assertDevLoginAllowed(deps.config)
   await app.register(fastifyCookie)
-  const issue = (ip: string, ua: string | undefined, reply: FastifyReply): { csrfToken: string } | null => {
+  const issue = async (ip: string, ua: string | undefined, reply: FastifyReply): Promise<{ csrfToken: string } | null> => {
     if (!LOOPBACK_IPS.has(ip)) {
       void reply.code(404).send()
       return null
     }
-    deps.services.setup.markRequiredDoneForDevLogin()
+    declareAuthority({ kind: 'public', caller: ip })
+    await deps.services.setup.markRequiredDoneForDevLogin()
     const created = deps.services.sessions.create({ ip, userAgent: ua })
     issueSessionCookie(reply, deps.config, created.id)
     reply.header('cache-control', 'no-store')
     return { csrfToken: created.csrfToken }
   }
   app.post('/dev/login', async (request, reply) => {
-    const r = issue(request.ip, request.headers['user-agent'], reply)
+    const r = await issue(request.ip, request.headers['user-agent'], reply)
     return r ? reply.send(r) : reply
   })
   // Tarayıcıdan tek adımda: adres çubuğuna yaz, oturum açılır ve ana sayfaya dönülür.
   app.get('/dev/login', async (request, reply) => {
-    const r = issue(request.ip, request.headers['user-agent'], reply)
+    const r = await issue(request.ip, request.headers['user-agent'], reply)
     return r ? reply.redirect('/') : reply
   })
 }

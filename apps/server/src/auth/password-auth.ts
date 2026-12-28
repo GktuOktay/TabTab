@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Config } from '../config.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
 import { bearerSources } from '../http/sources.js'
@@ -77,23 +78,31 @@ export class PasswordAuthService {
 
   constructor(private readonly d: PasswordAuthDeps) {}
 
-  private user(): UserRow | undefined {
-    return this.d.db.prepare("SELECT username, password_hash, failed_logins, locked_until, last_failed_at FROM ceo_user WHERE id = 'ceo'").get() as UserRow | undefined
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
   }
 
-  adminExists(): boolean {
-    return this.user()?.password_hash != null
+  private get sessions(): Async<SessionService> {
+    return asAsync(this.d.sessions)
   }
 
-  username(): string | null {
-    return this.user()?.username ?? null
+  private async user(): Promise<UserRow | undefined> {
+    return (await this.db.get("SELECT username, password_hash, failed_logins, locked_until, last_failed_at FROM ceo_user WHERE id = 'ceo'")) as UserRow | undefined
+  }
+
+  async adminExists(): Promise<boolean> {
+    return (await this.user())?.password_hash != null
+  }
+
+  async username(): Promise<string | null> {
+    return (await this.user())?.username ?? null
   }
 
   /* ---------- kurulum kodu (LAN ele geçirmeye karşı) ---------- */
 
   /** Admin yoksa kurulum kodunu (yoksa üretip) döner; varsa null. Sunucu açılışında günlüğe basılır. */
-  setupCode(): string | null {
-    if (this.adminExists()) return null
+  async setupCode(): Promise<string | null> {
+    if (await this.adminExists()) return null
     if (this.setupCodeValue === null) {
       this.setupCodeValue = randomBytes(10).toString('hex').replace(/(.{5})(?=.)/g, '$1-')
       this.writeCodeFile(this.setupCodeValue)
@@ -127,24 +136,24 @@ export class PasswordAuthService {
   }
 
   /** `ceo_user`, `agent_token` ve `project` tablolarında satır yok. */
-  private databaseEmpty(): boolean {
-    return (this.d.db.prepare('SELECT CASE WHEN EXISTS(SELECT 1 FROM ceo_user) OR EXISTS(SELECT 1 FROM agent_token) OR EXISTS(SELECT 1 FROM project) THEN 0 ELSE 1 END AS e').get() as { e: number }).e === 1
+  private async databaseEmpty(): Promise<boolean> {
+    return ((await this.db.get('SELECT CASE WHEN EXISTS(SELECT 1 FROM ceo_user) OR EXISTS(SELECT 1 FROM agent_token) OR EXISTS(SELECT 1 FROM project) THEN 0 ELSE 1 END AS e')) as { e: number }).e === 1
   }
 
   /** Tek karar (spec-0025): veritabanı boş VE adres izinli. Kurulum durumu ve `setupAccess` bunu kullanır. */
-  codelessSetup(policy: SetupPolicy, ip: string, socketIp: string): boolean {
-    return this.databaseEmpty() && setupSourceAllowed(policy, ip, socketIp)
+  async codelessSetup(policy: SetupPolicy, ip: string, socketIp: string): Promise<boolean> {
+    return (await this.databaseEmpty()) && setupSourceAllowed(policy, ip, socketIp)
   }
 
-  private codeMatches(code: string | undefined): boolean {
-    const want = this.setupCode()
+  private async codeMatches(code: string | undefined): Promise<boolean> {
+    const want = await this.setupCode()
     return code !== undefined && want !== null && safeEqual(code.trim().toLowerCase(), want)
   }
 
   /** İlk admin için erişim: admin yok VE (kodsuz kurulum ya da doğru kurulum kodu). Aksi neden kodu döner. */
-  setupAccess(policy: SetupPolicy, ip: string, socketIp: string, code: string | undefined): 'ok' | 'admin_exists' | 'code_required' {
-    if (this.adminExists()) return 'admin_exists'
-    return this.codelessSetup(policy, ip, socketIp) || this.codeMatches(code) ? 'ok' : 'code_required'
+  async setupAccess(policy: SetupPolicy, ip: string, socketIp: string, code: string | undefined): Promise<'ok' | 'admin_exists' | 'code_required'> {
+    if (await this.adminExists()) return 'admin_exists'
+    return (await this.codelessSetup(policy, ip, socketIp)) || (await this.codeMatches(code)) ? 'ok' : 'code_required'
   }
 
   /* ---------- ilk süper admin ---------- */
@@ -156,17 +165,18 @@ export class PasswordAuthService {
     const hash = await hashPassword(input.password)
     const now = this.d.clock.nowIso()
     const recovery = newRecoveryKey()
-    const created = this.d.db
-      .transaction(() => {
-        if (this.adminExists()) throw new AppError(409, 'admin_exists', 'Admin exists', 'The super admin already exists.')
-        if (!this.databaseEmpty() && !this.codeMatches(input.setupCode)) throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
-        this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
-        this.d.db.prepare("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL, recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'").run(input.username, hash, now, recovery.hash, now)
-        const s = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
-        this.d.audit.append({ principal: { kind: 'ceo' }, action: 'createSuperAdmin', recordType: 'ceo_user', recordId: 'ceo', summary: 'Süper admin oluşturuldu', requestId: ctx.requestId, payload: { username: input.username, recoveryKeyIssued: true } }, { anchor: true })
+    const created = await this.db.tx(
+      async () => {
+        if (await this.adminExists()) throw new AppError(409, 'admin_exists', 'Admin exists', 'The super admin already exists.')
+        if (!(await this.databaseEmpty()) && !(await this.codeMatches(input.setupCode))) throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
+        await this.db.run("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING", [now])
+        await this.db.run("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL, recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", [input.username, hash, now, recovery.hash, now])
+        const s = await this.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
+        await this.d.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createSuperAdmin', recordType: 'ceo_user', recordId: 'ceo', summary: 'Süper admin oluşturuldu', requestId: ctx.requestId, payload: { username: input.username, recoveryKeyIssued: true } }, { anchor: true })
         return s
-      })
-      .immediate()
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
     this.setupCodeValue = null
     this.removeCodeFile()
     return { ...created, recoveryKey: recovery.key }
@@ -185,23 +195,45 @@ export class PasswordAuthService {
   }
 
   /** Hata sayacını artırır; eşik aşıldıysa geri çekilmeli kilit koyar (başarısız deneme sızdırmaz, tek tip 401). */
-  private recordFailure(u: UserRow | undefined, ctx: RequestCtx, via: string): void {
-    if (!u) return
+  private async recordFailure(ctx: RequestCtx, via: string): Promise<void> {
+    let alarmError: { error: unknown } | null = null
+    await this.db.tx(
+      async () => {
+        alarmError = await this.countFailure(ctx, via)
+      },
+      { aux: true },
+    )
+    // Sayaç ve kilit COMMIT oldu; bildirim hatası ancak şimdi çağırana gider.
+    if (alarmError) throw (alarmError as { error: unknown }).error
+  }
+
+  private async countFailure(ctx: RequestCtx, via: string): Promise<{ error: unknown } | null> {
+    const u = await this.user()
+    if (!u) return null
     const nowIso = this.d.clock.nowIso()
     const now = Date.parse(nowIso)
     const stale = u.last_failed_at !== null && now - Date.parse(u.last_failed_at) > RESET_AFTER_MS
     const failed = (stale ? 0 : u.failed_logins) + 1
     const lock = failed >= LOCK_AFTER ? new Date(now + Math.min(LOCK_BASE_MS * 2 ** (failed - LOCK_AFTER), LOCK_MAX_MS)).toISOString() : null
-    this.d.db.prepare("UPDATE ceo_user SET failed_logins = ?, locked_until = ?, last_failed_at = ? WHERE id = 'ceo'").run(failed, lock, nowIso)
-    if (failed === LOCK_AFTER) {
-      this.d.audit.append({ principal: { kind: 'ceo' }, action: 'loginLocked', recordType: 'session', recordId: 'ceo', summary: 'Art arda başarısız giriş: hesap geçici kilitlendi', requestId: ctx.requestId, payload: { via, failed } })
-      this.d.notifications.notify({ event: 'audit_alarm', title: 'Art arda başarısız giriş denemesi', meta: `${failed} hata; geçici kilit`, toPath: '/ayarlar/guvenlik' })
+    await this.db.run("UPDATE ceo_user SET failed_logins = ?, locked_until = ?, last_failed_at = ? WHERE id = 'ceo'", [failed, lock, nowIso])
+    if (failed !== LOCK_AFTER) return null
+    try {
+      await this.db.tx(
+        async () => {
+          await this.d.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'loginLocked', recordType: 'session', recordId: 'ceo', summary: 'Art arda başarısız giriş: hesap geçici kilitlendi', requestId: ctx.requestId, payload: { via, failed } })
+          await this.d.notifications.notifyAsync({ event: 'audit_alarm', title: 'Art arda başarısız giriş denemesi', meta: `${failed} hata; geçici kilit`, toPath: '/ayarlar/guvenlik' })
+        },
+        { aux: true },
+      )
+      return null
+    } catch (error) {
+      return { error }
     }
   }
 
   /** Kullanıcı adı + parola. Her başarısızlık aynı `401` (kullanıcı adı oracle'ı yok); kilitliyse `429`. */
   async login(input: { username: string; password: string }, previousSession: string | null, ctx: RequestCtx): Promise<CreatedSession> {
-    const u = this.user()
+    const u = await this.user()
     this.assertNotLocked(u)
     // Kapalı parolada da sahte doğrulama koşar: yanıt süresi kullanıcı adını ya da kapalı olduğunu sızdırmaz.
     const known = u?.password_hash != null && u.password_hash !== DISABLED_HASH && u.username !== null && u.username === input.username.trim().toLowerCase()
@@ -210,34 +242,39 @@ export class PasswordAuthService {
     else await dummyVerify(input.password)
     if (!ok) {
       // Yanlış kullanıcı adı da sayaca girer: tek hesaplı sistemde deneme sezmek parola denemesi kadar tehlikelidir.
-      this.d.db.transaction(() => this.recordFailure(this.user(), ctx, 'password')).immediate()
+      await this.recordFailure(ctx, 'password')
       throw unauthenticated()
     }
-    return this.d.db
-      .transaction(() => {
-        this.assertUnchanged(u!.password_hash)
-        this.d.db.prepare("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'").run()
-        if (previousSession) this.d.sessions.revoke(previousSession)
-        const s = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
-        this.d.audit.append({ principal: { kind: 'ceo' }, action: 'login', recordType: 'session', recordId: 'password', summary: 'CEO girişi (parola)', requestId: ctx.requestId })
+    return this.db.tx(
+      async () => {
+        await this.assertStillAllowed(u!.password_hash)
+        await this.db.run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
+        if (previousSession) await this.sessions.revoke(previousSession)
+        const s = await this.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
+        await this.d.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'login', recordType: 'session', recordId: 'password', summary: 'CEO girişi (parola)', requestId: ctx.requestId })
         return s
-      })
-      .immediate()
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
   }
 
-  /** scrypt sürerken parola kapatıldıysa ya da değiştiyse (`reset-password`) istek düşer; yazma işleminin içinde çağrılır. */
-  private assertUnchanged(hash: string | null | undefined): void {
-    if (this.user()?.password_hash !== hash) throw unauthenticated()
+  /** scrypt sürerken parola kapatıldıysa ya da değiştiyse (`reset-password`) ya da hesap kilitlendiyse istek düşer; yazma işleminin içinde çağrılır. */
+  private async assertStillAllowed(hash: string | null | undefined): Promise<void> {
+    const u = await this.user()
+    if (u?.password_hash !== hash) throw unauthenticated()
+    this.assertNotLocked(u)
   }
 
   /** Oturumlu işlemler için parola yeniden doğrulaması (passkey ekleme). Başarısızlık sayaca girer. */
   async reauth(password: string, ctx: RequestCtx): Promise<void> {
-    const u = this.user()
+    const u = await this.user()
     this.assertNotLocked(u)
     if (u?.password_hash == null || !(await verifyPassword(password, u.password_hash))) {
-      this.d.db.transaction(() => this.recordFailure(this.user(), ctx, 'reauth')).immediate()
+      await this.recordFailure(ctx, 'reauth')
       throw unauthenticated()
     }
+    // scrypt sürerken yanlış denemeler hesabı kilitlemiş olabilir: sıraya girip kilidi yeniden okur.
+    await this.db.tx(async () => this.assertNotLocked(await this.user()), { aux: true })
   }
 
   /* ---------- parola değiştirme / sıfırlama ---------- */
@@ -245,29 +282,30 @@ export class PasswordAuthService {
   /** Ayarlar > Güvenlik: mevcut parola şart; başarıda diğer oturumlar düşer. */
   async changePassword(input: { currentPassword: string; newPassword: string }, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<void> {
     if (!principal.sessionId) throw unauthenticated()
-    const verifiedHash = this.user()?.password_hash
+    const verifiedHash = (await this.user())?.password_hash
     await this.reauth(input.currentPassword, ctx)
-    const username = this.username() ?? undefined
+    const username = (await this.username()) ?? undefined
     const issue = passwordIssue(input.newPassword, username)
     if (issue) throw invalid('newPassword', issue)
     if (input.newPassword === input.currentPassword) throw invalid('newPassword', 'same_as_current')
     const hash = await hashPassword(input.newPassword)
     const now = this.d.clock.nowIso()
     const sessionId = principal.sessionId
-    this.d.db
-      .transaction(() => {
-        this.assertUnchanged(verifiedHash)
-        this.d.db.prepare("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL WHERE id = 'ceo'").run(hash, now)
-        const dropped = this.d.sessions.revokeAll(sessionId)
-        this.d.audit.append({ principal, action: 'changePassword', recordType: 'ceo_user', recordId: 'ceo', summary: 'Parola değiştirildi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
-      })
-      .immediate()
+    await this.db.tx(
+      async () => {
+        await this.assertStillAllowed(verifiedHash)
+        await this.db.run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL WHERE id = 'ceo'", [hash, now])
+        const dropped = await this.sessions.revokeAll(sessionId)
+        await this.d.audit.appendAsync({ principal, action: 'changePassword', recordType: 'ceo_user', recordId: 'ceo', summary: 'Parola değiştirildi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
   }
 
   /* ---------- kurtarma anahtarı (spec-0025) ---------- */
 
-  recoveryKeyStatus(): { exists: boolean; createdAt?: string } {
-    const r = this.d.db.prepare("SELECT recovery_key_created_at AS at FROM ceo_user WHERE id = 'ceo' AND recovery_key_hash IS NOT NULL").get() as { at: string } | undefined
+  async recoveryKeyStatus(): Promise<{ exists: boolean; createdAt?: string }> {
+    const r = (await this.db.get("SELECT recovery_key_created_at AS at FROM ceo_user WHERE id = 'ceo' AND recovery_key_hash IS NOT NULL")) as { at: string } | undefined
     return r ? { exists: true, createdAt: r.at } : { exists: false }
   }
 
@@ -275,37 +313,37 @@ export class PasswordAuthService {
   async createRecoveryKey(password: string, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<{ recoveryKey: string; createdAt: string }> {
     const sessionId = principal.sessionId
     if (!sessionId) throw unauthenticated()
-    const verifiedHash = this.user()?.password_hash
+    const verifiedHash = (await this.user())?.password_hash
     await this.reauth(password, ctx)
     const createdAt = this.d.clock.nowIso()
     const recovery = newRecoveryKey()
-    this.d.db
-      .transaction(() => {
-        this.assertUnchanged(verifiedHash)
-        if (!this.d.sessions.streamState(sessionId).valid) throw unauthenticated()
-        const renewed = this.recoveryKeyStatus().exists
-        this.d.db.prepare("UPDATE ceo_user SET recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'").run(recovery.hash, createdAt)
-        this.d.audit.append({ principal, action: 'recoveryKeyCreated', recordType: 'ceo_user', recordId: 'ceo', summary: 'Kurtarma anahtarı oluşturuldu', requestId: ctx.requestId, payload: { renewed } }, { anchor: true })
-        this.d.notifications.notify({ event: 'audit_alarm', title: 'Yeni kurtarma anahtarı oluşturuldu. Siz yapmadıysanız parolanızı değiştirin ve anahtarı yenileyin.', toPath: '/ayarlar/guvenlik' })
-      })
-      .immediate()
+    await this.db.tx(
+      async () => {
+        await this.assertStillAllowed(verifiedHash)
+        if (!(await this.sessions.streamState(sessionId)).valid) throw unauthenticated()
+        const renewed = (await this.recoveryKeyStatus()).exists
+        await this.db.run("UPDATE ceo_user SET recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", [recovery.hash, createdAt])
+        await this.d.audit.appendAsync({ principal, action: 'recoveryKeyCreated', recordType: 'ceo_user', recordId: 'ceo', summary: 'Kurtarma anahtarı oluşturuldu', requestId: ctx.requestId, payload: { renewed } }, { anchor: true })
+        await this.d.notifications.notifyAsync({ event: 'audit_alarm', title: 'Yeni kurtarma anahtarı oluşturuldu. Siz yapmadıysanız parolanızı değiştirin ve anahtarı yenileyin.', toPath: '/ayarlar/guvenlik' })
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
     return { recoveryKey: recovery.key, createdAt }
   }
 
   /** Host CLI `reset-password`: tek kullanımlık kod (10 dk). Önceki kullanılmamış kodlar geçersiz olur; aynı işlemde parola kapanır, oturumlar sonlanır. */
-  issueResetCode(): { code: string; expiresAt: string } {
+  async issueResetCode(): Promise<{ code: string; expiresAt: string }> {
     const code = generateCode()
     const now = this.d.clock.nowIso()
     const expiresAt = new Date(Date.parse(now) + RESET_TTL_MS).toISOString()
-    this.d.db
-      .transaction(() => {
-        if (!this.user()?.password_hash) throw new Error('süper admin yok')
-        this.d.db.prepare('UPDATE password_reset_code SET used_at = ? WHERE used_at IS NULL').run(now)
-        this.d.db.prepare('INSERT INTO password_reset_code (code_hash, created_at, expires_at) VALUES (?, ?, ?)').run(codeHash(`pwreset:${code}`), now, expiresAt)
-        this.d.db.prepare("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'").run(DISABLED_HASH, now)
-        this.d.sessions.revokeAll()
-      })
-      .immediate()
+    // CLI bunu kendi işleminin içinde çağırır: iç işlemde `critical` istenemez.
+    await this.db.tx(async () => {
+      if (!(await this.user())?.password_hash) throw new Error('süper admin yok')
+      await this.db.run('UPDATE password_reset_code SET used_at = ? WHERE used_at IS NULL', [now])
+      await this.db.run('INSERT INTO password_reset_code (code_hash, created_at, expires_at) VALUES (?, ?, ?)', [codeHash(`pwreset:${code}`), now, expiresAt])
+      await this.db.run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'", [DISABLED_HASH, now])
+      await this.sessions.revokeAll()
+    })
     return { code, expiresAt }
   }
 
@@ -313,37 +351,38 @@ export class PasswordAuthService {
   async resetPassword(input: { code: string; newPassword: string }, ctx: RequestCtx): Promise<{ recoveryKey: string }> {
     const canonical = normalizeCode(input.code)
     const want = canonical === null ? null : codeHash(`pwreset:${canonical}`)
-    const now = this.d.clock.nowIso()
-    const rows = this.d.db.prepare('SELECT code_hash FROM password_reset_code WHERE used_at IS NULL AND expires_at > ?').all(now) as Array<{ code_hash: string }>
+    const rows = (await this.db.all('SELECT code_hash FROM password_reset_code WHERE used_at IS NULL AND expires_at > ?', [this.d.clock.nowIso()])) as Array<{ code_hash: string }>
     let found: string | null = null
     for (const r of rows) if (want !== null && safeEqual(r.code_hash, want)) found = r.code_hash
     const keyHash = canonical === null ? null : recoveryHash(canonical)
-    const current = (this.d.db.prepare("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'").get() as { h: string | null } | undefined)?.h
+    const current = ((await this.db.get("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'")) as { h: string | null } | undefined)?.h
     const byKey = keyHash !== null && current != null && safeEqual(current, keyHash)
     if (found === null && !byKey) throw unauthenticated()
-    if (!this.adminExists()) throw unauthenticated()
-    const issue = passwordIssue(input.newPassword, this.username() ?? undefined)
+    if (!(await this.adminExists())) throw unauthenticated()
+    const issue = passwordIssue(input.newPassword, (await this.username()) ?? undefined)
     if (issue) throw invalid('newPassword', issue)
     const hash = await hashPassword(input.newPassword)
     const recovery = newRecoveryKey()
-    this.d.db
-      .transaction(() => {
-        // Tüketim koşulludur: aynı anahtar ya da kodla yarışan ikinci istek burada düşer.
+    await this.db.tx(
+      async () => {
+        const now = this.d.clock.nowIso()
+        // Tüketim koşulludur: aynı anahtar ya da kodla yarışan ikinci istek burada düşer. Saat burada okunur: scrypt sırasında süresi dolan kod reddedilir.
         const consumed = byKey
-          ? this.d.db.prepare("UPDATE ceo_user SET recovery_key_hash = NULL WHERE id = 'ceo' AND recovery_key_hash = ?").run(keyHash)
-          : this.d.db.prepare('UPDATE password_reset_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, found, now)
+          ? await this.db.run("UPDATE ceo_user SET recovery_key_hash = NULL WHERE id = 'ceo' AND recovery_key_hash = ?", [keyHash])
+          : await this.db.run('UPDATE password_reset_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?', [now, found, now])
         if (consumed.changes !== 1) throw unauthenticated()
-        this.d.db.prepare('UPDATE password_reset_code SET used_at = ? WHERE used_at IS NULL').run(now)
-        this.d.db.prepare("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL, recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'").run(hash, now, recovery.hash, now)
-        const dropped = this.d.sessions.revokeAll()
-        this.d.audit.append({ principal: { kind: 'ceo' }, action: 'passwordReset', recordType: 'ceo_user', recordId: 'ceo', summary: `Parola sıfırlandı (${byKey ? 'kurtarma anahtarı' : 'host kodu'}); tüm oturumlar düştü`, requestId: ctx.requestId, payload: { sessionsRevoked: dropped, via: byKey ? 'key' : 'code', recoveryKeyIssued: true } }, { anchor: true })
-        this.d.notifications.notify(
+        await this.db.run('UPDATE password_reset_code SET used_at = ? WHERE used_at IS NULL', [now])
+        await this.db.run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL, recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", [hash, now, recovery.hash, now])
+        const dropped = await this.sessions.revokeAll()
+        await this.d.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'passwordReset', recordType: 'ceo_user', recordId: 'ceo', summary: `Parola sıfırlandı (${byKey ? 'kurtarma anahtarı' : 'host kodu'}); tüm oturumlar düştü`, requestId: ctx.requestId, payload: { sessionsRevoked: dropped, via: byKey ? 'key' : 'code', recoveryKeyIssued: true } }, { anchor: true })
+        await this.d.notifications.notifyAsync(
           byKey
             ? { event: 'recovery_used', title: 'Parola, kurtarma anahtarıyla sıfırlandı. Siz yapmadıysanız parolanızı değiştirin ve anahtarı yenileyin.', toPath: '/ayarlar/guvenlik' }
             : { event: 'recovery_used', title: 'Parola sıfırlama kodu kullanıldı', meta: 'Tüm oturumlar düştü', toPath: '/ayarlar/guvenlik' },
         )
-      })
-      .immediate()
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
     return { recoveryKey: recovery.key }
   }
 }

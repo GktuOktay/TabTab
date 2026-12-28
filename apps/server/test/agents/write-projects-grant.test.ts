@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { call, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, problem } from '../work/env.js'
 
@@ -113,7 +114,7 @@ describe('AC-2 verme yolları ve eski kod', () => {
     m = await mcpEnv()
     const a = await m.agent('old', ['read'])
     m.env.db.prepare('UPDATE agent_token SET scopes = ? WHERE id = ?').run(JSON.stringify(['read', 'write:future']), a.tokenId)
-    const r = m.env.services.agents.authenticateBearer(a.token, 'mcp')
+    const r = await asSystem(() => m.env.services.agents.authenticateBearer(a.token, 'mcp'))
     expect(r).toMatchObject({ ok: false, reason: 'corrupt_grant' })
     const http = await a.req('GET', '/projects')
     expect(http.statusCode).toBe(401)

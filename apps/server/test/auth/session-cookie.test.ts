@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import type { LightMyRequestResponse } from 'fastify'
 import { loadConfig } from '../../src/config.js'
 import { hasSessionCookie, sessionCandidates, sessionCookiePolicy, tooManySessionValues } from '../../src/auth/session-cookie.js'
@@ -51,7 +52,7 @@ describe('AC-1 yerel kip: verme noktaları', () => {
     const enrolled = await e.enroll()
     expect(enrolled.session.cookie).toMatch(/^[A-Za-z0-9_-]{43}$/)
     const e2 = local()
-    const { code } = e2.services.codes.issue('enroll')
+    const { code } = await asSystem(() => e2.services.codes.issue('enroll'))
     const o = (await e2.req('POST', '/auth/register/options', { body: { enrollCode: code } })).json() as { nonce: string; options: { challenge: string } }
     const auth = new FakeAuthenticator({ origin: e2.config.origin, rpId: e2.config.rpId })
     expectLocal(await e2.req('POST', '/auth/register/verify', { body: { nonce: o.nonce, attestation: auth.attestation(o.options.challenge) } }), 'tt_sid_7300')
@@ -263,7 +264,7 @@ describe('AC-7 yeniden verme ve iptal', () => {
     const e2 = local()
     const { session: s1 } = await e2.enroll()
     // passkey kaydı veritabanını boş olmaktan çıkarır: kurulum kodu şart (spec-0025)
-    const s2 = (await e2.setupAdmin({ setupCode: e2.services.password.setupCode()! })).session!
+    const s2 = (await e2.setupAdmin({ setupCode: (await asSystem(() => e2.services.password.setupCode()))! })).session!
     expect((await e2.req('GET', '/me', { session: s1 })).statusCode).toBe(200)
     expect((await e2.req('GET', '/me', { session: s2 })).statusCode).toBe(200)
   })
@@ -275,7 +276,7 @@ describe('A-1 enroll ve dev-login önceki geçerli oturumu iptal etmez (istek ö
   it.each([LOCAL, NET])('%s: register/verify (ilk passkey)', async (origin) => {
     const e = env({ TABTAB_ORIGIN: origin })
     const first = (await e.setupAdmin()).session!
-    const { code } = e.services.codes.issue('enroll')
+    const { code } = await asSystem(() => e.services.codes.issue('enroll'))
     const o = await e.req('POST', '/auth/register/options', { session: first, body: { enrollCode: code } })
     expect(o.statusCode, o.body).toBe(200)
     const { nonce, options } = o.json() as { nonce: string; options: { challenge: string } }
