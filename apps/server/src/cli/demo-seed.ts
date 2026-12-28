@@ -95,7 +95,9 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   // Passkey taklidi: yalnız bu süreçte, yalnız bu servis örneğinde (üretimde bu dosya çalışmaz).
   ;(s.identity as unknown as { verifyBound: () => Promise<{ credentialId: string }> }).verifyBound = async () => ({ credentialId: DEMO_CRED })
-  d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), null)
+  // Demo passkey satırı iptallidir; kimlik koşulu da aynı sahte doğrulayıcıyla karşılanır.
+  ;(s.identity as unknown as { isKnownCredential: (id: string) => Promise<boolean> }).isKnownCredential = async (id) => id === DEMO_CRED
+  d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString())
 
   const ceo: Principal = { kind: 'ceo', sessionId: 'demo-seed', customerView: false }
   // Token kimlikleri gerçek biçimde (ULID) olmalı: yanıt sözleşmesi `gateTokens` için ULID ister; aynı ajan+sonek hep aynı kimlik.
@@ -328,8 +330,6 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const dep = await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('TTB').id, type: 'deploy', action: 'Prototipi iç ağdaki test sunucusuna yükle', impact: 'Yalnız iç ağ; geri alınabilir.', reversible: true, evidence: ['Derleme geçti'] } as never))
   tick(30)
   await asCli(() => s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row)))
-  // Karar yazımı etkin passkey ister; örnek anahtar tohumlama bitince iptal edilir.
-  d.db.prepare('UPDATE webauthn_credential SET revoked_at = created_at WHERE id = ?').run(DEMO_CRED)
   at(0.1, 16)
   s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never)
   s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never)
