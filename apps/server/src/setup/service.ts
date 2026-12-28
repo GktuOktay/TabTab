@@ -10,6 +10,7 @@ import { AgeCli, BackupToolError } from '../backup/age.js'
 import { listFileShas, parseBackupName, type BackupKind } from '../backup/archive.js'
 import { BackupService } from '../backup/service.js'
 import type { Config } from '../config.js'
+import { asyncOf, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { AppError } from '../http/problem.js'
 import { evaluateProxyTrust } from '../http/proxy-guard.js'
@@ -85,6 +86,10 @@ export class SetupService {
 
   constructor(private readonly d: SetupDeps) {}
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
   private get production(): boolean {
     return this.d.config.env === 'production'
   }
@@ -94,23 +99,23 @@ export class SetupService {
   }
 
   /** Kayıtlı (isteğe bağlı) passkey sayısı. */
-  credentialCount(): number {
-    return (this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
+  async credentialCount(): Promise<number> {
+    return this.count('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL')
   }
 
   /** Süper admin (parola kullanıcısı) oluşturuldu mu (ADR-0008). */
-  adminExists(): boolean {
-    return this.d.db.prepare("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL").get() !== undefined
+  async adminExists(): Promise<boolean> {
+    return (await this.db.get("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL")) !== undefined
   }
 
   /** Süper admin oluşturulmadan önce kimliksiz erişim (yalnız durum ve ortam kontrolü okuması). */
-  preAdmin(): boolean {
-    return !this.adminExists()
+  async preAdmin(): Promise<boolean> {
+    return !(await this.adminExists())
   }
 
   /** `POST /auth/setup-admin` başarıda `admin` adımını kapatır (denetim satırı admin oluşturma kaydıdır). */
-  markAdminDone(): void {
-    this.d.db.transaction(() => this.upsert('admin', 'done', null)).immediate()
+  async markAdminDone(): Promise<void> {
+    await this.db.tx(() => this.upsert('admin', 'done', null))
   }
 
   /* ---------- ortam kontrolü ---------- */
@@ -195,10 +200,10 @@ export class SetupService {
   }
 
   /** Son `backup` iş kaydının ayrıntısı, yalnız en yeni yedeği gösteriyorsa (konsoldan sonradan aynı adla yazılan yedeği göstermez). Ad/yol ve hata metni dışarı çıkmaz. */
-  private lastJobFor(newest: { name: string; mtime: number } | undefined): { filesMissing: number; reason: string | null } | null {
+  private async lastJobFor(newest: { name: string; mtime: number } | undefined): Promise<{ filesMissing: number; reason: string | null } | null> {
     if (newest === undefined) return null
     const { name } = newest
-    const row = this.d.db.prepare("SELECT detail, finished_at FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1").get() as { detail: string | null; finished_at: string | null } | undefined
+    const row = (await this.db.get("SELECT detail, finished_at FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1")) as { detail: string | null; finished_at: string | null } | undefined
     if (!row?.detail) return null
     const finished = Date.parse(row.finished_at ?? '')
     if (newest.mtime > finished + 1000) return null
@@ -218,7 +223,7 @@ export class SetupService {
     const files = this.backupEntries(dir)
     const newest = this.lastRun(files)
     const fulls = files.filter((f) => f.kind === 'full')
-    const job = this.lastJobFor(newest)
+    const job = await this.lastJobFor(newest)
     const reason = job?.reason
     const problem = reason === 'no_space' || reason === 'too_large' || reason === 'files_failed' ? reason : job !== null && job.filesMissing > 0 ? ('files_missing' as const) : null
     const recipientPresent = this.recipientPresent()
@@ -274,19 +279,19 @@ export class SetupService {
         rmSync(dir, { recursive: true, force: true })
       }
     }
-    this.audit(principal, 'testBackup', 'backup', `Test yedeği: ${result.ok ? 'başarılı' : result.code}`, { ok: result.ok, code: result.code }, requestId)
+    await this.audit(principal, 'testBackup', 'backup', `Test yedeği: ${result.ok ? 'başarılı' : result.code}`, { ok: result.ok, code: result.code }, requestId)
     return result
   }
 
   /* ---------- durum ---------- */
 
-  private rows(): Map<StepId, Row> {
-    const all = this.d.db.prepare('SELECT step_id, status, data_json, completed_at FROM setup_state').all() as Row[]
+  private async rows(): Promise<Map<StepId, Row>> {
+    const all = (await this.db.all('SELECT step_id, status, data_json, completed_at FROM setup_state')) as Row[]
     return new Map(all.map((r) => [r.step_id, r]))
   }
 
-  private count(sql: string): number {
-    return (this.d.db.prepare(sql).get() as { c: number }).c
+  private async count(sql: string): Promise<number> {
+    return ((await this.db.get(sql)) as { c: number }).c
   }
 
   private async verify(id: StepId, rows: Map<StepId, Row>): Promise<boolean | null> {
@@ -298,9 +303,9 @@ export class SetupService {
       case 'yedek':
         return (await this.backup()).ok
       case 'proje':
-        return this.count('SELECT COUNT(*) AS c FROM project') > 0
+        return (await this.count('SELECT COUNT(*) AS c FROM project')) > 0
       case 'ajan':
-        return this.count('SELECT COUNT(*) AS c FROM agent_token WHERE last_used_at IS NOT NULL') > 0
+        return (await this.count('SELECT COUNT(*) AS c FROM agent_token WHERE last_used_at IS NOT NULL')) > 0
       case 'penpot': {
         const r = rows.get('penpot')
         return r ? typeof (JSON.parse(r.data_json) as Record<string, unknown>).penpotUrl === 'string' : false
@@ -311,7 +316,7 @@ export class SetupService {
   }
 
   async status(): Promise<z.infer<typeof SetupStatus>> {
-    const rows = this.rows()
+    const rows = await this.rows()
     const steps: Array<z.infer<typeof SetupStep>> = []
     for (const def of STEP_DEFS) {
       const r = rows.get(def.id)
@@ -329,9 +334,9 @@ export class SetupService {
       })
     }
     const doneCount = steps.filter((s) => s.status === 'done').length
-    const credentialCount = this.credentialCount()
+    const credentialCount = await this.credentialCount()
     return {
-      phase: this.adminExists() ? 'ready' : 'pre-admin',
+      phase: (await this.adminExists()) ? 'ready' : 'pre-admin',
       complete: steps.filter((s) => s.required).every((s) => s.status !== 'pending'),
       percent: Math.floor((doneCount * 100) / steps.length),
       nextStep: steps.find((s) => s.status === 'pending')?.id ?? null,
@@ -343,26 +348,23 @@ export class SetupService {
 
   /* ---------- yazma ---------- */
 
-  private audit(principal: Principal, action: string, recordType: string, summary: string, payload: Record<string, unknown>, requestId?: string, recordId = 'setup'): void {
-    this.d.db
-      .transaction(() => {
-        this.d.audit.append({ principal, action, recordType, recordId, summary, payload, ...(requestId ? { requestId } : {}) })
-      })
-      .immediate()
+  private async audit(principal: Principal, action: string, recordType: string, summary: string, payload: Record<string, unknown>, requestId?: string, recordId = 'setup'): Promise<void> {
+    await this.db.tx(async () => {
+      await this.d.audit.appendAsync({ principal, action, recordType, recordId, summary, payload, ...(requestId ? { requestId } : {}) })
+    })
   }
 
-  private upsert(id: StepId, status: Row['status'], data: Record<string, unknown> | null): void {
+  private async upsert(id: StepId, status: Row['status'], data: Record<string, unknown> | null): Promise<void> {
     const now = this.d.clock.nowIso()
-    const cur = this.rows().get(id)
+    const cur = (await this.rows()).get(id)
     const merged = data ?? (cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {})
     const json = JSON.stringify(merged)
     if (json.length > DATA_MAX) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data', message: 'too_large' }] })
-    this.d.db
-      .prepare(
-        `INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (step_id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json, updated_at = excluded.updated_at, completed_at = excluded.completed_at`,
-      )
-      .run(id, status, json, now, status === 'pending' ? null : now)
+    await this.db.run(
+      `INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (step_id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json, updated_at = excluded.updated_at, completed_at = excluded.completed_at`,
+      [id, status, json, now, status === 'pending' ? null : now],
+    )
   }
 
   private def(id: string): StepDef {
@@ -376,49 +378,45 @@ export class SetupService {
    * CEO önizlemesi sihirbaza düşmesin. Sihirbaz (/baslangic) ve Ayarlar'daki kurulum ekranı erişilebilir kalır.
    * Üretimde ve development dışında hiçbir şey yazmaz.
    */
-  markRequiredDoneForDevLogin(): void {
+  async markRequiredDoneForDevLogin(): Promise<void> {
     if (this.d.config.env !== 'development') return
     // Dev-login oturumu da imza atabilsin (`signatureValid` süper admin kaydı ister): kullanılamaz parolalı yer tutucu admin.
     // Parola girişi bu kayıtla çalışmaz (özet biçimi geçersiz); gerçek parola için host CLI `reset-password`.
-    if (!this.adminExists()) {
-      const now = this.d.clock.nowIso()
-      this.d.db.transaction(() => {
-        this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
-        this.d.db.prepare("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(DISABLED_HASH, now)
-      }).immediate()
-    }
-    const rows = this.rows()
-    if (rows.get('admin')?.status !== 'done') this.upsert('admin', 'done', null)
+    await this.db.tx(async () => {
+      if (!(await this.adminExists())) {
+        const now = this.d.clock.nowIso()
+        await this.db.run("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING", [now])
+        await this.db.run("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", [DISABLED_HASH, now])
+      }
+      const rows = await this.rows()
+      if (rows.get('admin')?.status !== 'done') await this.upsert('admin', 'done', null)
+    })
   }
 
   /** Adımı sunucuda yeniden doğrular ve tamamlar (istemcinin "doğrulandı" demesi yetmez). */
   async complete(principal: Principal, id: string, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
-    const rows = this.rows()
+    const rows = await this.rows()
     if (def.id === 'bitti') {
       const st = await this.status()
       if (!st.complete) throw conflict('step_not_verified', 'Gerekli adımlar bitmeden kurulum bitirilemez.')
     } else if ((await this.verify(def.id, rows)) === false) {
       throw conflict('step_not_verified', 'Adım doğrulanamadı; önce eksikleri giderin.')
     }
-    this.d.db
-      .transaction(() => {
-        this.upsert(def.id, 'done', null)
-        this.d.audit.append({ principal, action: 'completeSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı tamamlandı: ${def.id}`, payload: { step: def.id }, ...(requestId ? { requestId } : {}) })
-      })
-      .immediate()
+    await this.db.tx(async () => {
+      await this.upsert(def.id, 'done', null)
+      await this.d.audit.appendAsync({ principal, action: 'completeSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı tamamlandı: ${def.id}`, payload: { step: def.id }, ...(requestId ? { requestId } : {}) })
+    })
     return this.status()
   }
 
   async skip(principal: Principal, id: string, reason: string | undefined, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
     if (!def.skippable) throw conflict('step_not_skippable', 'Bu adım atlanamaz.')
-    this.d.db
-      .transaction(() => {
-        this.upsert(def.id, 'skipped', null)
-        this.d.audit.append({ principal, action: 'skipSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı atlandı: ${def.id}`, payload: { step: def.id, ...(reason ? { reason } : {}) }, ...(requestId ? { requestId } : {}) })
-      })
-      .immediate()
+    await this.db.tx(async () => {
+      await this.upsert(def.id, 'skipped', null)
+      await this.d.audit.appendAsync({ principal, action: 'skipSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı atlandı: ${def.id}`, payload: { step: def.id, ...(reason ? { reason } : {}) }, ...(requestId ? { requestId } : {}) })
+    })
     return this.status()
   }
 
@@ -437,15 +435,18 @@ export class SetupService {
       }
       if (!ok) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data.penpotUrl', message: 'invalid_url' }] })
     }
-    const cur = this.rows().get(def.id)
-    const prev = cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {}
-    this.d.db.transaction(() => this.upsert(def.id, cur?.status ?? 'pending', { ...prev, ...data })).immediate()
+    // Okuma ve yazma aynı işlemde: paralel kayıtlar birbirinin alanını ezmez.
+    await this.db.tx(async () => {
+      const cur = (await this.rows()).get(def.id)
+      const prev = cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {}
+      await this.upsert(def.id, cur?.status ?? 'pending', { ...prev, ...data })
+    })
     return this.status()
   }
 
   /** SSE testi için: token var mı, ilk kullanım zamanı. */
-  tokenFirstUse(tokenId: string): { exists: boolean; lastUsedAt: string | null } {
-    const r = this.d.db.prepare('SELECT last_used_at FROM agent_token WHERE id = ?').get(tokenId) as { last_used_at: string | null } | undefined
+  async tokenFirstUse(tokenId: string): Promise<{ exists: boolean; lastUsedAt: string | null }> {
+    const r = (await this.db.get('SELECT last_used_at FROM agent_token WHERE id = ?', [tokenId])) as { last_used_at: string | null } | undefined
     return { exists: r !== undefined, lastUsedAt: r?.last_used_at ?? null }
   }
 }

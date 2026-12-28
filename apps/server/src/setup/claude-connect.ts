@@ -78,7 +78,14 @@ export class ClaudeConnectService {
       grant = { scopes: [...(input.scopes ?? ALL_SCOPES.filter((s) => !s.startsWith('gate:') && s !== PROJECT_CREATE_SCOPE))], projects: input.projects ?? '*', ttlDays: input.ttlDays ?? 365 }
     }
     normalizeGrant(grant) // spec-0011: write:projects kuralları ajan satırı yazılmadan önce (AC-2); createToken aynı kuralı yine uygular
-    if (!(await this.d.agents.exists(agentId))) await this.d.agents.create({ id: agentId, displayName: gate ? 'Agency gate' : 'Claude Code' }, principal, ctx)
+    if (!(await this.d.agents.exists(agentId))) {
+      try {
+        await this.d.agents.create({ id: agentId, displayName: gate ? 'Agency gate' : 'Claude Code' }, principal, ctx)
+      } catch (e) {
+        // Paralel kurulum ajanı önce oluşturmuş olabilir.
+        if (!(await this.d.agents.exists(agentId))) throw e
+      }
+    }
     const { tokenId, token } = await this.d.agents.createToken(agentId, grant, principal, ctx)
     const now = this.nowMs()
     this.prune(now)
@@ -105,9 +112,19 @@ export class ClaudeConnectService {
     // REQ-6 (S-06): diğer bekleyen agency-gate kodları düşer, onaysız kurulum token'ları iptal (`superseded`).
     for (const [ck, cv] of this.pending) if (cv.agentId === AGENCY_GATE_AGENT_ID) this.pending.delete(ck)
     const stale = [...this.unconfirmed].filter((id) => id !== p.tokenId)
-    if (stale.length > 0) await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { only: stale }, 'superseded', INSTALL_SYSTEM, ctx)
+    // Bellek `await`'ten önce değişir (paralel tüketim ezilmez); iptal düşerse geri konur.
+    const previous = this.latestConsumed
     for (const id of stale) this.unconfirmed.delete(id)
     this.latestConsumed = p.tokenId
+    if (stale.length > 0) {
+      try {
+        await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { only: stale }, 'superseded', INSTALL_SYSTEM, ctx)
+      } catch (e) {
+        for (const id of stale) this.unconfirmed.add(id)
+        if (this.latestConsumed === p.tokenId) this.latestConsumed = previous
+        throw e
+      }
+    }
     return agencyGateScript({ token: p.token, confirmUrl: `${this.d.origin}/api/v1/setup/agency-gate/confirm`, agentId: p.agentId })
   }
 
@@ -115,9 +132,16 @@ export class ClaudeConnectService {
   async confirm(principal: Principal, ctx: RequestCtx): Promise<void> {
     if (principal.kind !== 'agent' || principal.agentId !== AGENCY_GATE_AGENT_ID) throw new AppError(403, 'forbidden', 'Forbidden', 'Only an agency-gate install token can confirm.')
     if (principal.tokenId !== this.latestConsumed) throw new AppError(409, 'not_pending', 'Not pending', 'This token is not the latest pending agency-gate install.')
-    await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { keep: principal.tokenId }, 'rotated', principal, ctx)
+    const covered = [...this.unconfirmed]
     this.latestConsumed = null
     this.unconfirmed.clear()
+    try {
+      await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { keep: principal.tokenId }, 'rotated', principal, ctx)
+    } catch (e) {
+      for (const id of covered) this.unconfirmed.add(id)
+      this.latestConsumed ??= principal.tokenId
+      throw e
+    }
   }
 }
 
