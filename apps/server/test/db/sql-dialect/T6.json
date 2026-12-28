@@ -1,0 +1,31 @@
+{
+  "import/bookstack.ts": {
+    "B1": 4,
+    "B4": 1
+  },
+  "import/link.ts": {
+    "B1": 2
+  },
+  "import/plane.ts": {
+    "B1": 7,
+    "B4": 1
+  },
+  "import/repair.ts": {
+    "B1": 3,
+    "B7": 1
+  },
+  "transfer/bundle.ts": {
+    "B1": 1
+  },
+  "transfer/importer.ts": {
+    "B1": 4,
+    "B14": 1,
+    "B17": 2,
+    "B18": 2,
+    "B4": 1,
+    "B9": 1
+  },
+  "transfer/registry.ts": {
+    "B17": 1
+  }
+}

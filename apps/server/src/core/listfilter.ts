@@ -20,7 +20,7 @@ const toIso = (s: string): string => (s.length === 10 ? `${s}T23:59:59.999Z` : s
 export function addExtras(sql: string[], params: unknown[], f: ListExtras, o: { search: readonly string[]; date: string }): void {
   if (f.q && o.search.length) {
     const like = `%${likeEsc(f.q)}%`
-    sql.push(`(${o.search.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`)
+    sql.push(`(${o.search.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join(' OR ')})`)
     for (let i = 0; i < o.search.length; i++) params.push(like)
   }
   if (f.from) {

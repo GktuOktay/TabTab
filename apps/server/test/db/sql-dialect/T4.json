@@ -1,0 +1,17 @@
+{
+  "agentwork/service.ts": {
+    "B18": 1,
+    "B4": 1
+  },
+  "auth/identity.ts": {
+    "B1": 1,
+    "B18": 1
+  },
+  "auth/password-auth.ts": {
+    "B1": 1,
+    "B11": 1
+  },
+  "setup/service.ts": {
+    "B1": 1
+  }
+}

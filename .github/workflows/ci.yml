@@ -36,10 +36,19 @@ jobs:
       - run: node scripts/audit-gate.mjs
       - run: npm run lint
       - run: npm run typecheck
+      # Betik testleri derlenmiş paket ister (tsc -b). Dosya bulmayan kalıp hata sayılmayabilir: en az bir test koşmalı.
+      - name: Betik testleri
+        shell: bash # pipefail açık
+        run: |
+          npm run test:scripts | tee "$RUNNER_TEMP/betikler.txt"
+          grep -Eq '^(#|ℹ) tests [1-9]' "$RUNNER_TEMP/betikler.txt"
       - run: npm test
-      # KA-29: test sayısı tabanın altına düşmez (gerekçeli silmeler scripts/test-tabani.json changed listesinde).
+      # KA-29: test, satır ve expect sayısı taban dala göre düşmez, atlanan test artmaz (gerekçeli ve sayılı kayıtlar scripts/test-tabani.json changed listesinde).
+      # PR'da taban dal, push'ta önceki uç; bulunamayan taban adımı kırar (checkout fetch-depth: 0).
       - name: Test sayım tabanı
-        run: node scripts/count-tests.ts --check
+        env:
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: node scripts/count-tests.ts --check --base "$BASE"
       # B4 (spec-0004): geri yükleme, otomatik geri dönüş ve SAHTE imzalı imajın reddi her çalışmada açıkça koşar (sahte imza ve imaj araçları; gerçek kayıt defteri yok).
       - name: Yedek geri yükleme, güncelleyici geri dönüşü ve sahte imza reddi
         run: npx vitest run test/jobs/restore.test.ts test/update

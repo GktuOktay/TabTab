@@ -1,6 +1,7 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
+import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
 
 // Denetim servisi (spec-0001 §6.1, §10, §20.5, §20.8; T-8). Tek yazıcı bağlantı; hash zinciri uygulamada hesaplanır,
@@ -24,12 +25,7 @@ export const ANCHOR_ACTIONS: ReadonlySet<string> = new Set([
 
 export type DeniedInput = Omit<AuditInput, 'result' | 'reason' | 'payload'> & { deny: Deny }
 
-/** `RAISE(ABORT, 'kod')` ile gelen tetikleyici reddinin kodu (§6.3); tetikleyici hatası değilse null. */
-export function triggerAbortCode(err: unknown): string | null {
-  const e = err as { code?: string; message?: string }
-  if (e?.code !== 'SQLITE_CONSTRAINT_TRIGGER' || typeof e.message !== 'string') return null
-  return /^[a-z][a-z0-9_]*$/.test(e.message) ? e.message : null
-}
+export { triggerAbortCode }
 
 interface BurstState {
   windowStart: number
@@ -116,7 +112,8 @@ export class AuditService {
     this.selTail = this.db.prepare('SELECT seq, hash FROM audit_event ORDER BY seq DESC LIMIT 1')
     this.insEvent = this.db.prepare(
       `INSERT INTO audit_event (id, at, actor_kind, actor_id, token_id, via, action, record_type, record_id, result, reason, before, after, summary, payload_json, request_id, prev_hash, hash, hash_v)
-       VALUES (@id, @at, @actor_kind, @actor_id, @token_id, @via, @action, @record_type, @record_id, @result, @reason, @before, @after, @summary, @payload_json, @request_id, @prev_hash, @hash, 1)`,
+       VALUES (@id, @at, @actor_kind, @actor_id, @token_id, @via, @action, @record_type, @record_id, @result, @reason, @before, @after, @summary, @payload_json, @request_id, @prev_hash, @hash, 1)
+       RETURNING seq`,
     )
     this.insAnchor = this.db.prepare('INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)')
     this.selPending = this.db.prepare('SELECT event_id, seq, hash, at, kind FROM audit_anchor WHERE spooled_at IS NULL AND kind IN (\'daily\', \'sign\') ORDER BY seq, event_id')
@@ -130,7 +127,7 @@ export class AuditService {
   private insertSealed(rec: AuditRecord): SealedAudit {
     const prev = this.tail()?.hash ?? GENESIS_HASH
     const sealed = sealAuditRecord(rec, prev)
-    const info = this.insEvent.run({
+    const { seq } = this.insEvent.get({
       id: sealed.id,
       at: sealed.at,
       actor_kind: sealed.actorKind,
@@ -149,8 +146,8 @@ export class AuditService {
       request_id: sealed.requestId,
       prev_hash: sealed.prevHash,
       hash: sealed.hash,
-    })
-    return { ...sealed, seq: Number(info.lastInsertRowid) }
+    }) as { seq: number }
+    return { ...sealed, seq }
   }
 
   /**

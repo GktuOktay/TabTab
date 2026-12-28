@@ -1,5 +1,6 @@
 import type { Clock as DomainClock, IdGen, Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
+import { insertOrder } from '../db/dialect.js'
 
 // Gerçek zamanlı olay dağıtıcısı (spec-0002 K-45, K-46; ADR-0006). Olaylar işlemle birlikte `event_log`'a yazılır
 // (geri alınırsa kaybolur) ve işlem COMMIT'inden SONRA abonelere dağıtılır (`flush`); işlem dışı çağrıda hemen.
@@ -96,9 +97,9 @@ export class EventService {
    * istemci tüm sorgularını yeniler. En çok `limit` olay; fazlası için de `reset` (istemci yeniler).
    */
   since(lastId: string, limit = 500): { events: LiveEvent[]; reset: boolean } {
-    const at = this.db.prepare('SELECT rowid AS r FROM event_log WHERE id = ?').get(lastId) as { r: number } | undefined
+    const at = this.db.prepare(`SELECT ${insertOrder('event_log')} AS r FROM event_log WHERE id = ?`).get(lastId) as { r: number } | undefined
     if (!at) return { events: [], reset: true }
-    const rows = this.db.prepare('SELECT * FROM event_log WHERE rowid > ? ORDER BY rowid LIMIT ?').all(at.r, limit + 1) as Raw[]
+    const rows = this.db.prepare(`SELECT * FROM event_log WHERE ${insertOrder('event_log')} > ? ORDER BY ${insertOrder('event_log')} LIMIT ?`).all(at.r, limit + 1) as Raw[]
     if (rows.length > limit) return { events: [], reset: true }
     return { events: rows.map(toEvent), reset: false }
   }
