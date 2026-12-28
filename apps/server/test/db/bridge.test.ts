@@ -95,10 +95,60 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
   },
 }
 
+// K2'nin öteki iki reddi ayrı sınanır: tek denetimde toplansa ilk kırılan ötekileri kanıtsız bırakırdı.
+const k2Refusals = {
+  // Kapanmış işlemden kalan akış ne async ne senkron yoldan yazabilir.
+  tx_closed: async (e: E) => {
+    let late: Promise<unknown[]> | undefined
+    await sys(() => e.adb.tx(async () => {
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      late = new Promise((r) => setImmediate(r)).then(() => Promise.all([
+        e.add('async').catch((x: unknown) => x),
+        new Promise((r) => r(e.sync('senkron'))).catch((x: unknown) => x),
+      ]))
+    }))
+    expect(await late).toEqual([code('tx_closed'), code('tx_closed')])
+  },
+  // İç işlem açıkken kapsayan bağlamdan komut reddedilir.
+  sibling_savepoint: async (e: E) => {
+    let refused: unknown
+    await expect(sys(() => e.adb.tx(async () => {
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      const inner = e.adb.tx(() => e.add('iç'))
+      refused = await e.add('kardeş').catch((x: unknown) => x)
+      await inner
+    }))).rejects.toEqual(code('tx_aborted'))
+    expect(refused).toEqual(code('sibling_savepoint'))
+  },
+}
+
+/** İşlem, sıradaki iş beklerken (gecikme veritabanı dışı beklemedir, K3 geri alır) kapanır: o iş sonradan koşamaz. */
+const closesWhileQueued = (queue: (e: E) => Promise<unknown>) => async (e: E): Promise<void> => {
+  let queued: Promise<unknown> | undefined
+  await expect(sys(() => e.adb.tx(async () => {
+    // eslint-disable-next-line tabtab/promise-handled -- hata sonuç olarak toplanır
+    queued = queue(e).catch((x: unknown) => x)
+    await queued
+  }))).rejects.toEqual(code('tx_crossed'))
+  expect(await queued).toEqual(code('tx_closed'))
+  // Kapanmış işlemden sonra açılan SAVEPOINT bağlantıda açık işlem bırakırdı.
+  expect(e.db.inTransaction).toBe(false)
+  expect(e.rows()).toEqual([])
+}
+const queuedRefusals = {
+  'tx_closed sıradaki komut': closesWhileQueued((e) => e.add('a')),
+  'tx_closed sıradaki iç işlem': closesWhileQueued((e) => e.adb.tx(() => e.add('a'))),
+}
+
 describe('K1-K6', () => {
-  it.each(Object.keys(checks) as BridgeCondition[])('%s açıkken geçer, kapalıyken kırılır', async (k) => {
-    await checks[k](env())
-    const failure = await checks[k](env({ off: [k] })).then(() => null, (x: unknown) => x as Error)
+  const cases = [
+    ...(Object.keys(checks) as BridgeCondition[]).map((k) => [k, k, checks[k], {}] as const),
+    ...Object.entries(k2Refusals).map(([name, check]) => [`K2 ${name}`, 'K2' as const, check, {}] as const),
+    ...Object.entries(queuedRefusals).map(([name, check]) => [`K2 ${name}`, 'K2' as const, check, { delay: () => new Promise<void>((r) => setImmediate(r)) }] as const),
+  ]
+  it.each(cases)('%s açıkken geçer, kapalıyken kırılır', async (_name, k, check, options: AsyncDbTestOptions) => {
+    await check(env(options))
+    const failure = await check(env({ ...options, off: [k] })).then(() => null, (x: unknown) => x as Error)
     expect(failure?.name).toBe('AssertionError')
   })
 })
@@ -157,20 +207,52 @@ describe('karışık HTTP yükü', () => {
       const { session } = await e.enroll()
       await e.app.listen({ port: 0, host: '127.0.0.1' })
       const base = `http://127.0.0.1:${(e.app.server.address() as AddressInfo).port}/api/v1`
-      const headers = { host: new URL(e.config.origin).host, origin: e.config.origin, cookie: `${e.config.sessionCookie.name}=${session.cookie}`, 'x-csrf-token': session.csrf, 'content-type': 'application/json' }
-      const send = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) })).status
-      const statuses: number[] = []
-      for (let round = 0; round < 10; round++) {
-        statuses.push(...(await Promise.all(Array.from({ length: 8 }, (_, i) => [
+      const headers = { host: new URL(e.config.origin).host, origin: e.config.origin, cookie: `${e.config.sessionCookie.name}=${session.cookie}`, 'x-csrf-token': session.csrf }
+      // Gövdesiz DELETE'te `content-type` gönderilirse Fastify 400 döner.
+      const send = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })).status
+      const statuses: Record<string, number[]> = {}
+      const hit = async (kind: string, method: string, path: string, body?: unknown) => { (statuses[kind] ??= []).push(await send(method, path, body)) }
+      const idOf = (sql: string, v: string) => (e.db.prepare(sql).get(v) as { id: string }).id
+      let projectId = ''
+      // Tur başına en çok iki sözlük yazması: `/test-async` ile birlikte çağıran başına kuyruk sınırı 10'dur, fazlası `write_busy` alır.
+      /** İlk turda açılan projeye yazar; güncelleme (çift tur) ve silme (tek tur) bir önceki turun terimine gider. */
+      const glossary = (round: number) => {
+        if (round === 0) return []
+        const out = [
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-          send('POST', '/test-async', { v: `${round}-${i}` }),
+          hit('sözlük ekle', 'POST', '/glossary', { projectId, term: `t${round}`, definition: 'ilk' }),
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-          send('GET', '/projects'),
+          hit('sözlük listele', 'GET', '/glossary'),
+        ]
+        if (round > 1) {
+          const path = `/glossary/${idOf('SELECT id FROM glossary_term WHERE term = ?', `t${round - 1}`)}`
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-          send('POST', '/projects', { code: `P${String.fromCharCode(65 + round)}${String.fromCharCode(65 + i)}`, title: 'Yük', startDate: '2026-01-01', targetDate: '2026-12-31' }),
-        ]).flat())))
+          out.push(round % 2 === 0 ? hit('sözlük güncelle', 'PATCH', path, { definition: 'yeni' }) : hit('sözlük sil', 'DELETE', path))
+        }
+        return out
       }
-      expect([...new Set(statuses)].sort()).toEqual([200, 201])
+      for (let round = 0; round < 10; round++) {
+        await Promise.all([...Array.from({ length: 8 }, (_, i) => [
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+          hit('async', 'POST', '/test-async', { v: `${round}-${i}` }),
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+          hit('proje listele', 'GET', '/projects'),
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+          hit('proje ekle', 'POST', '/projects', { code: `P${String.fromCharCode(65 + round)}${String.fromCharCode(65 + i)}`, title: 'Yük', startDate: '2026-01-01', targetDate: '2026-12-31' }),
+        ]).flat(), ...glossary(round)])
+        if (round === 0) projectId = idOf('SELECT id FROM project WHERE code = ?', 'PAA')
+      }
+      const all = (status: number, times: number) => Array<number>(times).fill(status)
+      expect(statuses).toEqual({
+        async: all(200, 80), 'proje listele': all(200, 80), 'proje ekle': all(201, 80),
+        'sözlük ekle': all(201, 9), 'sözlük listele': all(200, 9), 'sözlük güncelle': all(200, 4), 'sözlük sil': all(204, 4),
+      })
+      expect(e.db.prepare('SELECT term, definition FROM glossary_term ORDER BY term').all()).toEqual(
+        [1, 3, 5, 7, 9].map((r) => ({ term: `t${r}`, definition: r < 9 ? 'yeni' : 'ilk' })),
+      )
+      // 9 ekleme, 4 güncelleme, 4 silme.
+      expect(e.db.prepare("SELECT count(*) n FROM audit_event WHERE record_type = 'glossary_term' AND result = 'ok'").get()).toEqual({ n: 17 })
+      expect(e.db.prepare("SELECT count(*) n FROM event_log WHERE type = 'record.changed' AND payload_json LIKE '%glossary_term%'").get()).toEqual({ n: 17 })
       expect(e.db.prepare('SELECT count(*) n FROM t').get()).toEqual({ n: 80 })
       expect(e.db.prepare('SELECT count(*) n FROM project').get()).toEqual({ n: 80 })
       expect(e.adb.counts).toEqual({})
