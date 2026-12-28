@@ -116,13 +116,13 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
     expect(await ids('AXB')).toEqual(['3'])
   })
 
-  it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', () => {
+  it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', async () => {
     const ins = db.prepare("INSERT INTO audit_event (id, at, actor_kind, actor_id, via, action, record_type, record_id, result, summary, prev_hash, hash) VALUES (?, ?, 'ceo', 'ceo', 'rest', 'act', 't', 'r', 'ok', ?, ?, ?)")
     ;['yüzde %5', 'a_b', 'axb Deneme'].forEach((s, i) => ins.run(`e${i}`, NOW, s, i ? `h${i - 1}` : '0'.repeat(64), `h${i}`))
     const repo = new MiscRepo(db)
-    const ids = (q: string): string[] => repo.listAudit({ q }).items.map((r) => r.id).sort()
-    expect(ids('%')).toEqual(['e0'])
-    expect(ids('_')).toEqual(['e1'])
-    expect(ids('DENEME')).toEqual(['e2'])
+    const ids = async (q: string): Promise<string[]> => (await repo.listAudit({ q })).items.map((r) => r.id).sort()
+    expect(await ids('%')).toEqual(['e0'])
+    expect(await ids('_')).toEqual(['e1'])
+    expect(await ids('DENEME')).toEqual(['e2'])
   })
 })

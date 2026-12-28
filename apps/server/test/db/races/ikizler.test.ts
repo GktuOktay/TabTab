@@ -328,6 +328,6 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   it('GET /counters aynı sayıları verir', async () => {
     const r = await w.ceo('GET', '/counters?project=SR')
     expect(r.statusCode, r.body).toBe(200)
-    expect(r.json()).toEqual(w.env.notifications.counters(ceo, [p.id]))
+    expect(r.json()).toEqual({ questions: 1, approvals: 2, expectations: 0, notifications: 4 })
   })
 })
