@@ -212,7 +212,11 @@ describe('Y8: hata sayacı ve kilit', () => {
 
 describe('Y7: ilk yönetici ve ilk passkey', () => {
   it('10 paralel kurulum: 1 yönetici, 9 ret', async () => {
-    const rs = await Promise.all(Array.from({ length: 10 }, () => outcome(() => asSystem(() => e.services.password.createAdmin({ username: ADMIN.username, password: ADMIN.password }, ctx)))))
+    const lock = holdLock(e.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const all = Promise.all(Array.from({ length: 10 }, () => outcome(() => asSystem(() => e.services.password.createAdmin({ username: ADMIN.username, password: ADMIN.password }, ctx)))))
+    await until(() => queued(e.adb) === 10, 8_000).finally(() => lock.release())
+    const rs = await all
     expect(rs.filter((x) => x === 'ok')).toHaveLength(1)
     expect(rs.filter((x) => x === 'admin_exists')).toHaveLength(9)
     expect(count('ceo_user')).toBe(1)

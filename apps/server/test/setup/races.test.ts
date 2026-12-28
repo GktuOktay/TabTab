@@ -47,6 +47,23 @@ describe('Y20: agency-gate kurulum belleği', () => {
     await expect(confirm(b.tokenId)).resolves.toBeUndefined()
   })
 
+  it('tüketim sırada beklerken ezilen kurulum onaylanamaz', async () => {
+    const a = await issue()
+    await consume(a.command)
+    const b = await issue()
+    await anchorsSpooled(e.db)
+    const lock = holdLock(e.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const second = consume(b.command)
+    await until(() => queued(e.adb) === 1, 4_000)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const early = confirm(a.tokenId).then(() => 'ok', (err: unknown) => (err as { code: string }).code)
+    lock.release()
+    await second
+    expect(await early).toBe('not_pending')
+    expect(revoked(b.tokenId)).toBe(false)
+  })
+
   it('tüketimdeki iptal düşerse sonraki kurulum eski token’ı yine iptal eder', async () => {
     const a = await issue()
     await consume(a.command)
