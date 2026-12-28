@@ -8,7 +8,7 @@ import { SEVERITY_FROM_DB, type FindingRow, type GateResultRow, type SignatureRo
 export interface SpecAgg {
   row: SpecRow
   ver: VersionRow
-  results: ReturnType<SpecRepo['latestGateResults']>
+  results: Awaited<ReturnType<SpecRepo['latestGateResults']>>
   gates: DSpec['gates']
   findings: FindingRow[]
   /** Güncel sürüm bulguları (açık sayımına girer, §20.1). */
@@ -17,19 +17,13 @@ export interface SpecAgg {
   active: SignatureRow | null
 }
 
-export function loadAgg(repo: SpecRepo, row: SpecRow): SpecAgg {
-  const ver = repo.versionOf(row.id, row.current_version)!
-  const results = repo.latestGateResults(row.id, row.current_version)
-  return aggOf(row, ver, results, repo.gatesOf(row.id), repo.findingsOf(row.id), repo.signaturesOf(row.id))
-}
-
 export async function loadAggAsync(repo: Async<SpecRepo>, row: SpecRow): Promise<SpecAgg> {
   const ver = (await repo.versionOf(row.id, row.current_version))!
   const results = await repo.latestGateResults(row.id, row.current_version)
   return aggOf(row, ver, results, await repo.gatesOf(row.id), await repo.findingsOf(row.id), await repo.signaturesOf(row.id))
 }
 
-function aggOf(row: SpecRow, ver: VersionRow, results: SpecAgg['results'], gateRows: ReturnType<SpecRepo['gatesOf']>, findings: FindingRow[], sigs: SignatureRow[]): SpecAgg {
+function aggOf(row: SpecRow, ver: VersionRow, results: SpecAgg['results'], gateRows: Awaited<ReturnType<SpecRepo['gatesOf']>>, findings: FindingRow[], sigs: SignatureRow[]): SpecAgg {
   const required = new Set(gateRows.filter((g) => g.required === 1).map((g) => g.gate))
   const gates = GATE_NAMES.map((name) => ({ name, status: !required.has(name) ? ('na' as const) : (results.get(name)?.status ?? ('pending' as const)) }))
   const active = sigs.find((s) => s.revoked_at === null && s.version_n === row.current_version) ?? null

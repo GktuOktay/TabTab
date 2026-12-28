@@ -12,7 +12,7 @@ import { FileStore } from '../../../src/files/store.js'
 import { AppError } from '../../../src/http/problem.js'
 import { mapDecisionAsync, mapQuestionAsync } from '../../../src/questions/mappers.js'
 import { QuestionRepo, type DecisionRow, type QuestionRow } from '../../../src/questions/repo.js'
-import { loadAgg, loadAggAsync } from '../../../src/specs/model.js'
+import { loadAggAsync } from '../../../src/specs/model.js'
 import { SpecRepo, type SpecRow } from '../../../src/specs/repo.js'
 import { guardProjectWrite, guardProjectWriteAsync, mustProject, mustProjectAsync } from '../../../src/work/common.js'
 import { namedScope, namedScopeAsync } from '../../../src/work/named-scope.js'
@@ -267,8 +267,9 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     expect(loadWorld(repo, first, { extraImplementing: [specId] }).specs).toHaveLength(1)
 
     const specs = new SpecRepo(w.env.db)
-    const row = specs.rawSpec(specId) as SpecRow
-    expect(await loadAggAsync(asAsync(specs), row)).toEqual(loadAgg(specs, row))
+    const row = (await specs.rawSpec(specId)) as SpecRow
+    const agg = await loadAggAsync(asAsync(specs), row)
+    expect([agg.row, agg.ver.n, agg.ver.spec_id, agg.sigs, agg.active]).toEqual([row, row.current_version, specId, [], null])
 
     const policy = () => asSystem(() => effectivePolicyModeAsync(w.env.adb, p.id, 'git_push'))
     expect(await policy()).toEqual({ mode: 'session', source: 'default' })

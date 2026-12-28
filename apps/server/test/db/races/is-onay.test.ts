@@ -3,6 +3,7 @@ import { asyncOf, declareAuthority, runInContext } from '../../../src/db/async.j
 import { AppError } from '../../../src/http/problem.js'
 import { SpecRepo } from '../../../src/specs/repo.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from '../../records/env.js'
+import { asSystem } from '../../helpers.js'
 import { anchorsSpooled, holdLock, queued, until } from '../testdb.js'
 
 // İş, spec ve onay yarışları (spec-0031 Ek A: Y2, Y4, Y9, Y15, Y16).
@@ -93,9 +94,9 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     const { spec } = await w.spec(projectId, 1)
     const { ap } = await envelope()
     const repo = new SpecRepo(w.env.db)
-    expect(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1)).toThrow(expect.objectContaining({ status: 409 }))
-    expect(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1)).toThrow(expect.objectContaining({ status: 409 }))
-    expect(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1)).toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
   })
 
   it('Y4: paralel açılan 10 iş 10 ayrı, ardışık numara alır', async () => {
