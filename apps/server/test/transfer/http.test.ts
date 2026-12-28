@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { failFirst201 } from '../send-failure.js'
 import type { LightMyRequestResponse } from 'fastify'
 import { body, type Json } from '../records/env.js'
 import type { B3Env } from '../b3/env.js'
@@ -92,6 +95,21 @@ describe('taşıma uçları (spec-0008 §4)', { timeout: 180_000 }, () => {
     // her iki tarafta denetim satırı
     expect(p.src.env.auditRows("action='exportBundle' AND result='ok'")).toHaveLength(1)
     expect(p.dst.env.auditRows("action='importBundle' AND result='ok'").length).toBe(1)
+  })
+
+  it('yanıt gönderimi düşerse hazırlanmış oturumun yüklemesi silinmez (F-1)', async () => {
+    p = await pair()
+    await seed(p.src)
+    const start = body<Json>(await p.src.ceo('POST', '/exports', { body: { projects: ['SR'], unencrypted: true } }))
+    const job = await poll(p.src, `/exports/${start.id}`)
+    const got = await p.src.ceo('GET', (job.result.downloadPath as string).replace('/api/v1', ''))
+    const failed = failFirst201()
+    await upload(p.dst, got.rawPayload).catch(() => undefined)
+    vi.restoreAllMocks()
+    expect(failed()).toBe(true)
+    // inject, rota catch'indeki `rm` bitmeden dönebilir.
+    await new Promise((r) => setTimeout(r, 200))
+    expect(readdirSync(join(p.dir, 'dst-transfer')).filter((f) => f.endsWith('.upload'))).toHaveLength(1)
   })
 
   it('yetki: ajan 403, müşteri görünümünde 404, oturumsuz 401; paket olmayan yükleme 422; boyut sınırı', async () => {

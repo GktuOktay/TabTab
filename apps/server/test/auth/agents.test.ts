@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { failFirst201 } from '../send-failure.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
 import { identityEnv, type Env, type Session } from './env.js'
 
@@ -173,6 +174,17 @@ describe('token oluşturma (C+W, §10.4, B-4)', () => {
     const bad = await env.req('POST', '/agents/spec-critic/tokens', { session: c.session, headers: key, body: { ...GRANT, nonce: 'x'.repeat(22), assertion: new FakeAuthenticator().assertion('AAAA') } })
     expect(bad.statusCode).toBe(422)
     expect((await mkToken(c, 'spec-critic', GRANT, key)).statusCode).toBe(201)
+  })
+
+  it('yanıt gönderimi düşerse oluşan tokenın anahtarı silinmez (F-1)', async () => {
+    const c = await setup()
+    await mkAgent(c)
+    const failed = failFirst201()
+    // `signed` 200 döner; ilk 201 token yanıtıdır.
+    await mkToken(c, 'spec-critic', GRANT, { 'idempotency-key': 'key-aaaaaaaa-0004' }).catch(() => undefined)
+    vi.restoreAllMocks()
+    expect(failed()).toBe(true)
+    expect(env.db.prepare('SELECT status_code FROM idempotency_key').get()).toEqual({ status_code: 201 })
   })
 })
 
