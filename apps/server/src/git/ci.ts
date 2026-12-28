@@ -132,13 +132,13 @@ export class GitCiService {
     return (await this.db.all('SELECT name, status, conclusion, url, updated_at FROM git_check_run WHERE project_id = ? AND sha = ? ORDER BY name', [projectId, sha])) as CheckRow[]
   }
 
-  /** İşe bağlı en son (kontrolü olan) sha ve kontrolleri. */
   private async ciByIssue(projectId: string, issueIds: readonly string[]): Promise<Map<string, Ci>> {
     const out = new Map<string, Ci>()
     for (const id of issueIds) out.set(id, (await this.issueCi(projectId, id)).ci)
     return out
   }
 
+  /** İşe bağlı en son (kontrolü olan) sha ve kontrolleri. */
   private async issueCi(projectId: string, issueId: string): Promise<{ ci: Ci; sha: string | null; checks: CheckRow[] }> {
     const shas = await this.shasOf(projectId, issueId)
     if (shas.length === 0) return { ci: 'none', sha: null, checks: [] }
