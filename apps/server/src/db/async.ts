@@ -158,6 +158,20 @@ interface Slot {
   resolveLeft: () => void
 }
 
+/* ---------- izleme kancası (Ek C) ---------- */
+
+/** Yalnız gözler. `tx`: açık yazma işleminin kimliği (yoksa null); ilk `query` başlangıcıdır. `end`: işlem kapanışı (async yolda COMMIT’ten önce, senkron yolda hemen sonra) ya da geri alma. */
+export interface Trace {
+  query(flow: object | null, sql: string, tx: object | null): void
+  end(tx: object, committed: boolean): void
+}
+let trace: Trace | null = null
+export function setTrace(t: Trace | null): void {
+  if (t && process.env.NODE_ENV === 'production') throw new Error('SqliteAsyncDb trace is refused in production')
+  trace = t
+}
+const writeTx = (s: Scope | null): Transaction | null => (s && !s.tx.readonly ? s.tx : null)
+
 const als = new AsyncLocalStorage<Store | undefined>()
 const instances = new WeakMap<Db, SqliteAsyncDb>()
 
@@ -262,11 +276,14 @@ export class SqliteAsyncDb implements AsyncDb {
   async run(sql: string, params?: Params): Promise<{ changes: number }> {
     const s = this.current()
     if (!s) return this.outermost(() => this.run(sql, params), {})
+    trace?.query(s.flow, sql, writeTx(s))
     return (await this.command(s, 'run', sql, params)) as { changes: number }
   }
 
   private async read(kind: 'get' | 'all', sql: string, params: Params | undefined): Promise<unknown> {
     const s = this.current()
+    // Burada (sıraya girmeden önce): çağıranın yığını ancak bu eşzamanlı adımda görünür.
+    trace?.query(als.getStore()?.flow ?? null, sql, writeTx(s))
     if (s) return this.command(s, kind, sql, params)
     await this.test.delay?.()
     while (this.open) await this.open.done
@@ -411,6 +428,7 @@ export class SqliteAsyncDb implements AsyncDb {
     const s = this.scope(tx, flow, null, aux, 'root')
     try {
       const value = await Promise.race([this.settle(s, fn), tx.crossed])
+      if (!tx.readonly) trace?.end(tx, true)
       this.raw.exec('COMMIT')
       this.closeTx(tx)
       if (!aux && !tx.readonly) flow.committed = true
@@ -471,6 +489,7 @@ export class SqliteAsyncDb implements AsyncDb {
   }
 
   private rollback(tx: Transaction): void {
+    trace?.end(tx, false)
     try {
       if (this.conn.inTransaction) this.raw.exec('ROLLBACK')
     } finally {
@@ -654,6 +673,13 @@ export class SqliteAsyncDb implements AsyncDb {
     }
   }
 
+  /** Senkron yolun komutu: kendi kapsamı yoksa bağlantının işlemi (çıplak BEGIN, `transaction()`) yazma işlemidir. */
+  private observe(sql: string): void {
+    const s = this.peek()
+    const own = s && s.flow === this.flowOf(s) && !s.tx.closed ? s : null
+    trace?.query(als.getStore()?.flow ?? null, sql, own ? writeTx(own) : this.conn.inTransaction ? this.conn : null)
+  }
+
   private guardConnection(): void {
     const { conn, raw } = this
     const native = conn.transaction.bind(conn) as unknown as (fn: Fn) => Record<string, Fn>
@@ -664,7 +690,11 @@ export class SqliteAsyncDb implements AsyncDb {
       const methods = st as unknown as Record<string, Fn>
       for (const m of ['run', 'get', 'all', 'iterate']) {
         const call = methods[m]!.bind(st)
-        methods[m] = (...a) => this.guarded(!st.readonly, () => call(...a))
+        methods[m] = (...a) =>
+          this.guarded(!st.readonly, () => {
+            if (trace) this.observe(st.source)
+            return call(...a)
+          })
       }
       return st
     }
@@ -676,7 +706,12 @@ export class SqliteAsyncDb implements AsyncDb {
       const m = TX_CONTROL.exec(sql)
       const s = m ? this.peek() : null
       if (m && s && s.flow === this.flowOf(s) && !s.tx.closed) this.control(s, m[1]!.toUpperCase().replace(/\s+/, ' '), m[2]!, sql)
-      else this.guarded(true, () => raw.exec(sql))
+      else {
+        const open = conn.inTransaction
+        if (trace && !m) this.observe(sql)
+        this.guarded(true, () => raw.exec(sql))
+        if (open && !conn.inTransaction) trace?.end(conn, !/^\s*ROLLBACK/i.test(sql))
+      }
       return conn
     }
 
@@ -685,7 +720,17 @@ export class SqliteAsyncDb implements AsyncDb {
       const wrap = (kind: string): Fn => {
         const call = plain[kind]!
         return (...a) => {
-          if (!this.guard(false)) return call(...a)
+          if (!this.guard(false)) {
+            if (!trace || conn.inTransaction) return call(...a)
+            let committed = false
+            try {
+              const value = call(...a)
+              committed = true
+              return value
+            } finally {
+              trace.end(conn, committed)
+            }
+          }
           const name = `t${++this.names}`
           conn.exec(`SAVEPOINT ${name}`)
           try {
