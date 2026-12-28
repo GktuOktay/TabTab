@@ -7,8 +7,10 @@
 // `system_flag`, `setup_state`, `approval_policy`, `agent_work_setting`, `issue_claim`, `capture`, `event_log`, `import_map`,
 // `proposal`, `search_*`, `audit_anchor`, `penpot_meta`, `git_*` önbellekleri, bekleyen onaylar, haftalık özet raporları.
 
+import { inList } from '../db/dialect.js'
+
 /** `@p`: proje kimlikleri JSON dizisi; `@all`: 1 ise projesiz (örnek geneli) kayıtlar da. */
-const P = '(SELECT value FROM json_each(@p))'
+const P = inList('@p')
 const projSel = (table: string): string => `SELECT id FROM ${table} WHERE project_id IN ${P}`
 const proj = (table: string): string => `(${projSel(table)})`
 

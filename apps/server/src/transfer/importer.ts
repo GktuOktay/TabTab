@@ -9,6 +9,8 @@ import { hashBody, type IdGen, type Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
 import { isProjectArchived } from '../core/scope.js'
+import { constraintError, inList } from '../db/dialect.js'
+import { nextCounter, raiseCounter } from '../core/rowops.js'
 import { WorkRepo } from '../work/repo.js'
 import { detectFileType } from '../files/detect.js'
 import type { FileStore } from '../files/store.js'
@@ -275,10 +277,10 @@ export function analyze(db: Db, h: BundleHandle, groups: Group[], localInstanceI
       const rs = g.rows.get(spec.table)
       const idc = idColsOf(spec)[0]
       if (!rs || idc !== 'id') continue
-      const found = db.prepare(`SELECT id FROM ${q(spec.table)} WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(rs.map((r) => r.id))) as Array<{ id: string }>
+      const found = db.prepare(`SELECT id FROM ${q(spec.table)} WHERE id IN ${inList('?')}`).all(JSON.stringify(rs.map((r) => r.id))) as Array<{ id: string }>
       existing += found.length
       if (spec.table !== 'project' && 'col' in spec.owner && spec.owner.col === 'project_id' && tableCols(db, spec.table).includes('project_id') && !byId) {
-        const other = db.prepare(`SELECT COUNT(*) c FROM ${q(spec.table)} WHERE id IN (SELECT value FROM json_each(?)) AND project_id IS NOT ?`).get(JSON.stringify(rs.map((r) => r.id)), g.id) as { c: number }
+        const other = db.prepare(`SELECT COUNT(*) c FROM ${q(spec.table)} WHERE id IN ${inList('?')} AND project_id IS DISTINCT FROM ?`).get(JSON.stringify(rs.map((r) => r.id)), g.id) as { c: number }
         elsewhere += other.c
       }
     }
@@ -549,7 +551,8 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
   const sigHash = new Map<string, string>()
   for (const v of g.rows.get('spec_version') ?? []) sigHash.set(`${String(v.spec_id)}:${String(v.n)}`, String(v.body_hash))
-  const counters = new WorkRepo({ prepare } as unknown as Db) // nextCounter yalnız `prepare` kullanır; aynı önbellek
+  const cached = { prepare } as unknown as Db // sayaç işlevleri yalnız `prepare` kullanır; aynı önbellek
+  const counters = new WorkRepo(cached)
 
   for (const spec of REGISTRY) {
     if (isNew && spec.skipInNew) continue
@@ -592,14 +595,12 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
         const m = /^spec-(\d+)$/.exec(String(row.key))
         const clash = prepare('SELECT 1 FROM spec WHERE key = ? AND id <> ?').get(row.key, row.id) !== undefined
         if (isNew || clash || !m) {
-          prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
-          const n = (prepare("UPDATE project_counter SET next = next + 1 WHERE project_id = '*' AND kind = 'spec' RETURNING next - 1 AS n").get() as { n: number }).n
+          const n = nextCounter(cached, '*', 'spec')
           const nk = `spec-${String(n).padStart(4, '0')}`
           if (!isNew && clash) res.conflicts.push(`${String(row.key)} bu kurulumda başka bir spec'te kullanılıyor; ${nk} olarak eklendi.`)
           row.key = nk
         } else {
-          prepare("INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES ('*', 'spec', 1)").run()
-          prepare("UPDATE project_counter SET next = MAX(next, ?) WHERE project_id = '*' AND kind = 'spec'").run(Number(m[1]) + 1)
+          raiseCounter(cached, '*', 'spec', Number(m[1]) + 1)
         }
       }
 
@@ -624,7 +625,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
       if (spec.table === 'project_counter') {
         // Sayaç: iki tarafın büyüğü (anahtar çakışmasını önler).
         if (Number(row.next) > Number(local.next)) {
-          prepare('UPDATE project_counter SET next = ? WHERE project_id = ? AND kind = ?').run(row.next, row.project_id, row.kind)
+          raiseCounter(cached, String(row.project_id), String(row.kind), row.next as number)
           bump(res.updated, spec.table)
         } else res.same++
         continue
@@ -669,10 +670,10 @@ function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: R
   const now = env.nowIso()
   const credId = String(row.credential_id)
   if (credId === 'session') {
-    db.prepare("INSERT OR IGNORE INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', x'', 0, 'Oturum imzası', ?, ?)").run(now, now)
+    db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', ?, 0, 'Oturum imzası', ?, ?) ON CONFLICT (id) DO NOTHING").run(Buffer.alloc(0), now, now)
   } else {
     // Yalnız açık anahtar gelir; iptalli (etkin passkey sayımına girmez) ve imza doğrulamasına yeter.
-    db.prepare('INSERT OR IGNORE INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?)').run(credId, row._cred_public_key ?? Buffer.alloc(0), row._cred_transports ?? null, row._cred_aaguid ?? null, row._cred_label ?? 'İçe aktarılan passkey', row._cred_created_at ?? now, now)
+    db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING').run(credId, row._cred_public_key ?? Buffer.alloc(0), row._cred_transports ?? null, row._cred_aaguid ?? null, row._cred_label ?? 'İçe aktarılan passkey', row._cred_created_at ?? now, now)
   }
   // İçe aktarılmışın zinciri korunur: özgün kaynak, ilk imzalandığı örnektir.
   let from: Record<string, unknown> | null = null
@@ -790,7 +791,8 @@ const sumOf = (m: Record<string, number>): number => Object.values(m).reduce((a,
 function friendlyError(e: unknown, msg: string): string {
   if (e instanceof TransferError) return e.message
   if (/spec_unsigned/.test(msg)) return 'Bir iş imzasız bir spec\'e bağlı olduğu için başlangıç durumunda eklenemedi (spec_unsigned).'
-  if (/UNIQUE constraint failed/.test(msg)) return `Benzersizlik çakışması: ${msg.replace(/^.*failed: /, '')}. "Yeni proje" olarak aktarmayı deneyin.`
-  if (/FOREIGN KEY/.test(msg)) return 'Kayıtlar arası bağ tutarsız (eksik ebeveyn); paket eksik ya da başka projelere bağımlı olabilir.'
+  const c = constraintError(e)
+  if (c?.kind === 'unique' || c?.kind === 'pk') return `Benzersizlik çakışması: ${c.target ?? msg}. "Yeni proje" olarak aktarmayı deneyin.`
+  if (c?.kind === 'fk') return 'Kayıtlar arası bağ tutarsız (eksik ebeveyn); paket eksik ya da başka projelere bağımlı olabilir.'
   return msg.slice(0, 300)
 }
