@@ -96,18 +96,22 @@ export class QuestionService {
   /* ===================== okuma ===================== */
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<QuestionView>> {
-    assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
-    const { project, ...rest } = q
-    const { scope, ids } = await namedScopeAsync(this.repo, p, project)
-    const page = await this.questions.listQuestions(scope, { ...rest, projects: ids })
-    return { ...page, items: await Promise.all(page.items.map((r) => mapQuestionAsync(this.questions, this.repo, scope, r))) }
+    return this.db.readTx(async () => {
+      assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
+      const { project, ...rest } = q
+      const { scope, ids } = await namedScopeAsync(this.repo, p, project)
+      const page = await this.questions.listQuestions(scope, { ...rest, projects: ids })
+      return { ...page, items: await Promise.all(page.items.map((r) => mapQuestionAsync(this.questions, this.repo, scope, r))) }
+    })
   }
 
   async get(p: Principal, ref: string, project?: string): Promise<{ row: QuestionRow; body: QuestionView }> {
-    const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma: CEO arşivliyi görür (REQ-4)
-    const row = await this.questions.questionByRef(scope, await resolveRef(this.repo, scope, ref, 'S', project))
-    if (!row) throw notFound()
-    return { row, body: await mapQuestionAsync(this.questions, this.repo, scope, row) }
+    return this.db.readTx(async () => {
+      const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma: CEO arşivliyi görür (REQ-4)
+      const row = await this.questions.questionByRef(scope, await resolveRef(this.repo, scope, ref, 'S', project))
+      if (!row) throw notFound()
+      return { row, body: await mapQuestionAsync(this.questions, this.repo, scope, row) }
+    })
   }
 
   /* ===================== açma (K-15) ===================== */
@@ -484,14 +488,16 @@ export class QuestionService {
 
   /** `since` verilirse `seq > since` (imleç yazmaz); verilmezse `agent_cursor.last_seq`. */
   async answersSince(p: Principal, since: number | undefined): Promise<{ items: Array<{ questionId: string; key: string; kind: 'answer' | 'clarification'; answer: { optionId: string | null; custom?: string; comment: string; value?: TypedValue }; at: string; seq: number }>; cursor: number }> {
-    const scope = Scope.of(p)
-    const from = since ?? (p.kind === 'agent' ? await this.questions.agentCursor(p.agentId) : 0)
-    const rows = await this.questions.answersSince(scope, from, 200)
-    const cursor = rows.length ? rows[rows.length - 1]!.seq : from
-    return {
-      items: rows.map((r) => ({ questionId: r.question_id, key: r.key, kind: r.kind, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '', ...(r.value_json ? { value: JSON.parse(r.value_json) as TypedValue } : {}) }, at: r.at, seq: r.seq })),
-      cursor,
-    }
+    return this.db.readTx(async () => {
+      const scope = Scope.of(p)
+      const from = since ?? (p.kind === 'agent' ? await this.questions.agentCursor(p.agentId) : 0)
+      const rows = await this.questions.answersSince(scope, from, 200)
+      const cursor = rows.length ? rows[rows.length - 1]!.seq : from
+      return {
+        items: rows.map((r) => ({ questionId: r.question_id, key: r.key, kind: r.kind, answer: { optionId: r.option_id, ...(r.custom !== null ? { custom: r.custom } : {}), comment: r.comment ?? '', ...(r.value_json ? { value: JSON.parse(r.value_json) as TypedValue } : {}) }, at: r.at, seq: r.seq })),
+        cursor,
+      }
+    })
   }
 
   /** İmleç yalnız ack ile ilerler; geri gitmez; mevcut en büyük seq'i aşamaz (gelecek cevapları atlamasın). */
@@ -507,6 +513,10 @@ export class DecisionService {
     d.sign.register('decision', (req) => this.signSubject(req))
   }
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
   private get repo(): Async<WorkRepo> {
     return asAsync(this.d.repo)
   }
@@ -516,18 +526,22 @@ export class DecisionService {
   }
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<DecisionView>> {
-    assertCursorShape(q.cursor, orderLen(q.sort, DSORT))
-    const { project, ...rest } = q
-    const { scope, ids } = await namedScopeAsync(this.repo, p, project)
-    const page = await this.questions.listDecisions(scope, { ...rest, projects: ids })
-    return { ...page, items: await Promise.all(page.items.map((r) => mapDecisionAsync(this.questions, this.repo, scope, r))) }
+    return this.db.readTx(async () => {
+      assertCursorShape(q.cursor, orderLen(q.sort, DSORT))
+      const { project, ...rest } = q
+      const { scope, ids } = await namedScopeAsync(this.repo, p, project)
+      const page = await this.questions.listDecisions(scope, { ...rest, projects: ids })
+      return { ...page, items: await Promise.all(page.items.map((r) => mapDecisionAsync(this.questions, this.repo, scope, r))) }
+    })
   }
 
   async get(p: Principal, ref: string, project?: string): Promise<{ row: DecisionRow; body: DecisionView }> {
-    const scope = Scope.of(p).withArchived()
-    const row = await this.questions.decisionByRef(scope, await resolveRef(this.repo, scope, ref, 'D', project))
-    if (!row) throw notFound()
-    return { row, body: await mapDecisionAsync(this.questions, this.repo, scope, row) }
+    return this.db.readTx(async () => {
+      const scope = Scope.of(p).withArchived()
+      const row = await this.questions.decisionByRef(scope, await resolveRef(this.repo, scope, ref, 'D', project))
+      if (!row) throw notFound()
+      return { row, body: await mapDecisionAsync(this.questions, this.repo, scope, row) }
+    })
   }
 
   private async optionsOf(row: DecisionRow) {

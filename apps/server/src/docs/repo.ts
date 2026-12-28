@@ -1,4 +1,5 @@
 import { isUlid } from '@tabtab/api-contract'
+import { AppError } from '../http/problem.js'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import { runPage, type Page } from '../core/paging.js'
@@ -171,11 +172,14 @@ export class DocsRepo {
   }
 
   /** Satır güncellemesi: sütun adları sabit listeden, `version` artar. */
-  updateRow(table: Kind, id: string, fields: Record<string, Val>, nowIso: string): void {
+  updateRow(table: Kind, id: string, fields: Record<string, Val>, nowIso: string, expected: number | null = null): void {
     const cols = Object.keys(fields)
     if (cols.some((c) => !/^[a-z_]+$/.test(c))) throw new Error('bad column name')
     const set = [...cols.map((c) => `"${c}" = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
-    this.db.prepare(`UPDATE ${table} SET ${set} WHERE id = @_id`).run({ ...fields, _id: id, _now: nowIso })
+    const where = expected === null ? 'id = @_id' : 'id = @_id AND version = @_expected'
+    const { changes } = this.db.prepare(`UPDATE ${table} SET ${set} WHERE ${where}`).run({ ...fields, _id: id, _now: nowIso, ...(expected === null ? {} : { _expected: expected }) })
+    // Aynı satır ve aynı yanıt `bumpRow` ile (spec-0031 Y2); o liste bu iki tabloyu taşımaz.
+    if (expected !== null && changes === 0) throw new AppError(409, 'version_conflict', 'Version conflict', 'The record was changed by another write; reload and retry.')
   }
 
   /* ===================== diyagram ===================== */

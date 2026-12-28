@@ -337,7 +337,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   // Topoloji: TabTab'ın kendi sistem haritası (Mimari ekranında "TabTab topolojisi").
   at(0.05, 17)
-  s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' })
+  await asCli(() => s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' }))
 
   const count = (sql: string): number => (d.db.prepare(sql).get() as { c: number }).c
   const chain = verifyChain(d.db)
