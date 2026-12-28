@@ -196,8 +196,8 @@ export class NotificationService {
     return { type: 'notification' as const, projectId: row.projectId, visibility: row.visibility, payload: { id: row.id, kind: row.kind, urgent: row.urgent, projectId: row.projectId, channel, browser } }
   }
 
-  private enqueueExternal(row: NotificationRow, dec: ReturnType<typeof decideDelivery>): void {
-    if (dec.email || dec.ntfy) this.external?.enqueue({ id: row.id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
+  private async enqueueExternal(row: NotificationRow, dec: ReturnType<typeof decideDelivery>): Promise<void> {
+    if (dec.email || dec.ntfy) await this.external?.enqueue({ id: row.id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
   }
 
   /** Bildirim üretir. Açık işlem varsa ona katılır (yardımcı `aux` işlem içinde de), yoksa satır, olay ve kuyruk tek işlemdedir. */
@@ -211,7 +211,7 @@ export class NotificationService {
       await db.run(INSERT_NOTIFICATION, values)
       const row = (await this.get(id))!
       if (dec.push) await this.events?.recordAsync(this.pushEvent(row, channel, dec.browser))
-      this.enqueueExternal(row, dec)
+      await this.enqueueExternal(row, dec)
       return row
     }
     return db.inTx() ? write() : db.tx(write)

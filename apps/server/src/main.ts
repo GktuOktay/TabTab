@@ -106,8 +106,7 @@ async function main(): Promise<void> {
   app.addHook('onClose', async () => {
     if (scheduleTimer) clearInterval(scheduleTimer)
     runner.stop()
-    services.external.stop()
-    await runner.idle()
+    await Promise.all([services.external.stop(), runner.idle()])
     while (scheduling) await new Promise((r) => setTimeout(r, 25))
     await asyncDb.close()
     readDb.close()

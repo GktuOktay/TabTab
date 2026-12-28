@@ -5,8 +5,9 @@ import { EventService } from '../../../src/events/service.js'
 import { runInContext } from '../../../src/db/async.js'
 import { fakeClock } from '../../helpers.js'
 import { SYSTEM_TEST, tempDb } from '../testdb.js'
+import { recEnv } from '../../records/env.js'
 
-// Yarış satırları (spec-0031 Ek B): Y5 olay akışı.
+// Yarış satırları (spec-0031 Ek B): Y5 olay akışı, Y12 dış bildirim testi.
 let cleanup: (() => unknown) | undefined
 afterEach(async () => {
   await cleanup?.()
@@ -27,15 +28,7 @@ describe('Y5: olay sırası COMMIT sırasıdır', () => {
     // Sabit tohum: hangi yazmaların geri alındığı her koşuda aynıdır.
     let seed = 31
     const rollsBack = (): boolean => (seed = (seed * 48271) % 2147483647) % 3 === 0
-    const writes = Array.from({ length: 50 }, rollsBack).map(async (undo) => {
-      return await sys(() =>
-        t.adb.tx(async () => {
-          await events.recordAsync({ type: 'counter' })
-          if (undo) throw new Error('geri al')
-        }),
-      )
-    })
-
+    const undone = Array.from({ length: 50 }, () => rollsBack())
     const read: string[] = []
     let done = false
     const readAll = async (): Promise<void> => {
@@ -49,7 +42,16 @@ describe('Y5: olay sırası COMMIT sırasıdır', () => {
       }
     }
     const written = async () => {
-      const results = await Promise.allSettled(writes)
+      const results = await Promise.allSettled(
+        undone.map(async (undo) => {
+        return await sys(() =>
+          t.adb.tx(async () => {
+            await events.recordAsync({ type: 'counter' })
+            if (undo) throw new Error('geri al')
+          }),
+        )
+      }),
+      )
       done = true
       return results
     }
@@ -61,5 +63,33 @@ describe('Y5: olay sırası COMMIT sırasıdır', () => {
     expect(rows).toHaveLength(50 - rolled)
     expect(read).toEqual(rows)
     expect(live).toEqual(rows)
+  })
+})
+
+describe('Y12: dış bildirim testi dakikada bir kez gönderilir', () => {
+  const NTFY = { TABTAB_NTFY_URL: 'https://ntfy.example.com', TABTAB_NTFY_TOPIC: 'tabtab-test' }
+
+  async function env() {
+    const pushes: string[] = []
+    const w = await recEnv(NTFY, { externalTransport: { sendMail: () => Promise.resolve(), sendNtfy: (_t, m) => Promise.resolve(void pushes.push(m.message)) } })
+    cleanup = () => w.close()
+    const count = (sql: string): number => (w.env.db.prepare(sql).get() as { c: number }).c
+    return { w, pushes, count, test: () => w.ceo('POST', '/notification-external/test') }
+  }
+
+  it('10 eşzamanlı istek: 1 gönderim, 9 adet 429', async () => {
+    const { pushes, count, test } = await env()
+    const codes = (await Promise.all(Array.from({ length: 10 }, test))).map((r) => r.statusCode).sort()
+    expect(codes).toEqual([200, 429, 429, 429, 429, 429, 429, 429, 429, 429])
+    expect(pushes).toHaveLength(1)
+    expect(count("SELECT COUNT(*) AS c FROM audit_event WHERE action = 'testExternalNotify'")).toBe(1)
+  })
+
+  it('denetim satırı yazılamazsa teslim satırı da açılmaz ve gönderilmez', async () => {
+    const { w, pushes, count, test } = await env()
+    w.env.db.exec("CREATE TRIGGER t_denetim BEFORE INSERT ON audit_event WHEN NEW.action = 'testExternalNotify' BEGIN SELECT RAISE(ABORT, 'dolu'); END")
+    expect((await test()).statusCode).toBe(500)
+    expect(count('SELECT COUNT(*) AS c FROM notify_delivery')).toBe(0)
+    expect(pushes).toEqual([])
   })
 })

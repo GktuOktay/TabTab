@@ -60,6 +60,38 @@ async function setup(cfg: Record<string, string>, t: Fake) {
   return { p, a }
 }
 
+describe('kapanış', () => {
+  it('süren dağıtım bitmeden durdurma tamamlanmaz', async () => {
+    const t = fake()
+    let release = (): void => undefined
+    let started = (): void => undefined
+    const gate = new Promise<void>((r) => (release = r))
+    const entered = new Promise<void>((r) => (started = r))
+    t.sendNtfy = async () => {
+      started()
+      await gate
+    }
+    const { p, a } = await setup({ ...NTFY }, t)
+    await put(prefs({ external: external() }))
+    expect((await ask(a, p.id)).statusCode).toBe(201)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const running = tick()
+    await entered
+    let stopped = false
+    const stop = async (): Promise<void> => {
+      await w.env.services.external.stop()
+      stopped = true
+    }
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const stopping = stop()
+    await new Promise((r) => setImmediate(r))
+    expect(stopped).toBe(false)
+    release()
+    await Promise.all([running, stopping])
+    expect(deliveries('kind = \'notification\'')).toMatchObject([{ state: 'sent' }])
+  })
+})
+
 describe('yapılandırılmamış: özellik kapalı', () => {
   it('durum configured=false; test 409; tercih açık olsa da teslim satırı açılmaz; hiçbir aktarım çağrılmaz', async () => {
     const t = fake()

@@ -174,7 +174,7 @@ export function createServices(d: ServicesDeps): Services {
   const repo = new WorkRepo(db)
   const events = new EventService(db, d.clock, d.ids)
   d.notifications.setEvents(events)
-  const external = new ExternalNotifier({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
+  const external = new ExternalNotifier({ db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
   d.notifications.setExternal(external)
   const uow = new Uow(db, d.audit, d.logger, events)
   const work = { db: db, repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
