@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MiscRepo } from '../../src/misc/repo.js'
 import { problem } from '../work/env.js'
 import { asSystem } from '../helpers.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from './env.js'
@@ -74,6 +75,18 @@ describe('T-21 beklenenler (K-28)', () => {
     expect([again.statusCode, problem(again).subcode]).toEqual([409, 'wrong_stage'])
     const noNote = body(await w.ceo('POST', '/expectations', { body: { projectId: p.id, title: 'İş2', description: 'd' } }))
     expect((await w.ceoMatch('POST', `/expectations/${noNote.id}:complete`, `W/"${noNote.id}:1"`, {})).statusCode).toBe(200)
+  })
+
+  it('kapatma yazması okunan satır sürümünü koşul olarak taşır', async () => {
+    w = await recEnv()
+    const p = await w.project('SR')
+    const made = await w.ceo('POST', '/expectations', { body: { projectId: p.id, title: 'sürüm koşulu', description: 'açıklama' } })
+    const { id } = body<{ id: string }>(made)
+    const { version } = row('expectation', 'id = ?', id)
+    const write = vi.spyOn(MiscRepo.prototype, 'updateExpectation')
+    expect((await w.ceoMatch('POST', `/expectations/${id}:complete`, etagOf(made), {})).statusCode).toBe(200)
+    expect(write.mock.calls.map((c) => [c[0], c[3]])).toEqual([[id, version]])
+    write.mockRestore()
   })
 })
 
@@ -225,6 +238,17 @@ describe('T-21 denetim ve zincir doğrulaması', () => {
 })
 
 describe('T-21 görünürlük ucu (K-33) ve müşteri görünümü (KA-7)', () => {
+  it('görünürlük yazması okunan satır sürümünü koşul olarak taşır', async () => {
+    w = await recEnv()
+    const p = await w.project('SR')
+    const i = await w.issue(p.id)
+    const got = await w.ceo('GET', `/issues/${i.id}`)
+    const write = vi.spyOn(MiscRepo.prototype, 'setVisibility')
+    expect((await w.ceoMatch('PATCH', `/issues/${i.id}/visibility`, etagOf(got), { visibility: 'customer' })).statusCode).toBe(200)
+    expect(write.mock.calls.map((c) => [c[1], c[4]])).toEqual([[i.id, body<{ rowVersion: number }>(got).rowVersion]])
+    write.mockRestore()
+  })
+
   it('PATCH /{tür}/{id}/visibility: yalnız CEO (ajan 403 + denied), If-Match zorunlu, no-op denetimsiz, ETag; iç\'e düşünce yorum ve bildirim iç olur', async () => {
     w = await recEnv()
     const p = await w.project()
