@@ -95,6 +95,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   // Passkey taklidi: yalnız bu süreçte, yalnız bu servis örneğinde (üretimde bu dosya çalışmaz).
   ;(s.identity as unknown as { verifyBound: () => Promise<{ credentialId: string }> }).verifyBound = async () => ({ credentialId: DEMO_CRED })
+  // Demo passkey satırı iptallidir; kimlik koşulu da aynı sahte doğrulayıcıyla karşılanır.
+  ;(s.identity as unknown as { isKnownCredential: (id: string) => Promise<boolean> }).isKnownCredential = async (id) => id === DEMO_CRED
   d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString())
 
   const ceo: Principal = { kind: 'ceo', sessionId: 'demo-seed', customerView: false }
@@ -163,28 +165,28 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   ]
   const decisionIds: Record<string, string> = {}
   const accepted: Array<{ qi: number; decisionId: string; q: QDef }> = []
-  const askQuestion = (q: QDef): { id: string; key: string; row: { id: string; version: number } } => {
-    const w = s.questions.create(ctx(agent(q.by)), { projectId: P(q.code).id, title: q.title, body: q.body, options: q.options, ...(q.rec !== undefined ? { recommendation: String(q.rec) } : {}) } as never)
+  const askQuestion = async (q: QDef): Promise<{ id: string; key: string; row: { id: string; version: number } }> => {
+    const w = await asCli(() => s.questions.create(ctx(agent(q.by)), { projectId: P(q.code).id, title: q.title, body: q.body, options: q.options, ...(q.rec !== undefined ? { recommendation: String(q.rec) } : {}) } as never))
     return { ...w.value.body, row: w.value.row }
   }
   for (const [qi, q] of QS.entries()) {
     at(q.ago, 11)
-    const created = askQuestion(q)
+    const created = await askQuestion(q)
     if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
     tick(40)
-    const detail = s.questions.get(ceo, created.id).body
-    let cur = s.questions.get(ceo, created.id).row
+    const detail = (await asCli(() => s.questions.get(ceo, created.id))).body
+    let cur = (await asCli(() => s.questions.get(ceo, created.id))).row
     const a = q.answer!
     const optionId = a.opt === null ? undefined : (detail.options as Array<{ id: string }>)[a.opt]!.id
-    cur = s.questions.answer(ctx(ceo), created.id, { ...(optionId ? { optionId } : {}), ...(a.custom ? { custom: a.custom } : {}), comment: a.comment }, m(cur)).value.row
+    cur = (await asCli(() => s.questions.answer(ctx(ceo), created.id, { ...(optionId ? { optionId } : {}), ...(a.custom ? { custom: a.custom } : {}), comment: a.comment }, m(cur)))).value.row
     if (!q.decision) continue
     tick(20)
-    const dec = s.questions.toDecision(ctx(ceo), created.id, m(cur)).value
+    const dec = (await asCli(() => s.questions.toDecision(ctx(ceo), created.id, m(cur)))).value
     decisionIds[`${qi}`] = dec.row.id
     if (q.decision === 'accepted') {
       tick(15)
       const chosen = (dec.body.options as Array<{ id: string }>)[a.opt ?? 0]!.id
-      await s.decisions.accept(ctx(ceo), dec.row.id, { optionId: chosen, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION }, m(dec.row))
+      await asCli(() => s.decisions.accept(ctx(ceo), dec.row.id, { optionId: chosen, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION }, m(dec.row)))
       accepted.push({ qi, decisionId: dec.row.id, q })
     }
   }
@@ -308,16 +310,17 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   s.issues.addComment(ctx(agent('react-engineer')), iss('Giriş ekranı hata durumları').id, { text: 'Sunucu hata kodları iletiye eşlenecek; 429 için kalan süre gösterilecek.' })
   s.issues.addComment(ctx(agent('qa-engineer')), iss('Artan bekleme süreli giriş sınırı').id, { text: 'AS-8 için sınır değerleri test planına eklendi.' })
   s.issues.addComment(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { text: 'Spec imzalanır imzalanmaz başlayın.' })
-  s.comments.add(ctx(agent('appsec')), 'spec', s4.id, { text: 'Tüm bulgular kapandı, imzaya hazır.' })
+  await asCli(() => s.comments.add(ctx(agent('appsec')), 'spec', s4.id, { text: 'Tüm bulgular kapandı, imzaya hazır.' }))
 
   /* ---------------- açık sorular (CEO kutusu) ---------------- */
   for (const q of OPEN) {
     at(q.ago, 14)
     tick(3)
-    const created = askQuestion(q)
+    const created = await askQuestion(q)
     if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
   }
-  s.comments.add(ctx(agent('software-architect')), 'question', s.questions.list(ceo, { limit: 200 }).items.find((x) => x.title.startsWith('Ajanların Docker'))!.id, { text: 'Proxy seçeneği ADR-0008 ile uyumlu.' })
+  const proxyQuestion = (await asCli(() => s.questions.list(ceo, { limit: 200 }))).items.find((x) => x.title.startsWith('Ajanların Docker'))!
+  await asCli(() => s.comments.add(ctx(agent('software-architect')), 'question', proxyQuestion.id, { text: 'Proxy seçeneği ADR-0008 ile uyumlu.' }))
 
   /* ---------------- onaylar ve beklenenler ---------------- */
   at(0.3, 15)

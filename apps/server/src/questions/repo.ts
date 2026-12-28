@@ -216,8 +216,8 @@ export class QuestionRepo {
     this.db.prepare("INSERT INTO question_answer (question_id, seq, option_id, custom, comment, by, at) VALUES (?, ?, ?, ?, ?, 'ceo', ?)").run(a.questionId, a.seq, a.optionId, a.custom, a.comment, a.at)
   }
 
-  update(table: 'question' | 'decision', id: string, fields: Record<string, Val>, nowIso: string): void {
-    bumpRow(this.db, table, id, fields, nowIso)
+  update(table: 'question' | 'decision', id: string, fields: Record<string, Val>, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, table, id, fields, nowIso, expected)
   }
 
   /** Sorudan doğan karar (varsa). */

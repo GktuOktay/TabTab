@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { authorize } from '@tabtab/domain'
 import { AppError } from '../../src/http/problem.js'
 import { call, ALL_SCOPES, mcpEnv, type McpEnv } from './env.js'
@@ -87,7 +88,7 @@ describe('KA-12: servis katmanı ikinci katman (ajan Principal, doğrudan çağr
     const e1 = await deny(() => s.specs.sign(ctx, spec.id, match, { versionN: 1, bodyHash: 'a'.repeat(64), nonce: 'n'.repeat(22), assertion: dummyAssertion as never }))
     const e2 = await deny(() => s.approvals.decide(ctx, approvalId, { decision: 'rejected', note: 'x' }, { id: approvalId, rowVersion: 1 }))
     const e3 = await deny(() => s.decisions.accept(ctx, dec.id, { optionId: 'x', nonce: 'n'.repeat(22), assertion: dummyAssertion as never }, match))
-    const e4 = await deny(() => s.questions.answer(ctx, qid, { custom: 'x' }, { id: qid, rowVersion: 1 }))
+    const e4 = await deny(() => asSystem(() => s.questions.answer(ctx, qid, { custom: 'x' }, { id: qid, rowVersion: 1 })))
     for (const e of [e1, e2, e3, e4]) expect([e.status, e.code]).toEqual([403, 'agent_not_allowed'])
 
     expect([m.count('signature'), m.count('question_answer'), m.count('approval', "status <> 'pending'")]).toEqual(before)

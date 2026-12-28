@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { parseEtag } from '@tabtab/api-contract'
 import { etagOf } from '../work/env.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
@@ -122,7 +123,7 @@ describe('CB-4 tipli soruya kendi cevabım', () => {
       for (const input of [{ custom: '   ' }, { custom: '\n\t ' }, { custom: '' }, {}, { comment: 'yalnız yorum' }]) {
         let err: unknown = null
         try {
-          m.env.services.questions.answer(ctx, r.s.id, input, match)
+          await asSystem(() => m.env.services.questions.answer(ctx, r.s.id, input, match))
         } catch (e) {
           err = e
         }
