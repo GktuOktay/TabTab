@@ -9,7 +9,7 @@ export interface SessionState {
   error?: string
   /** Giriş/kurulum sonrası oturumu yeniden okutur. */
   refresh: () => void
-  /** Çıkış: sunucu oturumunu kapatır ve önbelleği boşaltır. Kapatılamazsa oturum ve veri kalır, hata döner. */
+  /** Çıkış: sunucu oturumunu kapatır ve önbelleği boşaltır. Başarısızsa oturum ve veri yerinde kalır. */
   logout: () => Promise<Result<void>>
 }
 

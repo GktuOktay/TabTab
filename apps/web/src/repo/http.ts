@@ -91,6 +91,7 @@ function makeAuth(c: HttpClient): AuthRepo {
     },
     async logout() {
       const r = await c.request('POST', '/auth/logout', { secret: true, noRedirect: true })
+      // Oturum sürüyorsa belirteç de kalır: çıkış yeniden denenebilir.
       if (r.ok || r.code === 'unauthenticated') c.csrf.set(null)
       return r.ok ? succeed(undefined) : r
     },

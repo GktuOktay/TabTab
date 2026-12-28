@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, unlinkSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { declareAuthority, runInContext } from '../../../src/db/async.js'
+import { AppError } from '../../../src/http/problem.js'
 import { asSystem, later } from '../../helpers.js'
 import { b3Env, JPEG, type B3Env } from '../../b3/env.js'
 import { etagOf, workEnv, type WorkEnv } from '../../work/env.js'
@@ -103,6 +105,22 @@ describe('karar işleminde kimlik koşulu', () => {
     await expect(asSystem(() => s.decisions.supersede(ctx, d.id, next as never, { id: d.id, rowVersion: match.rowVersion + 1 }))).rejects.toMatchObject({ status: 422, code: 'assertion_invalid' })
     expect(count('decision')).toBe(1)
   })
+
+  it('kabul ve yerini alma, akışta önceki COMMIT olsa da yetkiyi yeniden okur', async () => {
+    const { s, d, match, option } = await proposed()
+    const lapsed = (fn: () => Promise<unknown>): Promise<unknown> =>
+      runInContext(null, async () => {
+        declareAuthority({ kind: 'recheck', caller: 'ceo', run: async () => { throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'x') } })
+        w!.env.adb.externalEffect()
+        return await fn()
+      }).then(() => 'ok', (e: unknown) => (e as AppError).code)
+    expect(await lapsed(() => s.decisions.accept(ctx, d.id, { optionId: option } as never, match))).toBe('unauthenticated')
+    expect(count('decision', "status = 'proposed'")).toBe(1)
+    await asSystem(() => s.decisions.accept(ctx, d.id, { optionId: option } as never, match))
+    const next = { title: 'Yeni', context: 'gerekçe', options: [{ label: 'a', summary: '' }, { label: 'b', summary: '' }] }
+    expect(await lapsed(() => s.decisions.supersede(ctx, d.id, next as never, { id: d.id, rowVersion: match.rowVersion + 1 }))).toBe('unauthenticated')
+    expect(count('decision')).toBe(1)
+  })
 })
 
 describe('zincir doğrulaması', () => {
@@ -146,6 +164,16 @@ describe('Y11, Y19, Y21 dosya', () => {
     const upload = (project: string) => asSystem(() => svc.upload(ctx, { data: JPEG, name: 'a.jpg', kind: 'attachment', project }))
     return { env, p, svc, sha, path, upload }
   }
+
+  it('bayt bırakma başarısız olursa hata günlüğe yazılır, yüklemenin kendi hatası döner', async () => {
+    const { p, svc, sha, upload } = await files()
+    w!.env.db.exec("CREATE TRIGGER t_dosya BEFORE INSERT ON file BEGIN SELECT RAISE(ABORT, 'deneme'); END")
+    const err = new Error('okunamadı')
+    vi.spyOn(svc as never as { isUsed: (s: string) => Promise<boolean> }, 'isUsed').mockRejectedValueOnce(err)
+    const log = vi.spyOn(svc['d'].logger, 'error')
+    await expect(upload(p.id)).rejects.not.toBe(err)
+    expect(log).toHaveBeenCalledWith({ err, sha }, 'sahipsiz dosya baytı silinemedi')
+  })
 
   it('aynı bayt: yükleme geri alınırken gelen ikinci tutma baytı korur', async () => {
     const { p, svc, sha, path, upload } = await files()

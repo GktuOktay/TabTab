@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { declareAuthority, runInContext } from '../../../src/db/async.js'
 import { AppError } from '../../../src/http/problem.js'
+import { MiscRepo } from '../../../src/misc/repo.js'
 import { SpecRepo } from '../../../src/specs/repo.js'
 import { WorkRepo } from '../../../src/work/repo.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from '../../records/env.js'
@@ -97,7 +98,12 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     const repo = new SpecRepo(w.env.adb)
     await expect(asSystem(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
     await expect(asSystem(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
-    await expect(asSystem(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    const made = await w.ceo('POST', '/expectations', { body: { projectId, title: 'sürüm koşulu', description: 'açıklama' } })
+    expect(made.statusCode, made.body).toBe(201)
+    const { id } = body<{ id: string }>(made)
+    const { version } = w.env.db.prepare('SELECT version FROM expectation WHERE id = ?').get(id) as { version: number }
+    await expect(asSystem(() => repo.closeExpectation(id, 'x', '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => new MiscRepo(w.env.adb).updateExpectation(id, {}, '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
   })
 
   it('satır sürümü tutmayan iş yazması 409 alır', async () => {

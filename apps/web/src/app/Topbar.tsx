@@ -50,7 +50,6 @@ export function Topbar() {
   const ring = useFlagStore((s) => s.ringTick)
   const go = (p: string) => () => navigate(p)
   const startTour = useTour((s) => s.start)
-
   const logout = async () => {
     const r = await session.logout()
     if (r.ok) navigate('/giris')
