@@ -105,15 +105,15 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
     }
   })
 
-  it('sözlük araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', () => {
+  it('sözlük araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', async () => {
     const ins = db.prepare("INSERT INTO glossary_term (id, project_id, term, term_key, definition, aliases_json, links_json, created_by, created_at, updated_at) VALUES (?, 'p', ?, ?, ?, '[]', '[]', 'ceo', ?, ?)")
     ;[['1', 'oran%', 'x'], ['2', 'a_b', 'x'], ['3', 'axb', 'Büyük HARF'], ['4', 'oran', '100%']].forEach(([id, term, def]) => ins.run(id, term, termKey(term!), def, NOW, NOW))
     const svc = new GlossaryService({ db } as never)
-    const ids = (q: string): string[] => svc.list({ kind: 'ceo' }, { q, limit: 50 } as never).map((r) => r.id).sort()
-    expect(ids('%')).toEqual(['1', '4'])
-    expect(ids('_')).toEqual(['2'])
-    expect(ids('harf')).toEqual(['3'])
-    expect(ids('AXB')).toEqual(['3'])
+    const ids = async (q: string): Promise<string[]> => (await svc.list({ kind: 'ceo' }, { q, limit: 50 } as never)).map((r) => r.id).sort()
+    expect(await ids('%')).toEqual(['1', '4'])
+    expect(await ids('_')).toEqual(['2'])
+    expect(await ids('harf')).toEqual(['3'])
+    expect(await ids('AXB')).toEqual(['3'])
   })
 
   it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', () => {

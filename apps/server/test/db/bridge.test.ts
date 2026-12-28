@@ -179,3 +179,75 @@ describe('karışık HTTP yükü', () => {
     }
   })
 })
+
+// İlk gerçek async modül (spec-0031 T1d-3): sözlük akışı, senkron modül istekleriyle aynı anda.
+describe('sözlük HTTP akışı (async), senkron yükle iç içe', () => {
+  it('ekle, listele, güncelle, sil, 404, duplicate, arşiv 409, müşteri boş; satır, denetim ve olay sayıları', async () => {
+    const e = identityEnv({ WRITE_LIMIT_PER_MIN: '100000', READ_LIMIT_PER_MIN: '100000' })
+    try {
+      await e.seedAdmin()
+      const { session } = await e.enroll()
+      const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: object) => e.req(method, url, { session, ...(body ? { body } : {}) })
+      const project = async (code: string): Promise<{ id: string }> => {
+        const r = await req('POST', '/projects', { code, title: code, startDate: '2026-01-01', targetDate: '2026-12-31' })
+        expect(r.statusCode, r.body).toBe(201)
+        return r.json() as { id: string }
+      }
+      const p = await project('GA')
+      const closed = await project('GB')
+      const n = (sql: string): number => (e.db.prepare(sql).get() as { n: number }).n
+      const audits = () => n("SELECT count(*) n FROM audit_event WHERE record_type = 'glossary_term' AND result = 'ok'")
+      const events = () => n("SELECT count(*) n FROM event_log WHERE type = 'record.changed' AND payload_json LIKE '%glossary_term%'")
+      let loads = 0
+      /** Sözlük isteği, bir senkron modül okuması ve yazmasıyla birlikte gider. */
+      const mixed = async <T>(glossary: () => Promise<T>): Promise<T> => {
+        const code = `L${String.fromCharCode(65 + loads++)}`
+        const [out, read] = await Promise.all([glossary(), req('GET', '/projects'), project(code)])
+        expect(read.statusCode).toBe(200)
+        return out
+      }
+      const add = (projectId: string, term: string) => req('POST', '/glossary', { projectId, term, definition: `${term} tanımı` })
+
+      const made = await mixed(() => add(p.id, 'Pano'))
+      expect(made.statusCode, made.body).toBe(201)
+      const id = (made.json() as { id: string }).id
+      expect(made.headers['x-audit-id']).toBeTruthy()
+      const old = (await add(closed.id, 'Eski')).json() as { id: string }
+
+      const listed = await mixed(() => req('GET', `/glossary?project=${p.id}`))
+      expect([listed.statusCode, listed.headers['cache-control']]).toEqual([200, 'no-store'])
+      expect((listed.json() as { items: Array<{ term: string }> }).items.map((t) => t.term)).toEqual(['Pano'])
+
+      const patched = await mixed(() => req('PATCH', `/glossary/${id}`, { definition: 'yeni' }))
+      expect([patched.statusCode, (patched.json() as { definition: string }).definition]).toEqual([200, 'yeni'])
+
+      const dup = await mixed(() => add(p.id, ' pano '))
+      expect([dup.statusCode, dup.body.includes('duplicate')]).toEqual([422, true])
+
+      const missing = '0'.repeat(26)
+      expect((await mixed(() => req('PATCH', `/glossary/${missing}`, { definition: 'x' }))).statusCode).toBe(404)
+      expect((await mixed(() => req('DELETE', `/glossary/${missing}`))).statusCode).toBe(404)
+
+      e.db.prepare("UPDATE project SET archived_at = '2026-01-01' WHERE id = ?").run(closed.id)
+      for (const send of [() => add(closed.id, 'Yeni'), () => req('PATCH', `/glossary/${old.id}`, { definition: 'x' }), () => req('DELETE', `/glossary/${old.id}`)]) {
+        const r = await mixed(send)
+        expect([r.statusCode, r.body.includes('project_archived')]).toEqual([409, true])
+      }
+
+      expect((await req('PUT' as 'PATCH', '/me/customer-view', { on: true })).statusCode).toBe(200)
+      const customer = await req('GET', '/glossary')
+      expect([customer.statusCode, customer.json()]).toEqual([200, { items: [] }])
+
+      expect((await req('PUT' as 'PATCH', '/me/customer-view', { on: false })).statusCode).toBe(200)
+      expect((await mixed(() => req('DELETE', `/glossary/${id}`))).statusCode).toBe(204)
+      expect(n('SELECT count(*) n FROM glossary_term')).toBe(1)
+      expect(n('SELECT count(*) n FROM project')).toBe(2 + loads)
+      // İki ekleme, bir güncelleme, bir silme.
+      expect(audits()).toBe(4)
+      expect(events()).toBe(4)
+      expect(e.adb.counts).toEqual({})
+    } finally {
+      await e.close()
+    }
+  })
+})
