@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Check, Plug, TriangleAlert } from 'lucide-react'
 import type { Scope } from '@tabtab/domain'
 import { useAgentAccounts, useAllProjects } from '../../data'
@@ -17,7 +16,7 @@ const MAX_REWATCH = 5
 
 /**
  * Claude bağlantısı: tek düğme. Sunucu ajan + 1 yıllık (tüm projeler) anahtarı üretir ve tek kullanımlık, 10 dakikalık bir kurulum komutu verir;
- * komut Claude Code'a MCP sunucusunu kaydeder (varsa runner'a da yazar). Düz anahtar bu ekranda hiç görünmez. "Özelleştir" ile kapsam, süre ve projeler seçilir.
+ * komut Claude Code'a MCP sunucusunu kaydeder. Düz anahtar bu ekranda hiç görünmez. "Özelleştir" ile kapsam, süre ve projeler seçilir.
  */
 export function AgentPanel({ ctx }: { ctx: Ctx }) {
   const projects = useAllProjects().data
@@ -139,7 +138,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
           <b>Komutu terminalde çalıştırın.</b>{' '}
           {issued ? (
             <>
-              Komut bu bilgisayarda bir kez çalışır: anahtarı <code>~/.config/tabtab</code> altına (yalnız sizin okuyabileceğiniz dosyaya) yazar, Claude Code'a <code>tabtab</code> MCP sunucusunu ekler ve Docker'da runner varsa ona da yazar. Komut <b>10 dakika</b> geçerlidir ve yalnız bir kez çalışır; anahtar komutta ya da adreste yoktur.
+              Komut bu bilgisayarda bir kez çalışır: anahtarı <code>~/.config/tabtab</code> altına (yalnız sizin okuyabileceğiniz dosyaya) yazar, Claude Code'a <code>tabtab</code> MCP sunucusunu ekler. Komut <b>10 dakika</b> geçerlidir ve yalnız bir kez çalışır; anahtar komutta ya da adreste yoktur.
               <CopyBlock label="Kurulum komutu" text={issued.command} />
               {gate && issued && !gateTokens.some((t) => t.id === issued.tokenId) && <GateTokenRow expiresAt={new Date(issuedAt + days * 86_400_000).toISOString()} />}
             </>
@@ -162,9 +161,6 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
             {watch === 'timeout' && 'Zaman aşımı: istek gelmedi. Komut süresi dolduysa "Yeni komut üret" deyin; ya da "claude mcp list" çıktısını kontrol edip yeniden deneyin.'}
             {watch === 'error' && 'Canlı izleme kesildi; yeniden deneyin.'}
           </div>
-        </li>
-        <li>
-          <b>Ajan kiti (isteğe bağlı).</b> Ajanın TabTab'ı doğru ve ucuz kullanması için hazır <code>CLAUDE.md</code> ve kontrol listesi: <Link to="/ayarlar?t=baglanma">Ayarlar &gt; Bağlanma &gt; Ajan kiti</Link>.
         </li>
       </ol>
     </StepFrame>

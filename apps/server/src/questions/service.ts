@@ -36,7 +36,7 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
-import { activeSessionKey, resolveParent } from '../runner/session-key.js'
+import { resolveParent } from './parent.js'
 import { actorLabel, auditDiff, guardProjectWrite, mustProject, visibilityFor } from '../work/common.js'
 import { mapComment } from '../work/mappers.js'
 import { CUSTOM_OPTION_LABEL, mapAnswer, mapDecision, mapQuestion } from './mappers.js'
@@ -118,13 +118,12 @@ export class QuestionService {
         recommended = this.recommendedOf(kind, optionIds, input.recommended)
         if (recommended.kind !== 'single') unwrap(validateTypedValue(kind, input.spec, optionIds.map((x) => ({ id: x })), recommended))
       }
-      // Oturum eşlemesi (spec-0007 §5): üst iş kaydı varsa cevap onun konuşmasında işlenir; yoksa soran çalışmanın oturumu.
+      // Üst iş kaydı (`relatedTo`): soru bir işe, spec'e ya da diyagrama bağlanır.
       let parent: { kind: string; id: string } | null = null
       if (input.relatedTo) {
         parent = resolveParent(this.d.db, project.id, input.relatedTo)
         if (!parent) throw validation({ path: 'relatedTo', code: 'not_found' })
       }
-      const origin = !parent && ctx.principal.kind === 'agent' ? activeSessionKey(this.d.db, ctx.principal.agentId, Date.parse(now)) : null
       if (input.roundId) questions.ensureRound(project.id, input.roundId, input.roundTitle ?? input.roundId, by, now)
       const row: QuestionRow = {
         id,
@@ -152,7 +151,6 @@ export class QuestionService {
         round_id: input.roundId ?? null,
         parent_kind: parent?.kind ?? null,
         parent_id: parent?.id ?? null,
-        origin_session_key: origin ? `${origin.kind}:${origin.id}` : null,
       }
       questions.insertQuestion(row)
       opts.forEach((o, i) => questions.insertOption(optionIds[i]!, id, o, i))

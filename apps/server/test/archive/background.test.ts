@@ -2,12 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { computeDigest } from '../../src/digest/aggregate.js'
 import { weekOf, weekWindow } from '../../src/digest/tz.js'
-import { RUNNER_DEFAULTS } from '../../src/runner/service.js'
-import { activeSessionKey } from '../../src/runner/session-key.js'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
 import { countRows } from './seed.js'
 
-// spec-0018 AC-3 (REQ-3, 7, 16): Scope kullanmayan arka plan yolları (özet, runner, ajan masası, bildirim) arşivli projeyi dışarıda bırakır.
+// spec-0018 AC-3 (REQ-3, 7, 16): Scope kullanmayan arka plan yolları (özet, ajan masası, bildirim) arşivli projeyi dışarıda bırakır.
 
 let w: WorkEnv
 afterEach(async () => w?.close())
@@ -57,33 +55,6 @@ async function setup() {
   }
   return { live, arch, sl, sa, archive, unarchive }
 }
-
-const collect = (projects: string[]) => w.env.services.runner.collect(DEV as Extract<Principal, { kind: 'agent' }>, '1970-01-01T00:00:00.000Z', { ...RUNNER_DEFAULTS, enabled: true, projects })
-
-describe('REQ-7 runner olay akışı', () => {
-  it('arşivli projenin işi/sorusu/spec ve onayı için olay çıkmaz; arşivsiz proje aynı kalır; arşivden çıkınca olay geri gelir', async () => {
-    const s = await setup()
-    const ids = [s.live.id, s.arch.id]
-    const before = collect(ids)
-    expect(before.some((e) => e.projectId === s.arch.id)).toBe(true) // kontrol: arşivden önce olay var
-    const liveBefore = before.filter((e) => e.projectId === s.live.id).map((e) => e.sourceId)
-    expect(liveBefore.length).toBeGreaterThan(0)
-    await s.archive()
-    const after = collect(ids)
-    expect(after.filter((e) => e.projectId === s.arch.id)).toEqual([])
-    expect(after.filter((e) => e.projectId === s.live.id).map((e) => e.sourceId)).toEqual(liveBefore)
-    await s.unarchive()
-    expect(collect(ids).some((e) => e.projectId === s.arch.id)).toBe(true)
-  })
-
-  it('oturum anahtarı: arşivli projenin etkin işi anahtar vermez', async () => {
-    const s = await setup()
-    w.env.db.prepare("INSERT INTO runner_active (agent_id, item_kind, item_id, started_at) VALUES ('dev', 'issue', ?, ?)").run(s.sa.issue, new Date().toISOString())
-    expect(activeSessionKey(w.env.db, 'dev', Date.now())).toEqual({ kind: 'issue', id: s.sa.issue })
-    await s.archive()
-    expect(activeSessionKey(w.env.db, 'dev', Date.now())).toBeNull()
-  })
-})
 
 describe('REQ-3,7 ajan masası ve list_available_work', () => {
   it('uygun iş listesi ve masadaki bekleyenler arşivli projeyi içermez; arşivli işe kilit 409 project_archived', async () => {
@@ -196,29 +167,5 @@ describe('REQ-16 bildirim', () => {
     expect(body(c).counts.unreadNotifications).toBe(1)
     const m = await w.ceo('GET', '/dashboard/summary?project=AR,LV')
     expect(body(m).counts.unreadNotifications).toBe(0)
-  })
-})
-
-describe('REQ-7 runner: proje süzgeci LIMIT\'ten önce', () => {
-  const flood = (projectId: string, stateId: string, n0: number): void => {
-    for (let i = 0; i < 120; i++)
-      w.env.db.prepare("INSERT INTO issue (id, key, project_id, title, status, created_at, updated_at, created_by, sequence, state_id) VALUES (?, ?, ?, 'old', 'todo', ?, ?, 'ceo', ?, ?)").run(`01FL${String(n0 + i).padStart(22, '0')}`, `FL-${n0 + i}`, projectId, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', n0 + i, stateId)
-  }
-
-  it('120 eski arşivli todo, daha yeni 1 canlı todo: canlı olay döner', async () => {
-    const s = await setup()
-    flood(s.arch.id, s.arch.states[0]!.id, 5000)
-    await s.archive()
-    const ev = collect([s.live.id, s.arch.id])
-    expect(ev.some((e) => e.projectId === s.live.id && e.kind === 'issue_available')).toBe(true)
-    expect(ev.some((e) => e.projectId === s.arch.id)).toBe(false)
-  })
-
-  it('120 eski, etkin olmayan proje todo\'su canlı olayı gölgelemez; hiç görünür proje yoksa boş', async () => {
-    const s = await setup()
-    flood(s.arch.id, s.arch.states[0]!.id, 6000)
-    const ev = collect([s.live.id])
-    expect(ev.some((e) => e.projectId === s.live.id && e.kind === 'issue_available')).toBe(true)
-    expect(collect([])).toEqual([])
   })
 })

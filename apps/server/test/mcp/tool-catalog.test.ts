@@ -47,9 +47,8 @@ describe('AC-5 MCP katalog güncelliği', () => {
 })
 
 describe('AC-6 bilinen araçlar', () => {
-  it('create_project_direct yazar/write:projects; get_agent_guide okur', () => {
+  it('create_project_direct yazar/write:projects', () => {
     expect(MCP_TOOL_CATALOG.find((r) => r.name === 'create_project_direct')).toMatchObject({ action: 'agentCreateProject', scope: 'write:projects', write: true })
-    expect(MCP_TOOL_CATALOG.find((r) => r.name === 'get_agent_guide')?.write).toBe(false)
   })
 })
 

@@ -58,7 +58,7 @@ export function digestMarkdown(d: DigestData): string {
 
   out.push('## Ajan özeti')
   if (d.agents.length === 0) out.push('Kayıtlı ajan yok.')
-  for (const a of d.agents) out.push(`- ${plain(a.displayName)} (${a.agentId}): ${a.completed} iş bitirdi, ${a.questionsAsked} soru sordu${a.tokens ? `, ${a.tokens.inputTokens + a.tokens.outputTokens} token (${a.tokens.runs} çalışma)` : ''}`)
+  for (const a of d.agents) out.push(`- ${plain(a.displayName)} (${a.agentId}): ${a.completed} iş bitirdi, ${a.questionsAsked} soru sordu`)
   out.push('')
 
   out.push(`## Gelecek hafta (${d.nextWeek.issues.length})`)

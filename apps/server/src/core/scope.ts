@@ -27,7 +27,7 @@ export interface ColumnNames {
 export type ArchiveMode = 'hide' | 'show'
 
 /**
- * Arşivli proje kimlikleri alt sorgusu (spec-0018 K-1/K-3). `Scope` kullanmayan ham SQL (özet, runner, ajan masası, yoklama...)
+ * Arşivli proje kimlikleri alt sorgusu (spec-0018 K-1/K-3). `Scope` kullanmayan ham SQL (özet, ajan masası, yoklama...)
  * bu parçayı ya da aşağıdaki `notArchivedSql` kullanır. Arşivli = `project.archived_at IS NOT NULL` (D-2).
  */
 export const ARCHIVED_PROJECT_IDS_SQL = '(SELECT id FROM project WHERE archived_at IS NOT NULL)'

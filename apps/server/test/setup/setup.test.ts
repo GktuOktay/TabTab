@@ -38,7 +38,7 @@ describe('setup: kimliksiz pencere', () => {
       expect(r.statusCode).toBe(200)
       const s = body<{ phase: string; complete: boolean; percent: number; nextStep: string; steps: Array<{ id: string; required: boolean; status: string }> }>(r)
       expect([s.phase, s.complete, s.percent, s.nextStep]).toEqual(['pre-admin', false, 0, 'admin'])
-      expect(s.steps.map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'runner', 'bitti'])
+      expect(s.steps.map((x) => x.id)).toEqual(['admin', 'ortam', 'yedek', 'proje', 'ajan', 'bildirim', 'aktarim', 'penpot', 'bitti'])
       // Çekirdek kurulum yalnız süper admin; gerisi isteğe bağlı sihirbazlar (sıfır projeyle de kurulum biter)
       expect(s.steps.filter((x) => x.required).map((x) => x.id)).toEqual(['admin'])
       expect(s.steps.filter((x) => !x.required && x.id !== 'bitti').every((x) => (x as { skippable: boolean }).skippable)).toBe(true)
@@ -121,7 +121,7 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
       expect(skipped.statusCode).toBe(200)
       s = await st()
       expect(s.complete).toBe(true)
-      expect(s.percent).toBe(30) // yalnız tamamlananlar sayılır (atlanan değil)
+      expect(s.percent).toBe(33) // yalnız tamamlananlar sayılır (atlanan değil)
       expect(s.nextStep).toBe('ajan')
       // bitti, gerekli adımlar bittiği için tamamlanabilir
       expect((await w.ceo('POST', '/setup/steps/bitti:complete', { body: {} })).statusCode).toBe(200)
@@ -276,14 +276,13 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
     }
   })
 
-  it('proje varsa proje adımı sihirbaz yapılmasa ve atlanmış olsa bile done sayılır (yüzdeye yansır); runner kartı için runnerPresent', async () => {
+  it('proje varsa proje adımı sihirbaz yapılmasa ve atlanmış olsa bile done sayılır (yüzdeye yansır)', async () => {
     const w = await workEnv(layout().cfg)
     try {
-      type S = { percent: number; runnerPresent: boolean; steps: Array<{ id: string; status: string }> }
+      type S = { percent: number; steps: Array<{ id: string; status: string }> }
       const st = async () => body<S>(await w.ceo('GET', '/setup'))
       const before = await st()
       expect(before.steps.find((x) => x.id === 'proje')?.status).toBe('pending')
-      expect(before.runnerPresent).toBe(true)
       expect((await w.ceo('POST', '/setup/steps/proje:skip', { body: {} })).statusCode).toBe(200)
       expect((await st()).steps.find((x) => x.id === 'proje')?.status).toBe('skipped')
       await w.project('SR')
@@ -295,14 +294,18 @@ describe('setup: adımlar sunucuda yeniden doğrulanır', () => {
     }
   })
 
-  it('runner kodu yoksa tamamlanamaz (atlanır); importers/runner varlığı raporlanır', async () => {
+  it('runner adımı yoktur; eski `runner` satırı durum ekranını bozmaz (spec 0029 AC-11)', async () => {
     const w = await workEnv(layout().cfg)
     try {
-      const s = body<{ importers: { bookstack: boolean; plane: boolean }; runnerPresent: boolean }>(await w.ceo('GET', '/setup'))
+      w.env.db.prepare("INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES ('runner', 'done', '{}', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')").run()
+      const res = await w.ceo('GET', '/setup')
+      expect(res.statusCode, res.body).toBe(200)
+      const s = body<{ importers: { bookstack: boolean; plane: boolean }; steps: Array<{ id: string }> }>(res)
+      expect(s.steps.map((x) => x.id)).not.toContain('runner')
+      expect(s).not.toHaveProperty('runnerPresent')
       expect(s.importers.bookstack).toBe(true)
       expect(typeof s.importers.plane).toBe('boolean')
-      if (!s.runnerPresent) expect(problem(await w.ceo('POST', '/setup/steps/runner:complete', { body: {} })).code).toBe('step_not_available')
-      expect((await w.ceo('POST', '/setup/steps/runner:skip', { body: {} })).statusCode).toBe(200)
+      for (const action of ['complete', 'skip']) expect((await w.ceo('POST', `/setup/steps/runner:${action}`, { body: {} })).statusCode).toBe(404)
     } finally {
       await w.close()
     }

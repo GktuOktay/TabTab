@@ -23,6 +23,13 @@ describe('K-1 yetki matrisi', () => {
     }
   })
 
+  it('spec-0029 REQ-5/REQ-8: özet yazma write:issues ister, okuma read yeter ve denetlenmez', () => {
+    expect(authorize(agent(['read']), 'saveWorkSummary')).toMatchObject({ ok: false, code: 'scope_missing' })
+    expect(authorize(agent(['write:issues']), 'saveWorkSummary')).toMatchObject({ ok: true })
+    expect(authorize(agent(['read']), 'readWorkSummary')).toMatchObject({ ok: true })
+    expect(ACTIONS.readWorkSummary).toMatchObject({ mutating: false, audited: false })
+  })
+
   it('T-21 eylemleri: okundu işaretleme, sayaç, denetim doğrulaması, imza listesi yalnız CEO ve salt okunur; beklenen ekleme ajan (write:issues)', () => {
     for (const a of ['markNotificationsRead', 'readCounters', 'verifyAudit', 'readSignatures']) {
       expect(AGENT_ACTIONS.has(a), a).toBe(false)
@@ -115,5 +122,13 @@ describe('spec-0018 REQ-2: arşiv eylemleri yalnız CEO', () => {
       expect(authorize(CEO, a).ok, a).toBe(true)
     }
     expect(authorize({ kind: 'ceo', customerView: true }, 'archiveProject')).toMatchObject({ ok: false, code: 'customer_view_readonly' })
+  })
+})
+
+describe('spec-0029 AC-5: kaldırılan eylemler', () => {
+  it('runner ve ajan kiti eylemleri matriste yok', () => {
+    for (const a of ['readAgentInbox', 'recordRunnerRun', 'recordRunnerStart', 'readRunner', 'setRunnerSettings', 'addRunnerBaseline', 'readAgentKit']) {
+      expect(Object.keys(ACTIONS), a).not.toContain(a)
+    }
   })
 })

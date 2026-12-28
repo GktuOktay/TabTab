@@ -50,8 +50,6 @@ COPY --from=build /app/apps/server/dist ./apps/server/dist
 # Migration SQL ve triggers.sql (§14.1): dist/db'den ../../migrations olarak çözülür.
 COPY --from=build /app/apps/server/migrations ./apps/server/migrations
 COPY --from=build /app/apps/web/dist ./apps/web/dist
-# Ajan kiti şablonları (agentkit/service.ts: dist/agentkit'ten ../../../../templates/agent).
-COPY templates/agent ./templates/agent
 
 # Şifreli yedek için `age` (§14.2, T-8b).
 RUN apt-get update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends age \
@@ -68,36 +66,6 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
 CMD ["node", "apps/server/dist/main.js"]
-
-# ---- Runner (spec-0007): ajan CLI'siyle birlikte. Ayrı hedef: `docker build --target runner` ----
-FROM ${NODE_IMAGE} AS runner-deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-COPY apps/runner/package.json apps/runner/
-COPY packages/api-contract/package.json packages/api-contract/
-RUN npm ci --omit=dev --ignore-scripts -w apps/runner
-
-FROM ${NODE_IMAGE} AS runner
-ARG CLAUDE_CODE_VERSION=2.1.329
-ENV NODE_ENV=production HOME=/home/agent TABTAB_WORKDIR=/work TABTAB_RUNNER_STATE_DIR=/state TABTAB_TOKEN_FILE=/state/agent.token
-# Yansı geçici hata verebilir (403/zaman aşımı): paket kurulumu birkaç kez denenir.
-RUN for i in 1 2 3 4 5; do apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client bash && break; sleep 5; done \
- && command -v git \
- && rm -rf /var/lib/apt/lists/* \
- && npm install -g --ignore-scripts=false @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
- && npm cache clean --force
-WORKDIR /app
-COPY --from=runner-deps /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/packages/api-contract/package.json ./packages/api-contract/package.json
-COPY --from=build /app/packages/api-contract/dist ./packages/api-contract/dist
-COPY --from=build /app/apps/runner/package.json ./apps/runner/package.json
-COPY --from=build /app/apps/runner/dist ./apps/runner/dist
-COPY deploy/container/runner-entrypoint.sh /usr/local/bin/runner-entrypoint
-RUN mkdir -p /work /state /home/agent && chown 10003:10003 /work /state /home/agent
-USER 10003:10003
-WORKDIR /work
-ENTRYPOINT ["/usr/local/bin/runner-entrypoint"]
 
 # ---- Çapa toplayıcı sidecar'ı: deploy/container/anchor-collect.sh ----
 FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS anchor

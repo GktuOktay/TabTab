@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -36,7 +36,7 @@ describe('setup: Claude tek tık bağlantı', () => {
       expect(s.headers['content-type']).toContain('text/x-shellscript')
       const token = /tt_agent_[A-Za-z0-9_-]+/.exec(s.body)![0]
       expect(s.body).toContain('claude mcp add-json tabtab')
-      expect(s.body).toContain('set-token')
+      expect(s.body).not.toMatch(/runner|docker/i)
       expect((await w.env.req('GET', `/setup/agent-test?tokenId=${out.tokenId}`, { headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(403) // 401 değil: token geçerli
 
       // tek kullanım
@@ -93,12 +93,15 @@ describe('setup: Claude tek tık bağlantı', () => {
       const bin = join(home, 'bin')
       mkdirSync(bin)
       writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho "$@" >> "${home}/claude.log"\n`, { mode: 0o755 })
-      execFileSync('/bin/sh', [join(home, 'install.sh')], { env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TABTAB_SKIP_RUNNER: '1' } })
+      writeFileSync(join(bin, 'docker'), `#!/bin/sh\necho "$@" >> "${home}/docker.log"\n`, { mode: 0o755 })
+      expect(script).not.toMatch(/runner|docker/i) // spec 0029 AC-13
+      execFileSync('/bin/sh', [join(home, 'install.sh')], { env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } })
       const tf = join(home, '.config/tabtab/claude-code.token')
       expect(readFileSync(tf, 'utf8').trim()).toMatch(/^tt_agent_[A-Za-z0-9_-]+$/)
       expect(statSync(tf).mode & 0o777).toBe(0o600)
       const log = readFileSync(join(home, 'claude.log'), 'utf8')
       expect(log).toContain('mcp add-json tabtab')
+      expect(existsSync(join(home, 'docker.log'))).toBe(false)
       expect(log).toContain('"url":"https://tabtab.home.arpa/mcp"')
       expect(log).toContain('headersHelper')
       expect(log).not.toContain('tt_agent_')
@@ -261,7 +264,7 @@ describe('setup: agency-gate kimliği (Connect rolü, izin listesi, döndürme)'
       // önce claude-code kurulumu (karşılaştırma için header.sh ve token)
       const cc = (await consume(w, body<ConnectOut>(await w.ceo('POST', '/setup/claude-connect', { body: {} })))).script
       writeFileSync(join(home, 'cc.sh'), cc)
-      execFileSync('/bin/sh', [join(home, 'cc.sh')], { env: { ...env, TABTAB_SKIP_RUNNER: '1' } })
+      execFileSync('/bin/sh', [join(home, 'cc.sh')], { env })
       rmSync(join(home, 'calls.log'), { force: true })
       const dir = join(home, '.config/tabtab')
       const header = readFileSync(join(dir, 'header.sh'))

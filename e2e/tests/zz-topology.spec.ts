@@ -68,6 +68,6 @@ test('Topoloji: "TabTab topolojisi" şablonu', async ({ ceo, api }) => {
   await ceo.goto(`/mimari?d=${made.id}`)
   await expect(ceo.getByRole('group', { name: /TabTab topolojisi: \d+ düğüm/ })).toBeVisible()
   await expect(ceo.locator('.react-flow__node.tn-reverse_proxy')).toContainText('Caddy')
-  await expect(ceo.locator('.react-flow__node.tn-agent', { hasText: 'Runner' })).toBeVisible()
+  await expect(ceo.locator('.react-flow__node.tn-agent', { hasText: 'Ajan oturumu' })).toBeVisible()
   await expect(ceo.locator('.react-flow__node.tz-trust_boundary', { hasText: 'Colima VM' })).toBeVisible()
 })

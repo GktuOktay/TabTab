@@ -71,7 +71,6 @@ export function tabtabTopology(): Body {
     { id: 'sqlite', label: 'SQLite hacmi', type: 'volume', parent: 'tb-vm', props: { path: '/data', note: 'WAL, VM diski' } },
     { id: 'backups', label: 'Yedek hacmi', type: 'volume', parent: 'tb-vm', props: { path: '/backups', note: 'age ile şifreli' } },
     { id: 'tb-agent', label: 'macOS: tabtab-agent kullanıcısı', type: 'trust_boundary', parent: 'env-prod' },
-    { id: 'runner', label: 'Runner', type: 'agent', parent: 'tb-agent', props: { note: 'iş çalıştırıcı' } },
     { id: 'claude', label: 'Ajan oturumu', type: 'agent', parent: 'tb-agent', props: { note: 'MCP istemcisi' } },
     { id: 'tb-host', label: 'macOS: ana makine dizinleri', type: 'trust_boundary', parent: 'env-prod' },
     { id: 'spool', label: 'anchor-spool', type: 'volume', parent: 'tb-host', props: { path: '/Library/TabTab/anchor-spool', note: 'konteyner yalnız ekler' } },
@@ -83,8 +82,6 @@ export function tabtabTopology(): Body {
     { s: 'caddy', t: 'server', label: 'HTTP 3000', protocol: 'HTTP', port: 3000, encrypted: false },
     { s: 'server', t: 'browser', label: 'SSE', protocol: 'SSE', encrypted: true },
     { s: 'claude', t: 'caddy', label: 'MCP /mcp', protocol: 'MCP', port: 443, encrypted: true },
-    { s: 'runner', t: 'caddy', label: 'HTTPS 443', protocol: 'HTTPS', port: 443, encrypted: true },
-    { s: 'runner', t: 'claude', label: 'oturum başlatır', protocol: 'process', encrypted: false },
     { s: 'server', t: 'sqlite', label: 'SQLite file', protocol: 'file', encrypted: false },
     { s: 'server', t: 'backups', label: 'şifreli yedek', protocol: 'file', encrypted: true },
     { s: 'server', t: 'spool', label: 'olay çapası', protocol: 'file', encrypted: false },
@@ -106,7 +103,7 @@ export interface DiagramTemplateDef {
 }
 
 export const TOPOLOGY_TEMPLATES: readonly DiagramTemplateDef[] = [
-  { id: 'tabtab-topolojisi', name: 'TabTab topolojisi', description: 'Caddy, sunucu, SQLite hacmi, Colima VM, ajan kullanıcısı ve Runner, MCP, telefon, çapa ve yedek dizinleri.', title: 'TabTab topolojisi', body: tabtabTopology },
+  { id: 'tabtab-topolojisi', name: 'TabTab topolojisi', description: 'Caddy, sunucu, SQLite hacmi, Colima VM, ajan kullanıcısı, MCP, telefon, çapa ve yedek dizinleri.', title: 'TabTab topolojisi', body: tabtabTopology },
   { id: 'bos-topoloji', name: 'Boş topoloji', description: 'Tek sunucu düğümüyle başlayan sistem haritası.', title: 'Yeni topoloji', body: emptyTopology },
 ]
 

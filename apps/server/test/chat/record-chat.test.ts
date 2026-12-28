@@ -2,12 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body } from '../work/env.js'
 
-// Kayıt sohbeti: kayıt başına tek kanal (al-ya-da-oluştur), kapsam/müşteri görünümü, MCP okuma-yazma, Runner gelen kutusu.
+// Kayıt sohbeti: kayıt başına tek kanal (al-ya-da-oluştur), kapsam/müşteri görünümü, MCP okuma-yazma, sohbet araçlarının MCP yüzeyinde olmaması.
 let m: McpEnv
 afterEach(async () => m?.close())
 
 type Ch = { id: string; kind: string; projectId: string | null; name: string; unread: number; record?: { type: string; id: string; key: string; title: string } | null }
-type Ev = { kind: string; itemKind: string; itemKey: string; itemId: string; untrusted: { text: string } }
 
 const open = (recordType: string, recordId: string) => m.ceo('POST', '/chat/record-channels', { body: { recordType, recordId } })
 
@@ -55,7 +54,7 @@ describe('POST /chat/record-channels', () => {
   })
 })
 
-describe('MCP ve Runner (sohbet ajan yüzeyinde yok)', () => {
+describe('MCP (sohbet ajan yüzeyinde yok)', () => {
   it('sohbet araçları MCP kaydında yoktur; ajan çağıramaz', async () => {
     m = await mcpEnv()
     const a = await m.agent('dev-a', ALL_SCOPES)
@@ -67,18 +66,4 @@ describe('MCP ve Runner (sohbet ajan yüzeyinde yok)', () => {
     }
   })
 
-  it('Runner: kayıt sohbetine ya da DM\'e yazılan CEO mesajı artık olay üretmez', async () => {
-    m = await mcpEnv()
-    m.env.clock.set('2026-11-18T10:00:00.000Z')
-    const sr = await m.project('SR')
-    const a = await m.agent('dev-a', ALL_SCOPES)
-    await m.ceo('PATCH', '/runner/settings', { body: { enabled: true, projects: [sr.id] } })
-    const issue = await m.issue(sr.id, { title: 'Giriş ekranı', status: 'doing', assignee: 'dev-a' })
-    const ch = body<Ch>(await open('issue', issue.id))
-    m.env.clock.set('2026-11-18T10:30:00.000Z')
-    const sent = await m.ceo('POST', `/chat/channels/${ch.id}/messages`, { body: { text: 'Lütfen koyu temayı da kontrol et @dev-a' }, headers: { 'idempotency-key': idem() } })
-    expect(sent.statusCode).toBe(201)
-    const events = ((await a.req('GET', `/agent/inbox?wait=0&cursor=${encodeURIComponent('2026-11-18T09:00:00.000Z')}`)).json() as { events: Ev[] }).events
-    expect(events.filter((e) => e.itemKey === issue.key)).toEqual([])
-  })
 })

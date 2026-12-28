@@ -33,7 +33,7 @@ docker compose up -d --build
 
 **Kurulum kodu ne zaman sorulur?** Aynı bilgisayardan boş bir kurulum açıyorsan sorulmaz: kullanıcı adı ve parola yeter. Başka bir cihazdan bağlanıyorsan ya da hesap yokken kurulumda kayıt (proje, ajan token'ı) varsa sorulur. Kodun nasıl alınacağı: [Süper admin ve kurulum kodu](#admin).
 
-> ⚠️ Kod sormamanın bir bedeli var. Hesabı açana kadar, yalnız boş kurulumda, bu bilgisayardaki başka bir program hesabı senden önce açabilir. TabTab'ın ajan çalıştırıcısı (runner) da buna dahildir. Kurulumdan hemen sonra hesabını aç. Kurulum yerine giriş ekranı gelirse [hesabı siz açmadıysanız](/yardim/sss#hesap-baskasi) adımlarını uygula.
+> ⚠️ Kod sormamanın bir bedeli var. Hesabı açana kadar, yalnız boş kurulumda, bu bilgisayardaki başka bir program hesabı senden önce açabilir. Başka bir konteyner de buna dahildir. Kurulumdan hemen sonra hesabını aç. Kurulum yerine giriş ekranı gelirse [hesabı siz açmadıysanız](/yardim/sss#hesap-baskasi) adımlarını uygula.
 >
 > Kodsuz kurulumu kapatmak için `compose.yaml` içindeki `TABTAB_SETUP_OPEN_SOURCE` satırını sil (`./stack` ile yerel kurulumda `deploy/compose.local.yaml`), sonra `docker compose up -d` yaz (`./stack` ile `./stack up`). Portu `127.0.0.1` dışındaki bir adrese yayınlayacaksan bu satırı **mutlaka** sil. TLS kurulumunda bu satırı silmek kodsuz kurulumu kapatmaz: aynı bilgisayardan açılan boş kurulumda yine kod sorulmaz. TLS'te Caddy'nin 443 dinleyicisini ağa **açma**: oradan gelen her istek bu bilgisayardan sayılır ve boş kurulumda kod sorulmaz. Yerel ağın dinleyicisi 444'tür. Hazır ayarda ikisi de yalnız bu bilgisayara yayınlanır.
 
@@ -65,7 +65,6 @@ docker compose exec tabtab node apps/server/dist/cli.js backup
 **Yedekte ne yok:**
 - `.env` dosyası ve parolalar.
 - TLS sertifikaları.
-- Ajanın Claude oturumu ve runner token'ı.
 - Çapa günlüğü.
 - Gizli yedek anahtarı.
 
@@ -189,7 +188,7 @@ docker compose up -d
 - Sildiğin passkey'leri yeniden sil.
 - Webhook kullanıyorsan git bağlantısını yeniden kaydet.
 - Onay kurallarını sıkılaştırdıysan yeniden ayarla.
-- Duraklattığın ajanları yeniden duraklat; runner'ı kapattıysan yeniden kapat.
+- Duraklattığın ajanları yeniden duraklat.
 
 İmzalı güncelleme başarısız olup geri dönerse geri yüklemeyi güncellemeden önceki sürüm yapar. 1.2.0 ya da öncesinden güncellerken o geri dönüşte bu korumalar yoktur; yukarıdaki adımları uygula.
 
@@ -216,15 +215,77 @@ Ayrıntı: [MCP bağlantısı](/yardim/mcp-baglantisi).
 **Güncelle:**
 
 1. TabTab klasöründe depoyu güncelle: `git pull`
-2. Aynı kurulum komutunu yeniden çalıştır.
+2. Şu komutu çalıştır:
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build --remove-orphans
 ```
+
+`--remove-orphans`, yeni sürümde olmayan eski runner konteynerini kaldırır. Kayıtlarını ve hacimleri silmez.
+
+Kontrol et. Yalnız başlık satırı çıkmalı, altında konteyner olmamalı:
+
+```sh
+docker ps -a --filter label=com.docker.compose.project=tabtab-single --filter label=com.docker.compose.service=runner
+```
+
+Bir konteyner çıkarsa güncelleme komutunu `--remove-orphans` ile yeniden çalıştır.
 
 Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `backup` komutu). Dosya adı `.full.age` ile bitmeli ve `UYARI` çıkmamalı.
 
-**Eski sürüme dönmek:**
+### Eski token'ı iptal et (önerilir) {#eski-token}
+
+Runner TabTab'dan kaldırıldı, ama ona verilen token geçerli kalır. **Claude'u bağla** komutunu eski runner konteyneri çalışırken kullandıysan komut aynı token'ı runner'a da yazdı. Bu token 365 gün geçerli olabilir ve bütün projelere erişebilir. Yeni token üretmek eskisini iptal etmez.
+
+> ⚠️ Bu token, bu bilgisayardaki Claude Code'un da kullandığı token olabilir. Önce iptal edersen Claude Code'un bağlantısı kopar. Sırayı değiştirme.
+
+1. Önce yukarıdaki gibi `--remove-orphans` ile güncelle. Güncellemeden önce bağlanırsan eski komut yeni token'ı da runner'a yazar.
+2. **Claude'u bağla** adımını yeniden yap ([Claude'u bağla](#claude)). Claude Code'u yeniden başlat. Aynı ajanla bağlandığın başka bilgisayar varsa orada da yap.
+3. Ayarlar > Ajanlar ekranında `claude-code` ajanının **eski** token'larının hepsini iptal et. Yalnız az önce oluşturduklarını bırak.
+
+   Ayırt etmek için: liste en yeniden eskiye sıralıdır, en yeni token en üst satırdadır. **Claude'u bağla** adımında süreyi değiştirmediysen (1 yıl) **Bitiş** tarihi en geç olan da odur. Birden fazla bilgisayarda yeniden bağlandıysan en üstten o kadar satır yenidir.
+
+Runner'a elle başka bir ajanın token'ını verdiysen o token'ı da iptal et. Runner'a hiç token verilmediyse bu bölüm gerekmez.
+
+### Eski runner hacimlerini sil (isteğe bağlı) {#eski-hacimler}
+
+Bu bölüm token iptalinden ayrıdır; hacimleri saklasan da [eski token'ı iptal et](#eski-token). TabTab bu hacimleri kendiliğinden silmez. TabTab kayıtları bu hacimlerde değildir.
+
+Silmeden önce bak (salt okunur):
+
+```sh
+docker run --rm --network none --entrypoint ls -v tabtab-single_runner-work:/w:ro tabtab/tabtab:local -la /w
+```
+
+Bir klasör görürsen içinde gönderilmemiş (push edilmemiş) kod olabilir. Önce onu sakla.
+
+> ⚠️ Silme geri alınamaz.
+
+```sh
+docker volume rm tabtab-single_runner-state tabtab-single_runner-home tabtab-single_runner-work
+```
+
+Bilmen gerekenler:
+- `runner-state` ajan token'ını tutar. Dosyayı silmek token'ı iptal etmez ([eski token'ı iptal et](#eski-token)).
+- `runner-home` Claude girişini tutar. Silmek girişi yalnız bu bilgisayardan kaldırır. Claude hesabının ayarlarından o oturumu da kapat.
+- `runner-home` git kimlik bilgisi de tutabilir. Tutuyorsa onu git sağlayıcında iptal et.
+- `.env` içinde `ANTHROPIC_API_KEY` varsa ve anahtarı başka yerde kullanmıyorsan Anthropic Console'da iptal et. Bu satırı ve `TABTAB_RUNNER_IMAGE` satırını `.env` dosyasından silebilirsin.
+- Hacimleri silmezsen bu sırlar diskte kalır. Hacimleri yedekleme ve paylaşma.
+- `docker compose down -v` bu üç hacmi artık silmez, çünkü tanımda yoklar.
+
+### Elle kurulmuş launchd runner'ı {#eski-launchd}
+
+Runner'ı macOS'ta launchd hizmeti olarak elle kurduysan hizmeti kaldır, token dosyasını sil ve token'ı iptal et. Eski örnek dosyadaki adlar şunlardı (değiştirdiysen kendi adlarını kullan):
+
+- Hizmet adı: `com.tabtab.runner`
+- Hizmet dosyası: `/Library/LaunchDaemons/com.tabtab.runner.plist`
+- Token dosyası: `/Users/tabtab-agent/.tabtab-runner/agent.token`
+
+### Eski sürüme dönmek {#eski-surum}
+
+- Runner'ın kaldırılması veritabanını değiştirmez; tek başına ele alınınca yalnız imaj değiştirerek dönülür.
+- Aynı sürüm kurtarma anahtarı için veritabanını değiştirir (`3700_recovery_key.sql`). 1.2.x'ten gelen kullanıcı "Veritabanı değiştiyse" adımlarını izler. Bu yüzden güncelleme öncesi yedek zorunludur.
+- Eski sürüme dönersen ya da eski bir yedeği eski sürümle açarsan runner açık gelebilir. Yeni sürüm runner'ın kapalı durumunu korumaz, çünkü runner yoktur. O sürümde Ajanlar ekranından runner'ı kapat.
 
 Sürüm notunda "veritabanı değişti" yazıyorsa aşağıdaki "veritabanı değiştiyse" adımlarını izle. Kurtarma anahtarını getiren sürümde veritabanı değişikliği vardır. 1.2.0 ve 1.2.1'de veritabanı değişikliği yok.
 
@@ -297,7 +358,7 @@ Süper admin bir kez oluşur. Aynı bilgisayardan, boş kurulumda kod gerekmez. 
 
 ### Mimari {#mimari}
 
-Yerel modda tek yığındır: sunucu, ön yüz, runner ve çapa toplayıcı. Tüm veri adlandırılmış Docker hacimlerindedir. Ajanlar yalnız `/mcp` ve REST API'ye kendi token'larıyla bağlanır.
+Yerel modda tek yığındır: sunucu, ön yüz ve çapa toplayıcı. Tüm veri adlandırılmış Docker hacimlerindedir. Ajanlar yalnız `/mcp` ve REST API'ye kendi token'larıyla bağlanır.
 
 ### Sertleştirilmiş macOS kurulumu {#colima}
 

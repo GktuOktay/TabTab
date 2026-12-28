@@ -27,7 +27,6 @@ import * as pnp from './penpot.js'
 import * as npf from './notify-prefs.js'
 import * as pln from './planning.js'
 import * as awk from './agentwork.js'
-import * as rnr from './runner.js'
 import * as cap from './capture.js'
 import * as gci from './git-ci.js'
 import * as pln8 from './plans.js'
@@ -36,7 +35,6 @@ import * as sum from './summary.js'
 import * as vws from './views.js'
 import * as ins from './insight.js'
 import * as gls from './glossary.js'
-import * as akt from './agent-kit.js'
 import * as dgi from './diagram-import.js'
 import * as dig from './digest.js'
 import * as xfr from './transfer.js'
@@ -148,7 +146,6 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'get', path: '/credentials', tag: 'auth', summary: 'Passkey listesi', auth: 'C', ok: { 200: z.array(sys.Credential) } })
   add({ method: 'patch', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey adını değiştir', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.RenameCredentialRequest, ok: { 200: sys.Credential }, errors: [404] })
   add({ method: 'delete', path: '/credentials/{id}', tag: 'auth', summary: 'Passkey sil', auth: 'CW', params: z.object({ id: z.string().min(1) }), body: sys.DeleteCredentialRequest, ok: { 204: null }, errors: [403] })
-  add({ method: 'get', path: '/projects/{id}/agent-kit', tag: 'agents', summary: 'Ajan kiti: projeye göre doldurulmuş CLAUDE.md, mcp.json.example ve kontrol listesi', auth: 'C', params: z.object({ id: z.string().min(1) }), query: akt.AgentKitQuery, ok: { 200: akt.AgentKit }, errors: [404], description: 'ETag döner. `/projects/{id}/agent-kit.zip` aynı dosyaları zip olarak indirir. Token ya da gizli bilgi içermez.' })
   add({ method: 'get', path: '/agents', tag: 'agents', summary: 'Ajanlar ve token\'lar', auth: 'C', ok: { 200: z.array(sys.AgentView) } })
   add({ method: 'post', path: '/agents', tag: 'agents', summary: 'Ajan oluştur', auth: 'C', body: sys.CreateAgentRequest, ok: { 201: sys.AgentView }, errors: [409] })
   add({ method: 'post', path: '/agents/{id}/tokens', tag: 'agents', summary: 'Token oluştur', auth: 'CW', params: z.object({ id: sys.AgentId }), body: sys.CreateTokenRequest, ok: { 201: sys.CreateTokenResponse }, errors: [403, 409], description: 'Düz token yalnız bu yanıtta döner; gövde idempotency için saklanmaz.' })
@@ -321,14 +318,6 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/agent-work/claims/{id}:release', tag: 'agent-work', summary: 'Kilidi zorla bırak (CEO)', auth: 'C', params: z.object({ id: Ulid }), body: awk.ForceReleaseRequest, ok: { 204: null }, errors: [404, 409] })
   add({ method: 'get', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarları', auth: 'C', ok: { 200: awk.AgentWorkSettings } })
   add({ method: 'patch', path: '/agent-work/settings', tag: 'agent-work', summary: 'İş alımı ayarlarını güncelle', auth: 'C', body: awk.AgentWorkSettingsPatch, ok: { 200: awk.AgentWorkSettings } })
-  /* ---------- Runner (spec-0007) ---------- */
-  add({ method: 'get', path: '/agent/inbox', tag: 'runner', summary: 'Ajan gelen kutusu (long-poll): yalnız bu ajanın yapılabilir olayları', auth: 'A', query: rnr.RunnerInboxQuery, ok: { 200: rnr.RunnerInbox }, errors: [403], description: '`wait` en çok 60 sn bekler; kill switch kapalıysa ya da proje listede değilse olay dönmez. Okuma ve "Yaptım" gibi eyleme dönüşmeyen olaylar süzülür.' })
-  add({ method: 'post', path: '/agent/runner-runs', tag: 'runner', summary: 'Runner çalışma ölçümü (token kullanımı)', auth: 'A', body: rnr.RunnerRunInput, ok: { 201: rnr.RunnerRun }, errors: [403] })
-  add({ method: 'post', path: '/agent/runner-runs/start', tag: 'runner', summary: 'Çalışma başladı bildirimi (sohbet kutusunda "yazıyor" göstergesi)', auth: 'A', body: rnr.RunnerStartInput, ok: { 204: z.null() }, errors: [403, 404] })
-  add({ method: 'get', path: '/runner/settings', tag: 'runner', summary: 'Runner ayarları', auth: 'C', ok: { 200: rnr.RunnerSettings } })
-  add({ method: 'patch', path: '/runner/settings', tag: 'runner', summary: 'Runner ayarlarını güncelle (denetlenir)', auth: 'C', body: rnr.RunnerSettingsPatch, ok: { 200: rnr.RunnerSettings } })
-  add({ method: 'get', path: '/runner/metrics', tag: 'runner', summary: 'Runner token metrikleri ve elle temel ölçümle karşılaştırma', auth: 'C', query: rnr.RunnerMetricsQuery, ok: { 200: rnr.RunnerMetrics } })
-  add({ method: 'post', path: '/runner/baseline', tag: 'runner', summary: 'Elle oturum token kullanımı kaydet', auth: 'C', body: rnr.BaselineInput, ok: { 201: rnr.BaselineEntry } })
   /* ---------- WP-8: müşteri planı / teknik plan, müşteri özeti, dışa aktarma ---------- */
   add({ method: 'get', path: '/projects/{id}/plans', tag: 'plans', summary: 'Plan belgeleri ve müşteri planı kalemleri', auth: 'CA', ok: { 200: pln8.PlanSet }, errors: [404], description: '`{id}`: proje kimliği ya da kodu. Müşteri görünümünde teknik plan yok ve bağlar yalnız müşteriye açık hedefleri gösterir.' })
   add({ method: 'post', path: '/projects/{id}/plans:ensure', tag: 'plans', summary: 'İki plan belgesini aç (yoksa)', auth: 'C', idempotency: 'optional', ok: { 200: pln8.PlanSet }, errors: [404, 422], description: 'Müşteri planı (müşteriye açık) ve teknik plan (internal) belgelerini şablondan açar; varsa dokunmaz. Teknik plan müşteri planına [[bağ]] ile bağlanır.' })
@@ -408,7 +397,7 @@ export function buildRegistry(): OpenAPIRegistry {
 
   /* ---------- Karar zaman çizelgesi, ajan karnesi, sözlük, draw.io (WP-19) ---------- */
   add({ method: 'get', path: '/decisions/timeline', tag: 'decisions', summary: 'Karar zaman çizelgesi', auth: 'CA', query: ins.DecisionTimelineQuery, ok: { 200: ins.DecisionTimeline }, errors: [404], description: 'Kabul edilmiş ve yerine yenisi konmuş kararlar, kabul anına göre yeniden eskiye; neden, kaynak soru ve doğan spec bağlantılarıyla.' })
-  add({ method: 'get', path: '/agents/scorecards', tag: 'agents', summary: 'Ajan karneleri', auth: 'C', query: ins.AgentScorecardQuery, ok: { 200: ins.AgentScorecardList }, description: 'Denetim, iş alımı, soru, kapı ve Runner ölçümlerinden türetilir; salt okunur.' })
+  add({ method: 'get', path: '/agents/scorecards', tag: 'agents', summary: 'Ajan karneleri', auth: 'C', query: ins.AgentScorecardQuery, ok: { 200: ins.AgentScorecardList }, description: 'Denetim, iş alımı, soru, kapı kayıtlarından türetilir; salt okunur.' })
   add({ method: 'get', path: '/glossary', tag: 'glossary', summary: 'Proje sözlüğü', auth: 'CA', query: gls.ListGlossaryQuery, ok: { 200: gls.GlossaryTermList }, errors: [404] })
   add({ method: 'post', path: '/glossary', tag: 'glossary', summary: 'Sözlüğe terim ekle', auth: 'CA', body: gls.CreateGlossaryTermInput, idempotency: 'optional', ok: { 201: gls.GlossaryTerm }, errors: [403, 404, 422] })
   add({ method: 'patch', path: '/glossary/{id}', tag: 'glossary', summary: 'Terimi güncelle', auth: 'C', body: gls.GlossaryTermPatch, ok: { 200: gls.GlossaryTerm }, errors: [404, 422] })

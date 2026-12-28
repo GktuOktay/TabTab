@@ -180,19 +180,6 @@ else
   echo "  claude mcp add-json tabtab '{\\"type\\":\\"http\\",\\"url\\":\\"$MCP_URL\\",\\"headersHelper\\":\\"$DIR/header.sh $AGENT\\"}' --scope user"
 fi
 
-# Runner (isteğe bağlı): TabTab'ın Docker yığınında runner konteyneri varsa aynı anahtar ona da yazılır (stdin; komut satırına girmez).
-if [ "\${TABTAB_SKIP_RUNNER:-}" != 1 ] && command -v docker >/dev/null 2>&1; then
-  rcid="$(docker ps -q --filter label=com.docker.compose.service=runner --filter ancestor=tabtab/runner:local 2>/dev/null | head -n 1 || true)"
-  [ -n "$rcid" ] || rcid="$(for c in $(docker ps -q --filter label=com.docker.compose.service=runner 2>/dev/null); do case "$(docker inspect -f '{{.Config.Image}}' "$c")" in *tabtab*) echo "$c"; break ;; esac; done)"
-  if [ -n "$rcid" ]; then
-    # Çalışan runner'a doğrudan yazılır: compose run sabit IP'li ağda "Address already in use" verir.
-    if docker exec -i "$rcid" /usr/local/bin/runner-entrypoint set-token < "$DIR/$AGENT.token" >/dev/null 2>&1; then
-      echo "TabTab: runner anahtarı da yazıldı."
-    else
-      echo "TabTab: runner anahtarı yazılamadı; elle: docker exec -i $rcid /usr/local/bin/runner-entrypoint set-token < $DIR/$AGENT.token"
-    fi
-  fi
-fi
 echo "TabTab: hazır. Tarayıcıdaki sihirbaz bağlantıyı kendiliğinden doğrular."
 `
 }

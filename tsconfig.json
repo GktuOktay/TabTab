@@ -4,7 +4,6 @@
     { "path": "./packages/domain" },
     { "path": "./packages/api-contract" },
     { "path": "./apps/server" },
-    { "path": "./apps/runner" },
     { "path": "./apps/web" }
   ]
 }

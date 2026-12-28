@@ -70,7 +70,7 @@ describe('0024 geri yükleme rehberi (AC-14)', () => {
       'spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döner', 'iki kez yapılır', 'Güvenlik',
       '1.2.0 ve öncesinde bu korumalar yoktur', 'yeniden iptal et', 'yeniden sil', 'Onay kurallarını sıkılaştırdıysan',
       'Önce passkey\'leri kontrol et', 'Saldırganın passkey\'i varsa sen silene kadar giriş yapabilir.',
-      'Duraklattığın ajanları yeniden duraklat; runner\'ı kapattıysan yeniden kapat.',
+      'Duraklattığın ajanları yeniden duraklat.',
     ])
     expect(section(kurulum, 'sorun-giderme')).toContain(closes)
   })
@@ -83,8 +83,8 @@ describe('0024 geri yükleme rehberi (AC-14)', () => {
 
   it('başlık çapaları aynı', () => {
     const anchors = (md: string): string => [...md.matchAll(/^#{2,4} .*\{#([\w-]+)\}/gm)].map((m) => m[1]).join(' ')
-    expect(anchors(kurulum)).toBe('ozet tek-komut yedek geri-yukleme passkey claude guncelleme sorun-giderme port gereksinimler yerel-derleme admin mimari colima ca imzali-guncelleme dis-bildirim verify-boundary sorun-giderme-ek')
-    expect(anchors(sss)).toBe('passkey passkey-kayip anahtar-kayip eposta hesap-baskasi ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri runner sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
+    expect(anchors(kurulum)).toBe('ozet tek-komut yedek geri-yukleme passkey claude guncelleme eski-token eski-hacimler eski-launchd eski-surum sorun-giderme port gereksinimler yerel-derleme admin mimari colima ca imzali-guncelleme dis-bildirim verify-boundary sorun-giderme-ek')
+    expect(anchors(sss)).toBe('passkey passkey-kayip anahtar-kayip eposta hesap-baskasi ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
     expect(anchors(api)).toBe('olusturma saklama dondurme sizdi denetim turler kaynaklar saklama-ayrinti otomatik webhook rest openapi')
   })
 })
@@ -103,5 +103,48 @@ describe('0025 kurtarma anahtarı rehberi (AC-15)', () => {
     const adr = read('docs/mimari/ADR-0012-kurtarma-anahtari.md')
     for (const t of ['3700', '172.30.0.1', 'Kalan risk', 'Reddedilen seçenekler']) expect(adr, t).toContain(t)
     expect(read('docs/mimari/ADR-0008-parola-girisi-super-admin.md')).toContain('ADR-0012-kurtarma-anahtari.md')
+  })
+})
+
+describe('0029 runner sökümü rehberi (AC-15)', () => {
+  const kurulum = read('docs/kilavuz/kurulum.md')
+  const sss = read('docs/kilavuz/sss.md')
+  const update = 'docker compose up -d --build --remove-orphans'
+  const between = (md: string, from: string, to: string): string => md.slice(md.indexOf(`{#${from}}`), md.indexOf(`{#${to}}`))
+
+  it('güncelleme komutu --remove-orphans ile; kontrol komutu', () => {
+    expect(between(kurulum, 'guncelleme', 'eski-token')).toContain(update)
+    expect(between(kurulum, 'guncelleme', 'eski-token')).toContain('docker ps -a --filter label=com.docker.compose.project=tabtab-single --filter label=com.docker.compose.service=runner')
+    expect(between(sss, 'guncelleme-nasil', 'gecis')).toContain(update)
+  })
+
+  it('sıra: güncelle, yeniden bağlan, eski token\'ları iptal et', () => {
+    const s = between(kurulum, 'eski-token', 'eski-hacimler')
+    const at = ['`--remove-orphans` ile güncelle', "**Claude'u bağla** adımını yeniden yap", "**eski** token'larının hepsini iptal et"].map((t) => s.indexOf(t))
+    expect(Math.min(...at)).toBeGreaterThan(-1)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    for (const t of ["bu bilgisayardaki Claude Code'un da kullandığı token olabilir", 'Sırayı değiştirme.', 'Yeni token üretmek eskisini iptal etmez.']) expect(s, t).toContain(t)
+  })
+
+  it('hacim temizliği isteğe bağlı: üç hacim ve uyarılar; eski sürümde runner\'ı kapatma', () => {
+    const s = between(kurulum, 'eski-hacimler', 'eski-launchd')
+    for (const t of [
+      'docker volume rm tabtab-single_runner-state tabtab-single_runner-home tabtab-single_runner-work', 'TabTab bu hacimleri kendiliğinden silmez',
+      'gönderilmemiş (push edilmemiş) kod olabilir. Önce onu sakla.', 'Silme geri alınamaz.', "Dosyayı silmek token'ı iptal etmez",
+      'o oturumu da kapat', 'git sağlayıcında iptal et', 'Anthropic Console', 'Hacimleri yedekleme ve paylaşma.', '`docker compose down -v` bu üç hacmi artık silmez',
+    ]) expect(s, t).toContain(t)
+    expect(between(kurulum, 'eski-surum', 'sorun-giderme')).toContain("O sürümde Ajanlar ekranından runner'ı kapat.")
+  })
+
+  it('sss: runner ve hacim adı yok; silme adımı --remove-orphans ve bağlantı', () => {
+    expect(sss).not.toMatch(/runner|ajan kiti/i)
+    expect(sss).toContain('docker compose --profile tls down -v --remove-orphans')
+    expect(sss).toContain('/yardim/kurulum#eski-hacimler')
+    for (const md of [kurulum, sss]) expect(md).toContain('aşka bir konteyner')
+  })
+
+  it('runner.md yok; öteki rehberler runner ve ajan kitini anlatmaz', () => {
+    expect(existsSync(new URL('docs/kilavuz/runner.md', root))).toBe(false)
+    for (const n of ['sss', 'mcp-baglantisi', 'kullanim', 'ajan-standardi']) expect(read(`docs/kilavuz/${n}.md`), n).not.toMatch(/runner|ajan kiti|agent.kit|get_agent_guide/i)
   })
 })

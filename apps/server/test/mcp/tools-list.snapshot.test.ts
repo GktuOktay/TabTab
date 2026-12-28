@@ -25,6 +25,7 @@ const EXPECTED = [
   'get_project',
   'get_question',
   'get_spec',
+  'get_work_summary',
   'list_available_work',
   'list_commits',
   'list_cycles_modules',
@@ -75,7 +76,6 @@ const EXPECTED = [
   // WP-19 (F-85): sözlük
   'list_glossary',
   // Ajan çalışma kılavuzu
-  'get_agent_guide',
   // WP-10 (F-29): proje isteği (onaylı), belge taslağı, beklenen
   'create_project',
   'create_project_direct',
