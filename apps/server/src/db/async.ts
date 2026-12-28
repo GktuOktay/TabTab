@@ -71,6 +71,8 @@ export interface SqliteAsyncDbOptions {
 
 const WAIT_MS: Record<WaitClass, number> = { istek: 5_000, guvenlik: 60_000 }
 const LOCK_RETRY_MS = 25
+/** Kısa tutulur: bekleyen istekler yazma döngüsünde aç kalmasın. */
+const WRITE_BURST_MS = 10
 const SLOW_TX_MS = 1_000
 const MAX_WAITING_PER_CALLER = 10
 const MAX_WAITING = 500
@@ -238,6 +240,8 @@ export class SqliteAsyncDb implements AsyncDb {
   private shared: Scope | null = null
   private closing = false
   private names = 0
+  /** Olay döngüsü dönünce null olur; işlem sürerken döndüyse süre dolmuş sayılır. */
+  private burstStart: number | null = null
 
   constructor(
     private readonly conn: Db,
@@ -367,6 +371,10 @@ export class SqliteAsyncDb implements AsyncDb {
         if (slot.expired) throw this.refusal(flow, slot.cls)
       })
       slot.settle()
+      if (this.burstStart === null) {
+        this.burstStart = performance.now()
+        setImmediate(() => (this.burstStart = null))
+      }
       // İlk komut yetkidir (R-4): sırada beklerken iptal ya da bakım bu işlemi 0 satırla bitirir.
       const recheck = auth.kind !== 'system' && !opts.aux && (opts.critical || !flow.committed) ? auth.run : undefined
       try {
@@ -376,8 +384,8 @@ export class SqliteAsyncDb implements AsyncDb {
           return fn()
         })
       } finally {
-        // COMMIT ya da ROLLBACK sonrası sıra yeri bir olay döngüsü turu sonra bırakılır: kısa yazma döngüsü HTTP'yi aç bırakmaz.
-        await new Promise((r) => setImmediate(r))
+        // Her işlemde tur vermek sıradaki her yazmayı bir tur bekletirdi; yalnız kesintisiz süre dolunca verilir, HTTP aç kalmaz.
+        if (this.burstStart === null || performance.now() - this.burstStart >= WRITE_BURST_MS) await new Promise((r) => setImmediate(r))
       }
     } finally {
       this.leave(slot)

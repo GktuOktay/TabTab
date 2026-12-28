@@ -197,6 +197,7 @@ describe('Y18 dış etkiden sonraki yazma', () => {
     const real = w.exec.run.bind(w.exec)
     w.exec.run = async (a: GitRun) => {
       const out = await real(a)
+      while (queued(w.env.adb) > 0) await sleep(5) // ham kilit ancak sıra boşken alınır
       const held = holdLock(w.env.path)
       // eslint-disable-next-line tabtab/promise-handled -- kilit bilerek arka planda, süre dolunca bırakılır
       void sleep(5_500).then(held.release)
