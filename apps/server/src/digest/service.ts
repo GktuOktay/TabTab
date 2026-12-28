@@ -2,6 +2,7 @@ import type { z } from 'zod'
 import type { GenerateDigestInput } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
+import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound } from '../core/errors.js'
 import { AppError } from '../http/problem.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -35,33 +36,41 @@ export class DigestService {
     if (!isValidTz(tz)) throw new Error(`invalid digest timezone: ${tz}`)
   }
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
   get timezone(): string {
     return this.tz
   }
 
-  private existing(week: string): ReportRow | null {
-    return (this.d.db.prepare("SELECT * FROM report WHERE kind = 'haftalik_ozet' AND period_key = ?").get(week) as ReportRow | undefined) ?? null
+  private async existing(week: string): Promise<ReportRow | null> {
+    return (await this.db.get("SELECT * FROM report WHERE kind = 'haftalik_ozet' AND period_key = ?", [week]) as ReportRow | undefined) ?? null
   }
 
   private currentWeek(): IsoWeek {
     return weekOf(new Date(this.d.clock.nowIso()), this.tz)
   }
 
-  private data(w: IsoWeek): DigestData {
-    return computeDigest(this.d.db, { win: weekWindow(w, this.tz), tz: this.tz, now: this.d.clock.nowIso() })
+  private data(w: IsoWeek): Promise<DigestData> {
+    return computeDigest(this.db, { win: weekWindow(w, this.tz), tz: this.tz, now: this.d.clock.nowIso() })
   }
 
   /** Pano kartı: içinde bulunulan haftanın canlı sayıları ve son özet. */
   thisWeek() {
+    return this.db.readTx(() => this.readThisWeek())
+  }
+
+  private async readThisWeek() {
     const w = this.currentWeek()
-    const data = this.data(w)
-    const latest = this.d.db.prepare("SELECT id, key, period_key AS week, created_at AS \"createdAt\" FROM report WHERE kind = 'haftalik_ozet' AND archived_at IS NULL ORDER BY period_key DESC NULLS LAST LIMIT 1").get() as { id: string; key: string; week: string; createdAt: string } | undefined
+    const data = await this.data(w)
+    const latest = await this.db.get("SELECT id, key, period_key AS week, created_at AS \"createdAt\" FROM report WHERE kind = 'haftalik_ozet' AND archived_at IS NULL ORDER BY period_key DESC NULLS LAST LIMIT 1") as { id: string; key: string; week: string; createdAt: string } | undefined
     return { week: data.week, from: data.from, to: data.to, counts: countsOf(data), latest: latest ?? null }
   }
 
   /** Özet kaydı ve yapısal verisi (CEO). */
-  get(p: Principal, ref: string): { row: ReportRow; body: ReturnType<typeof mapReport>; data: DigestData } {
-    const { row, body } = this.planning.get('reports', p, ref)
+  async get(p: Principal, ref: string): Promise<{ row: ReportRow; body: ReturnType<typeof mapReport>; data: DigestData }> {
+    const { row, body } = (await asAsync(this.planning).get('reports', p, ref)) as { row: ReportRow; body: unknown }
     if (row.kind !== 'haftalik_ozet' || !row.data_json) throw notFound()
     return { row, body: body as ReturnType<typeof mapReport>, data: JSON.parse(row.data_json) as DigestData }
   }
@@ -70,28 +79,29 @@ export class DigestService {
    * Özeti üretir. `week` verilmezse içinde bulunulan hafta (hafta başından bugüne); zamanlanmış iş bir önceki tam haftayı ister.
    * Mevcut özet `refresh` olmadan olduğu gibi döner. İş çalıştırıcı, hafta bitmeden üretilmiş özeti hafta bitince tamamlar.
    */
-  generate(ctx: WriteCtx, input: GenerateInput, trigger: DigestTrigger = 'manual'): Written<GenerateResult> {
+  async generate(ctx: WriteCtx, input: GenerateInput, trigger: DigestTrigger = 'manual'): Promise<Written<GenerateResult>> {
     const wk = input.week ? parseWeekKey(input.week) : this.currentWeek()
     if (!wk) throw new AppError(422, 'validation_failed', 'Validation failed', 'Geçersiz hafta.', { errors: [{ path: 'week', message: 'Geçersiz hafta.' }] })
     const key = `${wk.year}-W${String(wk.week).padStart(2, '0')}`
-    const cur = this.existing(key)
-    if (cur && !input.refresh) return { value: { created: false, refreshed: false, row: cur }, auditId: null }
-    const host = this.d.db.prepare("SELECT id, code FROM project WHERE archived_at IS NULL AND status <> 'archived' ORDER BY created_at, id LIMIT 1").get() as { id: string; code: string } | undefined
+    // Karar işlemin içinde: eşzamanlı iki üretim aynı haftayı iki kez açamaz.
+    return this.d.uow.writeAsync(ctx, async (tx): Promise<GenerateResult> => {
+      const cur = await this.existing(key)
+      if (cur && !input.refresh) return { created: false, refreshed: false, row: cur }
+      const host = await this.db.get("SELECT id, code FROM project WHERE archived_at IS NULL AND status <> 'archived' ORDER BY created_at, id LIMIT 1") as { id: string; code: string } | undefined
     if (!host && !cur) throw new AppError(409, 'rule_violation', 'Rule violation', 'Haftalık özet için en az bir proje gerekir.')
-    const data = this.data(wk)
-    const md = digestMarkdown(data)
-    const title = digestTitle(data)
-    const json = JSON.stringify(data)
-    return this.d.uow.write(ctx, (tx) => {
+      const data = await this.data(wk)
+      const md = digestMarkdown(data)
+      const title = digestTitle(data)
+      const json = JSON.stringify(data)
       const now = this.d.clock.nowIso()
       if (cur) {
         const fields: Record<string, string | number | null> = { title, body: md, data_json: json }
         // Zamanlanmış iş hafta kapanınca özeti tamamlar: yeniden okunmamış sayılır.
         if (trigger === 'job' && cur.status === 'read') Object.assign(fields, { status: 'unread', read_at: null })
-        this.planning.repo.update('reports', cur.id, fields, now)
-        const row = this.planning.repo.raw('reports', cur.id)!
-        tx.audit({ action: 'generateDigest', recordType: 'report', recordId: row.id, ...auditDiff({ week: key }, { week: key, completed: data.completed.total }), summary: `Haftalık özet yenilendi: ${key}` })
-        if (trigger === 'job') this.notify(row, title)
+        await asAsync(this.planning.repo).update('reports', cur.id, fields, now)
+        const row = (await asAsync(this.planning.repo).raw('reports', cur.id)) as ReportRow
+        await tx.audit({ action: 'generateDigest', recordType: 'report', recordId: row.id, ...auditDiff({ week: key }, { week: key, completed: data.completed.total }), summary: `Haftalık özet yenilendi: ${key}` })
+        if (trigger === 'job') await this.notify(row, title)
         return { created: false, refreshed: true, row }
       }
       const row: ReportRow = {
@@ -115,29 +125,29 @@ export class DigestService {
         period_key: key,
         data_json: json,
       }
-      this.planning.repo.insert('reports', row)
-      tx.audit({ action: 'generateDigest', recordType: 'report', recordId: row.id, ...auditDiff(null, { week: key, completed: data.completed.total, decisions: data.decisions.length }), summary: `Haftalık özet oluşturuldu: ${key}` })
-      this.notify(row, title)
+      await asAsync(this.planning.repo).insert('reports', row)
+      await tx.audit({ action: 'generateDigest', recordType: 'report', recordId: row.id, ...auditDiff(null, { week: key, completed: data.completed.total, decisions: data.decisions.length }), summary: `Haftalık özet oluşturuldu: ${key}` })
+      await this.notify(row, title)
       return { created: true, refreshed: false, row }
     })
   }
 
-  private notify(row: ReportRow, title: string): void {
-    this.d.notifications.notify({ event: 'weekly_digest', title: `${title} hazır`, meta: 'sistem · haftalık özet', record: { type: 'report', id: row.id, visibility: 'internal' }, toPath: `/raporlar/haftalik/${row.id}`, internalTitle: true })
+  private async notify(row: ReportRow, title: string): Promise<void> {
+    await this.d.notifications.notifyAsync({ event: 'weekly_digest', title: `${title} hazır`, meta: 'sistem · haftalık özet', record: { type: 'report', id: row.id, visibility: 'internal' }, toPath: `/raporlar/haftalik/${row.id}`, internalTitle: true })
   }
 
   /**
    * Zamanlanmış iş: bir önceki tam haftanın özetini üretir; hafta bitmeden elle üretilmiş (kısmi) özet varsa tamamlar. Proje yoksa atlar.
    */
-  runScheduled(): { week: string; created: boolean; refreshed: boolean; skipped?: string } {
+  async runScheduled(): Promise<{ week: string; created: boolean; refreshed: boolean; skipped?: string }> {
     const wk = previousWeek(this.currentWeek())
     const key = `${wk.year}-W${String(wk.week).padStart(2, '0')}`
-    const cur = this.existing(key)
+    const cur = await this.existing(key)
     let partial = false
     if (cur?.data_json) partial = (JSON.parse(cur.data_json) as DigestData).partial
     if (cur && !partial) return { week: key, created: false, refreshed: false }
     try {
-      const r = this.generate({ principal: SYSTEM, requestId: null }, { week: key, refresh: true }, 'job').value
+      const r = (await this.generate({ principal: SYSTEM, requestId: null }, { week: key, refresh: true }, 'job')).value
       return { week: key, created: r.created, refreshed: r.refreshed }
     } catch (e) {
       if (e instanceof AppError && e.status === 409) return { week: key, created: false, refreshed: false, skipped: 'no_project' }
