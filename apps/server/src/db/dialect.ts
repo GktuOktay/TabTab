@@ -1,5 +1,7 @@
 // Motorlar arasında tek metin yazılamayan altı şey (spec 0030 R-2, Ek C). Parametreler kodda yazılı sabit adlardır; kullanıcı metni almaz.
 
+import type { AsyncDb } from './async.js'
+
 /** JSON dizisi parametresi `IN` listesi olur: öğe sayısı kadar `?` gerekmez. */
 export const inList = (param: string): string => `(SELECT value FROM json_each(${param}))`
 
@@ -40,3 +42,9 @@ export function triggerAbortCode(err: unknown): string | null {
   if (e?.code !== 'SQLITE_CONSTRAINT_TRIGGER' || typeof e.message !== 'string') return null
   return /^[a-z][a-z0-9_]*$/.test(e.message) ? e.message : null
 }
+
+/** Yabancı anahtar ihlalleri; boş dizi: ihlal yok. */
+export const foreignKeyViolations = (db: AsyncDb): Promise<unknown[]> => db.all('SELECT * FROM pragma_foreign_key_check')
+
+/** Tablonun sütunları; `pk` birincil anahtardaki sıra (0: anahtarda değil). */
+export const tableColumns = async (db: AsyncDb, table: string): Promise<{ name: string; pk: number }[]> => (await db.all('SELECT name, pk FROM pragma_table_info(?)', [table])) as { name: string; pk: number }[]

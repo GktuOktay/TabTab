@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { body, etagOf, type Json } from '../records/env.js'
 import { ACTOR, exportTo, pair, type Pair } from './fixture.js'
+import { asSystem } from '../helpers.js'
 
 // Spec 0036: yanıt ve netleştirme numaraları ortak `*`/answer sayacından, aktarımdan sonra da tekrarsız verilir.
 
@@ -42,8 +43,8 @@ async function packet(code: string): Promise<{ path: string; projectId: string }
 }
 
 async function importPacket(path: string): Promise<Array<{ projectId: string | null; inserted: Record<string, number> }>> {
-  const up = await p.dst.env.services.transfer.prepareImport(path, undefined)
-  const r = await p.dst.env.services.transfer.applyNow(up, [], { dryRun: false, confirmMerge: true }, ACTOR)
+  const up = await asSystem(() => p.dst.env.services.transfer.prepareImport(path, undefined))
+  const r = await asSystem(() => p.dst.env.services.transfer.applyNow(up, [], { dryRun: false, confirmMerge: true }, ACTOR))
   expect(r.map((x) => x.status), JSON.stringify(r)).toEqual(['applied'])
   return r
 }

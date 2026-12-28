@@ -1,3 +1,4 @@
+import { asyncOf, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { classifyPage, type BsDump } from './bookstack.js'
 import { mapState, type PlDump } from './plane.js'
@@ -39,10 +40,15 @@ interface MapRow {
   record_id: string
   content_hash: string
 }
-const mapOf = (db: Db, source: string, id: string | number): MapRow | undefined => db.prepare('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?').get(source, String(id)) as MapRow | undefined
-const exists = (db: Db, table: string, id: string): boolean => db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined
+const mapOf = async (db: AsyncDb, source: string, id: string | number): Promise<MapRow | undefined> => await db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [source, String(id)]) as MapRow | undefined
+const exists = async (db: AsyncDb, table: string, id: string): Promise<boolean> => await db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]) !== undefined
 
-export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
+export function verifyBookStack(raw: Db, dump: BsDump): Promise<VerifyResult> {
+  const db = asyncOf(raw)
+  return db.readTx(() => bookStack(db, dump))
+}
+
+async function bookStack(db: AsyncDb, dump: BsDump): Promise<VerifyResult> {
   const a = new Acc()
   const want = { question: 0, expectation: 0, spec: 0, decision: 0, requirement: 0, report: 0, document: 0 }
   const have = { question: 0, expectation: 0, spec: 0, decision: 0, requirement: 0, report: 0, document: 0 }
@@ -52,26 +58,26 @@ export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
   let haveComments = 0
   let shelves = 0
   for (const shelf of dump.shelves) {
-    if (mapOf(db, 'bookstack:shelf', shelf.id)) shelves++
+    if (await mapOf(db, 'bookstack:shelf', shelf.id)) shelves++
     else a.miss(`raf aktarılmamış: ${shelf.name}`)
     for (const book of shelf.books) {
       for (const page of book.pages) {
         const kind = classifyPage(book, page)
         if (kind === 'index') continue
         want[kind]++
-        const m = mapOf(db, 'bookstack:page', page.id)
+        const m = await mapOf(db, 'bookstack:page', page.id)
         // belge `document.source_path` ile izlenir (import_map yok)
         if (kind === 'document') {
-          const row = db.prepare('SELECT id FROM document WHERE source_path = ?').get(`bookstack:page:${page.id}`) as { id: string } | undefined
+          const row = await db.get('SELECT id FROM document WHERE source_path = ?', [`bookstack:page:${page.id}`]) as { id: string } | undefined
           if (row) {
             have.document++
-            haveComments += (db.prepare('SELECT COUNT(*) AS c FROM document_comment WHERE document_id = ? AND import_ref IS NOT NULL').get(row.id) as { c: number }).c
+            haveComments += (await db.get('SELECT COUNT(*) AS c FROM document_comment WHERE document_id = ? AND import_ref IS NOT NULL', [row.id]) as { c: number }).c
           } else a.miss(`belge yok: ${book.name}/${page.name}`)
           wantComments += (page.comments ?? []).filter((c) => (c.text ?? c.html ?? '').trim() !== '').length
           continue
         }
         const table = kind
-        if (!m || m.record_type !== kind || !exists(db, table, m.record_id)) {
+        if (!m || m.record_type !== kind || !await exists(db, table, m.record_id)) {
           a.miss(`${kind} yok: ${book.name}/${page.name}`)
           continue
         }
@@ -80,17 +86,17 @@ export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
         for (const c of page.comments ?? []) {
           if ((c.text ?? c.html ?? '').trim() === '') continue
           wantComments++
-          if (mapOf(db, 'bookstack:comment', c.id)) haveComments++
+          if (await mapOf(db, 'bookstack:comment', c.id)) haveComments++
         }
         if (kind === 'question') {
           const answeredInBs = /cevaplananlar/i.test(book.name.normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i'))
-          const q = db.prepare('SELECT status FROM question WHERE id = ?').get(m.record_id) as { status: string }
+          const q = await db.get('SELECT status FROM question WHERE id = ?', [m.record_id]) as { status: string }
           if (!answeredInBs) openWant++
           if (q.status === 'open') openHave++
           if (answeredInBs && q.status === 'open') a.miss(`soru BookStack'te cevaplı, TabTab'ta açık: ${page.name}`)
         }
         if (kind === 'expectation') {
-          const e = db.prepare('SELECT status FROM expectation WHERE id = ?').get(m.record_id) as { status: string }
+          const e = await db.get('SELECT status FROM expectation WHERE id = ?', [m.record_id]) as { status: string }
           if (e.status === 'open') openHave++
         }
       }
@@ -103,7 +109,12 @@ export function verifyBookStack(db: Db, dump: BsDump): VerifyResult {
   return a.done()
 }
 
-export function verifyPlane(db: Db, dump: PlDump): VerifyResult {
+export function verifyPlane(raw: Db, dump: PlDump): Promise<VerifyResult> {
+  const db = asyncOf(raw)
+  return db.readTx(() => plane(db, dump))
+}
+
+async function plane(db: AsyncDb, dump: PlDump): Promise<VerifyResult> {
   const a = new Acc()
   let wantIssues = 0
   let haveIssues = 0
@@ -120,8 +131,8 @@ export function verifyPlane(db: Db, dump: PlDump): VerifyResult {
   const statusWant: Record<string, number> = {}
   const statusHave: Record<string, number> = {}
   for (const p of dump.projects) {
-    const pm = mapOf(db, 'plane:project', p.id)
-    const project = pm ? (db.prepare('SELECT id, code FROM project WHERE id = ?').get(pm.record_id) as { id: string; code: string } | undefined) : undefined
+    const pm = await mapOf(db, 'plane:project', p.id)
+    const project = pm ? (await db.get('SELECT id, code FROM project WHERE id = ?', [pm.record_id]) as { id: string; code: string } | undefined) : undefined
     if (!project) {
       a.miss(`proje aktarılmamış: ${p.identifier}`)
       wantIssues += (p.issues ?? []).length
@@ -131,24 +142,24 @@ export function verifyPlane(db: Db, dump: PlDump): VerifyResult {
     const cycleOf = new Map<string, string>()
     for (const c of p.cycles ?? []) {
       wantCycles++
-      const m = mapOf(db, 'plane:cycle', c.id)
-      if (m && exists(db, 'cycle', m.record_id)) haveCycles++
+      const m = await mapOf(db, 'plane:cycle', c.id)
+      if (m && await exists(db, 'cycle', m.record_id)) haveCycles++
       else a.miss(`cycle yok: ${p.identifier}/${c.name}`)
       for (const i of c.issue_ids ?? []) cycleOf.set(i, c.id)
     }
     const moduleMembers = new Map<string, string[]>()
     for (const m of p.modules ?? []) {
       wantModules++
-      const mm = mapOf(db, 'plane:module', m.id)
-      if (mm && exists(db, 'module', mm.record_id)) haveModules++
+      const mm = await mapOf(db, 'plane:module', m.id)
+      if (mm && await exists(db, 'module', mm.record_id)) haveModules++
       else a.miss(`modül yok: ${p.identifier}/${m.name}`)
       for (const i of m.issue_ids ?? []) moduleMembers.set(i, [...(moduleMembers.get(i) ?? []), m.id])
     }
     const tabId = new Map<string, string>()
     for (const it of p.issues ?? []) {
       wantIssues++
-      const m = mapOf(db, 'plane:issue', it.id)
-      const row = m ? (db.prepare('SELECT id, key, status, cycle_id FROM issue WHERE id = ?').get(m.record_id) as { id: string; key: string; status: string; cycle_id: string | null } | undefined) : undefined
+      const m = await mapOf(db, 'plane:issue', it.id)
+      const row = m ? (await db.get('SELECT id, key, status, cycle_id FROM issue WHERE id = ?', [m.record_id]) as { id: string; key: string; status: string; cycle_id: string | null } | undefined) : undefined
       if (!row) {
         a.miss(`iş yok: ${project.code}-${it.sequence_id}`)
         continue
@@ -162,19 +173,19 @@ export function verifyPlane(db: Db, dump: PlDump): VerifyResult {
       for (const c of it.comments ?? []) {
         if ((c.comment_html ?? c.comment_stripped ?? '').trim() === '') continue
         wantComments++
-        if (mapOf(db, 'plane:comment', c.id)) haveComments++
+        if (await mapOf(db, 'plane:comment', c.id)) haveComments++
       }
       const cy = cycleOf.get(it.id) ?? it.cycle ?? null
       if (cy) {
         wantMembership++
-        const cm = mapOf(db, 'plane:cycle', cy)
+        const cm = await mapOf(db, 'plane:cycle', cy)
         if (cm && row.cycle_id === cm.record_id) haveMembership++
         else a.miss(`cycle üyeliği farklı: ${row.key}`)
       }
       for (const mid of new Set([...(it.modules ?? []), ...(moduleMembers.get(it.id) ?? [])])) {
         wantMembership++
-        const mm = mapOf(db, 'plane:module', mid)
-        if (mm && db.prepare('SELECT 1 FROM issue_module WHERE issue_id = ? AND module_id = ?').get(row.id, mm.record_id)) haveMembership++
+        const mm = await mapOf(db, 'plane:module', mid)
+        if (mm && await db.get('SELECT 1 FROM issue_module WHERE issue_id = ? AND module_id = ?', [row.id, mm.record_id])) haveMembership++
         else a.miss(`modül üyeliği farklı: ${row.key}`)
       }
     }
@@ -193,13 +204,13 @@ export function verifyPlane(db: Db, dump: PlDump): VerifyResult {
           const to = tabId.get(typeof t === 'string' ? t : t.id)
           if (!to) continue
           wantRelations++
-          if (db.prepare('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?').get(from, to, type)) haveRelations++
+          if (await db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [from, to, type])) haveRelations++
           else a.miss(`ilişki yok: ${it.id} ${type} ${typeof t === 'string' ? t : t.id}`)
         }
       }
     }
   }
-  a.check('proje', dump.projects.length, dump.projects.filter((p) => mapOf(db, 'plane:project', p.id)).length)
+  a.check('proje', dump.projects.length, (await Promise.all(dump.projects.map((p) => mapOf(db, 'plane:project', p.id)))).filter(Boolean).length)
   a.check('iş', wantIssues, haveIssues)
   a.check('yorum', wantComments, haveComments)
   a.check("cycle", wantCycles, haveCycles)

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { body, recEnv, type Json, type RecEnv } from '../records/env.js'
 import { exportTo, pair, seed, type Pair } from '../transfer/fixture.js'
+import { asSystem } from '../helpers.js'
 
 // spec-0030 IA-1 ve IA-3: iptal edilmiş imza ile NULL karşılaştırmaları gerçek kod yolundan sınanır.
 
@@ -66,7 +67,7 @@ describe('NULL karşılaştırmaları (IA-3)', () => {
     const analyse = async (name: string): Promise<string[]> => {
       const up = join(p!.dir, name)
       copyFileSync(path, up)
-      const session = await p!.dst.env.services.transfer.prepareImport(up, 'parola-12345')
+      const session = await asSystem(() => p!.dst.env.services.transfer.prepareImport(up, 'parola-12345'))
       const kinds = session.analysis.groups.flatMap((g) => g.conflicts.map((c) => c.kind))
       await p!.dst.env.services.transfer.dropImport(session.id)
       return kinds

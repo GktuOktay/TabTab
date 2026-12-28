@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 import { open } from 'node:fs/promises'
+import { assertOutsideTx } from '../db/async.js'
 
 // Taşıma paketi şifrelemesi (spec-0008 §6). `age-encryption` bağımlılığı eklenmedi; Node `crypto` ile belgelenmiş bir zarf kullanılır:
 //   scrypt (N=2^15, r=8, p=1, 16 bayt tuz) → 256 bit anahtar; AES-256-GCM, 64 KiB'lık parçalar.
@@ -50,6 +51,7 @@ export async function isEncrypted(path: string): Promise<boolean> {
 }
 
 export async function encryptFile(src: string, dst: string, passphrase: string): Promise<void> {
+  assertOutsideTx('encryptFile')
   const salt = randomBytes(16)
   const prefix = randomBytes(8)
   const key = await deriveKey(passphrase, salt, KDF.logN, KDF.r, KDF.p)
@@ -80,6 +82,7 @@ export async function encryptFile(src: string, dst: string, passphrase: string):
 }
 
 export async function decryptFile(src: string, dst: string, passphrase: string): Promise<void> {
+  assertOutsideTx('decryptFile')
   const inp = await open(src, 'r')
   let out: Awaited<ReturnType<typeof open>> | null = null
   try {

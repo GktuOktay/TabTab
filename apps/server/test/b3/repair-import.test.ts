@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { body, etagOf, type B3Env } from './env.js'
@@ -49,8 +50,8 @@ function dump(): BsDump {
   }
 }
 
-const import1 = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } })
-const repair = (d: BsDump = dump()) => w.env.services.importRepair.repairBookStack(d)
+const import1 = async (d: BsDump = dump()) => asSystem(() => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } }))
+const repair = (d: BsDump = dump()) => asSystem(() => w.env.services.importRepair.repairBookStack(d))
 const q = <T = Record<string, unknown>>(sql: string, ...a: unknown[]): T[] => w.env.db.prepare(sql).all(...a) as T[]
 const one = <T = Record<string, unknown>>(sql: string, ...a: unknown[]): T => w.env.db.prepare(sql).get(...a) as T
 
@@ -142,7 +143,7 @@ describe('repair-import', () => {
     expect(w.count('spec')).toBe(7)
     expect(w.count('report')).toBe(0)
 
-    const r = repair()
+    const r = await repair()
     expect(r.externalSigned).toEqual({ changed: 3, already: 0, skipped: 0 })
     expect(r.reviewsMoved).toEqual({ changed: 3, already: 0, skipped: 0, linked: 2, unlinked: 1 })
     expect(r.decisionsAccepted).toMatchObject({ changed: 2, keptProposed: 1, skipped: 0 })
@@ -200,9 +201,9 @@ describe('repair-import', () => {
     await w.project('SR')
     await import1()
     legacyize(dump())
-    repair()
+    await repair()
     const snap = { audit: w.count('audit_event'), spec: w.count('spec'), report: w.count('report'), decision: w.count('decision'), v: q('SELECT id, version FROM decision ORDER BY id') }
-    const r2 = repair()
+    const r2 = await repair()
     expect(r2.externalSigned.changed + r2.reviewsMoved.changed + r2.decisionsAccepted.changed + r2.decisionTitles.changed).toBe(0)
     expect(r2.externalSigned.already).toBe(3)
     expect(r2.reviewsMoved.already).toBe(3)
@@ -221,7 +222,7 @@ describe('repair-import', () => {
     w.env.db.prepare("UPDATE decision SET version = 2, updated_at = '2026-12-01T00:00:00.000Z' WHERE title = 'Önbellek'").run()
     w.env.db.prepare("UPDATE decision SET version = 2, updated_at = '2026-12-01T00:00:00.000Z' WHERE title = 'Karar Kaydı'").run()
 
-    const r = repair()
+    const r = await repair()
     expect(r.externalSigned).toMatchObject({ changed: 2, skipped: 1 })
     expect(r.reviewsMoved).toMatchObject({ changed: 2, skipped: 1 })
     expect(r.decisionsAccepted.skipped).toBeGreaterThanOrEqual(2)
