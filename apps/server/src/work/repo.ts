@@ -532,17 +532,19 @@ export class WorkRepo {
 
   /** Ebeveyn zinciri (başlangıç dahil değil; en çok `depth` ata), sıra: yakından uzağa. */
   async ancestorsOf(startParentId: string | null, depth: number): Promise<Array<{ id: string; parent_id: string | null; spec_ref: string | null; project_id: string; key: string }>> {
-    const out: Array<{ id: string; parent_id: string | null; spec_ref: string | null; project_id: string; key: string }> = []
-    const seen = new Set<string>()
-    let cur = startParentId
-    while (cur && out.length < depth && !seen.has(cur)) {
-      const r = (await this.db.get('SELECT id, parent_id, spec_ref, project_id, key FROM issue WHERE id = ?', [cur])) as (typeof out)[number] | undefined
-      if (!r) break
-      seen.add(cur)
-      out.push(r)
-      cur = r.parent_id
-    }
-    return out
+    return this.db.readTx(async () => {
+      const out: Array<{ id: string; parent_id: string | null; spec_ref: string | null; project_id: string; key: string }> = []
+      const seen = new Set<string>()
+      let cur = startParentId
+      while (cur && out.length < depth && !seen.has(cur)) {
+        const r = (await this.db.get('SELECT id, parent_id, spec_ref, project_id, key FROM issue WHERE id = ?', [cur])) as (typeof out)[number] | undefined
+        if (!r) break
+        seen.add(cur)
+        out.push(r)
+        cur = r.parent_id
+      }
+      return out
+    })
   }
 
   /** Alt işler (ebeveyn değişikliğinde döngü ve derinlik için değil, yalnız sayım). */
