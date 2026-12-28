@@ -236,12 +236,16 @@ export async function runImportVerify(config: Config, _logger: Logger, args: str
   const db = openDatabase(config.dbFile, { readonly: true })
   try {
     const asyncDb = new SqliteAsyncDb(db)
-    const res = await (values.source === 'bookstack' ? verifyBookStack(asyncDb, dump) : verifyPlane(asyncDb, dump))
-    for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
-    for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
-    for (const i of res.info) console.warn(`bilgi: ${i}`)
-    console.warn(res.ok ? 'DOĞRULAMA BAŞARILI' : 'DOĞRULAMA BAŞARISIZ')
-    return res.ok ? 0 : 1
+    try {
+      const res = await (values.source === 'bookstack' ? verifyBookStack(asyncDb, dump) : verifyPlane(asyncDb, dump))
+      for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
+      for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
+      for (const i of res.info) console.warn(`bilgi: ${i}`)
+      console.warn(res.ok ? 'DOĞRULAMA BAŞARILI' : 'DOĞRULAMA BAŞARISIZ')
+      return res.ok ? 0 : 1
+    } finally {
+      await asyncDb.close()
+    }
   } finally {
     db.close()
   }

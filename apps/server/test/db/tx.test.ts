@@ -81,12 +81,13 @@ describe('sorgu ve en dış işlem', () => {
     expect(t.db.inTransaction).toBe(false)
   })
 
-  it('işlem dışı okuma açık işlemin bitmesini bekler', async () => {
+  it('işlem dışı okuma açık işlemi beklemez ve eski değeri görür', async () => {
     let open = (): void => undefined
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const read = new Promise<void>((r) => (open = r)).then(() => adb.all('SELECT v FROM t'))
     await sys(() => adb.tx(async () => { await add('a'); open(); for (const v of ['b', 'c', 'd']) await add(v) }))
-    expect(await read).toHaveLength(4)
+    expect(await read).toHaveLength(0)
+    expect(await adb.all('SELECT v FROM t')).toHaveLength(4)
   })
 })
 

@@ -594,10 +594,14 @@ async function restoreFiles(d: RestoreDeps, c: Candidate): Promise<RestoreFiles>
     const db = openDatabase(c.path, { readonly: true })
     try {
       const adb = new SqliteAsyncDb(db)
-      const hasFiles = (await adb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'file'")) !== undefined
-      for (const s of missing.slice(0, 20)) {
-        const row = hasFiles ? ((await adb.get('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1', [s])) as { name: string } | undefined) : undefined
-        out.missingNames.push(row?.name ?? s)
+      try {
+        const hasFiles = (await adb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'file'")) !== undefined
+        for (const s of missing.slice(0, 20)) {
+          const row = hasFiles ? ((await adb.get('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1', [s])) as { name: string } | undefined) : undefined
+          out.missingNames.push(row?.name ?? s)
+        }
+      } finally {
+        await adb.close()
       }
     } finally {
       db.close()

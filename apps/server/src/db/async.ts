@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Statement } from 'better-sqlite3'
 import type { Logger } from 'pino'
 import { AppError } from '../http/problem.js'
-import type { Db } from './connection.js'
+import { openDatabase, type Db } from './connection.js'
 
 // Async veri katmanı (spec-0031 R-2..R-4, Ek G; ADR-0014). Köprü süresince aynı bağlantıyı senkron kod da kullanır:
 //   K1 BEGIN yeni bir `setImmediate` turunda · K2 bekçi (foreign_tx, tx_closed, sibling_savepoint) · K3 `nextTick` nöbetçisi ·
@@ -40,7 +40,7 @@ export interface AsyncDb {
   externalEffect(): void
   /** Bu akışta aux olmayan bir COMMIT ya da dış etki oldu mu. */
   hasCommitted(): boolean
-  /** Uçuştakini bekler, sırayı kapatır; verilen bağlantıyı kapatmaz. */
+  /** Yazma sırasını ve süren okuma işlemlerini bekler; kendi açtığı bağlantıları kapatır, verilenleri kapatmaz. */
   close(): Promise<void>
 }
 
@@ -63,7 +63,7 @@ export interface AsyncDbTestOptions {
 
 export interface SqliteAsyncDbOptions {
   logger?: Logger
-  /** Hazır salt okunur bağlantı; köprüde kullanılmaz, okuma yolu T6b'de ona geçer. */
+  /** Hazır salt okunur bağlantı (işlem dışı okuma); verilmezse gerekince açılır ve `close()` ile kapanır. */
   read?: Db
   test?: AsyncDbTestOptions
 }
@@ -75,6 +75,8 @@ const MAX_WAITING_PER_CALLER = 10
 const MAX_WAITING = 500
 /** Hazırlanmış komut önbelleği dolunca boşaltılır (metni değişken aramalar belleği büyütmesin). */
 const MAX_STATEMENTS = 1_000
+/** Salt okunur bağlantıda bekleme eşzamanlıdır: kısa tutulur. */
+const READ_BUSY_MS = 200
 
 const MESSAGES = {
   no_authority: 'write refused: the flow has not declared its authority',
@@ -88,6 +90,7 @@ const MESSAGES = {
   write_outside_tx: 'write refused: no write transaction is open',
   external_in_tx: 'external call refused inside a transaction',
   queue_timeout: 'write queue wait timed out',
+  db_closed: 'query refused: the data layer is closed',
   async_callback: 'synchronous transaction callback returned a promise',
   sync_callback: 'transaction callback did not return a promise',
 } as const
@@ -120,7 +123,16 @@ interface Frame {
   after: Array<() => void>
 }
 
+/** Bağlantı ve ona ait hazırlanmış komutlar. */
+interface Link {
+  conn: Db
+  statements: Map<string, Statement>
+}
+const link = (conn: Db): Link => ({ conn, statements: new Map() })
+const openReader = (writer: Db): Db => openDatabase(writer.name, { readonly: true, busyTimeoutMs: READ_BUSY_MS })
+
 interface Transaction {
+  link: Link
   closed: boolean
   readonly: boolean
   critical: boolean
@@ -237,7 +249,12 @@ export class SqliteAsyncDb implements AsyncDb {
   /** Katman hatalarının sayısı (dur/devam ölçütü ve günlük için). */
   readonly counts: Partial<Record<DbLayerCode | 'write_busy', number>> = {}
   private readonly raw: { prepare: (sql: string) => Statement; exec: (sql: string) => void; pragma: (sql: string) => unknown }
-  private readonly statements = new Map<string, Statement>()
+  private readonly writer: Link
+  private reader: Link | null
+  /** Süren en dış okuma işlemleri; her söz bağlantısı kapanınca çözülür. */
+  private readonly reading = new Set<Promise<void>>()
+  private closed = false
+  private readonly ownsReader: boolean
   private readonly queue: Slot[] = []
   private readonly log: Logger | undefined
   private readonly test: AsyncDbTestOptions
@@ -253,6 +270,11 @@ export class SqliteAsyncDb implements AsyncDb {
     if (opts.test && process.env.NODE_ENV === 'production') throw new Error('SqliteAsyncDb test options are refused in production')
     if (instances.has(conn)) throw new Error('SqliteAsyncDb already exists for this connection')
     this.log = opts.logger
+    this.writer = link(conn)
+    this.reader = opts.read ? link(opts.read) : null
+    this.ownsReader = !opts.read
+    // Kilit beklemesi olay döngüsünü durdurmaz: BEGIN hemen döner, yeniden deneme `begin` içindedir.
+    conn.pragma('busy_timeout = 0')
     this.test = opts.test ?? {}
     this.raw = { prepare: conn.prepare.bind(conn) as (sql: string) => Statement, exec: conn.exec.bind(conn), pragma: (sql) => pragma(sql, { simple: true }) }
     const pragma = conn.pragma.bind(conn)
@@ -287,8 +309,12 @@ export class SqliteAsyncDb implements AsyncDb {
     trace?.query(als.getStore()?.flow ?? null, sql, writeTx(s))
     if (s) return this.command(s, kind, sql, params)
     await this.test.delay?.()
-    while (this.open) await this.open.done
-    return this.execute(kind, sql, params, false)
+    return this.execute(this.readLink(), kind, sql, params, false)
+  }
+
+  private readLink(): Link {
+    if (this.closed) throw this.fail('db_closed')
+    return (this.reader ??= link(openReader(this.conn)))
   }
 
   /** İşlem içindeki komut: çağrı sırasıyla koşar, hatası çerçeveyi bozar. */
@@ -301,7 +327,7 @@ export class SqliteAsyncDb implements AsyncDb {
       if (s.tx.closed && !this.isOff('K2')) throw this.violation('tx_closed', s)
       if (f.poison) throw this.fail('tx_aborted', f.poison.error)
       try {
-        return this.execute(kind, sql, params, !s.tx.readonly)
+        return this.execute(s.tx.link, kind, sql, params, !s.tx.readonly)
       } catch (error) {
         f.poison ??= { error }
         throw error
@@ -312,12 +338,13 @@ export class SqliteAsyncDb implements AsyncDb {
     return p
   }
 
-  private execute(kind: Kind, sql: string, params: Params | undefined, write: boolean): unknown {
+  private execute(on: Link, kind: Kind, sql: string, params: Params | undefined, write: boolean): unknown {
     if (TX_CONTROL.test(sql)) throw this.fail('tx_nesting')
-    let st = this.statements.get(sql)
+    let st = on.statements.get(sql)
     if (!st) {
-      if (this.statements.size >= MAX_STATEMENTS) this.statements.clear()
-      this.statements.set(sql, (st = this.raw.prepare(sql)))
+      if (on.statements.size >= MAX_STATEMENTS) on.statements.clear()
+      // Yazma bağlantısında `prepare` köprü bekçisinden değil, sürücünün kendisinden gelir.
+      on.statements.set(sql, (st = on === this.writer ? this.raw.prepare(sql) : on.conn.prepare(sql)))
     }
     if (!write && !st.readonly) throw this.fail('write_outside_tx')
     const args = params === undefined ? [] : [params]
@@ -339,7 +366,22 @@ export class SqliteAsyncDb implements AsyncDb {
       return fn()
     }
     const flow = als.getStore()?.flow ?? { authority: null, signal: undefined, committed: false }
-    return this.perform(await this.begin('BEGIN', { readonly: true, critical: false }), flow, false, fn)
+    if (this.closed) throw this.fail('db_closed')
+    // Kendi bağlantısı: tek anlık görüntü; yazanları engellemez, onlarca engellenmez.
+    const { promise, resolve } = deferred()
+    this.reading.add(promise)
+    try {
+      const own = link(openReader(this.conn))
+      try {
+        own.conn.exec('BEGIN')
+        return await this.perform(this.transaction(own, { readonly: true, critical: false }), flow, false, fn)
+      } finally {
+        own.conn.close()
+      }
+    } finally {
+      this.reading.delete(promise)
+      resolve()
+    }
   }
 
   private async outermost<R>(fn: () => Promise<R>, opts: TxOptions): Promise<R> {
@@ -379,7 +421,7 @@ export class SqliteAsyncDb implements AsyncDb {
       if (outer.tx.closed && !this.isOff('K2')) throw this.violation('tx_closed', outer)
       const before = top(outer)
       if (before.poison) throw this.fail('tx_aborted', before.poison.error)
-      this.raw.exec(`SAVEPOINT ${name}`)
+      outer.tx.link.conn === this.conn ? this.raw.exec(`SAVEPOINT ${name}`) : outer.tx.link.conn.exec(`SAVEPOINT ${name}`)
       try {
         const value = await this.settle(s, fn)
         this.raw.exec(`RELEASE ${name}`)
@@ -430,7 +472,7 @@ export class SqliteAsyncDb implements AsyncDb {
     try {
       const value = await Promise.race([this.settle(s, fn), tx.crossed])
       if (!tx.readonly) trace?.end(tx, true)
-      this.raw.exec('COMMIT')
+      this.control_(tx, 'COMMIT')
       this.closeTx(tx)
       if (!aux && !tx.readonly) flow.committed = true
       for (const cb of s.frames[0].after) detached(this, cb)
@@ -446,6 +488,17 @@ export class SqliteAsyncDb implements AsyncDb {
     return { db: this, flow, tx, parent, prev: als.getStore()?.scope ?? null, aux, frames: [frame(name)], child: null, ended: false, tail: Promise.resolve() }
   }
 
+  /** İşlemin bağlantısında işlem komutu (yazma bağlantısında bekçiyi atlar). */
+  private control_(tx: Transaction, sql: string): void {
+    if (tx.link === this.writer) this.raw.exec(sql)
+    else tx.link.conn.exec(sql)
+  }
+
+  private transaction(on: Link, kind: Pick<Transaction, 'readonly' | 'critical'>): Transaction {
+    const { promise, resolve } = deferred()
+    return { ...kind, link: on, closed: false, startedAt: performance.now(), done: promise, resolveDone: resolve, crossed: new Promise<never>(noop) }
+  }
+
   /** İşlemi açar. BEGIN ile `this.open` aynı eşzamanlı adımdadır: arada başka akış koşamaz. */
   private async begin(sql: string, kind: Pick<Transaction, 'readonly' | 'critical'>, assertAlive: () => void = noop): Promise<Transaction> {
     for (;;) {
@@ -457,8 +510,7 @@ export class SqliteAsyncDb implements AsyncDb {
       if (this.tryBegin(sql)) break
       await new Promise((r) => setTimeout(r, LOCK_RETRY_MS))
     }
-    const { promise, resolve } = deferred()
-    const tx: Transaction = { ...kind, closed: false, startedAt: performance.now(), done: promise, resolveDone: resolve, crossed: new Promise<never>(noop) }
+    const tx = this.transaction(this.writer, kind)
     this.open = tx
     // K3: mikro görev kuyruğu boşalınca işlem hâlâ açıksa veritabanı dışında bir şey beklenmiştir.
     if (!this.isOff('K3')) {
@@ -474,25 +526,21 @@ export class SqliteAsyncDb implements AsyncDb {
     return tx
   }
 
-  /** Başka süreç kilidi tutuyorsa false. Bekleme olay döngüsünü durdurmasın diye `busy_timeout` yalnız bu komutta 0'dır. */
+  /** Başka süreç kilidi tutuyorsa false. */
   private tryBegin(sql: string): boolean {
-    const timeout = Number(this.raw.pragma('busy_timeout'))
-    this.raw.pragma('busy_timeout = 0')
     try {
       this.raw.exec(sql)
       return true
     } catch (e) {
       if (String((e as { code?: unknown }).code).startsWith('SQLITE_BUSY')) return false
       throw e
-    } finally {
-      this.raw.pragma(`busy_timeout = ${timeout}`)
     }
   }
 
   private rollback(tx: Transaction): void {
     trace?.end(tx, false)
     try {
-      if (this.conn.inTransaction) this.raw.exec('ROLLBACK')
+      if (tx.link.conn.inTransaction) this.control_(tx, 'ROLLBACK')
     } finally {
       this.closeTx(tx)
     }
@@ -500,8 +548,8 @@ export class SqliteAsyncDb implements AsyncDb {
 
   private closeTx(tx: Transaction): void {
     tx.closed = true
-    this.open = null
-    this.shared = null
+    if (this.open === tx) this.open = null
+    if (this.shared?.tx === tx) this.shared = null
     tx.resolveDone()
     const ms = Math.round(performance.now() - tx.startedAt)
     if (ms > SLOW_TX_MS) this.log?.warn({ ms }, 'slow transaction')
@@ -578,6 +626,9 @@ export class SqliteAsyncDb implements AsyncDb {
     this.closing = true
     while (this.queue.length > 0) await this.queue.at(-1)!.left
     while (this.open) await this.open.done
+    while (this.reading.size > 0) await Promise.all(this.reading)
+    if (this.ownsReader) this.reader?.conn.close()
+    this.closed = true
   }
 
   /* ----- bağlam ----- */

@@ -26,7 +26,7 @@ import { FakeAuthenticator } from '../auth/fake-authenticator.js'
 import { asSystem, memoryLogger } from '../helpers.js'
 import { FakeAge } from './fake-age.js'
 import { inTx } from '../audit/helpers.js'
-import { SqliteAsyncDb } from '../../src/db/async.js'
+import { testAdb } from '../db/testdb.js'
 
 // Spec 0024: geri yükleme, kapatılmış erişimi geri açmaz. Gerçek SQLite + HTTP `inject`; yalnız uydurma veri.
 // Akış: veri hazırla → yedek al → canlıda kapat/değiştir → geri yükle → geri yüklenen veritabanında HTTP ile dene.
@@ -62,7 +62,7 @@ const record = (adb: AsyncDb, audit: AuditService, recordId: string): Promise<vo
 /** Geri yüklenen veritabanı üzerinde yeni sunucu. */
 function serve(env: Env, path = env.path) {
   const db = openDatabase(path)
-  const adb = new SqliteAsyncDb(db)
+  const adb = testAdb(db)
   const clock = env.clock
   const dclock = domainClock(clock)
   const ids = ulidIdGen(() => clock.now().getTime())
@@ -271,7 +271,7 @@ describe('spec 0024: token ve ajanlar', () => {
       async (w) => {
         // Aynı token satırlarını taşıyan ama başka bir zincire sahip veritabanı.
         const db = openDatabase(w.env.path)
-        const adb = new SqliteAsyncDb(db)
+        const adb = testAdb(db)
         try {
           db.exec('DROP TRIGGER audit_no_delete')
           db.exec('DELETE FROM audit_anchor; DELETE FROM audit_event')

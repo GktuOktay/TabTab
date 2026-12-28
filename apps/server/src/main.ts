@@ -55,8 +55,8 @@ async function main(): Promise<void> {
     process.exit(1)
   }
   // Bağlantının tek örneği: `db` üstünde komut hazırlayan servislerden önce kurulur ki senkron yol da bekçiden geçsin.
-  const asyncDb = new SqliteAsyncDb(db, { logger })
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
+  const asyncDb = new SqliteAsyncDb(db, { logger, read: readDb })
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const dclock = domainClock(systemClock)
   const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
