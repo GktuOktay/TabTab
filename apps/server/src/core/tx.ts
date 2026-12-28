@@ -84,9 +84,11 @@ export class Uow {
   }
 
   /** K5: geri çağrı Promise dönmelidir; dönmezse işlem geri alınır, hiçbir şey yazılmaz. */
-  private promised<T>(value: Promise<T>): Promise<T> {
+  private async promised<T>(run: () => Promise<T>): Promise<T> {
+    // eslint-disable-next-line tabtab/promise-handled -- dönenin Promise olup olmadığı beklenmeden önce sınanır; hemen ardından beklenir
+    const value = run()
     if (!isThenable(value) && !this.db.isOff('K5')) throw new DbLayerError('sync_callback')
-    return value
+    return await value
   }
 
   private makeAsyncTx(ctx: WriteCtx, frame: Frame, aux: boolean): AsyncTx {
@@ -121,7 +123,7 @@ export class Uow {
           const lastBefore = frame.last
           const touchedBefore = new Map(frame.touched)
           try {
-            const value = await this.promised(fn(this.makeAsyncTx(ctx, frame, aux)))
+            const value = await this.promised(() => fn(this.makeAsyncTx(ctx, frame, aux)))
             return { value, auditId: frame.last ? frame.last.id : null }
           } catch (e) {
             frame.last = lastBefore
@@ -134,7 +136,7 @@ export class Uow {
         st.frame = frame
         st.depth = 1
         try {
-          const value = await this.promised(fn(this.makeAsyncTx(ctx, frame, aux)))
+          const value = await this.promised(() => fn(this.makeAsyncTx(ctx, frame, aux)))
           if (this.events && frame.touched.size > 0) {
             for (const t of frame.touched.values()) if (t.type !== 'message') await this.events.recordAsync({ type: 'record.changed', payload: { type: t.type, id: t.id } })
             await this.events.recordAsync({ type: 'counter', visibility: 'customer' })
