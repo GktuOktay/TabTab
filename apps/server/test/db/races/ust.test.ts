@@ -139,7 +139,7 @@ describe('yakalama: proje açılışı yarışları', () => {
   })
 
   it('10 farklı kodla eşzamanlı doğrudan açış: kota 3', async () => {
-    const { env, direct } = await agentEnv()
+    const { direct } = await agentEnv()
     slow()
     const res = await ten((i) => direct(`NE${'ABCDEFGHIJ'[i]}`))
     expect(res.filter((r) => !r.isError)).toHaveLength(3)
@@ -148,7 +148,7 @@ describe('yakalama: proje açılışı yarışları', () => {
   })
 
   it('Y18: COMMIT sonrası düşen çağrının yinelemesi 409 idempotent_replay_secret (hata sonucu), 1 kayıt', async () => {
-    const { env, direct } = await agentEnv()
+    const { direct } = await agentEnv()
     for (const code of ['NEA', 'NEB', 'NEC']) expect((await direct(code)).isError).toBe(false)
     const key = idem()
     expect((await direct('NED', key)).s).toMatchObject({ code: 'project_quota' })
