@@ -1,0 +1,75 @@
+import { copyFileSync } from 'node:fs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { nextCounterAsync } from '../../../src/core/rowops.js'
+import { asyncOf } from '../../../src/db/async.js'
+import { asSystem } from '../../helpers.js'
+import { body } from '../../work/env.js'
+import { ACTOR, exportTo, pair, seed, type Pair, type Seed } from '../../transfer/fixture.js'
+import { until } from '../testdb.js'
+
+// spec-0031 Ek A Y4 ve Ek G: içe aktarma sırasında sayaçlar, tek çalışan aktarım, ilk hatanın korunması.
+
+let p: Pair | undefined
+afterEach(async () => {
+  await p?.close()
+  p = undefined
+})
+
+const OPTS = { dryRun: false, confirmMerge: false }
+async function session(alter?: (s: Seed) => void) {
+  const env = (p = await pair())
+  const s = await seed(env.src)
+  alter?.(s)
+  const up = `${env.dir}/up.bin`
+  copyFileSync(await exportTo(env.src, env.dir, [s.project.id as string]), up)
+  const transfer = env.dst.env.services.transfer
+  return { env, s, transfer, sess: await asSystem(() => transfer.prepareImport(up, undefined)) }
+}
+const finished = async (read: () => { state: string }): Promise<void> => until(() => read().state !== 'running')
+
+describe('Y4 sayaç', () => {
+  it('aynı işlemde 10 paralel numara: 10 ayrı, ardışık', async () => {
+    const env = (p = await pair())
+    const db = asyncOf(env.dst.env.db)
+    const got = await asSystem(() => db.tx(() => Promise.all(Array.from({ length: 10 }, () => nextCounterAsync(db, '*', 'spec')))))
+    expect([...got].sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => got[0]! + i))
+  })
+
+  it('aktarım sırasında açılan 10 iş çakışmaz: 10 ardışık numara', async () => {
+    const { env, transfer, sess } = await session()
+    const target = await env.dst.project('DD')
+    const job = await asSystem(() => transfer.startApply(sess.id, [], OPTS, ACTOR))
+    // Aktarım arka planda sürerken 10 iş açılır.
+    expect(transfer.job(job.id).state).toBe('running')
+    const res = await Promise.all(Array.from({ length: 10 }, (_, i) => env.dst.ceo('POST', '/issues', { body: { projectId: target.id, title: `iş ${i}` } })))
+    await finished(() => transfer.job(job.id))
+    expect(transfer.job(job.id).result).toMatchObject({ groups: expect.arrayContaining([expect.objectContaining({ code: 'SR', status: 'applied' })]) })
+    expect(res.map((r) => r.statusCode)).toEqual(Array(10).fill(201))
+    expect(res.map((r) => Number(body<{ key: string }>(r).key.split('-')[1])).sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i + 1))
+  })
+})
+
+describe('içe aktarma', () => {
+  it('aynı anda iki uygulama: biri koşar, öteki busy', async () => {
+    const { transfer, sess } = await session()
+    const res = await asSystem(() => Promise.allSettled([transfer.startApply(sess.id, [], OPTS, ACTOR), transfer.startApply(sess.id, [], OPTS, ACTOR)]))
+    expect(res.map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
+    expect(res[1]).toMatchObject({ reason: { code: 'busy' } })
+    if (res[0]!.status === 'fulfilled') {
+      const { id } = res[0]!.value
+      await finished(() => transfer.job(id))
+    }
+  })
+
+  it('düşen içe aktarma kendi hatasını bildirir', async () => {
+    const { env, transfer, sess } = await session((s) => {
+      // İmza eski sürümde kalsın: uygulama güncel sürümü geçici olarak geri çeker.
+      const db = p!.src.env.db
+      db.prepare("INSERT INTO spec_version (spec_id, n, label, body, body_hash, summary, author, author_token_id, created_at) SELECT spec_id, 2, '0.2', body, body_hash, summary, author, author_token_id, created_at FROM spec_version WHERE spec_id = ? AND n = 1").run(s.spec.id)
+      db.prepare('UPDATE spec SET current_version = 2 WHERE id = ?').run(s.spec.id)
+    })
+    env.dst.env.db.exec("CREATE TRIGGER t_ilk BEFORE INSERT ON signature BEGIN SELECT RAISE(ABORT, 'ilk_hata'); END")
+    const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
+    expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'failed', error: 'ilk_hata' })
+  })
+})

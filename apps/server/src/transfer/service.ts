@@ -5,6 +5,7 @@ import type { Logger } from 'pino'
 import type { Clock, IdGen, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Config } from '../config.js'
+import { asyncOf, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { FileStore } from '../files/store.js'
 import { buildBundle, type ExportProgress } from './exporter.js'
@@ -102,12 +103,16 @@ export class TransferService {
     this.sweepDisk()
   }
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
   get dir(): string {
     mkdirSync(this.d.config.transferDir, { recursive: true, mode: 0o700 })
     return this.d.config.transferDir
   }
 
-  instanceId(): string {
+  instanceId(): Promise<string> {
     return instanceId(this.d.db, () => this.d.clock.nowIso())
   }
 
@@ -168,22 +173,22 @@ export class TransferService {
 
   /* ---------- dışa aktarma ---------- */
 
-  resolveProjects(refs: string[] | 'all'): string[] | 'all' {
+  async resolveProjects(refs: string[] | 'all'): Promise<string[] | 'all'> {
     if (refs === 'all') return 'all'
     const out: string[] = []
     for (const r of refs) {
-      const row = this.d.db.prepare('SELECT id FROM project WHERE id = ? OR code = ?').get(r, r) as { id: string } | undefined
+      const row = await this.db.get('SELECT id FROM project WHERE id = ? OR code = ?', [r, r]) as { id: string } | undefined
       if (!row) throw new TransferError('not_found', `Proje bulunamadı: ${r}`)
       if (!out.includes(row.id)) out.push(row.id)
     }
     return out
   }
 
-  startExport(input: ExportInput, actor: ActorCtx): Job {
+  async startExport(input: ExportInput, actor: ActorCtx): Promise<Job> {
     const pass = input.passphrase
     if (pass === undefined && input.unencrypted !== true) throw new TransferError('passphrase_required', 'Paket varsayılan olarak şifrelenir: parola verin ya da şifresiz dışa aktarmayı açıkça seçin.')
     if (pass !== undefined && pass.length < MIN_PASSPHRASE) throw new TransferError('passphrase_required', `Parola en az ${MIN_PASSPHRASE} karakter olmalı.`)
-    const ids = this.resolveProjects(input.projects)
+    const ids = await this.resolveProjects(input.projects)
     const j = this.newJob('export')
     this.runExport(j, ids, pass, actor).catch((e: unknown) => this.d.logger.error({ err: e }, 'export failed'))
     return j
@@ -196,18 +201,18 @@ export class TransferService {
       const manifest = await buildBundle({ db: this.d.db, store: this.d.store, appVersion: this.d.config.version, nowIso: () => this.d.clock.nowIso(), projectIds: ids, outPath: plain, ...(onProgress ? { onProgress } : {}) })
       if (passphrase) await encryptFile(plain, outPath, passphrase)
       const bytes = (await stat(outPath)).size
-      this.auditExport(manifest, bytes, passphrase !== undefined, actor)
+      await this.auditExport(manifest, bytes, passphrase !== undefined, actor)
       return { manifest, bytes, encrypted: passphrase !== undefined }
     } finally {
       if (passphrase) await rm(plain, { force: true })
     }
   }
 
-  private auditExport(m: Manifest, bytes: number, encrypted: boolean, actor: ActorCtx): void {
-    const { db } = this.d
+  private async auditExport(m: Manifest, bytes: number, encrypted: boolean, actor: ActorCtx): Promise<void> {
     const one = m.scope === 'projects' && m.projects.length === 1
-    db.transaction(() => {
-      this.d.audit.append({
+    // Paket dosyası yazıldı: denetim kaydı sırada uzun bekler.
+    await this.db.tx(async () => {
+      await this.d.audit.appendAsync({
         principal: actor.principal,
         via: actor.via,
         action: 'exportBundle',
@@ -217,7 +222,7 @@ export class TransferService {
         summary: m.scope === 'all' ? `Tüm örnek dışa aktarıldı (${m.projects.length} proje)` : `${m.projects.map((p) => p.code).join(', ')} dışa aktarıldı`,
         payload: { scope: m.scope, projects: m.projects.map((p) => p.code), encrypted, bytes, files: m.files.count, schemaLevel: m.schemaLevel },
       })
-    })()
+    }, { cls: 'guvenlik' })
   }
 
   private async runExport(j: Job, ids: string[] | 'all', passphrase: string | undefined, actor: ActorCtx): Promise<void> {
@@ -240,7 +245,7 @@ export class TransferService {
         await rm(plain, { force: true })
       }
       const bytes = (await stat(final)).size
-      this.auditExport(manifest, bytes, passphrase !== undefined, actor)
+      await this.auditExport(manifest, bytes, passphrase !== undefined, actor)
       const token = randomBytes(24).toString('hex')
       const stamp = this.d.clock.nowIso().slice(0, 10).replace(/-/g, '')
       const label = manifest.scope === 'all' ? 'tum' : manifest.projects.length === 1 ? manifest.projects[0]!.code : `${manifest.projects.length}-proje`
@@ -255,7 +260,7 @@ export class TransferService {
       })
     } catch (e) {
       await rm(plain, { force: true })
-      await rm(final, { force: true })
+      await rm(final, { force: true });
       this.d.logger.error({ err: e }, 'export failed')
       this.finish(j, (x) => {
         x.state = 'failed'
@@ -291,7 +296,7 @@ export class TransferService {
       await verifyBundle(handle, onProgress)
       const rows = await loadRows(handle, this.d.upgraders)
       const groups = partition(rows, handle.manifest)
-      const analysis = analyze(this.d.db, handle, groups, this.instanceId())
+      const analysis = await analyze(this.d.db, handle, groups, await this.instanceId())
       const id = this.d.ids.next()
       const t = setTimeout(() => {
         this.dropImport(id).catch((e: unknown) => this.d.logger.error({ err: e }, 'import session cleanup failed'))
@@ -330,13 +335,21 @@ export class TransferService {
   }
 
   /** Uygular (arka plan işi). Kuru çalıştırma oturumu açık bırakır; gerçek uygulama sonunda oturum silinir. */
-  startApply(importId: string, mappings: Mapping[], opts: ApplyOptions, actor: ActorCtx): Job {
+  async startApply(importId: string, mappings: Mapping[], opts: ApplyOptions, actor: ActorCtx): Promise<Job> {
     const s = this.importSession(importId)
     if (this.busy || s.applying) throw new TransferError('busy', 'Başka bir içe aktarma sürüyor.')
     // Eşleme doğrulaması eşzamanlıdır: hata HTTP yanıtına gider, iş hiç başlamaz.
-    const mapped = validateMappings(this.d.db, mappings, s.analysis, opts)
+    // İkisi de `await`'ten önce atanır; doğrulama düşerse geri alınır.
     this.busy = true
     s.applying = true
+    let mapped: Map<string, Mapping>
+    try {
+      mapped = await validateMappings(this.d.db, mappings, s.analysis, opts)
+    } catch (e) {
+      this.busy = false
+      s.applying = false
+      throw e
+    }
     const j = this.newJob('import')
     this.importJobs.set(importId, j.id)
     this.runApply(j, s, mapped, opts, actor).catch((e: unknown) => this.d.logger.error({ err: e }, 'import failed'))
@@ -344,14 +357,13 @@ export class TransferService {
   }
 
   async applyNow(s: ImportSession, mappings: Mapping[], opts: ApplyOptions, actor: ActorCtx, onProgress?: (done: number, total: number, msg: string) => void): Promise<GroupResult[]> {
-    const mapped = validateMappings(this.d.db, mappings, s.analysis, opts)
+    const mapped = await validateMappings(this.d.db, mappings, s.analysis, opts)
     const rows = await loadRows(s.handle, this.d.upgraders)
     const groups = partition(rows, s.handle.manifest)
     return applyBundle(
-      { db: this.d.db, audit: this.d.audit, ids: this.d.ids, store: this.d.store, nowIso: () => this.d.clock.nowIso(), principal: actor.principal, via: actor.via, requestId: actor.requestId, localInstanceId: this.instanceId(), ...(onProgress ? { onProgress } : {}) },
+      { db: this.d.db, audit: this.d.audit, ids: this.d.ids, store: this.d.store, nowIso: () => this.d.clock.nowIso(), principal: actor.principal, via: actor.via, requestId: actor.requestId, localInstanceId: await this.instanceId(), ...(onProgress ? { onProgress } : {}) },
       s.handle,
       groups,
-      s.analysis,
       mapped,
       opts,
     )
@@ -362,10 +374,9 @@ export class TransferService {
       const rows = await loadRows(s.handle, this.d.upgraders)
       const groups = partition(rows, s.handle.manifest)
       const res = await applyBundle(
-        { db: this.d.db, audit: this.d.audit, ids: this.d.ids, store: this.d.store, nowIso: () => this.d.clock.nowIso(), principal: actor.principal, via: actor.via, requestId: actor.requestId, localInstanceId: this.instanceId(), onProgress: (done, total, message) => this.progress(j, { phase: 'apply', done, total, message }) },
+        { db: this.d.db, audit: this.d.audit, ids: this.d.ids, store: this.d.store, nowIso: () => this.d.clock.nowIso(), principal: actor.principal, via: actor.via, requestId: actor.requestId, localInstanceId: await this.instanceId(), onProgress: (done, total, message) => this.progress(j, { phase: 'apply', done, total, message }) },
         s.handle,
         groups,
-        s.analysis,
         mapped,
         opts,
       )

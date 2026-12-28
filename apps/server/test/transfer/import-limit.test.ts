@@ -1,3 +1,5 @@
+import { asyncOf } from '../../src/db/async.js'
+import { asSystem } from '../helpers.js'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -78,18 +80,22 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
       for (let i = 0; i < n; i++) await answerAndClarify(p.src, projectId)
       const labels = (p.src.env.db.prepare('SELECT COUNT(*) c FROM label WHERE project_id = ?').get(projectId) as { c: number }).c
       const t = p.dst.env.services.transfer
-      const session = await t.prepareImport(await exportTo(p.src, p.dir, [projectId], undefined, 'a.tabtab'), undefined)
+      const session = await asSystem(async () => t.prepareImport(await exportTo(p.src, p.dir, [projectId], undefined, 'a.tabtab'), undefined))
       const spy = vi.spyOn(p.dst.env.db, 'prepare')
+      // Async katman hazırlamayı kendi bağlı işleviyle yapar: o da sayılır.
+      const layer = vi.spyOn((asyncOf(p.dst.env.db) as unknown as { raw: { prepare: (sql: string) => unknown } }).raw, 'prepare')
       const run = async (action: 'new' | 'merge'): Promise<number> => {
         spy.mockClear()
-        const r = await t.applyNow(session, [{ projectId, action, ...(action === 'new' ? { newCode: 'ZZ' } : {}) }], { dryRun: false, confirmMerge: true }, ACTOR)
+        layer.mockClear()
+        const r = await asSystem(() => t.applyNow(session, [{ projectId, action, ...(action === 'new' ? { newCode: 'ZZ' } : {}) }], { dryRun: false, confirmMerge: true }, ACTOR))
         expect(r.map((x) => x.status), JSON.stringify(r)).toEqual(['applied'])
         expect(r[0]!.inserted.label).toBe(labels)
         expect([r[0]!.inserted.question_answer, r[0]!.inserted.question_clarification]).toEqual([n, n])
-        return spy.mock.calls.length
+        return spy.mock.calls.length + layer.mock.calls.length
       }
       counts.push({ fresh: await run('new'), merge: await run('merge') })
       spy.mockRestore()
+      layer.mockRestore()
       await p.close()
       p = null
     }

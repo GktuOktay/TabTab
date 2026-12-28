@@ -24,13 +24,14 @@ const norm = (table: string, rows: Array<Record<string, unknown>>): string[] =>
     .map((s) => `${table}:${s}`)
 
 const apply = async (path: string, over: Array<{ projectId: string; action: 'merge' | 'new' | 'skip'; newCode?: string }> = [], opts = { dryRun: false, confirmMerge: true }, pass?: string) => {
-  const s = await p.dst.env.services.transfer.prepareImport(`${path}.up`.length ? await copyUp(path) : path, pass)
-  const res = await p.dst.env.services.transfer.applyNow(s, over, opts, ACTOR)
+  const s = await asSystem(async () => p.dst.env.services.transfer.prepareImport(`${path}.up`.length ? await copyUp(path) : path, pass))
+  const res = await asSystem(() => p.dst.env.services.transfer.applyNow(s, over, opts, ACTOR))
   await p.dst.env.services.transfer.dropImport(s.id)
   return { s, res }
 }
 
 import { copyFileSync } from 'node:fs'
+import { asSystem } from '../helpers.js'
 let n = 0
 async function copyUp(path: string): Promise<string> {
   const dest = `${p.dir}/upload-${++n}.bin`
@@ -100,13 +101,13 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     // hedefte aynı kod zaten var (çakışma) → yalnız "yeni" seçilebilir
     await p.dst.project('SR')
     const path = await exportTo(p.src, p.dir, [s.project.id as string])
-    const up = await p.dst.env.services.transfer.prepareImport(await copyUp(path), undefined)
+    const up = await asSystem(async () => p.dst.env.services.transfer.prepareImport(await copyUp(path), undefined))
     const g = up.analysis.groups.find((x) => x.id === s.project.id)!
     expect(g.conflicts.map((c) => c.kind)).toContain('code_exists')
     expect(g.options).toEqual(['new', 'skip'])
     expect(g.defaultAction).toBe('new')
     expect(g.suggestedCode).toMatch(/^[A-Z]{2,5}$/)
-    const res = await p.dst.env.services.transfer.applyNow(up, [{ projectId: s.project.id as string, action: 'new', newCode: 'NEW' }], { dryRun: false, confirmMerge: false }, ACTOR)
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(up, [{ projectId: s.project.id as string, action: 'new', newCode: 'NEW' }], { dryRun: false, confirmMerge: false }, ACTOR))
     expect(res[0], JSON.stringify(res)).toMatchObject({ status: 'applied', action: 'new', resultCode: 'NEW' })
     const db = p.dst.env.db
     const np = db.prepare("SELECT * FROM project WHERE code = 'NEW'").get() as { id: string }
@@ -175,11 +176,11 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     expect(extra.statusCode).toBe(201)
     const path2 = await exportTo(p.src, p.dir, [s.project.id as string], undefined, 'p2.tabtab')
     // aynı proje, başka kurulumdan: onay olmadan 409
-    const sess = await p.dst.env.services.transfer.prepareImport(await copyUp(path2), undefined)
+    const sess = await asSystem(async () => p.dst.env.services.transfer.prepareImport(await copyUp(path2), undefined))
     expect(sess.analysis.sameInstance).toBe(false)
     expect(sess.analysis.groups.find((g) => g.id === s.project.id)).toMatchObject({ defaultAction: 'merge', conflicts: expect.arrayContaining([expect.objectContaining({ kind: 'project_exists' })]) })
-    await expect(p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR)).rejects.toMatchObject({ code: 'merge_confirmation_required' })
-    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    await expect(asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR))).rejects.toMatchObject({ code: 'merge_confirmation_required' })
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     expect(res.every((r) => r.status === 'applied'), JSON.stringify(res)).toBe(true)
     const r0 = res.find((r) => r.id === s.project.id)!
     expect(r0.inserted.issue).toBe(1) // yalnız yeni iş
@@ -191,7 +192,7 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     const sc = await p.src.ceo('GET', `/issues/${s.issue2.id}`)
     expect((await p.src.ceoMatch('PATCH', `/issues/${s.issue2.id}`, etagOf(sc), { title: 'Kaynakta yenilendi' })).statusCode).toBe(200)
     const path3 = await exportTo(p.src, p.dir, [s.project.id as string], undefined, 'p3.tabtab')
-    const res3 = await p.dst.env.services.transfer.applyNow(await p.dst.env.services.transfer.prepareImport(await copyUp(path3), undefined), [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const res3 = await asSystem(async () => p.dst.env.services.transfer.applyNow(await p.dst.env.services.transfer.prepareImport(await copyUp(path3), undefined), [], { dryRun: false, confirmMerge: true }, ACTOR))
     expect(res3.find((r) => r.id === s.project.id)!.updated.issue).toBe(1)
     expect((p.dst.env.db.prepare('SELECT title FROM issue WHERE id = ?').get(s.issue2.id) as { title: string }).title).toBe('Kaynakta yenilendi')
     expect((p.dst.env.db.prepare('SELECT title FROM issue WHERE id = ?').get(s.issue.id) as { title: string }).title).toBe('Yerelde değişti')
@@ -210,8 +211,8 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     await edit(p.src, '# Başlık\n\nkaynak 3')
     await edit(p.dst, '# Başlık\n\nhedef 3')
     const path2 = await exportTo(p.src, p.dir, [s.project.id as string], undefined, 'c.tabtab')
-    const sess = await p.dst.env.services.transfer.prepareImport(await copyUp(path2), undefined)
-    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const sess = await asSystem(async () => p.dst.env.services.transfer.prepareImport(await copyUp(path2), undefined))
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     const r0 = res.find((r) => r.id === s.project.id)!
     expect(r0.conflicts.join(' ')).toMatch(/Mimari|SR-DOC|iki tarafta/)
     expect(p.dst.env.db.prepare('SELECT body FROM document_version WHERE document_id = ? AND n = 3').get(s.doc.id)).toMatchObject({ body: expect.stringContaining('hedef 3') })

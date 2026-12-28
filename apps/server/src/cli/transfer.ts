@@ -57,7 +57,7 @@ export async function runExport(config: Config, logger: Logger, args: string[]):
   }
   const { services, close } = open(config, logger)
   try {
-    const ids = services.transfer.resolveProjects(values.all ? 'all' : (values.project ?? []))
+    const ids = await services.transfer.resolveProjects(values.all ? 'all' : (values.project ?? []))
     const r = await services.transfer.exportToFile(ids, values.out, pass, actor, (p) => {
       if (p.phase === 'collect' && p.done === 0) console.error('Kayıtlar okunuyor…')
     })

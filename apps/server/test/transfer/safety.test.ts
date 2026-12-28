@@ -4,6 +4,7 @@ import { TransferService } from '../../src/transfer/service.js'
 import { ZipReader, ZipWriter } from '../../src/transfer/zip.js'
 import { decryptFile, encryptFile, isEncrypted, MAGIC } from '../../src/transfer/seal.js'
 import { ACTOR, exportTo, pair, rezip, seed, sha, streamOf, type Pair, type Seed } from './fixture.js'
+import { asSystem } from '../helpers.js'
 
 let p: Pair
 afterEach(async () => p?.close())
@@ -14,7 +15,7 @@ const up = (path: string): string => {
   copyFileSync(path, dest)
   return dest
 }
-const prep = (path: string, pass?: string) => p.dst.env.services.transfer.prepareImport(up(path), pass)
+const prep = (path: string, pass?: string) => asSystem(() => p.dst.env.services.transfer.prepareImport(up(path), pass))
 
 describe('taşıma paketi: şifreleme', { timeout: 180_000 }, () => {
   it('doğru parola açar, yanlış parola wrong_passphrase, parola yoksa passphrase_required; şifreli dosya düz zip değildir', async () => {
@@ -115,10 +116,10 @@ describe('taşıma paketi: bütünlük ve sürüm', { timeout: 180_000 }, () => 
     })
     const d = (p.dst.env.services.transfer as unknown as { d: ConstructorParameters<typeof TransferService>[0] }).d
     const svc = new TransferService({ ...d, upgraders: [{ below: 3100, upgrade: (t, r) => (t === 'issue' ? { ...r, title: `${String(r.title)} (yükseltildi)` } : r) }] })
-    const sess = await svc.prepareImport(up(older), undefined)
+    const sess = await asSystem(() => svc.prepareImport(up(older), undefined))
     expect(sess.analysis.schema).toMatchObject({ bundle: 2900, status: 'older' })
     expect(sess.analysis.warnings.join(' ')).toMatch(/eski şema/)
-    const res = await svc.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR)
+    const res = await asSystem(() => svc.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR))
     expect(res.every((r) => r.status === 'applied'), JSON.stringify(res)).toBe(true)
     expect(p.dst.env.db.prepare("SELECT title FROM issue WHERE id = ?").get(s.issue.id)).toEqual({ title: 'Birinci iş (yükseltildi)' })
   })
@@ -144,7 +145,7 @@ describe('taşıma paketi: bütünlük ve sürüm', { timeout: 180_000 }, () => 
     const out = await withManifestEntries(path, `${p.dir}/exe.tabtab`, { 'records/file.jsonl': Buffer.from(`${files.map((f) => JSON.stringify(f)).join('\n')}\n`), [`files/${exeSha}`]: exe }, [`files/${s.fileSha}`])
     const sess = await prep(out)
     const before = p.dst.env.db.prepare('SELECT (SELECT COUNT(*) FROM project) a, (SELECT COUNT(*) FROM issue) b, (SELECT COUNT(*) FROM file) c').get()
-    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR)
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR))
     const bad = res.find((r) => r.id === s.project.id)!
     expect(bad.status).toBe('failed')
     expect(bad.error).toMatch(/tür|reddedildi/)

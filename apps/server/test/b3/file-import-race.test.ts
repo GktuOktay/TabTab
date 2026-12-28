@@ -6,6 +6,7 @@ import { AuditService } from '../../src/audit/service.js'
 import { FileStore } from '../../src/files/store.js'
 import { ACTOR, exportTo, pair, seed, type Pair, type Seed } from '../transfer/fixture.js'
 import { JPEG, PNG } from './env.js'
+import { asSystem } from '../helpers.js'
 
 // Yükleme ile paket içe aktarma aynı FileStore sayacını paylaşır (veri kaybı yarışı): kimse, başkasının tuttuğu/satırı olan baytı silmez.
 let p: Pair
@@ -24,14 +25,14 @@ let n = 0
 const prepare = async (path: string) => {
   const dest = `${p.dir}/up-${++n}.bin`
   copyFileSync(path, dest)
-  return p.dst.env.services.transfer.prepareImport(dest, undefined)
+  return asSystem(() => p.dst.env.services.transfer.prepareImport(dest, undefined))
 }
 const store = (): FileStore => p.dst.env.services.files.store
 const download = async (b: Buffer) => (await p.dst.ceo('GET', `/files/${sha(b)}`)).statusCode
 /** Yalnız içe aktarmanın denetim satırı patlar (COMMIT öncesi): ROLLBACK + temizlik yolu. */
 function breakImport(): void {
-  const orig = AuditService.prototype.append
-  vi.spyOn(AuditService.prototype, 'append').mockImplementation(function (this: AuditService, ...a: Parameters<AuditService['append']>) {
+  const orig = AuditService.prototype.appendAsync
+  vi.spyOn(AuditService.prototype, 'appendAsync').mockImplementation(async function (this: AuditService, ...a: Parameters<AuditService['appendAsync']>) {
     if (a[0].action === 'importBundle') throw new Error('içe aktarma kasten bozuldu')
     return orig.apply(this, a)
   })
@@ -77,7 +78,7 @@ describe('yükleme x içe aktarma yarışı', () => {
       return origPub.apply(this, a)
     })
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const imp = asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     await impAt.wait
 
     upGate.open() // yükleme arşivli projeden dolayı başarısız olur ve bırakır
@@ -111,7 +112,7 @@ describe('yükleme x içe aktarma yarışı', () => {
       return r
     })
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const imp = asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     await impAt.wait
 
     const upGate = gate()
@@ -148,7 +149,7 @@ describe('yükleme x içe aktarma yarışı', () => {
       return r
     })
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const imp = asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     await impAt.wait
     expect((await p.dst.upload('/files', { name: 'a.png', data: PNG }, { projectId: dstProj.id })).statusCode).toBe(201) // satır var
     impGate.open()
@@ -164,7 +165,7 @@ describe('yükleme x içe aktarma yarışı', () => {
     const path = await exportTo(p.src, p.dir, [s.project.id as string])
     const sess = await prepare(path)
     breakImport()
-    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     expect(res.some((r) => r.status === 'failed')).toBe(true)
     expect(store().has(sha(PNG))).toBe(false)
     expect(store().heldCount()).toBe(0)
@@ -175,7 +176,7 @@ describe('yükleme x içe aktarma yarışı', () => {
     const s = await seed(p.src)
     const path = await exportTo(p.src, p.dir, [s.project.id as string])
     const sess = await prepare(path)
-    const res = await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
+    const res = await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR))
     expect(res.some((r) => r.status === 'applied')).toBe(true)
     expect(await download(PNG)).toBe(200)
     expect(readdirSync(dirname(store().path(sha(PNG))))).toEqual([sha(PNG)])
@@ -187,7 +188,7 @@ describe('yükleme x içe aktarma yarışı', () => {
     const s = await seed(p.src)
     const path = await exportTo(p.src, p.dir, [s.project.id as string])
     const sess = await prepare(path)
-    await p.dst.env.services.transfer.applyNow(sess, [], { dryRun: true, confirmMerge: true }, ACTOR)
+    await asSystem(() => p.dst.env.services.transfer.applyNow(sess, [], { dryRun: true, confirmMerge: true }, ACTOR))
     expect(store().has(sha(PNG))).toBe(false)
     expect(store().heldCount()).toBe(0)
   })

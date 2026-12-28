@@ -1,3 +1,4 @@
+import { asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { FileStore } from '../files/store.js'
 import { AUDIT_SELECT, REGISTRY } from './registry.js'
@@ -26,11 +27,11 @@ export interface ExportInput {
 }
 
 export async function buildBundle(i: ExportInput): Promise<Manifest> {
-  const { db } = i
+  const db = asyncOf(i.db)
   const all = i.projectIds === 'all'
-  const ids = all ? (db.prepare('SELECT id FROM project ORDER BY code').all() as Array<{ id: string }>).map((r) => r.id) : i.projectIds
+  const ids = all ? (await db.all('SELECT id FROM project ORDER BY code') as Array<{ id: string }>).map((r) => r.id) : i.projectIds
   const params = { p: JSON.stringify(ids), all: all ? 1 : 0 }
-  const instance = instanceId(db, i.nowIso)
+  const instance = await instanceId(i.db, i.nowIso)
 
   // 1. senkron okuma (tek okuma işlemi: tutarlı görüntü)
   const lines = new Map<string, string>()
@@ -39,11 +40,11 @@ export async function buildBundle(i: ExportInput): Promise<Manifest> {
   let projects: Manifest['projects'] = []
   let auditLines = ''
   let auditCount = 0
-  db.transaction(() => {
+  await db.readTx(async () => {
     let n = 0
     for (const spec of REGISTRY) {
       i.onProgress?.({ phase: 'collect', done: n++, total: REGISTRY.length, message: spec.table })
-      const rows = db.prepare(spec.select).all(params) as Array<Record<string, unknown>>
+      const rows = await db.all(spec.select, params) as Array<Record<string, unknown>>
       if (rows.length === 0) continue
       const blank = new Set(spec.blank ?? [])
       const out: string[] = []
@@ -57,10 +58,10 @@ export async function buildBundle(i: ExportInput): Promise<Manifest> {
       counts[spec.table] = rows.length
       lines.set(spec.table, `${out.join('\n')}\n`)
     }
-    const audit = db.prepare(AUDIT_SELECT).all(params) as Array<Record<string, unknown>>
+    const audit = await db.all(AUDIT_SELECT, params) as Array<Record<string, unknown>>
     auditCount = audit.length
     auditLines = audit.length ? `${audit.map((r) => JSON.stringify(r)).join('\n')}\n` : ''
-  })()
+  })
   projects = projects.sort((a, b) => a.code.localeCompare(b.code))
 
   // 2. zip yazımı

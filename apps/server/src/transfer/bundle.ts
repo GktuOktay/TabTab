@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ulidIdGen } from '../ids.js'
+import { asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { loadMigrationBundle } from '../db/migrate.js'
 
@@ -75,12 +76,14 @@ export function localSchema(): { level: number; tag: string } {
 }
 
 /** Örnek kimliği (`system_flag.instance_id`): ilk kullanımda üretilir, değişmez. */
-export function instanceId(db: Db, nowIso: () => string): string {
-  const row = db.prepare("SELECT value FROM system_flag WHERE key = 'instance_id'").get() as { value: string } | undefined
+export async function instanceId(rawDb: Db, nowIso: () => string): Promise<string> {
+  const db = asyncOf(rawDb)
+  const row = await db.get("SELECT value FROM system_flag WHERE key = 'instance_id'") as { value: string } | undefined
   if (row) return row.value
   const id = ulidIdGen(() => Date.now()).next('in')
-  db.prepare("INSERT INTO system_flag (key, value, updated_at) VALUES ('instance_id', ?, ?) ON CONFLICT (key) DO NOTHING").run(id, nowIso())
-  return (db.prepare("SELECT value FROM system_flag WHERE key = 'instance_id'").get() as { value: string }).value
+  // Dışa aktarma yanıttan sonra da sürer: bu yazma sıradan çıkarılmaz.
+  await db.tx(async () => void (await db.run("INSERT INTO system_flag (key, value, updated_at) VALUES ('instance_id', ?, ?) ON CONFLICT (key) DO NOTHING", [id, nowIso()])), { cls: 'guvenlik' })
+  return (await db.get("SELECT value FROM system_flag WHERE key = 'instance_id'") as { value: string }).value
 }
 
 /** Blob değerleri satırlarda `{ "$b64": "..." }` olarak taşınır. */

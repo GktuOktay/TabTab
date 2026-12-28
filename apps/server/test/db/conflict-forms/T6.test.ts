@@ -1,3 +1,4 @@
+import { asSystem } from '../../helpers.js'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { b3Env, type B3Env } from '../../b3/env.js'
@@ -95,8 +96,8 @@ describe('T6 çakışma biçimleri (spec 0030 AC-2)', () => {
       return Buffer.from(JSON.stringify(m))
     })
     const svc = p.dst.env.services.transfer
-    const sess = await svc.prepareImport(out, undefined)
-    const res = await svc.applyNow(sess, [{ projectId: s.project.id as string, action: 'new', newCode: 'ZZ' }], { dryRun: false, confirmMerge: false }, ACTOR)
+    const sess = await asSystem(() => svc.prepareImport(out, undefined))
+    const res = await asSystem(() => svc.applyNow(sess, [{ projectId: s.project.id as string, action: 'new', newCode: 'ZZ' }], { dryRun: false, confirmMerge: false }, ACTOR))
     return res.find((g) => g.id === s.project.id)?.error
   }
 

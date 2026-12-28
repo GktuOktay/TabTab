@@ -8,10 +8,10 @@ import { ALLOWED_MIME, FILE_LIMITS, ProjectCode } from '@tabtab/api-contract'
 import { hashBody, type IdGen, type Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
-import { isProjectArchived } from '../core/scope.js'
-import { constraintError, inList } from '../db/dialect.js'
-import { nextCounter, raiseCounter } from '../core/rowops.js'
-import { WorkRepo } from '../work/repo.js'
+import { isProjectArchivedAsync } from '../core/scope.js'
+import { asyncOf, type AsyncDb } from '../db/async.js'
+import { constraintError, foreignKeyViolations, inList, tableColumns } from '../db/dialect.js'
+import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
 import { detectFileType } from '../files/detect.js'
 import type { FileStore } from '../files/store.js'
 import { ContentError, sanitizeSvg } from '../content/sanitize.js'
@@ -30,6 +30,8 @@ const ULID_RE = /[0-9A-HJKMNP-TV-Z]{26}/g
 const q = (id: string): string => `"${id.replace(/"/g, '""')}"`
 const MAX_RECORDS = 30_000
 const MAX_RECORDS_BYTES = 100 * 1024 * 1024
+class DryRunRollback extends Error {}
+const codeTaken = async (db: AsyncDb, code: string): Promise<boolean> => (await db.get('SELECT 1 FROM project WHERE code = ? UNION SELECT 1 FROM project_key_alias WHERE old_code = ?', [code, code])) !== undefined
 const overLimit = (what: string): TransferError => new TransferError('too_large', `Paket içe aktarma sınırını aşıyor: ${what}. Projeleri ayrı ayrı dışa aktarın; masanın tamamını yedek alıp geri yükleyerek taşıyın.`)
 
 /** Boş olmayan satırları tek tek gezer; `split` yalnız satır sonu dolu girdide yüz milyonluk dizi kurar. */
@@ -244,16 +246,18 @@ export interface Analysis {
   warnings: string[]
 }
 
-export function suggestCode(db: Db, base: string): string {
-  const taken = (c: string): boolean => db.prepare('SELECT 1 FROM project WHERE code = ? UNION SELECT 1 FROM project_key_alias WHERE old_code = ?').get(c, c) !== undefined
+export async function suggestCode(rawDb: Db, base: string): Promise<string> {
+  const db = asyncOf(rawDb)
+  const taken = (c: string): Promise<boolean> => codeTaken(db, c)
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
   const root = base.slice(0, 4)
-  for (const a of letters) if (root.length < 5 && !taken(root + a) && ProjectCode.safeParse(root + a).success) return root + a
-  for (const a of letters) for (const b of letters) if (!taken(a + b + 'X')) return a + b + 'X'
+  for (const a of letters) if (root.length < 5 && !(await taken(root + a)) && ProjectCode.safeParse(root + a).success) return root + a
+  for (const a of letters) for (const b of letters) if (!(await taken(a + b + 'X'))) return a + b + 'X'
   return 'ZZZZZ'
 }
 
-export function analyze(db: Db, h: BundleHandle, groups: Group[], localInstanceId: string): Analysis {
+export async function analyze(rawDb: Db, h: BundleHandle, groups: Group[], localInstanceId: string): Promise<Analysis> {
+  const db = asyncOf(rawDb)
   const local = localSchema()
   const out: GroupAnalysis[] = []
   for (const g of groups) {
@@ -264,9 +268,9 @@ export function analyze(db: Db, h: BundleHandle, groups: Group[], localInstanceI
       total += rs.length
     }
     const conflicts: Conflict[] = []
-    const byId = g.id === INSTANCE_GROUP ? null : (db.prepare('SELECT id, code, title FROM project WHERE id = ?').get(g.id) as { id: string; code: string; title: string } | undefined) ?? null
-    const byCode = g.code ? ((db.prepare('SELECT id, code, title FROM project WHERE code = ?').get(g.code) as { id: string; code: string; title: string } | undefined) ?? null) : null
-    const alias = g.code ? db.prepare('SELECT 1 FROM project_key_alias WHERE old_code = ?').get(g.code) !== undefined : false
+    const byId = g.id === INSTANCE_GROUP ? null : (await db.get('SELECT id, code, title FROM project WHERE id = ?', [g.id]) as { id: string; code: string; title: string } | undefined) ?? null
+    const byCode = g.code ? ((await db.get('SELECT id, code, title FROM project WHERE code = ?', [g.code]) as { id: string; code: string; title: string } | undefined) ?? null) : null
+    const alias = g.code ? await db.get('SELECT 1 FROM project_key_alias WHERE old_code = ?', [g.code]) !== undefined : false
     if (byId) conflicts.push({ kind: 'project_exists', message: `Aynı kimlikli proje bu kurulumda var (${byId.code}): birleştirilebilir.` })
     if (byCode && byCode.id !== g.id) conflicts.push({ kind: 'code_exists', message: `${g.code} kodlu başka bir proje bu kurulumda var: yeni kodla aktarın ya da atlayın.` })
     else if (alias && !byId) conflicts.push({ kind: 'code_exists', message: `${g.code} kodu eski bir projenin takma adı olarak ayrılmış.` })
@@ -277,10 +281,10 @@ export function analyze(db: Db, h: BundleHandle, groups: Group[], localInstanceI
       const rs = g.rows.get(spec.table)
       const idc = idColsOf(spec)[0]
       if (!rs || idc !== 'id') continue
-      const found = db.prepare(`SELECT id FROM ${q(spec.table)} WHERE id IN ${inList('?')}`).all(JSON.stringify(rs.map((r) => r.id))) as Array<{ id: string }>
+      const found = await db.all(`SELECT id FROM ${q(spec.table)} WHERE id IN ${inList('?')}`, [JSON.stringify(rs.map((r) => r.id))]) as Array<{ id: string }>
       existing += found.length
-      if (spec.table !== 'project' && 'col' in spec.owner && spec.owner.col === 'project_id' && tableCols(db, spec.table).includes('project_id') && !byId) {
-        const other = db.prepare(`SELECT COUNT(*) c FROM ${q(spec.table)} WHERE id IN ${inList('?')} AND project_id IS DISTINCT FROM ?`).get(JSON.stringify(rs.map((r) => r.id)), g.id) as { c: number }
+      if (spec.table !== 'project' && 'col' in spec.owner && spec.owner.col === 'project_id' && (await tableCols(db, spec.table)).includes('project_id') && !byId) {
+        const other = await db.get(`SELECT COUNT(*) c FROM ${q(spec.table)} WHERE id IN ${inList('?')} AND project_id IS DISTINCT FROM ?`, [JSON.stringify(rs.map((r) => r.id)), g.id]) as { c: number }
         elsewhere += other.c
       }
     }
@@ -302,7 +306,7 @@ export function analyze(db: Db, h: BundleHandle, groups: Group[], localInstanceI
       options = ['merge', 'new', 'skip']
       def = 'merge'
     }
-    out.push({ id: g.id, code: g.code, title: g.title, counts, total, conflicts, options, defaultAction: def, suggestedCode: isInstance ? null : suggestCode(db, g.code ?? 'PRJ'), localProject: byId })
+    out.push({ id: g.id, code: g.code, title: g.title, counts, total, conflicts, options, defaultAction: def, suggestedCode: isInstance ? null : await suggestCode(rawDb, g.code ?? 'PRJ'), localProject: byId })
   }
   const m = h.manifest
   const warnings: string[] = []
@@ -363,26 +367,26 @@ export interface ApplyOptions {
   confirmMerge: boolean
 }
 
-const colsCache = new WeakMap<Db, Map<string, string[]>>()
-function tableCols(db: Db, table: string): string[] {
+const colsCache = new WeakMap<AsyncDb, Map<string, { name: string; pk: number }[]>>()
+async function columnsOf(db: AsyncDb, table: string): Promise<{ name: string; pk: number }[]> {
   let m = colsCache.get(db)
   if (!m) colsCache.set(db, (m = new Map()))
   let c = m.get(table)
-  if (!c) m.set(table, (c = (db.pragma(`table_info(${q(table)})`) as Array<{ name: string }>).map((r) => r.name)))
+  if (!c) m.set(table, (c = await tableColumns(db, table)))
   return c
 }
-function pkCols(db: Db, table: string): string[] {
-  return (db.pragma(`table_info(${q(table)})`) as Array<{ name: string; pk: number }>).filter((r) => r.pk > 0).sort((a, b) => a.pk - b.pk).map((r) => r.name)
-}
-function identityOf(db: Db, spec: TableSpec): string[] {
+const tableCols = async (db: AsyncDb, table: string): Promise<string[]> => (await columnsOf(db, table)).map((c) => c.name)
+async function identityOf(db: AsyncDb, spec: TableSpec): Promise<string[]> {
   if (spec.naturalKey) return [...spec.naturalKey]
   const ids = idColsOf(spec)
-  return ids.length ? [...ids] : pkCols(db, spec.table)
+  if (ids.length) return [...ids]
+  return (await columnsOf(db, spec.table)).filter((r) => r.pk > 0).sort((x, y) => x.pk - y.pk).map((r) => r.name)
 }
 
 const stable = (r: Row, skip: ReadonlySet<string>): string => JSON.stringify(Object.keys(r).filter((k) => !skip.has(k)).sort().map((k) => [k, Buffer.isBuffer(r[k]) ? (r[k] as Buffer).toString('base64') : r[k]]))
 
-export function validateMappings(db: Db, mappings: Mapping[], analysis: Analysis, opts: ApplyOptions): Map<string, Mapping> {
+export async function validateMappings(rawDb: Db, mappings: Mapping[], analysis: Analysis, opts: ApplyOptions): Promise<Map<string, Mapping>> {
+  const db = asyncOf(rawDb)
   const out = new Map<string, Mapping>()
   const usedCodes = new Set<string>()
   for (const g of analysis.groups) {
@@ -392,11 +396,11 @@ export function validateMappings(db: Db, mappings: Mapping[], analysis: Analysis
     if (m.action === 'new') {
       const c = m.newCode ?? ''
       if (!ProjectCode.safeParse(c).success) throw new TransferError('invalid_mapping', `Yeni proje kodu geçersiz: "${c}" (2-5 büyük harf).`)
-      if (db.prepare('SELECT 1 FROM project WHERE code = ? UNION SELECT 1 FROM project_key_alias WHERE old_code = ?').get(c, c) !== undefined || usedCodes.has(c)) throw new TransferError('code_taken', `${c} kodu kullanımda.`)
+      if ((await codeTaken(db, c)) || usedCodes.has(c)) throw new TransferError('code_taken', `${c} kodu kullanımda.`)
       usedCodes.add(c)
     }
     // Arşivli yerel projeye birleştirme proje kaydına yazar: reddedilir (spec-0018 REQ-6). `new` ve `skip` etkilenmez.
-    if (m.action === 'merge' && g.localProject && isProjectArchived(db, g.localProject.id)) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
+    if (m.action === 'merge' && g.localProject && (await isProjectArchivedAsync(db, g.localProject.id))) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
     if (m.action === 'merge' && g.localProject && !analysis.sameInstance && !opts.confirmMerge) {
       throw new TransferError('merge_confirmation_required', `${g.code}: paket başka bir TabTab kurulumundan; var olan projeyle birleştirmek için onay gerekir.`)
     }
@@ -481,15 +485,8 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
 
 const SOFT = (spec: TableSpec): ReadonlySet<string> => new Set(spec.softJson ?? [])
 
-function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'> {
-  const { db } = env
-  // Her SQL metni çağrı başına bir kez hazırlanır: satır başına hazırlama yerel belleği sınırsız büyütür (spec 0038).
-  const statements = new Map<string, ReturnType<typeof db.prepare<unknown[]>>>()
-  const prepare = (sql: string): ReturnType<typeof db.prepare<unknown[]>> => {
-    let st = statements.get(sql)
-    if (!st) statements.set(sql, (st = db.prepare<unknown[]>(sql)))
-    return st
-  }
+async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'>> {
+  const db = asyncOf(env.db)
   const mode = m.action as 'merge' | 'new'
   const isNew = mode === 'new'
   const oldCode = g.code
@@ -538,10 +535,10 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
     for (const spec of REGISTRY) {
       if (!spec.versionOf) continue
       for (const r of g.rows.get(spec.table) ?? []) {
-        const localRow = prepare(`SELECT body_hash FROM ${q(spec.table)} WHERE ${q(spec.versionOf)} = ? AND n = ?`).get(r[spec.versionOf], r.n) as { body_hash: string } | undefined
+        const localRow = await db.get(`SELECT body_hash FROM ${q(spec.table)} WHERE ${q(spec.versionOf)} = ? AND n = ?`, [r[spec.versionOf], r.n]) as { body_hash: string } | undefined
         if (localRow && localRow.body_hash !== r.body_hash) {
           const rootTable = spec.table.replace(/_version$/, '')
-          const root = prepare(`SELECT key FROM ${q(rootTable)} WHERE id = ?`).get(r[spec.versionOf]) as { key: string } | undefined
+          const root = await db.get(`SELECT key FROM ${q(rootTable)} WHERE id = ?`, [r[spec.versionOf]]) as { key: string } | undefined
           if (!conflictRoots.has(String(r[spec.versionOf]))) res.conflicts.push(`${root?.key ?? rootTable}: iki tarafta da değişmiş (sürüm ${String(r.n)}); yerel korundu, pakettekiler eklenmedi.`)
           conflictRoots.add(String(r[spec.versionOf]))
         }
@@ -551,8 +548,6 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
 
   const sigHash = new Map<string, string>()
   for (const v of g.rows.get('spec_version') ?? []) sigHash.set(`${String(v.spec_id)}:${String(v.n)}`, String(v.body_hash))
-  const cached = { prepare } as unknown as Db // sayaç işlevleri yalnız `prepare` kullanır; aynı önbellek
-  const counters = new WorkRepo(cached)
 
   for (const spec of REGISTRY) {
     if (isNew && spec.skipInNew) continue
@@ -560,8 +555,8 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
     if (list.length === 0) continue
     const seqCol = spec.autoSeq ?? spec.renumber
     if (seqCol) list = list.slice().sort((a, b) => Number(a[seqCol]) - Number(b[seqCol]))
-    const cols = tableCols(db, spec.table)
-    const ident = identityOf(db, spec)
+    const cols = await tableCols(db, spec.table)
+    const ident = await identityOf(db, spec)
     for (const raw of list) {
       const idc = idColsOf(spec)[0]
       const rawId = idc ? String(raw[idc]) : null
@@ -573,14 +568,14 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
       const row = transform(spec, raw)
       const insertCols = Object.keys(row).filter((c) => cols.includes(c) && c !== spec.autoSeq && c !== spec.renumber)
       const vals = (): unknown[] => insertCols.map((c) => row[c])
-      const insert = (): void => {
+      const insert = async (): Promise<void> => {
         const names = [...insertCols]
         const values = vals()
         if (spec.renumber) {
           names.push(spec.renumber)
-          values.push(counters.nextCounter('*', 'answer'))
+          values.push(await nextCounterAsync(db, '*', 'answer'))
         }
-        prepare(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...values)
+        await db.run(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, values)
         bump(res.inserted, spec.table)
       }
 
@@ -593,39 +588,39 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
         // `spec_key_uq` genel benzersizdir (`spec-0001`, genel sayaç `*`/spec): yeni projede her zaman, birleştirmede yerelde çakışırsa yeniden numaralanır;
         // aksi halde sayaç gelen en büyük numaranın üstüne çekilir.
         const m = /^spec-(\d+)$/.exec(String(row.key))
-        const clash = prepare('SELECT 1 FROM spec WHERE key = ? AND id <> ?').get(row.key, row.id) !== undefined
+        const clash = await db.get('SELECT 1 FROM spec WHERE key = ? AND id <> ?', [row.key, row.id]) !== undefined
         if (isNew || clash || !m) {
-          const n = nextCounter(cached, '*', 'spec')
+          const n = await nextCounterAsync(db, '*', 'spec')
           const nk = `spec-${String(n).padStart(4, '0')}`
           if (!isNew && clash) res.conflicts.push(`${String(row.key)} bu kurulumda başka bir spec'te kullanılıyor; ${nk} olarak eklendi.`)
           row.key = nk
         } else {
-          raiseCounter(cached, '*', 'spec', Number(m[1]) + 1)
+          await raiseCounterAsync(db, '*', 'spec', Number(m[1]) + 1)
         }
       }
 
       if (spec.table === 'signature') {
-        insertSignature(env, h, spec, row, raw, sigHash, bump, res, isNew)
+        await insertSignature(env, h, spec, row, raw, sigHash, bump, res, isNew)
         continue
       }
 
       if (isNew) {
-        insert()
+        await insert()
         continue
       }
 
       // birleştirme
       const where = ident.map((c) => `${q(c)} = ?`).join(' AND ')
-      const local = prepare(`SELECT * FROM ${q(spec.table)} WHERE ${where}`).get(...ident.map((c) => row[c])) as Row | undefined
+      const local = await db.get(`SELECT * FROM ${q(spec.table)} WHERE ${where}`, [...ident.map((c) => row[c])]) as Row | undefined
       if (!local) {
-        insert()
+        await insert()
         continue
       }
       if (spec.table === 'project') res.projectId = String(local.id)
       if (spec.table === 'project_counter') {
         // Sayaç: iki tarafın büyüğü (anahtar çakışmasını önler).
         if (Number(row.next) > Number(local.next)) {
-          raiseCounter(cached, String(row.project_id), String(row.kind), row.next as number)
+          await raiseCounterAsync(db, String(row.project_id), String(row.kind), row.next as number)
           bump(res.updated, spec.table)
         } else res.same++
         continue
@@ -641,7 +636,7 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
       }
       if (spec.mutable && typeof row.updated_at === 'string' && typeof local.updated_at === 'string' && row.updated_at > local.updated_at) {
         const set = insertCols.filter((c) => !ident.includes(c) && c !== 'version')
-        prepare(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`).run(...set.map((c) => row[c]), ...ident.map((c) => row[c]))
+        await db.run(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`, [...set.map((c) => row[c]), ...ident.map((c) => row[c])])
         bump(res.updated, spec.table)
       } else {
         res.keptLocal++
@@ -651,29 +646,29 @@ function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): O
   return res
 }
 
-function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: Row, raw: Row, sigHash: Map<string, string>, bump: (m: Record<string, number>, t: string) => void, res: { inserted: Record<string, number>; keptLocal: number; same: number }, isNew: boolean): void {
-  const { db } = env
+async function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: Row, raw: Row, sigHash: Map<string, string>, bump: (m: Record<string, number>, t: string) => void, res: { inserted: Record<string, number>; keptLocal: number; same: number }, isNew: boolean): Promise<void> {
+  const db = asyncOf(env.db)
   const specId = String(row.spec_id)
   const vn = Number(row.version_n)
   // Gövde özeti: imza, aynı spec sürümünün özetine bağlı kalmalı.
-  const want = sigHash.get(`${String(raw.spec_id)}:${vn}`) ?? (db.prepare('SELECT body_hash FROM spec_version WHERE spec_id = ? AND n = ?').get(specId, vn) as { body_hash: string } | undefined)?.body_hash
+  const want = sigHash.get(`${String(raw.spec_id)}:${vn}`) ?? (await db.get('SELECT body_hash FROM spec_version WHERE spec_id = ? AND n = ?', [specId, vn]) as { body_hash: string } | undefined)?.body_hash
   if (want !== row.body_hash) throw new TransferError('integrity', 'Bir imzanın gövde özeti spec sürümüyle tutmuyor; paket reddedildi.')
-  if (!isNew && db.prepare('SELECT 1 FROM signature WHERE id = ?').get(row.id) !== undefined) {
+  if (!isNew && await db.get('SELECT 1 FROM signature WHERE id = ?', [row.id]) !== undefined) {
     res.same++
     return
   }
   const active = row.revoked_at === null || row.revoked_at === undefined
-  if (active && db.prepare('SELECT 1 FROM signature WHERE spec_id = ? AND version_n = ? AND revoked_at IS NULL').get(specId, vn) !== undefined) {
+  if (active && await db.get('SELECT 1 FROM signature WHERE spec_id = ? AND version_n = ? AND revoked_at IS NULL', [specId, vn]) !== undefined) {
     res.keptLocal++
     return
   }
   const now = env.nowIso()
   const credId = String(row.credential_id)
   if (credId === 'session') {
-    db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', ?, 0, 'Oturum imzası', ?, ?) ON CONFLICT (id) DO NOTHING").run(Buffer.alloc(0), now, now)
+    await db.run("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', ?, 0, 'Oturum imzası', ?, ?) ON CONFLICT (id) DO NOTHING", [Buffer.alloc(0), now, now])
   } else {
     // Yalnız açık anahtar gelir; iptalli (etkin passkey sayımına girmez) ve imza doğrulamasına yeter.
-    db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING').run(credId, row._cred_public_key ?? Buffer.alloc(0), row._cred_transports ?? null, row._cred_aaguid ?? null, row._cred_label ?? 'İçe aktarılan passkey', row._cred_created_at ?? now, now)
+    await db.run('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING', [credId, row._cred_public_key ?? Buffer.alloc(0), row._cred_transports ?? null, row._cred_aaguid ?? null, row._cred_label ?? 'İçe aktarılan passkey', row._cred_created_at ?? now, now])
   }
   // İçe aktarılmışın zinciri korunur: özgün kaynak, ilk imzalandığı örnektir.
   let from: Record<string, unknown> | null = null
@@ -685,20 +680,18 @@ function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: R
     }
   }
   const importedFrom = from ?? { instanceId: h.manifest.sourceInstanceId, specId: String(raw.spec_id), signatureId: String(raw.id), at: String(row.at), bundleHash: h.manifestHash }
-  const cols = tableCols(db, 'signature')
+  const cols = await tableCols(db, 'signature')
   const insertCols = Object.keys(row).filter((c) => cols.includes(c) && c !== 'imported' && c !== 'imported_from')
-  const cur = (db.prepare('SELECT current_version FROM spec WHERE id = ?').get(specId) as { current_version: number }).current_version
+  const cur = (await db.get('SELECT current_version FROM spec WHERE id = ?', [specId]) as { current_version: number }).current_version
   // `signature_current_only`: geçmiş sürümlerin imzası için güncel sürüm geçici olarak o sürüme çekilir (aynı işlemde geri alınır).
-  if (cur !== vn) db.prepare('UPDATE spec SET current_version = ? WHERE id = ?').run(vn, specId)
-  try {
-    db.prepare(`INSERT INTO signature (${[...insertCols, 'imported', 'imported_from'].map(q).join(', ')}) VALUES (${[...insertCols, 'imported', 'imported_from'].map(() => '?').join(', ')})`).run(...insertCols.map((c) => row[c]), 1, JSON.stringify(importedFrom))
-  } finally {
-    if (cur !== vn) db.prepare('UPDATE spec SET current_version = ? WHERE id = ?').run(cur, specId)
-  }
+  if (cur !== vn) await db.run('UPDATE spec SET current_version = ? WHERE id = ?', [vn, specId])
+  await db.run(`INSERT INTO signature (${[...insertCols, 'imported', 'imported_from'].map(q).join(', ')}) VALUES (${[...insertCols, 'imported', 'imported_from'].map(() => '?').join(', ')})`, [...insertCols.map((c) => row[c]), 1, JSON.stringify(importedFrom)])
+  // Geri yazım yalnız başarı yolunda: hata bütün grubu geri alır, ilk hata ve metni korunur.
+  if (cur !== vn) await db.run('UPDATE spec SET current_version = ? WHERE id = ?', [cur, specId])
   bump(res.inserted, spec.table)
 }
 
-export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[], analysis: Analysis, mappings: Map<string, Mapping>, opts: ApplyOptions): Promise<GroupResult[]> {
+export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[], mappings: Map<string, Mapping>, opts: ApplyOptions): Promise<GroupResult[]> {
   const results: GroupResult[] = []
   const todo = groups.filter((g) => mappings.get(g.id)!.action !== 'skip')
   let done = 0
@@ -712,6 +705,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
     env.onProgress?.(done, todo.length, `${g.code ?? 'Proje dışı kayıtlar'} aktarılıyor`)
     const created = new Set<string>()
     let applied = false
+    const db = asyncOf(env.db)
     // Grubun tüm özetleri (tekrarsız) `has` denetiminden ÖNCE tutulur, COMMIT/ROLLBACK ve silme kararından sonra bırakılır.
     const held = [...new Set((g.rows.get('file') ?? []).map((r) => String(r.sha256)))]
     for (const sha of held) env.store.hold(sha)
@@ -719,54 +713,54 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
     let files = { written: 0, reused: 0, missing: 0 }
     try {
       files = await writeBlobs(env, h, fileJobs, created, opts.dryRun)
-      const { db } = env
-      db.exec('BEGIN IMMEDIATE')
-      let committed = false
+      // Dosyalar işlemden önce yazıldı: sıra beklemesi uzun sınıftadır.
+      let row: GroupResult | undefined
       try {
-        db.pragma('defer_foreign_keys = ON')
-        const r = applyGroupRows(env, h, g, m)
-        const isInst = g.id === INSTANCE_GROUP
-        const gi = analysis.groups.find((x) => x.id === g.id)!
-        env.audit.append({
-          principal: env.principal,
-          via: env.via,
-          action: 'importBundle',
-          recordType: isInst ? 'instance' : 'project',
-          recordId: isInst ? 'import' : (r.projectId ?? g.id),
-          requestId: env.requestId,
-          summary: isInst ? 'Taşıma paketi içe aktarıldı (proje dışı kayıtlar)' : `${r.resultCode ?? g.code}: taşıma paketi içe aktarıldı (${m.action === 'new' ? 'yeni proje' : 'birleştirme'})`,
-          payload: {
-            manifestHash: h.manifestHash,
-            sourceInstanceId: h.manifest.sourceInstanceId,
-            sourceAppVersion: h.manifest.appVersion,
-            sourceProjectId: isInst ? null : g.id,
-            sourceCode: g.code,
-            mode: m.action,
-            inserted: sumOf(r.inserted),
-            updated: sumOf(r.updated),
-            keptLocal: r.keptLocal,
-            conflicts: r.conflicts.length,
-            sourceAuditEvents: h.manifest.audit.events,
-            sourceAuditSha256: h.manifest.entries['audit/events.jsonl']?.sha256 ?? null,
-            dryRun: opts.dryRun,
+        await db.tx(
+          async () => {
+            // Kod ve arşiv koşulu yazma işleminde yeniden okunur.
+            if (m.action === 'new' && (await codeTaken(db, m.newCode!))) throw new TransferError('code_taken', `${m.newCode!} kodu kullanımda.`)
+            const local = m.action === 'merge' && g.id !== INSTANCE_GROUP ? g.id : null
+            if (await isProjectArchivedAsync(db, local)) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
+            const r = await applyGroupRows(env, h, g, m)
+            const isInst = g.id === INSTANCE_GROUP
+            await env.audit.appendAsync({
+              principal: env.principal,
+              via: env.via,
+              action: 'importBundle',
+              recordType: isInst ? 'instance' : 'project',
+              recordId: isInst ? 'import' : (r.projectId ?? g.id),
+              requestId: env.requestId,
+              summary: isInst ? 'Taşıma paketi içe aktarıldı (proje dışı kayıtlar)' : `${r.resultCode ?? g.code}: taşıma paketi içe aktarıldı (${m.action === 'new' ? 'yeni proje' : 'birleştirme'})`,
+              payload: {
+                manifestHash: h.manifestHash,
+                sourceInstanceId: h.manifest.sourceInstanceId,
+                sourceAppVersion: h.manifest.appVersion,
+                sourceProjectId: isInst ? null : g.id,
+                sourceCode: g.code,
+                mode: m.action,
+                inserted: sumOf(r.inserted),
+                updated: sumOf(r.updated),
+                keptLocal: r.keptLocal,
+                conflicts: r.conflicts.length,
+                sourceAuditEvents: h.manifest.audit.events,
+                sourceAuditSha256: h.manifest.entries['audit/events.jsonl']?.sha256 ?? null,
+                dryRun: opts.dryRun,
+              },
+            })
+            row = { ...base, ...r, files, status: opts.dryRun ? 'dry_run' : 'applied' }
+            if (!opts.dryRun) return
+            // Ertelenmiş yabancı anahtar denetimi COMMIT'te yapılır; kuru çalıştırmada burada elle yapılır.
+            if ((await foreignKeyViolations(db)).length > 0) throw new TransferError('integrity', 'Kayıtlar arası bağ tutarsız (eksik ebeveyn).')
+            throw new DryRunRollback()
           },
-        })
-        void gi
-        if (opts.dryRun) {
-          // Ertelenmiş yabancı anahtar denetimi COMMIT'te yapılır; kuru çalıştırmada burada elle yapılır.
-          if ((db.pragma('foreign_key_check') as unknown[]).length > 0) throw new TransferError('integrity', 'Kayıtlar arası bağ tutarsız (eksik ebeveyn).')
-          db.exec('ROLLBACK')
-          committed = true
-          results.push({ ...base, ...r, files, status: 'dry_run' })
-        } else {
-          db.exec('COMMIT')
-          committed = true
-          applied = true
-          results.push({ ...base, ...r, files, status: 'applied' })
-        }
-      } finally {
-        if (!committed && db.inTransaction) db.exec('ROLLBACK')
+          { deferForeignKeys: true, cls: 'guvenlik' },
+        )
+        applied = true
+      } catch (e) {
+        if (!(e instanceof DryRunRollback)) throw e
       }
+      results.push(row!)
     } catch (e) {
       if (e instanceof TransferError && (e.code === 'merge_confirmation_required' || e.code === 'invalid_mapping')) throw e
       const msg = e instanceof Error ? e.message : String(e)
@@ -774,7 +768,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
     }
     finally {
       // Bırakma ve silme kararı eşzamanlı (FileStore.release): yalnız BU grubun yarattığı, sayacı 0, satırı/logosu olmayan bayt silinir.
-      for (const sha of held) env.store.release(sha, { created: !applied && created.has(sha), isUsed: (s) => hasFileRow(env.db, s) })
+      for (const sha of held) await env.store.releaseAsync(db, sha, { created: !applied && created.has(sha), isUsed: (s) => hasFileRow(db, s) })
     }
     done++
   }
@@ -782,8 +776,8 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
   return results
 }
 
-function hasFileRow(db: Db, sha: string): boolean {
-  return db.prepare('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1').get(sha, sha) !== undefined
+async function hasFileRow(db: AsyncDb, sha: string): Promise<boolean> {
+  return await db.get('SELECT 1 AS x FROM file WHERE sha256 = ? UNION ALL SELECT 1 FROM project WHERE logo_sha = ? LIMIT 1', [sha, sha]) !== undefined
 }
 
 const sumOf = (m: Record<string, number>): number => Object.values(m).reduce((a, b) => a + b, 0)
