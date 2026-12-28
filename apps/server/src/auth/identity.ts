@@ -371,7 +371,7 @@ export class IdentityService {
         const dropped = await this.sessions.revokeAll(sessionId)
         await this.d.audit.appendAsync({ principal, action: 'deleteCredential', recordType: 'credential', recordId: id, summary: 'Passkey silindi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
       },
-      { critical: true, ...(proof.method === 'passkey' ? { cls: 'guvenlik' as const } : {}) },
+      { critical: true, cls: 'guvenlik' },
     )
   }
 }
