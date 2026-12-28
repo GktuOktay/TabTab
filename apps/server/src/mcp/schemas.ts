@@ -127,7 +127,7 @@ export const GetIssueOutput = z
   })
   .strict()
 
-export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ ...ReqIdem, projectId: Id.describe('Project id, code or former code.') }).strict()
+export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ ...ReqIdem, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
 export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blockedBy: z.array(S), version: z.number().int() }).strict()
 
 // `update_issue` yaması durum alanını taşımaz (durum geçişi `move_issue`, K-2); `stateId` de yoktur.

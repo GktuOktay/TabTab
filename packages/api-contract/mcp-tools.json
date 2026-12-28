@@ -1,8 +1,8 @@
 {
   "version": 1,
   "toolCount": 69,
-  "sha256": "7fd64ffb0d5dcddf7ef5b5140c4203949f5b939c570b4da214ac51a5c8db5586",
-  "totalSchemaBytes": 125923,
+  "sha256": "e2c16dfe1bcf6df02ce03e30341bf9bd9680b49980d0e934c5097122ae7c9215",
+  "totalSchemaBytes": 125950,
   "tools": [
     {
       "name": "ack_answers",
@@ -67,8 +67,8 @@
     {
       "name": "create_issue",
       "readOnly": false,
-      "inputSchemaSha": "a1993bd67443e25e52f5b7ba16b15013915acfbc55ace10e333fc24d0b6065c0",
-      "schemaBytes": 2286
+      "inputSchemaSha": "3241b1c2b8d7e97a376f532ff50ee35be46b86beb17f24cb3af33b8e98ac3c6a",
+      "schemaBytes": 2313
     },
     {
       "name": "create_project",

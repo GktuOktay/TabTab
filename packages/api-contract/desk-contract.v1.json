@@ -979,6 +979,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
+            "pattern": "^[0-9A-Za-z]+$",
             "description": "Project id, code or former code."
           },
           "title": {
@@ -8942,5 +8943,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "90b4a95faa191f65f2ecc8ee47f310b8966cd5f37378196e776b60977f1fd011"
+  "sha256": "17f7d174864a493ac080c8f7f74025506d5d3434cbccc8bd7ac2dff628d060a5"
 }

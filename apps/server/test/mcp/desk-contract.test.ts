@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -74,6 +75,20 @@ describe('AC-6 ve AC-8 denetim işlevi', () => {
     expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
     rmSync(contract)
     expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
+  })
+
+  it('CLI --check: temiz klasörde 0, tek bayt değişince sıfır dışı ve dosya adı stderr', () => {
+    const cli = fileURLToPath(new URL('../../dist/cli/tools-manifest.js', import.meta.url))
+    const out = join(dir, 'mcp-tools.json')
+    copyFileSync(api('mcp-tools.json'), out)
+    copyFileSync(api('desk-contract.v1.json'), join(dir, 'desk-contract.v1.json'))
+    const check = () => spawnSync(process.execPath, [cli, '--check', out], { encoding: 'utf8' })
+    const clean = check()
+    expect(clean.status, clean.stderr).toBe(0)
+    writeFileSync(join(dir, 'desk-contract.v1.json'), committed().replace('1.0', '1.1'))
+    const stale = check()
+    expect(stale.status).not.toBe(0)
+    expect(stale.stderr).toContain('desk-contract.v1.json')
   })
 
   it('yalın set bütçesi: 58.000 geçer, 58.001 geçmez', async () => {

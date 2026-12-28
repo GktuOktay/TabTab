@@ -155,4 +155,17 @@ describe('AC-10 create_issue proje kodu', () => {
     expect((await make('AR')).s).toMatchObject({ status: 409, subcode: 'project_archived' })
     expect(m.count('issue')).toBe(n)
   })
+
+  it('proje alanı yalnız kod ve kimlik karakterleri alır', async () => {
+    m = await mcpEnv()
+    await m.project('SR')
+    const c = await m.client((await m.agent('writer-a', ALL_SCOPES, ['SR'])).token)
+    const n = m.count('issue')
+    for (const projectId of ['S R', 'S\nR']) {
+      const r = await call(c, 'create_issue', { projectId, title: 'x', idempotencyKey: idem() })
+      expect(r.isError, projectId).toBe(true)
+      expect(r.text, projectId).toContain('Input validation error')
+    }
+    expect(m.count('issue')).toBe(n)
+  })
 })
