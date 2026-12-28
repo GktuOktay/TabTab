@@ -28,6 +28,7 @@ type Res = Awaited<ReturnType<RecEnv['ceo']>>
 async function together(n: number, send: (i: number) => Promise<Res>): Promise<number[]> {
   await anchorsSpooled(w.env.db)
   const lock = holdLock(w.env.path)
+  // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
   const all = Promise.all(Array.from({ length: n }, (_, i) => send(i)))
   await until(() => queued(w.env.adb) === n, 8_000).finally(() => lock.release())
   return (await all).map((r) => r.statusCode).sort((a, b) => a - b)

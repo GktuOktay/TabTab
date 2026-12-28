@@ -327,7 +327,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   at(2, 16)
   const dep = await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('TTB').id, type: 'deploy', action: 'Prototipi iç ağdaki test sunucusuna yükle', impact: 'Yalnız iç ağ; geri alınabilir.', reversible: true, evidence: ['Derleme geçti'] } as never))
   tick(30)
-  await s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row))
+  await asCli(() => s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row)))
   // Karar yazımı etkin passkey ister; örnek anahtar tohumlama bitince iptal edilir.
   d.db.prepare('UPDATE webauthn_credential SET revoked_at = created_at WHERE id = ?').run(DEMO_CRED)
   at(0.1, 16)
