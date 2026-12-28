@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { visibleToStream, type LiveEvent } from '../../src/events/service.js'
+import { asSystem } from '../helpers.js'
+import { inTx } from '../audit/helpers.js'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
 
 // K-46, KA-39 (servis düzeyi): olaylar işlemle yazılır, COMMIT sonrası dağıtılır, geri alınan işlem olay üretmez.
@@ -49,27 +51,28 @@ describe('olay üretimi ve dağıtımı', () => {
     w = await workEnv()
     const { db, services } = w.env
     const got = collect(w)
-    db.exec('BEGIN')
-    services.events.record({ type: 'counter' })
-    expect(got).toHaveLength(0)
-    db.exec('ROLLBACK')
-    services.events.discard()
-    services.events.flush()
+    await expect(
+      inTx(db, async () => {
+        await services.events.recordAsync({ type: 'counter' })
+        expect(got).toHaveLength(0)
+        throw new Error('geri al')
+      }),
+    ).rejects.toThrow('geri al')
     expect(got).toHaveLength(0)
     expect(db.prepare('SELECT COUNT(*) c FROM event_log').get()).toEqual({ c: 0 })
-    db.exec('BEGIN')
-    services.events.record({ type: 'counter' })
-    db.exec('COMMIT')
-    services.events.flush()
+    await inTx(db, async () => {
+      await services.events.recordAsync({ type: 'counter' })
+      expect(got).toHaveLength(0)
+    })
     expect(got).toHaveLength(1)
   })
 
   it('since: kayıt sırasıyla oynatır, bilinmeyen id reset, abonelik kapanınca sayaç düşer', async () => {
     w = await workEnv()
     const { services } = w.env
-    const a = services.events.record({ type: 'counter' })
-    const b = services.events.record({ type: 'message', payload: { channelId: 'c', projectId: null, seq: 1, author: 'ceo' } })
-    const c = services.events.record({ type: 'counter' })
+    const a = await asSystem(() => services.events.recordAsync({ type: 'counter' }))
+    const b = await asSystem(() => services.events.recordAsync({ type: 'message', payload: { channelId: 'c', projectId: null, seq: 1, author: 'ceo' } }))
+    const c = await asSystem(() => services.events.recordAsync({ type: 'counter' }))
     expect(services.events.since(a.id).events.map((e) => e.id)).toEqual([b.id, c.id])
     expect(services.events.since(c.id)).toEqual({ events: [], reset: false })
     expect(services.events.since('01ARZ3NDEKTSV4RRFFQ69G5FAV')).toEqual({ events: [], reset: true })
@@ -77,7 +80,7 @@ describe('olay üretimi ve dağıtımı', () => {
     expect(services.events.subscriberCount).toBe(1)
     off()
     expect(services.events.subscriberCount).toBe(0)
-    expect(services.events.purge('2999-01-01T00:00:00.000Z')).toBe(3)
+    expect(await asSystem(() => services.events.purge('2999-01-01T00:00:00.000Z'))).toBe(3)
     expect(services.events.since(a.id).reset).toBe(true) // süresi geçmiş
   })
 

@@ -1,6 +1,6 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
-import { isProjectArchived, isProjectArchivedAsync, notArchivedSql } from '../core/scope.js'
-import { asyncOf, isThenable } from '../db/async.js'
+import { isProjectArchivedAsync, notArchivedSql } from '../core/scope.js'
+import { asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
 import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
@@ -142,8 +142,6 @@ export interface ListOptions {
 /** `named`: CEO tek proje adlandırdı (arşivli olabilir); sayaç o projeyi sayar (bildirim sayacıyla aynı kural, REQ-4). */
 export type CounterProvider = (principal: Principal, projectIds?: readonly string[], named?: boolean) => number | Promise<number>
 
-const noop = (): void => undefined
-
 const SELECT_PREFS = "SELECT prefs_json FROM notify_pref WHERE id = 'ceo'"
 const HIDE_NOTIFICATIONS = "UPDATE notification SET visibility = 'internal' WHERE record_type = ? AND record_id = ? AND visibility <> 'internal'"
 const INSERT_NOTIFICATION = `INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at, channel, badge, push, browser)
@@ -203,28 +201,16 @@ export class NotificationService {
     if (dec.email || dec.ntfy) this.external?.enqueue({ id: row.id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
   }
 
-  /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
-  notify(input: NotifyInput): NotificationRow | null {
-    this.assertTitle(input)
-    // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
-    if (input.projectId && isProjectArchived(this.db, input.projectId)) return null
-    const { id, channel, dec, values } = this.draft(input, this.prefs())
-    this.db.prepare(INSERT_NOTIFICATION).run(...values)
-    const row = this.get(id)!
-    if (dec.push) this.events?.record(this.pushEvent(row, channel, dec.browser))
-    this.enqueueExternal(row, dec)
-    return row
-  }
-
-  /** Açık işlem varsa ona katılır (yardımcı `aux` işlem içinde de), yoksa satır, olay ve kuyruk tek işlemdedir. */
+  /** Bildirim üretir. Açık işlem varsa ona katılır (yardımcı `aux` işlem içinde de), yoksa satır, olay ve kuyruk tek işlemdedir. */
   async notifyAsync(input: NotifyInput): Promise<NotificationRow | null> {
     this.assertTitle(input)
     const db = asyncOf(this.db)
     const write = async (): Promise<NotificationRow | null> => {
+      // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
       if (input.projectId && (await isProjectArchivedAsync(db, input.projectId))) return null
-      const { id, channel, dec, values } = this.draft(input, parsePrefs(await db.get(SELECT_PREFS)))
+      const { id, channel, dec, values } = this.draft(input, await this.prefs())
       await db.run(INSERT_NOTIFICATION, values)
-      const row = toRow((await db.get('SELECT * FROM notification WHERE id = ?', [id])) as Raw)
+      const row = (await this.get(id))!
       if (dec.push) await this.events?.recordAsync(this.pushEvent(row, channel, dec.browser))
       this.enqueueExternal(row, dec)
       return row
@@ -233,23 +219,21 @@ export class NotificationService {
   }
 
   /** CEO bildirim tercihleri (tek satır); yoksa ya da bozuksa varsayılan. */
-  prefs(): NotifyPrefsValue {
-    return parsePrefs(this.db.prepare(SELECT_PREFS).get())
+  async prefs(): Promise<NotifyPrefsValue> {
+    return parsePrefs(await asyncOf(this.db).get(SELECT_PREFS))
   }
 
-  savePrefs(prefs: NotifyPrefsValue): void {
-    this.db
-      .prepare("INSERT INTO notify_pref (id, prefs_json, updated_at) VALUES ('ceo', ?, ?) ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at")
-      .run(JSON.stringify(prefs), this.clock.nowIso())
+  async savePrefs(prefs: NotifyPrefsValue): Promise<void> {
+    await asyncOf(this.db).run("INSERT INTO notify_pref (id, prefs_json, updated_at) VALUES ('ceo', ?, ?) ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at", [JSON.stringify(prefs), this.clock.nowIso()])
   }
 
-  get(id: string): NotificationRow | null {
-    const r = this.db.prepare('SELECT * FROM notification WHERE id = ?').get(id) as Raw | undefined
+  async get(id: string): Promise<NotificationRow | null> {
+    const r = (await asyncOf(this.db).get('SELECT * FROM notification WHERE id = ?', [id])) as Raw | undefined
     return r ? toRow(r) : null
   }
 
   /** Principal'a görünen bildirimler, yeniden eskiye. */
-  list(principal: Principal, opts: ListOptions = {}): NotificationRow[] {
+  async list(principal: Principal, opts: ListOptions = {}): Promise<NotificationRow[]> {
     const vis = visibleClause(principal)
     if (!vis) return []
     const where = [vis.sql]
@@ -268,12 +252,12 @@ export class NotificationService {
       params.push(opts.before.createdAt, opts.before.createdAt, opts.before.id)
     }
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
-    const rows = this.db.prepare(`SELECT * FROM notification WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...params, limit) as Raw[]
+    const rows = (await asyncOf(this.db).all(`SELECT * FROM notification WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, limit])) as Raw[]
     return rows.map(toRow)
   }
 
   /** `list` ile aynı süzgeç, sayfalamasız toplam (`total`). */
-  count(principal: Principal, opts: Pick<ListOptions, 'unreadOnly' | 'kinds'> = {}): number {
+  async count(principal: Principal, opts: Pick<ListOptions, 'unreadOnly' | 'kinds'> = {}): Promise<number> {
     const vis = visibleClause(principal)
     if (!vis) return 0
     const where = [vis.sql]
@@ -283,7 +267,7 @@ export class NotificationService {
       where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`)
       params.push(...opts.kinds)
     }
-    return (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`).get(...params) as { c: number }).c
+    return ((await asyncOf(this.db).get(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`, params)) as { c: number }).c
   }
 
   private readQuery(recordType: string, recordId: string, kinds: readonly NotificationKind[] | undefined): { sql: string; params: string[] } {
@@ -292,18 +276,13 @@ export class NotificationService {
   }
 
   /** Bir kayda bağlı okunmamış bildirimleri okundu yapar (soru cevaplanınca, beklenen kapanınca; sistem eylemi). */
-  markRecordRead(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): number {
-    const q = this.readQuery(recordType, recordId, kinds)
-    return this.db.prepare(q.sql).run(...q.params).changes
-  }
-
   async markRecordReadAsync(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): Promise<number> {
     const q = this.readQuery(recordType, recordId, kinds)
     return (await asyncOf(this.db).run(q.sql, q.params)).changes
   }
 
   /** Okundu işaretler; yalnız principal'a görünen satırlar etkilenir. `ids` yoksa görünenlerin tümü. Etkilenen sayıyı döner. */
-  markRead(principal: Principal, ids?: readonly string[], projectId?: string): number {
+  async markRead(principal: Principal, ids?: readonly string[], projectId?: string): Promise<number> {
     const vis = visibleClause(principal)
     if (!vis) return 0
     const where = [vis.sql, 'read_at IS NULL']
@@ -317,7 +296,7 @@ export class NotificationService {
       where.push(`id IN (${ids.map(() => '?').join(',')})`)
       params.push(...ids)
     }
-    return this.db.prepare(`UPDATE notification SET read_at = ? WHERE ${where.join(' AND ')}`).run(...params).changes
+    return (await asyncOf(this.db).run(`UPDATE notification SET read_at = ? WHERE ${where.join(' AND ')}`, params)).changes
   }
 
   private unreadQuery(principal: Principal, projectIds: readonly string[] | undefined): { named: boolean; unread: { sql: string; params: string[] } | null } {
@@ -329,19 +308,6 @@ export class NotificationService {
   }
 
   /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
-  counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
-    const { named, unread } = this.unreadQuery(principal, projectIds)
-    const count = unread ? (this.db.prepare(unread.sql).get(...unread.params) as { c: number }).c : 0
-    const p = (k: 'questions' | 'approvals' | 'expectations'): number => {
-      // eslint-disable-next-line tabtab/promise-handled -- sağlayıcı senkron da olabilir; söz dönerse aşağıda reddedilir
-      const v = this.counterProviders.get(k)?.(principal, projectIds, named) ?? 0
-      if (!isThenable(v)) return v
-      v.then(noop, noop)
-      throw new Error(`counter provider '${k}' is async; use countersAsync`)
-    }
-    return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: count }
-  }
-
   async countersAsync(principal: Principal, projectIds?: readonly string[]): Promise<{ questions: number; approvals: number; expectations: number; notifications: number }> {
     const { named, unread } = this.unreadQuery(principal, projectIds)
     const db = asyncOf(this.db)
@@ -359,13 +325,8 @@ export class NotificationService {
   /**
    * Ebeveyn kaydın görünürlüğü değişince (§20.7): `internal`'a düşüşte bildirimler hemen `internal` olur.
    * `customer`'a yükseltmede bildirim OTOMATİK yükseltilmez (başlık iç metin taşıyor olabilir; varsayılan-red);
-   * müşteri-görünür bildirim yalnız `notify` ile, müşteri-görünür kayıttan üretilir.
+   * müşteri-görünür bildirim yalnız `notifyAsync` ile, müşteri-görünür kayıttan üretilir.
    */
-  syncVisibility(recordType: string, recordId: string, visibility: Visibility): number {
-    if (visibility !== 'internal') return 0
-    return this.db.prepare(HIDE_NOTIFICATIONS).run(recordType, recordId).changes
-  }
-
   async syncVisibilityAsync(recordType: string, recordId: string, visibility: Visibility): Promise<number> {
     if (visibility !== 'internal') return 0
     return (await asyncOf(this.db).run(HIDE_NOTIFICATIONS, [recordType, recordId])).changes

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { anchorsSpooled } from '../db/testdb.js'
 import { signChallenge } from '@tabtab/domain'
 import { problem } from '../work/env.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from './env.js'
@@ -63,7 +64,7 @@ describe('T-20 imza challenge\'ı (§10.3, KA-6)', () => {
     const a = w.env.auditRows("action='signSpec'")
     expect(a).toHaveLength(1)
     expect(a[0]).toMatchObject({ result: 'ok', actor_kind: 'ceo' })
-    w.env.audit.flushAnchors()
+    await anchorsSpooled(w.env.db)
     expect(w.env.spool.entries.filter((e) => e.kind === 'sign' && e.event_id === a[0]!.id)).toHaveLength(1) // olay çapası
     const g = body(await w.ceo('GET', `/specs/${spec.id}`))
     expect(g).toMatchObject({ status: 'signed', signature: { signatureValid: true } })
@@ -296,7 +297,7 @@ describe('T-20 onaylar: imza onayı (K-11, KA-10) ve zarf onayı (K-34)', () => 
     expect(row('approval', 'id = ?', ap.id).assertion_json).toContain('clientDataJSON')
     const au = w.env.auditRows("action='decideApproval' AND result='ok'")
     expect(au).toHaveLength(1)
-    w.env.audit.flushAnchors()
+    await anchorsSpooled(w.env.db)
     expect(w.env.spool.entries.filter((e) => e.event_id === au[0]!.id)).toHaveLength(1)
     expect(w.env.auditRows().every((r) => !String(r.payload_json ?? '').includes('clientDataJSON'))).toBe(true) // assertion gövdesi denetime girmez
     const s4 = await w.signedFor({ subjectType: 'approval', subjectId: ap.id, bind: { decision: 'approved' } }).catch((e: Error) => e)

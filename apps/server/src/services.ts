@@ -170,7 +170,7 @@ export function createServices(d: ServicesDeps): Services {
   const password = new PasswordAuthService({ db: db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
   const agents = new AgentService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(db)
-  const events = new EventService(d.db, d.clock, d.ids)
+  const events = new EventService(db, d.clock, d.ids, d.db)
   d.notifications.setEvents(events)
   const external = new ExternalNotifier({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
   d.notifications.setExternal(external)

@@ -145,7 +145,7 @@ describe('parola girişi, kilit ve geri çekilme', () => {
     expect(problem(locked.res).code).toBe('rate_limited')
     expect(Number(locked.res.headers['retry-after'])).toBeGreaterThan(0)
     expect(env.auditRows("action='loginLocked'")).toHaveLength(1)
-    expect(env.notifications.list({ kind: 'ceo' }).some((n) => n.urgent && n.title.includes('başarısız giriş'))).toBe(true)
+    expect((await env.notifications.list({ kind: 'ceo' })).some((n) => n.urgent && n.title.includes('başarısız giriş'))).toBe(true)
     env.clock.set(new Date(env.clock.now().getTime() + 31_000).toISOString())
     const ok = await env.passwordLogin()
     expect(ok.res.statusCode, ok.res.body).toBe(200)

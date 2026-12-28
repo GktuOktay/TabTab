@@ -24,6 +24,7 @@ import { ADMIN, identityEnv, type Env, type Session } from '../auth/env.js'
 import { FakeAuthenticator } from '../auth/fake-authenticator.js'
 import { asSystem, memoryLogger } from '../helpers.js'
 import { FakeAge } from './fake-age.js'
+import { inTx } from '../audit/helpers.js'
 
 // Spec 0024: geri yükleme, kapatılmış erişimi geri açmaz. Gerçek SQLite + HTTP `inject`; yalnız uydurma veri.
 // Akış: veri hazırla → yedek al → canlıda kapat/değiştir → geri yükle → geri yüklenen veritabanında HTTP ile dene.
@@ -53,8 +54,8 @@ const run = (path: string, q: string, ...args: unknown[]): void => sql(path, (db
 const rows = (path: string, q: string, ...args: unknown[]): Array<Record<string, unknown>> => sql(path, (db) => db.prepare(q).all(...args) as Array<Record<string, unknown>>)
 const row = (path: string, q: string, ...args: unknown[]): Record<string, unknown> | undefined => rows(path, q, ...args)[0]
 /** Tek bir denetim satırı (servis işlem ister). */
-const record = (db: Db, audit: AuditService, recordId: string): void =>
-  db.transaction(() => void audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId, summary: recordId }))()
+const record = (db: Db, audit: AuditService, recordId: string): Promise<void> =>
+  inTx(db, async () => void await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId, summary: recordId }))
 
 /** Geri yüklenen veritabanı üzerinde yeni sunucu. */
 function serve(env: Env, path = env.path) {
@@ -126,7 +127,7 @@ async function world() {
 
   /** Yedeği alır ve o anki son denetim satırını çapa günlüğüne yazar. */
   const backup = async (): Promise<string> => {
-    record(env.db, env.audit, 'x')
+    await record(env.db, env.audit, 'x')
     file = (await new BackupService({ dbPath: env.path, backupDir, clock: env.clock, encryptor: age, exec: runInline }).run()).file
     anchor()
     return file
@@ -264,13 +265,16 @@ describe('spec 0024: token ve ajanlar', () => {
     ['çapa klasörü boş', (w) => rmSync(join(w.anchors, '2026-11-18.log'))],
     [
       'yedekle ortak denetim kaydı yok',
-      (w) => {
+      async (w) => {
         // Aynı token satırlarını taşıyan ama başka bir zincire sahip veritabanı.
-        sql(w.env.path, (db) => {
+        const db = openDatabase(w.env.path)
+        try {
           db.exec('DROP TRIGGER audit_no_delete')
           db.exec('DELETE FROM audit_anchor; DELETE FROM audit_event')
-          record(db, new AuditService({ db, clock: domainClock(w.env.clock), ids: ulidIdGen(() => w.env.clock.now().getTime()) }), 'y')
-        })
+          await record(db, new AuditService({ db, clock: domainClock(w.env.clock), ids: ulidIdGen(() => w.env.clock.now().getTime()) }), 'y')
+        } finally {
+          db.close()
+        }
         w.anchor()
       },
     ],
@@ -555,7 +559,7 @@ describe('spec 0024: kesinti ve onay bekleme (AC-10)', () => {
     await asSystem(() => w.env.services.codes.issue('enroll'))
     await w.backup()
     run(w.env.path, 'UPDATE agent_token SET revoked_at = ? WHERE id = ?', LATER, t.id)
-    record(w.env.db, w.env.audit, 'z')
+    await record(w.env.db, w.env.audit, 'z')
     w.env.db.close()
     const spoolDir = join(w.env.dir, 'spool')
     mkdirSync(spoolDir)

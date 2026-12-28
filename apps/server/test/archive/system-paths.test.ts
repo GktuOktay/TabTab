@@ -98,8 +98,8 @@ describe('bildirim okundu işareti (karar: arşivli projede etkisiz)', () => {
     const a = await w.project('AR')
     const l = await w.project('LV')
     const nt = w.env.services.notifications
-    await asSystem(() => nt.notify({ event: 'info', title: 'arsiv', toPath: '/x', projectId: a.id }))
-    await asSystem(() => nt.notify({ event: 'info', title: 'canli', toPath: '/x', projectId: l.id }))
+    await asSystem(() => nt.notifyAsync({ event: 'info', title: 'arsiv', toPath: '/x', projectId: a.id }))
+    await asSystem(() => nt.notifyAsync({ event: 'info', title: 'canli', toPath: '/x', projectId: l.id }))
     const idOf = (t: string) => (w!.env.db.prepare('SELECT id FROM notification WHERE title = ?').get(t) as { id: string }).id
     const unread = (t: string) => (w!.env.db.prepare('SELECT read_at FROM notification WHERE title = ?').get(t) as { read_at: string | null }).read_at === null
     expect((await w.ceoMatch('PATCH', '/projects/AR', etagOf(await w.ceo('GET', '/projects/AR')), { status: 'archived' })).statusCode).toBe(200)

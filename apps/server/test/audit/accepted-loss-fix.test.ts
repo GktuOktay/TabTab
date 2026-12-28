@@ -11,20 +11,20 @@ describe('F-1 geçmişte kabul edilmiş kayıp, sonra yanlış yükleme: o döne
    */
   async function history(tamper: boolean) {
     const w = world()
-    w.write(3, 'eski')
+    await w.write(3, 'eski')
     await w.anchor()
     w.collect()
     const old = await w.backup()
-    w.write(5, 'kolbir')
+    await w.write(5, 'kolbir')
     await w.anchor()
     w.collect()
     await w.restore(old, { acceptLoss: true }) // M1
     w.collect()
-    w.write(4, 'kolikiA')
+    await w.write(4, 'kolikiA')
     await w.anchor()
     w.collect()
     const genuine = await w.backup() // M1'in döneminden gerçek yedek
-    w.write(3, 'kolikiB')
+    await w.write(3, 'kolikiB')
     await w.anchor()
     w.collect()
     let forged: string | null = null
@@ -75,17 +75,17 @@ describe('F-2 toplama olmadan üç yükleme', () => {
     ['15 dk sınırı aşılarak', [0, 20, 40]],
   ])('üç yükleme (%s), sonra toplama: tam denetim ve hazırlık ok', async (_n, mins) => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b1 = await w.backup() // seq 3
-    w.write(5)
+    await w.write(5)
     await w.anchor()
     const b2 = await w.backup() // seq 9
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     const b3 = await w.backup() // seq 13
-    w.write(4)
+    await w.write(4)
     await w.anchor() // hiçbir şey toplanmadı
     for (const [i, file] of [b1, b2, b3].entries()) {
       const r = await w.restore(file, { acceptLoss: true, acceptUnexplained: true, clock: { ...w.deps(file).clock, ...at(mins![i]!) } })
@@ -102,11 +102,11 @@ describe('F-2 toplama olmadan üç yükleme', () => {
 describe('N1 kayıplı, yedek, kayıpsız yükleme, tekrar kayıplı (toplayıcı kapalı)', () => {
   it('toplamadan sonra iş ok, sonraki yedek ve yeniden b1 yüklenir', async () => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b1 = await w.backup()
-    w.write(9)
+    await w.write(9)
     await w.anchor() // #12 spool'da
     expect((await w.restore(b1, { acceptLoss: true })).status).toBe('restored')
     const m = await w.backup()
@@ -146,23 +146,23 @@ const FLAGS = [{}, { acceptLoss: true }, BOTH]
 /** İki kez aynı yedek yüklenir (M0, M1), sonra canlı satırlar `at` geri alınarak yeniden yazılır; yedek T alınır. */
 async function twiceAndForge(inner: boolean, backdate: boolean, life: boolean) {
   const w = world()
-  w.write(3)
+  await w.write(3)
   await w.anchor()
   w.collect()
   const old = await w.backup()
   if (inner) {
-    w.write(1)
+    await w.write(1)
     await w.anchor()
     w.collect()
-    w.write(8)
-  } else w.write(9)
+    await w.write(8)
+  } else await w.write(9)
   await w.anchor()
   w.collect()
   await w.restore(old, BOTH) // M0
   w.collect()
   await nap()
   if (life) {
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
   }
@@ -170,7 +170,7 @@ async function twiceAndForge(inner: boolean, backdate: boolean, life: boolean) {
   w.collect()
   await nap()
   const s1 = w.tail()
-  w.write(4, 'gercek')
+  await w.write(4, 'gercek')
   await w.anchor()
   w.collect()
   w.rewrite(s1 + 1, undefined, backdate ? w.atOf(s1) : undefined)
@@ -193,15 +193,15 @@ describe('S-23 günlük sırası zaman sırası değildir: toplayıcı bekleyen 
   /** b1 @1, b3 @3, canlı kol 12+ (toplanmış); M1 = b3 yüklemesi (satırı yüksek seq'te), sonra M2 = b1 yüklemesi (düşük seq'te). */
   async function twoBackups() {
     const w = world()
-    w.write(1)
+    await w.write(1)
     await w.anchor()
     w.collect()
     const b1 = await w.backup()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     const b3 = await w.backup()
-    w.write(9)
+    await w.write(9)
     await w.anchor()
     w.collect()
     await w.restore(b3, { acceptLoss: true }) // M1
@@ -213,7 +213,7 @@ describe('S-23 günlük sırası zaman sırası değildir: toplayıcı bekleyen 
     const { w, b1 } = await twoBackups()
     if (between) w.collect()
     await nap()
-    w.write(10)
+    await w.write(10)
     const x = await w.backup()
     await nap()
     await w.restore(b1, BOTH) // M2
@@ -232,7 +232,7 @@ describe('S-23 günlük sırası zaman sırası değildir: toplayıcı bekleyen 
     w.collect()
     await nap()
     const s1 = w.tail()
-    w.write(n, 'gercek')
+    await w.write(n, 'gercek')
     await w.anchor()
     w.collect()
     w.rewrite(s1 + 1, undefined, m1At)
@@ -246,21 +246,21 @@ describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlarda
   /** Toplanmamış işaret M1 + sonraki çapa; `forge`: işaretten sonraki canlı satırlar yeniden yazılır, yedek alınır; kayıplı yükleme. */
   async function pending(forge: boolean) {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const old = await w.backup()
-    w.write(9)
+    await w.write(9)
     await w.anchor()
     w.collect()
     await w.restore(old, { acceptLoss: true }) // M1 spool'da
     await nap()
     const s1 = w.tail()
-    w.write(4, 'gercek')
+    await w.write(4, 'gercek')
     await w.anchor()
     if (forge) w.rewrite(s1 + 1)
     const b = await w.backup()
-    w.write(2)
+    await w.write(2)
     await nap()
     expect((await w.restore(b, { acceptLoss: true })).status).toBe('restored')
     w.collect()
@@ -274,16 +274,16 @@ describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlarda
   }, 60_000)
   it('dürüst geçmiş (tohum 50): bekleyen işareti içeren yedek yüklenince iki bekleyen işaret birlikte geçerlidir', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     const old = await w.backup()
-    w.write(6)
+    await w.write(6)
     await w.restore(old, { acceptLoss: true }) // M1
     w.collect()
     await w.restore(old, { acceptLoss: true }) // M2 spool'da; günlükteki M1 çapasını yalnız o örter
     const b = await w.backup()
-    w.write(5)
+    await w.write(5)
     const r = await w.restore(b, { acceptLoss: true }) // M3: tabanı M2'den devralmaz
     expect(r.marker).toMatchObject({ base: 3, unproven: false })
     expect(await w.check()).toEqual(OK) // toplamadan önce
@@ -294,23 +294,23 @@ describe('S-22 bekleyen işaretin tabanı yeniden yazılmış canlı satırlarda
   }, 60_000)
   it('T dürüst: toplayıcı kapalıyken art arda iki kayıplı yükleme toplamadan önce de sonra da temiz', async () => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const old = await w.backup()
-    w.write(9)
+    await w.write(9)
     await w.anchor()
     w.collect()
     await w.restore(old, { acceptLoss: true })
     await nap()
-    w.write(10)
+    await w.write(10)
     await w.anchor()
     const b = await w.backup()
-    w.write(2)
+    await w.write(2)
     await w.restore(b, { acceptLoss: true })
-    w.write(1)
+    await w.write(1)
     const next = await w.backup()
-    w.write(1)
+    await w.write(1)
     expect(await w.check()).toEqual(OK)
     // Adayın iki bekleyen işareti de görülür: taban gereksiz genişlemez.
     const r = await w.restore(next, { acceptLoss: true })

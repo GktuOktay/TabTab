@@ -350,7 +350,7 @@ describe('AC-12 bildirim', () => {
     expect(n.title).toContain('NEO')
     expect(n.title).toContain('arch')
     expect(n.project_id).toBe(r.s.projectId)
-    vi.spyOn(m.env.notifications, 'notify').mockImplementation(() => {
+    vi.spyOn(m.env.notifications, 'notifyAsync').mockImplementation(() => {
       throw new Error('notify down')
     })
     const r2 = await direct({ code: 'NEP' })

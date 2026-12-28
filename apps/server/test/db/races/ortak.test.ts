@@ -140,7 +140,7 @@ describe('çekirdek ikizleri', () => {
     const ids = ulidIdGen(() => Date.parse('2026-11-18T10:00:00.000Z'))
     spool = new MemoryAnchorSpool()
     audit = new AuditService({ db: t.db, clock, ids, spool })
-    events = new EventService(t.db, clock, ids)
+    events = new EventService(t.adb, clock, ids, t.db)
     uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
     events.subscribe((ev) => seen.push(ev))
@@ -217,18 +217,17 @@ describe('çekirdek ikizleri', () => {
     expect(await neighborIdsAsync({ ...n, db: t.adb }, '01ARZ3NDEKTSV4RRFFQ69G5FA2')).toEqual({ index: 1, total: 3, prevId: null, nextId: '01ARZ3NDEKTSV4RRFFQ69G5FA3' })
   })
 
-  it('bildirim ikizleri; senkron counters async sağlayıcıyı reddeder', async () => {
+  it('bildirim ikizleri; counters async sağlayıcıyı bekler', async () => {
     const n = new NotificationService(t.db, domainClock(fakeClock()), ulidIdGen(() => 0))
     n.setEvents(events)
     n.registerCounter('questions', async () => 7)
-    expect(() => n.counters(ceo)).toThrow('countersAsync')
     const record = { type: 'question', id: 'q', visibility: 'customer' as const }
     const row = await sys(() => n.notifyAsync({ event: 'question_asked', title: 'Soru', toPath: '/q', record }))
     expect(await sys(() => n.countersAsync(ceo))).toMatchObject({ questions: 7, notifications: 1 })
     expect(await sys(() => n.syncVisibilityAsync('question', 'q', 'internal'))).toBe(1)
     expect(await sys(() => n.markRecordReadAsync('question', 'q'))).toBe(1)
-    expect(n.get(row!.id)).toMatchObject({ visibility: 'internal' })
-    expect(n.get(row!.id)!.readAt).not.toBeNull()
+    expect(await n.get(row!.id)).toMatchObject({ visibility: 'internal' })
+    expect((await n.get(row!.id))!.readAt).not.toBeNull()
   })
 
   it('gizli yanıt: finishAsync COMMIT olmuş akışta anahtarı silmez', async () => {

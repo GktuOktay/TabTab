@@ -93,7 +93,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     cleanups.push(() => db.close())
     const ev = db.prepare("SELECT summary FROM audit_event WHERE action = 'restore'").get() as { summary: string }
     expect(ev.summary).toMatch(/3 kayıt kayıp/)
-    const notes = new NotificationService(db, domainClock(s.e.clock), s.e.ids).list({ kind: 'ceo' })
+    const notes = await new NotificationService(db, domainClock(s.e.clock), s.e.ids).list({ kind: 'ceo' })
     expect(notes[0]).toMatchObject({ urgent: true, visibility: 'internal' })
     expect(notes[0]!.title).toMatch(/3 denetim kaydı kayıp/)
   })

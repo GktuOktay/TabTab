@@ -224,7 +224,7 @@ describe('Uow köprüde', () => {
   function uowEnv() {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => 0)
-    const events = new EventService(t.db, clock, ids)
+    const events = new EventService(t.adb, clock, ids, t.db)
     const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
     return { events, uow: new Uow(t.adb, audit, memoryLogger().logger, events) }
   }
@@ -251,7 +251,7 @@ describe('Uow köprüde', () => {
     const { uow, events } = uowEnv()
     const seen: boolean[] = []
     events.subscribe(() => seen.push(t.db.inTransaction))
-    const record = () => uow.writeAsync(ctx, async () => { await events.recordAsync({ type: 'issue.updated' } as Parameters<EventService['record']>[0]) })
+    const record = () => uow.writeAsync(ctx, async () => { await events.recordAsync({ type: 'issue.updated' } as Parameters<EventService['recordAsync']>[0]) })
     await sys(() => adb.tx(async () => { await record(); await add('a'); expect(seen).toEqual([]) }))
     expect(seen).toEqual([false])
     await expect(sys(() => adb.tx(async () => { await record(); throw new Error('x') }))).rejects.toThrow('x')

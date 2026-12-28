@@ -36,7 +36,7 @@ export class FileStore {
   // Depodaki başka silme yolu yoktur (`removeSync` yalnız oradan çağrılır).
   private readonly holds = new Map<string, number>()
 
-  /** Özeti tutar (eşzamanlı). Her `hold` için tam bir `release` çağrılmalıdır (finally içinde). */
+  /** Özeti tutar (eşzamanlı). Her `hold` için tam bir `releaseAsync` çağrılmalıdır (finally içinde). */
   hold(sha: string): void {
     this.holds.set(sha, (this.holds.get(sha) ?? 0) + 1)
   }

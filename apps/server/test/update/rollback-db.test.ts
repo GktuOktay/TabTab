@@ -21,6 +21,7 @@ import { runUpdate, type Current, type UpdaterPorts, type UpdateRunRecord } from
 import { auditEnv } from '../audit/helpers.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { NEW, OLD, REPO } from './fakes.js'
+import { inTx } from '../audit/helpers.js'
 
 // Gerçek SQLite ile geri dönüş: kasıtlı başarısız migration ve sağlıksız yeni imajda veri kaybı YOK, denetim zinciri sağlam.
 // Çalışma zamanı (docker) sahte; veritabanı işlemleri üretimdeki kodun kendisi (migrate, VACUUM INTO, restoreBackup).
@@ -199,11 +200,14 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
     s.ports.migrate = async () => {
       await migrateOk()
       // Yeni imaj bir denetim satırı yazar ve çapalar; toplayıcı günlüğe alır.
-      s.inspect((db) => {
+      const db = openDatabase(s.e.path)
+      try {
         const audit = new AuditService({ db, clock: domainClock(s.e.clock), ids: s.e.ids })
-        const row = db.transaction(() => audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'x', summary: 'yeni imaj' }))()
+        const row = await inTx(db, () => audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'x', summary: 'yeni imaj' }))
         writeFileSync(join(anchorsDir, '2026-11-18.log'), `${row.seq} ${row.hash} ${row.at} daily ${s.e.ids.next('an')} ${row.at}\n`)
-      })
+      } finally {
+        db.close()
+      }
     }
     expect((await s.go()).status).toBe('rolled_back')
     s.inspect((db) => {

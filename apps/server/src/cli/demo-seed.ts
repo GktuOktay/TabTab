@@ -8,7 +8,7 @@ import type { Db } from '../db/connection.js'
 import { ulidIdGen } from '../ids.js'
 import { NotificationService } from '../notifications/service.js'
 import { createServices, type Services } from '../services.js'
-import { runInContext } from '../db/async.js'
+import { asyncOf, runInContext } from '../db/async.js'
 import type { WriteCtx } from '../core/tx.js'
 import type { AnchorSpool } from '../audit/anchor-spool.js'
 import { verifyChain } from '../audit/verify.js'
@@ -108,7 +108,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const m = (r: { id: string; version: number }) => ({ id: r.id, rowVersion: r.version })
   const rctx = { requestId: null }
 
-  d.db.transaction(() => audit.append({ principal: { kind: 'system', job: 'demo-seed' }, via: 'cli', action: 'demoSeed', recordType: 'system', recordId: 'demo-seed', summary: 'Demo verisi yüklendi (örnek imzalar geçersizdir)', payload: { sample: true } })).immediate()
+  await asCli(() => asyncOf(d.db).tx(() => audit.appendAsync({ principal: { kind: 'system', job: 'demo-seed' }, via: 'cli', action: 'demoSeed', recordType: 'system', recordId: 'demo-seed', summary: 'Demo verisi yüklendi (örnek imzalar geçersizdir)', payload: { sample: true } })))
   tick()
 
   /* ---------------- ajanlar ---------------- */
@@ -341,7 +341,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   const count = (sql: string): number => (d.db.prepare(sql).get() as { c: number }).c
   const chain = verifyChain(d.db)
-  audit.flushAnchors()
+  await asCli(() => audit.flushAnchorsAsync())
   return {
     projects: count('SELECT COUNT(*) c FROM project'),
     issues: count('SELECT COUNT(*) c FROM issue'),

@@ -327,7 +327,7 @@ describe('KA-11 temeli: ajan token\'ıyla CEO-only uçlar', () => {
     expect((await env.req('GET', '/agents', { headers: bearer(token) })).statusCode).toBe(403) // 5. red: hâlâ 403, ama token duraklar
     expect(env.db.prepare('SELECT paused_at, paused_reason FROM agent_token WHERE id = ?').get(tokenId)).toMatchObject({ paused_at: expect.any(String) })
     expect((await env.req('GET', '/me', { headers: bearer(token) })).statusCode).toBe(401)
-    expect(env.notifications.list({ kind: 'ceo' }).find((n) => n.title.includes('Token duraklatıldı'))).toMatchObject({ urgent: true })
+    expect((await env.notifications.list({ kind: 'ceo' })).find((n) => n.title.includes('Token duraklatıldı'))).toMatchObject({ urgent: true })
     expect(env.auditRows("action='agentTokenPaused'")).toHaveLength(1)
 
     expect((await env.req('POST', `/agents/spec-critic/tokens/${tokenId}:resume`, { session: c.session })).statusCode).toBe(204)

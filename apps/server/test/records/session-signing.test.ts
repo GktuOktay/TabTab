@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { anchorsSpooled } from '../db/testdb.js'
 import { asSystem } from '../helpers.js'
 import { problem } from '../work/env.js'
 import { body, etagOf, recEnv, type Json, type RecEnv } from './env.js'
@@ -34,7 +35,7 @@ describe('oturumla imza (method=session)', () => {
     expect(a).toHaveLength(1)
     expect(JSON.parse(a[0]!.payload_json)).toMatchObject({ method: 'session' })
     expect(JSON.parse(a[0]!.payload_json).credentialId).toBeUndefined()
-    w.env.audit.flushAnchors()
+    await anchorsSpooled(w.env.db)
     expect(w.env.spool.entries.filter((e) => e.kind === 'sign' && e.event_id === a[0]!.id)).toHaveLength(1)
     expect(body(await w.ceo('GET', `/specs/${spec.id}`))).toMatchObject({ status: 'signed', signature: { method: 'session', signatureValid: true } })
   })

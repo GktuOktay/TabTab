@@ -137,7 +137,7 @@ describe('REQ-16 bildirim', () => {
   it('arşivli proje için yeni bildirim üretilmez; sayaç/liste arşivlide gizli, projesiz kalır; arşivden çıkınca okunmamışlar geri gelir', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    const mk = (title: string, projectId: string | null) => asSystem(() => nt.notify({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) }))
+    const mk = (title: string, projectId: string | null) => asSystem(() => nt.notifyAsync({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) }))
     await mk('canli', s.live.id)
     await mk('arsiv-once', s.arch.id)
     await mk('projesiz', null)
@@ -158,7 +158,7 @@ describe('REQ-16 bildirim', () => {
   it('tek proje adlandırılıp arşivliyse CEO sayacı gösterir; çok projeli süzgeç gizli kalır', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    await asSystem(() => nt.notify({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id }))
+    await asSystem(() => nt.notifyAsync({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id }))
     await s.archive()
     const ceo: Principal = { kind: 'ceo' }
     expect((await asSystem(() => nt.countersAsync(ceo, [s.arch.id]))).notifications).toBe(1)

@@ -5,6 +5,7 @@ import { asSystem } from '../helpers.js'
 import { body, problem } from '../work/env.js'
 import { recEnv, type RecEnv } from '../records/env.js'
 import { asyncOf } from '../../src/db/async.js'
+import { inTx } from '../audit/helpers.js'
 
 // spec 0020 CB-1 (GET /audit süzgeç, q, sort, imleç), CB-2 (GET /audit/facets), PB-1 (ajan yalnız kendini görür, müşteri 404).
 
@@ -13,13 +14,11 @@ afterEach(async () => w?.close())
 
 type Seed = { actor?: string; action: string; summary?: string; at?: string }
 const seed = (rows: Seed[]): Promise<void> =>
-  asSystem(() => {
-    w.env.db.transaction(() => {
+  inTx(w.env.db, async () => {
       for (const r of rows) {
         if (r.at) w.env.clock.set(r.at)
-        w.env.audit.append({ principal: r.actor ? { kind: 'agent', agentId: r.actor, tokenId: 't', scopes: [], projects: [] } : { kind: 'ceo' }, action: r.action, recordType: 'issue', recordId: 'i1', summary: r.summary ?? 'özet' })
+        await w.env.audit.appendAsync({ principal: r.actor ? { kind: 'agent', agentId: r.actor, tokenId: 't', scopes: [], projects: [] } : { kind: 'ceo' }, action: r.action, recordType: 'issue', recordId: 'i1', summary: r.summary ?? 'özet' })
       }
-    })()
   })
 const get = async (path: string, who: { req: (m: 'GET', p: string) => ReturnType<RecEnv['ceo']> } = { req: (m, p) => w.ceo(m, p) }) => who.req('GET', path)
 const seqs = (r: { json(): unknown }): number[] => (r.json() as { items: Array<{ seq: number }> }).items.map((i) => i.seq)

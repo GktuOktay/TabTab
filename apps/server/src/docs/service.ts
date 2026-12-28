@@ -499,7 +499,7 @@ export class DocsService {
     const row: ProposalRow = { id: this.d.ids.next('pr'), record_type: kind, record_id: recordId, base_version: base, body, summary, status: 'pending', source, source_sha: sourceSha, by, at: this.nowIso(), decided_at: null, decided_version: null }
     await this.store.insertProposal(row)
     await tx.audit({ action: kind === 'document' ? 'proposeDocChange' : 'proposeDiagramChange', recordType: kind, recordId, ...auditDiff(null, { proposalId: row.id, baseVersion: base, bytes: body.length, source }), summary: `${key} için öneri (${source})` })
-    this.d.notifications.notify({ event: 'info', title: `Değişiklik önerisi: ${key}`, meta: `${by} · ${source === 'repo' ? 'repo çakışması' : 'öneri'}`, projectId, record: { type: kind, id: recordId, visibility }, toPath: kind === 'document' ? `/belgeler/${recordId}` : '/mimari', internalTitle: true })
+    await this.d.notifications.notifyAsync({ event: 'info', title: `Değişiklik önerisi: ${key}`, meta: `${by} · ${source === 'repo' ? 'repo çakışması' : 'öneri'}`, projectId, record: { type: kind, id: recordId, visibility }, toPath: kind === 'document' ? `/belgeler/${recordId}` : '/mimari', internalTitle: true })
     return row
   }
 

@@ -72,7 +72,7 @@ describe('KA-16 zincir doğrulama', () => {
     expect(res.detail).toMatchObject({ ok: false, brokenAtSeq: 7, reason: 'hash', verifiedSeq: 6 })
     const row = e.db.prepare("SELECT result FROM job_run WHERE id = ?").get(res.id)
     expect(row).toEqual({ result: 'failed' })
-    const urgent = notifications.list({ kind: 'ceo' }).filter((n) => n.urgent)
+    const urgent = (await notifications.list({ kind: 'ceo' })).filter((n) => n.urgent)
     expect(urgent).toHaveLength(1)
     expect(urgent[0]).toMatchObject({ kind: 'bildirim', tone: 'danger', visibility: 'internal' })
     expect(logs.some((l) => l.level === 'error' && l.job === JOB_AUDIT_INCREMENTAL)).toBe(true)
@@ -176,7 +176,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
     const res = (await r.runJob(JOB_AUDIT_INCREMENTAL))!
     expect(res.result).toBe('failed')
     expect(res.detail).toMatchObject({ ok: false, anchors: { ok: false } })
-    expect(notifications.list({ kind: 'ceo' })[0]).toMatchObject({ urgent: true })
+    expect((await notifications.list({ kind: 'ceo' }))[0]).toMatchObject({ urgent: true })
   })
 
   it('kaydı silinmiş DB: çapadaki seq son seq’ten büyük => alarm', async () => {

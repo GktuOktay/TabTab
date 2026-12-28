@@ -23,6 +23,7 @@ import { NotificationService } from '../../src/notifications/service.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { memoryLogger } from '../helpers.js'
 import { asyncOf } from '../../src/db/async.js'
+import { inTx } from './helpers.js'
 
 // Kabul edilen kayıp testlerinin ortak dünyası: gerçek BackupService, restoreBackup, dosya spool'u ve GERÇEK toplayıcı betiği. Uydurma veri.
 
@@ -79,12 +80,17 @@ export function world() {
   const boot = openDatabase(p.db)
   migrate(boot)
   boot.close()
-  const write = (n: number, tag = 's'): void =>
-    withDb((db, audit) =>
-      db.transaction(() => {
-        for (let i = 0; i < n; i++) audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
-      })(),
-    )
+  const write = async (n: number, tag = 's'): Promise<void> => {
+    const db = openDatabase(p.db)
+    try {
+      const audit = new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
+      await inTx(db, async () => {
+        for (let i = 0; i < n; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
+      })
+    } finally {
+      db.close()
+    }
+  }
   const anchor = async (): Promise<void> => {
     const db = openDatabase(p.db)
     try {
@@ -154,7 +160,7 @@ export const ALARM = { job: 'failed', ready: false }
 /** Yedek seq 0, çapa seq 1 (CB-10'un çıkış durumu). */
 export async function lossy(w: World, kind: 'full' | 'db' = 'full'): Promise<string> {
   const b = await w.backup(kind)
-  w.write(1)
+  await w.write(1)
   await w.anchor()
   w.collect()
   return b
@@ -179,7 +185,7 @@ export async function runSeed(seed: number): Promise<SeedRun> {
   const slow = seed % 3 === 0 // toplayıcı uzun süre kapalı
   const problems: string[] = []
   const w = world()
-  w.write(2)
+  await w.write(2)
   await w.anchor()
   w.collect()
   const bk: string[] = [await w.backup()]
@@ -188,7 +194,7 @@ export async function runSeed(seed: number): Promise<SeedRun> {
     const o = rnd(10)
     if (o < 3) {
       const k = 1 + rnd(5)
-      w.write(k)
+      await w.write(k)
       trace.push('w' + k)
     } else if (o < 5) {
       await w.anchor()
@@ -241,7 +247,7 @@ export async function runSeed(seed: number): Promise<SeedRun> {
   const c = await w.check()
   if (c.job !== 'ok' || !c.ready) problems.push(`kalıcı alarm (${c.job}, hazır=${c.ready}) ${JSON.stringify(mismatches(w))}`)
   else {
-    w.write(1)
+    await w.write(1)
     const n = await w.backup()
     try {
       await w.restore(n, {})

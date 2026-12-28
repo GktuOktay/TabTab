@@ -30,7 +30,7 @@ function env(test: AsyncDbTestOptions = {}) {
   t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   const clock = domainClock(fakeClock())
   const ids = ulidIdGen(() => 0)
-  const events = new EventService(t.db, clock, ids)
+  const events = new EventService(t.adb, clock, ids, t.db)
   const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
   return {
     ...t,
@@ -90,7 +90,7 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
   K6: async (e) => {
     const seen: unknown[] = []
     e.events.subscribe(() => seen.push(currentAuthority()))
-    await sys(() => e.adb.tx(async () => { e.events.record({ type: 'issue.updated' } as Parameters<EventService['record']>[0]); await e.add('a') }))
+    await sys(() => e.adb.tx(async () => { await e.events.recordAsync({ type: 'issue.updated' } as Parameters<EventService['recordAsync']>[0]); await e.add('a') }))
     expect(seen).toEqual([null])
   },
 }

@@ -3,7 +3,7 @@ import { verifyAuditChain, GENESIS_HASH } from '@tabtab/domain'
 import { triggerAbortCode } from '../../src/audit/service.js'
 import { verifyChain } from '../../src/audit/verify.js'
 import { asSystem } from '../helpers.js'
-import { auditEnv, CEO } from './helpers.js'
+import { auditEnv, CEO, inTx } from './helpers.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -29,24 +29,24 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     expect(e.audit.tail()).toEqual({ seq: 5, hash: rows[4]!.hash })
   })
 
-  it('append işlem dışında reddedilir; appendDenied işlem içinde reddedilir', () => {
+  it('append işlem dışında reddedilir; appendDenied işlem içinde reddedilir', async () => {
     const e = env()
-    expect(() => e.audit.append({ principal: CEO, action: 'a', recordType: 't', recordId: 'r', summary: 's' })).toThrow(/işlem/)
-    e.db.transaction(() => {
-      expect(() => e.audit.appendDenied(e.deniedInput())).toThrow(/ayrı işlem/)
-    })()
+    await expect(asSystem(() => e.audit.appendAsync({ principal: CEO, action: 'a', recordType: 't', recordId: 'r', summary: 's' }))).rejects.toThrow(/işlem/)
+    await inTx(e.db, async () => {
+      await expect(e.audit.appendDeniedAsync(e.deniedInput())).rejects.toThrow(/ayrı işlem/)
+    })
   })
 
-  it('ok satırı eylemle birlikte geri alınır; denied satırı ayrı işlemde kalır (§20.5)', () => {
+  it('ok satırı eylemle birlikte geri alınır; denied satırı ayrı işlemde kalır (§20.5)', async () => {
     const e = env()
-    expect(() =>
-      e.db.transaction(() => {
-        e.audit.append({ principal: CEO, action: 'createIssue', recordType: 'issue', recordId: 'i1', summary: 'ok' })
+    await expect(
+      inTx(e.db, async () => {
+        await e.audit.appendAsync({ principal: CEO, action: 'createIssue', recordType: 'issue', recordId: 'i1', summary: 'ok' })
         throw new Error('kural ihlali')
-      })(),
-    ).toThrow('kural ihlali')
+      }),
+    ).rejects.toThrow('kural ihlali')
     expect(e.audit.tail()).toBeNull()
-    const d = e.audit.appendDenied(e.deniedInput())
+    const d = await asSystem(() => e.audit.appendDeniedAsync(e.deniedInput()))
     expect(d).toMatchObject({ result: 'denied', actorId: 'spec-critic', tokenId: 'tk1', reason: 'yetki yok', seq: 1 })
     expect(JSON.parse(d!.payloadJson!)).toEqual({ code: 'forbidden' })
     expect(e.db.inTransaction).toBe(false)
@@ -56,27 +56,30 @@ describe('T-8 denetim servisi: hash zinciri', () => {
   it('denied zincire doğru bağlanır (ok + denied karışık)', async () => {
     const e = env()
     await e.write(2)
-    e.audit.appendDenied(e.deniedInput())
+    await asSystem(() => e.audit.appendDeniedAsync(e.deniedInput()))
     await e.write(1)
     expect(verifyChain(e.db)).toMatchObject({ ok: true, count: 4 })
+    // Aynı anda gelen redler: son halka her birinin kendi yazma işleminde okunur.
+    await asSystem(() => Promise.all([e.audit.appendDeniedAsync(e.deniedInput(1)), e.audit.appendDeniedAsync(e.deniedInput(2))]))
+    expect(verifyChain(e.db)).toMatchObject({ ok: true, count: 6 })
   })
 
-  it('denied payload yalnız alan yolu ve kod taşır, değer taşımaz (K-13)', () => {
+  it('denied payload yalnız alan yolu ve kod taşır, değer taşımaz (K-13)', async () => {
     const e = env()
-    const row = e.audit.appendDenied({
+    const row = await asSystem(() => e.audit.appendDeniedAsync({
       ...e.deniedInput(),
       deny: { ok: false, status: 422, code: 'validation_failed', reason: 'geçersiz', fields: [{ path: 'title', code: 'required' }] },
-    })
+    }))
     expect(JSON.parse(row!.payloadJson!)).toEqual({ code: 'validation_failed', fields: [{ path: 'title', code: 'required' }] })
   })
 
   it('sel: 50 redden sonra tek deniedBurst satırı, kalanı bastırılır, pencere kapanınca özet', async () => {
     const e = env()
-    for (let i = 0; i < 50; i++) e.audit.appendDenied(e.deniedInput(i))
+    for (let i = 0; i < 50; i++) await asSystem(() => e.audit.appendDeniedAsync(e.deniedInput(i)))
     expect(e.db.prepare("SELECT count(*) c FROM audit_event WHERE action='updateIssue'").get()).toEqual({ c: 50 })
     // 51. satır sınırı aşmaz (>50 koşulu); 52. ve sonrası özetlenir
-    e.audit.appendDenied(e.deniedInput(50))
-    for (let i = 51; i < 60; i++) e.audit.appendDenied(e.deniedInput(i))
+    await asSystem(() => e.audit.appendDeniedAsync(e.deniedInput(50)))
+    for (let i = 51; i < 60; i++) await asSystem(() => e.audit.appendDeniedAsync(e.deniedInput(i)))
     const bursts = e.db.prepare("SELECT count(*) c FROM audit_event WHERE action='deniedBurst'").get() as { c: number }
     expect(bursts.c).toBe(1)
     const total = (e.db.prepare('SELECT count(*) c FROM audit_event').get() as { c: number }).c
@@ -117,11 +120,9 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     expect(triggerAbortCode(new Error('audit_append_only'))).toBeNull()
   })
 
-  it('redact: gizli alanlar before/after/payload içinde [gizli] olur', () => {
+  it('redact: gizli alanlar before/after/payload içinde [gizli] olur', async () => {
     const e = env()
-    e.db.transaction(() => {
-      e.audit.append({ principal: CEO, action: 'createToken', recordType: 'token', recordId: 't1', summary: 's', after: { token: 'tt_agent_secret', label: 'x' }, payload: { enrollCode: 'abc' } })
-    })()
+    await inTx(e.db, () => e.audit.appendAsync({ principal: CEO, action: 'createToken', recordType: 'token', recordId: 't1', summary: 's', after: { token: 'tt_agent_secret', label: 'x' }, payload: { enrollCode: 'abc' } }))
     const r = e.audit.range(0, 1)[0]!
     expect(r.after).toBe('{"label":"x","token":"[gizli]"}')
     expect(r.payloadJson).toBe('{"enrollCode":"[gizli]"}')
