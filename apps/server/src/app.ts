@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import fastifyStatic from '@fastify/static'
@@ -73,7 +74,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.addHook('preClose', async () => {
     for (const res of inFlight) {
       if (!res.headersSent) res.setHeader('connection', 'close')
-      else res.once('finish', () => res.req.socket.end())
+      // `inject` ile gelen istekte yuva sahtedir, `end` taşımaz.
+      else res.once('finish', () => (res.req.socket as Partial<Socket>).end?.())
     }
   })
 
