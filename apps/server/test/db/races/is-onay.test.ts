@@ -107,6 +107,12 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     await expect(asSystem(async () => repo.update('issue', id, {}, '2026-01-01', rowVersion + 1))).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
   })
 
+  it('satır sürümü tutmayan proje yazması 409 alır', async () => {
+    const repo = new WorkRepo(w.env.db)
+    const { version } = w.env.db.prepare('SELECT version FROM project WHERE id = ?').get(projectId) as { version: number }
+    await expect(asSystem(() => repo.update('project', projectId, {}, '2026-01-01', version + 1))).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
+  })
+
   it('Y4: paralel açılan 10 iş 10 ayrı, ardışık numara alır', async () => {
     const codes = await together(10, (n) => w.ceo('POST', '/issues', { body: { projectId, title: `iş ${n}` } }))
     expect(codes).toEqual(Array(10).fill(201))
