@@ -10,7 +10,7 @@ import { asAsync, runInContext, type SqliteAsyncDb } from '../../../src/db/async
 import type { Db } from '../../../src/db/connection.js'
 import { FileStore } from '../../../src/files/store.js'
 import { AppError } from '../../../src/http/problem.js'
-import { mapDecision, mapDecisionAsync, mapQuestion, mapQuestionAsync } from '../../../src/questions/mappers.js'
+import { mapDecisionAsync, mapQuestionAsync } from '../../../src/questions/mappers.js'
 import { QuestionRepo, type DecisionRow, type QuestionRow } from '../../../src/questions/repo.js'
 import { loadAgg, loadAggAsync } from '../../../src/specs/model.js'
 import { SpecRepo, type SpecRow } from '../../../src/specs/repo.js'
@@ -285,10 +285,18 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     const questions = new QuestionRepo(w.env.db)
     const rows = w.env.db.prepare('SELECT * FROM question ORDER BY key').all() as QuestionRow[]
     expect(rows).toHaveLength(2)
+    const opts = [{ label: 'SQLite', pros: 'basit', cons: 'tek yazıcı' }, { label: 'PostgreSQL', pros: 'ölçek', cons: 'işletme' }]
+    const answered = { key: 'SR-S1', title: 'Hangi veritabanı?', status: 'converted', rowVersion: 3, body: 'Bağlam', options: opts, answer: { comment: 'tamam', by: 'ceo' }, answerSeq: 1, comments: [], draft: null }
+    const open = { key: 'SR-S2', title: 'açık soru', status: 'open', rowVersion: 1, options: [{ label: 'a', pros: 'x', cons: 'y' }, { label: 'b', pros: 'x', cons: 'y' }], answer: null, decisionId: null, comments: [], draft: null }
+    const decision = { key: 'SR-D1', status: 'accepted', kind: 'karar', context: 'Bağlam', options: [{ label: 'SQLite', summary: 'Artı: basit. Eksi: tek yazıcı.' }, { label: 'PostgreSQL', summary: 'Artı: ölçek. Eksi: işletme.' }], criteria: ['Artı · SQLite: basit', 'Eksi · SQLite: tek yazıcı', 'Artı · PostgreSQL: ölçek', 'Eksi · PostgreSQL: işletme'], rationale: 'tamam', sourceQuestionKey: 'SR-S1', comments: [] }
     for (const scope of [Scope.of(ceo), Scope.of(outsider)]) {
-      for (const r of rows) expect(await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, r)).toEqual(mapQuestion(questions, repo, scope, r))
+      const [first, second] = [await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[0]!), await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[1]!)]
+      expect(first).toMatchObject(answered)
+      expect(second).toMatchObject(open)
       const d = w.env.db.prepare('SELECT * FROM decision').get() as DecisionRow
-      expect(await mapDecisionAsync(asAsync(questions), asAsync(repo), scope, d)).toEqual(mapDecision(questions, repo, scope, d))
+      const mapped = await mapDecisionAsync(asAsync(questions), asAsync(repo), scope, d)
+      expect(mapped).toMatchObject(decision)
+      expect([first.decisionId, mapped.sourceQuestionId, mapped.chosenOptionId]).toEqual([d.id, rows[0]!.id, mapped.options[0]!.id])
     }
   })
 

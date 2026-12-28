@@ -73,18 +73,20 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
 
   // question_clarification.seq tamsayı birincil anahtardır: oraya boş dize yazılamaz.
   const clar = values.filter((v) => v !== '')
-  it.each(values.flatMap((a) => clar.map((c) => [a, c] as const)))('en büyük cevap sırası: cevap=%j netleştirme=%j', (a, c) => {
+  it.each(values.flatMap((a) => clar.map((c) => [a, c] as const)))('en büyük cevap sırası: cevap=%j netleştirme=%j', async (a, c) => {
     // NOT NULL sütuna NULL yazılamaz: null = satır yok.
     if (a !== null) db.prepare("INSERT INTO question_answer (question_id, seq, by, at) VALUES ('q1', ?, 'ceo', ?)").run(a, NOW)
     if (c !== null) db.prepare("INSERT INTO question_clarification (seq, question_id, comment_id, at) VALUES (?, 'q2', 'm', ?)").run(c + 1, 'x')
     const today = db.prepare('SELECT MAX(COALESCE((SELECT MAX(seq) FROM question_answer), 0), COALESCE((SELECT MAX(seq) FROM question_clarification), 0)) AS m').get() as { m: unknown }
-    expect(new QuestionRepo(db).maxAnswerSeq()).toBe(today.m)
+    expect(await new QuestionRepo(db).maxAnswerSeq()).toBe(today.m)
   })
 
-  it('imleçler yalnız ileri gider; NULL reddedilir', () => {
+  it('imleçler yalnız ileri gider; NULL reddedilir', async () => {
     const repo = new QuestionRepo(db)
-    expect([5, 3, 5, 9].map((n) => repo.ackCursor('a', n))).toEqual([5, 5, 5, 9])
-    expect(() => repo.ackCursor('a', null as unknown as number)).toThrow(/NOT NULL/)
+    const acked: number[] = []
+    for (const n of [5, 3, 5, 9]) acked.push(await repo.ackCursor('a', n))
+    expect(acked).toEqual([5, 5, 5, 9])
+    await expect(repo.ackCursor('a', null as unknown as number)).rejects.toThrow(/NOT NULL/)
 
     const [sql] = sourceSql('chat/service.ts', 'chat_read_cursor')
     const read = (): unknown => (db.prepare('SELECT last_seq AS s FROM chat_read_cursor').get() as { s: unknown }).s
