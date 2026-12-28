@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net'
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AuthStatus } from '@tabtab/api-contract'
 import { ADMIN, identityEnv, type Env } from './env.js'
@@ -114,7 +115,7 @@ describe('AC-9 WebAuthn değişmez', () => {
   it('clientData.origin loopback varyantı: Origin denetimi geçer, WebAuthn reddi 401', async () => {
     await local()
     const auth = new FakeAuthenticator({ origin: LOCAL, rpId: 'localhost' })
-    const { code: enrollCode } = env.services.codes.issue('enroll')
+    const { code: enrollCode } = await asSystem(() => env.services.codes.issue('enroll'))
     const o = await env.req('POST', '/auth/register/options', { origin: LOCAL, headers: { host: 'localhost:7300' }, body: { enrollCode } })
     const reg = o.json() as { nonce: string; options: { challenge: string } }
     const v = await env.req('POST', '/auth/register/verify', { origin: LOCAL, headers: { host: 'localhost:7300' }, body: { nonce: reg.nonce, attestation: auth.attestation(reg.options.challenge) } })

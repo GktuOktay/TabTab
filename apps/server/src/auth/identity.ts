@@ -1,6 +1,7 @@
 import { credChallenge, type Clock as DomainClock, type IdGen, type Principal } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { constraintError } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
@@ -79,52 +80,58 @@ export class IdentityService {
     d.sign.register('credential', (req) => this.credentialSubject(req))
   }
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private get sessions(): Async<SessionService> {
+    return asAsync(this.d.sessions)
+  }
+
   /* ---------- passkey deposu ---------- */
 
-  private activeRows(): CredRow[] {
-    return this.d.db.prepare('SELECT id, public_key, sign_count, transports, label, created_at, last_used_at FROM webauthn_credential WHERE revoked_at IS NULL ORDER BY created_at, id').all() as CredRow[]
+  private async activeRows(): Promise<CredRow[]> {
+    return (await this.db.all('SELECT id, public_key, sign_count, transports, label, created_at, last_used_at FROM webauthn_credential WHERE revoked_at IS NULL ORDER BY created_at, id')) as CredRow[]
   }
 
-  activeCredentialCount(): number {
-    return (this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
+  async activeCredentialCount(): Promise<number> {
+    return ((await this.db.get('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL')) as { c: number }).c
   }
 
-  activeIds(): string[] {
-    return this.activeRows().map((r) => r.id)
+  async activeIds(): Promise<string[]> {
+    return (await this.activeRows()).map((r) => r.id)
   }
 
-  isKnownCredential(id: string): boolean {
-    return this.d.db.prepare('SELECT 1 FROM webauthn_credential WHERE id = ? AND revoked_at IS NULL').get(id) !== undefined
+  async isKnownCredential(id: string): Promise<boolean> {
+    return (await this.db.get('SELECT 1 FROM webauthn_credential WHERE id = ? AND revoked_at IS NULL', [id])) !== undefined
   }
 
-  private stored(id: string): StoredCredential | null {
-    const r = this.d.db.prepare('SELECT id, public_key, sign_count, transports FROM webauthn_credential WHERE id = ? AND revoked_at IS NULL').get(id) as Pick<CredRow, 'id' | 'public_key' | 'sign_count' | 'transports'> | undefined
+  private async stored(id: string): Promise<StoredCredential | null> {
+    const r = (await this.db.get('SELECT id, public_key, sign_count, transports FROM webauthn_credential WHERE id = ? AND revoked_at IS NULL', [id])) as Pick<CredRow, 'id' | 'public_key' | 'sign_count' | 'transports'> | undefined
     return r ? { id: r.id, publicKey: r.public_key, signCount: r.sign_count, transports: r.transports ? (JSON.parse(r.transports) as string[]) : [] } : null
   }
 
-  list(): CredentialView[] {
-    return this.activeRows().map((r) => ({ id: r.id, label: r.label ?? 'Passkey', createdAt: r.created_at, lastUsedAt: r.last_used_at, deviceType: deviceTypeOf(r.transports) }))
+  async list(): Promise<CredentialView[]> {
+    return (await this.activeRows()).map((r) => ({ id: r.id, label: r.label ?? 'Passkey', createdAt: r.created_at, lastUsedAt: r.last_used_at, deviceType: deviceTypeOf(r.transports) }))
   }
 
   /** `PATCH /credentials/{id}` (C+W): yalnız ad değişir; denetlenir, oturumlar düşmez. */
-  rename(id: string, label: string, principal: Principal, ctx: RequestCtx): CredentialView {
+  async rename(id: string, label: string, principal: Principal, ctx: RequestCtx): Promise<CredentialView> {
     const name = label.trim()
-    this.d.db
-      .transaction(() => {
-        if (!this.isKnownCredential(id)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
-        this.d.db.prepare('UPDATE webauthn_credential SET label = ? WHERE id = ?').run(name, id)
-        this.d.audit.append({ principal, action: 'renameCredential', recordType: 'credential', recordId: id, summary: 'Passkey adı değiştirildi', requestId: ctx.requestId, payload: {} })
-      })
-      .immediate()
-    return this.list().find((c) => c.id === id)!
+    await this.db.tx(async () => {
+      if (!(await this.isKnownCredential(id))) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
+      await this.db.run('UPDATE webauthn_credential SET label = ? WHERE id = ?', [name, id])
+      await this.d.audit.appendAsync({ principal, action: 'renameCredential', recordType: 'credential', recordId: id, summary: 'Passkey adı değiştirildi', requestId: ctx.requestId, payload: {} })
+    })
+    return (await this.list()).find((c) => c.id === id)!
   }
 
-  recoveryReviewPending(): boolean {
-    return (this.d.db.prepare("SELECT recovery_review_at AS r FROM ceo_user WHERE id = 'ceo'").get() as { r: string | null } | undefined)?.r != null
+  async recoveryReviewPending(): Promise<boolean> {
+    return ((await this.db.get("SELECT recovery_review_at AS r FROM ceo_user WHERE id = 'ceo'")) as { r: string | null } | undefined)?.r != null
   }
 
-  dismissRecoveryReview(): void {
-    this.d.db.prepare("UPDATE ceo_user SET recovery_review_at = NULL WHERE id = 'ceo'").run()
+  async dismissRecoveryReview(): Promise<void> {
+    await this.db.run("UPDATE ceo_user SET recovery_review_at = NULL WHERE id = 'ceo'")
   }
 
   /* ---------- bağlı assertion (imza, onay, token, passkey işlemleri) ---------- */
@@ -132,7 +139,7 @@ export class IdentityService {
   /**
    * Oturuma bağlı challenge'ı yakar, DB'deki alanlardan yeniden hesaplar ve assertion'ı doğrular (§20.11). Hata her zaman
    * `422 assertion_invalid` (nonce kullanılmış/süresi geçmiş/başka konu, challenge uyuşmazlığı, imza, type/origin/crossOrigin/UV,
-   * signCount). Başarıda passkey sayacı güncellenir. T-20 imza ve onay uçları aynı yardımcıyı kullanır.
+   * signCount, ya da passkey artık etkin değil). Başarıda passkey sayacı güncellenir. T-20 imza ve onay uçları aynı yardımcıyı kullanır.
    */
   async verifyBound(a: {
     sessionId: string
@@ -144,29 +151,50 @@ export class IdentityService {
     recompute: (nonce: string, bind: Record<string, unknown> | null) => Uint8Array
     assertion: AssertionInput
   }): Promise<{ credentialId: string }> {
-    const row = this.d.challenges.consume(a.nonce, { purpose: a.purpose ?? 'sign', sessionId: a.sessionId, subjectType: a.subjectType, subjectId: a.subjectId })
+    const row = await this.d.challenges.consume(a.nonce, { purpose: a.purpose ?? 'sign', sessionId: a.sessionId, subjectType: a.subjectType, subjectId: a.subjectId })
     if (!row) throw assertionInvalid()
     const expected = b64url(a.recompute(a.nonce, row.bind))
     if (expected !== row.challenge) throw assertionInvalid()
-    const cred = this.stored(a.assertion.id)
+    const cred = await this.stored(a.assertion.id)
     if (!cred) throw assertionInvalid()
+    let newCounter: number
     try {
-      const { newCounter } = await this.d.webauthn.verifyAssertion(a.assertion, expected, cred)
-      this.d.db.prepare('UPDATE webauthn_credential SET sign_count = ?, last_used_at = ? WHERE id = ?').run(newCounter, this.d.clock.nowIso(), cred.id)
-      return { credentialId: cred.id }
+      ;({ newCounter } = await this.d.webauthn.verifyAssertion(a.assertion, expected, cred))
     } catch (e) {
       if (e instanceof AssertionError) {
-        this.onAssertionFailure(e, cred.id)
+        await this.onAssertionFailure(e, cred.id)
         throw assertionInvalid()
       }
       throw e
     }
+    if (!(await this.db.tx(() => this.advanceCounter(cred.id, newCounter), { aux: true }))) {
+      await this.onLostCounter(cred.id)
+      throw assertionInvalid()
+    }
+    return { credentialId: cred.id }
   }
 
-  private onAssertionFailure(e: AssertionError, credentialId: string): void {
+  /** Koşullu yazma: passkey hâlâ etkin ve sayaç ileri gidiyor (sayacı hep 0 olan passkey hariç). false: 0 satır. */
+  private async advanceCounter(id: string, counter: number): Promise<boolean> {
+    const r = await this.db.run('UPDATE webauthn_credential SET sign_count = ?, last_used_at = ? WHERE id = ? AND revoked_at IS NULL AND (sign_count < ? OR (sign_count = 0 AND ? = 0))', [counter, this.d.clock.nowIso(), id, counter, counter])
+    return r.changes === 1
+  }
+
+  /** `advanceCounter` 0 satır: passkey hâlâ etkinse sayaç başka doğrulamayla geçilmiştir (olası klon). */
+  private async onLostCounter(id: string): Promise<boolean> {
+    if (!(await this.isKnownCredential(id))) return false
+    await this.onAssertionFailure(new AssertionError('sign_count', 'signCount artmadı'), id)
+    return true
+  }
+
+  private async onAssertionFailure(e: AssertionError, credentialId: string): Promise<void> {
     this.d.logger.warn({ kind: e.kind, reason: e.message, credentialId }, 'webauthn assertion rejected')
-    if (e.kind === 'sign_count') {
-      this.d.notifications.notify({ event: 'audit_alarm', title: 'Passkey sayacı geriledi (olası klon)', meta: `Passkey ${credentialId.slice(0, 8)}…`, toPath: '/ayarlar/guvenlik' })
+    if (e.kind !== 'sign_count') return
+    try {
+      await this.db.tx(() => this.d.notifications.notifyAsync({ event: 'audit_alarm', title: 'Passkey sayacı geriledi (olası klon)', meta: `Passkey ${credentialId.slice(0, 8)}…`, toPath: '/ayarlar/guvenlik' }), { aux: true })
+    } catch (err) {
+      // Alarm yazılamazsa yanıt değişmez.
+      this.d.logger.error({ err }, 'clone alarm write failed')
     }
   }
 
@@ -178,13 +206,13 @@ export class IdentityService {
     let bind: Record<string, unknown> = {}
     let sessionId: string | undefined
     if ('enrollCode' in input) {
-      if (this.activeCredentialCount() > 0) throw unauthenticated('Registration code is not valid.')
-      const h = this.d.codes.find(input.enrollCode, 'enroll')
+      if ((await this.activeCredentialCount()) > 0) throw unauthenticated('Registration code is not valid.')
+      const h = await this.d.codes.find(input.enrollCode, 'enroll')
       if (!h) throw unauthenticated('Registration code is not valid.')
       subjectType = 'enroll'
       bind = { codeHash: h }
     } else if ('recoveryCode' in input) {
-      const h = this.d.codes.find(input.recoveryCode, 'recovery')
+      const h = await this.d.codes.find(input.recoveryCode, 'recovery')
       if (!h) throw unauthenticated('Recovery code is not valid.')
       subjectType = 'recovery'
       bind = { codeHash: h }
@@ -195,7 +223,7 @@ export class IdentityService {
       sessionId = principal.sessionId
     } else {
       if (principal?.kind !== 'ceo' || !principal.sessionId) throw unauthenticated('A signed-in session is required.')
-      await this.verifyBound({
+      const proof = await this.verifyBound({
         sessionId: principal.sessionId,
         nonce: input.nonce,
         subjectType: 'credential',
@@ -205,16 +233,17 @@ export class IdentityService {
       })
       subjectType = 'credential'
       sessionId = principal.sessionId
+      bind = { credentialId: proof.credentialId }
     }
-    const ch = this.d.challenges.create({ purpose: 'register', subjectType, bind, ...(sessionId ? { sessionId } : {}) })
-    const options = await this.d.webauthn.registrationOptions({ challenge: Buffer.from(ch.challenge, 'base64url'), displayName: 'CEO', excludeIds: this.activeIds() })
+    const ch = await this.d.challenges.create({ purpose: 'register', subjectType, bind, ...(sessionId ? { sessionId } : {}) })
+    const options = await this.d.webauthn.registrationOptions({ challenge: Buffer.from(ch.challenge, 'base64url'), displayName: 'CEO', excludeIds: await this.activeIds() })
     return { nonce: ch.nonce, options }
   }
 
   /** `register/verify`: kaydı tek işlemde yazar. İlk kurulumda oturum açar; kurtarma ve ek passkey'de açmaz. */
   async registerVerify(input: { nonce: string; attestation: AttestationInput }, principal: Principal | null, ctx: RequestCtx): Promise<{ credentialId: string; session?: CreatedSession }> {
     const sessionId = principal?.kind === 'ceo' ? (principal.sessionId ?? null) : null
-    const row = this.d.challenges.consume(input.nonce, { purpose: 'register', sessionId })
+    const row = await this.d.challenges.consume(input.nonce, { purpose: 'register', sessionId })
     if (!row) throw assertionInvalid()
     let cred
     try {
@@ -228,43 +257,44 @@ export class IdentityService {
     }
     const mode = row.subjectType as 'enroll' | 'recovery' | 'credential'
     const codeHash = typeof row.bind?.codeHash === 'string' ? row.bind.codeHash : null
+    const provedBy = typeof row.bind?.credentialId === 'string' ? row.bind.credentialId : null
     const now = this.d.clock.nowIso()
     const actor: Principal = { kind: 'ceo', ...(sessionId ? { sessionId } : {}) }
     let created: CreatedSession | undefined
 
     try {
-      this.d.db
-        .transaction(() => {
+      await this.db.tx(
+        async () => {
           if (mode === 'enroll') {
-            if (!codeHash || this.activeCredentialCount() > 0 || !this.d.codes.consume(codeHash, 'enroll')) throw new AppError(409, 'enroll_used', 'Enrollment code used', 'The registration code was already used or has expired.')
+            if (!codeHash || (await this.activeCredentialCount()) > 0 || !(await this.d.codes.consume(codeHash, 'enroll'))) throw new AppError(409, 'enroll_used', 'Enrollment code used', 'The registration code was already used or has expired.')
           } else if (mode === 'recovery') {
-            if (!codeHash || !this.d.codes.consume(codeHash, 'recovery')) throw new AppError(409, 'enroll_used', 'Recovery code used', 'The recovery code was already used or has expired.')
-          } else if (sessionId === null) {
+            if (!codeHash || !(await this.d.codes.consume(codeHash, 'recovery'))) throw new AppError(409, 'enroll_used', 'Recovery code used', 'The recovery code was already used or has expired.')
+          } else if (sessionId === null || (provedBy !== null && !(await this.isKnownCredential(provedBy)))) {
             throw assertionInvalid()
           }
-          this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
-          const label = `Passkey ${(this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential').get() as { c: number }).c + 1}`
-          this.d.db
-            .prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(cred.id, cred.publicKey, cred.signCount, JSON.stringify(cred.transports), cred.aaguid, label, now)
+          await this.db.run("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING", [now])
+          const label = `Passkey ${((await this.db.get('SELECT COUNT(*) AS c FROM webauthn_credential')) as { c: number }).c + 1}`
+          await this.db.run('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [cred.id, cred.publicKey, cred.signCount, JSON.stringify(cred.transports), cred.aaguid, label, now])
           const audit = (action: string, summary: string, p: Principal = actor) =>
-            this.d.audit.append({ principal: p, action, recordType: 'credential', recordId: cred.id, summary, requestId: ctx.requestId, payload: { mode } }, { anchor: true })
+            this.d.audit.appendAsync({ principal: p, action, recordType: 'credential', recordId: cred.id, summary, requestId: ctx.requestId, payload: { mode } }, { anchor: true })
           if (mode === 'enroll') {
-            audit('credentialRegistered', 'İlk passkey kaydedildi')
-            created = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
+            await audit('credentialRegistered', 'İlk passkey kaydedildi')
+            created = await this.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
           } else if (mode === 'recovery') {
             // Tüm oturumlar düşer; eski passkey'ler iptal edilmez ama CEO'ya gözden geçirme listesi gösterilir (§20.4).
-            const dropped = this.d.sessions.revokeAll()
-            this.d.db.prepare("UPDATE ceo_user SET recovery_review_at = ? WHERE id = 'ceo'").run(now)
-            this.d.audit.append({ principal: actor, action: 'recoveryUsed', recordType: 'credential', recordId: cred.id, summary: 'Kurtarma kodu kullanıldı; tüm oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
-            audit('credentialRegistered', 'Kurtarma ile yeni passkey kaydedildi')
-            this.d.notifications.notify({ event: 'recovery_used', title: 'Kurtarma kodu kullanıldı', meta: "Eski passkey'leri gözden geçirin", toPath: '/ayarlar/guvenlik' })
+            const dropped = await this.sessions.revokeAll()
+            await this.db.run("UPDATE ceo_user SET recovery_review_at = ? WHERE id = 'ceo'", [now])
+            await this.d.audit.appendAsync({ principal: actor, action: 'recoveryUsed', recordType: 'credential', recordId: cred.id, summary: 'Kurtarma kodu kullanıldı; tüm oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
+            await audit('credentialRegistered', 'Kurtarma ile yeni passkey kaydedildi')
+            await this.d.notifications.notifyAsync({ event: 'recovery_used', title: 'Kurtarma kodu kullanıldı', meta: "Eski passkey'leri gözden geçirin", toPath: '/ayarlar/guvenlik' })
           } else {
-            const dropped = this.d.sessions.revokeAll(sessionId ?? undefined)
-            this.d.audit.append({ principal: actor, action: 'addCredential', recordType: 'credential', recordId: cred.id, summary: 'Ek passkey eklendi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
+            const dropped = await this.sessions.revokeAll(sessionId ?? undefined)
+            await this.d.audit.appendAsync({ principal: actor, action: 'addCredential', recordType: 'credential', recordId: cred.id, summary: 'Ek passkey eklendi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
           }
-        })
-        .immediate()
+        },
+        // Nonce yandı: kullanıcı passkey'ini boşuna onaylamasın (süre sınıfı); yetki denetimi sürer.
+        { critical: true, cls: 'guvenlik' },
+      )
     } catch (e) {
       if (constraintError(e)?.kind === 'pk') throw assertionInvalid()
       throw e
@@ -276,47 +306,50 @@ export class IdentityService {
 
   /** `login/options`: keşfedilebilir (resident) credential; istemci bildiği credentialId'yi verirse yalnız onu önerir. */
   async loginOptions(credentialId?: string) {
-    const known = credentialId !== undefined && this.isKnownCredential(credentialId) ? [credentialId] : []
-    const ch = this.d.challenges.create({ purpose: 'login' })
+    const known = credentialId !== undefined && (await this.isKnownCredential(credentialId)) ? [credentialId] : []
+    const ch = await this.d.challenges.create({ purpose: 'login' })
     const options = await this.d.webauthn.authenticationOptions({ challenge: Buffer.from(ch.challenge, 'base64url'), allowIds: known })
     return { nonce: ch.nonce, options }
   }
 
   /** `login/verify`: her başarısızlık aynı `401` (oracle yok); tek istisna doğrulanmış imzayla gelen geri giden sayaç (§20.11). */
   async loginVerify(input: { nonce: string; assertion: AssertionInput }, previousSession: string | null, ctx: RequestCtx): Promise<CreatedSession> {
-    const row = this.d.challenges.consume(input.nonce, { purpose: 'login', sessionId: null })
+    const row = await this.d.challenges.consume(input.nonce, { purpose: 'login', sessionId: null })
     if (!row) throw unauthenticated()
-    const cred = this.stored(input.assertion.id)
+    const cred = await this.stored(input.assertion.id)
     if (!cred) throw unauthenticated()
     let newCounter: number
     try {
       ;({ newCounter } = await this.d.webauthn.verifyAssertion(input.assertion, row.challenge, cred))
     } catch (e) {
       if (e instanceof AssertionError) {
-        this.onAssertionFailure(e, cred.id)
+        await this.onAssertionFailure(e, cred.id)
         if (e.kind === 'sign_count') throw assertionInvalid()
         throw unauthenticated()
       }
       throw e
     }
-    const now = this.d.clock.nowIso()
-    return this.d.db
-      .transaction(() => {
-        this.d.db.prepare('UPDATE webauthn_credential SET sign_count = ?, last_used_at = ? WHERE id = ?').run(newCounter, now, cred.id)
-        if (previousSession) this.d.sessions.revoke(previousSession)
-        const s = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
-        this.d.audit.append({ principal: { kind: 'ceo' }, action: 'login', recordType: 'session', recordId: cred.id, summary: 'CEO girişi', requestId: ctx.requestId })
+    const session = await this.db.tx(
+      async () => {
+        if (!(await this.advanceCounter(cred.id, newCounter))) return null
+        if (previousSession) await this.sessions.revoke(previousSession)
+        const s = await this.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
+        await this.d.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'login', recordType: 'session', recordId: cred.id, summary: 'CEO girişi', requestId: ctx.requestId })
         return s
-      })
-      .immediate()
+      },
+      { critical: true, cls: 'guvenlik' },
+    )
+    if (session) return session
+    if (await this.onLostCounter(cred.id)) throw assertionInvalid()
+    throw unauthenticated()
   }
 
   /* ---------- passkey silme ---------- */
 
-  private credentialSubject(req: SignRequest) {
+  private async credentialSubject(req: SignRequest) {
     const add = req.subjectId === 'add'
     if (!add) {
-      if (!this.isKnownCredential(req.subjectId)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
+      if (!(await this.isKnownCredential(req.subjectId))) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
     }
     const credentialId = add ? undefined : req.subjectId
     return {
@@ -329,19 +362,21 @@ export class IdentityService {
   async deleteCredential(id: string, input: { nonce?: string | undefined; assertion?: unknown }, principal: Principal & { kind: 'ceo' }, ctx: RequestCtx): Promise<void> {
     if (!principal.sessionId) throw unauthenticated()
     const sessionId = principal.sessionId
-    await proveStep({
+    const proof = await proveStep({
       require: false,
       assertion: input.assertion,
       nonce: input.nonce,
       verify: (assertion, nonce) => this.verifyBound({ sessionId, nonce, subjectType: 'credential', subjectId: id, recompute: (n) => credChallenge({ action: 'remove', credentialId: id, nonce: n }), assertion }),
     })
-    this.d.db
-      .transaction(() => {
-        if (!this.isKnownCredential(id)) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
-        this.d.db.prepare('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?').run(this.d.clock.nowIso(), id)
-        const dropped = this.d.sessions.revokeAll(sessionId)
-        this.d.audit.append({ principal, action: 'deleteCredential', recordType: 'credential', recordId: id, summary: 'Passkey silindi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
-      })
-      .immediate()
+    await this.db.tx(
+      async () => {
+        if (!(await this.isKnownCredential(id))) throw new AppError(404, 'not_found', 'Not found', 'The credential does not exist.')
+        if (proof.method === 'passkey' && !(await this.isKnownCredential(proof.credentialId))) throw assertionInvalid()
+        await this.db.run('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', [this.d.clock.nowIso(), id])
+        const dropped = await this.sessions.revokeAll(sessionId)
+        await this.d.audit.appendAsync({ principal, action: 'deleteCredential', recordType: 'credential', recordId: id, summary: 'Passkey silindi; diğer oturumlar düştü', requestId: ctx.requestId, payload: { sessionsRevoked: dropped } }, { anchor: true })
+      },
+      { critical: true, ...(proof.method === 'passkey' ? { cls: 'guvenlik' as const } : {}) },
+    )
   }
 }

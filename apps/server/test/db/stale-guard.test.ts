@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { runInContext, setTrace } from '../../src/db/async.js'
 import { GitRepo } from '../../src/git/repo.js'
 import { identityEnv, type Env } from '../auth/env.js'
@@ -142,7 +143,7 @@ describe('koşullu yazma ile korunan satırların yarışları', () => {
     const env: Env = identityEnv()
     cleanup = env.close
     expect((await env.setupAdmin()).res.statusCode).toBe(200)
-    const { code } = env.services.password.issueResetCode()
+    const { code } = await asSystem(() => env.services.password.issueResetCode())
     const reset = (newPassword: string) => env.req('POST', '/auth/password/reset', { body: { code, newPassword } })
     const r = await Promise.all([reset('yepyeni-parola-55-incir'), reset('bir-baska-parola-66-nar')])
     expect(r.map((x) => x.statusCode).sort()).toEqual([200, 401])

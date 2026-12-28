@@ -1,4 +1,5 @@
 // Spec 0030 F1-T4: auth, agentwork ve setup sorgularının çevrimi davranışı değiştirmez.
+import { asSystem } from '../../helpers.js'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FakeAuthenticator } from '../../auth/fake-authenticator.js'
@@ -77,7 +78,7 @@ describe('passkey kaydı: kısıt hataları', () => {
     env = identityEnv()
     const { auth } = await env.enroll()
     prepare(env)
-    const { code } = env.services.codes.issue('recovery')
+    const { code } = await asSystem(() => env.services.codes.issue('recovery'))
     const o = (await env.req('POST', '/auth/register/options', { body: { recoveryCode: code } })).json() as OptionsBody
     const who = second === 'same' ? auth : second
     return env.req('POST', '/auth/register/verify', { body: { nonce: o.nonce, attestation: who.attestation(o.options.challenge) } })

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Clock as DomainClock } from '@tabtab/domain'
+import { asyncOf, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { b64url } from './crypto.js'
 
@@ -58,36 +59,40 @@ interface Raw {
 
 export class ChallengeService {
   constructor(
-    private readonly db: Db,
+    private readonly conn: Db,
     private readonly clock: DomainClock,
   ) {}
 
-  create(i: CreateChallenge): { nonce: string; challenge: string; expiresAt: string } {
+  private get db(): AsyncDb {
+    return asyncOf(this.conn)
+  }
+
+  async create(i: CreateChallenge): Promise<{ nonce: string; challenge: string; expiresAt: string }> {
     const nonce = b64url(randomBytes(16))
     const bytes = i.challenge ? i.challenge(nonce) : randomBytes(32)
     const challenge = b64url(bytes)
     const now = this.clock.nowIso()
     const expiresAt = new Date(Date.parse(now) + CHALLENGE_TTL_MS).toISOString()
-    this.db.transaction(() => {
-      if (i.sessionId === undefined) this.capUnauth(now)
-      this.db
-        .prepare(
+    await this.db.tx(
+      async () => {
+        if (i.sessionId === undefined) await this.capUnauth(now)
+        await this.db.run(
           `INSERT INTO webauthn_challenge (nonce, purpose, subject_type, subject_id, version_n, body_hash, challenge, session_id, bind_json, created_at, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [nonce, i.purpose, i.subjectType ?? null, i.subjectId ?? null, i.versionN ?? null, i.bodyHash ?? null, challenge, i.sessionId ?? null, i.bind ? JSON.stringify(i.bind) : null, now, expiresAt],
         )
-        .run(nonce, i.purpose, i.subjectType ?? null, i.subjectId ?? null, i.versionN ?? null, i.bodyHash ?? null, challenge, i.sessionId ?? null, i.bind ? JSON.stringify(i.bind) : null, now, expiresAt)
-    }).immediate()
+      },
+      { aux: true },
+    )
     return { nonce, challenge, expiresAt }
   }
 
   /** Açık (kullanılmamış, süresi geçmemiş) kimliksiz challenge sayısı 200'ü aşmaz; en eskiler silinir (§8.3, B-13). */
-  private capUnauth(nowIso: string): void {
-    const open = this.db.prepare('SELECT COUNT(*) AS c FROM webauthn_challenge WHERE session_id IS NULL AND used_at IS NULL AND expires_at > ?').get(nowIso) as { c: number }
+  private async capUnauth(nowIso: string): Promise<void> {
+    const open = (await this.db.get('SELECT COUNT(*) AS c FROM webauthn_challenge WHERE session_id IS NULL AND used_at IS NULL AND expires_at > ?', [nowIso])) as { c: number }
     const excess = open.c - (OPEN_UNAUTH_CAP - 1)
     if (excess > 0) {
-      this.db
-        .prepare('DELETE FROM webauthn_challenge WHERE nonce IN (SELECT nonce FROM webauthn_challenge WHERE session_id IS NULL AND used_at IS NULL AND expires_at > ? ORDER BY created_at, nonce LIMIT ?)')
-        .run(nowIso, excess)
+      await this.db.run('DELETE FROM webauthn_challenge WHERE nonce IN (SELECT nonce FROM webauthn_challenge WHERE session_id IS NULL AND used_at IS NULL AND expires_at > ? ORDER BY created_at, nonce LIMIT ?)', [nowIso, excess])
     }
   }
 
@@ -95,9 +100,15 @@ export class ChallengeService {
    * Nonce'u atomik olarak yakar (tek kullanım). Süresi geçmiş/kullanılmış/başka amaç-oturum-konu için null.
    * Beklenti uyuşmazlığında da nonce yanmış kalır (deneme tekrar edilemez).
    */
-  consume(nonce: string, expect: ConsumeExpect): ChallengeRow | null {
-    const now = this.clock.nowIso()
-    const r = this.db.prepare('UPDATE webauthn_challenge SET used_at = ? WHERE nonce = ? AND used_at IS NULL AND expires_at > ? RETURNING *').get(now, nonce, now) as Raw | undefined
+  async consume(nonce: string, expect: ConsumeExpect): Promise<ChallengeRow | null> {
+    // Kendi kısa işlemi: imza doğrulamasından önce COMMIT olur; yardımcı yazma sayılır (asıl yazma yetkiyi yine sorar).
+    const r = (await this.db.tx(
+      async () => {
+        const now = this.clock.nowIso()
+        return this.db.get('UPDATE webauthn_challenge SET used_at = ? WHERE nonce = ? AND used_at IS NULL AND expires_at > ? RETURNING *', [now, nonce, now])
+      },
+      { aux: true },
+    )) as Raw | undefined
     if (!r) return null
     if (r.purpose !== expect.purpose) return null
     if ((r.session_id ?? null) !== expect.sessionId) return null

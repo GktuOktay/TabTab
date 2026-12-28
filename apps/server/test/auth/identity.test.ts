@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
 import { identityEnv, type Env, type OptionsBody } from './env.js'
 
@@ -21,7 +22,7 @@ describe('KA-1 kimlik: parola (ADR-0008) + isteğe bağlı passkey', () => {
 describe('KA-2 ilk kayıt ve kurtarma', () => {
   it('kod → seçenekler (UV, resident, attestation none, rp.id) → doğrulama → oturum; denetim + olay çapası', async () => {
     env = identityEnv()
-    const { code } = env.services.codes.issue('enroll')
+    const { code } = await asSystem(() => env.services.codes.issue('enroll'))
     const o = await env.req('POST', '/auth/register/options', { body: { enrollCode: code } })
     expect(o.statusCode).toBe(200)
     const { nonce, options } = o.json() as OptionsBody
@@ -51,12 +52,12 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
   it('kod ikinci kullanımda ve 10 dk sonra 401; yanlış kod 401', async () => {
     env = identityEnv()
     await env.enroll()
-    const used = env.services.codes.issue('enroll') // passkey varken enroll kodu: tek başına ek passkey ekleyemez
+    const used = await asSystem(() => env.services.codes.issue('enroll')) // passkey varken enroll kodu: tek başına ek passkey ekleyemez
     expect((await env.req('POST', '/auth/register/options', { body: { enrollCode: used.code } })).statusCode).toBe(401)
 
     await env.close()
     env = identityEnv()
-    const { code } = env.services.codes.issue('enroll')
+    const { code } = await asSystem(() => env.services.codes.issue('enroll'))
     env.clock.set('2026-11-18T10:10:01.000Z')
     expect((await env.req('POST', '/auth/register/options', { body: { enrollCode: code } })).statusCode).toBe(401)
     expect((await env.req('POST', '/auth/register/options', { body: { enrollCode: 'balden-kimor-zenal-hasur-pelar-dikon-fumer-gasis' } })).statusCode).toBe(401)
@@ -65,7 +66,7 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
 
   it('aynı kod ikinci kez kullanılamaz (iki seçenek, tek doğrulama): ikincisi 409 enroll_used', async () => {
     env = identityEnv()
-    const { code } = env.services.codes.issue('enroll')
+    const { code } = await asSystem(() => env.services.codes.issue('enroll'))
     const a = (await env.req('POST', '/auth/register/options', { body: { enrollCode: code } })).json() as OptionsBody
     const b = (await env.req('POST', '/auth/register/options', { body: { enrollCode: code } })).json() as OptionsBody
     const x = new FakeAuthenticator()
@@ -79,7 +80,7 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
   it('kurtarma: oturumsuz yeni passkey; tüm oturumlar düşer, eski passkey kalır ve listelenir, recoveryUsed + urgent bildirim', async () => {
     env = identityEnv()
     const { auth: old, session } = await env.enroll()
-    const { code } = env.services.codes.issue('recovery')
+    const { code } = await asSystem(() => env.services.codes.issue('recovery'))
     const o = (await env.req('POST', '/auth/register/options', { body: { recoveryCode: code } })).json() as OptionsBody
     const fresh = new FakeAuthenticator()
     const v = await env.req('POST', '/auth/register/verify', { body: { nonce: o.nonce, attestation: fresh.attestation(o.options.challenge) } })
@@ -269,7 +270,7 @@ describe('KA-6 (giriş kısmı) assertion doğrulaması, B-16', () => {
   it('kayıtta yanlış type (webauthn.get), crossOrigin, origin ve UV yok reddedilir', async () => {
     env = identityEnv()
     for (const bad of [{ type: 'webauthn.get' }, { crossOrigin: true }, { origin: 'https://evil.example' }, { noUv: true }]) {
-      const { code } = env.services.codes.issue('enroll')
+      const { code } = await asSystem(() => env.services.codes.issue('enroll'))
       const o = (await env.req('POST', '/auth/register/options', { body: { enrollCode: code } })).json() as OptionsBody
       const r = await env.req('POST', '/auth/register/verify', { body: { nonce: o.nonce, attestation: new FakeAuthenticator().attestation(o.options.challenge, bad) } })
       expect(r.statusCode, JSON.stringify(bad)).toBe(422)
@@ -410,7 +411,7 @@ describe('KA-20 (kimliksiz sel) CEO kilitlenmez', () => {
 
   it('kimliksiz challenge toplamı 200 ile sınırlı; en eskiler silinir', async () => {
     env = identityEnv()
-    for (let i = 0; i < 230; i++) env.services.challenges.create({ purpose: 'login' })
+    for (let i = 0; i < 230; i++) await asSystem(() => env.services.challenges.create({ purpose: 'login' }))
     expect((env.db.prepare('SELECT COUNT(*) c FROM webauthn_challenge').get() as { c: number }).c).toBe(200)
   })
 

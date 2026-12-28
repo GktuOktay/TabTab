@@ -1,4 +1,5 @@
 import { once } from 'node:events'
+import { asSystem } from '../helpers.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -63,7 +64,7 @@ describe('ilk süper admin (yalnız bir kez; loopback ya da kurulum kodu)', () =
     expect(JSON.stringify(env.db.prepare('SELECT password_hash FROM ceo_user').all())).not.toContain(ADMIN.password)
     const second = await env.setupAdmin({ username: 'baska', password: 'bambaska-parola-77-zeytin' })
     expect([second.res.statusCode, problem(second.res).code]).toEqual([409, 'admin_exists'])
-    expect(env.services.password.setupCode()).toBeNull()
+    expect(await asSystem(() => env.services.password.setupCode())).toBeNull()
     expect((await env.req('GET', '/auth/status')).json()).toMatchObject({ adminExists: true })
   })
 
@@ -75,7 +76,7 @@ describe('ilk süper admin (yalnız bir kez; loopback ya da kurulum kodu)', () =
     const wrong = await env.setupAdmin({ remoteAddress: LAN, setupCode: 'aaaaa-bbbbb-ccccc-ddddd' })
     expect(wrong.res.statusCode).toBe(403)
     expect(env.db.prepare('SELECT COUNT(*) c FROM ceo_user WHERE password_hash IS NOT NULL').get()).toEqual({ c: 0 })
-    const code = env.services.password.setupCode()!
+    const code = (await asSystem(() => env.services.password.setupCode()))!
     expect(code).toMatch(/^[0-9a-f]{5}(-[0-9a-f]{5}){3}$/)
     const ok = await env.setupAdmin({ remoteAddress: LAN, setupCode: code })
     expect(ok.res.statusCode, ok.res.body).toBe(200)
@@ -87,7 +88,7 @@ describe('ilk süper admin (yalnız bir kez; loopback ya da kurulum kodu)', () =
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-code-'))
     try {
       env = identityEnv({ TABTAB_DATA_DIR: dir })
-      const code = env.services.password.setupCode()!
+      const code = (await asSystem(() => env.services.password.setupCode()))!
       const f = join(dir, 'setup-code.txt')
       expect(readFileSync(f, 'utf8').trim()).toBe(code)
       expect(statSync(f).mode & 0o777).toBe(0o600)
@@ -209,7 +210,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     env = identityEnv()
     await env.seedAdmin()
     const s = (await env.passwordLogin()).session!
-    const { code } = env.services.password.issueResetCode()
+    const { code } = await asSystem(() => env.services.password.issueResetCode())
     const wrong = await env.req('POST', '/auth/password/reset', { body: { code: 'balden-kimor-zenal-hasur-pelar-dikon-fumer-gasis', newPassword: 'yepyeni-parola-55-incir' } })
     expect(wrong.statusCode).toBe(401)
     const weak = await env.req('POST', '/auth/password/reset', { body: { code, newPassword: 'kisa' } })
@@ -222,7 +223,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     expect(env.auditRows("action='passwordReset'")).toHaveLength(1)
     expect(JSON.stringify(env.auditRows())).not.toContain(code)
     // süre
-    const late = env.services.password.issueResetCode()
+    const late = await asSystem(() => env.services.password.issueResetCode())
     env.clock.set(new Date(env.clock.now().getTime() + RESET_TTL_MS + 1000).toISOString())
     expect((await env.req('POST', '/auth/password/reset', { body: { code: late.code, newPassword: 'bir-baska-parola-66-nar' } })).statusCode).toBe(401)
   })
@@ -231,13 +232,13 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     env = identityEnv()
     await env.seedAdmin()
     const s = (await env.passwordLogin()).session!
-    const first = env.services.password.issueResetCode()
+    const first = await asSystem(() => env.services.password.issueResetCode())
     expect((await env.req('GET', '/me', { session: s })).statusCode).toBe(401)
     expect((await env.passwordLogin()).res.statusCode).toBe(401) // eski parola
     env.clock.set(new Date(env.clock.now().getTime() + RESET_TTL_MS + 1000).toISOString())
     expect((await env.req('POST', '/auth/password/reset', { body: { code: first.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(401)
     expect((await env.passwordLogin()).res.statusCode).toBe(401) // süre dolsa da açılmaz
-    const again = env.services.password.issueResetCode()
+    const again = await asSystem(() => env.services.password.issueResetCode())
     expect((await env.req('POST', '/auth/password/reset', { body: { code: again.code, newPassword: 'yepyeni-parola-55-incir' } })).statusCode).toBe(200)
     expect((await env.passwordLogin({ password: 'yepyeni-parola-55-incir' })).res.statusCode).toBe(200)
   })
@@ -247,14 +248,14 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     await env.seedAdmin()
     const ctx = { ip: '127.0.0.1', userAgent: 'x', requestId: 'r' }
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const login = env.services.password.login(ADMIN, null, ctx) // scrypt sürüyor
-    env.services.password.issueResetCode()
+    const login = asSystem(() => env.services.password.login(ADMIN, null, ctx)) // scrypt sürüyor
+    await asSystem(() => env.services.password.issueResetCode())
     await expect(login).rejects.toMatchObject({ status: 401 })
     expect(env.db.prepare('SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL').get()).toEqual({ c: 0 })
     await env.seedAdmin()
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const change = env.services.password.changePassword({ currentPassword: ADMIN.password, newPassword: 'yepyeni-parola-55-incir' }, { kind: 'ceo', sessionId: 'x' }, ctx)
-    env.services.password.issueResetCode()
+    const change = asSystem(() => env.services.password.changePassword({ currentPassword: ADMIN.password, newPassword: 'yepyeni-parola-55-incir' }, { kind: 'ceo', sessionId: 'x' }, ctx))
+    await asSystem(() => env.services.password.issueResetCode())
     await expect(change).rejects.toMatchObject({ status: 401 })
     expect(env.db.prepare('SELECT password_hash h FROM ceo_user').get()).toEqual({ h: 'scrypt$disabled' })
   })
@@ -283,7 +284,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     parked.write(body.slice(0, 1))
     await arrived
     await new Promise<void>((ok) => setImmediate(ok)) // onRequest (oturum doğrulaması) biter; gövde hâlâ eksik
-    env.services.password.issueResetCode()
+    await asSystem(() => env.services.password.issueResetCode())
     parked.end(body.slice(1))
     expect(await status).toBe(401)
     expect(env.db.prepare('SELECT COUNT(*) c FROM project').get()).toEqual({ c: 0 })
@@ -291,7 +292,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
 
   it('REQ-13: yönetici yokken kod üretilmez, hiçbir şey yazılmaz', async () => {
     env = identityEnv()
-    expect(() => env.services.password.issueResetCode()).toThrow()
+    await expect(asSystem(() => env.services.password.issueResetCode())).rejects.toThrow()
     expect(env.db.prepare('SELECT COUNT(*) c FROM password_reset_code').get()).toEqual({ c: 0 })
     expect(env.db.prepare('SELECT COUNT(*) c FROM ceo_user WHERE password_hash IS NOT NULL').get()).toEqual({ c: 0 })
   })
