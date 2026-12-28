@@ -1,6 +1,7 @@
 import type { Logger } from 'pino'
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Clock } from '../clock.js'
+import { asAsync, asyncOf, runInContext, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { NotificationEvent, NotificationService } from '../notifications/service.js'
 import { addDays, zonedParts, zonedToUtc } from '../digest/tz.js'
@@ -20,7 +21,7 @@ export interface JobOutcome {
 }
 
 export interface JobContext {
-  lastOk(jobNames: readonly string[]): { startedAt: string; detail: Record<string, unknown> } | null
+  lastOk(jobNames: readonly string[]): Promise<{ startedAt: string; detail: Record<string, unknown> } | null>
 }
 
 export interface JobDef {
@@ -80,20 +81,26 @@ export interface JobRunnerDeps {
 
 export class JobRunner {
   private readonly running = new Set<string>()
+  private ticking = false
+  private stopped = false
   private timer: NodeJS.Timeout | undefined
 
   constructor(private readonly d: JobRunnerDeps) {}
 
-  private lastStarted(job: string): string | null {
-    return (this.d.db.prepare('SELECT started_at AS s FROM job_run WHERE job = ? ORDER BY started_at DESC, id DESC LIMIT 1').get(job) as { s: string } | undefined)?.s ?? null
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private async lastStarted(job: string): Promise<string | null> {
+    return ((await this.db.get('SELECT started_at AS s FROM job_run WHERE job = ? ORDER BY started_at DESC, id DESC LIMIT 1', [job])) as { s: string } | undefined)?.s ?? null
   }
 
   private ctx(): JobContext {
     return {
-      lastOk: (names) => {
-        const r = this.d.db
-          .prepare(`SELECT started_at, detail FROM job_run WHERE result = 'ok' AND job IN (${names.map(() => '?').join(',')}) ORDER BY started_at DESC, id DESC LIMIT 1`)
-          .get(...names) as { started_at: string; detail: string | null } | undefined
+      lastOk: async (names) => {
+        const r = (await this.db.get(`SELECT started_at, detail FROM job_run WHERE result = 'ok' AND job IN (${names.map(() => '?').join(',')}) ORDER BY started_at DESC, id DESC LIMIT 1`, [...names])) as
+          | { started_at: string; detail: string | null }
+          | undefined
         return r ? { startedAt: r.started_at, detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : {} } : null
       },
     }
@@ -105,9 +112,18 @@ export class JobRunner {
     if (!def) throw new Error(`unknown job: ${name}`)
     if (this.running.has(name)) return null
     this.running.add(name)
+    try {
+      return await runInContext({ kind: 'system', name }, () => this.execute(def))
+    } finally {
+      this.running.delete(name)
+    }
+  }
+
+  private async execute(def: JobDef): Promise<JobRunRecord> {
+    const { name } = def
     const id = this.d.ids.next('jr')
     const startedAt = this.d.domainClock.nowIso()
-    this.d.db.prepare('INSERT INTO job_run (id, job, started_at) VALUES (?, ?, ?)').run(id, name, startedAt)
+    await this.db.run('INSERT INTO job_run (id, job, started_at) VALUES (?, ?, ?)', [id, name, startedAt])
     let outcome: JobOutcome
     try {
       outcome = await def.run(this.ctx())
@@ -115,10 +131,10 @@ export class JobRunner {
       outcome = { ok: false, detail: { error: e instanceof Error ? e.message : String(e) } }
     }
     const finishedAt = this.d.domainClock.nowIso()
-    this.d.db.transaction(() => {
-      this.d.db.prepare('UPDATE job_run SET finished_at = ?, result = ?, detail = ? WHERE id = ?').run(finishedAt, outcome.ok ? 'ok' : 'failed', JSON.stringify(outcome.detail), id)
+    await this.db.tx(async () => {
+      await this.db.run('UPDATE job_run SET finished_at = ?, result = ?, detail = ? WHERE id = ?', [finishedAt, outcome.ok ? 'ok' : 'failed', JSON.stringify(outcome.detail), id])
       if (!outcome.ok) {
-        this.d.notifications.notify({
+        await asAsync(this.d.notifications).notifyAsync({
           event: outcome.alarm ?? 'job_failed',
           title: outcome.alarmTitle ?? `İş başarısız: ${name}`,
           meta: 'sistem · iş çalıştırıcı',
@@ -126,29 +142,33 @@ export class JobRunner {
           record: { type: 'job_run', id, visibility: 'internal' },
         })
       }
-    })()
-    this.running.delete(name)
+    })
     if (outcome.ok) this.d.logger.info({ job: name, jobRunId: id }, 'job ok')
     else this.d.logger.error({ job: name, jobRunId: id, detail: outcome.detail }, 'job failed')
     return { id, job: name, startedAt, finishedAt, result: outcome.ok ? 'ok' : 'failed', detail: outcome.detail }
   }
 
-  /** Zamanı gelen işleri sırayla çalıştırır; çalıştırılanların adlarını döner. */
+  /** Zamanı gelen işleri sırayla çalıştırır; çalıştırılanların adlarını döner. Önceki `tick` sürerken boş döner. */
   async tick(): Promise<string[]> {
-    const now = this.d.clock.now()
-    const ran: string[] = []
-    for (const j of this.d.jobs) {
-      if (this.running.has(j.name)) continue
-      if (isDue(j.schedule, this.lastStarted(j.name), now)) {
-        await this.runJob(j.name)
-        ran.push(j.name)
+    if (this.ticking) return []
+    this.ticking = true
+    try {
+      const now = this.d.clock.now()
+      const ran: string[] = []
+      for (const j of this.d.jobs) {
+        if (this.stopped) break
+        if (this.running.has(j.name)) continue
+        if (isDue(j.schedule, await this.lastStarted(j.name), now) && (await this.runJob(j.name))) ran.push(j.name)
       }
+      return ran
+    } finally {
+      this.ticking = false
     }
-    return ran
   }
 
   start(intervalMs = 60_000): void {
     if (this.timer) return
+    this.stopped = false
     this.timer = setInterval(() => {
       this.tick().catch((e: unknown) => this.d.logger.error({ err: e }, 'job tick failed'))
     }, intervalMs)
@@ -157,6 +177,7 @@ export class JobRunner {
   }
 
   stop(): void {
+    this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
   }
@@ -164,6 +185,6 @@ export class JobRunner {
   /** Çalışan işlerin bitmesini bekler (kapanış). */
   async idle(timeoutMs = 30_000): Promise<void> {
     const end = Date.now() + timeoutMs
-    while (this.running.size > 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 25))
+    while ((this.running.size > 0 || this.ticking) && Date.now() < end) await new Promise((r) => setTimeout(r, 25))
   }
 }

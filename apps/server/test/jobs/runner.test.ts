@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { domainClock } from '../../src/clock.js'
+import { currentAuthority } from '../../src/db/async.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { isDue, JobRunner, latestScheduledAt, type JobDef } from '../../src/jobs/runner.js'
 import { NotificationService } from '../../src/notifications/service.js'
@@ -90,5 +91,25 @@ describe('JobRunner', () => {
     release()
     expect((await first)!.result).toBe('ok')
     await expect(m.runner.runJob('yok')).rejects.toThrow(/unknown job/)
+  })
+
+  it('iş system:<ad> yetkisiyle koşar; süren tick bitmeden yenisi başlamaz; durdurulan tur yeni iş açmaz', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let seen: unknown
+    const calls: string[] = []
+    const m = make([
+      { name: 'slow', schedule: { kind: 'hourly' }, run: async () => ((seen = currentAuthority()), await gate, { ok: true, detail: {} }) },
+      { name: 'next', schedule: { kind: 'hourly' }, run: () => (calls.push('next'), { ok: true, detail: {} }) },
+    ])
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const first = m.runner.tick()
+    expect(await m.runner.tick()).toEqual([])
+    m.runner.stop()
+    release()
+    await m.runner.idle()
+    expect(await first).toEqual(['slow'])
+    expect(calls).toEqual([])
+    expect(seen).toEqual({ kind: 'system', name: 'slow' })
   })
 })

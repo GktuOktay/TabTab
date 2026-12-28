@@ -236,7 +236,7 @@ describe('CB-2 eksik ve kurulamayan arşiv', () => {
     for (let i = 0; i < 25; i++) m.put(Buffer.from(`g${i}`), { bytes: false })
     m.put(Buffer.from('ok'))
     const job = standardJobs({ dbPath: m.path, clock: m.clock, exec: runInline, audit: {} as AuditService, backup: m.svc() }).find((j) => j.name === 'backup')!
-    const out = await job.run({ lastOk: () => null })
+    const out = await job.run({ lastOk: async () => null })
     expect(out.ok).toBe(false)
     expect(out.alarmTitle).toBe('Yedek eksik: 25 dosya yedeğe giremedi')
     expect(out.detail).toMatchObject({ kind: 'partial', filesBackedUp: 1, filesMissing: 25 })
@@ -248,7 +248,7 @@ describe('CB-2 eksik ve kurulamayan arşiv', () => {
     const m = make()
     m.put(Buffer.from('ok'))
     const job = standardJobs({ dbPath: m.path, clock: m.clock, exec: runInline, audit: {} as AuditService, backup: m.svc() }).find((j) => j.name === 'backup')!
-    const out = await job.run({ lastOk: () => null })
+    const out = await job.run({ lastOk: async () => null })
     expect(out).toMatchObject({ ok: true, detail: { kind: 'full', filesBackedUp: 1, filesMissing: 0 } })
   })
 })
