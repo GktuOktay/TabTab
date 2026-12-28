@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Clock as DomainClock } from '@tabtab/domain'
+import type { Logger } from 'pino'
+import type { AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { b64url, safeEqual, sha256Hex } from './crypto.js'
 
@@ -28,35 +30,52 @@ export interface CreatedSession {
 
 export class SessionService {
   constructor(
-    private readonly db: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
     private readonly idleMs: number = IDLE_MS,
+    /** Yalnız `streamState` (T6b). */
+    private readonly rawDb: Db,
+    private readonly logger?: Logger,
   ) {}
 
   /** Her girişte yeni belirteç (V3.2.3). */
-  create(meta: { ip?: string | undefined; userAgent?: string | undefined } = {}): CreatedSession {
+  async create(meta: { ip?: string | undefined; userAgent?: string | undefined } = {}): Promise<CreatedSession> {
     const id = b64url(randomBytes(32))
     const csrfToken = b64url(randomBytes(32))
     const now = this.clock.nowIso()
     const expiresAt = new Date(Date.parse(now) + ABSOLUTE_MS).toISOString()
-    this.db
-      .prepare('INSERT INTO session (id_hash, created_at, last_seen_at, expires_at, user_agent, ip, csrf_token_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(sha256Hex(id), now, now, expiresAt, meta.userAgent?.slice(0, 256) ?? null, meta.ip ?? null, sha256Hex(csrfToken))
+    await this.db.run('INSERT INTO session (id_hash, created_at, last_seen_at, expires_at, user_agent, ip, csrf_token_hash) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      sha256Hex(id),
+      now,
+      now,
+      expiresAt,
+      meta.userAgent?.slice(0, 256) ?? null,
+      meta.ip ?? null,
+      sha256Hex(csrfToken),
+    ])
     return { id, csrfToken, expiresAt }
   }
 
   /** Geçerli oturum ya da null (yok, iptal, mutlak süre ya da boşta süre dolmuş). Kayan süreyi uzatır. */
-  authenticate(rawId: string): SessionInfo | null {
+  async authenticate(rawId: string): Promise<SessionInfo | null> {
     if (!SID_RE.test(rawId)) return null
     const idHash = sha256Hex(rawId)
-    const r = this.db.prepare('SELECT id_hash, last_seen_at, expires_at, csrf_token_hash, revoked_at, customer_view FROM session WHERE id_hash = ?').get(idHash) as
+    const r = (await this.db.get('SELECT id_hash, last_seen_at, expires_at, csrf_token_hash, revoked_at, customer_view FROM session WHERE id_hash = ?', [idHash])) as
       | { id_hash: string; last_seen_at: string; expires_at: string; csrf_token_hash: string; revoked_at: string | null; customer_view: number }
       | undefined
     if (!r || r.revoked_at !== null) return null
     const now = this.clock.nowIso()
     const nowMs = Date.parse(now)
     if (r.expires_at <= now || nowMs - Date.parse(r.last_seen_at) >= this.idleMs) return null
-    if (nowMs - Date.parse(r.last_seen_at) >= TOUCH_EVERY_MS) this.db.prepare('UPDATE session SET last_seen_at = ? WHERE id_hash = ?').run(now, idHash)
+    if (nowMs - Date.parse(r.last_seen_at) >= TOUCH_EVERY_MS) {
+      try {
+        // İptal edilen oturumun süresi uzamaz: koşul yazma işleminde okunur.
+        await this.db.tx(() => this.db.run('UPDATE session SET last_seen_at = ? WHERE id_hash = ? AND revoked_at IS NULL', [now, idHash]), { aux: true, cls: 'istek' })
+      } catch (err) {
+        // Kullanım damgası yazılamazsa istek düşmez.
+        this.logger?.warn({ err }, 'last_seen_at write failed')
+      }
+    }
     return { idHash, csrfHash: r.csrf_token_hash, customerView: r.customer_view === 1 }
   }
 
@@ -64,31 +83,29 @@ export class SessionService {
     return token !== undefined && token.length > 0 && token.length <= 128 && safeEqual(sha256Hex(token), s.csrfHash)
   }
 
-  revoke(idHash: string): boolean {
-    return this.db.prepare('UPDATE session SET revoked_at = ? WHERE id_hash = ? AND revoked_at IS NULL').run(this.clock.nowIso(), idHash).changes > 0
+  async revoke(idHash: string): Promise<boolean> {
+    return (await this.db.run('UPDATE session SET revoked_at = ? WHERE id_hash = ? AND revoked_at IS NULL', [this.clock.nowIso(), idHash])).changes > 0
   }
 
   /** Tüm (ya da `except` dışındaki) açık oturumları düşürür; sayıyı döner (V3.3.3). */
-  revokeAll(except?: string): number {
-    return this.db
-      .prepare('UPDATE session SET revoked_at = ? WHERE revoked_at IS NULL AND id_hash <> ?')
-      .run(this.clock.nowIso(), except ?? '').changes
+  async revokeAll(except?: string): Promise<number> {
+    return (await this.db.run('UPDATE session SET revoked_at = ? WHERE revoked_at IS NULL AND id_hash <> ?', [this.clock.nowIso(), except ?? ''])).changes
   }
 
   /** Oturumun CSRF belirtecini yeniler (yeni değer yalnız yanıtta; DB'de özet). `GET /me` ön yüze verir. */
-  rotateCsrf(idHash: string): string {
+  async rotateCsrf(idHash: string): Promise<string> {
     const csrfToken = b64url(randomBytes(32))
-    this.db.prepare('UPDATE session SET csrf_token_hash = ? WHERE id_hash = ? AND revoked_at IS NULL').run(sha256Hex(csrfToken), idHash)
+    await this.db.tx(() => this.db.run('UPDATE session SET csrf_token_hash = ? WHERE id_hash = ? AND revoked_at IS NULL', [sha256Hex(csrfToken), idHash]), { aux: true })
     return csrfToken
   }
 
-  setCustomerView(idHash: string, on: boolean): void {
-    this.db.prepare('UPDATE session SET customer_view = ? WHERE id_hash = ?').run(on ? 1 : 0, idHash)
+  async setCustomerView(idHash: string, on: boolean): Promise<void> {
+    await this.db.run('UPDATE session SET customer_view = ? WHERE id_hash = ?', [on ? 1 : 0, idHash])
   }
 
   /** SSE akışı için salt okunur durum: oturum hâlâ geçerli mi ve müşteri görünümü açık mı (kayan süreyi uzatmaz). */
   streamState(idHash: string): { valid: boolean; customerView: boolean } {
-    const r = this.db.prepare('SELECT expires_at, revoked_at, customer_view FROM session WHERE id_hash = ?').get(idHash) as { expires_at: string; revoked_at: string | null; customer_view: number } | undefined
+    const r = this.rawDb.prepare('SELECT expires_at, revoked_at, customer_view FROM session WHERE id_hash = ?').get(idHash) as { expires_at: string; revoked_at: string | null; customer_view: number } | undefined
     if (!r || r.revoked_at !== null || r.expires_at <= this.clock.nowIso()) return { valid: false, customerView: false }
     return { valid: true, customerView: r.customer_view === 1 }
   }

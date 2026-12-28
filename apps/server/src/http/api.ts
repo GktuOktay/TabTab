@@ -144,7 +144,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
       const valid: SessionInfo[] = []
       for (const sid of sids) {
-        const found = await asAuth(request, () => Promise.resolve(sessions.authenticate(sid)))
+        const found = await asAuth(request, () => sessions.authenticate(sid))
         if (found) valid.push(found)
       }
       if (valid.length > 1) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send a single valid session cookie.')
@@ -172,7 +172,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     }
     if (isUnsafe(request.method) && request.session && request.routeOptions.config.csrf !== false) {
       const t = request.headers['x-csrf-token']
-      if (!(await sessions.verifyCsrf(request.session, typeof t === 'string' ? t : undefined))) {
+      if (!sessions.verifyCsrf(request.session, typeof t === 'string' ? t : undefined)) {
         request.log.warn({ route }, 'csrf rejected')
         throw new AppError(403, 'csrf', 'CSRF rejected', 'The X-CSRF-Token header is missing or invalid.')
       }

@@ -102,7 +102,7 @@ export async function applyAccess(db: Db, old: OldAccess, o: { verified: boolean
   const all = async <T>(sql: string, ...args: unknown[]): Promise<T[]> => (await adb.all(sql, args)) as T[]
   const run = async (sql: string, ...args: unknown[]): Promise<number> => (await adb.run(sql, args)).changes
 
-  const sessionsClosed = await new SessionService(db, o.clock).revokeAll()
+  const sessionsClosed = await new SessionService(adb, o.clock, undefined, db).revokeAll()
   for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) await run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
 
   // Token ve ajanlar. Sayım kümesi değişiklikten ÖNCE alınır.

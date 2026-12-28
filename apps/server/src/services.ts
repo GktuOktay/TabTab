@@ -161,7 +161,7 @@ export interface ServicesDeps {
 export function createServices(d: ServicesDeps): Services {
   // Bağlantının tek async örneği; ham `d.db` yalnız senkron kalan sınıflara gider.
   const db = asyncOf(d.db)
-  const sessions = new SessionService(d.db, d.clock, d.config.sessionIdleMs)
+  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.db, d.logger)
   const challenges = new ChallengeService(db, d.clock)
   const codes = new EnrollCodeService(db, d.clock)
   const sign = new SignRegistry()
