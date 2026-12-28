@@ -1,4 +1,5 @@
-import { namedScope } from '../work/named-scope.js'
+import { namedScope, namedScopeAsync } from '../work/named-scope.js'
+import { asAsync } from '../db/async.js'
 import type { z } from 'zod'
 import type { CompleteExpectationInput, CreateExpectationInput, ListAuditQuery, ListNotificationsQuery, ListSavedViewsQuery, MarkReadInput, SavedViewInput } from '@tabtab/api-contract'
 import { SAVED_VIEW_LIMIT_PER_LIST } from '@tabtab/api-contract'
@@ -230,9 +231,9 @@ export class MiscService {
   }
 
   /** `?project=` kod/id listesi görünür projelere çözülür; çözülmeyen ad sayıya girmez (boş küme = 0). */
-  counters(p: Principal, project?: string[]) {
-    const { ids } = namedScope(this.d.repo, p, project)
-    return this.d.notifications.counters(p, ids)
+  async counters(p: Principal, project?: string[]) {
+    const { ids } = await namedScopeAsync(asAsync(this.d.repo), p, project)
+    return this.d.notifications.countersAsync(p, ids)
   }
 
   /* ===================== denetim ===================== */

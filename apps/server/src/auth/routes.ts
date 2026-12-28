@@ -217,7 +217,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     const p = ceoOf(request)
     if (!p.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     const body = parse(SignOptionsRequest, request.body)
-    const subject = sign.resolve({ subjectType: body.subjectType, subjectId: body.subjectId, versionN: body.versionN, bind: body.bind })
+    const subject = await sign.resolve({ subjectType: body.subjectType, subjectId: body.subjectId, versionN: body.versionN, bind: body.bind })
     const ch = deps.services.challenges.create({
       purpose: subject.purpose ?? 'sign',
       subjectType: subject.subjectType ?? body.subjectType,
