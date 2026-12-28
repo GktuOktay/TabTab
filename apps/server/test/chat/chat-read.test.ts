@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { body, idemKey, workEnv, type Agent, type WorkEnv } from '../work/env.js'
@@ -39,20 +40,20 @@ describe('KA-38: okuma imleci', () => {
     await w.project('SR')
     const a = await w.agent('alpha', ['read', 'write:comments'])
     const chat = w.env.services.chat
-    const dm = chat.resolveChannel(agentP('alpha'), {})
+    const dm = await asSystem(() => chat.resolveChannel(agentP('alpha'), {}))
     await w.ceo('POST', `/chat/channels/${dm.id}/messages`, { body: { text: 'bir' } })
     await w.ceo('POST', `/chat/channels/${dm.id}/messages`, { body: { text: 'iki' } })
-    const r1 = chat.readMessages(agentP('alpha'), {}, {})
+    const r1 = await asSystem(() => chat.readMessages(agentP('alpha'), {}, {}))
     expect(r1.items.map((m) => m.text)).toEqual(['bir', 'iki'])
-    expect(chat.readMessages(agentP('alpha'), {}, {}).items).toHaveLength(2) // okuma ilerletmedi
-    expect(chat.readMessages(agentP('alpha'), {}, { since: r1.items[0]!.seq }).items.map((m) => m.text)).toEqual(['iki'])
-    expect(chat.advance(agentP('alpha'), dm.id, r1.cursor).unread).toBe(0)
-    expect(chat.readMessages(agentP('alpha'), {}, {}).items).toEqual([])
-    expect(chat.readMessages(agentP('alpha'), {}, { since: 0 }).items).toHaveLength(2)
+    expect((await asSystem(() => chat.readMessages(agentP('alpha'), {}, {}))).items).toHaveLength(2) // okuma ilerletmedi
+    expect((await asSystem(() => chat.readMessages(agentP('alpha'), {}, { since: r1.items[0]!.seq }))).items.map((m) => m.text)).toEqual(['iki'])
+    expect((await asSystem(() => chat.advance(agentP('alpha'), dm.id, r1.cursor))).unread).toBe(0)
+    expect((await asSystem(() => chat.readMessages(agentP('alpha'), {}, {}))).items).toEqual([])
+    expect((await asSystem(() => chat.readMessages(agentP('alpha'), {}, { since: 0 }))).items).toHaveLength(2)
     // CEO'nun kendi mesajları CEO için okunmamış değil; ajanın ack'i CEO imlecine dokunmaz.
     await agentSend(a, dm.id, 'cevap')
     expect((await unread()).totalUnread).toBe(1)
-    expect(chat.unread(agentP('alpha')).totalUnread).toBe(0)
+    expect((await asSystem(() => chat.unread(agentP('alpha')))).totalUnread).toBe(0)
   })
 
   it('proje kanalında başka ajanın mesajı da okunmamış sayılır; ajan kendi mesajını saymaz', async () => {
@@ -63,8 +64,8 @@ describe('KA-38: okuma imleci', () => {
     const ch = body<{ items: Array<{ id: string; projectId: string | null }> }>(await a.req('GET', '/chat/channels')).items.find((c) => c.projectId === p.id)!
     await agentSend(a, ch.id, 'alpha yazdı')
     await agentSend(b, ch.id, 'beta yazdı')
-    expect(w.env.services.chat.unread(agentP('alpha')).channels.find((c) => c.id === ch.id)!.unread).toBe(1)
-    expect(w.env.services.chat.unread(agentP('beta')).channels.find((c) => c.id === ch.id)!.unread).toBe(1)
+    expect((await asSystem(() => w.env.services.chat.unread(agentP('alpha')))).channels.find((c) => c.id === ch.id)!.unread).toBe(1)
+    expect((await asSystem(() => w.env.services.chat.unread(agentP('beta')))).channels.find((c) => c.id === ch.id)!.unread).toBe(1)
     expect((await unread()).channels.find((c) => c.id === ch.id)!.unread).toBe(2)
   })
 
@@ -72,7 +73,7 @@ describe('KA-38: okuma imleci', () => {
     w = await workEnv()
     await w.project('SR')
     const a = await w.agent('alpha', ['read', 'write:comments'])
-    const dm = w.env.services.chat.resolveChannel(agentP('alpha'), {})
+    const dm = await asSystem(() => w.env.services.chat.resolveChannel(agentP('alpha'), {}))
     expect(body<{ code: string }>(await a.req('POST', `/chat/channels/${dm.id}:read`, { body: {} })).code).toBe('agent_not_allowed')
   })
 })
