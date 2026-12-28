@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
 
@@ -35,9 +36,9 @@ describe('KA-42: zamanlanmış ajan işleri', () => {
     await w.agent('worker', ['read'])
     await create({ agentId: 'worker', projectId: p.id, body: 'Haftalık özet hazırla' })
     const { services, clock } = w.env
-    expect(services.schedules.tick()).toEqual({ fired: 0, skipped: 0 })
+    expect(await asSystem(() => services.schedules.tick())).toEqual({ fired: 0, skipped: 0 })
     clock.set('2026-11-18T10:05:30.000Z')
-    expect(services.schedules.tick()).toEqual({ fired: 1, skipped: 0 })
+    expect(await asSystem(() => services.schedules.tick())).toEqual({ fired: 1, skipped: 0 })
     const ex = body<{ items: Array<{ key: string; title: string; description: string }> }>(await w.ceo('GET', '/expectations')).items
     expect(ex).toHaveLength(1)
     expect(ex[0]).toMatchObject({ key: 'SR-B1', title: 'Haftalık rapor', description: 'Haftalık özet hazırla' })
@@ -47,7 +48,7 @@ describe('KA-42: zamanlanmış ajan işleri', () => {
     expect(audit).toHaveLength(1)
     expect(audit[0]).toMatchObject({ actor_kind: 'system', actor_id: 'system:schedule', result: 'ok' })
     expect(w.env.auditRows("action='createExpectation'").at(-1)).toMatchObject({ actor_kind: 'system' })
-    expect(services.schedules.tick()).toEqual({ fired: 0, skipped: 0 }) // aynı dakika ikinci kez çalışmaz
+    expect(await asSystem(() => services.schedules.tick())).toEqual({ fired: 0, skipped: 0 }) // aynı dakika ikinci kez çalışmaz
   })
 
   it('kaçırılan çalışmalar tek çalıştırmayla kapanır; issue türü ajana atanmış todo iş açar', async () => {
@@ -56,12 +57,12 @@ describe('KA-42: zamanlanmış ajan işleri', () => {
     await w.agent('worker', ['read'])
     await create({ agentId: 'worker', projectId: p.id, kind: 'issue', title: 'Bağımlılıkları denetle', cron: '0 * * * *' })
     w.env.clock.set('2026-11-18T15:30:00.000Z') // 10:00'dan sonra 5 saat atlandı
-    expect(w.env.services.schedules.tick()).toEqual({ fired: 1, skipped: 0 })
+    expect(await asSystem(() => w.env.services.schedules.tick())).toEqual({ fired: 1, skipped: 0 })
     const issues = body<{ items: Array<{ key: string; status: string; assignees: string[]; title: string }> }>(await w.ceo('GET', '/issues')).items
     expect(issues).toHaveLength(1)
     expect(issues[0]).toMatchObject({ title: 'Bağımlılıkları denetle', assignees: ['worker'], status: 'todo' })
     expect(rows()[0]!.next_run_at).toBe('2026-11-18T16:00:00.000Z')
-    expect(w.env.services.schedules.tick().fired).toBe(0)
+    expect((await asSystem(() => w.env.services.schedules.tick())).fired).toBe(0)
   })
 
   it('duraklatılmış ajan için atlanır (skipped, kayıt yok); program yine ilerler', async () => {
@@ -71,7 +72,7 @@ describe('KA-42: zamanlanmış ajan işleri', () => {
     await create({ agentId: 'worker', projectId: p.id })
     w.env.db.prepare("UPDATE agent SET paused_at = '2026-11-18T09:00:00.000Z' WHERE id = 'worker'").run()
     w.env.clock.set('2026-11-18T10:06:00.000Z')
-    expect(w.env.services.schedules.tick()).toEqual({ fired: 0, skipped: 1 })
+    expect(await asSystem(() => w.env.services.schedules.tick())).toEqual({ fired: 0, skipped: 1 })
     expect(rows()[0]).toMatchObject({ last_result: 'skipped:agent_paused', next_run_at: '2026-11-18T10:10:00.000Z' })
     expect(w.env.db.prepare('SELECT COUNT(*) c FROM expectation').get()).toEqual({ c: 0 })
   })
@@ -87,7 +88,7 @@ describe('KA-42: zamanlanmış ajan işleri', () => {
     expect(off.statusCode, off.body).toBe(200)
     expect(body(off)).toMatchObject({ enabled: false, nextRunAt: null, rowVersion: 2 })
     w.env.clock.set('2026-11-18T12:00:00.000Z')
-    expect(w.env.services.schedules.tick()).toEqual({ fired: 0, skipped: 0 })
+    expect(await asSystem(() => w.env.services.schedules.tick())).toEqual({ fired: 0, skipped: 0 })
     const stale = await w.ceoMatch('PATCH', `/schedules/${id}`, etagOf(made), { enabled: true })
     expect(stale.statusCode).toBe(412)
     const on = await w.ceoMatch('PATCH', `/schedules/${id}`, etagOf(off), { enabled: true, cron: '30 14 * * *' })

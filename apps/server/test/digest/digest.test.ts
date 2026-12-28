@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WeeklyDigestData } from '@tabtab/api-contract'
 import { latestScheduledAt, isDue } from '../../src/jobs/runner.js'
@@ -301,16 +302,16 @@ describe('bildirim, görünürlük ve zamanlanmış iş', () => {
     // Pazartesi 08:00 Istanbul.
     w.env.clock.set('2026-11-23T05:00:00.000Z')
     const s = w.env.services.digest
-    expect(s.runScheduled()).toEqual({ week: '2026-W47', created: false, refreshed: true })
+    expect(await asSystem(() => s.runScheduled())).toEqual({ week: '2026-W47', created: false, refreshed: true })
     const row = w.env.db.prepare("SELECT status, data_json FROM report WHERE period_key = '2026-W47'").get() as { status: string; data_json: string }
     expect(row.status).toBe('unread')
     expect((JSON.parse(row.data_json) as Data).partial).toBe(false)
-    expect(s.runScheduled()).toEqual({ week: '2026-W47', created: false, refreshed: false })
+    expect(await asSystem(() => s.runScheduled())).toEqual({ week: '2026-W47', created: false, refreshed: false })
     expect(w.env.db.prepare("SELECT COUNT(*) c FROM notification WHERE channel = 'rapor'").get()).toEqual({ c: 2 })
 
     // Sonraki hafta (verisi olmasa da) yeni özet.
     w.env.clock.set('2026-11-30T05:00:00.000Z')
-    expect(s.runScheduled()).toEqual({ week: '2026-W48', created: true, refreshed: false })
+    expect(await asSystem(() => s.runScheduled())).toEqual({ week: '2026-W48', created: true, refreshed: false })
     expect(w.count('report', "kind = 'haftalik_ozet'")).toBe(2)
   })
 

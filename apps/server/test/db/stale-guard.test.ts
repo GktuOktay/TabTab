@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { asSystem } from '../helpers.js'
 import { runInContext, setTrace } from '../../src/db/async.js'
@@ -161,9 +162,9 @@ describe('koşullu yazma ile korunan satırların yarışları', () => {
     const signed = await m.signedFor({ subjectType: 'approval', subjectId: id, bind: { decision: 'approved' } })
     expect((await m.ceoMatch('POST', `/approvals/${id}/decide`, etagOf(current), { decision: 'approved', ...signed })).statusCode, body(current).status).toBe(200)
     const capture = m.env.services.capture as unknown as { onDecided(id: string, d: 'approved'): Promise<void> }
-    await Promise.all([capture.onDecided(id, 'approved'), capture.onDecided(id, 'approved')])
+    await asSystem(() => Promise.all([capture.onDecided(id, 'approved'), capture.onDecided(id, 'approved')]))
     expect(m.count('project', "code = 'NEO'")).toBe(1)
-    expect(m.env.services.capture.requestStatus(id)?.status).toBe('created')
+    expect((await asSystem(() => m.env.services.capture.requestStatus(id)))?.status).toBe('created')
   })
 
   it('yarış: aynı git eylemini iki yürütücüden yalnız biri alır', async () => {

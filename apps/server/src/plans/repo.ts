@@ -1,7 +1,9 @@
 import type { Visibility } from '@tabtab/domain'
+import { asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { Scope } from '../core/scope.js'
 import { insertOrder } from '../db/dialect.js'
+import { AppError } from '../http/problem.js'
 
 // WP-8 plan SQL'i: müşteri planı kalemleri (`plan_item`, `plan_item_link`) ve müşteri özeti için kapsamlı okumalar.
 // Okumalar `Scope` ile; özet için çağıran `scope.asCustomer()` verir (varsayılan-red: müşteriye açık olmayan satır sorguya girmez).
@@ -53,10 +55,10 @@ export class PlansRepo {
       .run(r.id, r.project_id, r.position, r.title, r.detail, r.created_at, r.updated_at, r.version, r.created_by)
   }
 
-  updateItem(id: string, f: { title?: string; detail?: string; position?: number }, nowIso: string): void {
-    this.db
-      .prepare('UPDATE plan_item SET title = COALESCE(?, title), detail = COALESCE(?, detail), position = COALESCE(?, position), updated_at = ?, version = version + 1 WHERE id = ?')
-      .run(f.title ?? null, f.detail ?? null, f.position ?? null, nowIso, id)
+  /** Satır sürümü de tutmalıdır (spec-0031 Y2). */
+  async updateItem(id: string, f: { title?: string; detail?: string; position?: number }, nowIso: string, expected: number): Promise<void> {
+    const r = await asyncOf(this.db).run('UPDATE plan_item SET title = COALESCE(?, title), detail = COALESCE(?, detail), position = COALESCE(?, position), updated_at = ?, version = version + 1 WHERE id = ? AND version = ?', [f.title ?? null, f.detail ?? null, f.position ?? null, nowIso, id, expected])
+    if (r.changes === 0) throw new AppError(409, 'version_conflict', 'Version conflict', 'The record was changed by another write; reload and retry.')
   }
 
   deleteItem(id: string): void {

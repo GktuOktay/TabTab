@@ -1,8 +1,9 @@
 import type { Principal } from '@tabtab/domain'
+import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
-import { namedScope } from '../work/named-scope.js'
+import { namedScopeAsync } from '../work/named-scope.js'
 import type { WorkRepo } from '../work/repo.js'
 import { inList } from '../db/dialect.js'
 import { isOneChar, makeSnippet, markText, queryTerms } from './highlight.js'
@@ -190,13 +191,17 @@ export class SearchService {
   private readonly windowMax: number
 
   constructor(
-    private readonly db: Db,
+    private readonly conn: Db,
     private readonly repo: WorkRepo,
     private readonly cap: number = SEARCH_CANDIDATE_CAP,
   ) {
     this.directMax = cap * 10
     this.windowMin = cap * 2
     this.windowMax = cap * 20
+  }
+
+  private get db(): AsyncDb {
+    return asyncOf(this.conn)
   }
 
   /** Bu kimlik bu türü hiç görebilir mi (sohbet: yalnız CEO tam görünümü ve ajan). */
@@ -238,25 +243,21 @@ export class SearchService {
   }
 
   /** Verilen türlerdeki bütün eşleşmeler (az eşleşme ya da seyrek tür), puanıyla. */
-  private allMatches(match: string, types: readonly SearchType[]): Map<SearchType, Map<number, number>> {
-    const rows = this.db
-      .prepare(`SELECT sd.id AS doc, sd.type AS type, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts CROSS JOIN search_doc sd ON sd.id = search_fts.rowid WHERE search_fts MATCH ? AND sd.type IN (${placeholders(types.length)})`)
-      .all(match, ...types) as Array<{ doc: number; type: SearchType; rank: number }>
+  private async allMatches(match: string, types: readonly SearchType[]): Promise<Map<SearchType, Map<number, number>>> {
+    const rows = await this.db.all(`SELECT sd.id AS doc, sd.type AS type, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts CROSS JOIN search_doc sd ON sd.id = search_fts.rowid WHERE search_fts MATCH ? AND sd.type IN (${placeholders(types.length)})`, [match, ...types]) as Array<{ doc: number; type: SearchType; rank: number }>
     const out = new Map<SearchType, Map<number, number>>(types.map((t) => [t, new Map()]))
     for (const r of rows) out.get(r.type)!.set(r.doc, r.rank)
     return out
   }
 
   /** 1. yol: verilen türlerin bütün eşleşmelerinden süzgeçten geçen en yeniler. */
-  private fromMatches(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): void {
-    const matches = this.allMatches(match, filters.map((f) => f.type))
+  private async fromMatches(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): Promise<void> {
+    const matches = await this.allMatches(match, filters.map((f) => f.type))
     for (const f of filters) {
       const ranks = matches.get(f.type)!
       if (!ranks.size) continue
       const d = DEFS[f.type]
-      const rows = this.db
-        .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM ${inList('?')} j CROSS JOIN search_doc sd ON sd.id = j.value CROSS JOIN ${fromDoc(d)} WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
-        .all(JSON.stringify([...ranks.keys()]), ...f.params, this.cap + 1) as Array<{ doc: number; date: string }>
+      const rows = await this.db.all(`SELECT sd.id AS doc, ${d.date} AS date FROM ${inList('?')} j CROSS JOIN search_doc sd ON sd.id = j.value CROSS JOIN ${fromDoc(d)} WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`, [JSON.stringify([...ranks.keys()]), ...f.params, this.cap + 1]) as Array<{ doc: number; date: string }>
       out.set(f.type, this.pick(f.type, rows, ranks))
     }
   }
@@ -274,19 +275,18 @@ export class SearchService {
   }
 
   /** 2. ve 3. yol: çok eşleşen sorguda tarih penceresi; dolmayan ve bitmeyen tür için pencere bir kez büyür, sonra 1. yol. */
-  private fromWindows(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): void {
+  private async fromWindows(match: string, filters: readonly TypeFilter[], out: Map<SearchType, Picked>): Promise<void> {
     const sparse: TypeFilter[] = []
     let pending = filters.map((f) => ({ f, size: this.windowMin }))
     for (let round = 0; pending.length && round < 2; round++) {
-      const windows = pending.map(({ f, size }) => {
+      const windows = []
+      for (const { f, size } of pending) {
         const d = DEFS[f.type]
         // CROSS JOIN: kaynak tablo tarih (ya da proje/durum) dizininden gezilir, dizin satırı sonra bulunur
-        const rows = this.db
-          .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM ${d.from} CROSS JOIN search_doc sd ON sd.type = '${f.type}' AND sd.record_id = t.id WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
-          .all(...f.params, size) as Array<{ doc: number; date: string }>
-        return { f, size, rows }
-      })
-      const ranks = this.ranksOf(match, windows.flatMap((x) => x.rows.map((r) => r.doc)))
+        const rows = await this.db.all(`SELECT sd.id AS doc, ${d.date} AS date FROM ${d.from} CROSS JOIN search_doc sd ON sd.type = '${f.type}' AND sd.record_id = t.id WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`, [...f.params, size]) as Array<{ doc: number; date: string }>
+        windows.push({ f, size, rows })
+      }
+      const ranks = await this.ranksOf(match, windows.flatMap((x) => x.rows.map((r) => r.doc)))
       pending = []
       for (const { f, size, rows } of windows) {
         const got = this.pick(f.type, rows, ranks)
@@ -299,55 +299,51 @@ export class SearchService {
         else sparse.push(f)
       }
     }
-    if (sparse.length) this.fromMatches(match, sparse, out)
+    if (sparse.length) await this.fromMatches(match, sparse, out)
   }
 
   /** Verilen dizin satırlarından eşleşenler ve puanları, tek FTS geçişinde. */
-  private ranksOf(match: string, docs: readonly number[]): Map<number, number> {
+  private async ranksOf(match: string, docs: readonly number[]): Promise<Map<number, number>> {
     if (!docs.length) return new Map()
-    const rows = this.db
-      .prepare('SELECT rowid AS doc, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts WHERE search_fts MATCH ? AND +rowid IN (SELECT value FROM json_each(?))')
-      .all(match, JSON.stringify(docs)) as Array<{ doc: number; rank: number }>
+    const rows = await this.db.all('SELECT rowid AS doc, bm25(search_fts, 4.0, 1.0) AS rank FROM search_fts WHERE search_fts MATCH ? AND +rowid IN (SELECT value FROM json_each(?))', [match, JSON.stringify(docs)]) as Array<{ doc: number; rank: number }>
     return new Map(rows.map((r) => [r.doc, r.rank]))
   }
 
   /** Tür başına adaylar (K-5). */
-  private candidates(match: string, filters: readonly TypeFilter[]): Map<SearchType, Picked> {
+  private async candidates(match: string, filters: readonly TypeFilter[]): Promise<Map<SearchType, Picked>> {
     const out = new Map<SearchType, Picked>()
     if (!filters.length) return out
-    const seen = (this.db.prepare('SELECT COUNT(*) AS c FROM (SELECT 1 FROM search_fts WHERE search_fts MATCH ? LIMIT ?)').get(match, this.directMax + 1) as { c: number }).c
+    const seen = (await this.db.get('SELECT COUNT(*) AS c FROM (SELECT 1 FROM search_fts WHERE search_fts MATCH ? LIMIT ?)', [match, this.directMax + 1]) as { c: number }).c
     if (seen === 0) return out
-    if (seen <= this.directMax) this.fromMatches(match, filters, out)
-    else this.fromWindows(match, filters, out)
+    if (seen <= this.directMax) await this.fromMatches(match, filters, out)
+    else await this.fromWindows(match, filters, out)
     return out
   }
 
-  search(p: Principal, q: SearchInput): SearchResult {
+  async search(p: Principal, q: SearchInput): Promise<SearchResult> {
     const match = toMatchQuery(q.q)
     if (!match) return { items: [], total: 0, counts: Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0])), capped: false, cappedTypes: [] }
     // Tek okuma işlemi: aday, puan ve ayrıntı sorguları aynı anlık görüntüyü görür.
-    return this.db.transaction(() => this.run(p, q, match))()
+    return this.db.readTx(() => this.run(p, q, match))
   }
 
-  private run(p: Principal, q: SearchInput, match: string): SearchResult {
+  private async run(p: Principal, q: SearchInput, match: string): Promise<SearchResult> {
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
     // Arşivli proje yalnız CEO tek başına adlandırınca açılır (REQ-4); `projects` ayrıca süzülür: ajanın DM kolu kapsam SQL'inin dışındadır.
-    const { scope, ids: projects } = namedScope(this.repo, p, q.project)
+    const { scope, ids: projects } = await namedScopeAsync(asAsync(this.repo), p, q.project)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)
     const input = { projects, status: q.status, from: q.from, to: q.to }
     const filters = SEARCH_TYPES.filter((t) => this.typeAllowed(p, t)).flatMap((t) => this.where(p, scope, t, DEFS[t], input) ?? [])
-    const picked = this.candidates(match, filters)
+    const picked = await this.candidates(match, filters)
     const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, picked.get(t)?.rows.length ?? 0]))
     const rows = SEARCH_TYPES.filter((t) => selected.has(t)).flatMap((t) => picked.get(t)?.rows ?? [])
     const total = rows.length
     rows.sort(q.sort === 'recent' ? byRecent : byRelevance)
     const terms = queryTerms(q.q)
-    const items = rows.slice(offset, offset + limit).map((c): SearchHit => {
+    const items = await Promise.all(rows.slice(offset, offset + limit).map(async (c): Promise<SearchHit> => {
       const d = DEFS[c.type]
-      const r = this.db
-        .prepare(`SELECT t.id AS id, ${d.key} AS key, ${d.project} AS project_id, ${d.title} AS title, ${d.status ?? 'NULL'} AS status, ${d.parent ?? 'NULL'} AS parent, ${d.body} AS body FROM search_doc sd CROSS JOIN ${fromDoc(d)} WHERE sd.id = ?`)
-        .get(c.doc) as Row
+      const r = await this.db.get(`SELECT t.id AS id, ${d.key} AS key, ${d.project} AS project_id, ${d.title} AS title, ${d.status ?? 'NULL'} AS status, ${d.parent ?? 'NULL'} AS parent, ${d.body} AS body FROM search_doc sd CROSS JOIN ${fromDoc(d)} WHERE sd.id = ?`, [c.doc]) as Row
       return {
         type: c.type,
         id: r.id,
@@ -361,7 +357,7 @@ export class SearchService {
         date: c.date,
         parentId: r.parent,
       }
-    })
+    }))
     const cappedTypes = SEARCH_TYPES.filter((t) => picked.get(t)?.capped === true)
     return { items, total, counts, capped: cappedTypes.some((t) => selected.has(t)), cappedTypes }
   }
