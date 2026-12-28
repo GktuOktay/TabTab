@@ -2,7 +2,9 @@ import { isUlid } from '@tabtab/api-contract'
 import type { Db } from '../db/connection.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
+import { nextCounter, raiseCounter } from '../core/rowops.js'
 import { assertProjectWritable, type Scope } from '../core/scope.js'
+import { insertOrder } from '../db/dialect.js'
 import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
 
 // TEK SQL YERİ (T-15, §20.7): çekirdek kaynakların tüm sorguları burada ve `Scope` parametresiyle yazılır; servisler
@@ -47,7 +49,7 @@ const ISSUE_SORT: Record<IssueSortKey, string> = {
   priority: "CASE i.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END",
   due: "COALESCE(i.due, '9999-12-31')",
   sequence: 'i.sequence',
-  name: 'i.title COLLATE NOCASE',
+  name: 'lower(i.title)',
   manual: 'i.sort_key',
 }
 
@@ -65,16 +67,14 @@ export class WorkRepo {
 
   /** Sayaçtan sıradaki numara (aynı işlemde; satır yoksa 1'den başlar). */
   nextCounter(projectId: string, kind: string): number {
-    this.db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)').run(projectId, kind)
+    if (kind !== 'answer') return nextCounter(this.db, projectId, kind)
     // Yanıt ve netleştirme tek sırayı paylaşır; sayaç geride kalmışsa (eski aktarım) kullanılmış en büyük numaranın üstüne çekilir.
-    if (kind === 'answer') this.db.prepare('UPDATE project_counter SET next = MAX(next, COALESCE((SELECT MAX(seq) FROM question_answer), 0) + 1, COALESCE((SELECT MAX(seq) FROM question_clarification), 0) + 1) WHERE project_id = ? AND kind = ?').run(projectId, kind)
-    const r = this.db.prepare('UPDATE project_counter SET next = next + 1 WHERE project_id = ? AND kind = ? RETURNING next - 1 AS n').get(projectId, kind) as { n: number }
-    return r.n
+    const used = this.db.prepare('SELECT COALESCE((SELECT MAX(seq) FROM question_answer), 0) AS a, COALESCE((SELECT MAX(seq) FROM question_clarification), 0) AS c').get() as { a: number; c: number }
+    return nextCounter(this.db, projectId, kind, Math.max(used.a, used.c) + 1)
   }
 
   initCounters(projectId: string, kinds: readonly string[]): void {
-    const st = this.db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)')
-    for (const k of kinds) st.run(projectId, k)
+    for (const k of kinds) raiseCounter(this.db, projectId, k)
   }
 
   agentExists(id: string): boolean {
@@ -162,7 +162,7 @@ export class WorkRepo {
   update(table: 'project' | 'issue' | 'cycle' | 'module', id: string, fields: Record<string, Val>, nowIso: string): void {
     const cols = Object.keys(fields)
     if (cols.some((c) => !/^[a-z_]+$/.test(c))) throw new Error('bad column name')
-    const set = [...cols.map((c) => `\`${c}\` = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
+    const set = [...cols.map((c) => `"${c}" = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
     this.db.prepare(`UPDATE ${table} SET ${set} WHERE id = @_id`).run({ ...fields, _id: id, _now: nowIso })
   }
 
@@ -364,14 +364,14 @@ export class WorkRepo {
     }
     for (const c of f.cond ?? []) {
       const col = c.f === 'title' ? 'i.title' : 'i.key'
-      if (c.o === 'equals') sql.push(`${col} = ? COLLATE NOCASE`)
-      else if (c.o === 'notEquals') sql.push(`${col} <> ? COLLATE NOCASE`)
-      else sql.push(`${col} ${c.o === 'notContains' ? 'NOT ' : ''}LIKE ? ESCAPE '\\'`)
+      if (c.o === 'equals') sql.push(`lower(${col}) = lower(?)`)
+      else if (c.o === 'notEquals') sql.push(`lower(${col}) <> lower(?)`)
+      else sql.push(`${c.o === 'notContains' ? 'NOT ' : ''}lower(${col}) LIKE lower(?) ESCAPE '\\'`)
       params.push(c.o === 'equals' || c.o === 'notEquals' ? c.v : `%${likeEsc(c.v)}%`)
     }
     if (f.q) {
       const like = `%${likeEsc(f.q)}%`
-      sql.push("(i.title LIKE ? ESCAPE '\\' OR i.body LIKE ? ESCAPE '\\' OR i.key LIKE ? ESCAPE '\\')")
+      sql.push("(lower(i.title) LIKE lower(?) ESCAPE '\\' OR lower(i.body) LIKE lower(?) ESCAPE '\\' OR lower(i.key) LIKE lower(?) ESCAPE '\\')")
       params.push(like, like, like)
     }
     addExtras(sql, params, { from: f.from, to: f.to }, { search: [], date: 'i.updated_at' })
@@ -417,7 +417,7 @@ export class WorkRepo {
   moduleIdsOf(issueIds: readonly string[]): Map<string, string[]> {
     const out = new Map<string, string[]>()
     if (!issueIds.length) return out
-    for (const r of this.db.prepare(`SELECT issue_id, module_id FROM issue_module WHERE issue_id IN (${placeholders(issueIds.length)}) ORDER BY rowid`).all(...issueIds) as Array<{ issue_id: string; module_id: string }>) {
+    for (const r of this.db.prepare(`SELECT issue_id, module_id FROM issue_module WHERE issue_id IN (${placeholders(issueIds.length)}) ORDER BY ${insertOrder('issue_module')}`).all(...issueIds) as Array<{ issue_id: string; module_id: string }>) {
       const a = out.get(r.issue_id) ?? []
       a.push(r.module_id)
       out.set(r.issue_id, a)
@@ -448,12 +448,12 @@ export class WorkRepo {
 
   relationsOf(scope: Scope, issueId: string): Array<{ type: string; issueId: string }> {
     const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
-    return (this.db.prepare(`SELECT r.type AS type, r.to_id AS issueId FROM issue_relation r JOIN issue t ON t.id = r.to_id WHERE r.from_id = ? AND ${w.sql} ORDER BY r.id`).all(issueId, ...w.params) as Array<{ type: string; issueId: string }>)
+    return (this.db.prepare(`SELECT r.type AS type, r.to_id AS "issueId" FROM issue_relation r JOIN issue t ON t.id = r.to_id WHERE r.from_id = ? AND ${w.sql} ORDER BY r.id`).all(issueId, ...w.params) as Array<{ type: string; issueId: string }>)
   }
 
   /** Ham ilişki (yetki kontrolü yapılmış kayıt için; kural girdisi). */
   rawRelationsOf(issueId: string): Array<{ type: string; issueId: string }> {
-    return this.db.prepare('SELECT type, to_id AS issueId FROM issue_relation WHERE from_id = ?').all(issueId) as Array<{ type: string; issueId: string }>
+    return this.db.prepare('SELECT type, to_id AS "issueId" FROM issue_relation WHERE from_id = ?').all(issueId) as Array<{ type: string; issueId: string }>
   }
 
   insertRelation(id: string, fromId: string, toId: string, type: string): void {
@@ -541,7 +541,7 @@ export class WorkRepo {
   }
 
   insertLink2(id: string, fromType: string, fromId: string, toType: string, toId: string, kind: string, by: string, at: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO record_link (id, from_type, from_id, to_type, to_id, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, fromType, fromId, toType, toId, kind, by, at)
+    this.db.prepare('INSERT INTO record_link (id, from_type, from_id, to_type, to_id, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').run(id, fromType, fromId, toType, toId, kind, by, at)
   }
 
   deleteLink2(fromType: string, fromId: string, toType: string, toId: string, kind: string): void {
@@ -571,6 +571,6 @@ export class WorkRepo {
 }
 
 const SPEC_SELECT = `SELECT s.id, s.key, s.project_id, s.status, s.visibility,
-  EXISTS (SELECT 1 FROM signature sg JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
-          WHERE sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL) AS signed
+  CASE WHEN EXISTS (SELECT 1 FROM signature sg JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
+          WHERE sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL) THEN 1 ELSE 0 END AS signed
   FROM spec s`

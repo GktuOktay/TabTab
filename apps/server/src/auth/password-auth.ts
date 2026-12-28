@@ -128,7 +128,7 @@ export class PasswordAuthService {
 
   /** `ceo_user`, `agent_token` ve `project` tablolarında satır yok. */
   private databaseEmpty(): boolean {
-    return (this.d.db.prepare('SELECT NOT (EXISTS(SELECT 1 FROM ceo_user) OR EXISTS(SELECT 1 FROM agent_token) OR EXISTS(SELECT 1 FROM project)) AS e').get() as { e: number }).e === 1
+    return (this.d.db.prepare('SELECT CASE WHEN EXISTS(SELECT 1 FROM ceo_user) OR EXISTS(SELECT 1 FROM agent_token) OR EXISTS(SELECT 1 FROM project) THEN 0 ELSE 1 END AS e').get() as { e: number }).e === 1
   }
 
   /** Tek karar (spec-0025): veritabanı boş VE adres izinli. Kurulum durumu ve `setupAccess` bunu kullanır. */
@@ -160,7 +160,7 @@ export class PasswordAuthService {
       .transaction(() => {
         if (this.adminExists()) throw new AppError(409, 'admin_exists', 'Admin exists', 'The super admin already exists.')
         if (!this.databaseEmpty() && !this.codeMatches(input.setupCode)) throw new AppError(403, 'forbidden', 'Forbidden', 'Setup is only allowed from this machine or with the setup code.')
-        this.d.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
+        this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
         this.d.db.prepare("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ?, failed_logins = 0, locked_until = NULL, recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'").run(input.username, hash, now, recovery.hash, now)
         const s = this.d.sessions.create({ ip: ctx.ip, userAgent: ctx.userAgent })
         this.d.audit.append({ principal: { kind: 'ceo' }, action: 'createSuperAdmin', recordType: 'ceo_user', recordId: 'ceo', summary: 'Süper admin oluşturuldu', requestId: ctx.requestId, payload: { username: input.username, recoveryKeyIssued: true } }, { anchor: true })

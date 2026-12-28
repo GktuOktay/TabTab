@@ -79,7 +79,7 @@ export function instanceId(db: Db, nowIso: () => string): string {
   const row = db.prepare("SELECT value FROM system_flag WHERE key = 'instance_id'").get() as { value: string } | undefined
   if (row) return row.value
   const id = ulidIdGen(() => Date.now()).next('in')
-  db.prepare("INSERT OR IGNORE INTO system_flag (key, value, updated_at) VALUES ('instance_id', ?, ?)").run(id, nowIso())
+  db.prepare("INSERT INTO system_flag (key, value, updated_at) VALUES ('instance_id', ?, ?) ON CONFLICT (key) DO NOTHING").run(id, nowIso())
   return (db.prepare("SELECT value FROM system_flag WHERE key = 'instance_id'").get() as { value: string }).value
 }
 

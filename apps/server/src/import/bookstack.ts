@@ -13,6 +13,7 @@ import type { ProjectRow } from '../work/rows.js'
 import { auditDiff } from '../work/common.js'
 import { attachReviewToSpec } from './link.js'
 import { decisionVerdict, deriveDecisionTitle, externalSignature, isReviewPage, pageSourceDate, reviewedSpecNo, specNoOfName } from './classify.js'
+import { raiseCounter } from '../core/rowops.js'
 
 // BookStack aktarımı (spec-0003 S-8, kabul 5). Girdi bir dump (raf → kitap → sayfa → yorum); `fetchBookStackDump` canlı
 // BookStack API'sinden aynı biçimi üretir. İdempotent: her kaynak nesne tek kayıt (`import_map` / `document.source_path`);
@@ -278,7 +279,7 @@ export class ImportService {
   }
 
   private mapSet(source: string, id: string | number, type: string, recordId: string, hash = ''): void {
-    this.d.db.prepare('INSERT OR REPLACE INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?)').run(`${SOURCE}:${source}`, String(id), type, recordId, hash)
+    this.d.db.prepare('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash').run(`${SOURCE}:${source}`, String(id), type, recordId, hash)
   }
 
   /** Var olan projeye aktarım yazmadır: arşivliyse raf atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
@@ -565,9 +566,10 @@ export class ImportService {
   private addDocComments(documentId: string, page: BsPage, r: ImportReport): void {
     for (const c of page.comments ?? []) {
       const text = commentText(c)
-      if (text === '') continue
+      // NUL ile başlayan metnin SQL uzunluğu 0'dır: CHECK reddeder, `ON CONFLICT` yutmaz (spec 0030 R-4).
+      if (text === '' || text.startsWith('\0')) continue
       const ins = this.d.db
-        .prepare('INSERT OR IGNORE INTO document_comment (id, document_id, author, text, at, visibility, import_ref) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .prepare('INSERT INTO document_comment (id, document_id, author, text, at, visibility, import_ref) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
         .run(this.d.ids.next('dm'), documentId, `bookstack:${c.author}`.slice(0, 120), text.slice(0, 5000), c.created_at ?? this.d.clock.nowIso(), 'internal', String(c.id))
       r.comments.added += ins.changes
     }
@@ -577,9 +579,8 @@ export class ImportService {
 
   private nextKeyNumber(projectId: string, kind: string, wanted: number | null, exists: (n: number) => boolean): number {
     const db = this.d.db
-    db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)').run(projectId, kind)
     const n = wanted === null || exists(wanted) ? this.d.repo.nextCounter(projectId, kind) : wanted
-    db.prepare('UPDATE project_counter SET next = MAX(next, ?) WHERE project_id = ? AND kind = ?').run(n + 1, projectId, kind)
+    raiseCounter(db, projectId, kind, n + 1)
     return n
   }
 

@@ -94,7 +94,7 @@ export class GitRepo {
         `INSERT INTO git_connection (id, project_id, repo_path, default_branch, mode, webhook_secret, is_product, created_at, updated_at, version)
          VALUES (@id, @project_id, @repo_path, @default_branch, @mode, @webhook_secret, @is_product, @created_at, @updated_at, 1)
          ON CONFLICT (project_id) DO UPDATE SET repo_path = excluded.repo_path, default_branch = excluded.default_branch, mode = excluded.mode,
-           webhook_secret = excluded.webhook_secret, is_product = excluded.is_product, updated_at = excluded.updated_at, version = version + 1`,
+           webhook_secret = excluded.webhook_secret, is_product = excluded.is_product, updated_at = excluded.updated_at, version = git_connection.version + 1`,
       )
       .run(c)
   }
@@ -119,8 +119,8 @@ export class GitRepo {
   applySync(projectId: string, now: string, newId: () => string, commits: ReadonlyArray<RawCommit & { issueKeys: string[] }>, branches: readonly RawBranch[]): { newCommits: number; linked: number } {
     return this.db
       .transaction((): { newCommits: number; linked: number } => {
-        const ins = this.db.prepare('INSERT OR IGNORE INTO git_commit (id, project_id, sha, author, authored_at, subject, branch, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        const link = this.db.prepare('INSERT OR IGNORE INTO git_commit_issue (commit_id, issue_id) VALUES (?, ?)')
+        const ins = this.db.prepare('INSERT INTO git_commit (id, project_id, sha, author, authored_at, subject, branch, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+        const link = this.db.prepare('INSERT INTO git_commit_issue (commit_id, issue_id) VALUES (?, ?) ON CONFLICT (commit_id, issue_id) DO NOTHING')
         const byId = this.db.prepare('SELECT id FROM git_commit WHERE project_id = ? AND sha = ?')
         let newCommits = 0
         let linked = 0
@@ -172,7 +172,7 @@ export class GitRepo {
         `INSERT INTO git_pull_request (id, project_id, number, title, state, head_branch, base_branch, author, url, updated_at, head_sha)
          VALUES (@id, @project_id, @number, @title, @state, @head_branch, @base_branch, @author, @url, @updated_at, @head_sha)
          ON CONFLICT (project_id, number) DO UPDATE SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
-           base_branch = excluded.base_branch, author = excluded.author, url = excluded.url, updated_at = excluded.updated_at, head_sha = COALESCE(excluded.head_sha, head_sha)`,
+           base_branch = excluded.base_branch, author = excluded.author, url = excluded.url, updated_at = excluded.updated_at, head_sha = COALESCE(excluded.head_sha, git_pull_request.head_sha)`,
       )
       .run({ ...p, head_sha: p.head_sha ?? null })
   }

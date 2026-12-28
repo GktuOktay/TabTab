@@ -174,7 +174,7 @@ export class DocsRepo {
   updateRow(table: Kind, id: string, fields: Record<string, Val>, nowIso: string): void {
     const cols = Object.keys(fields)
     if (cols.some((c) => !/^[a-z_]+$/.test(c))) throw new Error('bad column name')
-    const set = [...cols.map((c) => `\`${c}\` = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
+    const set = [...cols.map((c) => `"${c}" = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
     this.db.prepare(`UPDATE ${table} SET ${set} WHERE id = @_id`).run({ ...fields, _id: id, _now: nowIso })
   }
 

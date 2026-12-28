@@ -1,6 +1,7 @@
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
 import type { Scope } from '../core/scope.js'
+import { insertOrder } from '../db/dialect.js'
 
 // WP-8 plan SQL'i: müşteri planı kalemleri (`plan_item`, `plan_item_link`) ve müşteri özeti için kapsamlı okumalar.
 // Okumalar `Scope` ile; özet için çağıran `scope.asCustomer()` verir (varsayılan-red: müşteriye açık olmayan satır sorguya girmez).
@@ -65,12 +66,12 @@ export class PlansRepo {
 
   linksOf(itemIds: string[]): Array<{ item_id: string; target_type: LinkType; target_id: string }> {
     if (itemIds.length === 0) return []
-    return this.db.prepare(`SELECT item_id, target_type, target_id FROM plan_item_link WHERE item_id IN (${itemIds.map(() => '?').join(',')}) ORDER BY rowid`).all(...itemIds) as Array<{ item_id: string; target_type: LinkType; target_id: string }>
+    return this.db.prepare(`SELECT item_id, target_type, target_id FROM plan_item_link WHERE item_id IN (${itemIds.map(() => '?').join(',')}) ORDER BY ${insertOrder('plan_item_link')}`).all(...itemIds) as Array<{ item_id: string; target_type: LinkType; target_id: string }>
   }
 
   replaceLinks(itemId: string, links: ReadonlyArray<{ type: LinkType; id: string }>): void {
     this.db.prepare('DELETE FROM plan_item_link WHERE item_id = ?').run(itemId)
-    const ins = this.db.prepare('INSERT OR IGNORE INTO plan_item_link (item_id, target_type, target_id) VALUES (?, ?, ?)')
+    const ins = this.db.prepare('INSERT INTO plan_item_link (item_id, target_type, target_id) VALUES (?, ?, ?) ON CONFLICT (item_id, target_type, target_id) DO NOTHING')
     for (const l of links) ins.run(itemId, l.type, l.id)
   }
 

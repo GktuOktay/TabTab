@@ -7,6 +7,7 @@ import { sanitizeMarkdown } from '../content/sanitize.js'
 import type { ProjectService } from '../work/projects.js'
 import type { IssueRow, ProjectRow, WindowRow } from '../work/rows.js'
 import { auditDiff } from '../work/common.js'
+import { raiseCounter } from '../core/rowops.js'
 import { htmlToMarkdown, htmlToText, norm } from './bookstack.js'
 
 // Plane aktarımı (spec-0006 §3). Girdi bir dump (proje → durum/etiket/cycle/modül/iş → yorum/ilişki/ek üst verisi);
@@ -206,7 +207,7 @@ export class PlaneImportService {
   }
 
   private mapSet(kind: string, id: string, type: string, recordId: string, hash = ''): void {
-    this.d.db.prepare('INSERT OR REPLACE INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?)').run(`${SOURCE}:${kind}`, id, type, recordId, hash)
+    this.d.db.prepare('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash').run(`${SOURCE}:${kind}`, id, type, recordId, hash)
   }
 
   /** Var olan projeye aktarım yazmadır: arşivliyse proje atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
@@ -386,8 +387,7 @@ export class PlaneImportService {
     }
     // sayaç büyük numaranın üstüne
     const maxSeq = issues.reduce((m, i) => Math.max(m, i.sequence_id), 0)
-    db.prepare('INSERT OR IGNORE INTO project_counter (project_id, kind, next) VALUES (?, ?, 1)').run(project.id, 'issue')
-    db.prepare('UPDATE project_counter SET next = MAX(next, ?) WHERE project_id = ? AND kind = ?').run(maxSeq + 1, project.id, 'issue')
+    raiseCounter(db, project.id, 'issue', maxSeq + 1)
 
     // üst iş + ilişki + yorum + not (hepsi kimlikler çözüldükten sonra)
     for (const it of issues) {
@@ -472,13 +472,13 @@ export class PlaneImportService {
     for (const l of it.labels ?? []) {
       const id = labelId.get(l)
       if (id && !this.mapGet('issue-label', `${it.id}:${l}`)) {
-        db.prepare('INSERT OR IGNORE INTO issue_label (issue_id, label_id) VALUES (?, ?)').run(issueId, id)
+        db.prepare('INSERT INTO issue_label (issue_id, label_id) VALUES (?, ?) ON CONFLICT (issue_id, label_id) DO NOTHING').run(issueId, id)
         this.mapSet('issue-label', `${it.id}:${l}`, 'issue_label', issueId)
       }
     }
     for (const m of moduleIds) {
       if (!this.mapGet('issue-module', `${it.id}:${m}`)) {
-        db.prepare('INSERT OR IGNORE INTO issue_module (issue_id, module_id) VALUES (?, ?)').run(issueId, m)
+        db.prepare('INSERT INTO issue_module (issue_id, module_id) VALUES (?, ?) ON CONFLICT (issue_id, module_id) DO NOTHING').run(issueId, m)
         this.mapSet('issue-module', `${it.id}:${m}`, 'issue_module', issueId)
       }
     }
@@ -501,8 +501,8 @@ export class PlaneImportService {
         const exists = this.d.db.prepare('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?').get(id, to, type)
         const wasImported = this.mapGet('relation', `${id}:${to}:${type}`)
         if (exists || wasImported) continue
-        this.d.db.prepare('INSERT OR IGNORE INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?)').run(this.d.ids.next('rl'), id, to, type)
-        this.d.db.prepare('INSERT OR IGNORE INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?)').run(this.d.ids.next('rl'), to, id, inverse[type])
+        this.d.db.prepare('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(this.d.ids.next('rl'), id, to, type)
+        this.d.db.prepare('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(this.d.ids.next('rl'), to, id, inverse[type])
         this.mapSet('relation', `${id}:${to}:${type}`, 'issue_relation', id)
         this.mapSet('relation', `${to}:${id}:${inverse[type]}`, 'issue_relation', to)
         r.relations.added++

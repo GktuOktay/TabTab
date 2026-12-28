@@ -6,6 +6,7 @@ import { likeEsc } from '../core/listfilter.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
 import { notArchivedSql, type Scope } from '../core/scope.js'
 import type { PhaseRow } from '../work/rows.js'
+import { insertOrder } from '../db/dialect.js'
 
 // Planlama kayıtları SQL'i (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Okumalar `Scope` ile (§20.7);
 // tablo adları sabit beyaz liste, sütun adları satır nesnesinin anahtarlarıdır (kullanıcı girdisi değil).
@@ -166,7 +167,7 @@ export class PlanningRepo {
       // Metin araması: anahtar + başlık; türe özgü gövde sütunu da aranır.
       const cols = ['t.key', 't.title', ...(kind === 'risks' ? ['t.mitigation'] : kind === 'reports' ? ['t.body'] : kind === 'deliveries' ? ['t.release_version', 't.pr'] : [])]
       const like = `%${likeEsc(f.q)}%`
-      sql.push(`(${cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`)
+      sql.push(`(${cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join(' OR ')})`)
       for (let i = 0; i < cols.length; i++) params.push(like)
     }
     if (f.level?.length && kind === 'risks') {
@@ -232,7 +233,7 @@ export class PlanningRepo {
     if (!deliveryIds.length) return out
     const w = scope.where({ project: 'i.project_id', visibility: 'i.visibility' })
     const rows = this.db
-      .prepare(`SELECT di.delivery_id AS d, di.issue_id AS i FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id IN (${placeholders(deliveryIds.length)}) AND ${w.sql} ORDER BY di.rowid`)
+      .prepare(`SELECT di.delivery_id AS d, di.issue_id AS i FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id IN (${placeholders(deliveryIds.length)}) AND ${w.sql} ORDER BY ${insertOrder('di')}`)
       .all(...deliveryIds, ...w.params) as Array<{ d: string; i: string }>
     for (const r of rows) out.set(r.d, [...(out.get(r.d) ?? []), r.i])
     return out

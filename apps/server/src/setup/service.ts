@@ -383,7 +383,7 @@ export class SetupService {
     if (!this.adminExists()) {
       const now = this.d.clock.nowIso()
       this.d.db.transaction(() => {
-        this.d.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
+        this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
         this.d.db.prepare("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(DISABLED_HASH, now)
       }).immediate()
     }
