@@ -120,11 +120,16 @@ export function evaluate(rows, thresholds = THRESHOLDS) {
   })
 }
 
-/** 2 geçersiz koşu (yük çekirdek başına eşiği aştı); 1 eşik aşıldı; 0 geçti. */
-export function exitCode({ rows, loadPerCore, thresholds = THRESHOLDS }) {
+/** Karma koşunun yazma işlemleri (spec 0031): p95 satırı. */
+export function writeP95(per) {
+  return ['question_create', 'question_answer', 'issue_comment'].map((n) => `${n} ${per[n]?.p95.toFixed(1) ?? '-'} ms`).join(', ')
+}
+
+/** 2 geçersiz koşu (yük çekirdek başına eşiği aştı); 1 eşik aşıldı ya da karma koşuda 5xx (`codes`); 0 geçti. */
+export function exitCode({ rows, loadPerCore, codes = {}, thresholds = THRESHOLDS }) {
   if (loadPerCore > thresholds.maxLoadPerCore) return EXIT.INVALID
   const ev = Array.isArray(rows) ? rows : []
-  if (ev.some((r) => r.pass === false)) return EXIT.THRESHOLD
+  if (ev.some((r) => r.pass === false) || Object.keys(codes).some((c) => Number(c) >= 500)) return EXIT.THRESHOLD
   return EXIT.PASS
 }
 

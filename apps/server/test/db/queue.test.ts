@@ -37,6 +37,7 @@ async function httpEnv() {
     { method: 'POST', url: '/test-write', config, handler: async () => { await add('istek'); return { ok: true } } },
     { method: 'POST', url: '/test-revoke', config, handler: async () => { await e.adb.tx(() => add('iptal'), { cls: 'guvenlik', critical: true }); return { ok: true } } },
     { method: 'POST', url: '/test-last', config, handler: async (request) => {
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       const last = await outcome(e.adb.tx(() => add('last'), { aux: true, cls: 'istek' }))
       request.log.warn({ last }, 'last')
       return { last }
@@ -60,9 +61,11 @@ describe('sıra sınırları', () => {
     const e = env()
     const lock = holdLock(e.path)
     const key = () => runInContext(caller('ceo'), () => e.adb.tx(() => e.add('anahtar'), { aux: true, cls: 'istek' }))
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const waiting = Array.from({ length: 10 }, (_, i) => (i % 2 ? key() : runInContext(caller('ceo'), () => e.add('kayıt'))))
     await expect(runInContext(caller('ceo'), () => e.add('fazla'))).rejects.toEqual(busy)
     await expect(key()).rejects.toEqual(busy)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const others = [runInContext(caller('agent:x'), () => e.add('ajan')), runInContext(caller('ceo'), () => e.adb.tx(() => e.add('iptal'), { cls: 'guvenlik' }))]
     lock.release()
     await Promise.all([...waiting, ...others])
@@ -73,6 +76,7 @@ describe('sıra sınırları', () => {
   it('toplam 500 bekleyen; aşan hemen write_busy', async () => {
     const e = env()
     const lock = holdLock(e.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const waiting = Array.from({ length: 500 }, (_, i) => runInContext(caller(`agent:${i}`), () => e.add('x')))
     await expect(runInContext(caller('agent:500'), () => e.add('fazla'))).rejects.toEqual(busy)
     lock.release()
@@ -86,7 +90,9 @@ describe('süre', () => {
     const e = env()
     const lock = holdLock(e.path)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const quick = outcome(runInContext(caller('ceo'), () => e.add('istek')))
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const slow = outcome(runInContext({ kind: 'system', name: 'job' }, () => e.add('iş')))
     await vi.advanceTimersByTimeAsync(5_100)
     expect(await quick).toBe('write_busy')
@@ -104,9 +110,11 @@ describe('süre', () => {
     const e = env()
     let lock: ReturnType<typeof holdLock> | undefined
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const second = runInContext(caller('ceo'), async () => {
       await e.add('ilk')
       lock = holdLock(e.path)
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       return outcome(e.adb.tx(() => e.add('ikinci'), { cls: 'istek' }))
     })
     await until0(() => queued(e.adb) === 1 && lock !== undefined)
@@ -121,6 +129,7 @@ describe('süre', () => {
   it('kilidi başka süreç tutarken olay döngüsü durmaz', async () => {
     const e = env()
     const lock = holdLock(e.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = runInContext(caller('ceo'), () => e.add('a'))
     let worst = 0
     let at = performance.now()
@@ -138,7 +147,9 @@ describe('HTTP', () => {
   it('5 sn dolunca 503 + Retry-After, 0 satır; aynı anda iptal (60 sn) başarır; last_* düşse istek sürer', async () => {
     const { e, session, rows } = await httpEnv()
     const lock = holdLock(e.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const [write, last] = [e.req('POST', '/test-write', { session, body: {} }), e.req('POST', '/test-last', { session, body: {} })]
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const revoke = e.req('POST', '/test-revoke', { session, body: {} })
     const r = await write
     expect([r.statusCode, r.headers['retry-after'], (r.json() as { code: string }).code]).toEqual([503, '1', 'write_busy'])
@@ -165,6 +176,7 @@ describe('HTTP', () => {
     await until(() => queued(e.adb) === 2)
     dropped.req.destroy()
     await until(() => queued(e.adb) === 1)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const closing = e.app.close()
     lock.release()
     expect(await kept.ended).toBe(200)

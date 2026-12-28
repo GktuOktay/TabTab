@@ -100,6 +100,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): voi
     const dest = `${deps.config.transferDir}/up-${randomBytes(8).toString('hex')}.upload`
     let passphrase: string | undefined
     let gotFile = false
+    let s
     try {
       for await (const part of request.parts({ limits: { fileSize: max + 1, files: 1, fields: 4, fieldSize: 1024, parts: 6 } })) {
         if (part.type === 'file') {
@@ -118,12 +119,13 @@ export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): voi
         } else if (part.fieldname === 'passphrase' && typeof part.value === 'string') passphrase = part.value
       }
       if (!gotFile) throw validation({ path: 'file', code: 'required' })
-      const s = await wrap(() => transfer.prepareImport(dest, passphrase))
-      return reply.code(201).send({ id: s.id, expiresAt: new Date(s.expiresAt).toISOString(), analysis: s.analysis })
+      s = await wrap(() => transfer.prepareImport(dest, passphrase))
     } catch (e) {
       await rm(dest, { force: true })
       throw e
     }
+    // try dışında: yanıt hatası, hazırlanmış oturumun yüklemesini silmemeli (F-1).
+    return reply.code(201).send({ id: s.id, expiresAt: new Date(s.expiresAt).toISOString(), analysis: s.analysis })
   })
   app.get('/imports/:id', { config: { action: 'readTransfer', recordType: 'import', ...HIDDEN } }, async (request) => {
     const s = await wrap(() => transfer.importSession(param(request)))

@@ -13,7 +13,11 @@ import { addApiRoutes, tempDb } from './testdb.js'
 
 // Köprü koşulları K1-K6 (spec-0031 R-2, AC-1): her denetim koşul açıkken geçer, yalnız o koşul kapatılınca kırılır.
 
-const sys = <R>(fn: () => R): R => runInContext({ kind: 'system', name: 'test' }, fn)
+function sys<R>(fn: () => Promise<R>): Promise<R>
+function sys<R>(fn: () => R): R
+function sys(fn: () => unknown): unknown {
+  return runInContext({ kind: 'system', name: 'test' }, fn)
+}
 const code = (c: string) => expect.objectContaining({ code: c })
 const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['write']>[0]
 
@@ -42,7 +46,9 @@ type E = ReturnType<typeof env>
 const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
   // Aynı turda başlamış senkron zincir bitmeden BEGIN koşmaz.
   K1: async (e) => {
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const write = sys(() => e.adb.tx(async () => { for (let i = 0; i < 20; i++) await e.add('async') }))
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const chain = (async () => { for (let i = 0; i < 20; i++) { await null; e.sync('senkron') } })()
     await expect(Promise.all([write, chain])).resolves.toBeDefined()
     expect(e.rows()).toHaveLength(40)
@@ -50,6 +56,7 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
   // Başka akışın senkron yazması açık işleme karışmaz.
   K2: async (e) => {
     let go = (): void => undefined
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const stranger = new Promise<void>((r) => (go = r)).then(() => e.sync('yabancı')).catch((x: unknown) => x)
     await expect(sys(() => e.adb.tx(async () => { go(); for (let i = 0; i < 5; i++) await e.add('a'); throw new Error('geri') }))).rejects.toThrow('geri')
     expect(await stranger).toEqual(code('foreign_tx'))
@@ -61,6 +68,7 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
   },
   // Senkron `Uow` ve `db.transaction` açık async işleme katılır.
   K4: async (e) => {
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = sys(() => e.adb.tx(async () => {
       await e.add('a')
       e.uow.write(ctx, () => e.sync('b'))
@@ -99,6 +107,7 @@ describe('bağlantı bekçisi', () => {
   it('işlem bağlamı akışa özgüdür; ortak bağlam sonucu bozar', async () => {
     const scenario = async (e: E): Promise<string[]> => {
       let go = (): void => undefined
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       const other = new Promise<void>((r) => (go = r)).then(() => sys(() => e.add('öteki'))).catch(() => undefined)
       await sys(() => e.adb.tx(async () => { go(); for (let i = 0; i < 9; i++) await e.add('x'); throw new Error('geri') })).catch(() => undefined)
       await other
@@ -153,8 +162,11 @@ describe('karışık HTTP yükü', () => {
       const statuses: number[] = []
       for (let round = 0; round < 10; round++) {
         statuses.push(...(await Promise.all(Array.from({ length: 8 }, (_, i) => [
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           send('POST', '/test-async', { v: `${round}-${i}` }),
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           send('GET', '/projects'),
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           send('POST', '/projects', { code: `P${String.fromCharCode(65 + round)}${String.fromCharCode(65 + i)}`, title: 'Yük', startDate: '2026-01-01', targetDate: '2026-12-31' }),
         ]).flat())))
       }

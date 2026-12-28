@@ -81,8 +81,7 @@ export class HostPorts implements UpdaterPorts {
   private compose(args: string[], extra: { env?: Record<string, string>; input?: string } = {}): Promise<ExecResult> {
     return this.exec('docker', ['compose', '--project-name', 'tabtab', '--env-file', this.o.releaseEnv, '-f', this.o.composeFile, ...args], extra)
   }
-  private async must(what: string, r: Promise<ExecResult>): Promise<ExecResult> {
-    const x = await r
+  private must(what: string, x: ExecResult): ExecResult {
     if (x.code !== 0) throw new Error(`${what} başarısız (kod ${x.code}): ${(x.stderr || x.stdout).trim().slice(0, 300)}`)
     return x
   }
@@ -108,30 +107,30 @@ export class HostPorts implements UpdaterPorts {
   }
 
   async setMaintenance(on: boolean): Promise<void> {
-    await this.must('bakım kipi', this.cli(['maintenance', on ? 'on' : 'off']))
+    this.must('bakım kipi', await this.cli(['maintenance', on ? 'on' : 'off']))
   }
 
   async backup(): Promise<{ encrypted: string; snapshot: string }> {
-    const b = await this.must('şifreli yedek', this.cli(['backup']))
+    const b = this.must('şifreli yedek', await this.cli(['backup']))
     const m = /backup ok: (\S+)/.exec(b.stdout + b.stderr)
     if (!m) throw new Error('yedek dosyası çıktıdan okunamadı')
-    const s = await this.must('geri dönüş anlık görüntüsü', this.cli(['snapshot']))
+    const s = this.must('geri dönüş anlık görüntüsü', await this.cli(['snapshot']))
     const snap = s.stdout.trim().split('\n').pop() ?? ''
     if (!/^\/backups\/pre-update-[0-9T]+\.db$/.test(snap)) throw new Error('anlık görüntü yolu geçersiz')
     return { encrypted: m[1]!, snapshot: snap }
   }
 
   async pull(image: string): Promise<void> {
-    await this.must('docker pull', this.exec('docker', ['pull', image]))
+    this.must('docker pull', await this.exec('docker', ['pull', image]))
   }
 
   async migrate(image: string): Promise<void> {
-    await this.must('migration', this.compose(['run', '--rm', '--no-deps', '-T', this.svc, 'node', ...CLI, 'migrate'], { env: { TABTAB_IMAGE: image } }))
+    this.must('migration', await this.compose(['run', '--rm', '--no-deps', '-T', this.svc, 'node', ...CLI, 'migrate'], { env: { TABTAB_IMAGE: image } }))
   }
 
   async start(image: string, version: string): Promise<void> {
     rewriteEnvFile(this.o.releaseEnv, { TABTAB_IMAGE: image, TABTAB_VERSION: version })
-    await this.must('compose up', this.compose(['up', '-d', '--wait', '--remove-orphans', this.svc]))
+    this.must('compose up', await this.compose(['up', '-d', '--wait', '--remove-orphans', this.svc]))
   }
 
   async health(expectedVersion: string): Promise<{ ok: boolean; detail?: string }> {
@@ -149,16 +148,16 @@ export class HostPorts implements UpdaterPorts {
   }
 
   async restore(oldImage: string, snapshot: string): Promise<void> {
-    await this.must('uygulamayı durdur', this.compose(['stop', this.svc]))
+    this.must('uygulamayı durdur', await this.compose(['stop', this.svc]))
     // Bakım kipinde yazma yoktu; yedek sonrası yalnız başarısız denemenin kayıtları kaybolabilir (--accept-loss).
-    await this.must('geri yükleme', this.compose(['run', '--rm', '--no-deps', '-T', this.svc, 'node', ...CLI, 'restore', snapshot, '--accept-loss'], { env: { TABTAB_IMAGE: oldImage } }))
+    this.must('geri yükleme', await this.compose(['run', '--rm', '--no-deps', '-T', this.svc, 'node', ...CLI, 'restore', snapshot, '--accept-loss'], { env: { TABTAB_IMAGE: oldImage } }))
   }
 
   async dropSnapshot(snapshot: string): Promise<void> {
-    await this.must('anlık görüntüyü sil', this.compose(['exec', '-T', this.svc, 'rm', '-f', snapshot]))
+    this.must('anlık görüntüyü sil', await this.compose(['exec', '-T', this.svc, 'rm', '-f', snapshot]))
   }
 
   async record(run: UpdateRunRecord): Promise<void> {
-    await this.must('güncelleme kaydı', this.cli(['update-record'], JSON.stringify({ ...run, steps: run.steps.map((s) => ({ name: s.name, ok: s.ok, ...(s.detail ? { detail: s.detail } : {}) })) })))
+    this.must('güncelleme kaydı', await this.cli(['update-record'], JSON.stringify({ ...run, steps: run.steps.map((s) => ({ name: s.name, ok: s.ok, ...(s.detail ? { detail: s.detail } : {}) })) })))
   }
 }

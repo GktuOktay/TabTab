@@ -5,7 +5,7 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CHILD_ENV_KEYS, EXIT, HERE, IsolationError, REPO, THRESHOLDS, assertInside, buildChildEnv, cleanup, evaluate, exitCode, makeSandbox, pct } from './lib.mjs'
+import { CHILD_ENV_KEYS, EXIT, HERE, IsolationError, REPO, THRESHOLDS, assertInside, buildChildEnv, cleanup, evaluate, exitCode, makeSandbox, pct, writeP95 } from './lib.mjs'
 import { SCALES } from './seed.mjs'
 
 const RUN = join(HERE, 'run.mjs')
@@ -178,4 +178,23 @@ test('statik: verify:quick, test betiği ve hızlı CI işi `npm run load` çağ
   const wf = tracked().filter((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f))
   assert.ok(wf.some((f) => f.endsWith('ci.yml')))
   for (const f of wf) assert.ok(!/npm run load|scripts\/load\/run/.test(readFileSync(join(REPO, f), 'utf8')), `${f} yük testini çağırıyor`)
+})
+
+test('spec 0031: karma koşuda 5xx çıkış 1 verir, geçersiz koşu (2) önceliklidir', () => {
+  const ok = { rows: [{ pass: true }], loadPerCore: 0.1 }
+  assert.equal(exitCode({ ...ok, codes: { 200: 5, 201: 1, 409: 2, 412: 1 } }), EXIT.PASS)
+  assert.equal(exitCode({ ...ok, codes: { 200: 5, 500: 1 } }), EXIT.THRESHOLD)
+  assert.equal(exitCode({ ...ok, codes: { 503: 1 } }), EXIT.THRESHOLD)
+  assert.equal(exitCode({ ...ok, loadPerCore: 99, codes: { 500: 1 } }), EXIT.INVALID)
+})
+
+test('spec 0031: karma koşunun yazma p95 satırı üç işlemi de yazar', () => {
+  assert.equal(writeP95({ question_create: { p95: 12.34 }, question_answer: { p95: 5 } }), 'question_create 12.3 ms, question_answer 5.0 ms, issue_comment - ms')
+})
+
+test('spec 0031: run.mjs karma kodlarını çıkış koduna verir ve cevabın ön GET 5xx sayılır', () => {
+  const src = readFileSync(RUN, 'utf8')
+  assert.match(src, /exitCode\(\{ rows: evaluated, loadPerCore, codes: mixed\.codes \}\)/)
+  assert.match(src, /if \(g\.status >= 500\) codes\[g\.status\]/)
+  assert.match(src, /writeP95\(mixed\.per\)/)
 })

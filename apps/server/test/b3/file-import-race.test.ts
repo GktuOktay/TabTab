@@ -61,6 +61,7 @@ describe('yükleme x içe aktarma yarışı', () => {
     const upGate = gate()
     const upPut = gate()
     pauseUploadAfterPut(upGate, upPut)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const up = p.dst.upload('/files', { name: 'a.png', data: PNG }, { projectId: dstProj.id })
     await upPut.wait
     archive(dstProj.id) // satır yazımı artık başarısız olur
@@ -75,6 +76,7 @@ describe('yükleme x içe aktarma yarışı', () => {
       await impGate.wait
       return origPub.apply(this, a)
     })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
     await impAt.wait
 
@@ -108,12 +110,14 @@ describe('yükleme x içe aktarma yarışı', () => {
       await impGate.wait
       return r
     })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
     await impAt.wait
 
     const upGate = gate()
     const upPut = gate()
     pauseUploadAfterPut(upGate, upPut)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const up = p.dst.upload('/files', { name: 'a.png', data: PNG }, { projectId: dstProj.id })
     await upPut.wait // yükleme uçuşta (sayaç 2)
 
@@ -143,6 +147,7 @@ describe('yükleme x içe aktarma yarışı', () => {
       await impGate.wait
       return r
     })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const imp = p.dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: true }, ACTOR)
     await impAt.wait
     expect((await p.dst.upload('/files', { name: 'a.png', data: PNG }, { projectId: dstProj.id })).statusCode).toBe(201) // satır var

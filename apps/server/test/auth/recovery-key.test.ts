@@ -86,6 +86,7 @@ describe('AC-1/AC-2 kodsuz kurulum', () => {
 
   it('denetim ile yazma arasında (scrypt sürerken) satır eklenirse kodsuz istek 403, hiçbir şey yazılmaz', async () => {
     env = identityEnv()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const pending = env.services.password.createAdmin({ username: 'ceo', password: ADMIN.password }, CTX)
     ROWS.project!(env)
     await expect(pending).rejects.toMatchObject({ status: 403 })
@@ -240,6 +241,7 @@ describe('AC-7 oluştur / yenile', () => {
     await installed()
     const before = stored()
     const { idHash } = { idHash: (env.db.prepare('SELECT id_hash h FROM session').get() as { h: string }).h }
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const pending = env.services.password.createRecoveryKey(ADMIN.password, { kind: 'ceo', sessionId: idHash }, CTX)
     env.db.prepare(sql).run()
     await expect(pending).rejects.toMatchObject({ status: 401 })

@@ -317,6 +317,7 @@ describe('setup: ajan bağlantı testi (SSE)', () => {
     const w = await workEnv(layout().cfg)
     try {
       const ag = await w.agent('dev', ['read'])
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       const pending = w.env.req('GET', `/setup/agent-test?tokenId=${ag.tokenId}`, { session: w.session })
       setTimeout(() => w.env.db.prepare('UPDATE agent_token SET last_used_at = ? WHERE id = ?').run('2026-11-18T10:00:05.000Z', ag.tokenId), 300)
       const r = await pending

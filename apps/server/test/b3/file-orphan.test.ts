@@ -125,9 +125,11 @@ describe('başarısız yükleme', () => {
       } else await first // ikinci, birincinin düşmesini bekler
       return r
     })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const up1 = w.upload('/files', { name: 'a.png', data: PNG }, { projectId: a.id })
     const r1 = await Promise.race([up1, new Promise<null>((r) => setTimeout(() => r(null), 50))])
     expect(r1).toBeNull() // ikinci başlayana dek bekliyor
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const up2 = w.upload('/files', { name: 'a.png', data: PNG }, { projectId: b.id })
     const res1 = await up1
     expect(res1.statusCode).toBeGreaterThanOrEqual(400)

@@ -84,6 +84,7 @@ describe('JobRunner', () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
     const m = make([{ name: 'slow', schedule: { kind: 'hourly' }, run: async () => (await gate, { ok: true, detail: {} }) }])
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const first = m.runner.runJob('slow')
     expect(await m.runner.runJob('slow')).toBeNull()
     release()

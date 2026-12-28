@@ -258,7 +258,9 @@ export class ExternalNotifier {
 
   start(intervalMs = 30_000): void {
     if (!this.anyConfigured() || this.timer) return
-    this.timer = setInterval(() => void this.tick(), intervalMs)
+    this.timer = setInterval(() => {
+      this.tick().catch((e: unknown) => this.d.logger.error({ err: this.redact(e, []) }, 'external notify tick failed'))
+    }, intervalMs)
     this.timer.unref()
   }
 

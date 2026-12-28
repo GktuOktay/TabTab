@@ -153,7 +153,7 @@ export class JobRunner {
       this.tick().catch((e: unknown) => this.d.logger.error({ err: e }, 'job tick failed'))
     }, intervalMs)
     this.timer.unref()
-    void this.tick().catch((e: unknown) => this.d.logger.error({ err: e }, 'job tick failed'))
+    this.tick().catch((e: unknown) => this.d.logger.error({ err: e }, 'job tick failed'))
   }
 
   stop(): void {

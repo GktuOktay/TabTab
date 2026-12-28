@@ -35,7 +35,10 @@ describe('GET /audit/verify acceptedLosses (0021 CB-12)', () => {
 describe('GET /audit/verify işçide (CB-4)', () => {
   it('3.000 satır: işçi yürütücüsü çağrılır, gövde eskisiyle aynı, olay döngüsü gecikmesi sınırlı', async () => {
     const calls: string[] = []
-    const exec: JobExecutor = (job, dbPath, args) => (calls.push(job), workerExecutor(job, dbPath, args))
+    const exec: JobExecutor = (job, dbPath, args) => {
+      calls.push(job)
+      return workerExecutor(job, dbPath, args)
+    }
     w = await workEnv({}, withExec(exec))
     rows(3000)
     let maxGap = 0
@@ -79,6 +82,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
     }
     w = await workEnv({}, withExec(exec))
     rows(10)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const three = [w.ceo('GET', '/audit/verify'), w.ceo('GET', '/audit/verify'), w.ceo('GET', '/audit/verify')]
     await new Promise((r) => setTimeout(r, 50))
     release()

@@ -80,6 +80,7 @@ const PAUSE = "UPDATE agent SET paused_at = '2026-01-01' WHERE id = 'yaris'"
 async function whileQueued<T>(sql: string, send: () => Promise<T>): Promise<T> {
   const lock = holdLock(e.path)
   try {
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = send()
     await until(() => queued(e.adb) === 1, 4_000)
     expect(lock.sql(sql)).toBeGreaterThan(0)

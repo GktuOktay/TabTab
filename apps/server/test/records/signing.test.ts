@@ -94,27 +94,27 @@ describe('T-20 imza challenge\'ı (§10.3, KA-6)', () => {
     const other = await ready(p.id)
     const cur = await w.getSpec(spec.id)
     const post = (b: Json, etag = cur.etag, id: string = spec.id) => w.ceoMatch('POST', `/specs/${id}/sign`, etag, { versionN: 1, bodyHash: spec.bodyHash, nonce: b.nonce, assertion: b.assertion })
-    const code = async (r: Promise<import('fastify').LightMyRequestResponse>) => { const x = await r; return [x.statusCode, problem(x).code] }
+    const code = (x: import('fastify').LightMyRequestResponse) => [x.statusCode, problem(x).code]
 
     const s1 = await signBody(spec)
     const bad = { ...s1.assertion, response: { ...s1.assertion.response, signature: Buffer.from('bozuk').toString('base64url') } }
-    expect(await code(post({ nonce: s1.nonce, assertion: bad }))).toEqual([422, 'assertion_invalid'])
-    expect(await code(post(s1))).toEqual([422, 'assertion_invalid']) // nonce yandı
+    expect(code(await post({ nonce: s1.nonce, assertion: bad }))).toEqual([422, 'assertion_invalid'])
+    expect(code(await post(s1))).toEqual([422, 'assertion_invalid']) // nonce yandı
 
     const s2 = await signBody(spec)
     w.env.clock.set('2026-11-18T10:02:01.000Z') // 121 sn sonra
-    expect(await code(post(s2))).toEqual([422, 'assertion_invalid'])
+    expect(code(await post(s2))).toEqual([422, 'assertion_invalid'])
     w.env.clock.set('2026-11-18T10:00:00.000Z')
 
     const sOther = await signBody(other)
-    expect(await code(post(sOther))).toEqual([422, 'assertion_invalid']) // başka spec'in nonce'u
+    expect(code(await post(sOther))).toEqual([422, 'assertion_invalid']) // başka spec'in nonce'u
 
     const o = await w.ceo('POST', '/sign/options', { body: { subjectType: 'spec', subjectId: spec.id, versionN: 1 } })
     const { nonce, challenge } = body(o)
     for (const dev of [{ type: 'webauthn.create' }, { crossOrigin: true }, { origin: 'https://evil.example' }, { noUv: true }, { challenge: 'AAAA' }]) {
       const o2 = await w.ceo('POST', '/sign/options', { body: { subjectType: 'spec', subjectId: spec.id, versionN: 1 } })
       const b2 = body(o2)
-      expect(await code(post({ nonce: b2.nonce, assertion: w.auth.assertion(b2.challenge, dev) })), JSON.stringify(dev)).toEqual([422, 'assertion_invalid'])
+      expect(code(await post({ nonce: b2.nonce, assertion: w.auth.assertion(b2.challenge, dev) })), JSON.stringify(dev)).toEqual([422, 'assertion_invalid'])
     }
     expect(w.count('signature')).toBe(0)
     expect(w.env.auditRows("action='signSpec' AND result='denied'").length).toBeGreaterThanOrEqual(8) // 422 assertion_invalid denetlenir

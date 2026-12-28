@@ -134,8 +134,8 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
       reply.raw.setHeader('x-request-id', request.id)
       reply.raw.setHeader('cache-control', 'no-store')
       reply.raw.on('close', () => {
-        void transport.close()
-        void server.close()
+        transport.close().catch((e: unknown) => request.log.error({ err: e }, 'mcp close failed'))
+        server.close().catch((e: unknown) => request.log.error({ err: e }, 'mcp close failed'))
       })
       try {
         await transport.handleRequest(request.raw, reply.raw, request.body)

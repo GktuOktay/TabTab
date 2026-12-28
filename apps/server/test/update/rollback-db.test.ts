@@ -88,12 +88,11 @@ class LocalPorts implements UpdaterPorts {
     return { encrypted, snapshot }
   }
   pull = (): Promise<void> => Promise.resolve()
-  migrate(): Promise<void> {
+  async migrate(): Promise<void> {
     try {
       this.withDb((db) => migrate(db, { dir: this.newMigrations }))
-      return Promise.resolve()
     } catch (e) {
-      return Promise.reject(e instanceof MigrationError ? e : new Error(String(e)))
+      throw e instanceof MigrationError ? e : new Error(String(e))
     }
   }
   start(image: string, version: string): Promise<void> {
@@ -247,7 +246,9 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
     const { logger } = memoryLogger()
     const services = createServices({ db, config, clock, ids: s.e.ids, logger, audit: new AuditService({ db, clock, ids: s.e.ids }), notifications: new NotificationService(db, clock, s.e.ids) })
     const app = buildApp({ config, logger, clock: s.e.clock, services })
-    cleanups.push(() => void app.close())
+    cleanups.push(() => {
+      app.close().catch(() => undefined)
+    })
     expect((await app.inject({ method: 'GET', url: '/api/v1/me', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200)
   })
 })

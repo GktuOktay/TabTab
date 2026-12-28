@@ -100,7 +100,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
     steps.push({ name: 'resolve', ok: true })
   } catch (e) {
     steps.push({ name: 'resolve', ok: false, detail: (e as Error).message })
-    return finish('refused', `resolve: ${(e as Error).message}`)
+    return await finish('refused', `resolve: ${(e as Error).message}`)
   }
 
   // 2) doğrula: reddedilirse dur (veri ve çalışan yığın dokunulmaz).
@@ -109,7 +109,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
     steps.push({ name: 'verify', ok: true })
   } catch (e) {
     steps.push({ name: 'verify', ok: false, detail: (e as Error).message.slice(0, 300) })
-    return finish('refused', 'imza doğrulanamadı')
+    return await finish('refused', 'imza doğrulanamadı')
   }
 
   const rollback = async (why: string): Promise<UpdateResult> => {
@@ -125,7 +125,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
     } catch (e) {
       // Geri dönüş de başarısız: bakım açık kalır, anlık görüntü SİLİNMEZ (elle `./stack restore`).
       steps.push({ name: 'rollback', ok: false, detail: (e as Error).message.slice(0, 300) })
-      return finish('failed', `rollback_failed: ${why}`)
+      return await finish('failed', `rollback_failed: ${why}`)
     }
   }
 
@@ -149,7 +149,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
       /* bakım bayrağı kapanamadı: kayıtta görünür */
     }
     if (snapshot) await ports.dropSnapshot(snapshot).catch(() => undefined)
-    return finish('failed', `${name}: ${(e as Error).message.slice(0, 200)}`)
+    return await finish('failed', `${name}: ${(e as Error).message.slice(0, 200)}`)
   }
 
   try {
@@ -158,7 +158,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
     steps.push({ name: 'migrate', ok: true })
   } catch (e) {
     steps.push({ name: 'migrate', ok: false, detail: (e as Error).message.slice(0, 300) })
-    return rollback('migration başarısız')
+    return await rollback('migration başarısız')
   }
   try {
     await ports.start(input.image, input.version)
@@ -167,7 +167,7 @@ export async function runUpdate(ports: UpdaterPorts, input: UpdateInput): Promis
   } catch (e) {
     started = true
     steps.push({ name: 'start', ok: false, detail: (e as Error).message.slice(0, 300) })
-    return rollback('yeni imaj başlamadı')
+    return await rollback('yeni imaj başlamadı')
   }
   let healthy = false
   let last = ''

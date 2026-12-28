@@ -185,7 +185,7 @@ export class TransferService {
     if (pass !== undefined && pass.length < MIN_PASSPHRASE) throw new TransferError('passphrase_required', `Parola en az ${MIN_PASSPHRASE} karakter olmalı.`)
     const ids = this.resolveProjects(input.projects)
     const j = this.newJob('export')
-    void this.runExport(j, ids, pass, actor)
+    this.runExport(j, ids, pass, actor).catch((e: unknown) => this.d.logger.error({ err: e }, 'export failed'))
     return j
   }
 
@@ -293,7 +293,9 @@ export class TransferService {
       const groups = partition(rows, handle.manifest)
       const analysis = analyze(this.d.db, handle, groups, this.instanceId())
       const id = this.d.ids.next()
-      const t = setTimeout(() => void this.dropImport(id), TRANSFER_TTL_MS)
+      const t = setTimeout(() => {
+        this.dropImport(id).catch((e: unknown) => this.d.logger.error({ err: e }, 'import session cleanup failed'))
+      }, TRANSFER_TTL_MS)
       t.unref()
       const s: ImportSession = { id, uploadPath, handle, analysis, expiresAt: Date.parse(this.d.clock.nowIso()) + TRANSFER_TTL_MS, timer: t, applying: false }
       this.imports.set(id, s)
@@ -337,7 +339,7 @@ export class TransferService {
     s.applying = true
     const j = this.newJob('import')
     this.importJobs.set(importId, j.id)
-    void this.runApply(j, s, mapped, opts, actor)
+    this.runApply(j, s, mapped, opts, actor).catch((e: unknown) => this.d.logger.error({ err: e }, 'import failed'))
     return j
   }
 

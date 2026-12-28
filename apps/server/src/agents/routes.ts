@@ -77,14 +77,16 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     if (key !== undefined && typeof key !== 'string') throw new AppError(400, 'bad_request', 'Bad request', 'Idempotency-Key is malformed.')
     const principalKey = 'ceo'
     if (key !== undefined) idempotency.begin(principalKey, key, SecretIdempotency.hashRequest('POST', `/agents/${id}/tokens`, body))
+    let out
     try {
-      const out = await agents.createToken(id, body, p, ctxOf(request))
+      out = await agents.createToken(id, body, p, ctxOf(request))
       if (key !== undefined) idempotency.finish(principalKey, key, 201)
-      return reply.code(201).header('cache-control', 'no-store').send(out)
     } catch (e) {
       if (key !== undefined) idempotency.finish(principalKey, key, e instanceof AppError ? e.status : 500)
       throw e
     }
+    // try dışında: yanıt hatası, oluşmuş tokenın anahtarını silmemeli (F-1).
+    return reply.code(201).header('cache-control', 'no-store').send(out)
   })
 
   app.delete('/agents/:id/tokens/:tokenId', { config: { action: 'revokeAgentToken', recordType: 'agent_token', idParam: 'tokenId', ...hidden } }, async (request, reply) => {
