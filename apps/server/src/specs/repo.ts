@@ -5,6 +5,7 @@ import { bumpRow, placeholders } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPage, type Page } from '../core/paging.js'
 import type { Scope } from '../core/scope.js'
+import { insertOrder } from '../db/dialect.js'
 
 // Spec, sürüm, kapı, bulgu, imza ve onay SQL'i (T-19, T-20). Okumalar `Scope` ile (§20.7); yazma yöntemleri yetki ve kapsam
 // kontrolünden sonra, bulunan kaydın kimliğiyle çağrılır.
@@ -166,8 +167,8 @@ export interface IssueNodeRow {
 export const SEVERITY_TO_DB = { high: 'blocker', medium: 'major', low: 'minor' } as const
 export const SEVERITY_FROM_DB = { blocker: 'high', major: 'medium', minor: 'low' } as const
 
-const SSORT = { updated: 's.updated_at', created: 's.created_at', name: 's.title COLLATE NOCASE', key: "printf('%03d', length(s.key)) || s.key" } as const
-const ASORT = { updated: 'a.updated_at', created: 'a.created_at', name: 'a.title COLLATE NOCASE', key: "printf('%03d', length(a.key)) || a.key" } as const
+const SSORT = { updated: 's.updated_at', created: 's.created_at', name: 'lower(s.title)', key: 'substr(CAST(1000 + length(s.key) AS TEXT), 2) || s.key' } as const
+const ASORT = { updated: 'a.updated_at', created: 'a.created_at', name: 'lower(a.title)', key: 'substr(CAST(1000 + length(a.key) AS TEXT), 2) || a.key' } as const
 export { SSORT, ASORT }
 
 export class SpecRepo {
@@ -260,12 +261,12 @@ export class SpecRepo {
   /** Sürüm ve kapı için son sonuç (geçerli sonuç = son satır, §6.2). */
   latestGateResults(specId: string, versionN: number): Map<GateKey, GateResultRow> {
     const out = new Map<GateKey, GateResultRow>()
-    for (const r of this.db.prepare('SELECT * FROM gate_result WHERE spec_id = ? AND version_n = ? ORDER BY at, rowid').all(specId, versionN) as GateResultRow[]) out.set(r.gate, r)
+    for (const r of this.db.prepare(`SELECT * FROM gate_result WHERE spec_id = ? AND version_n = ? ORDER BY at, ${insertOrder('gate_result')}`).all(specId, versionN) as GateResultRow[]) out.set(r.gate, r)
     return out
   }
 
   findingsOf(specId: string): FindingRow[] {
-    return this.db.prepare('SELECT * FROM spec_finding WHERE spec_id = ? ORDER BY rowid').all(specId) as FindingRow[]
+    return this.db.prepare(`SELECT * FROM spec_finding WHERE spec_id = ? ORDER BY ${insertOrder('spec_finding')}`).all(specId) as FindingRow[]
   }
 
   insertFinding(f: Omit<FindingRow, 'closed_at' | 'closed_by'>): void {
@@ -285,7 +286,7 @@ export class SpecRepo {
 
   signaturesOf(specId: string): SignatureRow[] {
     return this.db
-      .prepare('SELECT sg.*, c.revoked_at AS credential_revoked_at FROM signature sg LEFT JOIN webauthn_credential c ON c.id = sg.credential_id WHERE sg.spec_id = ? ORDER BY sg.at, sg.rowid')
+      .prepare(`SELECT sg.*, c.revoked_at AS credential_revoked_at FROM signature sg LEFT JOIN webauthn_credential c ON c.id = sg.credential_id WHERE sg.spec_id = ? ORDER BY sg.at, ${insertOrder('sg')}`)
       .all(specId) as SignatureRow[]
   }
 
@@ -296,7 +297,7 @@ export class SpecRepo {
 
   /** Oturum imzaları için sentinel credential satırı (iptalli: etkin passkey sayımına girmez; FK'yi sağlar). */
   ensureSessionCredential(at: string): void {
-    this.db.prepare("INSERT OR IGNORE INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', x'', 0, 'Oturum imzası', ?, ?)").run(at, at)
+    this.db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES ('session', ?, 0, 'Oturum imzası', ?, ?) ON CONFLICT (id) DO NOTHING").run(Buffer.alloc(0), at, at)
   }
 
   insertSignature(s: Omit<SignatureRow, 'revoked_at' | 'revoked_reason' | 'credential_revoked_at' | 'imported' | 'imported_from'>): void {
