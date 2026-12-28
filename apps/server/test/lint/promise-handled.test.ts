@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 // Spec 0031 Ek D: kurallar gerçek eslint.config.js üzerinden sınanır. Metin, var olan bir dosyanın yerine denetlenir
 // (tür bilgisi yalnız tsconfig.lint.json'daki dosyalar için vardır).
 const root = fileURLToPath(new URL('../../', import.meta.url))
+// CI=true typescript-eslint'i "tek çalıştırma" sanır ve diskteki dosyayı denetler; metin verildiği için kapatılır.
+process.env.TSESTREE_SINGLE_RUN = 'false'
 const eslint = new ESLint({ cwd: root })
 
 const PRELUDE = `
