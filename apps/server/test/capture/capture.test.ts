@@ -9,6 +9,7 @@ import { git } from '../git/helpers.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem } from '../work/env.js'
 import type { AsyncTx } from '../../src/core/tx.js'
+import { anchorsSpooled } from '../db/testdb.js'
 
 let m: McpEnv
 afterEach(async () => m?.close())
@@ -203,9 +204,14 @@ describe('Uow.writeAsync iç içe (SAVEPOINT)', () => {
     return seen
   }
   const rows = () => m.env.auditRows("record_type = 'project_request'")
+  // Kurulumun çapa gönderimi de bir yazma işlemidir: `inTransaction` sınanmadan önce bitmiş olmalı.
+  const ready = async () => {
+    m = await mcpEnv()
+    await anchorsSpooled(m.env.db)
+  }
 
   it('en dıştaki davranış aynı: bir işlem, bir denetim satırı, auditId döner; hata ROLLBACK eder ve fırlatır', async () => {
-    m = await mcpEnv()
+    await ready()
     const w = await write(async (tx) => (await tx.audit(entry('a'))).id)
     expect(w.auditId).toBe(w.value)
     expect(rows()).toHaveLength(1)
@@ -216,7 +222,7 @@ describe('Uow.writeAsync iç içe (SAVEPOINT)', () => {
   })
 
   it('iç başarılı: tek COMMIT, olay dağıtımı (flush) yalnız en dışta, auditId son satır', async () => {
-    m = await mcpEnv()
+    await ready()
     const seen = dispatched()
     const w = await write(async (tx) => {
       await tx.audit(entry('a'))
@@ -231,7 +237,7 @@ describe('Uow.writeAsync iç içe (SAVEPOINT)', () => {
   })
 
   it('iç hata dışta yakalanırsa yalnız iç kısım geri alınır; dış devam eder ve işlenir', async () => {
-    m = await mcpEnv()
+    await ready()
     const seen = dispatched()
     await write(async (tx) => {
       await tx.audit(entry('outer-1'))
@@ -244,7 +250,7 @@ describe('Uow.writeAsync iç içe (SAVEPOINT)', () => {
   })
 
   it('iç hata dışta yakalanmazsa tamamı geri alınır, olay dağıtılmaz', async () => {
-    m = await mcpEnv()
+    await ready()
     const seen = dispatched()
     await expect(write(async (tx) => {
       await tx.audit(entry('outer'))
