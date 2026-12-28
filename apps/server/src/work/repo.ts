@@ -3,6 +3,7 @@ import type { Db } from '../db/connection.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPage, type OrderKey, type Page } from '../core/paging.js'
 import { nextCounter, raiseCounter } from '../core/rowops.js'
+import { AppError } from '../http/problem.js'
 import { assertProjectWritable, type Scope } from '../core/scope.js'
 import { insertOrder } from '../db/dialect.js'
 import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
@@ -158,12 +159,14 @@ export class WorkRepo {
       .run(r)
   }
 
-  /** Whitelist'li alan güncellemesi; `version` bir artar. Dönüş: yeni satır. */
-  update(table: 'project' | 'issue' | 'cycle' | 'module', id: string, fields: Record<string, Val>, nowIso: string): void {
+  /** Whitelist'li alan güncellemesi; `version` bir artar. `expected` verilmişse satır sürümü de tutmalıdır (spec-0031 Y2). */
+  update(table: 'project' | 'issue' | 'cycle' | 'module', id: string, fields: Record<string, Val>, nowIso: string, expected: number | null = null): void {
     const cols = Object.keys(fields)
     if (cols.some((c) => !/^[a-z_]+$/.test(c))) throw new Error('bad column name')
     const set = [...cols.map((c) => `"${c}" = @${c}`), 'version = version + 1', 'updated_at = @_now'].join(', ')
-    this.db.prepare(`UPDATE ${table} SET ${set} WHERE id = @_id`).run({ ...fields, _id: id, _now: nowIso })
+    const where = expected === null ? '' : ' AND version = @_expected'
+    const r = this.db.prepare(`UPDATE ${table} SET ${set} WHERE id = @_id${where}`).run({ ...fields, _id: id, _now: nowIso, ...(expected === null ? {} : { _expected: expected }) })
+    if (expected !== null && r.changes === 0) throw new AppError(409, 'version_conflict', 'Version conflict', 'The record was changed by another write; reload and retry.')
   }
 
   projectLinks(projectId: string): LinkRow[] {

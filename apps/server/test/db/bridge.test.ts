@@ -235,14 +235,18 @@ describe('karışık HTTP yükü', () => {
         return out
       }
       for (let round = 0; round < 10; round++) {
-        await Promise.all([...glossary(round), ...Array.from({ length: 8 }, (_, i) => [
+        const pairOf = (i: number) => [
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           hit('async', 'POST', '/test-async', { v: `${round}-${i}` }),
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           hit('proje listele', 'GET', '/projects'),
           // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           hit('proje ekle', 'POST', '/projects', { code: `P${String.fromCharCode(65 + round)}${String.fromCharCode(65 + i)}`, title: 'Yük', startDate: '2026-01-01', targetDate: '2026-12-31' }),
-        ]).flat()])
+        ]
+        const half = (from: number) => Array.from({ length: 4 }, (_, i) => pairOf(from + i)).flat()
+        // Proje ekleme de sıraya girer: çağıran sınırı 10'u aşmamak için tur iki yarıda koşar.
+        await Promise.all([...glossary(round), ...half(0)])
+        await Promise.all(half(4))
         if (round === 0) projectId = idOf('SELECT id FROM project WHERE code = ?', 'PAA')
       }
       const all = (status: number, times: number) => Array<number>(times).fill(status)

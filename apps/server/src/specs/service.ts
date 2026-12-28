@@ -1,4 +1,4 @@
-import { namedScope } from '../work/named-scope.js'
+import { namedScopeAsync } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateSpecFromDecisionInput, GateResultInput, ReviseSpecInput, SetLaneInput, SignSpecInput } from '@tabtab/api-contract'
 import {
@@ -24,23 +24,25 @@ import {
   type Principal,
   type Spec as DSpec,
 } from '@tabtab/domain'
-import { effectivePolicyMode } from '../approvals/policy.js'
-import { proveStep } from '../core/assertion.js'
+import { effectivePolicyModeAsync } from '../approvals/policy.js'
+import { assertionMissing, proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
+import { nextCounterAsync } from '../core/rowops.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { AGENCY_GATE_AGENT_ID } from '../agents/service.js'
 import { AppError, denyToError } from '../http/problem.js'
-import { actorLabel, auditDiff } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWriteAsync } from '../work/common.js'
 import { diffLines, type DiffLine } from './diff.js'
 import { mapSpec, signatureMethod, signatureView, type SignatureView, type SpecView } from './mappers.js'
 import { sessionClientData, sessionDigest } from './session-proof.js'
-import { issueWorld, loadAgg, pendingSignApprovals, toDomain, type SpecAgg } from './model.js'
-import { SEVERITY_TO_DB, SSORT, type ApprovalRow, type SpecRow } from './repo.js'
+import { issueWorld, loadAggAsync, pendingSignApprovals, toDomain, type SpecAgg } from './model.js'
+import { SEVERITY_TO_DB, SSORT, type ApprovalRow, type SpecRepo, type SpecRow } from './repo.js'
 
 // Spec (T-19, T-20): durum makinesi §20.1, sürüm (değişmez `spec_version`), kapı sonucu (sürüme bağlı), bulgu, revize
 // (imza düşer, kapılar `pending`, bağlı işler engel kaydıyla `blocked`), değişiklik isteği, ret, lane, karardan spec, imza.
@@ -72,12 +74,24 @@ export class SpecService {
     })
   }
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private get specs(): Async<SpecRepo> {
+    return asAsync(this.d.specs)
+  }
+
+  private get repo() {
+    return asAsync(this.d.repo)
+  }
+
   /** İmza konusu: `spec` ve (imza onayı için) `approval` aynı challenge'ı kullanır; satır konusu hep `spec`'tir. */
-  signSubject(ref: string, versionN: number) {
-    const row = this.d.specs.specByRef(sys, ref)
+  async signSubject(ref: string, versionN: number) {
+    const row = await this.specs.specByRef(sys, ref)
     if (!row) throw notFound()
-    this.d.repo.guardProjectWrite(row.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
-    const agg = loadAgg(this.d.specs, row)
+    await guardProjectWriteAsync(this.repo, row.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
+    const agg = await loadAggAsync(this.specs, row)
     const bodyHash = agg.ver.body_hash
     const r = canSign(toDomain(agg), { kind: 'ceo', sessionId: '', customerView: false }, { assertion: true, expectedVersion: String(versionN), expectedBodyHash: versionN === row.current_version ? bodyHash : '' })
     if (!r.ok) throw denyToError(r)
@@ -87,57 +101,57 @@ export class SpecService {
   /* ===================== okuma ===================== */
 
   private view(p: Principal, row: SpecRow, scope: Scope = Scope.of(p)): Promise<SpecView> {
-    return mapSpec(this.d.specs, this.d.repo, scope, row)
+    return mapSpec(this.specs, this.repo, scope, row)
   }
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
     assertCursorShape(q.cursor, orderLen(q.sort, SSORT))
-    const { scope, ids } = namedScope(this.d.repo, p, q.project)
-    const page = this.d.specs.listSpecs(scope, { ...q, projects: ids })
+    const { scope, ids } = await namedScopeAsync(this.repo, p, q.project)
+    const page = await this.specs.listSpecs(scope, { ...q, projects: ids })
     return { ...page, items: await Promise.all(page.items.map((r) => this.view(p, r, scope))) }
   }
 
-  private must(p: Principal, ref: string): SpecRow {
-    const row = this.d.specs.specByRef(Scope.of(p).withArchived(), ref) // kayıt kimliğiyle açma (REQ-4)
+  private async must(p: Principal, ref: string): Promise<SpecRow> {
+    const row = await this.specs.specByRef(Scope.of(p).withArchived(), ref) // kayıt kimliğiyle açma (REQ-4)
     if (!row) throw notFound()
     return row
   }
 
   async get(p: Principal, ref: string): Promise<{ row: SpecRow; body: SpecView }> {
-    const row = this.must(p, ref)
+    const row = await this.must(p, ref)
     return { row, body: await this.view(p, row, Scope.of(p).withArchived()) }
   }
 
-  versions(p: Principal, ref: string) {
-    const row = this.must(p, ref)
-    return this.d.specs.versionsOf(row.id).map((v) => ({ n: v.n, label: v.label, bodyHash: v.body_hash, summary: v.summary, author: v.author, createdAt: v.created_at }))
+  async versions(p: Principal, ref: string) {
+    const row = await this.must(p, ref)
+    return (await this.specs.versionsOf(row.id)).map((v) => ({ n: v.n, label: v.label, bodyHash: v.body_hash, summary: v.summary, author: v.author, createdAt: v.created_at }))
   }
 
-  version(p: Principal, ref: string, n: number) {
-    const row = this.must(p, ref)
-    const v = this.d.specs.versionOf(row.id, n)
+  async version(p: Principal, ref: string, n: number) {
+    const row = await this.must(p, ref)
+    const v = await this.specs.versionOf(row.id, n)
     if (!v) throw notFound()
     return { n: v.n, label: v.label, body: v.body, bodyHash: v.body_hash, summary: v.summary, author: v.author, createdAt: v.created_at }
   }
 
   async signatures(p: Principal, ref: string) {
-    const row = this.must(p, ref)
-    const agg = loadAgg(this.d.specs, row)
+    const row = await this.must(p, ref)
+    const agg = await loadAggAsync(this.specs, row)
     return Promise.all(
       agg.sigs.map(async (s) => {
-        const v = await signatureView(this.d.specs, agg, s)
+        const v = await signatureView(this.specs, agg, s)
         return { versionN: s.version_n, bodyHash: s.body_hash, signedAt: s.at, method: signatureMethod(s), rpId: s.rp_id, origin: s.origin, signatureValid: v.signatureValid, credentialRevoked: v.credentialRevoked, revokedAt: s.revoked_at, revokedReason: s.revoked_reason }
       }),
     )
   }
 
   /** İmza ekranı için önceki sürümle fark (§T-20): varsayılan `güncel-1 → güncel`; önceki yoksa tüm satırlar eklenmiş. */
-  diff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
-    const row = this.must(p, ref)
-    const to = this.d.specs.versionOf(row.id, q.to ?? row.current_version)
+  async diff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
+    const row = await this.must(p, ref)
+    const to = await this.specs.versionOf(row.id, q.to ?? row.current_version)
     if (!to) throw notFound()
     const fromN = q.from ?? to.n - 1
-    const from = fromN >= 1 ? this.d.specs.versionOf(row.id, fromN) : null
+    const from = fromN >= 1 ? await this.specs.versionOf(row.id, fromN) : null
     if (q.from !== undefined && !from) throw notFound()
     const lines: DiffLine[] = from ? diffLines(from.body, to.body) : to.body.split('\n').map((text) => ({ op: 'add' as const, text }))
     const meta = (v: { n: number; label: string; body_hash: string }) => ({ n: v.n, label: v.label, bodyHash: v.body_hash })
@@ -147,17 +161,19 @@ export class SpecService {
   /* ===================== karardan spec (K-18, K-32) ===================== */
 
   async createFromDecision(ctx: WriteCtx, decisionRef: string, input: z.infer<typeof CreateSpecFromDecisionInput>): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { repo, specs, questions, clock, ids } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
+    const { clock, ids } = this.d
+    const { repo, specs } = this
+    const questions = asAsync(this.d.questions)
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const dec = questions.decisionByRef(scope.forWriteGuard(), decisionRef)
+      const dec = await questions.decisionByRef(scope.forWriteGuard(), decisionRef)
       if (!dec) throw notFound()
-      repo.guardProjectWrite(dec.project_id)
+      await guardProjectWriteAsync(repo, dec.project_id)
       const now = clock.nowIso()
-      const n = repo.nextCounter('*', 'spec')
+      const n = await nextCounterAsync(this.db, '*', 'spec')
       const built = unwrap(
         buildSpecFromDecision(
-          { id: dec.id, key: dec.key, title: dec.title, status: dec.status, projectId: dec.project_id, phaseId: dec.phase_id, options: questions.decisionOptions(dec.id).map((o) => ({ id: o.id, label: o.label })), chosenOptionId: dec.chosen_option_id },
+          { id: dec.id, key: dec.key, title: dec.title, status: dec.status, projectId: dec.project_id, phaseId: dec.phase_id, options: (await questions.decisionOptions(dec.id)).map((o) => ({ id: o.id, label: o.label })), chosenOptionId: dec.chosen_option_id },
           { ...(input.title !== undefined ? { title: input.title } : {}), ...(input.body !== undefined ? { body: input.body } : {}), ...(input.lane !== undefined ? { lane: input.lane } : {}) },
           ctx.principal,
           n,
@@ -167,7 +183,7 @@ export class SpecService {
       const id = ids.next('sp')
       const by = actorLabel(ctx.principal)
       const hash = hashBody(built.body)
-      specs.insertSpec({
+      await specs.insertSpec({
         id,
         key: keyFor.spec(n),
         project_id: dec.project_id,
@@ -186,12 +202,12 @@ export class SpecService {
         decision_id: dec.id,
         author: by,
       })
-      specs.insertVersion({ spec_id: id, n: 1, label: '0.1', body: built.body, body_hash: hash, summary: `${dec.key} kararından oluşturuldu`, author: by, author_token_id: tokenOf(ctx.principal), created_at: now })
-      for (const g of defaultGates(built.lane)) specs.upsertGate(id, g.name, g.status !== 'na', 'lane')
+      await specs.insertVersion({ spec_id: id, n: 1, label: '0.1', body: built.body, body_hash: hash, summary: `${dec.key} kararından oluşturuldu`, author: by, author_token_id: tokenOf(ctx.principal), created_at: now })
+      for (const g of defaultGates(built.lane)) await specs.upsertGate(id, g.name, g.status !== 'na', 'lane')
       unwrap(checkLink('decision', 'spec', 'derives'))
-      repo.insertLink2(ids.next('lk'), 'decision', dec.id, 'spec', id, 'derives', by, now)
-      tx.audit({ action: 'createSpecFromDecision', recordType: 'spec', recordId: id, ...auditDiff(null, { key: keyFor.spec(n), decision: dec.key, lane: built.lane, versionN: 1, bodyHash: hash }), summary: `Spec oluşturuldu: ${keyFor.spec(n)} (${dec.key})` })
-      return specs.rawSpec(id)!
+      await repo.insertLink2(ids.next('lk'), 'decision', dec.id, 'spec', id, 'derives', by, now)
+      await tx.audit({ action: 'createSpecFromDecision', recordType: 'spec', recordId: id, ...auditDiff(null, { key: keyFor.spec(n), decision: dec.key, lane: built.lane, versionN: 1, bodyHash: hash }), summary: `Spec oluşturuldu: ${keyFor.spec(n)} (${dec.key})` })
+      return (await specs.rawSpec(id))!
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
@@ -199,12 +215,13 @@ export class SpecService {
   /* ===================== sign-approval yardımcıları ===================== */
 
   /** Spec `awaiting_signature`'a her girişte bir `imza` onayı (§20.1 tek davranış); zaten bekleyen varsa açılmaz. */
-  openSignApproval(spec: SpecRow, versionN: number, by: string): ApprovalRow | null {
-    const { specs, repo, clock, ids, notifications } = this.d
-    if (!needsSignApproval({ id: spec.id }, pendingSignApprovals(specs, spec.id))) return null
-    const project = repo.projectByRef(sys, spec.project_id)!
+  async openSignApproval(spec: SpecRow, versionN: number, by: string): Promise<ApprovalRow | null> {
+    const { clock, ids, notifications } = this.d
+    const { specs, repo } = this
+    if (!needsSignApproval({ id: spec.id }, await pendingSignApprovals(specs, spec.id))) return null
+    const project = (await repo.projectByRef(sys, spec.project_id))!
     const now = clock.nowIso()
-    const n = repo.nextCounter(spec.project_id, 'approval')
+    const n = await nextCounterAsync(this.db, spec.project_id, 'approval')
     const row: ApprovalRow = {
       id: ids.next('ap'),
       key: keyFor.approval(project.code, n),
@@ -231,71 +248,74 @@ export class SpecService {
       decision_note: null,
       assertion_json: null,
     }
-    specs.insertApproval(row)
-    notifications.notify({ event: 'sign_opened', title: `İmza bekliyor: ${spec.key} v${versionN}`, meta: `${by} · ${row.key}`, projectId: spec.project_id, record: { type: 'approval', id: row.id, visibility: 'internal' }, toPath: '/onaylar', internalTitle: true })
+    await specs.insertApproval(row)
+    await notifications.notifyAsync({ event: 'sign_opened', title: `İmza bekliyor: ${spec.key} v${versionN}`, meta: `${by} · ${row.key}`, projectId: spec.project_id, record: { type: 'approval', id: row.id, visibility: 'internal' }, toPath: '/onaylar', internalTitle: true })
     return row
   }
 
-  private rejectApprovals(ids: readonly string[], note: string, now: string): void {
+  private async rejectApprovals(ids: readonly string[], note: string, now: string): Promise<void> {
     for (const id of ids) {
-      this.d.specs.updateApproval(id, { status: 'rejected', decided_by: 'ceo', decided_at: now, decision_note: note }, now)
-      this.d.notifications.markRecordRead('approval', id, ['onay'])
+      const ap = (await this.specs.rawApproval(id))!
+      await this.specs.updateApproval(id, { status: 'rejected', decided_by: 'ceo', decided_at: now, decision_note: note }, now, ap.version)
+      await this.d.notifications.markRecordReadAsync('approval', id, ['onay'])
     }
   }
 
   /* ===================== gönderme (SP-8) ===================== */
 
   async submit(ctx: WriteCtx, ref: string, match: IfMatch): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs, clock } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs } = this
+    const { clock } = this.d
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(this.repo, cur.project_id)
       assertMatch(match, cur)
-      const agg = loadAgg(specs, cur)
+      const agg = await loadAggAsync(specs, cur)
       const plan = unwrap(planSubmit(toDomain(agg), ctx.principal))
-      specs.update(cur.id, { status: plan.status }, clock.nowIso())
-      const ap = plan.openApproval ? this.openSignApproval(cur, cur.current_version, actorLabel(ctx.principal)) : null
-      tx.audit({ action: 'submitSpec', recordType: 'spec', recordId: cur.id, ...auditDiff({ status: cur.status }, { status: plan.status }), summary: `${cur.key} gönderildi (${plan.status})`, ...(ap ? { payload: { approval: ap.key } } : {}) })
-      return specs.rawSpec(cur.id)!
+      await specs.update(cur.id, { status: plan.status }, clock.nowIso(), cur.version)
+      const ap = plan.openApproval ? await this.openSignApproval(cur, cur.current_version, actorLabel(ctx.principal)) : null
+      await tx.audit({ action: 'submitSpec', recordType: 'spec', recordId: cur.id, ...auditDiff({ status: cur.status }, { status: plan.status }), summary: `${cur.key} gönderildi (${plan.status})`, ...(ap ? { payload: { approval: ap.key } } : {}) })
+      return (await specs.rawSpec(cur.id))!
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
 
   /* ===================== revize (K-6, F-2) ===================== */
 
-  revise(ctx: WriteCtx, ref: string, input: z.infer<typeof ReviseSpecInput>, match: IfMatch): Written<{ row: SpecRow; body: { n: number; status: 'review' | 'awaiting_signature'; signatureRevoked: boolean; reblocked: string[] } }> {
-    const { specs, repo, clock, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+  async revise(ctx: WriteCtx, ref: string, input: z.infer<typeof ReviseSpecInput>, match: IfMatch): Promise<Written<{ row: SpecRow; body: { n: number; status: 'review' | 'awaiting_signature'; signatureRevoked: boolean; reblocked: string[] } }>> {
+    const { specs, repo } = this
+    const { clock, ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(repo, cur.project_id)
       assertMatch(match, cur)
-      const agg = loadAgg(specs, cur)
+      const agg = await loadAggAsync(specs, cur)
       const dom = toDomain(agg)
-      const issues = issueWorld(specs, cur)
+      const issues = await issueWorld(specs, cur)
       const now = clock.nowIso()
-      const plan = unwrap(planRevise(dom, { body: input.body, note: input.note }, ctx.principal, { specs: [dom], issues, approvals: pendingSignApprovals(specs, cur.id) }, now))
+      const plan = unwrap(planRevise(dom, { body: input.body, note: input.note }, ctx.principal, { specs: [dom], issues, approvals: await pendingSignApprovals(specs, cur.id) }, now))
       const n = cur.current_version + 1
       const hash = hashBody(plan.body)
       const by = actorLabel(ctx.principal)
-      specs.insertVersion({ spec_id: cur.id, n, label: `0.${n}`, body: plan.body, body_hash: hash, summary: plan.note, author: by, author_token_id: tokenOf(ctx.principal), created_at: now })
-      if (plan.signatureRevoked) specs.revokeSignatures(cur.id, plan.note, now)
-      specs.update(cur.id, { current_version: n, version_label: `0.${n}`, status: plan.status }, now)
-      this.rejectApprovals(plan.closeApprovalIds, 'superseded_by_version', now)
+      await specs.insertVersion({ spec_id: cur.id, n, label: `0.${n}`, body: plan.body, body_hash: hash, summary: plan.note, author: by, author_token_id: tokenOf(ctx.principal), created_at: now })
+      if (plan.signatureRevoked) await specs.revokeSignatures(cur.id, plan.note, now)
+      await specs.update(cur.id, { current_version: n, version_label: `0.${n}`, status: plan.status }, now, cur.version)
+      await this.rejectApprovals(plan.closeApprovalIds, 'superseded_by_version', now)
       const reblocked: string[] = []
       const keys: string[] = []
       for (const b of plan.reblock) {
         const issue = issues.find((i) => i.id === b.id)!
-        const blocked = repo.stateBySlug(issue.projectId, 'blocked')!
-        specs.setIssueBlock(b.id, { status: 'blocked', stateId: blocked.id, blockedBy: cur.id, prev: b.prev }, now)
-        repo.insertActivity({ id: ids.next('ac'), issue_id: b.id, at: now, actor: by, kind: 'updated', field: 'status', from: b.prev, to: 'blocked', text: null, visibility: issue.visibility })
+        const blocked = (await repo.stateBySlug(issue.projectId, 'blocked'))!
+        await specs.setIssueBlock(b.id, { status: 'blocked', stateId: blocked.id, blockedBy: cur.id, prev: b.prev }, now)
+        await repo.insertActivity({ id: ids.next('ac'), issue_id: b.id, at: now, actor: by, kind: 'updated', field: 'status', from: b.prev, to: 'blocked', text: null, visibility: issue.visibility })
         reblocked.push(b.id)
         keys.push(issue.key)
       }
-      const ap = plan.openApproval ? this.openSignApproval({ ...cur, current_version: n }, n, by) : null
-      this.d.notifications.notify({ event: 'info', title: `${cur.key} yeni sürüm: v${n}${plan.signatureRevoked ? ' (imza düştü)' : ''}`, meta: by, projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
-      tx.audit({
+      const ap = plan.openApproval ? await this.openSignApproval({ ...cur, current_version: n }, n, by) : null
+      await this.d.notifications.notifyAsync({ event: 'info', title: `${cur.key} yeni sürüm: v${n}${plan.signatureRevoked ? ' (imza düştü)' : ''}`, meta: by, projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
+      await tx.audit({
         action: 'reviseSpec',
         recordType: 'spec',
         recordId: cur.id,
@@ -303,19 +323,20 @@ export class SpecService {
         summary: `${cur.key} sürüm ${n}${plan.signatureRevoked ? ' (imza düştü)' : ''}`,
         payload: { signatureRevoked: plan.signatureRevoked, reblocked: keys, doneIssuesUnaffected: plan.doneIssuesUnaffected, ...(ap ? { approval: ap.key } : {}), noteHash: sha256Hex(plan.note) },
       })
-      return { row: specs.rawSpec(cur.id)!, body: { n, status: plan.status, signatureRevoked: plan.signatureRevoked, reblocked } }
+      return { row: (await specs.rawSpec(cur.id))!, body: { n, status: plan.status, signatureRevoked: plan.signatureRevoked, reblocked } }
     })
   }
 
   /* ===================== kapı sonucu (K-7, K-8, K-12) ===================== */
 
   async passGate(ctx: WriteCtx, ref: string, versionN: number, gate: GateName, input: z.infer<typeof GateResultInput>): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs, clock, ids } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs } = this
+    const { clock, ids } = this.d
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
-      const agg = loadAgg(specs, cur)
+      await guardProjectWriteAsync(this.repo, cur.project_id)
+      const agg = await loadAggAsync(specs, cur)
       const who = actorLabel(ctx.principal)
       // K-8(a) genişletmesi: güncel sürümü yazan ajan da kapı yazamaz (revize eden `spec.author`'dan farklı olabilir).
       if (agg.ver.author === who) throw new AppError(403, 'self_review', 'Forbidden', `${who} yazdığı ${cur.key} için kapı sonucu yazamaz.`)
@@ -325,17 +346,17 @@ export class SpecService {
       const plan = unwrap(planGate(toDomain(agg), { gate, result: input.status, ...(input.findings ? { findings: input.findings } : {}), expectedVersion: String(versionN) }, ctx.principal, ids))
       const now = clock.nowIso()
       const resultId = ids.next('gr')
-      specs.insertGateResult({ id: resultId, spec_id: cur.id, version_n: cur.current_version, gate, status: input.status, by: who, token_id: tokenOf(ctx.principal), at: now, note: input.note ?? null, report_sha256: input.reportSha256 ?? null })
-      specs.closeGateFindings(cur.id, gate, resultId, now)
-      for (const f of (input.findings ?? []).filter((x) => x.text.trim())) specs.insertFinding({ id: ids.next('fd'), spec_id: cur.id, version_n: cur.current_version, gate, severity: SEVERITY_TO_DB[f.severity], text: f.text.trim(), open: 1 })
-      specs.update(cur.id, plan.complete ? { status: 'awaiting_signature' } : {}, now)
-      const ap = plan.complete ? this.openSignApproval(cur, cur.current_version, who) : null
+      await specs.insertGateResult({ id: resultId, spec_id: cur.id, version_n: cur.current_version, gate, status: input.status, by: who, token_id: tokenOf(ctx.principal), at: now, note: input.note ?? null, report_sha256: input.reportSha256 ?? null })
+      await specs.closeGateFindings(cur.id, gate, resultId, now)
+      for (const f of (input.findings ?? []).filter((x) => x.text.trim())) await specs.insertFinding({ id: ids.next('fd'), spec_id: cur.id, version_n: cur.current_version, gate, severity: SEVERITY_TO_DB[f.severity], text: f.text.trim(), open: 1 })
+      await specs.update(cur.id, plan.complete ? { status: 'awaiting_signature' } : {}, now, cur.version)
+      const ap = plan.complete ? await this.openSignApproval(cur, cur.current_version, who) : null
       // KA-35: farklı token'larla yazılmış spec + kapı aynı OS kullanıcısındadır (B-1); uyarı satırı.
       const authorToken = agg.ver.author_token_id
       if (!isAgencyGate && authorToken && ctx.principal.kind === 'agent' && ctx.principal.tokenId !== authorToken) {
-        tx.audit({ action: 'gateTokenWarning', recordType: 'spec', recordId: cur.id, summary: `${cur.key}: spec ve ${gate} kapısı farklı token'larla yazıldı (aynı OS kullanıcısı)`, payload: { gate, gateTokenId: ctx.principal.tokenId, authorTokenId: authorToken } })
+        await tx.audit({ action: 'gateTokenWarning', recordType: 'spec', recordId: cur.id, summary: `${cur.key}: spec ve ${gate} kapısı farklı token'larla yazıldı (aynı OS kullanıcısı)`, payload: { gate, gateTokenId: ctx.principal.tokenId, authorTokenId: authorToken } })
       }
-      tx.audit({
+      await tx.audit({
         action: 'passGate',
         recordType: 'spec',
         recordId: cur.id,
@@ -343,29 +364,30 @@ export class SpecService {
         summary: `${cur.key} ${gate}: ${input.status}${plan.complete ? ' (imza bekliyor)' : ''}`,
         payload: { versionN: cur.current_version, findings: (input.findings ?? []).length, ...(input.reportSha256 ? { reportSha256: input.reportSha256 } : {}), ...(ap ? { approval: ap.key } : {}) },
       })
-      return specs.rawSpec(cur.id)!
+      return (await specs.rawSpec(cur.id))!
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
 
   /** Bulgu kapatma (§20.1): CEO ya da bulguyu açan kapı kapsamı; yalnız güncel sürüm bulguları. */
   async closeFinding(ctx: WriteCtx, ref: string, findingId: string, input: { note: string }, authorizeGate: (gate: GateName, projectId: string) => void): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs, clock } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs } = this
+    const { clock } = this.d
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
-      const agg = loadAgg(specs, cur)
+      await guardProjectWriteAsync(this.repo, cur.project_id)
+      const agg = await loadAggAsync(specs, cur)
       const f = agg.findings.find((x) => x.id === findingId)
       if (f) authorizeGate(f.gate, cur.project_id)
       const dom = toDomain(agg)
       // Önceki sürüm bulgusu güncel sürümde kapatılamaz (§20.1): bulunamayan gibi `wrong_stage`.
       if (f && f.version_n !== cur.current_version) throw new AppError(409, 'rule_violation', 'Rule violation', 'The finding belongs to a previous version.', { subcode: 'wrong_stage' })
       unwrap(planCloseFinding(dom, findingId, input.note))
-      specs.closeFinding(findingId, actorLabel(ctx.principal), clock.nowIso())
-      specs.update(cur.id, {}, clock.nowIso())
-      tx.audit({ action: 'closeFinding', recordType: 'spec', recordId: cur.id, before: JSON.stringify({ findingId, open: true }), after: JSON.stringify({ findingId, open: false, noteHash: sha256Hex(input.note) }), summary: `${cur.key} bulgusu kapatıldı` })
-      return specs.rawSpec(cur.id)!
+      await specs.closeFinding(findingId, actorLabel(ctx.principal), clock.nowIso())
+      await specs.update(cur.id, {}, clock.nowIso(), cur.version)
+      await tx.audit({ action: 'closeFinding', recordType: 'spec', recordId: cur.id, before: JSON.stringify({ findingId, open: true }), after: JSON.stringify({ findingId, open: false, noteHash: sha256Hex(input.note) }), summary: `${cur.key} bulgusu kapatıldı` })
+      return (await specs.rawSpec(cur.id))!
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
@@ -381,66 +403,68 @@ export class SpecService {
   }
 
   private async decide(ctx: WriteCtx, ref: string, reason: string, match: IfMatch | null, kind: 'request' | 'reject'): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs, repo, clock, ids } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs, repo } = this
+    const { clock, ids } = this.d
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(repo, cur.project_id)
       if (match) assertMatch(match, cur)
-      const dom = toDomain(loadAgg(specs, cur))
-      const approvals = pendingSignApprovals(specs, cur.id)
+      const dom = toDomain(await loadAggAsync(specs, cur))
+      const approvals = await pendingSignApprovals(specs, cur.id)
       const plan = unwrap(kind === 'request' ? planRequestChange(dom, reason, ctx.principal, approvals) : planReject(dom, reason, ctx.principal, approvals))
       const now = clock.nowIso()
-      specs.update(cur.id, { status: plan.status }, now)
-      this.rejectApprovals(plan.rejectApprovalIds, plan.note, now)
+      await specs.update(cur.id, { status: plan.status }, now, cur.version)
+      await this.rejectApprovals(plan.rejectApprovalIds, plan.note, now)
       const label = kind === 'request' ? 'Değişiklik istendi' : 'Spec reddedildi'
-      repo.insertComment({ id: ids.next('cm'), record_type: 'spec', record_id: cur.id, author: 'ceo', text: `${label}: ${plan.note}`.slice(0, 5000), at: now, visibility: 'internal' })
-      this.d.notifications.notify({ event: 'info', title: `${label}: ${cur.key}`, meta: 'ceo', projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
-      tx.audit({ action: kind === 'request' ? 'requestSpecChange' : 'rejectSpec', recordType: 'spec', recordId: cur.id, ...auditDiff({ status: cur.status }, { status: plan.status }), reason: plan.note, summary: `${cur.key}: ${label.toLowerCase()}` })
-      return specs.rawSpec(cur.id)!
-    })
+      await repo.insertComment({ id: ids.next('cm'), record_type: 'spec', record_id: cur.id, author: 'ceo', text: `${label}: ${plan.note}`.slice(0, 5000), at: now, visibility: 'internal' })
+      await this.d.notifications.notifyAsync({ event: 'info', title: `${label}: ${cur.key}`, meta: 'ceo', projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
+      await tx.audit({ action: kind === 'request' ? 'requestSpecChange' : 'rejectSpec', recordType: 'spec', recordId: cur.id, ...auditDiff({ status: cur.status }, { status: plan.status }), reason: plan.note, summary: `${cur.key}: ${label.toLowerCase()}` })
+      return (await specs.rawSpec(cur.id))!
+    }, { critical: true })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
 
   /* ===================== lane ve kapı ekleme ===================== */
 
   async setLane(ctx: WriteCtx, ref: string, input: z.infer<typeof SetLaneInput>, match: IfMatch): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs, clock } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs } = this
+    const { clock } = this.d
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(this.repo, cur.project_id)
       assertMatch(match, cur)
-      const agg = loadAgg(specs, cur)
+      const agg = await loadAggAsync(specs, cur)
       const dom = toDomain(agg)
       const plan = unwrap(planSetLane(dom, input.lane, ctx.principal))
-      const added = new Set(specs.gatesOf(cur.id).filter((g) => g.source === 'added' && g.required === 1).map((g) => g.gate))
+      const added = new Set((await specs.gatesOf(cur.id)).filter((g) => g.source === 'added' && g.required === 1).map((g) => g.gate))
       for (const g of plan.gates) {
         if (added.has(g.name)) continue
-        specs.upsertGate(cur.id, g.name, g.status !== 'na', 'lane')
+        await specs.upsertGate(cur.id, g.name, g.status !== 'na', 'lane')
       }
       // `draft` taslak kalır; `review` kapıların yeni kümesine göre `review` ya da (küme boş/hepsi geçti, açık bulgu yok) `awaiting_signature` olur.
-      const nd = toDomain(loadAgg(specs, cur))
+      const nd = toDomain(await loadAggAsync(specs, cur))
       const done = nd.gates.every((g) => g.status === 'na' || g.status === 'passed') && nd.findings.every((f) => !f.open)
       const status = cur.status === 'draft' ? 'draft' : done ? 'awaiting_signature' : 'review'
-      specs.update(cur.id, { lane: input.lane, status }, clock.nowIso())
-      const ap = status === 'awaiting_signature' ? this.openSignApproval(cur, cur.current_version, actorLabel(ctx.principal)) : null
-      tx.audit({ action: 'setLane', recordType: 'spec', recordId: cur.id, ...auditDiff({ lane: cur.lane, status: cur.status }, { lane: input.lane, status }), summary: `${cur.key} lane ${cur.lane} → ${input.lane}`, ...(ap ? { payload: { approval: ap.key } } : {}) })
-      return specs.rawSpec(cur.id)!
+      await specs.update(cur.id, { lane: input.lane, status }, clock.nowIso(), cur.version)
+      const ap = status === 'awaiting_signature' ? await this.openSignApproval(cur, cur.current_version, actorLabel(ctx.principal)) : null
+      await tx.audit({ action: 'setLane', recordType: 'spec', recordId: cur.id, ...auditDiff({ lane: cur.lane, status: cur.status }, { lane: input.lane, status }), summary: `${cur.key} lane ${cur.lane} → ${input.lane}`, ...(ap ? { payload: { approval: ap.key } } : {}) })
+      return (await specs.rawSpec(cur.id))!
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
   }
 
   async addGate(ctx: WriteCtx, ref: string, gate: GateName): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    const { specs } = this.d
-    const w = this.d.uow.write(ctx, (tx) => {
-      const cur = specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
+    const { specs } = this
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const cur = await specs.specByRef(Scope.of(ctx.principal).forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(this.repo, cur.project_id)
       if (ctx.principal.kind === 'agent' && cur.author !== ctx.principal.agentId) throw new AppError(403, 'agent_not_allowed', 'Forbidden', `Ajan (${ctx.principal.agentId}) yalnız kendi yazdığı spec'e kapı ekleyebilir.`)
-      unwrap(planAddGate(toDomain(loadAgg(specs, cur)), gate))
-      specs.upsertGate(cur.id, gate, true, 'added')
-      tx.audit({ action: 'addGate', recordType: 'spec', recordId: cur.id, after: JSON.stringify({ gate }), summary: `${cur.key} için ${gate} kapısı eklendi` })
+      unwrap(planAddGate(toDomain(await loadAggAsync(specs, cur)), gate))
+      await specs.upsertGate(cur.id, gate, true, 'added')
+      await tx.audit({ action: 'addGate', recordType: 'spec', recordId: cur.id, after: JSON.stringify({ gate }), summary: `${cur.key} için ${gate} kapısı eklendi` })
       return cur
     })
     return { auditId: w.auditId, value: { row: w.value, view: await this.view(ctx.principal, w.value) } }
@@ -453,22 +477,23 @@ export class SpecService {
    * (challenge DB'deki güncel sürümden yeniden hesaplanır) → işlemde yeniden kontrol → imza yaz (TR-7), K-5, denetim + çapa.
    */
   async sign(ctx: WriteCtx, ref: string, match: IfMatch | null, input: z.infer<typeof SignSpecInput>, approvalNote?: string, opts: { method?: 'passkey' | 'demo' } = {}): Promise<Written<SignResult>> {
-    const { specs, repo, clock, ids, config, notifications } = this.d
+    const { clock, ids, config, notifications } = this.d
+    const { specs, repo } = this
     const scope = Scope.of(ctx.principal)
     const sessionId = ceoSession(ctx.principal)
-    const check = (): SpecAgg => {
-      const cur = specs.specByRef(scope.forWriteGuard(), ref)
+    const check = async (): Promise<SpecAgg> => {
+      const cur = await specs.specByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
-      this.d.repo.guardProjectWrite(cur.project_id)
+      await guardProjectWriteAsync(repo, cur.project_id)
       if (match) assertMatch(match, cur)
-      const agg = loadAgg(specs, cur)
+      const agg = await loadAggAsync(specs, cur)
       unwrap(canSign(toDomain(agg), ctx.principal, { assertion: true, expectedVersion: String(input.versionN), expectedBodyHash: input.bodyHash }))
       return agg
     }
-    const pre = check()
+    const pre = await check()
     // ADR-0008: oturumlu süper admin imzalar; assertion gönderilmişse (isteğe bağlı passkey) doğrulanır. Politika `spec_sign = webauthn` ise assertion şart.
     const proof = await proveStep({
-      require: effectivePolicyMode(this.d.db, pre.row.project_id, 'spec_sign').mode === 'webauthn',
+      require: (await effectivePolicyModeAsync(this.db, pre.row.project_id, 'spec_sign')).mode === 'webauthn',
       assertion: input.assertion,
       nonce: input.nonce,
       verify: (assertion, nonce) =>
@@ -481,26 +506,29 @@ export class SpecService {
           assertion,
         }),
     })
-    const w = this.d.uow.write(ctx, (tx) => {
-      const agg = check()
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const agg = await check()
       const cur = agg.row
+      // Yazma koşulları: politika güncel, passkey etkin.
+      if (proof.method === 'session' && (await effectivePolicyModeAsync(this.db, cur.project_id, 'spec_sign')).mode === 'webauthn') throw assertionMissing()
+      if (proof.method === 'passkey' && !(await this.d.identity.isKnownCredential(proof.credentialId))) throw new AppError(422, 'assertion_invalid', 'Assertion invalid', 'The passkey assertion could not be verified.')
       const dom = toDomain(agg)
       const now = clock.nowIso()
-      const issues = issueWorld(specs, cur)
+      const issues = await issueWorld(specs, cur)
       const boundSpecIds = new Set<string>([cur.id])
-      const impl = specs.implementsMap(issues.map((i) => i.id))
+      const impl = await specs.implementsMap(issues.map((i) => i.id))
       for (const i of issues) {
         if (i.specRef) boundSpecIds.add(i.specRef)
         for (const s of impl.get(i.id) ?? []) boundSpecIds.add(s)
       }
-      const worldSpecs = repo.rawSpecs([...boundSpecIds]).map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : 'review', links: { from: [], to: [] } }) as unknown as DSpec)
-      const plan = planSign(dom, { specs: worldSpecs, issues, approvals: pendingSignApprovals(specs, cur.id) }, now, proof.method)
+      const worldSpecs = (await repo.rawSpecs([...boundSpecIds])).map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : 'review', links: { from: [], to: [] } }) as unknown as DSpec)
+      const plan = planSign(dom, { specs: worldSpecs, issues, approvals: await pendingSignApprovals(specs, cur.id) }, now, proof.method)
       const sigId = ids.next('sg')
       // İmza satırı önce (TR-6: `todo|doing|review|done`'a dönen işler imzalı spec ister).
       if (proof.method === 'session') {
         const sessionHash = sha256Hex(sessionId)
-        specs.ensureSessionCredential(now)
-        specs.insertSignature({
+        await specs.ensureSessionCredential(now)
+        await specs.insertSignature({
           id: sigId,
           spec_id: cur.id,
           version_n: cur.current_version,
@@ -518,7 +546,7 @@ export class SpecService {
         })
       } else {
         const assertion = proof.assertion
-        specs.insertSignature({
+        await specs.insertSignature({
           id: sigId,
           spec_id: cur.id,
           version_n: cur.current_version,
@@ -536,27 +564,27 @@ export class SpecService {
           proof_kind: 'webauthn',
         })
       }
-      specs.update(cur.id, { status: 'signed' }, now)
+      await specs.update(cur.id, { status: 'signed' }, now, cur.version)
       const keyOf = new Map(issues.map((i) => [i.id, i.key]))
       for (const s of plan.issues) {
         const issue = issues.find((i) => i.id === s.id)!
         if (s.to !== null) {
-          const st = repo.stateBySlug(issue.projectId, s.to)!
-          specs.setIssueBlock(s.id, { status: s.to, stateId: st.id, blockedBy: null, prev: null }, now)
-          repo.insertActivity({ id: ids.next('ac'), issue_id: s.id, at: now, actor: 'ceo', kind: 'updated', field: 'status', from: 'blocked', to: s.to, text: null, visibility: issue.visibility })
-        } else specs.setIssueBlock(s.id, { blockedBy: s.blockedBySpecId, prev: s.blockedPrevStatus }, now)
+          const st = (await repo.stateBySlug(issue.projectId, s.to))!
+          await specs.setIssueBlock(s.id, { status: s.to, stateId: st.id, blockedBy: null, prev: null }, now)
+          await repo.insertActivity({ id: ids.next('ac'), issue_id: s.id, at: now, actor: 'ceo', kind: 'updated', field: 'status', from: 'blocked', to: s.to, text: null, visibility: issue.visibility })
+        } else await specs.setIssueBlock(s.id, { blockedBy: s.blockedBySpecId, prev: s.blockedPrevStatus }, now)
       }
       for (const id of plan.approveApprovalIds) {
-        specs.updateApproval(id, { status: 'approved', decided_by: 'ceo', decided_at: now, decision_note: approvalNote ?? null }, now)
-        notifications.markRecordRead('approval', id, ['onay'])
+        await specs.updateApproval(id, { status: 'approved', decided_by: 'ceo', decided_at: now, decision_note: approvalNote ?? null }, now, (await specs.rawApproval(id))!.version)
+        await notifications.markRecordReadAsync('approval', id, ['onay'])
       }
       // K-5: açılan işlerin ilgili beklenenleri kapanır.
-      for (const e of specs.openExpectationsOfIssues(plan.unblocked)) {
-        specs.closeExpectation(e.id, 'Spec imzalandı; iş açıldı.', now)
-        notifications.markRecordRead('expectation', e.id)
+      for (const e of await specs.openExpectationsOfIssues(plan.unblocked)) {
+        await specs.closeExpectation(e.id, 'Spec imzalandı; iş açıldı.', now, e.version)
+        await notifications.markRecordReadAsync('expectation', e.id)
       }
-      notifications.notify({ event: 'info', title: `İmzalandı: ${cur.key} v${cur.current_version}`, meta: 'ceo', projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
-      tx.audit(
+      await notifications.notifyAsync({ event: 'info', title: `İmzalandı: ${cur.key} v${cur.current_version}`, meta: 'ceo', projectId: cur.project_id, record: { type: 'spec', id: cur.id, visibility: cur.visibility }, toPath: '/spec', internalTitle: true })
+      await tx.audit(
         {
           action: 'signSpec',
           recordType: 'spec',
@@ -567,9 +595,10 @@ export class SpecService {
         },
         { anchor: true },
       )
-      return { row: specs.rawSpec(cur.id)!, unblocked: plan.unblocked }
-    })
-    const agg = loadAgg(specs, w.value.row)
+      const row = (await specs.rawSpec(cur.id))!
+      return { row, unblocked: plan.unblocked, agg: await loadAggAsync(specs, row) }
+    }, { critical: true, ...(proof.method === 'passkey' ? { cls: 'guvenlik' as const } : {}) })
+    const { agg } = w.value
     const sig = agg.active!
     return { auditId: w.auditId, value: { row: w.value.row, unblocked: w.value.unblocked, signature: await signatureView(specs, agg, sig) } }
   }
