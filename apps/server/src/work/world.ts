@@ -32,19 +32,12 @@ export interface World extends IssueWorld {
 }
 
 type WorldOpts = { extraImplementing?: readonly string[]; dropImplementing?: string | null }
-type Ancestors = ReturnType<WorkRepo['ancestorsOf']>
+type Ancestors = Awaited<ReturnType<WorkRepo['ancestorsOf']>>
 
 /**
  * `first` ve ebeveyn zinciri için dünya. `first` henüz kaydedilmemiş (oluşturma) ya da değişmiş alanlı (yeni specRef/parentId)
  * bir düğüm olabilir; ebeveyn zinciri `first.parentId`'den DB'den okunur.
  */
-export function loadWorld(repo: WorkRepo, first: Node, opts: WorldOpts = {}): World {
-  const nodes = chainOf(first, repo.ancestorsOf(first.parentId, 8))
-  const impl = repo.implementedBy(nodes.map((n) => n.id))
-  const specIds = linkedSpecIds(nodes, impl, opts)
-  return worldOf(first, nodes, impl, repo.rawSpecs(specIds), opts)
-}
-
 export async function loadWorldAsync(repo: Async<WorkRepo>, first: Node, opts: WorldOpts = {}): Promise<World> {
   const nodes = chainOf(first, await repo.ancestorsOf(first.parentId, 8))
   const impl = await repo.implementedBy(nodes.map((n) => n.id))
@@ -67,7 +60,7 @@ function linkedSpecIds(nodes: Node[], impl: Map<string, string[]>, opts: WorldOp
   return [...specIds]
 }
 
-function worldOf(first: Node, nodes: Node[], impl: Map<string, string[]>, specInfos: ReturnType<WorkRepo['rawSpecs']>, opts: WorldOpts): World {
+function worldOf(first: Node, nodes: Node[], impl: Map<string, string[]>, specInfos: Awaited<ReturnType<WorkRepo['rawSpecs']>>, opts: WorldOpts): World {
   const extraImplementing = opts.extraImplementing ?? []
   const issues: DomainIssueNode[] = nodes.map((n) => ({ ...n, refs: [], links: { from: [...new Set([...(impl.get(n.id) ?? []), ...(n.id === first.id ? extraImplementing : [])])], to: [] } }))
   const specs: DomainSpecNode[] = specInfos.map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : s.status === 'signed' ? 'review' : (s.status as Spec['status']), links: { from: [], to: [] } }))

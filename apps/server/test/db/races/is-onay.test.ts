@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { asyncOf, declareAuthority, runInContext } from '../../../src/db/async.js'
 import { AppError } from '../../../src/http/problem.js'
 import { SpecRepo } from '../../../src/specs/repo.js'
+import { WorkRepo } from '../../../src/work/repo.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from '../../records/env.js'
+import { asSystem } from '../../helpers.js'
 import { anchorsSpooled, holdLock, queued, until } from '../testdb.js'
 
 // İş, spec ve onay yarışları (spec-0031 Ek A: Y2, Y4, Y9, Y15, Y16).
@@ -93,9 +95,22 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     const { spec } = await w.spec(projectId, 1)
     const { ap } = await envelope()
     const repo = new SpecRepo(w.env.db)
-    expect(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1)).toThrow(expect.objectContaining({ status: 409 }))
-    expect(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1)).toThrow(expect.objectContaining({ status: 409 }))
-    expect(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1)).toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+  })
+
+  it('satır sürümü tutmayan iş yazması 409 alır', async () => {
+    const made = await w.ceo('POST', '/issues', { body: { projectId, title: 'sürüm koşulu' } })
+    const { id, rowVersion } = made.json() as { id: string; rowVersion: number }
+    const repo = new WorkRepo(w.env.db)
+    await expect(asSystem(async () => repo.update('issue', id, {}, '2026-01-01', rowVersion + 1))).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
+  })
+
+  it('satır sürümü tutmayan proje yazması 409 alır', async () => {
+    const repo = new WorkRepo(w.env.db)
+    const { version } = w.env.db.prepare('SELECT version FROM project WHERE id = ?').get(projectId) as { version: number }
+    await expect(asSystem(() => repo.update('project', projectId, {}, '2026-01-01', version + 1))).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
   })
 
   it('Y4: paralel açılan 10 iş 10 ayrı, ardışık numara alır', async () => {

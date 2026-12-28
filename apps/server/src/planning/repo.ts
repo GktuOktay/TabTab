@@ -1,9 +1,10 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
-import { runPage, type OrderKey, type Page } from '../core/paging.js'
+import { asyncOf, type AsyncDb } from '../db/async.js'
+import { runPageAsync, type OrderKey, type Page } from '../core/paging.js'
 import { likeEsc } from '../core/listfilter.js'
-import { bumpRow, placeholders } from '../core/rowops.js'
+import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { notArchivedSql, type Scope } from '../core/scope.js'
 import type { PhaseRow } from '../work/rows.js'
 import { insertOrder } from '../db/dialect.js'
@@ -111,7 +112,11 @@ export interface ListFilter {
 }
 
 export class PlanningRepo {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly conn: Db) {}
+
+  private get db(): AsyncDb {
+    return asyncOf(this.conn)
+  }
 
   private cols(scope: Scope, kind?: Kind) {
     // Haftalık özet hiçbir projeye ait değildir (kayıt yalnız en eski canlı projede barınır): CEO için arşiv süzgeci onu eleyemez;
@@ -126,18 +131,18 @@ export class PlanningRepo {
     return w
   }
 
-  byRef<K extends Kind>(kind: K, scope: Scope, ref: string): RowByKind[K] | null {
+  async byRef<K extends Kind>(kind: K, scope: Scope, ref: string): Promise<RowByKind[K] | null> {
     const w = this.cols(scope, kind)
     const col = isUlid(ref) ? 't.id' : 't.key'
-    return (this.db.prepare(`SELECT t.* FROM ${TABLE[kind]} t WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as RowByKind[K] | undefined) ?? null
+    return (await this.db.get(`SELECT t.* FROM ${TABLE[kind]} t WHERE ${col} = ? AND ${w.sql}`, [ref, ...w.params]) as RowByKind[K] | undefined) ?? null
   }
 
   /** Kapsamsız okuma: yalnız yazma işlemi içinde (kayıt zaten kapsamlı çözüldü). */
-  raw<K extends Kind>(kind: K, id: string): RowByKind[K] | null {
-    return (this.db.prepare(`SELECT * FROM ${TABLE[kind]} WHERE id = ?`).get(id) as RowByKind[K] | undefined) ?? null
+  async raw<K extends Kind>(kind: K, id: string): Promise<RowByKind[K] | null> {
+    return (await this.db.get(`SELECT * FROM ${TABLE[kind]} WHERE id = ?`, [id]) as RowByKind[K] | undefined) ?? null
   }
 
-  list<K extends Kind>(kind: K, scope: Scope, f: ListFilter): Page<RowByKind[K]> {
+  async list<K extends Kind>(kind: K, scope: Scope, f: ListFilter): Promise<Page<RowByKind[K]>> {
     const w = this.cols(scope, kind)
     const sql = [w.sql]
     const params: unknown[] = [...w.params]
@@ -186,84 +191,82 @@ export class PlanningRepo {
     // `priority` yalnız riskte, `start` yalnız fazda sütundur; başka türde güncelleme tarihine düşer.
     const exprOf = (key: string): string => (key === 'priority' && kind !== 'risks') || (key === 'start' && kind !== 'phases') ? 't.updated_at' : (SORTS[key] ?? 't.updated_at')
     const keys: OrderKey[] = (f.sort?.length ? f.sort : [{ key: 'updated', dir: 'desc' as const }]).map((s) => ({ expr: exprOf(s.key), dir: s.dir }))
-    return runPage<RowByKind[K]>({ db: this.db, select: `SELECT t.* FROM ${TABLE[kind]} t`, idExpr: 't.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as Array<RowByKind[K]> })
+    return await runPageAsync<RowByKind[K]>({ db: this.db, select: `SELECT t.* FROM ${TABLE[kind]} t`, idExpr: 't.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as Array<RowByKind[K]> })
   }
 
-  insert(kind: Kind, row: object): void {
+  async insert(kind: Kind, row: object): Promise<void> {
     const cols = Object.keys(row)
     if (cols.some((c) => !/^[a-z_]+$/.test(c))) throw new Error('bad column name')
-    this.db.prepare(`INSERT INTO ${TABLE[kind]} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(row)
+    await this.db.run(`INSERT INTO ${TABLE[kind]} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`, row as Record<string, unknown>)
   }
 
-  update(kind: Kind, id: string, fields: Record<string, string | number | null>, nowIso: string, expected: number | null = null): void {
-    bumpRow(this.db, TABLE[kind], id, fields, nowIso, expected)
+  /** `expected` yalnız haftalık özet yenilemesinde atlanır: satır aynı yazma işleminde okunur. */
+  async update(kind: Kind, id: string, fields: Record<string, string | number | null>, nowIso: string, expected: number | null = null): Promise<void> {
+    await bumpRowAsync(this.db, TABLE[kind], id, fields, nowIso, expected)
   }
 
   /* ---------- amaç ve ister ---------- */
 
-  goalOfProject(projectId: string): GoalRow | null {
-    return (this.db.prepare('SELECT * FROM goal WHERE project_id = ?').get(projectId) as GoalRow | undefined) ?? null
+  async goalOfProject(projectId: string): Promise<GoalRow | null> {
+    return (await this.db.get('SELECT * FROM goal WHERE project_id = ?', [projectId]) as GoalRow | undefined) ?? null
   }
 
   /** Kapsamlı hedef çözümü (görünür amaç, aynı proje). */
-  goalInProject(scope: Scope, ref: string, projectId: string): GoalRow | null {
-    const g = this.byRef('goals', scope, ref)
+  async goalInProject(scope: Scope, ref: string, projectId: string): Promise<GoalRow | null> {
+    const g = await this.byRef('goals', scope, ref)
     return g && g.project_id === projectId ? g : null
   }
 
-  deliveryInProject(scope: Scope, ref: string, projectId: string): DeliveryRow | null {
-    const d = this.byRef('deliveries', scope, ref)
+  async deliveryInProject(scope: Scope, ref: string, projectId: string): Promise<DeliveryRow | null> {
+    const d = await this.byRef('deliveries', scope, ref)
     return d && d.project_id === projectId ? d : null
   }
 
-  maxObjectiveIndex(goalId: string): number {
-    const r = this.db.prepare('SELECT MAX(objective_index) AS m FROM requirement WHERE goal_id = ?').get(goalId) as { m: number | null }
+  async maxObjectiveIndex(goalId: string): Promise<number> {
+    const r = await this.db.get('SELECT MAX(objective_index) AS m FROM requirement WHERE goal_id = ?', [goalId]) as { m: number | null }
     return r.m ?? -1
   }
 
   /** Amaç değişince bağlı isterlerin hedef bağı: amaç silinmez; hedef sırası geçersizse null'lanmaz (servis reddeder). */
-  requirementsByDelivery(deliveryId: string): RequirementRow[] {
-    return this.db.prepare('SELECT * FROM requirement WHERE delivery_id = ?').all(deliveryId) as RequirementRow[]
+  async requirementsByDelivery(deliveryId: string): Promise<RequirementRow[]> {
+    return await this.db.all('SELECT * FROM requirement WHERE delivery_id = ?', [deliveryId]) as RequirementRow[]
   }
 
   /* ---------- teslim ve bağlı işler ---------- */
 
-  issueIdsOf(scope: Scope, deliveryIds: readonly string[]): Map<string, string[]> {
+  async issueIdsOf(scope: Scope, deliveryIds: readonly string[]): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>()
     if (!deliveryIds.length) return out
     const w = scope.where({ project: 'i.project_id', visibility: 'i.visibility' })
-    const rows = this.db
-      .prepare(`SELECT di.delivery_id AS d, di.issue_id AS i FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id IN (${placeholders(deliveryIds.length)}) AND ${w.sql} ORDER BY ${insertOrder('di')}`)
-      .all(...deliveryIds, ...w.params) as Array<{ d: string; i: string }>
+    const rows = await this.db.all(`SELECT di.delivery_id AS d, di.issue_id AS i FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id IN (${placeholders(deliveryIds.length)}) AND ${w.sql} ORDER BY ${insertOrder('di')}`, [...deliveryIds, ...w.params]) as Array<{ d: string; i: string }>
     for (const r of rows) out.set(r.d, [...(out.get(r.d) ?? []), r.i])
     return out
   }
 
   /** İş aynı projede ve görünür mü: çözülen kimlikleri döner. */
-  issuesInProject(scope: Scope, ids: readonly string[], projectId: string): string[] {
+  async issuesInProject(scope: Scope, ids: readonly string[], projectId: string): Promise<string[]> {
     if (!ids.length) return []
     const w = scope.where({ project: 'i.project_id', visibility: 'i.visibility' })
-    return (this.db.prepare(`SELECT i.id FROM issue i WHERE i.id IN (${placeholders(ids.length)}) AND i.project_id = ? AND ${w.sql}`).all(...ids, projectId, ...w.params) as Array<{ id: string }>).map((r) => r.id)
+    return (await this.db.all(`SELECT i.id FROM issue i WHERE i.id IN (${placeholders(ids.length)}) AND i.project_id = ? AND ${w.sql}`, [...ids, projectId, ...w.params]) as Array<{ id: string }>).map((r) => r.id)
   }
 
-  setDeliveryIssues(deliveryId: string, issueIds: readonly string[]): void {
-    this.db.prepare('DELETE FROM delivery_issue WHERE delivery_id = ?').run(deliveryId)
-    const st = this.db.prepare('INSERT INTO delivery_issue (delivery_id, issue_id) VALUES (?, ?)')
-    for (const id of issueIds) st.run(deliveryId, id)
+  async setDeliveryIssues(deliveryId: string, issueIds: readonly string[]): Promise<void> {
+    await this.db.run('DELETE FROM delivery_issue WHERE delivery_id = ?', [deliveryId])
+    for (const id of issueIds) await this.db.run('INSERT INTO delivery_issue (delivery_id, issue_id) VALUES (?, ?)', [deliveryId, id])
   }
 
-  linkedIssueCount(deliveryId: string): number {
-    return (this.db.prepare('SELECT COUNT(*) AS c FROM delivery_issue WHERE delivery_id = ?').get(deliveryId) as { c: number }).c
+  async linkedIssueCount(deliveryId: string): Promise<number> {
+    return (await this.db.get('SELECT COUNT(*) AS c FROM delivery_issue WHERE delivery_id = ?', [deliveryId]) as { c: number }).c
   }
 
   /* ---------- faz ---------- */
 
-  activePhases(projectId: string): PhaseRow[] {
-    return this.db.prepare("SELECT * FROM phase WHERE project_id = ? AND status = 'active'").all(projectId) as PhaseRow[]
+  async activePhases(projectId: string): Promise<PhaseRow[]> {
+    return await this.db.all("SELECT * FROM phase WHERE project_id = ? AND status = 'active'", [projectId]) as PhaseRow[]
   }
 
-  phaseInProject(scope: Scope, id: string, projectId: string): PhaseRow | null {
-    const p = this.byRef('phases', scope, id)
+  async phaseInProject(scope: Scope, id: string, projectId: string): Promise<PhaseRow | null> {
+    const p = await this.byRef('phases', scope, id)
     return p && p.project_id === projectId ? p : null
   }
 }

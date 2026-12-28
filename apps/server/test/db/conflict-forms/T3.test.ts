@@ -3,6 +3,7 @@ import type { Db } from '../../../src/db/connection.js'
 import { GlossaryService, termKey } from '../../../src/glossary/service.js'
 import { ESORT, MiscRepo } from '../../../src/misc/repo.js'
 import { DSORT, QSORT, QuestionRepo } from '../../../src/questions/repo.js'
+import { asSystem } from '../../helpers.js'
 import { tempDb } from '../testdb.js'
 import { checkInsert, sourceSql } from './kit.js'
 
@@ -73,18 +74,20 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
 
   // question_clarification.seq tamsayı birincil anahtardır: oraya boş dize yazılamaz.
   const clar = values.filter((v) => v !== '')
-  it.each(values.flatMap((a) => clar.map((c) => [a, c] as const)))('en büyük cevap sırası: cevap=%j netleştirme=%j', (a, c) => {
+  it.each(values.flatMap((a) => clar.map((c) => [a, c] as const)))('en büyük cevap sırası: cevap=%j netleştirme=%j', async (a, c) => {
     // NOT NULL sütuna NULL yazılamaz: null = satır yok.
     if (a !== null) db.prepare("INSERT INTO question_answer (question_id, seq, by, at) VALUES ('q1', ?, 'ceo', ?)").run(a, NOW)
     if (c !== null) db.prepare("INSERT INTO question_clarification (seq, question_id, comment_id, at) VALUES (?, 'q2', 'm', ?)").run(c + 1, 'x')
     const today = db.prepare('SELECT MAX(COALESCE((SELECT MAX(seq) FROM question_answer), 0), COALESCE((SELECT MAX(seq) FROM question_clarification), 0)) AS m').get() as { m: unknown }
-    expect(new QuestionRepo(db).maxAnswerSeq()).toBe(today.m)
+    expect(await new QuestionRepo(db).maxAnswerSeq()).toBe(today.m)
   })
 
-  it('imleçler yalnız ileri gider; NULL reddedilir', () => {
+  it('imleçler yalnız ileri gider; NULL reddedilir', async () => {
     const repo = new QuestionRepo(db)
-    expect([5, 3, 5, 9].map((n) => repo.ackCursor('a', n))).toEqual([5, 5, 5, 9])
-    expect(() => repo.ackCursor('a', null as unknown as number)).toThrow(/NOT NULL/)
+    const acked: number[] = []
+    for (const n of [5, 3, 5, 9]) acked.push(await asSystem(() => repo.ackCursor('a', n)))
+    expect(acked).toEqual([5, 5, 5, 9])
+    await expect(asSystem(() => repo.ackCursor('a', null as unknown as number))).rejects.toThrow(/NOT NULL/)
 
     const [sql] = sourceSql('chat/service.ts', 'chat_read_cursor')
     const read = (): unknown => (db.prepare('SELECT last_seq AS s FROM chat_read_cursor').get() as { s: unknown }).s
@@ -116,13 +119,13 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
     expect(await ids('AXB')).toEqual(['3'])
   })
 
-  it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', () => {
+  it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', async () => {
     const ins = db.prepare("INSERT INTO audit_event (id, at, actor_kind, actor_id, via, action, record_type, record_id, result, summary, prev_hash, hash) VALUES (?, ?, 'ceo', 'ceo', 'rest', 'act', 't', 'r', 'ok', ?, ?, ?)")
     ;['yüzde %5', 'a_b', 'axb Deneme'].forEach((s, i) => ins.run(`e${i}`, NOW, s, i ? `h${i - 1}` : '0'.repeat(64), `h${i}`))
     const repo = new MiscRepo(db)
-    const ids = (q: string): string[] => repo.listAudit({ q }).items.map((r) => r.id).sort()
-    expect(ids('%')).toEqual(['e0'])
-    expect(ids('_')).toEqual(['e1'])
-    expect(ids('DENEME')).toEqual(['e2'])
+    const ids = async (q: string): Promise<string[]> => (await repo.listAudit({ q })).items.map((r) => r.id).sort()
+    expect(await ids('%')).toEqual(['e0'])
+    expect(await ids('_')).toEqual(['e1'])
+    expect(await ids('DENEME')).toEqual(['e2'])
   })
 })

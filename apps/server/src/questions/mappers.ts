@@ -42,21 +42,6 @@ export function mapAnswer(a: AnswerRow, valueJson?: string | null) {
   return { optionId: a.option_id, ...(a.custom !== null ? { custom: a.custom } : {}), comment: a.comment ?? '', by: 'ceo' as const, at: a.at, ...(value ? { value } : {}) }
 }
 
-export function mapQuestion(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: QuestionRow) {
-  const answer = repo.answerOf(r.id)
-  return questionView(r, {
-    answer,
-    // CEO'nun yarım cevabı yalnız CEO'ya görünür (ajan akışına sızmaz).
-    draft: scope.principal.kind === 'ceo' ? repo.draftOf(r.id) : null,
-    changes: repo.changesOf(r.id),
-    options: repo.optionsOf(r.id),
-    answerValue: answer ? repo.answerValueOf(r.id) : null,
-    comments: work.commentsOf(scope, 'question', r.id),
-    decisionId: repo.decisionIdOf(r.id),
-    roundTitle: r.round_id ? repo.roundTitle(r.project_id, r.round_id) : null,
-  })
-}
-
 export async function mapQuestionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: QuestionRow) {
   const answer = await repo.answerOf(r.id)
   return questionView(r, {
@@ -72,14 +57,14 @@ export async function mapQuestionAsync(repo: Async<QuestionRepo>, work: Async<Wo
 }
 
 interface QuestionParts {
-  answer: ReturnType<QuestionRepo['answerOf']>
-  draft: ReturnType<QuestionRepo['draftOf']>
-  changes: ReturnType<QuestionRepo['changesOf']>
+  answer: Awaited<ReturnType<QuestionRepo['answerOf']>>
+  draft: Awaited<ReturnType<QuestionRepo['draftOf']>>
+  changes: Awaited<ReturnType<QuestionRepo['changesOf']>>
   options: OptionRow[]
-  answerValue: ReturnType<QuestionRepo['answerValueOf']>
-  comments: ReturnType<WorkRepo['commentsOf']>
-  decisionId: ReturnType<QuestionRepo['decisionIdOf']>
-  roundTitle: ReturnType<QuestionRepo['roundTitle']>
+  answerValue: Awaited<ReturnType<QuestionRepo['answerValueOf']>>
+  comments: Awaited<ReturnType<WorkRepo['commentsOf']>>
+  decisionId: Awaited<ReturnType<QuestionRepo['decisionIdOf']>>
+  roundTitle: Awaited<ReturnType<QuestionRepo['roundTitle']>>
 }
 
 function questionView(r: QuestionRow, x: QuestionParts) {
@@ -117,13 +102,6 @@ export const CUSTOM_OPTION_LABEL = 'Özel karar'
 /** `cons = NULL`: yalnız özet taşıyan şık (özel karar, yerini alma); özet `pros` sütunundadır. Aksi halde artı/eksi metni. */
 export const optionSummary = (o: OptionRow): string => (o.cons === null ? (o.pros ?? '') : [o.pros ? `Artı: ${o.pros}.` : '', o.cons ? `Eksi: ${o.cons}.` : ''].filter(Boolean).join(' '))
 
-export function mapDecision(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: DecisionRow) {
-  const options = repo.decisionOptions(r.id)
-  const q = r.question_id ? repo.rawQuestion(r.question_id) : null
-  const answer = q ? repo.answerOf(q.id) : null
-  return decisionView(r, options, q, answer, work.commentsOf(scope, 'decision', r.id))
-}
-
 export async function mapDecisionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: DecisionRow) {
   const options = await repo.decisionOptions(r.id)
   const q = r.question_id ? await repo.rawQuestion(r.question_id) : null
@@ -131,7 +109,7 @@ export async function mapDecisionAsync(repo: Async<QuestionRepo>, work: Async<Wo
   return decisionView(r, options, q, answer, await work.commentsOf(scope, 'decision', r.id))
 }
 
-function decisionView(r: DecisionRow, options: OptionRow[], q: QuestionRow | null, answer: ReturnType<QuestionRepo['answerOf']>, comments: ReturnType<WorkRepo['commentsOf']>) {
+function decisionView(r: DecisionRow, options: OptionRow[], q: QuestionRow | null, answer: Awaited<ReturnType<QuestionRepo['answerOf']>>, comments: Awaited<ReturnType<WorkRepo['commentsOf']>>) {
   const criteria = options.filter((o) => o.cons !== null).flatMap((o) => [...(o.pros ? [`Artı · ${o.label}: ${o.pros}`] : []), ...(o.cons ? [`Eksi · ${o.label}: ${o.cons}`] : [])])
   return {
     ...base(r),

@@ -8,13 +8,6 @@ import type { WorkRepo } from './repo.js'
  * ve çağıran CEO ise (müşteri görünümü değil) o proje arşivli olsa da kayıtları gösterilir (`withArchived`); `?project=A,B` (iki ya da
  * daha çok ad) ve ajan/müşteri varsayılan kuralda kalır. `open`: daraltılmamış (yalnız arşiv kipi açılmış) kapsam; proje süzgecini kendisi uygulayan, çok projeli/projesiz kayıtları (örn. haftalık özet) eleyemeyen listeler için. `ids`: kapsamda çözülen proje kimlikleri (`refs` yoksa `undefined`).
  */
-export function namedScope(repo: WorkRepo, p: Principal, refs?: readonly string[]): Named {
-  const base = Scope.of(p)
-  if (!refs) return { scope: base, ids: undefined, open: base }
-  const open = opened(base, refs)
-  return narrowed(open, repo.projectIdsByRefs(open, refs))
-}
-
 export async function namedScopeAsync(repo: Async<WorkRepo>, p: Principal, refs?: readonly string[]): Promise<Named> {
   const base = Scope.of(p)
   if (!refs) return { scope: base, ids: undefined, open: base }

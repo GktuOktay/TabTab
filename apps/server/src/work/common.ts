@@ -35,10 +35,6 @@ export function visibilityFor(p: Principal, requested: Visibility | undefined): 
  * - `{ read: true }`: okuma yolu; `scope`'un arşiv kipine uyar (varsayılan gizle: arşivli proje 404; CEO için `scope.withArchived()` ile açılır).
  * - `{ allowArchived: true }`: arşivli projeyi hata vermeden döndürür (yalnız arşivden çıkarma `PATCH` yolu).
  */
-export function mustProject(repo: WorkRepo, scope: Scope, ref: string, opts: { read?: boolean; allowArchived?: boolean } = {}): ProjectRow {
-  return usableProject(repo.projectByRef(opts.read ? scope : scope.forWriteGuard(), ref), opts)
-}
-
 export async function mustProjectAsync(repo: Async<WorkRepo>, scope: Scope, ref: string, opts: { read?: boolean; allowArchived?: boolean } = {}): Promise<ProjectRow> {
   return usableProject(await repo.projectByRef(opts.read ? scope : scope.forWriteGuard(), ref), opts)
 }
@@ -53,11 +49,6 @@ function usableProject(p: ProjectRow | null, opts: { read?: boolean; allowArchiv
  * Yazma koruması (K-2), `uow.write` içinde çağrılır. `target`: proje satırı (`archived_at` bilinir), kaydın `project_id`'si (string) ya da
  * `project_id` taşıyan kayıt satırı; `null` proje-siz kayıt geçer. Arşivliyse 409 `project_archived`. Kapsam kontrolü ÖNCE yapılır (kapsam dışı 404).
  */
-export function guardProjectWrite(repo: WorkRepo, target: ProjectRow | { project_id: string | null } | string | null): void {
-  if (isProjectRow(target)) return assertProjectRowWritable(target)
-  repo.guardProjectWrite(projectIdOf(target))
-}
-
 export async function guardProjectWriteAsync(repo: Async<WorkRepo>, target: ProjectRow | { project_id: string | null } | string | null): Promise<void> {
   if (isProjectRow(target)) return assertProjectRowWritable(target)
   await repo.guardProjectWrite(projectIdOf(target))

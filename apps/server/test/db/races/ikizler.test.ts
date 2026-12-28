@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectivePolicyMode, effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
+import { effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
 import type { WriteCtx } from '../../../src/core/tx.js'
 import { SignRegistry } from '../../../src/auth/sign.js'
 import { Scope } from '../../../src/core/scope.js'
@@ -10,14 +10,14 @@ import { asAsync, runInContext, type SqliteAsyncDb } from '../../../src/db/async
 import type { Db } from '../../../src/db/connection.js'
 import { FileStore } from '../../../src/files/store.js'
 import { AppError } from '../../../src/http/problem.js'
-import { mapDecision, mapDecisionAsync, mapQuestion, mapQuestionAsync } from '../../../src/questions/mappers.js'
+import { mapDecisionAsync, mapQuestionAsync } from '../../../src/questions/mappers.js'
 import { QuestionRepo, type DecisionRow, type QuestionRow } from '../../../src/questions/repo.js'
-import { loadAgg, loadAggAsync } from '../../../src/specs/model.js'
+import { loadAggAsync } from '../../../src/specs/model.js'
 import { SpecRepo, type SpecRow } from '../../../src/specs/repo.js'
-import { guardProjectWrite, guardProjectWriteAsync, mustProject, mustProjectAsync } from '../../../src/work/common.js'
-import { namedScope, namedScopeAsync } from '../../../src/work/named-scope.js'
+import { guardProjectWriteAsync, mustProjectAsync } from '../../../src/work/common.js'
+import { namedScopeAsync } from '../../../src/work/named-scope.js'
 import { WorkRepo } from '../../../src/work/repo.js'
-import { loadWorld, loadWorldAsync, nodeOf } from '../../../src/work/world.js'
+import { loadWorldAsync, nodeOf } from '../../../src/work/world.js'
 import type { IssueRow } from '../../../src/work/rows.js'
 import { body, recEnv, type Project, type RecEnv } from '../../records/env.js'
 import { holdLock, queued, SYSTEM_TEST, tempDb, until } from '../testdb.js'
@@ -233,20 +233,16 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   it('mustProject, guardProjectWrite, namedScope', async () => {
     const a = asAsync(repo)
     const scope = Scope.of(ceo)
-    expect(await mustProjectAsync(a, scope, 'SR')).toEqual(mustProject(repo, scope, 'SR'))
-    expect(() => mustProject(repo, scope, 'YOK')).toThrow(AppError)
+    expect(await mustProjectAsync(a, scope, 'SR')).toMatchObject({ id: p.id, code: 'SR', archived_at: null })
+    await expect(mustProjectAsync(a, scope, 'YOK')).rejects.toThrow(AppError)
     await expect(mustProjectAsync(a, scope, 'YOK')).rejects.toMatchObject({ code: 'not_found' })
-    for (const refs of [undefined, ['SR'], ['SR', 'YOK']]) {
-      expect(await namedScopeAsync(a, ceo, refs)).toEqual(namedScope(repo, ceo, refs))
-      expect(await namedScopeAsync(a, outsider, refs)).toEqual(namedScope(repo, outsider, refs))
+    for (const [refs, ids, seen] of [[undefined, undefined, undefined], [['SR'], [p.id], []], [['SR', 'YOK'], [p.id], []]] as const) {
+      expect((await namedScopeAsync(a, ceo, refs)).ids).toEqual(ids)
+      expect((await namedScopeAsync(a, outsider, refs)).ids).toEqual(seen)
     }
-    const row = mustProject(repo, scope, 'SR')
+    const row = await mustProjectAsync(a, scope, 'SR')
     const archived = { ...row, archived_at: '2026-01-01T00:00:00.000Z' }
-    for (const target of [null, p.id, { project_id: p.id }, row]) {
-      expect(() => guardProjectWrite(repo, target)).not.toThrow()
-      await expect(guardProjectWriteAsync(a, target)).resolves.toBeUndefined()
-    }
-    expect(() => guardProjectWrite(repo, archived)).toThrow(AppError)
+    for (const target of [null, p.id, { project_id: p.id }, row]) await expect(guardProjectWriteAsync(a, target)).resolves.toBeUndefined()
     await expect(guardProjectWriteAsync(a, archived)).rejects.toThrow(AppError)
     w.env.db.prepare('UPDATE project SET archived_at = ? WHERE id = ?').run(archived.archived_at, p.id)
     try {
@@ -260,21 +256,22 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
 
   it('loadWorld, loadAgg, effectivePolicyMode', async () => {
     const first = nodeOf(w.env.db.prepare('SELECT * FROM issue WHERE id = ?').get(issueId) as IssueRow)
-    for (const opts of [{}, { extraImplementing: [specId] }]) {
-      const sync = loadWorld(repo, first, opts)
-      expect(await loadWorldAsync(asAsync(repo), first, opts)).toEqual(sync)
+    for (const [opts, specs] of [[{}, []], [{ extraImplementing: [specId] }, [specId]]] as const) {
+      const world = await loadWorldAsync(asAsync(repo), first, opts)
+      expect([world.issue.id, world.issues.length, world.specs.map((x) => x.id)]).toEqual([issueId, 2, specs])
     }
-    expect(loadWorld(repo, first, { extraImplementing: [specId] }).specs).toHaveLength(1)
+    expect((await loadWorldAsync(asAsync(repo), first, { extraImplementing: [specId] })).specs).toHaveLength(1)
 
     const specs = new SpecRepo(w.env.db)
-    const row = specs.rawSpec(specId) as SpecRow
-    expect(await loadAggAsync(asAsync(specs), row)).toEqual(loadAgg(specs, row))
+    const row = (await specs.rawSpec(specId)) as SpecRow
+    const agg = await loadAggAsync(asAsync(specs), row)
+    expect([agg.row, agg.ver.n, agg.ver.spec_id, agg.sigs, agg.active]).toEqual([row, row.current_version, specId, [], null])
 
     const policy = () => asSystem(() => effectivePolicyModeAsync(w.env.adb, p.id, 'git_push'))
-    expect(await policy()).toEqual(effectivePolicyMode(w.env.db, p.id, 'git_push'))
+    expect(await policy()).toEqual({ mode: 'session', source: 'default' })
     w.env.db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, 'git_push', 'webauthn', '2026-01-01', 'ceo')").run(p.id)
     try {
-      expect(await policy()).toEqual(effectivePolicyMode(w.env.db, p.id, 'git_push'))
+      expect(await policy()).toEqual({ mode: 'webauthn', source: 'project' })
       expect((await policy()).source).toBe('project')
     } finally {
       w.env.db.exec('DELETE FROM approval_policy')
@@ -285,10 +282,18 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     const questions = new QuestionRepo(w.env.db)
     const rows = w.env.db.prepare('SELECT * FROM question ORDER BY key').all() as QuestionRow[]
     expect(rows).toHaveLength(2)
+    const opts = [{ label: 'SQLite', pros: 'basit', cons: 'tek yazıcı' }, { label: 'PostgreSQL', pros: 'ölçek', cons: 'işletme' }]
+    const answered = { key: 'SR-S1', title: 'Hangi veritabanı?', status: 'converted', rowVersion: 3, body: 'Bağlam', options: opts, answer: { comment: 'tamam', by: 'ceo' }, answerSeq: 1, comments: [], draft: null }
+    const open = { key: 'SR-S2', title: 'açık soru', status: 'open', rowVersion: 1, options: [{ label: 'a', pros: 'x', cons: 'y' }, { label: 'b', pros: 'x', cons: 'y' }], answer: null, decisionId: null, comments: [], draft: null }
+    const decision = { key: 'SR-D1', status: 'accepted', kind: 'karar', context: 'Bağlam', options: [{ label: 'SQLite', summary: 'Artı: basit. Eksi: tek yazıcı.' }, { label: 'PostgreSQL', summary: 'Artı: ölçek. Eksi: işletme.' }], criteria: ['Artı · SQLite: basit', 'Eksi · SQLite: tek yazıcı', 'Artı · PostgreSQL: ölçek', 'Eksi · PostgreSQL: işletme'], rationale: 'tamam', sourceQuestionKey: 'SR-S1', comments: [] }
     for (const scope of [Scope.of(ceo), Scope.of(outsider)]) {
-      for (const r of rows) expect(await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, r)).toEqual(mapQuestion(questions, repo, scope, r))
+      const [first, second] = [await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[0]!), await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[1]!)]
+      expect(first).toMatchObject(answered)
+      expect(second).toMatchObject(open)
       const d = w.env.db.prepare('SELECT * FROM decision').get() as DecisionRow
-      expect(await mapDecisionAsync(asAsync(questions), asAsync(repo), scope, d)).toEqual(mapDecision(questions, repo, scope, d))
+      const mapped = await mapDecisionAsync(asAsync(questions), asAsync(repo), scope, d)
+      expect(mapped).toMatchObject(decision)
+      expect([first.decisionId, mapped.sourceQuestionId, mapped.chosenOptionId]).toEqual([d.id, rows[0]!.id, mapped.options[0]!.id])
     }
   })
 
@@ -328,6 +333,6 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   it('GET /counters aynı sayıları verir', async () => {
     const r = await w.ceo('GET', '/counters?project=SR')
     expect(r.statusCode, r.body).toBe(200)
-    expect(r.json()).toEqual(w.env.notifications.counters(ceo, [p.id]))
+    expect(r.json()).toEqual({ questions: 1, approvals: 2, expectations: 0, notifications: 4 })
   })
 })

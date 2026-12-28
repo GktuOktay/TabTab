@@ -171,9 +171,9 @@ describe('koşullu yazma ile korunan satırların yarışları', () => {
     cleanup = t.cleanup
     t.db.pragma('foreign_keys = OFF')
     const repo = new GitRepo(t.db)
-    repo.insertAction({ id: 'ga1', project_id: 'p', kind: 'push', params_json: '{}', approval_id: 'a', status: 'requested', result: null, requested_by: 'x', created_at: 'n', updated_at: 'n', finished_at: null })
-    const claim = async () => repo.transition('ga1', 'requested', 'running', 'n')
+    await asSystem(() => repo.insertAction({ id: 'ga1', project_id: 'p', kind: 'push', params_json: '{}', approval_id: 'a', status: 'requested', result: null, requested_by: 'x', created_at: 'n', updated_at: 'n', finished_at: null }))
+    const claim = () => asSystem(() => repo.transition('ga1', 'requested', 'running', 'n'))
     expect((await Promise.all([claim(), claim()])).sort()).toEqual([false, true])
-    expect(repo.actionByApproval('a')?.status).toBe('running')
+    expect((await repo.actionByApproval('a'))?.status).toBe('running')
   })
 })
