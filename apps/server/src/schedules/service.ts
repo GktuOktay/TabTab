@@ -2,8 +2,8 @@ import { isValidCron, nextRun, type Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
 import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound, validation } from '../core/errors.js'
-import { AppError } from '../http/problem.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
+import { bumpRowAsync } from '../core/rowops.js'
 import { Scope, assertProjectRowWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import type { MiscService } from '../misc/service.js'
@@ -144,8 +144,7 @@ export class ScheduleService {
       // Program ya da etkinlik değişince bir sonraki çalışma yeniden hesaplanır.
       const reschedule = patch.cron !== undefined || (patch.enabled === true && cur.enabled === 0)
       const next = reschedule ? (enabled ? (nextRun(cron, new Date(now))?.toISOString() ?? null) : null) : enabled ? cur.next_run_at : null
-      const written = await db.run('UPDATE agent_schedule SET title = ?, body = ?, cron = ?, enabled = ?, next_run_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?', [patch.title ?? cur.title, patch.body ?? cur.body, cron, enabled ? 1 : 0, next, now, id, cur.version])
-      if (written.changes === 0) throw new AppError(409, 'version_conflict', 'Version conflict', 'The record was changed by another write; reload and retry.')
+      await bumpRowAsync(db, 'agent_schedule', id, { title: patch.title ?? cur.title, body: patch.body ?? cur.body, cron, enabled: enabled ? 1 : 0, next_run_at: next }, now, cur.version)
       const row = (await this.row(id))!
       await tx.audit({ action: 'updateSchedule', recordType: 'schedule', recordId: id, ...auditDiff({ cron: cur.cron, enabled: cur.enabled === 1, title: cur.title }, { cron: row.cron, enabled: row.enabled === 1, title: row.title }), summary: `Zamanlanmış iş güncellendi: ${row.agent_id}` })
       return { row, body: mapSchedule(row) }
