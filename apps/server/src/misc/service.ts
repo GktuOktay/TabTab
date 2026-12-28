@@ -305,6 +305,7 @@ export class MiscService {
     let cur = this.verifyRun
     if (!cur) {
       // Paylaşılan iş ilk `await`'ten önce atanır: eşzamanlı çağrılar aynı koşuya katılır. Başarısız koşu da bırakılır.
+      // eslint-disable-next-line tabtab/promise-handled -- uçuştaki koşu paylaşılır; aşağıda beklenir
       cur = (async () => {
         // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
         const expected = await this.store.auditCount()
@@ -316,7 +317,6 @@ export class MiscService {
       const clear = (): void => {
         if (this.verifyRun === run) this.verifyRun = null
       }
-      // eslint-disable-next-line tabtab/promise-handled -- uçuştaki koşu paylaşılır; aşağıda beklenir
       run.then(clear, clear)
     }
     let r: VerifyJobResult
