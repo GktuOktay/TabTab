@@ -4,6 +4,7 @@ import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { hostname, networkInterfaces } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { assertOutsideTx } from '../db/async.js'
 import type { GitExecutor, GitReader, GitRun, GitRunResult, RawBranch, RawCommit } from './ports.js'
 
 // `git` CLI bağdaştırıcıları. Her çağrı dizi argümanlı `execFile` (kabuk yok); ref adları servis katmanında `GitRef` ile
@@ -46,6 +47,7 @@ export const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ??
 
 function gitRaw(repoPath: string, args: string[], bin = 'git'): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((ok) => {
+    assertOutsideTx('git')
     execFile(bin, gitArgs(repoPath, args), { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: gitEnv() }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
       ok({ code, stdout: String(stdout), stderr: String(stderr) })
@@ -56,6 +58,7 @@ function gitRaw(repoPath: string, args: string[], bin = 'git'): Promise<{ code: 
 /** Ham bayt çıktılı çağrı (blob okuma, hash için); stdin isteğe bağlı. Aynı önek ve ortam. */
 export function gitBytes(repoPath: string, args: string[], bin = 'git', input?: Buffer, maxBuffer = MAX_BUFFER): Promise<{ code: number; stdout: Buffer }> {
   return new Promise((ok) => {
+    assertOutsideTx('git')
     const child = spawn(bin, gitArgs(repoPath, args), { env: gitEnv(), stdio: ['pipe', 'pipe', 'ignore'] })
     const chunks: Buffer[] = []
     let size = 0

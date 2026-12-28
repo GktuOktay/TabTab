@@ -22,7 +22,7 @@ describe('F1-T5 ekleme biçimleri', () => {
     expect(checkInsert(sql!, params).constant).toEqual([])
   })
 
-  it('yoklanacak sha sırası: yeni tarih önce, eşit tarihte ekleme sırası; iki iş bağı yinelemez', () => {
+  it('yoklanacak sha sırası: yeni tarih önce, eşit tarihte ekleme sırası; iki iş bağı yinelemez', async () => {
     const t = tempDb()
     try {
       t.db.pragma('foreign_keys = OFF')
@@ -34,7 +34,7 @@ describe('F1-T5 ekleme biçimleri', () => {
         link.run(s, 'i2')
       }
       const service = new GitCiService({ db: t.db } as never, null as never, null)
-      expect(service['candidateShas']('p').map((s) => s[0])).toEqual(['e', 'c', 'a', 'd', 'b'])
+      expect((await service['candidateShas']('p')).map((s) => s[0])).toEqual(['e', 'c', 'a', 'd', 'b'])
     } finally {
       t.cleanup()
     }

@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CiFetcher, RawCheck } from '../../src/git/ports.js'
 import { body, etagOf, problem } from '../work/env.js'
@@ -82,7 +83,7 @@ describe('CI yoklaması ve sürüm notu (REQ-11)', () => {
     ci.runs.set(real, [{ name: 'build', status: 'completed', conclusion: 'failure', url: null }])
     await archive(p.id)
     const before = writes()
-    const r = await w.env.services.git.pollAll()
+    const r = await asSystem(() => w.env.services.git.pollAll())
     expect(r).toMatchObject({ ok: 0, failed: 0, skipped: [{ projectId: p.id, result: 'skipped:project_archived' }] })
     expect(ci.calls).toEqual([])
     expect(writes()).toEqual(before)
@@ -97,7 +98,7 @@ describe('CI yoklaması ve sürüm notu (REQ-11)', () => {
     expect(ci.calls).toEqual([])
     expect(writes()).toEqual(before)
     expect((await unarchive(p.id)).statusCode).toBe(200)
-    const r2 = await w.env.services.git.pollAll()
+    const r2 = await asSystem(() => w.env.services.git.pollAll())
     expect(r2.skipped).toBeUndefined()
     expect(ci.calls.length).toBeGreaterThan(0)
     git(repo, 'status') // depo bozulmadı
