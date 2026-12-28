@@ -74,6 +74,25 @@ describe('sıra sınırları', () => {
     expect(e.rows()).not.toContain('fazla')
   })
 
+  it('close, sıradaki yazmalar bitmeden tamamlanmaz', async () => {
+    const e = env()
+    const lock = holdLock(e.path)
+    let closed = false
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const writes = ['a', 'b'].map((v) => runInContext(caller(v), () => e.add(v)))
+    await until(() => queued(e.adb) === 2)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const closing = e.adb.close().then(() => {
+      closed = true
+      return e.rows()
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(closed).toBe(false)
+    lock.release()
+    expect(await closing).toEqual(['a', 'b'])
+    await Promise.all(writes)
+  })
+
   it('toplam 500 bekleyen; aşan hemen write_busy', async () => {
     const e = env()
     const lock = holdLock(e.path)

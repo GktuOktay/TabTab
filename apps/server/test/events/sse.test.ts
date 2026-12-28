@@ -1,7 +1,9 @@
+import { Agent, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MAX_BUFFERED_EVENTS } from '../../src/events/routes.js'
+import { anchorsSpooled, holdLock, queued, until } from '../db/testdb.js'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
 
 // KA-39, KA-40, KA-41: gerçek dinleyen sunucuda SSE akışı.
@@ -273,4 +275,35 @@ describe('AC-10: yeniden oynatma ve canlı akış arası', () => {
     expect(s.closed).toBe(true)
     expect(w.env.services.events.subscriberCount).toBe(0)
   })
+})
+
+describe('kapanış', () => {
+  it('açık akış ve süren yazma varken 5 sn içinde biter; yazma 201 alır', async () => {
+    const { cookie, p } = await setup()
+    const s = await open(cookie)
+    await s.until((f) => f.some((x) => x.event === 'ready'))
+    const agent = new Agent({ keepAlive: true })
+    await anchorsSpooled(w.env.db)
+    const lock = holdLock(w.env.path)
+    const data = JSON.stringify({ projectId: p.id, title: 'kapanışta yazma' })
+    const write = new Promise<number>((resolve, reject) => {
+      const headers = { ...cookie, 'x-csrf-token': w.session.csrf, origin: w.env.config.origin, host: new URL(w.env.config.origin).host, 'content-type': 'application/json' }
+      request(`${base}/api/v1/issues`, { method: 'POST', agent, headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) }).on('error', reject).end(data)
+    })
+    await until(() => queued(w.env.adb) === 1, 4_000)
+    let ms = -1
+    const start = Date.now()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const closing = w.env.app.close().then(() => { ms = Date.now() - start })
+    lock.release()
+    try {
+      expect(await write).toBe(201)
+      await until(() => ms >= 0, 5_000)
+    } finally {
+      agent.destroy()
+      for (const a of aborts.splice(0)) a.abort()
+      await closing
+    }
+    expect(ms).toBeLessThan(5_000)
+  }, 20_000)
 })

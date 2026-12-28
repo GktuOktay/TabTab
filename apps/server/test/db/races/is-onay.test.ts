@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { declareAuthority, runInContext } from '../../../src/db/async.js'
 import { AppError } from '../../../src/http/problem.js'
+import { MiscRepo } from '../../../src/misc/repo.js'
 import { SpecRepo } from '../../../src/specs/repo.js'
 import { WorkRepo } from '../../../src/work/repo.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from '../../records/env.js'
@@ -97,7 +98,12 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     const repo = new SpecRepo(w.env.adb)
     await expect(asSystem(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
     await expect(asSystem(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
-    await expect(asSystem(() => repo.closeExpectation('yok', 'x', '2026-01-01', 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    const made = await w.ceo('POST', '/expectations', { body: { projectId, title: 'sürüm koşulu', description: 'açıklama' } })
+    expect(made.statusCode, made.body).toBe(201)
+    const { id } = body<{ id: string }>(made)
+    const { version } = w.env.db.prepare('SELECT version FROM expectation WHERE id = ?').get(id) as { version: number }
+    await expect(asSystem(() => repo.closeExpectation(id, 'x', '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => new MiscRepo(w.env.adb).updateExpectation(id, {}, '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
   })
 
   it('satır sürümü tutmayan iş yazması 409 alır', async () => {
@@ -134,6 +140,24 @@ describe('onay kararı ve imza', () => {
     const codes = await together(10, (n) => w.ceoMatch('POST', `/approvals/${ap.id}/decide`, etag, n % 2 ? { decision: 'approved' } : { decision: 'rejected', note: 'hayır' }))
     expect(codes).toEqual([200, ...Array(9).fill(412)])
     expect(audits('decideApproval')).toBe(1)
+  })
+
+  it('onay kutusundan ret, sırada öne geçen yeni sürümü geri almaz', async () => {
+    const { spec, etag } = await awaiting()
+    const old = w.env.db.prepare("SELECT id, version rowVersion FROM approval WHERE status = 'pending'").get() as Json
+    await anchorsSpooled(w.env.db)
+    const lock = holdLock(w.env.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const newer = w.ceoMatch('POST', `/specs/${spec.id}/versions`, etag, { body: 'yeni gövde', note: 'not' })
+    await until(() => queued(w.env.adb) === 1, 4_000)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const rejection = w.ceoMatch('POST', `/approvals/${old.id}/decide`, `W/"${old.id}:${old.rowVersion}"`, { decision: 'rejected', note: 'hayır' })
+    await until(() => queued(w.env.adb) === 2, 4_000).finally(() => lock.release())
+    expect((await newer).statusCode).toBe(201)
+    expect((await rejection).statusCode).toBe(412)
+    expect(w.env.db.prepare('SELECT status, current_version v FROM spec').get()).toEqual({ status: 'awaiting_signature', v: 2 })
+    expect(count("approval WHERE status = 'pending' AND version_n = 2")).toBe(1)
+    expect(audits('requestSpecChange')).toBe(0)
   })
 
   it('Y16: 10 imza: 1 imza, 1 denetim kaydı', async () => {

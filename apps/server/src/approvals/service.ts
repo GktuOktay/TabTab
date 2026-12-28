@@ -202,7 +202,7 @@ export class ApprovalService {
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }
     if (route.route === 'request_change') {
-      const w = await this.specSvc.requestChange(ctx, spec!.id, { reason: route.reason }, null)
+      const w = await this.specSvc.requestChange(ctx, spec!.id, { reason: route.reason }, null, { id: cur.id, match })
       const row = await fresh()
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }

@@ -15,7 +15,10 @@ export function registerEventRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const { events, sessions } = deps.services
   const open = new Map<string, number>()
   const closers = new Set<() => void>()
-  app.addHook('onClose', async () => {
+  // `preClose`: açık akış varken sunucu kapanışı bitmez.
+  let closing = false
+  app.addHook('preClose', async () => {
+    closing = true
     for (const c of [...closers]) c()
   })
 
@@ -58,6 +61,7 @@ export function registerEventRoutes(app: FastifyInstance, deps: ApiDeps): void {
     }
     closers.add(close)
     raw.on('close', close)
+    if (closing) return close()
     const fail = (err: unknown): void => {
       request.log.warn({ err }, 'event stream failed')
       close()

@@ -1,3 +1,4 @@
+import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hashPassword } from '../../../src/auth/password.js'
 import { ALL_SCOPES } from '../../../src/agents/service.js'
@@ -498,4 +499,83 @@ describe('sıra süresi: gerçek yazmalar', () => {
     expect([keyed.statusCode, (keyed.json() as { code: string }).code]).toEqual([503, 'write_busy'])
     expect([count('idempotency_key'), count('agent_token'), count('agent_token WHERE last_used_at IS NOT NULL')]).toEqual([0, 1, 0])
   }, 20_000)
+})
+
+describe('iptal yazmaları uzun sırada tamamlanır', () => {
+  /** Yazma kilidi 5 sn'lik sınıf süresinden uzun tutulur. */
+  async function pastShortWait<T>(send: () => Promise<T>): Promise<T> {
+    await anchorsSpooled(e.db)
+    // Kurulumdan kalan arka plan yazması sırada sayılmasın.
+    await new Promise((r) => setTimeout(r, 50))
+    await until(() => queued(e.adb) === 0)
+    const lock = holdLock(e.path)
+    let held = true
+    const release = () => {
+      if (held) lock.release()
+      held = false
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let done = false
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      const p = send().finally(() => { done = true })
+      const end = Date.now() + 4_000
+      while (queued(e.adb) === 0 && Date.now() < end) await new Promise((r) => setImmediate(r))
+      expect(queued(e.adb)).toBe(1)
+      await vi.advanceTimersByTimeAsync(6_000)
+      release()
+      for (let i = 0; i < 1_000 && !done; i++) {
+        await new Promise((r) => setImmediate(r))
+        await vi.advanceTimersByTimeAsync(50)
+      }
+      return await p
+    } finally {
+      vi.useRealTimers()
+      release()
+    }
+  }
+
+  it('çıkış 5 sn\'den uzun sırada da oturumu kapatır', async () => {
+    await e.seedAdmin()
+    const { session } = await e.passwordLogin()
+    const r = await pastShortWait(() => e.req('POST', '/auth/logout', { session, body: {} }))
+    expect(r.statusCode, r.body).toBe(204)
+    expect(sessions()).toBe(0)
+  })
+
+  it('istemci ayrılsa da çıkış tamamlanır', async () => {
+    await e.seedAdmin()
+    const { session } = await e.passwordLogin()
+    await e.app.listen({ port: 0, host: '127.0.0.1' })
+    await anchorsSpooled(e.db)
+    const lock = holdLock(e.path)
+    const gone = new AbortController()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const sent = fetch(`http://127.0.0.1:${(e.app.server.address() as AddressInfo).port}/api/v1/auth/logout`, { method: 'POST', signal: gone.signal, headers: { cookie: `${e.config.sessionCookie.name}=${session.cookie}`, 'x-csrf-token': session.csrf, origin: e.config.origin } }).catch(() => 'ayrıldı')
+    await until(() => queued(e.adb) === 1, 4_000).finally(async () => {
+      gone.abort()
+      await sent
+      await new Promise((r) => setTimeout(r, 100))
+      lock.release()
+    })
+    await until(() => sessions() === 0, 4_000)
+  })
+
+  it('tüm oturumları kapatma, istek ayrılmış olsa da tamamlanır', async () => {
+    await e.seedAdmin()
+    await e.passwordLogin()
+    const gone = new AbortController()
+    gone.abort()
+    await runInContext({ kind: 'recheck', caller: 'ceo', run: async () => undefined }, () => e.services.sessions.revokeAll(), { signal: gone.signal })
+    expect(sessions()).toBe(0)
+  })
+
+  it('assertion\'sız passkey silme 5 sn\'den uzun sırada da tamamlanır', async () => {
+    await e.seedAdmin()
+    const { session } = await e.enroll()
+    const { id } = e.db.prepare('SELECT id FROM webauthn_credential').get() as { id: string }
+    const r = await pastShortWait(() => e.req('DELETE', `/credentials/${id}`, { session, body: {} }))
+    expect(r.statusCode, r.body).toBe(204)
+    expect(count('webauthn_credential WHERE revoked_at IS NULL')).toBe(0)
+  })
 })

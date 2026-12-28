@@ -1,3 +1,5 @@
+import type { ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import fastifyStatic from '@fastify/static'
@@ -58,12 +60,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   // Akış bağlamı ilk kancada açılır, yetkisi bildirilmemiştir (spec-0031 R-4). Geri çağrılı biçim şart: async kanca bağlamı
   // sonraki adımlara taşımaz. `signal` yalnız yanıt bitmeden kopan bağlantıda tetiklenir.
+  const inFlight = new Set<ServerResponse>()
   app.addHook('onRequest', (_request, reply, done) => {
     const gone = new AbortController()
+    inFlight.add(reply.raw)
     reply.raw.once('close', () => {
+      inFlight.delete(reply.raw)
       if (!reply.raw.writableFinished) gone.abort()
     })
     runInContext(null, done, { signal: gone.signal })
+  })
+  // Kapanışta süren istek yanıtlanır, sonra bağlantısı kapanır: boşta kalan keep-alive süreci tutmaz. Gövdesi başlamış yanıtta başlık eklenemez.
+  app.addHook('preClose', async () => {
+    for (const res of inFlight) {
+      if (!res.headersSent) res.setHeader('connection', 'close')
+      // `inject` ile gelen istekte yuva sahtedir, `end` taşımaz.
+      else res.once('finish', () => (res.req.socket as Partial<Socket>).end?.())
+    }
   })
 
   registerForwardedForGuard(app, config, clock, logger)

@@ -80,13 +80,14 @@ export class SessionService {
     return token !== undefined && token.length > 0 && token.length <= 128 && safeEqual(sha256Hex(token), s.csrfHash)
   }
 
+  // İptal 60 sn sınıfındadır: uzun sırada da, istemci ayrılsa da tamamlanır.
   async revoke(idHash: string): Promise<boolean> {
-    return (await this.db.run('UPDATE session SET revoked_at = ? WHERE id_hash = ? AND revoked_at IS NULL', [this.clock.nowIso(), idHash])).changes > 0
+    return (await this.db.tx(() => this.db.run('UPDATE session SET revoked_at = ? WHERE id_hash = ? AND revoked_at IS NULL', [this.clock.nowIso(), idHash]), { cls: 'guvenlik' })).changes > 0
   }
 
   /** Tüm (ya da `except` dışındaki) açık oturumları düşürür; sayıyı döner (V3.3.3). */
   async revokeAll(except?: string): Promise<number> {
-    return (await this.db.run('UPDATE session SET revoked_at = ? WHERE revoked_at IS NULL AND id_hash <> ?', [this.clock.nowIso(), except ?? ''])).changes
+    return (await this.db.tx(() => this.db.run('UPDATE session SET revoked_at = ? WHERE revoked_at IS NULL AND id_hash <> ?', [this.clock.nowIso(), except ?? '']), { cls: 'guvenlik' })).changes
   }
 
   /** Oturumun CSRF belirtecini yeniler (yeni değer yalnız yanıtta; DB'de özet). `GET /me` ön yüze verir. */
