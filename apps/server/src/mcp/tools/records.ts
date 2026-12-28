@@ -128,7 +128,7 @@ export const getAnswersSince = defineTool({
 export const ackAnswers = defineTool({
   name: 'ack_answers',
   title: 'Acknowledge answers',
-  description: 'Advances your answer cursor up to and including seq upTo. The cursor never moves backwards and never passes the newest existing answer.',
+  description: 'Advances your answer cursor up to and including seq upTo. The cursor never moves backwards and never passes the newest existing answer. A retry needs no idempotency key.',
   input: AckAnswersInput,
   output: AckAnswersOutput,
   action: 'readRecords',

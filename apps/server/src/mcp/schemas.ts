@@ -127,7 +127,7 @@ export const GetIssueOutput = z
   })
   .strict()
 
-export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend(ReqIdem).strict()
+export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ ...ReqIdem, projectId: Id.describe('Project id, code or former code.') }).strict()
 export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blockedBy: z.array(S), version: z.number().int() }).strict()
 
 // `update_issue` yaması durum alanını taşımaz (durum geçişi `move_issue`, K-2); `stateId` de yoktur.
@@ -328,7 +328,7 @@ export const CloseFindingToolOutput = z.object({ ok: z.literal(true) }).strict()
 
 /* ----------------------------- yorum, onay ----------------------------- */
 
-export const CommentToolInput = z.object({ recordType: z.enum(['issue', 'question', 'decision', 'spec']), id: Id, text: z.string().trim().min(1).max(5000) }).strict()
+export const CommentToolInput = z.object({ recordType: z.enum(['issue', 'question', 'decision', 'spec']), id: Id, text: z.string().trim().min(1).max(5000), ...OptIdem }).strict()
 export const CommentToolOutput = z.object({ commentId: S }).strict()
 
 export const RequestApprovalToolInput = z
