@@ -1,5 +1,6 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
+import { detached } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
@@ -301,7 +302,8 @@ export class AuditService {
         this.log?.error({ err: e }, 'anchor flush failed')
       }
     }
-    setImmediate(tick)
+    // İşlemden kurulan zamanlayıcı kapanmış işlemin bağlamını miras almasın (spec-0031 K6).
+    detached(this.db, () => setImmediate(tick))
   }
 
   /** Listeleme/tanı: seq aralığı. */

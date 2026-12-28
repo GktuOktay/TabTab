@@ -50,7 +50,8 @@
     "upstream_error",
     "maintenance",
     "not_ready",
-    "verify_unavailable"
+    "verify_unavailable",
+    "write_busy"
   ],
   "ruleSubcodes": [
     "spec_unsigned",
@@ -8943,5 +8944,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "17f7d174864a493ac080c8f7f74025506d5d3434cbccc8bd7ac2dff628d060a5"
+  "sha256": "9e6135ccb7e85536b0a6e94506ce1e190e8ff729d2d177d5f89b96f4c284ab57"
 }

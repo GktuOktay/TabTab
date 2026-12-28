@@ -2,10 +2,34 @@ import type { Logger } from 'pino'
 import type { AuditInput, Principal } from '@tabtab/domain'
 import type { AuditService, SealedAudit } from '../audit/service.js'
 import { triggerAbortCode } from '../audit/service.js'
+import { DbLayerError, isOff, isThenable, openTransaction, type Authority } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { EventService } from '../events/service.js'
 import { AppError } from '../http/problem.js'
 import { ruleViolation } from './errors.js'
+
+// `src/mcp` veritabanı katmanını içe aktaramaz (§9.1); bağlam ve yetki adlarını buradan alır. Sorgu yüzeyi dışa verilmez.
+export { currentSignal, declareAuthority, runInContext, type Authority } from '../db/async.js'
+
+const queuedDenials = new WeakSet<object>()
+
+/** Yazma sırası gelince yeniden koşan yetki (spec-0031 R-4). Reddi işaretlenir: yazma beklerken düşen istek denetim satırı bırakır (Y13). */
+export function recheckAuthority(caller: string, run: () => void | Promise<void>): Authority {
+  return {
+    kind: 'recheck',
+    caller,
+    run: async () => {
+      try {
+        await run()
+      } catch (e) {
+        if (e instanceof AppError) queuedDenials.add(e)
+        throw e
+      }
+    },
+  }
+}
+
+export const deniedInQueue = (e: AppError): boolean => queuedDenials.has(e)
 
 // İşlem sarmalayıcı (spec-0001 §7.2, §20.5, T-15): kural okuma + yazma + denetim `ok` satırı tek `BEGIN IMMEDIATE`
 // içindedir. Red ya da tetikleyici hatası ROLLBACK eder; `denied` satırı HTTP katmanında (hata işleyicisi) ayrı kısa
@@ -37,11 +61,16 @@ interface Frame {
   touched: Map<string, { type: string; id: string }>
 }
 
-export class Uow {
-  private sp = 0
+interface UowState {
+  sp: number
   /** İç içe `write` derinliği (0 = dışta). Dıştaki çağrı BEGIN/COMMIT, içtekiler SAVEPOINT/RELEASE/ROLLBACK TO kullanır. */
-  private depth = 0
-  private frame: Frame | null = null
+  depth: number
+  frame: Frame | null
+}
+
+export class Uow {
+  /** Durum işlem başınadır: açık async işlem varsa onun, yoksa senkron yolun (spec-0031 Ek E). */
+  private readonly states = new WeakMap<object, UowState>()
 
   constructor(
     private readonly db: Db,
@@ -51,20 +80,35 @@ export class Uow {
     private readonly events?: EventService,
   ) {}
 
+  private state(): UowState {
+    const key = openTransaction(this.db) ?? this
+    let st = this.states.get(key)
+    if (!st) this.states.set(key, (st = { sp: 0, depth: 0, frame: null }))
+    return st
+  }
+
+  /** K5: Promise dönen geri çağrı COMMIT'ten sonra yazardı; işlem geri alınır. */
+  private settled<T>(value: T): T {
+    if (!isThenable(value) || isOff(this.db, 'K5')) return value
+    void value.then(undefined, () => undefined)
+    throw new DbLayerError('async_callback')
+  }
+
   /**
    * İç içe çağrı (spec Delta 2): SAVEPOINT açar; denetim satırı, olay ve COMMIT yalnız en dıştadır. İçteki hata yalnız iç kısmı
    * geri alır ve yeniden fırlatılır; dıştaki yakalamazsa tamamı geri alınır.
    */
   private writeNested<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
-    const frame = this.frame!
-    const name = `uow${++this.sp}`
+    const st = this.state()
+    const frame = st.frame!
+    const name = `uow${++st.sp}`
     const lastBefore = frame.last
     const touchedBefore = new Map(frame.touched)
     const tx = this.makeTx(ctx, frame)
     this.db.exec(`SAVEPOINT ${name}`)
-    this.depth++
+    st.depth++
     try {
-      const value = fn(tx)
+      const value = this.settled(fn(tx))
       this.db.exec(`RELEASE ${name}`)
       return { value, auditId: frame.last ? frame.last.id : null }
     } catch (e) {
@@ -75,7 +119,7 @@ export class Uow {
       for (const [k, v] of touchedBefore) frame.touched.set(k, v)
       throw this.translate(e)
     } finally {
-      this.depth--
+      st.depth--
     }
   }
 
@@ -87,10 +131,10 @@ export class Uow {
         return (frame.last = this.audit.append({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts))
       },
       attempt: (f) => {
-        const name = `sp${++this.sp}`
+        const name = `sp${++this.state().sp}`
         this.db.exec(`SAVEPOINT ${name}`)
         try {
-          const value = f()
+          const value = this.settled(f())
           this.db.exec(`RELEASE ${name}`)
           return { ok: true, value }
         } catch (e) {
@@ -102,31 +146,41 @@ export class Uow {
     }
   }
 
+  /** `guard`: Promise dönen geri çağrıyı türde de yasaklar (K5). */
+  write<T>(ctx: WriteCtx, fn: (tx: Tx) => T, ...guard: T extends PromiseLike<unknown> ? [never] : []): Written<T>
   write<T>(ctx: WriteCtx, fn: (tx: Tx) => T): Written<T> {
-    if (this.depth > 0) return this.writeNested(ctx, fn)
+    const st = this.state()
+    if (st.depth > 0) return this.writeNested(ctx, fn)
     const frame: Frame = { last: null, touched: new Map() }
     const touched = frame.touched
     const tx: Tx = this.makeTx(ctx, frame)
-    this.db.exec('BEGIN IMMEDIATE')
-    this.frame = frame
-    this.depth = 1
+    // K4: açık async işlem varsa ona savepoint olarak katılır; olaylarını en dış COMMIT yayar.
+    const outer = openTransaction(this.db) ? `uow${++st.sp}` : null
+    this.db.exec(outer ? `SAVEPOINT ${outer}` : 'BEGIN IMMEDIATE')
+    st.frame = frame
+    st.depth = 1
     try {
-      const value = fn(tx)
+      const value = this.settled(fn(tx))
       if (this.events && touched.size > 0) {
         // Olay satırları aynı işlemde yazılır (geri alınırsa kaybolur); dağıtım COMMIT sonrası. Sohbet mesajı kendi `message` olayını üretir.
         for (const t of touched.values()) if (t.type !== 'message') this.events.record({ type: 'record.changed', payload: { type: t.type, id: t.id } })
         this.events.record({ type: 'counter', visibility: 'customer' })
       }
-      this.db.exec('COMMIT')
-      this.events?.flush()
+      this.db.exec(outer ? `RELEASE ${outer}` : 'COMMIT')
+      if (!outer) this.events?.flush()
       return { value, auditId: frame.last ? frame.last.id : null }
     } catch (e) {
-      if (this.db.inTransaction) this.db.exec('ROLLBACK')
-      this.events?.discard()
+      if (outer) {
+        this.db.exec(`ROLLBACK TO ${outer}`)
+        this.db.exec(`RELEASE ${outer}`)
+      } else {
+        if (this.db.inTransaction) this.db.exec('ROLLBACK')
+        this.events?.discard()
+      }
       throw this.translate(e)
     } finally {
-      this.frame = null
-      this.depth = 0
+      st.frame = null
+      st.depth = 0
     }
   }
 

@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static'
 import type { Logger } from 'pino'
 import { systemClock, type Clock } from './clock.js'
 import type { Config } from './config.js'
+import { runInContext } from './db/async.js'
 import { createLogger } from './logger.js'
 import { errorHandler, notFoundBody, problemBody, sendProblem } from './http/problem.js'
 import { runReadyChecks, type ReadyCheck } from './http/ready.js'
@@ -54,6 +55,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // V13: yalnız application/json gövde kabul edilir; Fastify'ın varsayılan text/plain ayrıştırıcısı kaldırılır.
   app.removeContentTypeParser('text/plain')
   app.setErrorHandler(errorHandler)
+
+  // Akış bağlamı ilk kancada açılır, yetkisi bildirilmemiştir (spec-0031 R-4). Geri çağrılı biçim şart: async kanca bağlamı
+  // sonraki adımlara taşımaz. `signal` yalnız yanıt bitmeden kopan bağlantıda tetiklenir.
+  app.addHook('onRequest', (_request, reply, done) => {
+    const gone = new AbortController()
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableFinished) gone.abort()
+    })
+    runInContext(null, done, { signal: gone.signal })
+  })
 
   registerForwardedForGuard(app, config, clock, logger)
 

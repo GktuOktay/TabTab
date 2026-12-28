@@ -133,7 +133,8 @@
               "upstream_error",
               "maintenance",
               "not_ready",
-              "verify_unavailable"
+              "verify_unavailable",
+              "write_busy"
             ]
           },
           "subcode": {

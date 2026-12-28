@@ -1,4 +1,5 @@
 import type { Clock as DomainClock, IdGen, Visibility } from '@tabtab/domain'
+import { afterCommit, detached } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { insertOrder } from '../db/dialect.js'
 
@@ -54,10 +55,11 @@ export class EventService {
     return this.subs.size
   }
 
-  /** Olayı günlüğe yazar. İşlem içindeyse dağıtım `flush`'a (COMMIT sonrası) bırakılır. */
+  /** Olayı günlüğe yazar. İşlem içindeyse dağıtım COMMIT sonrasına kalır: async işlemde işlemin kendisine, senkronda `flush`'a. */
   record(input: RecordEventInput): LiveEvent {
     const e: LiveEvent = { id: this.ids.next('ev'), type: input.type, projectId: input.projectId ?? null, visibility: input.visibility ?? 'internal', payload: input.payload ?? {}, createdAt: this.clock.nowIso() }
     this.db.prepare('INSERT INTO event_log (id, type, project_id, visibility, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(e.id, e.type, e.projectId, e.visibility, JSON.stringify(e.payload), e.createdAt)
+    if (afterCommit(this.db, () => this.emit(e))) return e
     if (this.db.inTransaction) this.pending.push(e)
     else this.emit(e)
     return e
@@ -76,13 +78,16 @@ export class EventService {
   }
 
   private emit(e: LiveEvent): void {
-    for (const s of [...this.subs]) {
-      try {
-        s(e)
-      } catch {
-        /* bozuk abone dağıtımı durdurmaz; bağlantı kendi kapanışında düşer */
+    // Abone, yayanın akışına ve işlemine katılmaz (spec-0031 K6).
+    detached(this.db, () => {
+      for (const s of [...this.subs]) {
+        try {
+          s(e)
+        } catch {
+          /* bozuk abone dağıtımı durdurmaz; bağlantı kendi kapanışında düşer */
+        }
       }
-    }
+    })
   }
 
   subscribe(fn: Subscriber): () => void {
