@@ -28,6 +28,7 @@ export class SealError extends Error {
 
 const deriveKey = (passphrase: string, salt: Buffer, logN: number, r: number, p: number): Promise<Buffer> =>
   new Promise((resolve, reject) => {
+    assertOutsideTx('scrypt')
     const N = 2 ** logN
     scrypt(passphrase.normalize('NFKC'), salt, 32, { N, r, p, maxmem: 256 * N * r + 4 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key)))
   })
