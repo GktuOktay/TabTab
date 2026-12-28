@@ -62,6 +62,30 @@ describe('VITE_DATA_SOURCE=http uçtan uca', () => {
     expect(screen.queryByText('Sunucu Ropörtaj')).toBeNull()
   })
 
+  async function logoutWith(reply: () => Response) {
+    signedIn = true
+    server.use(http.post(`${B}/auth/logout`, reply))
+    await mount('/projeler')
+    await screen.findByText('Sunucudan Gelen Proje')
+    fireEvent.click(screen.getByRole('button', { name: 'Hesap CEO' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Çıkış yap/ }))
+  }
+
+  it('çıkış başarısızsa oturum ve veri kalır, hata gösterilir', async () => {
+    await logoutWith(() => problemResponse(503, 'write_busy'))
+    expect(await screen.findByText('İşlem reddedildi')).toBeTruthy()
+    expect(screen.getByText('Sunucudan Gelen Proje')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Giriş' })).toBeNull()
+  })
+
+  it('çıkış başarılıysa girişe yönlenir', async () => {
+    await logoutWith(() => {
+      signedIn = false
+      return new HttpResponse(null, { status: 204 })
+    })
+    expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
+  })
+
   it('oturum varken doğrudan Projeler açılır', async () => {
     signedIn = true
     await mount('/projeler')
