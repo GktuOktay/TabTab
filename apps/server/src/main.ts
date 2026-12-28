@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     db.close()
     process.exit(1)
   }
-  // Bağlantının tek örneği: `db` üstünde komut hazırlayan servislerden önce kurulur ki senkron yol da bekçiden geçsin.
+  // Veri katmanının tek örneği: `db` yazma bağlantısıdır, `readDb` işlem dışı okumanın salt okunur bağlantısıdır.
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
   const asyncDb = new SqliteAsyncDb(db, { logger, read: readDb })
   const ids = ulidIdGen(() => systemClock.now().getTime())

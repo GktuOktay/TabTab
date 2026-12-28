@@ -87,6 +87,15 @@ flowchart LR
 | Dosya deposu | Logo, ekler; `sha256` adlı dosyalar, meta DB'de; tür sihirli baytla doğrulanır, SVG süzülür ya da rasterleştirilir | N-4 |
 | Güncelleyici | Ayrı, küçük konteyner/komut (`./stack update tabtab`): cosign doğrulama, yedek, migration, sağlık, geri dönüş | ADR-0005 |
 
+### 3.1 Veri katmanı (ADR-0014)
+
+- Servisler ve depolar veritabanına yalnız async `Db` (`apps/server/src/db/async.ts`) üzerinden erişir; altında better-sqlite3 vardır.
+- İki kalıcı bağlantı: yazma bağlantısına yalnız tek yazma sırasından ulaşılır; işlem dışı okuma salt okunur bağlantıdan koşar. En dış her okuma işlemi kendi salt okunur bağlantısını açar (tek anlık görüntü).
+- Sıra ilk giren ilk çıkar, iki bekleme sınıfı vardır: `istek` 5 sn, `guvenlik` 60 sn. Süresi dolan istek `503 write_busy` alır; `istek` sınıfında çağıran başına en çok 10, toplamda 500 bekleyen tutulur.
+- İşlem içinde dış çağrı (ağ, dış süreç, `scrypt`, worker, e-posta) yasaktır (`assertOutsideTx`).
+- Yetki işlemin ilk komutunda, işlemin içinde veritabanından yeniden okunur. `system`, `public` ve `aux` yerleri testteki sabit listededir.
+- Senkron erişim yalnız bağlantı, migration, doğrulama, worker işleri ve yedek/geri yükleme adımlarındadır; liste `apps/server/test/db/connections.test.ts` içindedir.
+
 ## 4. Alan modeli
 
 ### 4.1 Aggregate ve tablo eşlemesi
@@ -379,7 +388,7 @@ Ayrıntı ADR-0007.
 | Migration geri dönüşsüz (kolon silme) | Orta | Genişlet-daralt deseni; daraltma bir sonraki sürümde; geri dönüş yedekten |
 | MCP spec'i hızla değişiyor | Orta | MCP katmanı ince adaptör; araçlar `domain` servislerine bire bir |
 | SSE bağlantısı telefon arka plandayken kopar | Düşük | `Last-Event-ID` yeniden oynatma; açılışta `GET /counters` |
-| Eşzamanlı ajan yazmaları (SQLite tek yazıcı) | Düşük | WAL, kısa işlemler, `busy_timeout=5000`; tetik aşılırsa PostgreSQL |
+| Eşzamanlı ajan yazmaları (SQLite tek yazıcı) | Düşük | WAL, kısa işlemler, tek yazma sırası (§3.1); tetik aşılırsa PostgreSQL |
 
 ## 14. Yeni bağımlılıklar (architecture-board)
 
