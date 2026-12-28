@@ -44,13 +44,13 @@ describe('Y5: olay sırası COMMIT sırasıdır', () => {
     const written = async () => {
       const results = await Promise.allSettled(
         undone.map(async (undo) => {
-        return await sys(() =>
-          t.adb.tx(async () => {
-            await events.recordAsync({ type: 'counter' })
-            if (undo) throw new Error('geri al')
-          }),
-        )
-      }),
+          return await sys(() =>
+            t.adb.tx(async () => {
+              await events.recordAsync({ type: 'counter' })
+              if (undo) throw new Error('geri al')
+            }),
+          )
+        }),
       )
       done = true
       return results
