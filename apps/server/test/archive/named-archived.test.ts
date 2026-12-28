@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Scope } from '../../src/core/scope.js'
 import { WorkRepo } from '../../src/work/repo.js'
 import { namedScope } from '../../src/work/named-scope.js'
+import { asSystem } from '../helpers.js'
 import { buildWorld, type World } from './matrix-kit.js'
 
 // spec-0018 REQ-4: tam olarak bir arşivli proje adlandırılırsa CEO kayıtlarını görür; birden çok ya da hiç: gizli; ajan/müşteri: asla.
@@ -43,18 +44,18 @@ describe('adlandırılmış tek arşivli proje: CEO kayıtları görür', () => 
 })
 
 describe('projectIdsByRefs kapsamı değiştirmez', () => {
-  it('CEO kapsamı arşivli adlandırmadan sonra hâlâ hide; kimlik çözülmez; namedScope yeni kapsam döner', () => {
+  it('CEO kapsamı arşivli adlandırmadan sonra hâlâ hide; kimlik çözülmez; namedScope yeni kapsam döner', async () => {
     const repo = new WorkRepo(W.w.env.db)
     const scope = Scope.of({ kind: 'ceo' })
-    expect(repo.projectIdsByRefs(scope, [W.A.code])).toEqual([])
+    expect(await asSystem(() => repo.projectIdsByRefs(scope, [W.A.code]))).toEqual([])
     expect(scope.archived).toBe('hide')
-    const opened = namedScope(repo, { kind: 'ceo' }, [W.A.code])
+    const opened = await asSystem(() => namedScope(repo, { kind: 'ceo' }, [W.A.code]))
     expect(opened.ids).toEqual([W.A.id])
     expect(opened.scope.archived).toBe('show')
     expect(scope.archived).toBe('hide')
     // iki ad: arşivli gizli kalır
-    expect(namedScope(repo, { kind: 'ceo' }, [W.A.code, W.B.code]).ids).toEqual([W.B.id])
+    expect((await asSystem(() => namedScope(repo, { kind: 'ceo' }, [W.A.code, W.B.code]))).ids).toEqual([W.B.id])
     // müşteri görünümü: açılmaz
-    expect(namedScope(repo, { kind: 'ceo', customerView: true }, [W.A.code]).ids).toEqual([])
+    expect((await asSystem(() => namedScope(repo, { kind: 'ceo', customerView: true }, [W.A.code]))).ids).toEqual([])
   })
 })

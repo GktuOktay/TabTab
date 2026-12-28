@@ -3,6 +3,7 @@ import type { Principal } from '@tabtab/domain'
 import { SearchResponse } from '@tabtab/api-contract'
 import { SEARCH_CANDIDATE_CAP, SEARCH_TYPES, SearchService, type SearchInput } from '../../src/search/service.js'
 import { WorkRepo } from '../../src/work/repo.js'
+import { asSystem } from '../helpers.js'
 import { b3Env, type B3Env } from '../b3/env.js'
 import { ReferenceSearch } from './search-cap-reference.js'
 
@@ -115,16 +116,16 @@ const FILTERS: Array<[string, Omit<SearchInput, 'q'>]> = [
 const QUERIES = ['nadir', 'orta', 'yaygin', 'yalnizis', 'yaygin orta', 'yayg', 'd', 'yokboylekelime', '!!']
 
 describe('K-5 eşdeğerlik', () => {
-  it.each(WHO)('%s: hiçbir tür sınırı aşmıyorsa öğe, sıra, toplam ve sayılar eski uygulamayla birebir aynı', (_n, p) => {
+  it.each(WHO)('%s: hiçbir tür sınırı aşmıyorsa öğe, sıra, toplam ve sayılar eski uygulamayla birebir aynı', async (_n, p) => {
     const ref = new ReferenceSearch(w.env.db, repo)
     const now = new SearchService(w.env.db, repo)
-    for (const q of QUERIES) for (const [name, f] of FILTERS) expect(now.search(p, { q, limit: 50, ...f }), `${q} / ${name}`).toEqual(ref.search(p, { q, limit: 50, ...f }))
+    for (const q of QUERIES) for (const [name, f] of FILTERS) expect(await asSystem(() => now.search(p, { q, limit: 50, ...f })), `${q} / ${name}`).toEqual(await asSystem(() => ref.search(p, { q, limit: 50, ...f })))
   })
 
-  it.each(WHO)('%s: sınır aşılınca tür başına en yeni N eşleşme puanlanır (yalın tanımla aynı sonuç)', (_n, p) => {
+  it.each(WHO)('%s: sınır aşılınca tür başına en yeni N eşleşme puanlanır (yalın tanımla aynı sonuç)', async (_n, p) => {
     const ref = new ReferenceSearch(w.env.db, repo, CAP)
     const now = new SearchService(w.env.db, repo, CAP)
-    for (const q of QUERIES) for (const [name, f] of FILTERS) expect(now.search(p, { q, limit: 50, ...f }), `${q} / ${name}`).toEqual(ref.search(p, { q, limit: 50, ...f }))
+    for (const q of QUERIES) for (const [name, f] of FILTERS) expect(await asSystem(() => now.search(p, { q, limit: 50, ...f })), `${q} / ${name}`).toEqual(await asSystem(() => ref.search(p, { q, limit: 50, ...f })))
   })
 })
 
@@ -134,61 +135,62 @@ describe('K-5 sınır', () => {
     expect(SEARCH_CANDIDATE_CAP).toBeGreaterThanOrEqual(500)
   })
 
-  it('yaygın kelime: sayılar sınırda durur, capped true; seyrek kelime ve dar süzgeç: false', () => {
+  it('yaygın kelime: sayılar sınırda durur, capped true; seyrek kelime ve dar süzgeç: false', async () => {
     const svc = new SearchService(w.env.db, repo, CAP)
-    const r = svc.search(CEO, { q: 'yaygin' })
+    const r = await asSystem(() => svc.search(CEO, { q: 'yaygin' }))
     expect(r.capped).toBe(true)
     expect(r.counts).toMatchObject({ issue: CAP, question: CAP })
     expect(r.total).toBe(SEARCH_TYPES.reduce((n, t) => n + r.counts[t]!, 0))
     for (const t of SEARCH_TYPES) expect(r.counts[t]).toBeLessThanOrEqual(CAP)
-    expect(svc.search(CEO, { q: 'nadir' }).capped).toBe(false)
-    expect(svc.search(CEO, { q: 'yaygin', project: ['CC'] }).capped).toBe(false)
-    expect(svc.search(CEO, { q: 'yokboylekelime' })).toMatchObject({ items: [], total: 0, capped: false, cappedTypes: [] })
+    expect((await asSystem(() => svc.search(CEO, { q: 'nadir' }))).capped).toBe(false)
+    expect((await asSystem(() => svc.search(CEO, { q: 'yaygin', project: ['CC'] }))).capped).toBe(false)
+    expect(await asSystem(() => svc.search(CEO, { q: 'yokboylekelime' }))).toMatchObject({ items: [], total: 0, capped: false, cappedTypes: [] })
   })
 
-  it('capped yalnız SEÇİLİ türlerden biri kesildiyse true; cappedTypes seçili olsun olmasın kesilen her türü söyler', () => {
-    const all = new SearchService(w.env.db, repo).search(CEO, { q: 'yaygin' }).counts // sınırsız (veri 2000'in altında)
+  it('capped yalnız SEÇİLİ türlerden biri kesildiyse true; cappedTypes seçili olsun olmasın kesilen her türü söyler', async () => {
+    const all = (await asSystem(() => new SearchService(w.env.db, repo).search(CEO, { q: 'yaygin' }))).counts // sınırsız (veri 2000'in altında)
     const nonzero = SEARCH_TYPES.filter((t) => all[t]! > 0)
     const small = nonzero.reduce((a, t) => (all[t]! < all[a]! ? t : a))
     const cap = all[small]!
     const cut = nonzero.filter((t) => all[t]! > cap)
     expect(cut.length).toBeGreaterThan(0)
     const svc = new SearchService(w.env.db, repo, cap)
-    expect(svc.search(CEO, { q: 'yaygin', type: [cut[0]!] })).toMatchObject({ capped: true, cappedTypes: cut })
+    expect(await asSystem(() => svc.search(CEO, { q: 'yaygin', type: [cut[0]!] }))).toMatchObject({ capped: true, cappedTypes: cut })
     // seçili tür kesilmedi: sayfa "çok eşleşme" demez, ama diğer sekmelerin sayısı alt sınırdır ve cappedTypes bunu söyler
-    expect(svc.search(CEO, { q: 'yaygin', type: [small] })).toMatchObject({ capped: false, cappedTypes: cut, total: cap })
-    expect(svc.search(CEO, { q: 'yaygin', type: [small, cut[0]!] })).toMatchObject({ capped: true, cappedTypes: cut })
+    expect(await asSystem(() => svc.search(CEO, { q: 'yaygin', type: [small] }))).toMatchObject({ capped: false, cappedTypes: cut, total: cap })
+    expect(await asSystem(() => svc.search(CEO, { q: 'yaygin', type: [small, cut[0]!] }))).toMatchObject({ capped: true, cappedTypes: cut })
   })
 
-  it('tam sınırdaki tür kesilmiş sayılmaz', () => {
-    const all = new SearchService(w.env.db, repo).search(CEO, { q: 'yaygin', type: ['decision'], project: ['AA'] })
+  it('tam sınırdaki tür kesilmiş sayılmaz', async () => {
+    const all = await asSystem(() => new SearchService(w.env.db, repo).search(CEO, { q: 'yaygin', type: ['decision'], project: ['AA'] }))
     const types = Object.values(all.counts)
     const top = Math.max(...types)
-    expect(new SearchService(w.env.db, repo, top).search(CEO, { q: 'yaygin', project: ['AA'] })).toMatchObject({ capped: false, counts: all.counts })
-    expect(new SearchService(w.env.db, repo, top - 1).search(CEO, { q: 'yaygin', project: ['AA'] })).toMatchObject({ capped: true })
+    expect(await asSystem(() => new SearchService(w.env.db, repo, top).search(CEO, { q: 'yaygin', project: ['AA'] }))).toMatchObject({ capped: false, counts: all.counts })
+    expect(await asSystem(() => new SearchService(w.env.db, repo, top - 1).search(CEO, { q: 'yaygin', project: ['AA'] }))).toMatchObject({ capped: true })
   })
 
-  it('"en yeni" değişiklik tarihidir: bugün güncellenen eski kayıt sort=recent başında ve aday kümesinde', () => {
+  it('"en yeni" değişiklik tarihidir: bugün güncellenen eski kayıt sort=recent başında ve aday kümesinde', async () => {
     const svc = new SearchService(w.env.db, repo, CAP)
     const old = w.env.db.prepare("SELECT t.id FROM question t JOIN search_doc sd ON sd.record_id = t.id AND sd.type = 'question' WHERE t.project_id = ? AND t.archived_at IS NULL ORDER BY sd.id LIMIT 1").pluck().get(pid.AA) as string
     const before = w.env.db.prepare('SELECT updated_at FROM question WHERE id = ?').pluck().get(old)
     w.env.db.prepare('UPDATE question SET updated_at = ? WHERE id = ?').run('2026-12-31T00:00:00.000Z', old)
     try {
-      expect(svc.search(CEO, { q: 'yaygin', sort: 'recent' }).items[0]!.id).toBe(old)
-      const ids = [0, 1].flatMap((i) => svc.search(CEO, { q: 'yaygin', type: ['question'], limit: 10, offset: i * 10 }).items.map((x) => x.id))
+      expect((await asSystem(() => svc.search(CEO, { q: 'yaygin', sort: 'recent' }))).items[0]!.id).toBe(old)
+      const ids: string[] = []
+      for (const i of [0, 1]) ids.push(...(await asSystem(() => svc.search(CEO, { q: 'yaygin', type: ['question'], limit: 10, offset: i * 10 }))).items.map((x) => x.id))
       expect(ids).toContain(old)
     } finally {
       w.env.db.prepare('UPDATE question SET updated_at = ? WHERE id = ?').run(before, old)
     }
   })
 
-  it('sayfalama adaylar içinde: sayfalar örtüşmez, aday sayısını verir, sonrası boş', () => {
+  it('sayfalama adaylar içinde: sayfalar örtüşmez, aday sayısını verir, sonrası boş', async () => {
     const svc = new SearchService(w.env.db, repo, CAP)
     for (const sort of ['relevance', 'recent'] as const) {
       const seen: string[] = []
       let total = 0
       for (let offset = 0; offset <= 500; offset += 7) {
-        const r = svc.search(CEO, { q: 'yaygin', limit: 7, offset, sort })
+        const r = await asSystem(() => svc.search(CEO, { q: 'yaygin', limit: 7, offset, sort }))
         total = r.total
         seen.push(...r.items.map((i) => `${i.type}:${i.id}`))
       }
@@ -199,26 +201,26 @@ describe('K-5 sınır', () => {
 })
 
 describe('kapsam (REQ-4) sınırlı yolda da geçerli', () => {
-  const projectsOf = (p: Principal, f: Omit<SearchInput, 'q'> = {}): Set<string | null> => {
+  const projectsOf = async (p: Principal, f: Omit<SearchInput, 'q'> = {}): Promise<Set<string | null>> => {
     const svc = new SearchService(w.env.db, repo, CAP)
     const out = new Set<string | null>()
-    for (let offset = 0; offset <= 500; offset += 50) for (const i of svc.search(p, { q: 'yaygin', limit: 50, offset, ...f }).items) out.add(i.projectId)
+    for (let offset = 0; offset <= 500; offset += 50) for (const i of (await asSystem(() => svc.search(p, { q: 'yaygin', limit: 50, offset, ...f }))).items) out.add(i.projectId)
     return out
   }
-  it('arşivli proje yalnız CEO tek başına adlandırınca açılır', () => {
-    expect(projectsOf(CEO, { project: ['ZZ'] })).toEqual(new Set([pid.ZZ]))
-    expect(projectsOf(CEO).has(pid.ZZ!)).toBe(false)
-    expect(projectsOf(CEO, { project: ['AA', 'ZZ'] })).toEqual(new Set([pid.AA]))
-    for (const p of [CUSTOMER, agent('*', 'beta'), agent(['ZZ'])]) expect(projectsOf(p, { project: ['ZZ'] }).size).toBe(0)
+  it('arşivli proje yalnız CEO tek başına adlandırınca açılır', async () => {
+    expect(await projectsOf(CEO, { project: ['ZZ'] })).toEqual(new Set([pid.ZZ]))
+    expect((await projectsOf(CEO)).has(pid.ZZ!)).toBe(false)
+    expect(await projectsOf(CEO, { project: ['AA', 'ZZ'] })).toEqual(new Set([pid.AA]))
+    for (const p of [CUSTOMER, agent('*', 'beta'), agent(['ZZ'])]) expect((await projectsOf(p, { project: ['ZZ'] })).size).toBe(0)
   })
-  it('ajan yalnız kendi DM kanalını, müşteri görünümü hiç sohbet görmez', () => {
+  it('ajan yalnız kendi DM kanalını, müşteri görünümü hiç sohbet görmez', async () => {
     const dm = w.env.db.prepare("SELECT id, agent_id FROM chat_channel WHERE kind = 'dm'").all() as Array<{ id: string; agent_id: string }>
     const own = dm.find((c) => c.agent_id === 'alfa')!.id
     const svc = new SearchService(w.env.db, repo, CAP)
-    const hits = svc.search(agent(['AA']), { q: 'yaygin', type: ['chat'], limit: 50 }).items
+    const hits = (await asSystem(() => svc.search(agent(['AA']), { q: 'yaygin', type: ['chat'], limit: 50 }))).items
     expect(hits.length).toBeGreaterThan(0)
     for (const h of hits) expect(h.projectId === pid.AA || h.parentId === own).toBe(true)
-    expect(svc.search(CUSTOMER, { q: 'yaygin' }).counts.chat).toBe(0)
+    expect((await asSystem(() => svc.search(CUSTOMER, { q: 'yaygin' }))).counts.chat).toBe(0)
   })
 })
 

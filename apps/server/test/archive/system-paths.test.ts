@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { backupSnapshotJob } from '../../src/jobs/handlers.js'
 import { openDatabase } from '../../src/db/connection.js'
+import { asSystem } from '../helpers.js'
 import { body, etagOf } from '../work/env.js'
 import { workEnv, type WorkEnv } from '../work/env.js'
 import { ACTOR, exportTo, pair, seed, type Pair } from '../transfer/fixture.js'
@@ -37,9 +38,9 @@ describe('dışa/içe aktarma (REQ-10)', () => {
       const up = join(p.dir, `up-${Array.isArray(ids) ? 'id' : 'all'}.bin`)
       copyFileSync(path, up)
       const dst = Array.isArray(ids) ? p.dst : (await pair()).dst
-      const sess = await dst.env.services.transfer.prepareImport(up, 'parola-12345')
-      const res = await dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR)
-      await dst.env.services.transfer.dropImport(sess.id)
+      const sess = await asSystem(() => dst.env.services.transfer.prepareImport(up, 'parola-12345'))
+      const res = await asSystem(() => dst.env.services.transfer.applyNow(sess, [], { dryRun: false, confirmMerge: false }, ACTOR))
+      await asSystem(() => dst.env.services.transfer.dropImport(sess.id))
       expect(res.filter((x) => x.status === 'failed'), JSON.stringify(res)).toEqual([])
       expect(archivedAt(dst.env.db, id), `archived_at (${Array.isArray(ids) ? 'id' : 'all'})`).toBe(at)
       expect((dst.env.db.prepare('SELECT COUNT(*) AS n FROM issue WHERE project_id = ?').get(id) as { n: number }).n).toBeGreaterThan(0)
@@ -49,9 +50,9 @@ describe('dışa/içe aktarma (REQ-10)', () => {
     const again = join(p.dir, 'again.bin')
     copyFileSync(join(p.dir, 'x-id.tabtab'), again)
     const issues = (p.dst.env.db.prepare('SELECT COUNT(*) AS n FROM issue').get() as { n: number }).n
-    const sess = await p.dst.env.services.transfer.prepareImport(again, 'parola-12345')
-    await expect(p.dst.env.services.transfer.applyNow(sess, [{ projectId: id, action: 'merge' }], { dryRun: false, confirmMerge: true }, ACTOR)).rejects.toMatchObject({ code: 'project_archived' })
-    await p.dst.env.services.transfer.dropImport(sess.id)
+    const sess = await asSystem(() => p!.dst.env.services.transfer.prepareImport(again, 'parola-12345'))
+    await expect(asSystem(() => p!.dst.env.services.transfer.applyNow(sess, [{ projectId: id, action: 'merge' }], { dryRun: false, confirmMerge: true }, ACTOR))).rejects.toMatchObject({ code: 'project_archived' })
+    await asSystem(() => p!.dst.env.services.transfer.dropImport(sess.id))
     expect((p.dst.env.db.prepare('SELECT COUNT(*) AS n FROM issue').get() as { n: number }).n).toBe(issues)
     expect(archivedAt(p.dst.env.db, id)).toBe(at)
   })
@@ -97,8 +98,8 @@ describe('bildirim okundu işareti (karar: arşivli projede etkisiz)', () => {
     const a = await w.project('AR')
     const l = await w.project('LV')
     const nt = w.env.services.notifications
-    nt.notify({ event: 'info', title: 'arsiv', toPath: '/x', projectId: a.id })
-    nt.notify({ event: 'info', title: 'canli', toPath: '/x', projectId: l.id })
+    await asSystem(() => nt.notify({ event: 'info', title: 'arsiv', toPath: '/x', projectId: a.id }))
+    await asSystem(() => nt.notify({ event: 'info', title: 'canli', toPath: '/x', projectId: l.id }))
     const idOf = (t: string) => (w!.env.db.prepare('SELECT id FROM notification WHERE title = ?').get(t) as { id: string }).id
     const unread = (t: string) => (w!.env.db.prepare('SELECT read_at FROM notification WHERE title = ?').get(t) as { read_at: string | null }).read_at === null
     expect((await w.ceoMatch('PATCH', '/projects/AR', etagOf(await w.ceo('GET', '/projects/AR')), { status: 'archived' })).statusCode).toBe(200)
