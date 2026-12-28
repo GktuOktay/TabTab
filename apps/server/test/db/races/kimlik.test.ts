@@ -459,3 +459,23 @@ describe('Y3 ve Y17: ajan yazmaları', () => {
     expect(paused()).toBe(1)
   })
 })
+
+describe('sıra süresi: gerçek yazmalar', () => {
+  it('last_used_at yazılamazsa istek sürer; anahtar açılamazsa 503 ve anahtar satırı yok', async () => {
+    await e.seedAdmin()
+    const { session } = await e.passwordLogin()
+    await e.req('POST', '/agents', { session, body: { id: 'yaris', displayName: 'yaris' } })
+    const grant = { scopes: ['read'], projects: ['*'], ttlDays: 14 }
+    const { token } = (await e.req('POST', '/agents/yaris/tokens', { session, body: grant })).json() as { token: string }
+    await anchorsSpooled(e.db)
+    const lock = holdLock(e.path)
+    const [me, keyed] = await Promise.all([
+      e.req('GET', '/me', { headers: { authorization: `Bearer ${token}` } }),
+      e.req('POST', '/agents/yaris/tokens', { session, headers: { 'idempotency-key': 'token-yaris-0002' }, body: grant }),
+    ])
+    lock.release()
+    expect(me.statusCode).toBe(200)
+    expect([keyed.statusCode, (keyed.json() as { code: string }).code]).toEqual([503, 'write_busy'])
+    expect([count('idempotency_key'), count('agent_token'), count('agent_token WHERE last_used_at IS NOT NULL')]).toEqual([0, 1, 0])
+  }, 20_000)
+})

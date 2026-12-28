@@ -22,8 +22,6 @@
   {"file":"src/jobs/runner.ts","function":"lastOk","table":"job_run","reason":"Önceki başarılı koşular okunur; yazılan yalnız bu koşunun kendi satırı (WHERE id = ?). T2c."},
   {"file":"src/notifications/external.ts","function":"ExternalNotifier.testRetryAfter","table":"notify_delivery","reason":"Arada await yok; çevrilirken ikisi tek işlemde olur: T6b."},
   {"file":"src/penpot/service.ts","function":"PenpotService.metaRow","table":"penpot_meta","reason":"Önbellek: başarılı yazım ON CONFLICT DO UPDATE (son yazan kazanır); \"unavailable\" yolu okuyup ekler, arada await yok. T3c."},
-  {"file":"src/setup/service.ts","function":"SetupService.adminExists","table":"ceo_user","reason":"markRequiredDoneForDevLogin: yönetici yoksa işlemde ON CONFLICT DO NOTHING + UPDATE; denetim işlemde yinelenmez, arada await yok. T3a."},
-  {"file":"src/setup/service.ts","function":"SetupService.rows","table":"setup_state","reason":"Adım durumu okunur, gerekirse upsert('admin','done') ON CONFLICT DO UPDATE ile yazılır; yinelenmesi sonucu değiştirmez. T3a."},
   {"file":"src/specs/repo.ts","function":"SpecRepo.signaturesOf","table":"webauthn_credential","reason":"İmza listesi yanıt için okunur. Repo T5b, servis T4a."},
   {"file":"src/transfer/bundle.ts","function":"instanceId","table":"system_flag","reason":"Al-ya-da-üret: ON CONFLICT DO NOTHING, ardından yeniden okunur. T3c."}
 ]
