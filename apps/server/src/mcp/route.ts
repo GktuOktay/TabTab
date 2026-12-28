@@ -6,6 +6,8 @@ import { parseBearer } from '../agents/token.js'
 import { hasSessionCookie } from '../auth/session-cookie.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
+import { principalKeyOf } from '../core/idempotency.js'
+import { currentSignal, declareAuthority, recheckAuthority, runInContext, type Authority } from '../core/tx.js'
 import { AppError, errorHandler, problemBody, sendProblem } from '../http/problem.js'
 import { rateLimiters } from '../http/rate-limit.js'
 import type { Services } from '../services.js'
@@ -28,6 +30,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** `/mcp` onRequest kancası doldurur; istek gövdesinden gelmez. */
     mcpPrincipal: Principal | null
+    /** Aynı kancada: isteğin yetkisi; `write` bakım okumasını belirler (her araç çağrısı kendi bağlamında devralır). */
+    mcpAuthority: ((write: boolean) => Authority) | null
   }
 }
 
@@ -64,10 +68,12 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
   const tokenLimit = limit.make({ name: 'token', max: 120, windowMs: 60_000 })
   const tokenWriteLimit = limit.make({ name: 'token-write', max: 30, windowMs: 60_000 })
   app.decorateRequest('mcpPrincipal', null)
+  app.decorateRequest('mcpAuthority', null)
   app.setErrorHandler(errorHandler)
 
   app.addHook('onRequest', async (request, reply) => {
     request.mcpPrincipal = null
+    request.mcpAuthority = null
     // DNS rebinding: önce Host, sonra Origin (kimlik doğrulamadan önce).
     const host = request.headers.host
     if (typeof host !== 'string' || !allowedHosts.has(hostName(host))) {
@@ -91,13 +97,20 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
       throw invalid()
     }
     // Her çağrıda yeniden doğrulama (durumsuz): iptal, süre, token/ajan duraklatması.
-    const r = services.agents.authenticateBearer(bearer, 'mcp')
+    const r = runInContext({ kind: 'system', name: 'auth', caller: request.ip }, () => services.agents.authenticateBearer(bearer, 'mcp'))
     if (!r.ok) {
       request.log.warn({ reason: r.reason }, 'mcp bearer rejected')
       // agency-gate: süresi dolmuş/döndürülmüş token nedenini görür (REQ-10); diğer her red tekdüze.
       throw invalid(r.publicReason)
     }
     request.mcpPrincipal = r.principal
+    const authority = (write: boolean): Authority =>
+      recheckAuthority(principalKeyOf(r.principal), () => {
+        if (!services.agents.authenticateBearer(bearer, 'mcp').ok) throw invalid()
+        if (write) services.updates.assertWritable()
+      })
+    request.mcpAuthority = authority
+    declareAuthority(authority(true))
     reply.header('cache-control', 'no-store')
     if (r.principal.kind === 'agent') await tokenLimit(request, `tok:${r.principal.tokenId}`)
   })
@@ -113,7 +126,7 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
       const writeLimit = async (): Promise<void> => {
         if (principal.kind === 'agent') await tokenWriteLimit(request, `tokw:${principal.tokenId}`)
       }
-      const server = createMcpServer({ services, principal, requestId: request.id, checkWriteLimit: writeLimit, log: request.log }, config.version, tools)
+      const server = createMcpServer({ services, principal, requestId: request.id, checkWriteLimit: writeLimit, log: request.log, authority: request.mcpAuthority!, signal: currentSignal() }, config.version, tools)
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
       await server.connect(transport)
       // SDK ham akışa yazar: Fastify yanıtı bırakılır, başlıklar elle konur.

@@ -4,6 +4,7 @@ import { authorize, canonicalJson, classifyDenial, sha256Hex, type Deny, type Ga
 import type { z } from 'zod'
 import { principalKeyOf } from '../core/idempotency.js'
 import { errorToDeny } from '../core/errors.js'
+import { deniedInQueue, runInContext, type Authority } from '../core/tx.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { Services } from '../services.js'
 
@@ -72,6 +73,9 @@ export interface Registrar {
   requestId: string
   checkWriteLimit: () => Promise<void>
   log: { error: (o: object, m: string) => void; warn: (o: object, m: string) => void }
+  /** İsteğin yetkisi; bakımı yalnız yazma aracı yeniden okur. */
+  authority: (write: boolean) => Authority
+  signal: AbortSignal | undefined
 }
 
 /** Ajan doğrudan proje açma kotası aşıldı (429); denetim satırı yazılan tek 429. */
@@ -81,12 +85,12 @@ export const PROJECT_QUOTA_CODE = 'project_quota'
 function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError): string | null {
   const d: Deny = errorToDeny(err)
   // spec-0011: `project_quota` 429'u istisnadır, denetlenir (kod işgali izi); yazma hızı 429'u denetimsiz kalır.
-  if (err.code !== PROJECT_QUOTA_CODE && classifyDenial(d, { authenticated: true, write: def.write }) !== 'row') {
+  if (err.code !== PROJECT_QUOTA_CODE && !deniedInQueue(err) && classifyDenial(d, { authenticated: true, write: def.write }) !== 'row') {
     r.log.warn({ code: err.code, action: def.action, tool: def.name }, 'mcp denial (counter only)')
     return null
   }
   try {
-    const sealed = r.services.audit.appendDenied({
+    const denied = {
       principal: r.principal,
       action: def.action,
       recordType: def.recordType,
@@ -94,7 +98,8 @@ function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError):
       summary: `${def.action} reddedildi (mcp ${def.name}): ${err.code}`,
       requestId: r.requestId,
       deny: d,
-    })
+    }
+    const sealed = runInContext({ kind: 'system', name: 'auth' }, () => r.services.audit.appendDenied(denied))
     return sealed?.id ?? null
   } catch (e) {
     r.log.error({ err: e }, 'mcp denied audit write failed')
@@ -194,7 +199,8 @@ export function registerTools(server: McpServer, tools: readonly ToolDef[], r: R
         outputSchema: def.output,
         annotations: { readOnlyHint: !def.write, openWorldHint: false },
       },
-      (args: unknown) => runTool(r, def, args),
+      // Her çağrı kendi akışıdır: ilk COMMIT araç başına sayılır (bir HTTP isteği birden çok çağrı taşıyabilir).
+      (args: unknown) => runInContext(r.authority(def.write), () => runTool(r, def, args), { signal: r.signal }),
     )
   }
 }

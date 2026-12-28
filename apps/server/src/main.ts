@@ -15,6 +15,7 @@ import { JobRunner } from './jobs/runner.js'
 import { standardJobs } from './jobs/standard.js'
 import { workerExecutor } from './jobs/worker.js'
 import { NotificationService } from './notifications/service.js'
+import { SqliteAsyncDb } from './db/async.js'
 import { openDatabase } from './db/connection.js'
 import { migrate, MigrationError } from './db/migrate.js'
 import { dbReadyCheck } from './db/ready.js'
@@ -53,6 +54,8 @@ async function main(): Promise<void> {
     db.close()
     process.exit(1)
   }
+  // Bağlantının tek örneği: `db` üstünde komut hazırlayan servislerden önce kurulur ki senkron yol da bekçiden geçsin.
+  const asyncDb = new SqliteAsyncDb(db, { logger })
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const dclock = domainClock(systemClock)
@@ -97,6 +100,7 @@ async function main(): Promise<void> {
     runner.stop()
     services.external.stop()
     await runner.idle()
+    await asyncDb.close()
     readDb.close()
     db.close()
   })

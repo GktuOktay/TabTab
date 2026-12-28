@@ -36,6 +36,7 @@ export const ERROR_STATUS = {
   rate_limited: 429,
   maintenance: 503,
   not_ready: 503,
+  write_busy: 503,
 } as const
 
 export type ErrorCode = keyof typeof ERROR_STATUS

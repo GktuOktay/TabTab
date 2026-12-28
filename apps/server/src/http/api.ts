@@ -6,7 +6,8 @@ import { registerAgentRoutes } from '../agents/routes.js'
 import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.js'
 import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
-import { registerIdempotency } from '../core/idempotency.js'
+import { principalKeyOf, registerIdempotency } from '../core/idempotency.js'
+import { declareAuthority, deniedInQueue, recheckAuthority, runInContext } from '../core/tx.js'
 import { generateContract } from '../mcp/contract.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
 import { registerGitRoutes } from '../git/routes.js'
@@ -96,11 +97,16 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   const bearerAllowed = bearerSources(config.bearerSources)
 
   /* ---------- kimlik doğrulama ---------- */
+  // Kimlik belli olmadan ve ret sırasında yapılan yazmalar kendi bağlamında koşar; isteğin yetkisi bundan etkilenmez (spec-0031 R-4).
+  const asAuth = <R>(request: FastifyRequest, fn: () => R): R => runInContext({ kind: 'system', name: 'auth', caller: request.ip }, fn)
+
   app.addHook('onRequest', async (request, reply) => {
     request.principal = null
     request.session = null
     const route = request.routeOptions.url ?? ''
     const isAuthRoute = route.startsWith('/api/v1/auth/')
+    // Bakım yalnız yazan istekte okunur; giriş ve oturum uçları muaftır.
+    const readsMaintenance = isUnsafe(request.method) && !isAuthRoute
     const bearer = parseBearer(request.headers.authorization)
     if (tooManySessionValues(request.headers, config.sessionCookie.name)) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Too many session cookies.')
     const sids = sessionCandidates(request.headers, config.sessionCookie.name)
@@ -115,7 +121,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
         request.log.warn({ ip: request.ip }, 'bearer rejected: source not allowed')
         throw unauthenticated()
       }
-      const r = s.agents.authenticateBearer(bearer, 'rest')
+      const r = asAuth(request, () => s.agents.authenticateBearer(bearer, 'rest'))
       if (!r.ok) {
         request.log.warn({ reason: r.reason }, 'bearer rejected')
         // agency-gate: süresi dolmuş/döndürülmüş token nedenini görür (REQ-10); diğer her red tekdüze.
@@ -124,16 +130,30 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       }
       reply.removeHeader('www-authenticate')
       request.principal = r.principal
+      declareAuthority(
+        recheckAuthority(principalKeyOf(r.principal), () => {
+          if (!s.agents.authenticateBearer(bearer, 'rest').ok) throw unauthenticated()
+          if (readsMaintenance) s.updates.assertWritable()
+        }),
+      )
     } else if (sids.length > 0) {
       // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
-      const valid = sids.map((sid) => s.sessions.authenticate(sid)).filter((x): x is SessionInfo => x !== null)
+      const valid = sids.map((sid) => asAuth(request, () => s.sessions.authenticate(sid))).filter((x): x is SessionInfo => x !== null)
       if (valid.length > 1) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send a single valid session cookie.')
       const sess = valid[0]
       if (sess) {
         request.session = sess
         request.principal = { kind: 'ceo', sessionId: sess.idHash, customerView: sess.customerView }
+        declareAuthority(
+          recheckAuthority('ceo', () => {
+            if (!s.sessions.streamState(sess.idHash).valid) throw unauthenticated()
+            if (readsMaintenance) s.updates.assertWritable()
+          }),
+        )
       }
     }
+    // Kimlik belli olur olmaz bildirilir: aşağıdaki Origin ve CSRF redleri bildirilmemiş bağlamda kalmaz.
+    if (!request.principal) declareAuthority({ kind: 'public', caller: request.ip, ...(readsMaintenance ? { run: async () => s.updates.assertWritable() } : {}) })
 
     // Origin: yazma isteği oturumla ya da `/auth/*` altındaysa zorunlu ve tam eşit (V4.2.2, `/auth/*/verify` dahil).
     if (isUnsafe(request.method) && (request.session || isAuthRoute)) {
@@ -193,9 +213,9 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     const fields = Array.isArray(err.extra.errors) ? (err.extra.errors as Array<{ path: string; message: string }>).map((f) => ({ path: f.path, code: f.message })) : []
     const d = { ok: false, status: err.status, code: err.code as ErrorCode, reason: err.detail, ...(sub ? { sub } : {}), ...(fields.length ? { fields } : {}) } as Deny
     const write = isUnsafe(request.method)
-    if (classifyDenial(d, { authenticated: true, write }) === 'row') {
+    if (classifyDenial(d, { authenticated: true, write }) === 'row' || deniedInQueue(err)) {
       try {
-        const sealed = s.audit.appendDenied({
+        const denied = {
           principal: p,
           action: cfg.action,
           recordType: cfg.recordType ?? 'route',
@@ -203,14 +223,15 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
           summary: `${cfg.action} reddedildi: ${err.code}`,
           requestId: request.id,
           deny: d,
-        })
+        }
+        const sealed = asAuth(request, () => s.audit.appendDenied(denied))
         if (sealed) reply.header('x-audit-id', sealed.id)
       } catch (e) {
         request.log.error({ err: e }, 'denied audit write failed')
       }
     } else request.log.warn({ code: err.code, action: cfg.action }, 'denial (counter only)')
     // C-22: ajanın CEO-eylem reddi sayılır; 5. red token'ı duraklatır.
-    if (p.kind === 'agent' && err.code === 'agent_not_allowed') s.agents.noteCeoActionDenied(p)
+    if (p.kind === 'agent' && err.code === 'agent_not_allowed') asAuth(request, () => s.agents.noteCeoActionDenied(p))
   }
 
   registerAuthRoutes(app, deps, limit)

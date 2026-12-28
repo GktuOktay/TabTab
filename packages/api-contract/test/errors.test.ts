@@ -17,12 +17,18 @@ const SPEC_0027 = {
   step_not_available: 409, step_not_verified: 409, step_not_skippable: 409, bad_host: 421, invalid_repo_path: 422, project_quota: 429, verify_unavailable: 503,
 }
 
+// spec-0031: yazma sırası dolduğunda ya da süresi bittiğinde.
+const SPEC_0031 = { write_busy: 503 }
+
 describe('§20.6 hata kodları', () => {
   it('tablodaki her kod var (+ internal_error)', () => {
-    expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, ...Object.keys(SPEC_0027), 'internal_error'].sort())
+    expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, ...Object.keys(SPEC_0027), ...Object.keys(SPEC_0031), 'internal_error'].sort())
   })
   it('spec-0027: 13 kodun durumu', () => {
     for (const [code, status] of Object.entries(SPEC_0027)) expect([code, (STATUS_BY_CODE as Record<string, number>)[code]]).toEqual([code, status])
+  })
+  it('spec-0031: write_busy durumu', () => {
+    for (const [code, status] of Object.entries(SPEC_0031)) expect([code, (STATUS_BY_CODE as Record<string, number>)[code]]).toEqual([code, status])
   })
   it('kodlar benzersiz ve her kodun durumu bir', () => {
     expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length)

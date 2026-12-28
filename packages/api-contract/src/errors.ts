@@ -16,7 +16,7 @@ export const ERROR_CODES_BY_STATUS = {
   429: ['rate_limited', 'project_quota'],
   // Üst akış hatası: depo klonu okunamadı (`subcode` git_read_failed).
   502: ['upstream_error'],
-  503: ['maintenance', 'not_ready', 'verify_unavailable'],
+  503: ['maintenance', 'not_ready', 'verify_unavailable', 'write_busy'],
   // Tabloda yok: işlenmemiş hata (sunucu iskeleti, 500). İç ayrıntı sızmaz.
   500: ['internal_error'],
 } as const
