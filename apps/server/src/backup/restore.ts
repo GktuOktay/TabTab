@@ -593,8 +593,12 @@ async function restoreFiles(d: RestoreDeps, c: Candidate): Promise<RestoreFiles>
   if (missing.length > 0) {
     const db = openDatabase(c.path, { readonly: true })
     try {
-      const sel = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'file'").get() ? db.prepare('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1') : null
-      out.missingNames = missing.slice(0, 20).map((s) => (sel?.get(s) as { name: string } | undefined)?.name ?? s)
+      const adb = new SqliteAsyncDb(db)
+      const hasFiles = (await adb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'file'")) !== undefined
+      for (const s of missing.slice(0, 20)) {
+        const row = hasFiles ? ((await adb.get('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1', [s])) as { name: string } | undefined) : undefined
+        out.missingNames.push(row?.name ?? s)
+      }
     } finally {
       db.close()
     }
