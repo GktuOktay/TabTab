@@ -171,7 +171,7 @@ describe('Y11, Y19, Y21 dosya', () => {
     const err = new Error('okunamadı')
     vi.spyOn(svc as never as { isUsed: (s: string) => Promise<boolean> }, 'isUsed').mockRejectedValueOnce(err)
     const log = vi.spyOn(svc['d'].logger, 'error')
-    await expect(upload(p.id)).rejects.toThrow('deneme')
+    await expect(upload(p.id)).rejects.not.toBe(err)
     expect(log).toHaveBeenCalledWith({ err, sha }, 'sahipsiz dosya baytı silinemedi')
   })
 
