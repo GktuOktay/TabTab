@@ -12,6 +12,7 @@ import { BackupService, type BackupResult } from './backup/service.js'
 import { restoreBackup, RestoreError, type RestoreResult } from './backup/restore.js'
 import { lossText } from './backup/loss.js'
 import { FileAnchorSpool } from './audit/anchor-spool.js'
+import { asAsync, runInContext, SqliteAsyncDb } from './db/async.js'
 import { openDatabase } from './db/connection.js'
 import { migrate } from './db/migrate.js'
 import { runInline } from './jobs/worker.js'
@@ -36,33 +37,37 @@ const USAGE = 'kullanım: cli.js migrate | backup | snapshot | maintenance on|of
  * Kayıt (`enroll-code`, eski) ve kurtarma (`recover`) kodu üretimi (§10.1, §20.4); ikisi de yalnız isteğe bağlı passkey içindir
  * (ADR-0008: giriş parola iledir). Yalnız host konsolundan (`docker exec`): HTTP yolu yoktur. Kod yalnız stdout'a yazılır (DB'de sha256); denetime kod değil olay yazılır (`via=cli`).
  */
-function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, logger: ReturnType<typeof createLogger>): number {
+async function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, logger: ReturnType<typeof createLogger>): Promise<number> {
   const db = openDatabase(config.dbFile)
   try {
     migrate(db)
-    if (purpose === 'enroll') {
-      const active = (db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL').get() as { c: number }).c
-      if (active > 0) {
+    const asyncDb = new SqliteAsyncDb(db, { logger })
+    try {
+      const dclock = domainClock(systemClock)
+      const ids = ulidIdGen(() => systemClock.now().getTime())
+      const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+      const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+      const codes = asAsync(new EnrollCodeService(db, dclock))
+      const issued = await asyncDb.tx(async () => {
+        if (purpose === 'enroll') {
+          const active = ((await asyncDb.get('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL')) as { c: number }).c
+          if (active > 0) return null
+        }
+        const r = await codes.issue(purpose)
+        await audit.appendAsync({ principal: { kind: 'ceo' }, via: 'cli', action: purpose === 'enroll' ? 'enrollCodeIssued' : 'recoveryCodeIssued', recordType: 'enroll_code', recordId: 'cli', summary: purpose === 'enroll' ? 'Kayıt kodu üretildi (host konsolu)' : 'Kurtarma kodu üretildi (host konsolu)', payload: { purpose, expiresAt: r.expiresAt } })
+        return r
+      })
+      if (!issued) {
         console.error('Etkin passkey zaten var; kayıt kodu yalnız ilk kurulumda geçerlidir. Cihaz kaybı için `recover` kullanın.')
         return 1
       }
+      await audit.flushAnchorsAsync()
+      console.error(`Kod ${purpose === 'enroll' ? 'kayıt' : 'kurtarma'} içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın.`)
+      process.stdout.write(`${issued.code}\n`)
+      return 0
+    } finally {
+      await asyncDb.close()
     }
-    const dclock = domainClock(systemClock)
-    const ids = ulidIdGen(() => systemClock.now().getTime())
-    const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-    const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-    const codes = new EnrollCodeService(db, dclock)
-    const issued = db
-      .transaction(() => {
-        const r = codes.issue(purpose)
-        audit.append({ principal: { kind: 'ceo' }, via: 'cli', action: purpose === 'enroll' ? 'enrollCodeIssued' : 'recoveryCodeIssued', recordType: 'enroll_code', recordId: 'cli', summary: purpose === 'enroll' ? 'Kayıt kodu üretildi (host konsolu)' : 'Kurtarma kodu üretildi (host konsolu)', payload: { purpose, expiresAt: r.expiresAt } })
-        return r
-      })
-      .immediate()
-    audit.flushAnchors()
-    console.error(`Kod ${purpose === 'enroll' ? 'kayıt' : 'kurtarma'} içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın.`)
-    process.stdout.write(`${issued.code}\n`)
-    return 0
   } finally {
     db.close()
   }
@@ -72,31 +77,34 @@ function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePurpose, 
  * Parola sıfırlama kodu (`reset-password`, ADR-0008). Yalnız host konsolundan: HTTP yolu yoktur. Kod yalnız stdout'a yazılır
  * (DB'de sha256); `/giris` ekranındaki "Parolamı unuttum" akışına girilir (10 dk, tek kullanım). Denetime olay yazılır (`via=cli`).
  */
-function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnType<typeof createLogger>): number {
+async function issueResetCode(config: ReturnType<typeof loadConfig>, logger: ReturnType<typeof createLogger>): Promise<number> {
   const db = openDatabase(config.dbFile)
   try {
     migrate(db)
-    const dclock = domainClock(systemClock)
-    const ids = ulidIdGen(() => systemClock.now().getTime())
-    const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-    const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-    const notifications = new NotificationService(db, dclock, ids)
-    const svc = new PasswordAuthService({ db, clock: dclock, audit, notifications, sessions: new SessionService(db, dclock, config.sessionIdleMs) })
-    if (!svc.adminExists()) {
-      console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
-      return 1
-    }
-    const issued = db
-      .transaction(() => {
-        const r = svc.issueResetCode()
-        audit.append({ principal: { kind: 'ceo' }, via: 'cli', action: 'passwordResetCodeIssued', recordType: 'password_reset_code', recordId: 'cli', summary: 'Parola sıfırlama kodu üretildi (host konsolu)', payload: { expiresAt: r.expiresAt } })
+    const asyncDb = new SqliteAsyncDb(db, { logger })
+    try {
+      const dclock = domainClock(systemClock)
+      const ids = ulidIdGen(() => systemClock.now().getTime())
+      const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+      const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+      const notifications = new NotificationService(db, dclock, ids)
+      const svc = asAsync(new PasswordAuthService({ db, clock: dclock, audit, notifications, sessions: new SessionService(db, dclock, config.sessionIdleMs) }))
+      if (!(await svc.adminExists())) {
+        console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
+        return 1
+      }
+      const issued = await asyncDb.tx(async () => {
+        const r = await svc.issueResetCode()
+        await audit.appendAsync({ principal: { kind: 'ceo' }, via: 'cli', action: 'passwordResetCodeIssued', recordType: 'password_reset_code', recordId: 'cli', summary: 'Parola sıfırlama kodu üretildi (host konsolu)', payload: { expiresAt: r.expiresAt } })
         return r
       })
-      .immediate()
-    audit.flushAnchors()
-    console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın. Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın. Kurtarma anahtarı da geçersiz oldu; kod kullanılınca yenisi gösterilir.`)
-    process.stdout.write(`${issued.code}\n`)
-    return 0
+      await audit.flushAnchorsAsync()
+      console.error(`Kod parola sıfırlama içindir, 10 dk geçerli, tek kullanımlıktır (son kullanma: ${issued.expiresAt}). Kimseyle paylaşmayın. Giriş ekranında "Parolamı unuttum" ile kullanın. Eski parola artık kapalı ve bütün oturumlar sonlandı. Kodun süresi dolarsa komutu yeniden çalıştırın. Kurtarma anahtarı da geçersiz oldu; kod kullanılınca yenisi gösterilir.`)
+      process.stdout.write(`${issued.code}\n`)
+      return 0
+    } finally {
+      await asyncDb.close()
+    }
   } finally {
     db.close()
   }
@@ -108,16 +116,21 @@ const plain = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f]/g, 
 const safeName = (name: string): string => cleanFileName(plain(name))
 
 /** Eksik yedek: aynı bildirim (gece işiyle) ve konsol uyarısı. `job_run` yazılmaz; hiçbir hata yedeği başarısız yapmaz. */
-function reportIncomplete(config: ReturnType<typeof loadConfig>, r: BackupResult): void {
+async function reportIncomplete(config: ReturnType<typeof loadConfig>, r: BackupResult): Promise<void> {
   const names = new Map<string, string>()
   try {
     const db = openDatabase(config.dbFile)
     try {
-      new NotificationService(db, domainClock(systemClock), ulidIdGen(() => systemClock.now().getTime())).notify({ event: 'job_failed', title: describeIncomplete(r).title, meta: 'sistem · yedek (konsol)', toPath: '/ayarlar/sistem', record: null })
-      const sel = db.prepare('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1')
-      for (const m of r.missing.slice(0, 20)) {
-        const row = sel.get(m.sha256) as { name: string } | undefined
-        if (row) names.set(m.sha256, safeName(row.name))
+      const asyncDb = new SqliteAsyncDb(db)
+      try {
+        const notifications = new NotificationService(db, domainClock(systemClock), ulidIdGen(() => systemClock.now().getTime()))
+        await asyncDb.tx(async () => void (await notifications.notifyAsync({ event: 'job_failed', title: describeIncomplete(r).title, meta: 'sistem · yedek (konsol)', toPath: '/ayarlar/sistem', record: null })))
+        for (const m of r.missing.slice(0, 20)) {
+          const row = (await asyncDb.get('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1', [m.sha256])) as { name: string } | undefined
+          if (row) names.set(m.sha256, safeName(row.name))
+        }
+      } finally {
+        await asyncDb.close()
       }
     } finally {
       db.close()
@@ -231,24 +244,29 @@ async function main(argv: string[]): Promise<number> {
       const db = openDatabase(config.dbFile)
       try {
         migrate(db)
-        const dclock = domainClock(systemClock)
-        const ids = ulidIdGen(() => systemClock.now().getTime())
-        const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-        const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-        const svc = new UpdateService({ db, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) })
-        if (cmd === 'maintenance') {
-          svc.setMaintenance(mode === 'on')
-          audit.flushAnchors()
-          console.warn(`maintenance ${mode}`)
-        } else {
-          const parsed = UpdateRecordInput.safeParse(JSON.parse(readFileSync(0, 'utf8')))
-          if (!parsed.success) {
-            console.error(`update-record girdisi geçersiz: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`)
-            return 2
+        const asyncDb = new SqliteAsyncDb(db, { logger })
+        try {
+          const dclock = domainClock(systemClock)
+          const ids = ulidIdGen(() => systemClock.now().getTime())
+          const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
+          const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+          const svc = asAsync(new UpdateService({ db, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) }))
+          if (cmd === 'maintenance') {
+            await svc.setMaintenance(mode === 'on')
+            await audit.flushAnchorsAsync()
+            console.warn(`maintenance ${mode}`)
+          } else {
+            const parsed = UpdateRecordInput.safeParse(JSON.parse(readFileSync(0, 'utf8')))
+            if (!parsed.success) {
+              console.error(`update-record girdisi geçersiz: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`)
+              return 2
+            }
+            console.warn(`update-record ok: ${await svc.record(parsed.data)}`)
           }
-          console.warn(`update-record ok: ${svc.record(parsed.data)}`)
+          return 0
+        } finally {
+          await asyncDb.close()
         }
-        return 0
       } finally {
         db.close()
       }
@@ -279,8 +297,10 @@ async function main(argv: string[]): Promise<number> {
         return 2
       }
       const db = openDatabase(config.dbFile)
+      let asyncDb: SqliteAsyncDb | undefined
       try {
         migrate(db)
+        asyncDb = new SqliteAsyncDb(db, { logger })
         const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
         const r = await runDemoSeed({ db, config, clock: systemClock, logger, spool })
         console.warn(`demo-seed ok: ${r.projects} proje, ${r.issues} iş, ${r.questions} soru, ${r.decisions} karar, ${r.specs} spec, ${r.approvals} onay, ${r.auditEvents} denetim kaydı; zincir ${r.chain.ok ? 'geçerli' : 'BOZUK'}`)
@@ -292,13 +312,14 @@ async function main(argv: string[]): Promise<number> {
         }
         throw e
       } finally {
+        await asyncDb?.close()
         db.close()
       }
     }
     case 'backup': {
       const r = await new BackupService({ dbPath: config.dbFile, backupDir, clock: systemClock, encryptor: age, exec: runInline, logger, filesDir: config.filesDir, appVersion: config.version }).run()
       console.warn(`backup ok: ${r.file} (${r.bytes} bayt)${r.weeklyFile ? ` + ${r.weeklyFile}` : ''}${r.monthlyFile ? ` + ${r.monthlyFile}` : ''}`)
-      if (!r.complete) reportIncomplete(config, r)
+      if (!r.complete) await reportIncomplete(config, r)
       return 0
     }
     case 'restore': {
@@ -344,7 +365,8 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-main(process.argv.slice(2)).then(
+// Bütün komutlar tek yetkiyle koşar (spec-0031 R-4); geri yükleme kendi `system:restore` yetkisini bildirir.
+runInContext({ kind: 'system', name: 'cli' }, () => main(process.argv.slice(2))).then(
   (code) => process.exit(code),
   (err: unknown) => {
     console.error(err instanceof Error ? err.message : err)

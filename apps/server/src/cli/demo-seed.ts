@@ -8,6 +8,7 @@ import type { Db } from '../db/connection.js'
 import { ulidIdGen } from '../ids.js'
 import { NotificationService } from '../notifications/service.js'
 import { createServices, type Services } from '../services.js'
+import { runInContext } from '../db/async.js'
 import type { WriteCtx } from '../core/tx.js'
 import type { AnchorSpool } from '../audit/anchor-spool.js'
 import { verifyChain } from '../audit/verify.js'
@@ -64,6 +65,9 @@ const ROLES: Array<[string, string]> = [
 ]
 
 const SCOPES: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+
+/** Async yazan çağrı yetkisini kendisi bildirir: tohum HTTP akışı dışında koşar (spec-0031 R-4). */
+const asCli = <R>(fn: () => Promise<R>): Promise<R> => runInContext({ kind: 'system', name: 'cli' }, fn)
 
 export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   if (d.config.env === 'production') throw new DemoSeedError('production', 'demo-seed üretim modunda çalışmaz (NODE_ENV=production).')
@@ -317,11 +321,11 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   /* ---------------- onaylar ve beklenenler ---------------- */
   at(0.3, 15)
-  s.approvals.create(ctx(agent('devops-sre')), { projectId: P('SRI').id, type: 'push', action: "devops-sre, Docker proxy yapılandırmasını main'e itecek", impact: 'Canlı yapılandırma bir sonraki dağıtımda değişir.', reversible: true, evidence: ['CI geçti: 42/42 test', 'Fark: 6 dosya, +184 -39'] } as never)
+  await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('SRI').id, type: 'push', action: "devops-sre, Docker proxy yapılandırmasını main'e itecek", impact: 'Canlı yapılandırma bir sonraki dağıtımda değişir.', reversible: true, evidence: ['CI geçti: 42/42 test', 'Fark: 6 dosya, +184 -39'] } as never))
   tick(5)
-  s.approvals.create(ctx(agent('devops-sre')), { projectId: P('IAN').id, type: 'silme', action: '2025 öncesi 1.240 rapor kaydı kalıcı silinecek', impact: 'Geri alınamaz; yedek 30 gün tutulur.', reversible: false, evidence: ['Saklama süresi dolmuş', 'Yedek doğrulandı'] } as never)
+  await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('IAN').id, type: 'silme', action: '2025 öncesi 1.240 rapor kaydı kalıcı silinecek', impact: 'Geri alınamaz; yedek 30 gün tutulur.', reversible: false, evidence: ['Saklama süresi dolmuş', 'Yedek doğrulandı'] } as never))
   at(2, 16)
-  const dep = s.approvals.create(ctx(agent('devops-sre')), { projectId: P('TTB').id, type: 'deploy', action: 'Prototipi iç ağdaki test sunucusuna yükle', impact: 'Yalnız iç ağ; geri alınabilir.', reversible: true, evidence: ['Derleme geçti'] } as never)
+  const dep = await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('TTB').id, type: 'deploy', action: 'Prototipi iç ağdaki test sunucusuna yükle', impact: 'Yalnız iç ağ; geri alınabilir.', reversible: true, evidence: ['Derleme geçti'] } as never))
   tick(30)
   await s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row))
   at(0.1, 16)
