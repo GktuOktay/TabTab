@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { FILE_LIMITS, FileKind } from '@tabtab/api-contract'
 import { authorize, type Visibility } from '@tabtab/domain'
 import { validation } from '../core/errors.js'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { audited, param, principalOf, READ, writeCtx } from '../http/route-util.js'
@@ -36,7 +37,7 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
 }
 
 export async function registerFileRoutes(app: FastifyInstance, deps: ApiDeps): Promise<void> {
-  const { files } = deps.services
+  const files = asAsync(deps.services.files)
   await app.register(multipart, { throwFileSizeLimit: false, limits: { fileSize: FILE_LIMITS.attachment + 1, files: 1, fields: 8, fieldSize: 256, parts: 12 } })
 
   app.post('/files', { bodyLimit: UPLOAD_LIMIT, config: { action: 'uploadFile', recordType: 'file' } }, async (request, reply) => {
@@ -59,7 +60,7 @@ export async function registerFileRoutes(app: FastifyInstance, deps: ApiDeps): P
   })
 
   app.get('/files/:sha([0-9a-f]{64})', { config: READ('file', 'sha') }, async (request, reply) => {
-    const row = files.find(principalOf(request), param(request, 'sha'))
+    const row = await files.find(principalOf(request), param(request, 'sha'))
     return reply
       .header('content-type', row.mime)
       .header('content-length', row.size)

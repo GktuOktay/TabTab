@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { ClaudeConnectInput, SetupSkipInput, SetupStepData, Ulid, z } from '@tabtab/api-contract'
 import { authorize, type Principal } from '@tabtab/domain'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
@@ -16,7 +17,8 @@ const SSE_MAX_MS = 120_000
 const SSE_POLL_MS = 1_000
 
 export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { setup, claudeConnect } = deps.services
+  const setup = asAsync(deps.services.setup)
+  const claudeConnect = asAsync(deps.services.claudeConnect)
   const closers = new Set<() => void>()
   app.addHook('onClose', async () => {
     for (const c of [...closers]) c()
@@ -24,10 +26,10 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const unauthenticated = (): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
 
   /** Kimliksiz pencere: yalnız admin yokken (okuma). Sonrasında CEO oturumu şart (ajan Bearer'ı reddedilir). */
-  const gate = (request: FastifyRequest, action: string): Principal => {
+  const gate = async (request: FastifyRequest, action: string): Promise<Principal> => {
     const p = request.principal
     if (!p) {
-      if (setup.preAdmin()) return SETUP_SYSTEM
+      if (await setup.preAdmin()) return SETUP_SYSTEM
       throw unauthenticated()
     }
     const r = authorize(p, action)
@@ -36,13 +38,13 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   }
 
   app.get('/setup', { config: { auth: 'public' } }, async (request, reply) => {
-    gate(request, 'viewSetup')
+    await gate(request, 'viewSetup')
     return reply.header('cache-control', 'no-store').send(await setup.status())
   })
 
   app.get('/setup/environment', { config: { auth: 'public' } }, async (request, reply) => {
-    gate(request, 'viewSetup')
-    return reply.header('cache-control', 'no-store').send(setup.environment())
+    await gate(request, 'viewSetup')
+    return reply.header('cache-control', 'no-store').send(await setup.environment())
   })
 
   app.get('/setup/backup', { config: { action: 'viewSetup', recordType: 'setup', hiddenInCustomerView: true } }, async (request, reply) => {
@@ -50,24 +52,24 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return reply.header('cache-control', 'no-store').send(await setup.backup())
   })
 
-  app.post('/setup/backup::test', { config: { action: 'testBackup', recordType: 'setup', hiddenInCustomerView: true } }, async (request) => setup.testBackup(ceoOf(request), request.id))
+  app.post('/setup/backup::test', { config: { action: 'testBackup', recordType: 'setup', hiddenInCustomerView: true } }, async (request) => await setup.testBackup(ceoOf(request), request.id))
 
   app.post(`/setup/steps/:id(${STEP})::complete`, { config: { auth: 'public' } }, async (request, reply) => {
     const id = (request.params as { id: string }).id
     // Adım tamamlama her zaman oturum ister (kimliksiz pencere yalnız okuma).
     if (!request.principal) throw unauthenticated()
-    const p = gate(request, 'completeSetupStep')
+    const p = await gate(request, 'completeSetupStep')
     return reply.header('cache-control', 'no-store').send(await setup.complete(p, id, request.id))
   })
 
   app.post(`/setup/steps/:id(${STEP})::skip`, { config: { action: 'skipSetupStep', recordType: 'setup', hiddenInCustomerView: true } }, async (request) => {
     const body = parse(SetupSkipInput, request.body)
-    return setup.skip(ceoOf(request), (request.params as { id: string }).id, body.reason, request.id)
+    return await setup.skip(ceoOf(request), (request.params as { id: string }).id, body.reason, request.id)
   })
 
   app.put(`/setup/steps/:id(${STEP})/data`, { config: { action: 'saveSetupData', recordType: 'setup', hiddenInCustomerView: true } }, async (request) => {
     ceoOf(request)
-    return setup.saveData((request.params as { id: string }).id, parse(SetupStepData, request.body).data)
+    return await setup.saveData((request.params as { id: string }).id, parse(SetupStepData, request.body).data)
   })
 
   // Tek tık Claude bağlantısı: ajan + token üretir; yanıtta düz token yok, yalnız tek kullanımlık kodlu kurulum komutu.
@@ -80,14 +82,14 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   // Kurulum betiği: kimlik YERİNE tek kullanımlık kod (10 dk). Token yalnız bu yanıtın gövdesindedir; URL'de/log'da değil.
   app.get('/setup/claude-install', { config: { auth: 'public' } }, async (request, reply) => {
     const { code } = parse(ClaudeInstallQuery, request.query)
-    const script = claudeConnect.consume(code, ctxOf(request))
+    const script = await claudeConnect.consume(code, ctxOf(request))
     if (script === null) throw new AppError(404, 'not_found', 'Not found', 'The install code is invalid, used or expired.')
     return reply.header('cache-control', 'no-store').header('content-type', 'text/x-shellscript; charset=utf-8').send(script)
   })
 
   // agency-gate kurulum onayı (REQ-7): Bearer = yeni token; yalnız son tüketilen kurulum onaylanır, diğer etkin agency-gate token'ları iptal.
   app.post('/setup/agency-gate/confirm', { config: { auth: 'any' } }, async (request, reply) => {
-    claudeConnect.confirm(request.principal!, ctxOf(request))
+    await claudeConnect.confirm(request.principal!, ctxOf(request))
     return reply.header('cache-control', 'no-store').code(204).send()
   })
 
@@ -96,7 +98,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/setup/agent-test', { config: { action: 'viewSetup', recordType: 'setup', hiddenInCustomerView: true } }, async (request, reply) => {
     ceoOf(request)
     const q = parse(AgentTestQuery, request.query)
-    const first = setup.tokenFirstUse(q.tokenId)
+    const first = await setup.tokenFirstUse(q.tokenId)
     if (!first.exists) throw new AppError(404, 'not_found', 'Not found', 'The resource does not exist.')
     reply.hijack()
     const raw = reply.raw
@@ -105,9 +107,10 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
     raw.write(`event: ready\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`)
     const started = Date.now()
     let closed = false
-    const timer = setInterval(() => {
+    const poll = async (): Promise<void> => {
+      const cur = await setup.tokenFirstUse(q.tokenId)
+      // Okuma sürerken akış kapanmış olabilir.
       if (closed) return
-      const cur = setup.tokenFirstUse(q.tokenId)
       if (cur.lastUsedAt !== null) {
         raw.write(`event: connected\ndata: ${JSON.stringify({ at: cur.lastUsedAt })}\n\n`)
         return finish()
@@ -117,6 +120,13 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
         return finish()
       }
       raw.write(': hb\n\n')
+    }
+    const timer = setInterval(() => {
+      if (closed) return
+      poll().catch((err: unknown) => {
+        request.log.error({ err }, 'agent test poll failed')
+        finish()
+      })
     }, SSE_POLL_MS)
     timer.unref()
     const finish = (): void => {

@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ExportRequest, ImportApplyRequest } from '@tabtab/api-contract'
 import { validation } from '../core/errors.js'
 import { projectArchivedError } from '../core/scope.js'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -64,12 +65,13 @@ function sse(request: FastifyRequest, reply: FastifyReply, get: () => Job, subsc
 
 export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const { transfer } = deps.services
+  const writes = asAsync(transfer)
   const actor = (request: FastifyRequest): ActorCtx => ({ principal: principalOf(request), via: 'rest', requestId: request.id })
 
   /* ---------- dışa aktarma ---------- */
   app.post('/exports', { config: { action: 'exportBundle', recordType: 'project', ...HIDDEN } }, async (request, reply) => {
     const body = parse(ExportRequest, request.body)
-    const job = await wrap(() => transfer.startExport({ projects: body.projects, passphrase: body.passphrase, unencrypted: body.unencrypted }, actor(request)))
+    const job = await wrap(() => writes.startExport({ projects: body.projects, passphrase: body.passphrase, unencrypted: body.unencrypted }, actor(request)))
     return reply.code(202).send(job)
   })
   app.get('/exports/:id', { config: { action: 'readTransfer', recordType: 'export', ...HIDDEN } }, async (request) => wrap(() => transfer.job(param(request))))
@@ -133,7 +135,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): voi
   })
   app.post('/imports/:id/apply', { config: { action: 'importBundle', recordType: 'import', ...HIDDEN } }, async (request, reply) => {
     const body = parse(ImportApplyRequest, request.body)
-    const job = await wrap(() => transfer.startApply(param(request), body.mappings, { dryRun: body.dryRun === true, confirmMerge: body.confirmMerge === true }, actor(request)))
+    const job = await wrap(() => writes.startApply(param(request), body.mappings, { dryRun: body.dryRun === true, confirmMerge: body.confirmMerge === true }, actor(request)))
     return reply.code(202).send(job)
   })
   app.get('/imports/:id/job', { config: { action: 'readTransfer', recordType: 'import', ...HIDDEN } }, async (request) => wrap(() => transfer.importJob(param(request))))

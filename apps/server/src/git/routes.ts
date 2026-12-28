@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { ConnectGitInput, CreateReleaseNotesInput, ListGitCommitsQuery, RepoSpecFileQuery, RequestGitActionInput, SetGithubRepoInput } from '@tabtab/api-contract'
+import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -11,34 +12,37 @@ import { bearerSources } from '../http/sources.js'
 const G = (recordType = 'git') => ({ action: 'readRecords', recordType, idParam: 'id', hiddenInCustomerView: true }) as const
 
 export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const { git, updates, gitCi, releaseNotes } = deps.services
+  const git = asAsync(deps.services.git)
+  const updates = asAsync(deps.services.updates)
+  const gitCi = asAsync(deps.services.gitCi)
+  const releaseNotes = asAsync(deps.services.releaseNotes)
   const P = `/projects/:id(${KEY})/git`
 
-  app.get(P, { config: G() }, async (request) => git.get(principalOf(request), param(request)))
-  app.put(P, { config: { action: 'connectGit', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, git.connect(writeCtx(request), param(request), parse(ConnectGitInput, request.body))))
+  app.get(P, { config: G() }, async (request) => await git.get(principalOf(request), param(request)))
+  app.put(P, { config: { action: 'connectGit', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, await git.connect(writeCtx(request), param(request), parse(ConnectGitInput, request.body))))
   app.delete(P, { config: { action: 'connectGit', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => {
-    audited(reply, git.disconnect(writeCtx(request), param(request)))
+    audited(reply, await git.disconnect(writeCtx(request), param(request)))
     return reply.code(204).send()
   })
   app.post(`${P}/sync`, { config: { action: 'syncGit', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, await git.syncByRef(writeCtx(request), param(request))))
   app.get(`${P}/commits`, { config: G('git_commit') }, async (request) => {
     const q = parse(ListGitCommitsQuery, request.query)
-    return { items: git.commits(principalOf(request), param(request), q) }
+    return { items: await git.commits(principalOf(request), param(request), q) }
   })
-  app.get(`${P}/branches`, { config: G('git_branch') }, async (request) => ({ items: git.branches(principalOf(request), param(request)) }))
-  app.get(`${P}/specs`, { config: G('git_spec') }, async (request) => git.repoSpecs(principalOf(request), param(request)))
-  app.get(`${P}/specs/file`, { config: G('git_spec') }, async (request) => git.repoSpecFile(principalOf(request), param(request), parse(RepoSpecFileQuery, request.query).path))
-  app.get(`${P}/pulls`, { config: G('git_pull') }, async (request) => ({ items: git.pulls(principalOf(request), param(request)) }))
-  app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: git.actions(principalOf(request), param(request)) }))
+  app.get(`${P}/branches`, { config: G('git_branch') }, async (request) => ({ items: await git.branches(principalOf(request), param(request)) }))
+  app.get(`${P}/specs`, { config: G('git_spec') }, async (request) => await git.repoSpecs(principalOf(request), param(request)))
+  app.get(`${P}/specs/file`, { config: G('git_spec') }, async (request) => await git.repoSpecFile(principalOf(request), param(request), parse(RepoSpecFileQuery, request.query).path))
+  app.get(`${P}/pulls`, { config: G('git_pull') }, async (request) => ({ items: await git.pulls(principalOf(request), param(request)) }))
+  app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: await git.actions(principalOf(request), param(request)) }))
   app.post(`${P}/actions`, { config: { action: 'requestGitAction', recordType: 'git_action', idem: 'create' } }, async (request, reply) => {
     const out = audited(reply, await git.requestAction(writeCtx(request), param(request), parse(RequestGitActionInput, request.body)))
     return reply.code(201).send(out)
   })
 
   // WP-11: CI sonucu, PR geri bağı, sürüm notu.
-  app.get('/issues/:id([A-Za-z0-9-]{1,40})/git', { config: { ...G('git_check'), idParam: 'id' } }, async (request) => gitCi.issueGit(principalOf(request), param(request)))
+  app.get('/issues/:id([A-Za-z0-9-]{1,40})/git', { config: { ...G('git_check'), idParam: 'id' } }, async (request) => await gitCi.issueGit(principalOf(request), param(request)))
   app.put(`${P}/github`, { config: { action: 'setGithubRepo', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => {
-    audited(reply, gitCi.setGithubRepo(writeCtx(request), param(request), parse(SetGithubRepoInput, request.body).githubRepo))
+    audited(reply, await gitCi.setGithubRepo(writeCtx(request), param(request), parse(SetGithubRepoInput, request.body).githubRepo))
     return reply.code(204).send()
   })
   app.post(`${P}/ci/poll`, { config: { action: 'pollGitCi', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, await gitCi.pollByRef(writeCtx(request), param(request))))
@@ -61,5 +65,5 @@ export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
     })
   })
 
-  app.get('/system/update', { config: { action: 'viewUpdates', recordType: 'system', hiddenInCustomerView: true } }, async () => updates.status())
+  app.get('/system/update', { config: { action: 'viewUpdates', recordType: 'system', hiddenInCustomerView: true } }, async () => await updates.status())
 }
