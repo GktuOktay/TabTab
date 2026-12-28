@@ -1,4 +1,5 @@
 import type { Principal } from '@tabtab/domain'
+import type { AsyncDb } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { ruleViolation } from './errors.js'
 
@@ -51,13 +52,24 @@ export function assertProjectRowWritable(p: { archived_at: string | null }): voi
 /** Proje arşivli mi? `null`/bilinmeyen kimlik = hayır (kayıt yoksa 404'ü çağıran verir). Yazma işleminin (`uow.write`) İÇİNDE çağrılmalı. */
 export function isProjectArchived(db: Db, projectId: string | null | undefined): boolean {
   if (projectId === null || projectId === undefined) return false
-  const r = db.prepare('SELECT archived_at FROM project WHERE id = ?').get(projectId) as { archived_at: string | null } | undefined
-  return r !== undefined && r.archived_at !== null
+  return isArchivedRow(db.prepare(ARCHIVED_AT_SQL).get(projectId))
+}
+
+const ARCHIVED_AT_SQL = 'SELECT archived_at FROM project WHERE id = ?'
+const isArchivedRow = (row: unknown): boolean => row !== undefined && (row as { archived_at: string | null }).archived_at !== null
+
+export async function isProjectArchivedAsync(db: AsyncDb, projectId: string | null | undefined): Promise<boolean> {
+  if (projectId === null || projectId === undefined) return false
+  return isArchivedRow(await db.get(ARCHIVED_AT_SQL, [projectId]))
 }
 
 /** Kaydın `project_id`'si ile yazma koruması: arşivliyse `409 project_archived`; `null` proje-siz kayıt geçer. */
 export function assertProjectWritable(db: Db, projectId: string | null | undefined): void {
   if (isProjectArchived(db, projectId)) throw projectArchivedError()
+}
+
+export async function assertProjectWritableAsync(db: AsyncDb, projectId: string | null | undefined): Promise<void> {
+  if (await isProjectArchivedAsync(db, projectId)) throw projectArchivedError()
 }
 
 const NONE: SqlPart = { sql: '0 = 1', params: [] }

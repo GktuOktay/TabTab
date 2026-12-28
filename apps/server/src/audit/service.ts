@@ -1,6 +1,6 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
-import { detached } from '../db/async.js'
+import { asyncOf, detached, runInContext } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
@@ -28,10 +28,53 @@ export type DeniedInput = Omit<AuditInput, 'result' | 'reason' | 'payload'> & { 
 
 export { triggerAbortCode }
 
+const noop = (): void => undefined
+
 interface BurstState {
   windowStart: number
   suppressed: number
   rowWritten: boolean
+}
+
+/** Bir redde yazılacaklar ve sel durumunun yeni hali (`next` yoksa silinir). Harita ancak satırlar yazılınca değişir. */
+interface DenialPlan {
+  summary: AuditRecord | null
+  row: AuditRecord | null
+  next: BurstState | null
+}
+
+const SELECT_TAIL = 'SELECT seq, hash FROM audit_event ORDER BY seq DESC LIMIT 1'
+const INSERT_EVENT = `INSERT INTO audit_event (id, at, actor_kind, actor_id, token_id, via, action, record_type, record_id, result, reason, before, after, summary, payload_json, request_id, prev_hash, hash, hash_v)
+  VALUES (@id, @at, @actor_kind, @actor_id, @token_id, @via, @action, @record_type, @record_id, @result, @reason, @before, @after, @summary, @payload_json, @request_id, @prev_hash, @hash, 1)
+  RETURNING seq`
+const INSERT_ANCHOR = 'INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)'
+const SELECT_PENDING = "SELECT event_id, seq, hash, at, kind FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily', 'sign') ORDER BY seq, event_id"
+const MARK_SPOOLED = 'UPDATE audit_anchor SET spooled_at = ? WHERE event_id = ?'
+const RECENT_DENIALS = "SELECT at FROM audit_event WHERE actor_id = ? AND result = 'denied' AND action <> 'deniedBurst' ORDER BY seq DESC LIMIT 60"
+
+type PendingAnchor = { event_id: string; seq: number; hash: string; at: string; kind: AnchorKind }
+
+function insertParams(sealed: ReturnType<typeof sealAuditRecord>) {
+  return {
+    id: sealed.id,
+    at: sealed.at,
+    actor_kind: sealed.actorKind,
+    actor_id: sealed.actorId,
+    token_id: sealed.tokenId,
+    via: sealed.via,
+    action: sealed.action,
+    record_type: sealed.recordType,
+    record_id: sealed.recordId,
+    result: sealed.result,
+    reason: sealed.reason,
+    before: sealed.before,
+    after: sealed.after,
+    summary: sealed.summary,
+    payload_json: sealed.payloadJson,
+    request_id: sealed.requestId,
+    prev_hash: sealed.prevHash,
+    hash: sealed.hash,
+  }
 }
 
 export interface AuditServiceDeps {
@@ -97,6 +140,8 @@ export class AuditService {
   private readonly spool: AnchorSpool | undefined
   private readonly bursts = new Map<string, BurstState>()
   private flushScheduled = false
+  /** Aynı işlemdeki `appendAsync` çağrılarının sırası. */
+  private chain: Promise<void> | undefined
 
   private readonly selTail
   private readonly insEvent
@@ -110,15 +155,11 @@ export class AuditService {
     this.ids = deps.ids
     this.log = deps.logger
     this.spool = deps.spool
-    this.selTail = this.db.prepare('SELECT seq, hash FROM audit_event ORDER BY seq DESC LIMIT 1')
-    this.insEvent = this.db.prepare(
-      `INSERT INTO audit_event (id, at, actor_kind, actor_id, token_id, via, action, record_type, record_id, result, reason, before, after, summary, payload_json, request_id, prev_hash, hash, hash_v)
-       VALUES (@id, @at, @actor_kind, @actor_id, @token_id, @via, @action, @record_type, @record_id, @result, @reason, @before, @after, @summary, @payload_json, @request_id, @prev_hash, @hash, 1)
-       RETURNING seq`,
-    )
-    this.insAnchor = this.db.prepare('INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)')
-    this.selPending = this.db.prepare('SELECT event_id, seq, hash, at, kind FROM audit_anchor WHERE spooled_at IS NULL AND kind IN (\'daily\', \'sign\') ORDER BY seq, event_id')
-    this.markSpooled = this.db.prepare('UPDATE audit_anchor SET spooled_at = ? WHERE event_id = ?')
+    this.selTail = this.db.prepare(SELECT_TAIL)
+    this.insEvent = this.db.prepare(INSERT_EVENT)
+    this.insAnchor = this.db.prepare(INSERT_ANCHOR)
+    this.selPending = this.db.prepare(SELECT_PENDING)
+    this.markSpooled = this.db.prepare(MARK_SPOOLED)
   }
 
   tail(): { seq: number; hash: string } | null {
@@ -128,26 +169,15 @@ export class AuditService {
   private insertSealed(rec: AuditRecord): SealedAudit {
     const prev = this.tail()?.hash ?? GENESIS_HASH
     const sealed = sealAuditRecord(rec, prev)
-    const { seq } = this.insEvent.get({
-      id: sealed.id,
-      at: sealed.at,
-      actor_kind: sealed.actorKind,
-      actor_id: sealed.actorId,
-      token_id: sealed.tokenId,
-      via: sealed.via,
-      action: sealed.action,
-      record_type: sealed.recordType,
-      record_id: sealed.recordId,
-      result: sealed.result,
-      reason: sealed.reason,
-      before: sealed.before,
-      after: sealed.after,
-      summary: sealed.summary,
-      payload_json: sealed.payloadJson,
-      request_id: sealed.requestId,
-      prev_hash: sealed.prevHash,
-      hash: sealed.hash,
-    }) as { seq: number }
+    const { seq } = this.insEvent.get(insertParams(sealed)) as { seq: number }
+    return { ...sealed, seq }
+  }
+
+  private async insertSealedAsync(rec: AuditRecord): Promise<SealedAudit> {
+    const db = asyncOf(this.db)
+    const prev = ((await db.get(SELECT_TAIL)) as { hash: string } | undefined)?.hash ?? GENESIS_HASH
+    const sealed = sealAuditRecord(rec, prev)
+    const { seq } = (await db.get(INSERT_EVENT, insertParams(sealed))) as { seq: number }
     return { ...sealed, seq }
   }
 
@@ -163,49 +193,101 @@ export class AuditService {
   }
 
   /**
+   * `append`'in async ikizi. Aynı işlemdeki paralel çağrılar çağrı sırasına girer: ikisi de aynı halkayı okuyup zinciri
+   * çatallayamaz (spec-0031 Ek E). Kimlik ve zaman çağrı anında alınır.
+   */
+  async appendAsync(input: Omit<AuditInput, 'result'> & { result?: 'ok' }, opts: { anchor?: boolean } = {}): Promise<SealedAudit> {
+    if (!asyncOf(this.db).inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
+    const rec = buildAuditRecord({ ...input, result: 'ok' }, this.clock, this.ids)
+    const previous = this.chain
+    let release = noop
+    this.chain = new Promise<void>((r) => (release = r))
+    try {
+      await previous
+      const row = await this.insertSealedAsync(rec)
+      if (opts.anchor ?? ANCHOR_ACTIONS.has(input.action)) await this.recordAnchorAsync(row, 'sign')
+      return row
+    } finally {
+      release()
+    }
+  }
+
+  /**
    * Red: ana işlem ROLLBACK edildikten SONRA çağrılır; ayrı kısa `BEGIN IMMEDIATE … COMMIT` işlemi açar (§20.5).
    * Aynı principal 10 dk içinde 50'yi aşarsa sonraki redler tek `deniedBurst` özet satırına toplanır. Satır yazılmadıysa null.
    */
   appendDenied(input: DeniedInput): SealedAudit | null {
     if (this.db.inTransaction) throw new Error('AuditService.appendDenied açık işlem dışında çağrılmalı (ayrı işlem, §20.5)')
-    const { deny, ...rest } = input
     const actor = actorFields(input.principal).actorId
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const now = this.clock.nowIso()
-      const state = this.bursts.get(actor)
-      const burstOpen = state !== undefined && Date.parse(now) - state.windowStart <= 10 * 60 * 1000
-      const recent = (
-        this.db.prepare("SELECT at FROM audit_event WHERE actor_id = ? AND result = 'denied' AND action <> 'deniedBurst' ORDER BY seq DESC LIMIT 60").all(actor) as Array<{ at: string }>
-      ).map((r) => r.at)
-      let out: SealedAudit | null = null
-      if (burstOpen || burstDecision(recent, now) === 'summarize') {
-        const st = state && burstOpen ? state : { windowStart: Date.parse(now), suppressed: 0, rowWritten: false }
-        st.suppressed++
-        this.bursts.set(actor, st)
-        if (!st.rowWritten) {
-          st.rowWritten = true
-          out = this.insertSealed(
-            buildAuditRecord(
-              { principal: input.principal, action: 'deniedBurst', recordType: 'audit', recordId: actor, result: 'denied', reason: 'denied_burst', summary: `Çok sayıda red: ${actor}`, payload: { threshold: 50, windowMinutes: 10 }, requestId: input.requestId ?? null },
-              this.clock,
-              this.ids,
-            ),
-          )
-        } else {
-          this.log?.warn({ actor, suppressed: st.suppressed }, 'denied burst: audit row suppressed')
-        }
-      } else {
-        if (state) this.writeBurstSummary(actor, state)
-        this.bursts.delete(actor)
-        out = this.insertSealed(buildAuditRecord({ ...rest, result: 'denied', reason: deny.reason, payload: denialPayload(deny) }, this.clock, this.ids))
-      }
+      const recent = (this.db.prepare(RECENT_DENIALS).all(actor) as Array<{ at: string }>).map((r) => r.at)
+      const plan = this.planDenial(input, actor, this.bursts.get(actor), now, recent)
+      if (plan.summary) this.insertSealed(plan.summary)
+      const out = plan.row ? this.insertSealed(plan.row) : null
       this.db.exec('COMMIT')
+      this.setBurst(actor, plan.next)
       return out
     } catch (e) {
       if (this.db.inTransaction) this.db.exec('ROLLBACK')
       throw e
     }
+  }
+
+  /** `appendDenied`'in async ikizi; `aux`: reddin kendisi yüzünden yeniden denetim koşup ret kaydı kaybolmaz. */
+  async appendDeniedAsync(input: DeniedInput): Promise<SealedAudit | null> {
+    const db = asyncOf(this.db)
+    if (db.inTx()) throw new Error('AuditService.appendDeniedAsync açık işlem dışında çağrılmalı (ayrı işlem, §20.5)')
+    const actor = actorFields(input.principal).actorId
+    let undo: (() => void) | null = null
+    try {
+      return await db.tx(
+        async () => {
+          const now = this.clock.nowIso()
+          const recent = ((await db.all(RECENT_DENIALS, [actor])) as Array<{ at: string }>).map((r) => r.at)
+          const before = this.bursts.get(actor)
+          const plan = this.planDenial(input, actor, before, now, recent)
+          if (plan.summary) await this.insertSealedAsync(plan.summary)
+          const out = plan.row ? await this.insertSealedAsync(plan.row) : null
+          this.setBurst(actor, plan.next)
+          undo = () => this.setBurst(actor, before ?? null)
+          return out
+        },
+        { aux: true },
+      )
+    } catch (e) {
+      // COMMIT düştüyse bastırılan sayı kaybolmasın.
+      ;(undo as (() => void) | null)?.()
+      throw e
+    }
+  }
+
+  private setBurst(actor: string, state: BurstState | null): void {
+    if (state) this.bursts.set(actor, state)
+    else this.bursts.delete(actor)
+  }
+
+  private planDenial(input: DeniedInput, actor: string, state: BurstState | undefined, now: string, recent: string[]): DenialPlan {
+    const { deny, ...rest } = input
+    const burstOpen = state !== undefined && Date.parse(now) - state.windowStart <= 10 * 60 * 1000
+    if (burstOpen || burstDecision(recent, now) === 'summarize') {
+      const next = state && burstOpen ? { ...state } : { windowStart: Date.parse(now), suppressed: 0, rowWritten: false }
+      next.suppressed++
+      if (next.rowWritten) {
+        this.log?.warn({ actor, suppressed: next.suppressed }, 'denied burst: audit row suppressed')
+        return { summary: null, row: null, next }
+      }
+      next.rowWritten = true
+      const row = buildAuditRecord(
+        { principal: input.principal, action: 'deniedBurst', recordType: 'audit', recordId: actor, result: 'denied', reason: 'denied_burst', summary: `Çok sayıda red: ${actor}`, payload: { threshold: 50, windowMinutes: 10 }, requestId: input.requestId ?? null },
+        this.clock,
+        this.ids,
+      )
+      return { summary: null, row, next }
+    }
+    const summary = state ? this.burstSummary(actor, state) : null
+    return { summary, row: buildAuditRecord({ ...rest, result: 'denied', reason: deny.reason, payload: denialPayload(deny) }, this.clock, this.ids), next: null }
   }
 
   /** Süresi dolmuş seli kapatan özet satırı (`deniedBurst`, sayım); saatlik temizlik işi çağırır. */
@@ -218,7 +300,7 @@ export class AuditService {
       if (st.suppressed <= 1) continue
       this.db.exec('BEGIN IMMEDIATE')
       try {
-        this.writeBurstSummary(actor, st)
+        this.insertSealed(this.burstSummary(actor, st)!)
         this.db.exec('COMMIT')
         written++
       } catch (e) {
@@ -229,15 +311,13 @@ export class AuditService {
     return written
   }
 
-  /** Sel penceresi kapanınca bastırılan redlerin sayısını tek satırda yazar (çağıranın işleminde). */
-  private writeBurstSummary(actor: string, st: BurstState): void {
-    if (st.suppressed <= 1) return
-    this.insertSealed(
-      buildAuditRecord(
-        { principal: { kind: 'system', job: 'audit' }, action: 'deniedBurst', recordType: 'audit', recordId: actor, result: 'denied', reason: 'denied_burst_summary', summary: `Red seli özeti: ${actor}`, payload: { count: st.suppressed } },
-        this.clock,
-        this.ids,
-      ),
+  /** Sel penceresi kapanınca bastırılan redlerin sayısını taşıyan tek satır; bastırılan yoksa null. */
+  private burstSummary(actor: string, st: BurstState): AuditRecord | null {
+    if (st.suppressed <= 1) return null
+    return buildAuditRecord(
+      { principal: { kind: 'system', job: 'audit' }, action: 'deniedBurst', recordType: 'audit', recordId: actor, result: 'denied', reason: 'denied_burst_summary', summary: `Red seli özeti: ${actor}`, payload: { count: st.suppressed } },
+      this.clock,
+      this.ids,
     )
   }
 
@@ -245,6 +325,13 @@ export class AuditService {
   recordAnchor(row: Pick<SealedAudit, 'seq' | 'hash' | 'at' | 'id'>, kind: AnchorKind, eventId: string = row.id): void {
     if (!this.db.inTransaction) throw new Error('recordAnchor bir işlem içinde çağrılmalı')
     this.insAnchor.run(eventId, row.seq, row.hash, row.at, kind)
+    this.scheduleFlush()
+  }
+
+  async recordAnchorAsync(row: Pick<SealedAudit, 'seq' | 'hash' | 'at' | 'id'>, kind: AnchorKind, eventId: string = row.id): Promise<void> {
+    const db = asyncOf(this.db)
+    if (!db.inTx()) throw new Error('recordAnchorAsync bir işlem içinde çağrılmalı')
+    await db.run(INSERT_ANCHOR, [eventId, row.seq, row.hash, row.at, kind])
     this.scheduleFlush()
   }
 
@@ -267,40 +354,56 @@ export class AuditService {
   /** Bekleyen çapaları spool'a yazar; yazılamayan satır bekler, sonraki çağrıda yeniden denenir. Yazılan sayıyı döner. */
   flushAnchors(): number {
     if (!this.spool || this.db.inTransaction) return 0
-    const pending = this.selPending.all() as Array<{ event_id: string; seq: number; hash: string; at: string; kind: AnchorKind }>
     let n = 0
-    for (const p of pending) {
-      try {
-        this.spool.write({ seq: p.seq, hash: p.hash, at: p.at, kind: p.kind, event_id: p.event_id })
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code
-        if (code === 'ANCHOR_ENTRY_INVALID') {
-          this.log?.error({ err: e, seq: p.seq }, 'anchor spool entry refused by allowlist')
-          continue // izin listesi dışı satır diğerlerini tıkamaz; işaretlenmez
-        }
-        if (code !== 'EEXIST') {
-          this.log?.error({ err: e, seq: p.seq }, 'anchor spool write failed; will retry')
-          break
-        }
-        // EEXIST: dosya zaten yazılmış (önceki deneme yarıda kalmış); işaretle.
-      }
+    for (const p of this.selPending.all() as PendingAnchor[]) {
+      const state = this.spoolOne(p)
+      if (state === 'stop') break
+      if (state === 'skip') continue
       this.markSpooled.run(this.clock.nowIso(), p.event_id)
       n++
     }
     return n
   }
 
+  async flushAnchorsAsync(): Promise<number> {
+    const db = asyncOf(this.db)
+    if (!this.spool || db.inTx()) return 0
+    let n = 0
+    for (const p of (await db.all(SELECT_PENDING)) as PendingAnchor[]) {
+      const state = this.spoolOne(p)
+      if (state === 'stop') break
+      if (state === 'skip') continue
+      await db.run(MARK_SPOOLED, [this.clock.nowIso(), p.event_id])
+      n++
+    }
+    return n
+  }
+
+  /** `done`: spool'da (yeni ya da önceden) · `skip`: reddedildi, işaretlenmez · `stop`: yazılamadı, sonra yeniden denenir. */
+  private spoolOne(p: PendingAnchor): 'done' | 'skip' | 'stop' {
+    try {
+      this.spool!.write({ seq: p.seq, hash: p.hash, at: p.at, kind: p.kind, event_id: p.event_id })
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === 'ANCHOR_ENTRY_INVALID') {
+        this.log?.error({ err: e, seq: p.seq }, 'anchor spool entry refused by allowlist')
+        return 'skip' // izin listesi dışı satır diğerlerini tıkamaz
+      }
+      if (code !== 'EEXIST') {
+        this.log?.error({ err: e, seq: p.seq }, 'anchor spool write failed; will retry')
+        return 'stop'
+      }
+      // EEXIST: dosya zaten yazılmış (önceki deneme yarıda kalmış); işaretlenir.
+    }
+    return 'done'
+  }
+
   private scheduleFlush(): void {
     if (!this.spool || this.flushScheduled) return
     this.flushScheduled = true
     const tick = (): void => {
-      if (this.db.inTransaction) return void setImmediate(tick)
       this.flushScheduled = false
-      try {
-        this.flushAnchors()
-      } catch (e) {
-        this.log?.error({ err: e }, 'anchor flush failed')
-      }
+      runInContext({ kind: 'system', name: 'audit' }, () => this.flushAnchorsAsync()).catch((e: unknown) => this.log?.error({ err: e }, 'anchor flush failed'))
     }
     // İşlemden kurulan zamanlayıcı kapanmış işlemin bağlamını miras almasın (spec-0031 K6).
     detached(this.db, () => setImmediate(tick))

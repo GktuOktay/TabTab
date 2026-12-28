@@ -5,7 +5,7 @@ import { AppError } from '../../src/http/problem.js'
 import { declareAuthority, runInContext, type Authority } from '../../src/db/async.js'
 import { identityEnv } from '../auth/env.js'
 import { memoryLogger } from '../helpers.js'
-import { addApiRoutes, holdLock, queued, tempDb, until } from './testdb.js'
+import { addApiRoutes, anchorsSpooled, holdLock, queued, tempDb, until } from './testdb.js'
 
 // Yazma sırası (spec-0031 R-3, AC-3, Ek G "Sıra").
 
@@ -46,6 +46,7 @@ async function httpEnv() {
   cleanups.push(e.close)
   await e.seedAdmin()
   const { session } = await e.enroll()
+  await anchorsSpooled(e.db)
   await e.app.listen({ port: 0, host: '127.0.0.1' })
   return { e, session, port: (e.app.server.address() as AddressInfo).port, rows: () => (e.db.prepare('SELECT v FROM t ORDER BY id').all() as Array<{ v: string }>).map((r) => r.v) }
 }

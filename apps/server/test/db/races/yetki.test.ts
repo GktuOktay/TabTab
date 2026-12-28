@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { defineTool, type ToolDef } from '../../../src/mcp/registry.js'
 import { TOOLS } from '../../../src/mcp/tools/index.js'
 import { identityEnv, type Env, type Session } from '../../auth/env.js'
-import { addApiRoutes, holdLock, queued, until } from '../testdb.js'
+import { addApiRoutes, anchorsSpooled, holdLock, queued, until } from '../testdb.js'
 
 // Y13 (spec-0031 Ek B): yazma sırada beklerken yetki düşer ya da bakım açılır; en dış işlemin ilk komutu yetkiyi yeniden okur.
 
@@ -63,6 +63,7 @@ beforeAll(async () => {
   mcpUrl = `http://127.0.0.1:${(e.app.server.address() as AddressInfo).port}/mcp`
   // `last_used_at` ve `last_seen_at` dakikada bir yazılır: kilit tutulurken senkron yazma kalmasın.
   expect((await e.req('GET', '/projects', { headers: bearer() })).statusCode).toBe(200)
+  await anchorsSpooled(e.db)
 })
 afterAll(async () => {
   tools.length = toolCount
