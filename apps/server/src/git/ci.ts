@@ -5,6 +5,7 @@ import type { WriteCtx } from '../core/tx.js'
 import type { Written } from '../core/tx.js'
 import { bumpRow, placeholders } from '../core/rowops.js'
 import { Scope, isProjectArchived } from '../core/scope.js'
+import { contains, insertOrder } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
 import { mustProject } from '../work/common.js'
 import type { CiFetcher, RawCheck } from './ports.js'
@@ -72,7 +73,7 @@ export class GitCiService {
          ON CONFLICT (project_id, sha, name) DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, url = excluded.url, updated_at = excluded.updated_at`,
       )
       for (const c of checks) up.run(projectId, sha, c.name, c.status, c.conclusion, c.url, now)
-      const link = this.d.db.prepare('INSERT OR IGNORE INTO git_check_issue (project_id, sha, issue_id) VALUES (?, ?, ?)')
+      const link = this.d.db.prepare('INSERT INTO git_check_issue (project_id, sha, issue_id) VALUES (?, ?, ?) ON CONFLICT (project_id, sha, issue_id) DO NOTHING')
       for (const id of issueIds) link.run(projectId, sha, id)
 
       const deliveries = this.refreshDeliveries(issueIds, now)
@@ -113,7 +114,7 @@ export class GitCiService {
       .prepare(
         `SELECT sha FROM git_check_issue WHERE project_id = ? AND issue_id = ?
          UNION SELECT c.sha FROM git_commit_issue ci JOIN git_commit c ON c.id = ci.commit_id WHERE ci.issue_id = ?
-         UNION SELECT p.head_sha FROM git_pull_request p JOIN issue i ON i.id = ? WHERE p.project_id = ? AND p.head_sha IS NOT NULL AND (instr(p.title, '[' || i.key || ']') > 0 OR instr(upper(p.head_branch), i.key) > 0)`,
+         UNION SELECT p.head_sha FROM git_pull_request p JOIN issue i ON i.id = ? WHERE p.project_id = ? AND p.head_sha IS NOT NULL AND (${contains('p.title', "'[' || i.key || ']'")} OR ${contains('upper(p.head_branch)', 'i.key')})`,
       )
       .all(projectId, issueId, issueId, issueId, projectId) as Array<{ sha: string | null }>
     return rows.map((r) => r.sha).filter((s): s is string => !!s)
@@ -127,7 +128,7 @@ export class GitCiService {
   private issueCi(projectId: string, issueId: string): { ci: Ci; sha: string | null; checks: CheckRow[] } {
     const shas = this.shasOf(projectId, issueId)
     if (shas.length === 0) return { ci: 'none', sha: null, checks: [] }
-    const top = this.d.db.prepare(`SELECT sha, MAX(updated_at) AS m, MAX(rowid) AS r FROM git_check_run WHERE project_id = ? AND sha IN (${placeholders(shas.length)}) GROUP BY sha ORDER BY m DESC, r DESC LIMIT 1`).get(projectId, ...shas) as { sha: string } | undefined
+    const top = this.d.db.prepare(`SELECT sha, MAX(updated_at) AS m, MAX(${insertOrder('git_check_run')}) AS r FROM git_check_run WHERE project_id = ? AND sha IN (${placeholders(shas.length)}) GROUP BY sha ORDER BY m DESC, r DESC LIMIT 1`).get(projectId, ...shas) as { sha: string } | undefined
     if (!top) return { ci: 'none', sha: null, checks: [] }
     const checks = this.checksOf(projectId, top.sha)
     return { ci: aggregateCi(checks), sha: top.sha, checks }
@@ -168,7 +169,7 @@ export class GitCiService {
 
   /** Yoklanacak sha'lar: işe bağlı son commit'ler ve açık PR başları. */
   private candidateShas(projectId: string): string[] {
-    const a = this.d.db.prepare('SELECT DISTINCT c.sha AS sha FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id WHERE c.project_id = ? ORDER BY c.authored_at DESC LIMIT 30').all(projectId) as Array<{ sha: string }>
+    const a = this.d.db.prepare(`SELECT c.sha AS sha FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id WHERE c.project_id = ? GROUP BY c.sha ORDER BY MAX(c.authored_at) DESC, MIN(${insertOrder('c')}) LIMIT 30`).all(projectId) as Array<{ sha: string }>
     const b = this.d.db.prepare("SELECT head_sha AS sha FROM git_pull_request WHERE project_id = ? AND state = 'open' AND head_sha IS NOT NULL LIMIT 20").all(projectId) as Array<{ sha: string }>
     return [...new Set([...a, ...b].map((x) => x.sha))]
   }

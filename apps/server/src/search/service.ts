@@ -4,6 +4,7 @@ import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
 import { namedScope } from '../work/named-scope.js'
 import type { WorkRepo } from '../work/repo.js'
+import { inList } from '../db/dialect.js'
 import { isOneChar, makeSnippet, markText, queryTerms } from './highlight.js'
 
 // FTS5 arama (spec-0003 S-7). Dizin yalnız (başlık, gövde) tutar; görünürlük ve proje kapsamı HER sorguda kaynak tablodan
@@ -254,7 +255,7 @@ export class SearchService {
       if (!ranks.size) continue
       const d = DEFS[f.type]
       const rows = this.db
-        .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM json_each(?) j CROSS JOIN search_doc sd ON sd.id = j.value CROSS JOIN ${fromDoc(d)} WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
+        .prepare(`SELECT sd.id AS doc, ${d.date} AS date FROM ${inList('?')} j CROSS JOIN search_doc sd ON sd.id = j.value CROSS JOIN ${fromDoc(d)} WHERE ${f.sql} ORDER BY ${d.date} DESC, t.id LIMIT ?`)
         .all(JSON.stringify([...ranks.keys()]), ...f.params, this.cap + 1) as Array<{ doc: number; date: string }>
       out.set(f.type, this.pick(f.type, rows, ranks))
     }

@@ -9,6 +9,7 @@ import { assertCursorShape, type NeighborIds } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import { namedScope } from '../work/named-scope.js'
 import { DSORT, QSORT } from '../questions/repo.js'
+import { insertOrder } from '../db/dialect.js'
 
 // WP-18 kalanları: özet uçları. Sayılar SQL COUNT/GROUP BY; görünürlük ve proje kapsamı her sorguda `Scope` ile uygulanır.
 
@@ -86,7 +87,7 @@ export class SummaryService {
     const byPhase = (sql: string, a: string, ...extra: Array<string | number>) => new Map(this.all<{ ph: string } & Record<string, number>>(sql, scope.where(cols(a)), ...extra).map((r) => [r.ph, r]))
     const wps = byPhase('SELECT w.phase_id AS ph, COUNT(*) AS c FROM work_package w WHERE w.archived_at IS NULL AND w.phase_id IS NOT NULL AND {w} GROUP BY w.phase_id', 'w')
     const iss = byPhase(
-      `SELECT i.phase_id AS ph, COUNT(*) AS t, SUM(i.status = 'done') AS d, SUM(i.status NOT IN ('done','canceled') AND i.due IS NOT NULL AND i.due < ?) AS o FROM issue i WHERE i.archived_at IS NULL AND i.phase_id IS NOT NULL AND {w} GROUP BY i.phase_id`,
+      `SELECT i.phase_id AS ph, COUNT(*) AS t, SUM(CASE WHEN i.status = 'done' THEN 1 ELSE 0 END) AS d, SUM(CASE WHEN i.status NOT IN ('done','canceled') AND i.due IS NOT NULL AND i.due < ? THEN 1 ELSE 0 END) AS o FROM issue i WHERE i.archived_at IS NULL AND i.phase_id IS NOT NULL AND {w} GROUP BY i.phase_id`,
       'i',
       today,
     )
@@ -106,7 +107,7 @@ export class SummaryService {
     const groups: Groups = emptyGroups()
     for (const r of this.all<{ g: keyof Groups; c: number }>(`SELECT ${GROUP_CASE('i')} AS g, COUNT(*) AS c FROM issue i WHERE i.archived_at IS NULL AND {w} GROUP BY g`, scope.where(cols('i')))) groups[r.g] = r.c
     const st = one<{ mine: number | null; blocked: number | null; overdue: number | null }>(
-      `SELECT SUM(i.status NOT IN ('done','canceled') AND i.assignee = 'ceo') AS mine, SUM(i.status = 'blocked') AS blocked, SUM(i.status NOT IN ('done','canceled') AND i.due IS NOT NULL AND i.due < ?) AS overdue FROM issue i WHERE i.archived_at IS NULL AND {w}`,
+      `SELECT SUM(CASE WHEN i.status NOT IN ('done','canceled') AND i.assignee = 'ceo' THEN 1 ELSE 0 END) AS mine, SUM(CASE WHEN i.status = 'blocked' THEN 1 ELSE 0 END) AS blocked, SUM(CASE WHEN i.status NOT IN ('done','canceled') AND i.due IS NOT NULL AND i.due < ? THEN 1 ELSE 0 END) AS overdue FROM issue i WHERE i.archived_at IS NULL AND {w}`,
       'i',
       today,
     )
@@ -123,7 +124,7 @@ export class SummaryService {
 
   private cycleCounts(scope: Scope, cycleId: string): { done: number; total: number } {
     const w = scope.where(cols('i'))
-    const r = this.d.db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(i.status = 'done'), 0) AS done FROM issue i WHERE i.cycle_id = ? AND i.archived_at IS NULL AND ${w.sql}`).get(cycleId, ...w.params) as { total: number; done: number }
+    const r = this.d.db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN i.status = 'done' THEN 1 ELSE 0 END), 0) AS done FROM issue i WHERE i.cycle_id = ? AND i.archived_at IS NULL AND ${w.sql}`).get(cycleId, ...w.params) as { total: number; done: number }
     return { done: r.done, total: r.total }
   }
 
@@ -133,8 +134,8 @@ export class SummaryService {
     const w = scope.where(cols('i'))
     const sql =
       kind === 'cycle'
-        ? `SELECT i.cycle_id AS wid, ${GROUP_CASE('i')} AS g, i.status = 'done' AS dn, COUNT(*) AS c FROM issue i WHERE i.cycle_id IS NOT NULL AND i.archived_at IS NULL AND ${w.sql} GROUP BY i.cycle_id, g, dn`
-        : `SELECT im.module_id AS wid, ${GROUP_CASE('i')} AS g, i.status = 'done' AS dn, COUNT(*) AS c FROM issue_module im JOIN issue i ON i.id = im.issue_id WHERE i.archived_at IS NULL AND ${w.sql} GROUP BY im.module_id, g, dn`
+        ? `SELECT i.cycle_id AS wid, ${GROUP_CASE('i')} AS g, CASE WHEN i.status = 'done' THEN 1 ELSE 0 END AS dn, COUNT(*) AS c FROM issue i WHERE i.cycle_id IS NOT NULL AND i.archived_at IS NULL AND ${w.sql} GROUP BY i.cycle_id, g, dn`
+        : `SELECT im.module_id AS wid, ${GROUP_CASE('i')} AS g, CASE WHEN i.status = 'done' THEN 1 ELSE 0 END AS dn, COUNT(*) AS c FROM issue_module im JOIN issue i ON i.id = im.issue_id WHERE i.archived_at IS NULL AND ${w.sql} GROUP BY im.module_id, g, dn`
     const out = new Map<string, { id: string; total: number; live: number; done: number; groups: Groups }>()
     for (const r of this.d.db.prepare(sql).all(...w.params) as Array<{ wid: string; g: keyof Groups; dn: number; c: number }>) {
       const e = out.get(r.wid) ?? { id: r.wid, total: 0, live: 0, done: 0, groups: emptyGroups() }
@@ -224,7 +225,7 @@ export class SummaryService {
     const ph = ids.map(() => '?').join(',')
     for (const [kind, table] of tables) {
       const w = scope.where(cols('t'))
-      const rows = this.d.db.prepare(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis, (t.project_id IN (SELECT id FROM project WHERE archived_at IS NOT NULL)) AS arch FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`).all(...ids, ...ids, ...w.params) as Array<{ id: string; key: string; title: string; pid: string; vis: string; arch: number }>
+      const rows = this.d.db.prepare(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis, CASE WHEN t.project_id IN (SELECT id FROM project WHERE archived_at IS NOT NULL) THEN 1 ELSE 0 END AS arch FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`).all(...ids, ...ids, ...w.params) as Array<{ id: string; key: string; title: string; pid: string; vis: string; arch: number }>
       for (const r of rows) for (const input of [r.id, r.key]) if (ids.includes(input) && !found.has(input)) found.set(input, { id: r.id, key: r.key, title: r.title, kind, projectId: r.pid, visibility: r.vis, archived: r.arch === 1 })
     }
     return { items: ids.flatMap((i) => (found.has(i) ? [found.get(i)!] : [])).map(({ archived, ...x }) => (archived ? { ...x, archived: true } : x)) }
@@ -239,7 +240,7 @@ export class SummaryService {
     if (!d) throw notFound()
     const scope = this.recordScope(p, d.pid)
     const wi = scope.where(cols('i'))
-    const linked = this.d.db.prepare(`SELECT i.id, i.key, i.title FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id = ? AND i.archived_at IS NULL AND ${wi.sql} ORDER BY di.rowid`).all(d.id, ...wi.params) as Array<{ id: string; key: string; title: string }>
+    const linked = this.d.db.prepare(`SELECT i.id, i.key, i.title FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id = ? AND i.archived_at IS NULL AND ${wi.sql} ORDER BY ${insertOrder('di')}`).all(d.id, ...wi.params) as Array<{ id: string; key: string; title: string }>
     const issues =
       linked.length || !d.ph
         ? linked
@@ -249,7 +250,7 @@ export class SummaryService {
     let evidence: string[] = []
     if (!scope.customer) {
       const wp = scope.where(cols('r'))
-      evidence = (this.d.db.prepare(`SELECT r.attachments FROM report r WHERE r.project_id = ? AND r.phase_id IS ? AND ${wp.sql} ORDER BY r.created_at`).all(d.pid, d.ph, ...wp.params) as Array<{ attachments: string }>).flatMap((r) => JSON.parse(r.attachments) as string[])
+      evidence = (this.d.db.prepare(`SELECT r.attachments FROM report r WHERE r.project_id = ? AND r.phase_id IS NOT DISTINCT FROM ? AND ${wp.sql} ORDER BY r.created_at`).all(d.pid, d.ph, ...wp.params) as Array<{ attachments: string }>).flatMap((r) => JSON.parse(r.attachments) as string[])
     }
     return { issues, requirements, evidence }
   }

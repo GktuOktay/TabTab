@@ -55,7 +55,7 @@ export class DigestService {
   thisWeek() {
     const w = this.currentWeek()
     const data = this.data(w)
-    const latest = this.d.db.prepare("SELECT id, key, period_key AS week, created_at AS createdAt FROM report WHERE kind = 'haftalik_ozet' AND archived_at IS NULL ORDER BY period_key DESC LIMIT 1").get() as { id: string; key: string; week: string; createdAt: string } | undefined
+    const latest = this.d.db.prepare("SELECT id, key, period_key AS week, created_at AS \"createdAt\" FROM report WHERE kind = 'haftalik_ozet' AND archived_at IS NULL ORDER BY period_key DESC NULLS LAST LIMIT 1").get() as { id: string; key: string; week: string; createdAt: string } | undefined
     return { week: data.week, from: data.from, to: data.to, counts: countsOf(data), latest: latest ?? null }
   }
 
