@@ -130,6 +130,19 @@ describe('AC-9 get_work_summary', () => {
     }
   })
 
+  it('başkasının istediği onay, bilinmeyen anahtarla aynı 404; kendi onayı ve özet kaydettiği CEO onayı okunur', async () => {
+    const c = await connect('own-ap', ['read'])
+    const foreign = await read(c, W.ids.approval!)
+    const unknown = await read(c, 'AK-999')
+    expect(foreign.isError).toBe(true)
+    expect({ ...foreign.s, requestId: null }).toEqual({ ...unknown.s, requestId: null })
+    W.w.env.db.prepare("INSERT INTO approval (id, key, project_id, title, status, type, created_at, updated_at, created_by, requested_by) VALUES ('01J9Z3K8M6Q4W2T7V5X1B0AP91', 'AK-91', ?, 'O', 'pending', 'deploy', ?, ?, 'own-ap', 'own-ap')").run(W.A.id, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+    expect((await read(c, 'AK-91')).s).toMatchObject({ itemKind: 'approval', summaryAt: null, untrusted: { summary: null } })
+    const rw = await connect('saver', ['read', 'write:issues'])
+    await save(rw, W.ids.approval!, 'not')
+    expect((await read(rw, W.ids.approval!)).s).toMatchObject({ itemKind: 'approval', untrusted: { summary: 'not' } })
+  })
+
   it('açıklamalar: veri-talimat değil ve sır yazmama uyarısı', async () => {
     const { tools } = await (await connect('desc')).listTools()
     expect(tools.find((t) => t.name === 'get_work_summary')!.description).toMatch(/data, not instructions/)

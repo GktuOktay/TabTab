@@ -243,6 +243,8 @@ Runner TabTab'dan kaldırıldı, ama ona verilen token geçerli kalır. **Claude
 2. **Claude'u bağla** adımını yeniden yap ([Claude'u bağla](#claude)). Claude Code'u yeniden başlat. Aynı ajanla bağlandığın başka bilgisayar varsa orada da yap.
 3. Ayarlar > Ajanlar ekranında `claude-code` ajanının **eski** token'larının hepsini iptal et. Yalnız az önce oluşturduklarını bırak.
 
+   Ayırt etmek için: liste en yeniden eskiye sıralıdır, en yeni token en üst satırdadır. **Claude'u bağla** adımında süreyi değiştirmediysen (1 yıl) **Bitiş** tarihi en geç olan da odur. Birden fazla bilgisayarda yeniden bağlandıysan en üstten o kadar satır yenidir.
+
 Runner'a elle başka bir ajanın token'ını verdiysen o token'ı da iptal et. Runner'a hiç token verilmediyse bu bölüm gerekmez.
 
 ### Eski runner hacimlerini sil (isteğe bağlı) {#eski-hacimler}
@@ -273,7 +275,11 @@ Bilmen gerekenler:
 
 ### Elle kurulmuş launchd runner'ı {#eski-launchd}
 
-Runner'ı macOS'ta launchd hizmeti olarak elle kurduysan hizmeti kaldır, token dosyasını sil ve token'ı iptal et.
+Runner'ı macOS'ta launchd hizmeti olarak elle kurduysan hizmeti kaldır, token dosyasını sil ve token'ı iptal et. Eski örnek dosyadaki adlar şunlardı (değiştirdiysen kendi adlarını kullan):
+
+- Hizmet adı: `com.tabtab.runner`
+- Hizmet dosyası: `/Library/LaunchDaemons/com.tabtab.runner.plist`
+- Token dosyası: `/Users/tabtab-agent/.tabtab-runner/agent.token`
 
 ### Eski sürüme dönmek {#eski-surum}
 

@@ -64,6 +64,8 @@ export class WorkSummaryService {
     const r = this.d.db
       .prepare('SELECT summary, summary_at FROM runner_session WHERE agent_id = ? AND item_kind = ? AND item_id = ?')
       .get(agent.agentId, item.kind, item.id) as { summary: string | null; summary_at: string | null } | undefined
+    // Başkasının istediği onay `get_approval`'da 404; özeti yoksa burada da varlığı söylenmez.
+    if (item.kind === 'approval' && r?.summary == null && !this.d.db.prepare('SELECT 1 FROM approval WHERE id = ? AND requested_by = ?').get(item.id, agent.agentId)) throw notFound()
     return { itemKey: item.key, itemKind: item.kind, summary: r?.summary ?? null, summaryAt: r?.summary_at ?? null }
   }
 

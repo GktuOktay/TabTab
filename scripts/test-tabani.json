@@ -173,7 +173,7 @@
     "apps/server/test/planning/planning.test.ts": 8,
     "apps/server/test/plans/plans.test.ts": 6,
     "apps/server/test/proxy-guard.test.ts": 14,
-    "apps/server/test/questions/related-to.test.ts": 2,
+    "apps/server/test/questions/related-to.test.ts": 3,
     "apps/server/test/records/agent-forbidden.test.ts": 3,
     "apps/server/test/records/gate-report-hash.test.ts": 4,
     "apps/server/test/records/if-match-matrix.test.ts": 4,
@@ -188,7 +188,7 @@
     "apps/server/test/schedules/schedules.test.ts": 6,
     "apps/server/test/setup/claude-connect.test.ts": 15,
     "apps/server/test/setup/setup.test.ts": 14,
-    "apps/server/test/summaries/summaries.test.ts": 8,
+    "apps/server/test/summaries/summaries.test.ts": 9,
     "apps/server/test/transfer/answer-seq.test.ts": 3,
     "apps/server/test/transfer/http.test.ts": 2,
     "apps/server/test/transfer/import-limit.test.ts": 7,
@@ -360,5 +360,5 @@
     "packages/domain/test/rules-specs.test.ts": 27,
     "packages/domain/test/sortkey.test.ts": 4
   },
-  "currentTotal": 2670
+  "currentTotal": 2672
 }

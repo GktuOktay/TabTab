@@ -38,4 +38,13 @@ describe('soru relatedTo', () => {
     expect((await ask(a, sr.id, 'x', { relatedTo: 'SR-999' })).status).toBe(422)
     expect((await ask(a, sr.id, 'y', { relatedTo: other.key })).status).toBe(422)
   })
+
+  it('arşivlenmiş iş relatedTo olamaz: 422', async () => {
+    m = await mcpEnv()
+    const sr = await m.project('SR')
+    const a = await m.agent('dev-a', ALL_SCOPES)
+    const old = await m.issue(sr.id, { title: 'Eski', status: 'todo' })
+    m.env.db.prepare('UPDATE issue SET archived_at = ? WHERE id = ?').run(new Date().toISOString(), old.id)
+    expect((await ask(a, sr.id, 'x', { relatedTo: old.key })).status).toBe(422)
+  })
 })

@@ -251,6 +251,6 @@ Sırasında
 Bitişte
 - [ ] `create_report` (≤ 25 satır: yapılan, kanıt, sıradaki, engeller)
 - [ ] `move_issue` (review/done) ve gerekiyorsa `create_delivery`
-- [ ] `save_work_summary` (≤ 3200 karakter)
+- [ ] `save_work_summary` (≤ 3200 karakter) (`write:issues` kapsamın varsa)
 - [ ] `release_claim`; dal `develop`'a gidecek, `main`'e değil
 - [ ] CEO'yu gereksiz uyandıran ikinci mesaj yok
