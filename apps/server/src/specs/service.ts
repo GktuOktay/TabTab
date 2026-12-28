@@ -389,15 +389,15 @@ export class SpecService {
 
   /* ===================== değişiklik isteği ve ret (K-9, K-10) ===================== */
 
-  async requestChange(ctx: WriteCtx, ref: string, input: { reason: string }, match: IfMatch | null): Promise<Written<{ row: SpecRow; view: SpecView }>> {
-    return this.decide(ctx, ref, input.reason, match, 'request')
+  async requestChange(ctx: WriteCtx, ref: string, input: { reason: string }, match: IfMatch | null, approval?: { id: string; match: IfMatch }): Promise<Written<{ row: SpecRow; view: SpecView }>> {
+    return this.decide(ctx, ref, input.reason, match, 'request', approval)
   }
 
   async reject(ctx: WriteCtx, ref: string, input: { reason: string }, match: IfMatch | null): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     return this.decide(ctx, ref, input.reason, match, 'reject')
   }
 
-  private async decide(ctx: WriteCtx, ref: string, reason: string, match: IfMatch | null, kind: 'request' | 'reject'): Promise<Written<{ row: SpecRow; view: SpecView }>> {
+  private async decide(ctx: WriteCtx, ref: string, reason: string, match: IfMatch | null, kind: 'request' | 'reject', approval?: { id: string; match: IfMatch }): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { specs, repo } = this
     const { clock, ids } = this.d
     const w = await this.d.uow.writeAsync(ctx, async (tx) => {
@@ -405,6 +405,12 @@ export class SpecService {
       if (!cur) throw notFound()
       await guardProjectWriteAsync(repo, cur.project_id)
       if (match) assertMatch(match, cur)
+      // Onay kutusundan gelen ret: karara bağlanan onay, yazma bağlantısında yeniden okunur.
+      if (approval) {
+        const ap = (await specs.rawApproval(approval.id))!
+        assertMatch(approval.match, ap)
+        if (ap.status !== 'pending' || ap.version_n !== cur.current_version) throw ruleViolation('approval_stale', `${ap.key} artık güncel değil.`)
+      }
       const dom = toDomain(await loadAggAsync(specs, cur))
       const approvals = await pendingSignApprovals(specs, cur.id)
       const plan = unwrap(kind === 'request' ? planRequestChange(dom, reason, ctx.principal, approvals) : planReject(dom, reason, ctx.principal, approvals))

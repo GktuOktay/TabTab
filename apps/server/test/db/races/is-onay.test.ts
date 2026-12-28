@@ -136,6 +136,24 @@ describe('onay kararı ve imza', () => {
     expect(audits('decideApproval')).toBe(1)
   })
 
+  it('onay kutusundan ret, sırada öne geçen yeni sürümü geri almaz', async () => {
+    const { spec, etag } = await awaiting()
+    const old = w.env.db.prepare("SELECT id, version rowVersion FROM approval WHERE status = 'pending'").get() as Json
+    await anchorsSpooled(w.env.db)
+    const lock = holdLock(w.env.path)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const newer = w.ceoMatch('POST', `/specs/${spec.id}/versions`, etag, { body: 'yeni gövde', note: 'not' })
+    await until(() => queued(w.env.adb) === 1, 4_000)
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const rejection = w.ceoMatch('POST', `/approvals/${old.id}/decide`, `W/"${old.id}:${old.rowVersion}"`, { decision: 'rejected', note: 'hayır' })
+    await until(() => queued(w.env.adb) === 2, 4_000).finally(() => lock.release())
+    expect((await newer).statusCode).toBe(201)
+    expect((await rejection).statusCode).toBe(412)
+    expect(w.env.db.prepare('SELECT status, current_version v FROM spec').get()).toEqual({ status: 'awaiting_signature', v: 2 })
+    expect(count("approval WHERE status = 'pending' AND version_n = 2")).toBe(1)
+    expect(audits('requestSpecChange')).toBe(0)
+  })
+
   it('Y16: 10 imza: 1 imza, 1 denetim kaydı', async () => {
     const { spec, etag } = await awaiting()
     const codes = await together(10, () => w.ceoMatch('POST', `/specs/${spec.id}/sign`, etag, { versionN: 1, bodyHash: spec.bodyHash }))
