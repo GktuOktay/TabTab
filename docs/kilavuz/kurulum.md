@@ -229,9 +229,14 @@ Kontrol et. Yalnız başlık satırı çıkmalı, altında konteyner olmamalı:
 docker ps -a --filter label=com.docker.compose.project=tabtab-single --filter label=com.docker.compose.service=runner
 ```
 
-Bir konteyner çıkarsa güncelleme komutunu `--remove-orphans` ile yeniden çalıştır.
+Bir konteyner çıkarsa güncelleme komutunu `--remove-orphans` ile yeniden çalıştır. Yine çıkarsa ilk sütundaki kimlikle kaldır: `docker rm -f <kimlik>`. Hacimler silinmez.
 
 Verilerin silinmez. Güncelledikten hemen sonra yine yedek al (yukarıdaki `backup` komutu). Dosya adı `.full.age` ile bitmeli ve `UYARI` çıkmamalı.
+
+**Ajanların için iki değişiklik:**
+
+- `save_work_summary` artık `write:issues` izni ister. Ajanının token'ında bu izin yoksa Ayarlar > Ajanlar ekranından izni olan yeni bir token üret.
+- `get_agent_guide` aracı kalktı. Ajan dosyalarını projene kopyaladıysan bu aracı çağıran satırı sil.
 
 ### Eski token'ı iptal et (önerilir) {#eski-token}
 
@@ -249,7 +254,7 @@ Runner'a elle başka bir ajanın token'ını verdiysen o token'ı da iptal et. R
 
 ### Eski runner hacimlerini sil (isteğe bağlı) {#eski-hacimler}
 
-Bu bölüm token iptalinden ayrıdır; hacimleri saklasan da [eski token'ı iptal et](#eski-token). TabTab bu hacimleri kendiliğinden silmez. TabTab kayıtları bu hacimlerde değildir.
+Bu bölüm token iptalinden ayrıdır; hacimleri saklasan da [eski token'ı iptal et](#eski-token). TabTab bu hacimleri kendiliğinden silmez. TabTab'ın veritabanı ve dosyaları bu hacimlerde değildir; oturum geçmişinde kayıt metinlerinin kopyaları olabilir.
 
 Silmeden önce bak (salt okunur):
 
@@ -269,6 +274,7 @@ Bilmen gerekenler:
 - `runner-state` ajan token'ını tutar. Dosyayı silmek token'ı iptal etmez ([eski token'ı iptal et](#eski-token)).
 - `runner-home` Claude girişini tutar. Silmek girişi yalnız bu bilgisayardan kaldırır. Claude hesabının ayarlarından o oturumu da kapat.
 - `runner-home` git kimlik bilgisi de tutabilir. Tutuyorsa onu git sağlayıcında iptal et.
+- `runner-home` Claude'un oturum geçmişini de tutabilir. İçinde kayıt metinleri ve kod parçaları olabilir.
 - `.env` içinde `ANTHROPIC_API_KEY` varsa ve anahtarı başka yerde kullanmıyorsan Anthropic Console'da iptal et. Bu satırı ve `TABTAB_RUNNER_IMAGE` satırını `.env` dosyasından silebilirsin.
 - Hacimleri silmezsen bu sırlar diskte kalır. Hacimleri yedekleme ve paylaşma.
 - `docker compose down -v` bu üç hacmi artık silmez, çünkü tanımda yoklar.
