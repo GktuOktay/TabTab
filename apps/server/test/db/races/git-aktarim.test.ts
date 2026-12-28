@@ -2,13 +2,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { asyncOf } from '../../../src/db/async.js'
 import { GithubCiFetcher } from '../../../src/git/ci-github.js'
+import { GitRepo } from '../../../src/git/repo.js'
 import { gitBytes } from '../../../src/git/cli.js'
 import type { GitRun } from '../../../src/git/ports.js'
 import { PenpotClient } from '../../../src/penpot/client.js'
 import { git, gitEnv, type GitEnv } from '../../git/helpers.js'
 import { asSystem } from '../../helpers.js'
 import { body, etagOf, idemKey } from '../../work/env.js'
-import { anchorsSpooled, holdLock, queued, until } from '../testdb.js'
+import { anchorsSpooled, holdLock, queued, tempDb, until } from '../testdb.js'
 
 // spec-0031 Ek A: git yürütme ve eşitleme yarışları (Y15, Y18, Y21) ve dış çağrıların işlem dışında kalışı (AC-11).
 // Başka bağlantı yazma kilidini tutar, istek sıraya girer, kilit bırakılmadan önce durum değiştirilir.
@@ -228,5 +229,21 @@ describe('AC-11 git ve Penpot dış çağrıları işlem içinde hata verir', ()
   it('inspectRepo süreç başlatmaz: işlem içinden çağrılır', async () => {
     const { p, repo } = await setup()
     await expect(inTx(() => w.env.services.git.inspectRepo(repo, { branch: 'main', ignoreProject: p.id }))).resolves.toMatchObject({ ok: true })
+  })
+})
+
+describe('GitRepo.applySync', () => {
+  it('toplu eşitlemede bir satır düşerse hiçbiri yazılmaz', async () => {
+    const t = tempDb()
+    try {
+      t.db.pragma('foreign_keys = OFF')
+      const repo = new GitRepo(t.db)
+      let n = 0
+      const commit = { sha: 'a'.repeat(40), author: 'x', authoredAt: 'n', subject: 's', body: '', branch: 'main', issueKeys: [] }
+      await expect(asSystem(() => repo.applySync('p', 'n', () => `gm${++n}`, [commit], [{ name: 'main', headSha: null as unknown as string }]))).rejects.toThrow(/NOT NULL/)
+      expect(t.db.prepare('SELECT COUNT(*) AS c FROM git_commit').get()).toEqual({ c: 0 })
+    } finally {
+      t.cleanup()
+    }
   })
 })
