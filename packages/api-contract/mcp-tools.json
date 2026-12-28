@@ -1,14 +1,14 @@
 {
   "version": 1,
   "toolCount": 69,
-  "sha256": "51885fd2a7c50d8960039276ec38dc7835400de1d9a6a96b8480e0d984eba7ef",
-  "totalSchemaBytes": 125481,
+  "sha256": "e2c16dfe1bcf6df02ce03e30341bf9bd9680b49980d0e934c5097122ae7c9215",
+  "totalSchemaBytes": 125950,
   "tools": [
     {
       "name": "ack_answers",
       "readOnly": true,
       "inputSchemaSha": "65b09ea369307e390a214763012159ebdb4df14cd2a6b0f098a4feaa00abf2f9",
-      "schemaBytes": 709
+      "schemaBytes": 743
     },
     {
       "name": "answer_pin",
@@ -43,8 +43,8 @@
     {
       "name": "comment",
       "readOnly": false,
-      "inputSchemaSha": "9998009a2ada5e37a91297d8e5b2899f86f9266e401db47faba0aa8f1dfe81c9",
-      "schemaBytes": 816
+      "inputSchemaSha": "2e7963f2eff7326eb355e6c75112b863c47d48ef8e6113740a3eb9b7125b4436",
+      "schemaBytes": 1016
     },
     {
       "name": "create_delivery",
@@ -67,8 +67,8 @@
     {
       "name": "create_issue",
       "readOnly": false,
-      "inputSchemaSha": "ed8d688d9eb65dd3d0e6897a92614555984191643472c8b79e47a04f3e71c7d4",
-      "schemaBytes": 2245
+      "inputSchemaSha": "3241b1c2b8d7e97a376f532ff50ee35be46b86beb17f24cb3af33b8e98ac3c6a",
+      "schemaBytes": 2313
     },
     {
       "name": "create_project",
@@ -331,14 +331,14 @@
     {
       "name": "release_claim",
       "readOnly": false,
-      "inputSchemaSha": "4b87825ad9b7996074da20c4cc2b031b489117da8048720e325fe1bb371006b7",
-      "schemaBytes": 817
+      "inputSchemaSha": "2d3efaec5b92864d9b265f95c117a8eadc0ab94a6c35446663e50a1cf2dd0d0f",
+      "schemaBytes": 950
     },
     {
       "name": "renew_claim",
       "readOnly": false,
       "inputSchemaSha": "6ddfdb387d8f809a954bcf6538a335090fff39e86fbf728c192bdff8c4baf50e",
-      "schemaBytes": 797
+      "schemaBytes": 831
     },
     {
       "name": "reply_to_question",

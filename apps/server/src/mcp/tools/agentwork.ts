@@ -56,7 +56,7 @@ export const claimIssue = defineTool({
 export const renewClaim = defineTool({
   name: 'renew_claim',
   title: 'Renew a claim (heartbeat)',
-  description: 'Heartbeat: extends your lease on a claimed issue by its TTL. If the lease already expired the claim is gone (lease_expired): claim the issue again.',
+  description: 'Heartbeat: extends your lease on a claimed issue by its TTL. If the lease already expired the claim is gone (lease_expired): claim the issue again. A retry needs no idempotency key.',
   input: z.object({ claimId: Id }).strict(),
   output: z.object({ claimId: S, issueKey: S, heartbeatAt: S, expiresAt: S }).strict(),
   action: 'renewClaim',
@@ -74,7 +74,7 @@ export const releaseClaim = defineTool({
   name: 'release_claim',
   title: 'Release a claim',
   description: 'Gives the lock back (work finished or abandoned) so another agent can take the issue. Idempotent. The optional note is stored on the claim, not shown to other agents.',
-  input: z.object({ claimId: Id, note: S.trim().max(300).optional() }).strict(),
+  input: z.object({ claimId: Id, note: S.trim().max(300).optional(), idempotencyKey: IdemKey.optional() }).strict(),
   output: z.object({ claimId: S, released: z.boolean(), alreadyReleased: z.boolean() }).strict(),
   action: 'releaseClaim',
   recordType: 'issue_claim',

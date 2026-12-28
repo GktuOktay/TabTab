@@ -25,7 +25,7 @@ describe('OpenAPI 3.1 belgesi', () => {
   })
   it('§8.2 uçlarının tamamı kayıtlı', () => {
     const expected: Array<[string, string]> = [
-      ['get', '/healthz'], ['get', '/readyz'], ['get', '/version'], ['get', '/openapi.json'],
+      ['get', '/healthz'], ['get', '/readyz'], ['get', '/version'], ['get', '/openapi.json'], ['get', '/desk-contract.json'],
       ['get', '/auth/status'], ['post', '/auth/setup-admin'], ['post', '/auth/login'], ['post', '/auth/password'], ['post', '/auth/password/reset'], ['get', '/auth/recovery-key'], ['post', '/auth/recovery-key'],
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],

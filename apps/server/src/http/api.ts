@@ -7,6 +7,7 @@ import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.
 import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { registerIdempotency } from '../core/idempotency.js'
+import { generateContract } from '../mcp/contract.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
 import { registerGitRoutes } from '../git/routes.js'
 import { registerMiscRoutes } from '../misc/routes.js'
@@ -242,4 +243,10 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerDigestRoutes(app, deps)
   registerGlossaryRoutes(app, deps)
   registerTransferRoutes(app, deps)
+
+  // spec-0034 REQ-5: masa sözleşmesi ilk istekte bir kez üretilir (depodaki dosya imajda yok).
+  let deskContract: Promise<string> | undefined
+  app.get('/desk-contract.json', { config: { auth: 'any', hiddenInCustomerView: true } }, async (_request, reply) =>
+    reply.type('application/json; charset=utf-8').send(await (deskContract ??= generateContract())),
+  )
 }

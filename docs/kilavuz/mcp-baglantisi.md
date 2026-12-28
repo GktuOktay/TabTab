@@ -54,10 +54,19 @@ claude mcp list
 ### Bağlantının kuralları {#kurallar}
 
 - Kimlik doğrulama yalnız `Authorization: Bearer <token>` iledir. Çerez yok sayılır. İkisi birlikte gelirse `400 ambiguous_auth` döner.
-- Taşıma durumsuz Streamable HTTP'dir: yalnız `POST /mcp`. Token her istekte yeniden doğrulanır. İptal ve duraklatma anında etkilidir.
+- Taşıma durumsuz Streamable HTTP'dir: `POST /mcp` ve [`POST /mcp/desk`](#yalin-adres). Token her istekte yeniden doğrulanır. İptal ve duraklatma anında etkilidir.
 - Bearer yalnız `TABTAB_BEARER_SOURCES` içindeki kaynak adreslerinden kabul edilir. Varsayılan `127.0.0.1` ve `::1`.
 - Token hiçbir komuta, kabuk geçmişine ya da repodaki `.mcp.json` dosyasına düz yazılmaz. Yalnız `--scope user`.
 - Sertleştirilmiş kurulumda ajan, ayrı `tabtab-agent` kullanıcısında çalışır ([kurulum](/yardim/kurulum#colima)).
+
+### Yalın adres: `/mcp/desk` {#yalin-adres}
+
+`/mcp/desk`, günlük masa işine yeten daha kısa bir araç listesi sunar. Kimlik, izin ve hız sınırı `/mcp` ile aynıdır.
+
+- Güvenlik sınırı **değildir**: aynı token `/mcp`'yi de açar. Bir ajanı kısıtlamak için token kapsamlarını ve projelerini kullan.
+- `/mcp` olduğu gibi sürer. Bağlı ajanlarda değişiklik gerekmez.
+- Sözleşme `GET /api/v1/desk-contract.json` adresindedir: araçlar, şemalar ve hata kodları.
+- Sözleşmedeki "eski" (`deprecated`) işareti yalnız aracın yalın listede olmadığını söyler. Silinmiş ya da silinecek demek değildir.
 
 ### Token oluşturma {#token}
 

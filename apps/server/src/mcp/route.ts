@@ -9,11 +9,14 @@ import type { Config } from '../config.js'
 import { AppError, errorHandler, problemBody, sendProblem } from '../http/problem.js'
 import { rateLimiters } from '../http/rate-limit.js'
 import type { Services } from '../services.js'
+import { deskTools } from './desk.js'
 import { createMcpServer } from './server.js'
+import { TOOLS } from './tools/index.js'
 
 // `/mcp` (spec-0001 §9.1, ADR-0003, T-23): durumsuz Streamable HTTP. Her istekte Bearer yeniden doğrulanır (iptal/süre/duraklatma → 401),
 // kaynak adres BEARER_SOURCES ile sınırlıdır, Origin/Host DNS-rebinding için denetlenir. Fastify gövdeyi ayrıştırır, yanıtı SDK taşıması
 // `reply.hijack()` + ham akışla yazar. Oturum yok: `Mcp-Session-Id` verilmez, GET/DELETE `405`.
+// `/mcp/desk` (spec-0034) aynı eklentidedir: kancalar ve hız sayaçları ortaktır, yalnız araç listesi dardır.
 
 export interface McpDeps {
   config: Config
@@ -101,34 +104,36 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
 
   const notAllowed = async (_request: FastifyRequest, reply: FastifyReply) =>
     sendProblem(reply.header('allow', 'POST'), problemBody(405, 'method_not_allowed', 'Method not allowed', 'This MCP endpoint is stateless; use POST.'))
-  app.get('/mcp', notAllowed)
-  app.delete('/mcp', notAllowed)
+  for (const [path, tools] of [['/mcp', TOOLS], ['/mcp/desk', deskTools()]] as const) {
+    app.get(path, notAllowed)
+    app.delete(path, notAllowed)
 
-  app.post('/mcp', async (request, reply) => {
-    const principal = request.mcpPrincipal!
-    const writeLimit = async (): Promise<void> => {
-      if (principal.kind === 'agent') await tokenWriteLimit(request, `tokw:${principal.tokenId}`)
-    }
-    const server = createMcpServer({ services, principal, requestId: request.id, checkWriteLimit: writeLimit, log: request.log }, config.version)
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-    await server.connect(transport)
-    // SDK ham akışa yazar: Fastify yanıtı bırakılır, başlıklar elle konur.
-    reply.hijack()
-    reply.raw.setHeader('x-request-id', request.id)
-    reply.raw.setHeader('cache-control', 'no-store')
-    reply.raw.on('close', () => {
-      void transport.close()
-      void server.close()
+    app.post(path, async (request, reply) => {
+      const principal = request.mcpPrincipal!
+      const writeLimit = async (): Promise<void> => {
+        if (principal.kind === 'agent') await tokenWriteLimit(request, `tokw:${principal.tokenId}`)
+      }
+      const server = createMcpServer({ services, principal, requestId: request.id, checkWriteLimit: writeLimit, log: request.log }, config.version, tools)
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+      await server.connect(transport)
+      // SDK ham akışa yazar: Fastify yanıtı bırakılır, başlıklar elle konur.
+      reply.hijack()
+      reply.raw.setHeader('x-request-id', request.id)
+      reply.raw.setHeader('cache-control', 'no-store')
+      reply.raw.on('close', () => {
+        void transport.close()
+        void server.close()
+      })
+      try {
+        await transport.handleRequest(request.raw, reply.raw, request.body)
+      } catch (e) {
+        request.log.error({ err: e }, 'mcp transport failed')
+        if (!reply.raw.headersSent) {
+          reply.raw.statusCode = 500
+          reply.raw.setHeader('content-type', 'application/problem+json; charset=utf-8')
+          reply.raw.end(JSON.stringify(problemBody(500, 'internal_error', 'Internal error', 'Internal error.')))
+        } else reply.raw.end()
+      }
     })
-    try {
-      await transport.handleRequest(request.raw, reply.raw, request.body)
-    } catch (e) {
-      request.log.error({ err: e }, 'mcp transport failed')
-      if (!reply.raw.headersSent) {
-        reply.raw.statusCode = 500
-        reply.raw.setHeader('content-type', 'application/problem+json; charset=utf-8')
-        reply.raw.end(JSON.stringify(problemBody(500, 'internal_error', 'Internal error', 'Internal error.')))
-      } else reply.raw.end()
-    }
-  })
+  }
 }
