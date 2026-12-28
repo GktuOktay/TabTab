@@ -135,20 +135,23 @@ const closesWhileQueued = (queue: (e: E) => Promise<unknown>) => async (e: E): P
   expect(e.db.inTransaction).toBe(false)
   expect(e.rows()).toEqual([])
 }
-const queuedRefusals = {
-  'tx_closed sıradaki komut': closesWhileQueued((e) => e.add('a')),
-  'tx_closed sıradaki iç işlem': closesWhileQueued((e) => e.adb.tx(() => e.add('a'))),
-}
-
 describe('K1-K6', () => {
-  const cases = [
-    ...(Object.keys(checks) as BridgeCondition[]).map((k) => [k, k, checks[k], {}] as const),
-    ...Object.entries(k2Refusals).map(([name, check]) => [`K2 ${name}`, 'K2' as const, check, {}] as const),
-    ...Object.entries(queuedRefusals).map(([name, check]) => [`K2 ${name}`, 'K2' as const, check, { delay: () => new Promise<void>((r) => setImmediate(r)) }] as const),
-  ]
-  it.each(cases)('%s açıkken geçer, kapalıyken kırılır', async (_name, k, check, options: AsyncDbTestOptions) => {
+  it.each(Object.keys(checks) as BridgeCondition[])('%s açıkken geçer, kapalıyken kırılır', async (k) => {
+    await checks[k](env())
+    const failure = await checks[k](env({ off: [k] })).then(() => null, (x: unknown) => x as Error)
+    expect(failure?.name).toBe('AssertionError')
+  })
+
+  // Tablo düz dizi kalır: `scripts/count-tests.ts` yayılmış ya da hesaplanmış tablonun satırlarını sayamaz.
+  const delayed: AsyncDbTestOptions = { delay: () => new Promise<void>((r) => setImmediate(r)) }
+  it.each([
+    ['tx_closed', k2Refusals.tx_closed, {}],
+    ['sibling_savepoint', k2Refusals.sibling_savepoint, {}],
+    ['tx_closed sıradaki komut', closesWhileQueued((e) => e.add('a')), delayed],
+    ['tx_closed sıradaki iç işlem', closesWhileQueued((e) => e.adb.tx(() => e.add('a'))), delayed],
+  ] as const)('K2 %s açıkken geçer, kapalıyken kırılır', async (_name, check, options: AsyncDbTestOptions) => {
     await check(env(options))
-    const failure = await check(env({ ...options, off: [k] })).then(() => null, (x: unknown) => x as Error)
+    const failure = await check(env({ ...options, off: ['K2'] })).then(() => null, (x: unknown) => x as Error)
     expect(failure?.name).toBe('AssertionError')
   })
 })
