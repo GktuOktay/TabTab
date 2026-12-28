@@ -1,6 +1,6 @@
 import { asSystem } from '../helpers.js'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { runInContext, setTrace } from '../../src/db/async.js'
+import { asyncOf, runInContext, setTrace } from '../../src/db/async.js'
 import { GitRepo } from '../../src/git/repo.js'
 import { identityEnv, type Env } from '../auth/env.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
@@ -170,7 +170,7 @@ describe('koşullu yazma ile korunan satırların yarışları', () => {
     const t = tempDb()
     cleanup = t.cleanup
     t.db.pragma('foreign_keys = OFF')
-    const repo = new GitRepo(t.db)
+    const repo = new GitRepo(asyncOf(t.db))
     await asSystem(() => repo.insertAction({ id: 'ga1', project_id: 'p', kind: 'push', params_json: '{}', approval_id: 'a', status: 'requested', result: null, requested_by: 'x', created_at: 'n', updated_at: 'n', finished_at: null }))
     const claim = () => asSystem(() => repo.transition('ga1', 'requested', 'running', 'n'))
     expect((await Promise.all([claim(), claim()])).sort()).toEqual([false, true])

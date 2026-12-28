@@ -2,7 +2,6 @@ import type { z } from 'zod'
 import type { CreatePlanItemInput, CustomerSummary, PlanItem, PlanItemPatch, PlanSet } from '@tabtab/api-contract'
 import { findHidden, type Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type Async } from '../db/async.js'
 import { notFound, ruleViolation, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -72,13 +71,13 @@ interface RiskR { id: string; key: string; title: string; status: 'open' | 'miti
 interface GoalR { id: string; purpose: string; objectives: string; success_criteria: string }
 
 export class PlansService {
-  readonly repo: Async<PlansRepo>
+  readonly repo: PlansRepo
 
   constructor(
     private readonly d: CoreDeps,
     private readonly docs: DocsService,
   ) {
-    this.repo = asAsync(new PlansRepo(d.db))
+    this.repo = new PlansRepo(d.db)
   }
 
   /* ===================== okuma ===================== */
@@ -101,13 +100,13 @@ export class PlansService {
 
   /** Plan belgeleri ve kalemler. Müşteri görünümünde teknik plan görünmez; bağlar yalnız müşteriye açık hedefleri gösterir. */
   get(p: Principal, ref: string): Promise<Set> {
-    return asyncOf(this.d.db).readTx(() => this.read(p, ref))
+    return this.d.db.readTx(() => this.read(p, ref))
   }
 
   private async read(p: Principal, ref: string): Promise<Set> {
     // Okuma: arşivli proje yalnız CEO'ya, adlandırılarak açılır (REQ-4); ajan/müşteri 404.
     const scope = Scope.of(p).withArchived()
-    const project = await mustProjectAsync(asAsync(this.d.repo), scope, ref, { read: true })
+    const project = await mustProjectAsync(this.d.repo, scope, ref, { read: true })
     const rows = await this.repo.items(project.id)
     const links = await this.links(scope, project.id, rows.map((r) => r.id))
     const cust = await this.repo.planDocument(scope, project.id, 'musteri_plani')
@@ -117,16 +116,16 @@ export class PlansService {
 
   /** Müşteri özeti: çağıran kim olursa olsun müşteri kapsamıyla (yalnız müşteriye açık kayıtlar). */
   customerSummary(p: Principal, ref: string): Promise<Summary> {
-    return asyncOf(this.d.db).readTx(() => this.readSummary(p, ref))
+    return this.d.db.readTx(() => this.readSummary(p, ref))
   }
 
   private async readSummary(p: Principal, ref: string): Promise<Summary> {
     const caller = Scope.of(p).withArchived()
     // Arşivli proje: ajan ve müşteri görünümü 404 (mustProject); CEO kimlikle açar ve müşteri biçiminde özet alır (REQ-4).
-    await mustProjectAsync(asAsync(this.d.repo), caller, ref, { read: true })
+    await mustProjectAsync(this.d.repo, caller, ref, { read: true })
     // Açık yol: CEO için müşteri biçimli ama arşivliyi de gösteren kapsam; ajan/müşteri görünümünde `asCustomer()` ile aynı (404).
     const cs = caller.asCustomerPreviewOfArchived()
-    const project = await asAsync(this.d.repo).projectByRef(cs, ref)
+    const project = await this.d.repo.projectByRef(cs, ref)
     if (!project) throw ruleViolation('wrong_stage', 'The project is not visible to customers.')
     const today = this.d.clock.nowIso().slice(0, 10)
     const pid = project.id
@@ -165,11 +164,11 @@ export class PlansService {
     const scope = Scope.of(ctx.principal)
     // Tek işlem: eşzamanlı iki çağrı "yoksa aç" denetiminin arasına giremez.
     const { value: projectId } = await this.d.uow.writeAsync(ctx, async () => {
-    const project = await mustProjectAsync(asAsync(this.d.repo), scope, ref)
+    const project = await mustProjectAsync(this.d.repo, scope, ref)
     const base = { projectId: project.id, status: 'draft' as const, book: 'Planlar', parentId: null, format: 'markdown' as const }
-    let cust = await asAsync(this.docs.docs).planDocument(project.id, 'musteri_plani')
-    if (!cust) cust = (await asAsync(this.docs).createDocument(ctx, { ...base, title: `${project.title} · Müşteri planı`, body: CUSTOMER_PLAN_TEMPLATE, kind: 'musteri_plani', visibility: 'customer' })).value.row
-    if (!(await asAsync(this.docs.docs).planDocument(project.id, 'teknik_plan'))) await asAsync(this.docs).createDocument(ctx, { ...base, title: `${project.title} · Teknik plan`, body: technicalPlanTemplate(cust.key), kind: 'teknik_plan', visibility: 'internal' })
+    let cust = await this.docs.docs.planDocument(project.id, 'musteri_plani')
+    if (!cust) cust = (await this.docs.createDocument(ctx, { ...base, title: `${project.title} · Müşteri planı`, body: CUSTOMER_PLAN_TEMPLATE, kind: 'musteri_plani', visibility: 'customer' })).value.row
+    if (!(await this.docs.docs.planDocument(project.id, 'teknik_plan'))) await this.docs.createDocument(ctx, { ...base, title: `${project.title} · Teknik plan`, body: technicalPlanTemplate(cust.key), kind: 'teknik_plan', visibility: 'internal' })
       return project.id
     })
     return this.get(ctx.principal, projectId)
@@ -186,7 +185,7 @@ export class PlansService {
     noHidden('title', input.title)
     noHidden('detail', input.detail)
     return this.d.uow.writeAsync(ctx, async (tx) => {
-      const project = await mustProjectAsync(asAsync(this.d.repo), scope, ref)
+      const project = await mustProjectAsync(this.d.repo, scope, ref)
       await this.checkLinks(scope, project.id, input.links)
       const now = this.d.clock.nowIso()
       const row: ItemRow = { id: this.d.ids.next('pi'), project_id: project.id, position: await this.repo.nextPosition(project.id), title: input.title, detail: input.detail, created_at: now, updated_at: now, version: 1, created_by: 'ceo' }
@@ -203,8 +202,8 @@ export class PlansService {
     if (patch.detail !== undefined) noHidden('detail', patch.detail)
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.repo.item(id)
-      if (!cur || !(await asAsync(this.d.repo).projectByRef(scope.forWriteGuard(), cur.project_id))) throw notFound()
-      await guardProjectWriteAsync(asAsync(this.d.repo), cur)
+      if (!cur || !(await this.d.repo.projectByRef(scope.forWriteGuard(), cur.project_id))) throw notFound()
+      await guardProjectWriteAsync(this.d.repo, cur)
       if (patch.links) await this.checkLinks(scope, cur.project_id, patch.links)
       await this.repo.updateItem(id, { title: patch.title, detail: patch.detail, position: patch.position }, this.d.clock.nowIso(), cur.version)
       if (patch.links) await this.repo.replaceLinks(id, patch.links)
@@ -217,8 +216,8 @@ export class PlansService {
   deleteItem(ctx: WriteCtx, id: string): Promise<Written<null>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.repo.item(id)
-      if (!cur || !(await asAsync(this.d.repo).projectByRef(Scope.of(ctx.principal).forWriteGuard(), cur.project_id))) throw notFound()
-      await guardProjectWriteAsync(asAsync(this.d.repo), cur)
+      if (!cur || !(await this.d.repo.projectByRef(Scope.of(ctx.principal).forWriteGuard(), cur.project_id))) throw notFound()
+      await guardProjectWriteAsync(this.d.repo, cur)
       await this.repo.deleteItem(id)
       await tx.audit({ action: 'deletePlanItem', recordType: 'plan_item', recordId: id, ...auditDiff({ projectId: cur.project_id, position: cur.position }, null), summary: 'Müşteri planı kalemi silindi' })
       return null

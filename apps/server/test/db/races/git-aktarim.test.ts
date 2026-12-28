@@ -237,7 +237,7 @@ describe('GitRepo.applySync', () => {
     const t = tempDb()
     try {
       t.db.pragma('foreign_keys = OFF')
-      const repo = new GitRepo(t.db)
+      const repo = new GitRepo(asyncOf(t.db))
       let n = 0
       const commit = { sha: 'a'.repeat(40), author: 'x', authoredAt: 'n', subject: 's', body: '', branch: 'main', issueKeys: [] }
       await expect(asSystem(() => repo.applySync('p', 'n', () => `gm${++n}`, [commit], [{ name: 'main', headSha: null as unknown as string }]))).rejects.toThrow(/NOT NULL/)

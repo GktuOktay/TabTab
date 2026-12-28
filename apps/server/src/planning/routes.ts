@@ -25,7 +25,6 @@ import {
 import { ifMatchOf, setEtag, type IfMatch } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
@@ -37,7 +36,7 @@ import type { Kind } from './repo.js'
 type Result = { row: { id: string; version: number }; body: unknown }
 
 export function registerPlanningRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const planning = asAsync(deps.services.planning)
+  const planning = deps.services.planning
 
   const read = <S extends z.ZodType>(kind: Kind, record: string, schema: S) => {
     app.get(`/${kind}`, { config: READ(record) }, async (request) => {

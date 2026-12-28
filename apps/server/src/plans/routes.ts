@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { CreatePlanItemInput, CustomerExportQuery, PlanItemPatch } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, READ, writeCtx } from '../http/route-util.js'
@@ -10,7 +9,7 @@ import { EXPORT_CSP, renderCustomerHtml } from './export.js'
 // Özet ve dışa aktarma çağıran kim olursa olsun müşteri kapsamıyla derlenir (iç kayıt sızmaz).
 
 export function registerPlanRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const plans = asAsync(deps.services.plans)
+  const plans = deps.services.plans
 
   app.get(`/projects/:id(${KEY})/plans`, { config: READ('plan') }, async (request) => await plans.get(principalOf(request), param(request)))
 

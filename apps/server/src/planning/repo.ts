@@ -1,7 +1,6 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { runPageAsync, type OrderKey, type Page } from '../core/paging.js'
 import { likeEsc } from '../core/listfilter.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
@@ -112,11 +111,7 @@ export interface ListFilter {
 }
 
 export class PlanningRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   private cols(scope: Scope, kind?: Kind) {
     // Haftalık özet hiçbir projeye ait değildir (kayıt yalnız en eski canlı projede barınır): CEO için arşiv süzgeci onu eleyemez;

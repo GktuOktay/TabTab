@@ -1,6 +1,5 @@
 import type { ChangeReport, DraftValue, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from '@tabtab/domain'
 import type { Scope } from '../core/scope.js'
-import type { Async } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
 import { effectiveStatus, type AnswerRow, type DecisionRow, type OptionRow, type QuestionRepo, type QuestionRow } from './repo.js'
@@ -42,7 +41,7 @@ export function mapAnswer(a: AnswerRow, valueJson?: string | null) {
   return { optionId: a.option_id, ...(a.custom !== null ? { custom: a.custom } : {}), comment: a.comment ?? '', by: 'ceo' as const, at: a.at, ...(value ? { value } : {}) }
 }
 
-export async function mapQuestionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: QuestionRow) {
+export async function mapQuestionAsync(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: QuestionRow) {
   const answer = await repo.answerOf(r.id)
   return questionView(r, {
     answer,
@@ -102,7 +101,7 @@ export const CUSTOM_OPTION_LABEL = 'Özel karar'
 /** `cons = NULL`: yalnız özet taşıyan şık (özel karar, yerini alma); özet `pros` sütunundadır. Aksi halde artı/eksi metni. */
 export const optionSummary = (o: OptionRow): string => (o.cons === null ? (o.pros ?? '') : [o.pros ? `Artı: ${o.pros}.` : '', o.cons ? `Eksi: ${o.cons}.` : ''].filter(Boolean).join(' '))
 
-export async function mapDecisionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: DecisionRow) {
+export async function mapDecisionAsync(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: DecisionRow) {
   const options = await repo.decisionOptions(r.id)
   const q = r.question_id ? await repo.rawQuestion(r.question_id) : null
   const answer = q ? await repo.answerOf(q.id) : null

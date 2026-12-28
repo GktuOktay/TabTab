@@ -4,7 +4,6 @@ import { isPolicyKind } from '@tabtab/domain'
 import { notFound } from '../core/errors.js'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
@@ -12,8 +11,8 @@ import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http
 // Onaylar (spec-0001 §8.2 "Onay, beklenen, bildirim, denetim"; T-20). `imza` türü elle açılamaz (contract enum + domain).
 
 export function registerApprovalRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const approvals = asAsync(deps.services.approvals)
-  const policies = asAsync(deps.services.policies)
+  const approvals = deps.services.approvals
+  const policies = deps.services.policies
 
   app.get('/approvals', { config: READ('approval') }, async (request) => {
     assertCursorShape(query(request).cursor)

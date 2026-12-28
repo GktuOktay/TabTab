@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { CreateDiagramMarkInput, CreatePinMessageInput } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, READ, writeCtx } from '../http/route-util.js'
@@ -9,7 +8,7 @@ import { audited, KEY, param, principalOf, READ, writeCtx } from '../http/route-
 const ULID = '[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerDiagramExtraRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const x = asAsync(deps.services.diagramExtra)
+  const x = deps.services.diagramExtra
 
   app.get(`/diagrams/:id(${KEY})/pin-threads`, { config: READ('diagram') }, async (request) => await x.threads(principalOf(request), param(request)))
 

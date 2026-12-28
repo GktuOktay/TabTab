@@ -12,7 +12,7 @@ import { BackupService, type BackupResult } from './backup/service.js'
 import { restoreBackup, RestoreError, type RestoreResult } from './backup/restore.js'
 import { lossText } from './backup/loss.js'
 import { FileAnchorSpool } from './audit/anchor-spool.js'
-import { asAsync, runInContext, SqliteAsyncDb } from './db/async.js'
+import { runInContext, SqliteAsyncDb } from './db/async.js'
 import { openDatabase } from './db/connection.js'
 import { migrate } from './db/migrate.js'
 import { runInline } from './jobs/worker.js'
@@ -47,7 +47,7 @@ async function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePur
       const ids = ulidIdGen(() => systemClock.now().getTime())
       const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
       const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-      const codes = asAsync(new EnrollCodeService(db, dclock))
+      const codes = new EnrollCodeService(asyncDb, dclock)
       const issued = await asyncDb.tx(async () => {
         if (purpose === 'enroll') {
           const active = ((await asyncDb.get('SELECT COUNT(*) AS c FROM webauthn_credential WHERE revoked_at IS NULL')) as { c: number }).c
@@ -88,7 +88,7 @@ async function issueResetCode(config: ReturnType<typeof loadConfig>, logger: Ret
       const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
       const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
       const notifications = new NotificationService(db, dclock, ids)
-      const svc = asAsync(new PasswordAuthService({ db, clock: dclock, audit, notifications, sessions: new SessionService(db, dclock, config.sessionIdleMs) }))
+      const svc = new PasswordAuthService({ db: asyncDb, clock: dclock, audit, notifications, sessions: new SessionService(db, dclock, config.sessionIdleMs) })
       if (!(await svc.adminExists())) {
         console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
         return 1
@@ -250,7 +250,7 @@ async function main(argv: string[]): Promise<number> {
           const ids = ulidIdGen(() => systemClock.now().getTime())
           const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
           const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-          const svc = asAsync(new UpdateService({ db, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) }))
+          const svc = new UpdateService({ db: asyncDb, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) })
           if (cmd === 'maintenance') {
             await svc.setMaintenance(mode === 'on')
             await audit.flushAnchorsAsync()

@@ -48,8 +48,8 @@ beforeAll(async () => {
     const g = await w.ceo('GET', `/projects/${pr.id}`)
     expect((await w.ceoMatch('PATCH', `/projects/${pr.id}/visibility`, g.headers.etag as string, { visibility: 'customer' })).statusCode).toBe(200)
   }
-  const work = new WorkRepo(db)
-  const qrepo = new QuestionRepo(db)
+  const work = new WorkRepo(asyncOf(db))
+  const qrepo = new QuestionRepo(asyncOf(db))
   const STATUS = ['backlog', 'todo', 'doing', 'review', 'done', 'canceled'] as const
   const PRIO = ['none', 'low', 'medium', 'high', 'urgent'] as const
   const base = Date.parse('2026-01-01T00:00:00.000Z')

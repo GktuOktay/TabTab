@@ -6,7 +6,7 @@ import { effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
 import type { WriteCtx } from '../../../src/core/tx.js'
 import { SignRegistry } from '../../../src/auth/sign.js'
 import { Scope } from '../../../src/core/scope.js'
-import { asAsync, runInContext, type SqliteAsyncDb } from '../../../src/db/async.js'
+import { asyncOf, runInContext, type SqliteAsyncDb } from '../../../src/db/async.js'
 import type { Db } from '../../../src/db/connection.js'
 import { FileStore } from '../../../src/files/store.js'
 import { AppError } from '../../../src/http/problem.js'
@@ -221,7 +221,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
 
   beforeAll(async () => {
     w = await recEnv()
-    repo = new WorkRepo(w.env.db)
+    repo = new WorkRepo(asyncOf(w.env.db))
     p = await w.project()
     specId = (await w.spec(p.id)).spec.id as string
     const parent = await w.issue(p.id)
@@ -231,7 +231,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   afterAll(() => w.close())
 
   it('mustProject, guardProjectWrite, namedScope', async () => {
-    const a = asAsync(repo)
+    const a = repo
     const scope = Scope.of(ceo)
     expect(await mustProjectAsync(a, scope, 'SR')).toMatchObject({ id: p.id, code: 'SR', archived_at: null })
     await expect(mustProjectAsync(a, scope, 'YOK')).rejects.toThrow(AppError)
@@ -257,14 +257,14 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   it('loadWorld, loadAgg, effectivePolicyMode', async () => {
     const first = nodeOf(w.env.db.prepare('SELECT * FROM issue WHERE id = ?').get(issueId) as IssueRow)
     for (const [opts, specs] of [[{}, []], [{ extraImplementing: [specId] }, [specId]]] as const) {
-      const world = await loadWorldAsync(asAsync(repo), first, opts)
+      const world = await loadWorldAsync(repo, first, opts)
       expect([world.issue.id, world.issues.length, world.specs.map((x) => x.id)]).toEqual([issueId, 2, specs])
     }
-    expect((await loadWorldAsync(asAsync(repo), first, { extraImplementing: [specId] })).specs).toHaveLength(1)
+    expect((await loadWorldAsync(repo, first, { extraImplementing: [specId] })).specs).toHaveLength(1)
 
-    const specs = new SpecRepo(w.env.db)
+    const specs = new SpecRepo(asyncOf(w.env.db))
     const row = (await specs.rawSpec(specId)) as SpecRow
-    const agg = await loadAggAsync(asAsync(specs), row)
+    const agg = await loadAggAsync(specs, row)
     expect([agg.row, agg.ver.n, agg.ver.spec_id, agg.sigs, agg.active]).toEqual([row, row.current_version, specId, [], null])
 
     const policy = () => asSystem(() => effectivePolicyModeAsync(w.env.adb, p.id, 'git_push'))
@@ -279,7 +279,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   })
 
   it('mapQuestion ve mapDecision', async () => {
-    const questions = new QuestionRepo(w.env.db)
+    const questions = new QuestionRepo(asyncOf(w.env.db))
     const rows = w.env.db.prepare('SELECT * FROM question ORDER BY key').all() as QuestionRow[]
     expect(rows).toHaveLength(2)
     const opts = [{ label: 'SQLite', pros: 'basit', cons: 'tek yazıcı' }, { label: 'PostgreSQL', pros: 'ölçek', cons: 'işletme' }]
@@ -287,11 +287,11 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     const open = { key: 'SR-S2', title: 'açık soru', status: 'open', rowVersion: 1, options: [{ label: 'a', pros: 'x', cons: 'y' }, { label: 'b', pros: 'x', cons: 'y' }], answer: null, decisionId: null, comments: [], draft: null }
     const decision = { key: 'SR-D1', status: 'accepted', kind: 'karar', context: 'Bağlam', options: [{ label: 'SQLite', summary: 'Artı: basit. Eksi: tek yazıcı.' }, { label: 'PostgreSQL', summary: 'Artı: ölçek. Eksi: işletme.' }], criteria: ['Artı · SQLite: basit', 'Eksi · SQLite: tek yazıcı', 'Artı · PostgreSQL: ölçek', 'Eksi · PostgreSQL: işletme'], rationale: 'tamam', sourceQuestionKey: 'SR-S1', comments: [] }
     for (const scope of [Scope.of(ceo), Scope.of(outsider)]) {
-      const [first, second] = [await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[0]!), await mapQuestionAsync(asAsync(questions), asAsync(repo), scope, rows[1]!)]
+      const [first, second] = [await mapQuestionAsync(questions, repo, scope, rows[0]!), await mapQuestionAsync(questions, repo, scope, rows[1]!)]
       expect(first).toMatchObject(answered)
       expect(second).toMatchObject(open)
       const d = w.env.db.prepare('SELECT * FROM decision').get() as DecisionRow
-      const mapped = await mapDecisionAsync(asAsync(questions), asAsync(repo), scope, d)
+      const mapped = await mapDecisionAsync(questions, repo, scope, d)
       expect(mapped).toMatchObject(decision)
       expect([first.decisionId, mapped.sourceQuestionId, mapped.chosenOptionId]).toEqual([d.id, rows[0]!.id, mapped.options[0]!.id])
     }

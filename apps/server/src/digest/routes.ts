@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { GenerateDigestInput } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { ceoOf, parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, writeCtx } from '../http/route-util.js'
@@ -9,7 +8,7 @@ import { mapReport } from '../planning/service.js'
 // Haftalık CEO özeti uçları. Hepsi yalnız CEO (ajan 403, müşteri görünümünde 404); özet dahili rapordur.
 
 export function registerDigestRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const digest = asAsync(deps.services.digest)
+  const digest = deps.services.digest
 
   app.post('/digests::generate', { config: { action: 'generateDigest', recordType: 'report', idem: 'optional', hiddenInCustomerView: true } }, async (request, reply) => {
     ceoOf(request)

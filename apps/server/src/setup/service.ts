@@ -10,8 +10,7 @@ import { AgeCli, BackupToolError } from '../backup/age.js'
 import { listFileShas, parseBackupName, type BackupKind } from '../backup/archive.js'
 import { BackupService } from '../backup/service.js'
 import type { Config } from '../config.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import { evaluateProxyTrust } from '../http/proxy-guard.js'
 import { workerExecutor, type JobExecutor } from '../jobs/worker.js'
@@ -56,7 +55,7 @@ interface Row {
 }
 
 export interface SetupDeps {
-  db: Db
+  db: AsyncDb
   config: Config
   clock: DomainClock
   audit: AuditService
@@ -86,10 +85,6 @@ export class SetupService {
 
   constructor(private readonly d: SetupDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   private get production(): boolean {
     return this.d.config.env === 'production'
   }
@@ -105,7 +100,7 @@ export class SetupService {
 
   /** Süper admin (parola kullanıcısı) oluşturuldu mu (ADR-0008). */
   async adminExists(): Promise<boolean> {
-    return (await this.db.get("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL")) !== undefined
+    return (await this.d.db.get("SELECT 1 FROM ceo_user WHERE id = 'ceo' AND password_hash IS NOT NULL")) !== undefined
   }
 
   /** Süper admin oluşturulmadan önce kimliksiz erişim (yalnız durum ve ortam kontrolü okuması). */
@@ -115,7 +110,7 @@ export class SetupService {
 
   /** `POST /auth/setup-admin` başarıda `admin` adımını kapatır (denetim satırı admin oluşturma kaydıdır). */
   async markAdminDone(): Promise<void> {
-    await this.db.tx(() => this.upsert('admin', 'done', null))
+    await this.d.db.tx(() => this.upsert('admin', 'done', null))
   }
 
   /* ---------- ortam kontrolü ---------- */
@@ -203,7 +198,7 @@ export class SetupService {
   private async lastJobFor(newest: { name: string; mtime: number } | undefined): Promise<{ filesMissing: number; reason: string | null } | null> {
     if (newest === undefined) return null
     const { name } = newest
-    const row = (await this.db.get("SELECT detail, finished_at FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1")) as { detail: string | null; finished_at: string | null } | undefined
+    const row = (await this.d.db.get("SELECT detail, finished_at FROM job_run WHERE job = 'backup' ORDER BY started_at DESC, id DESC LIMIT 1")) as { detail: string | null; finished_at: string | null } | undefined
     if (!row?.detail) return null
     const finished = Date.parse(row.finished_at ?? '')
     if (newest.mtime > finished + 1000) return null
@@ -286,12 +281,12 @@ export class SetupService {
   /* ---------- durum ---------- */
 
   private async rows(): Promise<Map<StepId, Row>> {
-    const all = (await this.db.all('SELECT step_id, status, data_json, completed_at FROM setup_state')) as Row[]
+    const all = (await this.d.db.all('SELECT step_id, status, data_json, completed_at FROM setup_state')) as Row[]
     return new Map(all.map((r) => [r.step_id, r]))
   }
 
   private async count(sql: string): Promise<number> {
-    return ((await this.db.get(sql)) as { c: number }).c
+    return ((await this.d.db.get(sql)) as { c: number }).c
   }
 
   private async verify(id: StepId, rows: Map<StepId, Row>): Promise<boolean | null> {
@@ -349,7 +344,7 @@ export class SetupService {
   /* ---------- yazma ---------- */
 
   private async audit(principal: Principal, action: string, recordType: string, summary: string, payload: Record<string, unknown>, requestId?: string, recordId = 'setup'): Promise<void> {
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.d.audit.appendAsync({ principal, action, recordType, recordId, summary, payload, ...(requestId ? { requestId } : {}) })
     })
   }
@@ -360,7 +355,7 @@ export class SetupService {
     const merged = data ?? (cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {})
     const json = JSON.stringify(merged)
     if (json.length > DATA_MAX) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data', message: 'too_large' }] })
-    await this.db.run(
+    await this.d.db.run(
       `INSERT INTO setup_state (step_id, status, data_json, updated_at, completed_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (step_id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json, updated_at = excluded.updated_at, completed_at = excluded.completed_at`,
       [id, status, json, now, status === 'pending' ? null : now],
@@ -382,11 +377,11 @@ export class SetupService {
     if (this.d.config.env !== 'development') return
     // Dev-login oturumu da imza atabilsin (`signatureValid` süper admin kaydı ister): kullanılamaz parolalı yer tutucu admin.
     // Parola girişi bu kayıtla çalışmaz (özet biçimi geçersiz); gerçek parola için host CLI `reset-password`.
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       if (!(await this.adminExists())) {
         const now = this.d.clock.nowIso()
-        await this.db.run("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING", [now])
-        await this.db.run("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", [DISABLED_HASH, now])
+        await this.d.db.run("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING", [now])
+        await this.d.db.run("UPDATE ceo_user SET username = 'dev-login', password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", [DISABLED_HASH, now])
       }
       const rows = await this.rows()
       if (rows.get('admin')?.status !== 'done') await this.upsert('admin', 'done', null)
@@ -403,7 +398,7 @@ export class SetupService {
     } else if ((await this.verify(def.id, rows)) === false) {
       throw conflict('step_not_verified', 'Adım doğrulanamadı; önce eksikleri giderin.')
     }
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.upsert(def.id, 'done', null)
       await this.d.audit.appendAsync({ principal, action: 'completeSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı tamamlandı: ${def.id}`, payload: { step: def.id }, ...(requestId ? { requestId } : {}) })
     })
@@ -413,7 +408,7 @@ export class SetupService {
   async skip(principal: Principal, id: string, reason: string | undefined, requestId?: string): Promise<z.infer<typeof SetupStatus>> {
     const def = this.def(id)
     if (!def.skippable) throw conflict('step_not_skippable', 'Bu adım atlanamaz.')
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.upsert(def.id, 'skipped', null)
       await this.d.audit.appendAsync({ principal, action: 'skipSetupStep', recordType: 'setup', recordId: def.id, summary: `Kurulum adımı atlandı: ${def.id}`, payload: { step: def.id, ...(reason ? { reason } : {}) }, ...(requestId ? { requestId } : {}) })
     })
@@ -436,7 +431,7 @@ export class SetupService {
       if (!ok) throw new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', { errors: [{ path: 'data.penpotUrl', message: 'invalid_url' }] })
     }
     // Okuma ve yazma aynı işlemde: paralel kayıtlar birbirinin alanını ezmez.
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       const cur = (await this.rows()).get(def.id)
       const prev = cur ? (JSON.parse(cur.data_json) as Record<string, unknown>) : {}
       await this.upsert(def.id, cur?.status ?? 'pending', { ...prev, ...data })
@@ -446,7 +441,7 @@ export class SetupService {
 
   /** SSE testi için: token var mı, ilk kullanım zamanı. */
   async tokenFirstUse(tokenId: string): Promise<{ exists: boolean; lastUsedAt: string | null }> {
-    const r = (await this.db.get('SELECT last_used_at FROM agent_token WHERE id = ?', [tokenId])) as { last_used_at: string | null } | undefined
+    const r = (await this.d.db.get('SELECT last_used_at FROM agent_token WHERE id = ?', [tokenId])) as { last_used_at: string | null } | undefined
     return { exists: r !== undefined, lastUsedAt: r?.last_used_at ?? null }
   }
 }

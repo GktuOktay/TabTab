@@ -1,6 +1,5 @@
 import { isUlid } from '@tabtab/api-contract'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { addExtras } from '../core/listfilter.js'
 import { runPageAsync, type OrderKey, type Page } from '../core/paging.js'
 import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
@@ -63,11 +62,7 @@ export const issueOrderKeys = (sort: IssueFilter['sort']): OrderKey[] => (sort &
 const likeEsc = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 export class WorkRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /* ===================== sayaç, anahtar ===================== */
 

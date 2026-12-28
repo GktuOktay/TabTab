@@ -1,8 +1,7 @@
 import type { Logger } from 'pino'
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Clock } from '../clock.js'
-import { asAsync, asyncOf, runInContext, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { runInContext, type AsyncDb } from '../db/async.js'
 import type { NotificationEvent, NotificationService } from '../notifications/service.js'
 import { addDays, zonedParts, zonedToUtc } from '../digest/tz.js'
 
@@ -70,7 +69,7 @@ export function isDue(s: Schedule, lastStartedAt: string | null, now: Date): boo
 }
 
 export interface JobRunnerDeps {
-  db: Db
+  db: AsyncDb
   clock: Clock
   domainClock: DomainClock
   ids: IdGen
@@ -87,18 +86,14 @@ export class JobRunner {
 
   constructor(private readonly d: JobRunnerDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   private async lastStarted(job: string): Promise<string | null> {
-    return ((await this.db.get('SELECT started_at AS s FROM job_run WHERE job = ? ORDER BY started_at DESC, id DESC LIMIT 1', [job])) as { s: string } | undefined)?.s ?? null
+    return ((await this.d.db.get('SELECT started_at AS s FROM job_run WHERE job = ? ORDER BY started_at DESC, id DESC LIMIT 1', [job])) as { s: string } | undefined)?.s ?? null
   }
 
   private ctx(): JobContext {
     return {
       lastOk: async (names) => {
-        const r = (await this.db.get(`SELECT started_at, detail FROM job_run WHERE result = 'ok' AND job IN (${names.map(() => '?').join(',')}) ORDER BY started_at DESC, id DESC LIMIT 1`, [...names])) as
+        const r = (await this.d.db.get(`SELECT started_at, detail FROM job_run WHERE result = 'ok' AND job IN (${names.map(() => '?').join(',')}) ORDER BY started_at DESC, id DESC LIMIT 1`, [...names])) as
           | { started_at: string; detail: string | null }
           | undefined
         return r ? { startedAt: r.started_at, detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : {} } : null
@@ -123,7 +118,7 @@ export class JobRunner {
     const { name } = def
     const id = this.d.ids.next('jr')
     const startedAt = this.d.domainClock.nowIso()
-    await this.db.run('INSERT INTO job_run (id, job, started_at) VALUES (?, ?, ?)', [id, name, startedAt])
+    await this.d.db.run('INSERT INTO job_run (id, job, started_at) VALUES (?, ?, ?)', [id, name, startedAt])
     let outcome: JobOutcome
     try {
       outcome = await def.run(this.ctx())
@@ -131,10 +126,10 @@ export class JobRunner {
       outcome = { ok: false, detail: { error: e instanceof Error ? e.message : String(e) } }
     }
     const finishedAt = this.d.domainClock.nowIso()
-    await this.db.tx(async () => {
-      await this.db.run('UPDATE job_run SET finished_at = ?, result = ?, detail = ? WHERE id = ?', [finishedAt, outcome.ok ? 'ok' : 'failed', JSON.stringify(outcome.detail), id])
+    await this.d.db.tx(async () => {
+      await this.d.db.run('UPDATE job_run SET finished_at = ?, result = ?, detail = ? WHERE id = ?', [finishedAt, outcome.ok ? 'ok' : 'failed', JSON.stringify(outcome.detail), id])
       if (!outcome.ok) {
-        await asAsync(this.d.notifications).notifyAsync({
+        await this.d.notifications.notifyAsync({
           event: outcome.alarm ?? 'job_failed',
           title: outcome.alarmTitle ?? `İş başarısız: ${name}`,
           meta: 'sistem · iş çalıştırıcı',

@@ -1,5 +1,4 @@
 import type { AuditService } from '../audit/service.js'
-import { asAsync } from '../db/async.js'
 import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handlers.js'
 import { describeIncomplete } from '../backup/archive.js'
 import type { BackupService } from '../backup/service.js'
@@ -100,14 +99,14 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
   }
   if (d.agentWork) {
     const aw = d.agentWork
-    jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: async () => ({ ok: true, detail: { expired: await asAsync(aw).expireDue() } }) })
+    jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: async () => ({ ok: true, detail: { expired: await aw.expireDue() } }) })
   }
   if (d.digest) {
     const dg = d.digest
     jobs.push({
       name: JOB_WEEKLY_DIGEST,
       schedule: { kind: 'weekly', day: dg.day, hour: dg.hour, minute: dg.minute, tz: dg.timezone },
-      run: async () => ({ ok: true, detail: { ...(await asAsync(dg.service).runScheduled()) } }),
+      run: async () => ({ ok: true, detail: { ...(await dg.service.runScheduled()) } }),
     })
   }
   if (d.backup) {

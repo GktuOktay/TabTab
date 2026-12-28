@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { CreateScheduleInput, SchedulePatch } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, param, principalOf, writeCtx } from '../http/route-util.js'
@@ -10,7 +9,7 @@ import { audited, param, principalOf, writeCtx } from '../http/route-util.js'
 const ID = '[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerScheduleRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const schedules = asAsync(deps.services.schedules)
+  const schedules = deps.services.schedules
 
   app.get('/schedules', { config: { action: 'readRecords', recordType: 'schedule' } }, async (request) => ({ items: await schedules.list(principalOf(request)) }))
 

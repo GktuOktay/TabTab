@@ -8,7 +8,7 @@ import { FileAnchorSpool } from '../audit/anchor-spool.js'
 import { AuditService } from '../audit/service.js'
 import { domainClock, systemClock } from '../clock.js'
 import type { Config } from '../config.js'
-import { SqliteAsyncDb } from '../db/async.js'
+import { asyncOf, SqliteAsyncDb } from '../db/async.js'
 import { openDatabase } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { fetchBookStackDump, type BsDump, type ImportReport } from '../import/bookstack.js'
@@ -235,7 +235,7 @@ export async function runImportVerify(config: Config, _logger: Logger, args: str
   const dump = JSON.parse(readFileSync(file, 'utf8')) as BsDump & PlDump
   const db = openDatabase(config.dbFile, { readonly: true })
   try {
-    const res = await (values.source === 'bookstack' ? verifyBookStack(db, dump) : verifyPlane(db, dump))
+    const res = await (values.source === 'bookstack' ? verifyBookStack(asyncOf(db), dump) : verifyPlane(asyncOf(db), dump))
     for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
     for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
     for (const i of res.info) console.warn(`bilgi: ${i}`)

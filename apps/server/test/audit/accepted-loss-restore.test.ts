@@ -23,6 +23,7 @@ import { runInline } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { memoryLogger } from '../helpers.js'
+import { asyncOf } from '../../src/db/async.js'
 
 // CB-10 / CB-11 uçtan uca: gerçek BackupService, restoreBackup, dosya spool'u ve GERÇEK toplayıcı betiği (`--once`). Uydurma veri.
 
@@ -116,7 +117,7 @@ function world() {
     const db = openDatabase(p.db)
     try {
       const audit = new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
-      const r = new JobRunner({ db, clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(db, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
+      const r = new JobRunner({ db: asyncOf(db), clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(db, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
       const rec = await r.runJob(job)
       return { job: rec!.result!, ready: (await auditChainReadyCheck(db).run()).ok }
     } finally {

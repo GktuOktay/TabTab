@@ -27,7 +27,6 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import type { AsyncTx, Written, WriteCtx } from '../core/tx.js'
 import { nextCounterAsync } from '../core/rowops.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, visibilityFor, mustProjectAsync, type WorkDeps } from './common.js'
 import { IssueMapper, mapComment } from './mappers.js'
@@ -90,12 +89,8 @@ const cap = (s: string | null, n = 300): string | null => (s === null ? null : s
 export class IssueService {
   constructor(private readonly d: WorkDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
   /* ===================== okuma ===================== */
@@ -215,7 +210,7 @@ export class IssueService {
       if (errs.length) throw validation(...errs)
 
       const id = ids.next('is')
-      const n = await nextCounterAsync(this.db, project.id, 'issue')
+      const n = await nextCounterAsync(this.d.db, project.id, 'issue')
       const draft: Node = { id, key: keyFor.issue(project.code, n), status: wantedSlug, parentId: parent?.id ?? null, specRef: refs.spec?.id ?? null, projectId: project.id, blockedBySpecId: null }
       // K-3: imzasız spec'e bağlı iş reddedilmez, `blocked` doğar; önceki (istenen) durum saklanır.
       const w = await loadWorldAsync(repo, draft)

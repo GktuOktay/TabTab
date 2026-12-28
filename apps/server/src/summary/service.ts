@@ -3,7 +3,6 @@ import type { z } from 'zod'
 import type { DecisionNeighborsQuery, QuestionNeighborsQuery } from '@tabtab/api-contract'
 import { REF_KINDS } from '@tabtab/api-contract'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound } from '../core/errors.js'
 import { orderLen } from '../core/listfilter.js'
 import { assertCursorShape, type NeighborIds } from '../core/paging.js'
@@ -24,29 +23,25 @@ type Groups = ReturnType<typeof emptyGroups>
 export class SummaryService {
   constructor(private readonly d: CoreDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   private async scopeOf(p: Principal, refs?: string[]): Promise<Scope> {
-    return (await namedScopeAsync(asAsync(this.d.repo), p, refs)).scope
+    return (await namedScopeAsync(this.d.repo, p, refs)).scope
   }
 
   /** Kayıt kimliğiyle açılan kaydın kapsamı: proje arşivliyse (ve çağıran CEO ise) o projeye daraltılmış `show`; değilse varsayılan. */
   private async recordScope(p: Principal, projectId: string): Promise<Scope> {
     const base = Scope.of(p)
-    const archived = await this.db.get('SELECT archived_at FROM project WHERE id = ?', [projectId]) as { archived_at: string | null } | undefined
+    const archived = await this.d.db.get('SELECT archived_at FROM project WHERE id = ?', [projectId]) as { archived_at: string | null } | undefined
     return archived?.archived_at != null ? base.withArchived().narrow([projectId]) : base
   }
 
   private async all<T>(sql: string, w: W, ...extra: Array<string | number>): Promise<T[]> {
-    return await this.db.all(sql.replace('{w}', w.sql), [...extra, ...w.params]) as T[]
+    return await this.d.db.all(sql.replace('{w}', w.sql), [...extra, ...w.params]) as T[]
   }
 
   /* ---------- Projeler ---------- */
 
   projects(p: Principal, refs?: string[]) {
-    return this.db.readTx(() => this.readProjects(p, refs))
+    return this.d.db.readTx(() => this.readProjects(p, refs))
   }
 
   private async readProjects(p: Principal, refs?: string[]) {
@@ -54,7 +49,7 @@ export class SummaryService {
     const wp = scope.where({ project: 'p.id', visibility: 'p.visibility', code: 'p.code' }, { isProject: true })
     const wph = scope.where(cols('ph'))
     const items = new Map<string, { projectId: string; phase: unknown; openIssues: number; questions: number; signatures: number; approvals: number; riskCount: number; maxRisk: number }>()
-    const rows = await this.db.all(
+    const rows = await this.d.db.all(
         `SELECT p.id, ph.id AS phid, ph.title, ph.status, ph.progress, ph."end" AS pend FROM project p
          LEFT JOIN phase ph ON ph.id = p.active_phase_id AND ph.archived_at IS NULL AND ${wph.sql}
          WHERE ${wp.sql}`
@@ -82,17 +77,17 @@ export class SummaryService {
   /* ---------- Proje özeti ---------- */
 
   overview(p: Principal, ref: string) {
-    return this.db.readTx(() => this.readOverview(p, ref))
+    return this.d.db.readTx(() => this.readOverview(p, ref))
   }
 
   private async readOverview(p: Principal, ref: string) {
     const today = this.d.clock.nowIso().slice(0, 10)
-    const { scope, ids } = await namedScopeAsync(asAsync(this.d.repo), p, [ref])
+    const { scope, ids } = await namedScopeAsync(this.d.repo, p, [ref])
     const id = ids?.[0]
     if (!id) throw notFound()
     const one = async <T>(sql: string, a: string, ...extra: Array<string | number>): Promise<T> => {
       const w = scope.where(cols(a))
-      return await this.db.get(sql.replace('{w}', w.sql), [...extra, ...w.params]) as T
+      return await this.d.db.get(sql.replace('{w}', w.sql), [...extra, ...w.params]) as T
     }
     const count = async (table: string, a: string) => (await one<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table} ${a} WHERE ${a}.archived_at IS NULL AND {w}`, a)).c
     const byPhase = async (sql: string, a: string, ...extra: Array<string | number>) => new Map((await this.all<{ ph: string } & Record<string, number>>(sql, scope.where(cols(a)), ...extra)).map((r) => [r.ph, r]))
@@ -103,7 +98,7 @@ export class SummaryService {
       today,
     )
     const wph = scope.where(cols('ph'))
-    const phases = (await this.db.all(`SELECT ph.* FROM phase ph WHERE ph.archived_at IS NULL AND ${wph.sql} ORDER BY ph."start", ph.id`, [...wph.params]) as Array<Record<string, string | number>>).map((f) => ({
+    const phases = (await this.d.db.all(`SELECT ph.* FROM phase ph WHERE ph.archived_at IS NULL AND ${wph.sql} ORDER BY ph."start", ph.id`, [...wph.params]) as Array<Record<string, string | number>>).map((f) => ({
       id: f.id as string,
       key: f.key as string,
       title: f.title as string,
@@ -135,7 +130,7 @@ export class SummaryService {
 
   private async cycleCounts(scope: Scope, cycleId: string): Promise<{ done: number; total: number }> {
     const w = scope.where(cols('i'))
-    const r = await this.db.get(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN i.status = 'done' THEN 1 ELSE 0 END), 0) AS done FROM issue i WHERE i.cycle_id = ? AND i.archived_at IS NULL AND ${w.sql}`, [cycleId, ...w.params]) as { total: number; done: number }
+    const r = await this.d.db.get(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN i.status = 'done' THEN 1 ELSE 0 END), 0) AS done FROM issue i WHERE i.cycle_id = ? AND i.archived_at IS NULL AND ${w.sql}`, [cycleId, ...w.params]) as { total: number; done: number }
     return { done: r.done, total: r.total }
   }
 
@@ -148,7 +143,7 @@ export class SummaryService {
         ? `SELECT i.cycle_id AS wid, ${GROUP_CASE('i')} AS g, CASE WHEN i.status = 'done' THEN 1 ELSE 0 END AS dn, COUNT(*) AS c FROM issue i WHERE i.cycle_id IS NOT NULL AND i.archived_at IS NULL AND ${w.sql} GROUP BY i.cycle_id, g, dn`
         : `SELECT im.module_id AS wid, ${GROUP_CASE('i')} AS g, CASE WHEN i.status = 'done' THEN 1 ELSE 0 END AS dn, COUNT(*) AS c FROM issue_module im JOIN issue i ON i.id = im.issue_id WHERE i.archived_at IS NULL AND ${w.sql} GROUP BY im.module_id, g, dn`
     const out = new Map<string, { id: string; total: number; live: number; done: number; groups: Groups }>()
-    for (const r of await this.db.all(sql, [...w.params]) as Array<{ wid: string; g: keyof Groups; dn: number; c: number }>) {
+    for (const r of await this.d.db.all(sql, [...w.params]) as Array<{ wid: string; g: keyof Groups; dn: number; c: number }>) {
       const e = out.get(r.wid) ?? { id: r.wid, total: 0, live: 0, done: 0, groups: emptyGroups() }
       e.total += r.c
       e.groups[r.g] += r.c
@@ -160,7 +155,7 @@ export class SummaryService {
   }
 
   windows(p: Principal, kind: 'cycle' | 'module', refs?: string[]) {
-    return this.db.readTx(() => this.readWindows(p, kind, refs))
+    return this.d.db.readTx(() => this.readWindows(p, kind, refs))
   }
 
   private async readWindows(p: Principal, kind: 'cycle' | 'module', refs?: string[]) {
@@ -169,7 +164,7 @@ export class SummaryService {
   }
 
   plan(p: Principal, refs?: string[]) {
-    return this.db.readTx(() => this.readPlan(p, refs))
+    return this.d.db.readTx(() => this.readPlan(p, refs))
   }
 
   private async readPlan(p: Principal, refs?: string[]) {
@@ -178,9 +173,9 @@ export class SummaryService {
     const cys = await this.windowCounts(scope, 'cycle')
     const wm = scope.where(cols('m'))
     const wph = scope.where(cols('ph'))
-    const modules = await this.db.all(`SELECT m.id, m.project_id AS pid, m.title, m.start, m."end" AS e, m.status, ph.progress AS pp FROM module m LEFT JOIN phase ph ON ph.id = m.phase_id AND ${wph.sql} WHERE m.archived_at IS NULL AND ${wm.sql} ORDER BY m.start, m.id`, [...wph.params, ...wm.params]) as Array<{ id: string; pid: string; title: string; start: string; e: string; status: string; pp: number | null }>
+    const modules = await this.d.db.all(`SELECT m.id, m.project_id AS pid, m.title, m.start, m."end" AS e, m.status, ph.progress AS pp FROM module m LEFT JOIN phase ph ON ph.id = m.phase_id AND ${wph.sql} WHERE m.archived_at IS NULL AND ${wm.sql} ORDER BY m.start, m.id`, [...wph.params, ...wm.params]) as Array<{ id: string; pid: string; title: string; start: string; e: string; status: string; pp: number | null }>
     const wc = scope.where(cols('c'))
-    const cycles = await this.db.all(`SELECT c.id, c.project_id AS pid, c.title, c.start, c."end" AS e, c.status FROM cycle c WHERE c.archived_at IS NULL AND ${wc.sql} ORDER BY c.start, c.id`, [...wc.params]) as Array<{ id: string; pid: string; title: string; start: string; e: string; status: string }>
+    const cycles = await this.d.db.all(`SELECT c.id, c.project_id AS pid, c.title, c.start, c."end" AS e, c.status FROM cycle c WHERE c.archived_at IS NULL AND ${wc.sql} ORDER BY c.start, c.id`, [...wc.params]) as Array<{ id: string; pid: string; title: string; start: string; e: string; status: string }>
     const n = (m: Map<string, { total: number; live: number; done: number }>, id: string) => m.get(id) ?? { total: 0, live: 0, done: 0 }
     return {
       rows: [
@@ -193,47 +188,47 @@ export class SummaryService {
   /* ---------- komşular ---------- */
 
   private async brief(table: 'question' | 'decision', ids: NeighborIds) {
-    const rows = new Map((await asAsync(this.d.questions).briefs(table, [ids.prevId, ids.nextId].filter((x): x is string => x !== null))).map((r) => [r.id, r]))
+    const rows = new Map((await this.d.questions.briefs(table, [ids.prevId, ids.nextId].filter((x): x is string => x !== null))).map((r) => [r.id, r]))
     const ref = (id: string | null) => (id ? (rows.get(id) ?? null) : null)
     return { index: ids.index, total: ids.total, prev: ref(ids.prevId), next: ref(ids.nextId) }
   }
 
   questionNeighbors(p: Principal, ref: string, q: z.infer<typeof QuestionNeighborsQuery>) {
-    return this.db.readTx(() => this.readQuestionNeighbors(p, ref, q))
+    return this.d.db.readTx(() => this.readQuestionNeighbors(p, ref, q))
   }
 
   private async readQuestionNeighbors(p: Principal, ref: string, q: z.infer<typeof QuestionNeighborsQuery>) {
     assertCursorShape(undefined)
     // Kayıt kimliğiyle açma (REQ-4): CEO arşivli projenin kaydını açabilir; komşular aynı projede kalır.
     const open = Scope.of(p).withArchived()
-    const row = await asAsync(this.d.questions).questionByRef(open, ref)
+    const row = await this.d.questions.questionByRef(open, ref)
     if (!row) throw notFound()
     const scope = await this.recordScope(p, row.project_id)
     const sort = q.sort
     void orderLen(sort, QSORT)
     // Sorgu kapsamı kaydın kendi kapsamıdır (`recordScope`); `project` süzgeci yalnız kimliklere çözülür.
-    const projects = (await namedScopeAsync(asAsync(this.d.repo), p, q.project)).ids
-    return this.brief('question', await asAsync(this.d.questions).questionNeighbors(scope, { projects, status: q['f.status'], phase: q['f.phase'], asker: q['f.asker'], round: q['f.round'], q: q['f.q'], from: q.from, to: q.to, sort }, row.id))
+    const projects = (await namedScopeAsync(this.d.repo, p, q.project)).ids
+    return this.brief('question', await this.d.questions.questionNeighbors(scope, { projects, status: q['f.status'], phase: q['f.phase'], asker: q['f.asker'], round: q['f.round'], q: q['f.q'], from: q.from, to: q.to, sort }, row.id))
   }
 
   decisionNeighbors(p: Principal, ref: string, q: z.infer<typeof DecisionNeighborsQuery>) {
-    return this.db.readTx(() => this.readDecisionNeighbors(p, ref, q))
+    return this.d.db.readTx(() => this.readDecisionNeighbors(p, ref, q))
   }
 
   private async readDecisionNeighbors(p: Principal, ref: string, q: z.infer<typeof DecisionNeighborsQuery>) {
-    const row = await asAsync(this.d.questions).decisionByRef(Scope.of(p).withArchived(), ref)
+    const row = await this.d.questions.decisionByRef(Scope.of(p).withArchived(), ref)
     if (!row) throw notFound()
     const scope = await this.recordScope(p, row.project_id)
     void orderLen(q.sort, DSORT)
     // Sorgu kapsamı kaydın kendi kapsamıdır (`recordScope`); `project` süzgeci yalnız kimliklere çözülür.
-    const projects = (await namedScopeAsync(asAsync(this.d.repo), p, q.project)).ids
-    return this.brief('decision', await asAsync(this.d.questions).decisionNeighbors(scope, { projects, status: q['f.status'], q: q['f.q'], from: q.from, to: q.to, sort: q.sort }, row.id))
+    const projects = (await namedScopeAsync(this.d.repo, p, q.project)).ids
+    return this.brief('decision', await this.d.questions.decisionNeighbors(scope, { projects, status: q['f.status'], q: q['f.q'], from: q.from, to: q.to, sort: q.sort }, row.id))
   }
 
   /* ---------- bağ çözümü ---------- */
 
   refs(p: Principal, ids: string[]) {
-    return this.db.readTx(() => this.readRefs(p, ids))
+    return this.d.db.readTx(() => this.readRefs(p, ids))
   }
 
   private async readRefs(p: Principal, ids: string[]) {
@@ -254,7 +249,7 @@ export class SummaryService {
     const ph = ids.map(() => '?').join(',')
     for (const [kind, table] of tables) {
       const w = scope.where(cols('t'))
-      const rows = await this.db.all(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis, CASE WHEN t.project_id IN (SELECT id FROM project WHERE archived_at IS NOT NULL) THEN 1 ELSE 0 END AS arch FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`, [...ids, ...ids, ...w.params]) as Array<{ id: string; key: string; title: string; pid: string; vis: string; arch: number }>
+      const rows = await this.d.db.all(`SELECT t.id, t.key, t.title, t.project_id AS pid, t.visibility AS vis, CASE WHEN t.project_id IN (SELECT id FROM project WHERE archived_at IS NOT NULL) THEN 1 ELSE 0 END AS arch FROM ${table} t WHERE (t.id IN (${ph}) OR t.key IN (${ph})) AND ${w.sql}`, [...ids, ...ids, ...w.params]) as Array<{ id: string; key: string; title: string; pid: string; vis: string; arch: number }>
       for (const r of rows) for (const input of [r.id, r.key]) if (ids.includes(input) && !found.has(input)) found.set(input, { id: r.id, key: r.key, title: r.title, kind, projectId: r.pid, visibility: r.vis, archived: r.arch === 1 })
     }
     return { items: ids.flatMap((i) => (found.has(i) ? [found.get(i)!] : [])).map(({ archived, ...x }) => (archived ? { ...x, archived: true } : x)) }
@@ -263,27 +258,27 @@ export class SummaryService {
   /* ---------- teslim ayrıntısı ---------- */
 
   deliveryContext(p: Principal, ref: string) {
-    return this.db.readTx(() => this.readDeliveryContext(p, ref))
+    return this.d.db.readTx(() => this.readDeliveryContext(p, ref))
   }
 
   private async readDeliveryContext(p: Principal, ref: string) {
     const open = Scope.of(p).withArchived()
     const w = open.where(cols('d'))
-    const d = await this.db.get(`SELECT d.id, d.project_id AS pid, d.phase_id AS ph FROM delivery d WHERE (d.id = ? OR d.key = ?) AND ${w.sql}`, [ref, ref, ...w.params]) as { id: string; pid: string; ph: string | null } | undefined
+    const d = await this.d.db.get(`SELECT d.id, d.project_id AS pid, d.phase_id AS ph FROM delivery d WHERE (d.id = ? OR d.key = ?) AND ${w.sql}`, [ref, ref, ...w.params]) as { id: string; pid: string; ph: string | null } | undefined
     if (!d) throw notFound()
     const scope = await this.recordScope(p, d.pid)
     const wi = scope.where(cols('i'))
-    const linked = await this.db.all(`SELECT i.id, i.key, i.title FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id = ? AND i.archived_at IS NULL AND ${wi.sql} ORDER BY ${insertOrder('di')}`, [d.id, ...wi.params]) as Array<{ id: string; key: string; title: string }>
+    const linked = await this.d.db.all(`SELECT i.id, i.key, i.title FROM delivery_issue di JOIN issue i ON i.id = di.issue_id WHERE di.delivery_id = ? AND i.archived_at IS NULL AND ${wi.sql} ORDER BY ${insertOrder('di')}`, [d.id, ...wi.params]) as Array<{ id: string; key: string; title: string }>
     const issues =
       linked.length || !d.ph
         ? linked
-        : (await this.db.all(`SELECT i.id, i.key, i.title FROM issue i WHERE i.project_id = ? AND i.phase_id = ? AND i.status = 'done' AND i.archived_at IS NULL AND ${wi.sql} ORDER BY i.sequence LIMIT 50`, [d.pid, d.ph, ...wi.params]) as Array<{ id: string; key: string; title: string }>)
+        : (await this.d.db.all(`SELECT i.id, i.key, i.title FROM issue i WHERE i.project_id = ? AND i.phase_id = ? AND i.status = 'done' AND i.archived_at IS NULL AND ${wi.sql} ORDER BY i.sequence LIMIT 50`, [d.pid, d.ph, ...wi.params]) as Array<{ id: string; key: string; title: string }>)
     const wr = scope.where(cols('r'))
-    const requirements = (await this.db.all(`SELECT r.title FROM requirement r WHERE r.delivery_id = ? AND ${wr.sql} ORDER BY r.created_at`, [d.id, ...wr.params]) as Array<{ title: string }>).map((r) => r.title)
+    const requirements = (await this.d.db.all(`SELECT r.title FROM requirement r WHERE r.delivery_id = ? AND ${wr.sql} ORDER BY r.created_at`, [d.id, ...wr.params]) as Array<{ title: string }>).map((r) => r.title)
     let evidence: string[] = []
     if (!scope.customer) {
       const wp = scope.where(cols('r'))
-      evidence = (await this.db.all(`SELECT r.attachments FROM report r WHERE r.project_id = ? AND r.phase_id IS NOT DISTINCT FROM ? AND ${wp.sql} ORDER BY r.created_at`, [d.pid, d.ph, ...wp.params]) as Array<{ attachments: string }>).flatMap((r) => JSON.parse(r.attachments) as string[])
+      evidence = (await this.d.db.all(`SELECT r.attachments FROM report r WHERE r.project_id = ? AND r.phase_id IS NOT DISTINCT FROM ? AND ${wp.sql} ORDER BY r.created_at`, [d.pid, d.ph, ...wp.params]) as Array<{ attachments: string }>).flatMap((r) => JSON.parse(r.attachments) as string[])
     }
     return { issues, requirements, evidence }
   }

@@ -5,7 +5,6 @@ import type { WriteCtx } from '../core/tx.js'
 import type { Written } from '../core/tx.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { Scope, isProjectArchivedAsync } from '../core/scope.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { contains, insertOrder } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
 import { mustProjectAsync } from '../work/common.js'
@@ -51,12 +50,8 @@ export class GitCiService {
     private readonly fetcher: CiFetcher | null,
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<GitRepo> {
-    return asAsync(this.rows)
+  private get repo(): GitRepo {
+    return this.rows
   }
 
   /* ===================== yazma: kontrol sonuçları ===================== */
@@ -67,11 +62,11 @@ export class GitCiService {
     const sys: WriteCtx = { principal: { kind: 'system', job: 'git-ci' }, requestId: null }
     const out = await this.d.uow.writeAsync(sys, async (tx) => {
       // Dış çağrı sırasında arşivlenmiş olabilir: yazma yok.
-      if (await isProjectArchivedAsync(this.db, projectId)) return { issues: [], deliveries: 0 }
+      if (await isProjectArchivedAsync(this.d.db, projectId)) return { issues: [], deliveries: 0 }
       // sha → iş bağı: eşitlenmiş commit, iletideki anahtar, aynı sha'yı baş alan PR (başlık/dal).
       const keys = new Set<string>(message ? keysIn(message) : [])
-      for (const r of (await this.db.all('SELECT i.key AS key FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id JOIN issue i ON i.id = ci.issue_id WHERE c.project_id = ? AND c.sha = ?', [projectId, sha])) as Array<{ key: string }>) keys.add(r.key)
-      for (const p of (await this.db.all('SELECT title, head_branch FROM git_pull_request WHERE project_id = ? AND head_sha = ?', [projectId, sha])) as Array<{ title: string; head_branch: string }>) {
+      for (const r of (await this.d.db.all('SELECT i.key AS key FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id JOIN issue i ON i.id = ci.issue_id WHERE c.project_id = ? AND c.sha = ?', [projectId, sha])) as Array<{ key: string }>) keys.add(r.key)
+      for (const p of (await this.d.db.all('SELECT title, head_branch FROM git_pull_request WHERE project_id = ? AND head_sha = ?', [projectId, sha])) as Array<{ title: string; head_branch: string }>) {
         for (const k of keysIn(p.title)) keys.add(k)
         for (const k of keysIn(p.head_branch, true)) keys.add(k)
       }
@@ -81,8 +76,8 @@ export class GitCiService {
 
       const up = `INSERT INTO git_check_run (project_id, sha, name, status, conclusion, url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (project_id, sha, name) DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, url = excluded.url, updated_at = excluded.updated_at`
-      for (const c of checks) await this.db.run(up, [projectId, sha, c.name, c.status, c.conclusion, c.url, now])
-      for (const id of issueIds) await this.db.run('INSERT INTO git_check_issue (project_id, sha, issue_id) VALUES (?, ?, ?) ON CONFLICT (project_id, sha, issue_id) DO NOTHING', [projectId, sha, id])
+      for (const c of checks) await this.d.db.run(up, [projectId, sha, c.name, c.status, c.conclusion, c.url, now])
+      for (const id of issueIds) await this.d.db.run('INSERT INTO git_check_issue (project_id, sha, issue_id) VALUES (?, ?, ?) ON CONFLICT (project_id, sha, issue_id) DO NOTHING', [projectId, sha, id])
 
       const deliveries = await this.refreshDeliveries(issueIds, now)
       const after = await this.ciByIssue(projectId, issueIds)
@@ -101,15 +96,15 @@ export class GitCiService {
   /** İçinde verilen işlerden biri olan teslimlerin `ci` alanını işlerin en kötü durumuna çeker (teslim edilmişlere dokunmaz). */
   private async refreshDeliveries(issueIds: readonly string[], now: string): Promise<number> {
     if (issueIds.length === 0) return 0
-    const rows = (await this.db.all(`SELECT DISTINCT d.id AS id, d.project_id AS project_id, d.status AS status, d.ci AS ci FROM delivery d JOIN delivery_issue di ON di.delivery_id = d.id WHERE di.issue_id IN (${placeholders(issueIds.length)})`, issueIds)) as Array<{ id: string; project_id: string; status: string; ci: Ci }>
+    const rows = (await this.d.db.all(`SELECT DISTINCT d.id AS id, d.project_id AS project_id, d.status AS status, d.ci AS ci FROM delivery d JOIN delivery_issue di ON di.delivery_id = d.id WHERE di.issue_id IN (${placeholders(issueIds.length)})`, issueIds)) as Array<{ id: string; project_id: string; status: string; ci: Ci }>
     let changed = 0
     for (const dl of rows) {
       if (dl.status === 'delivered') continue
-      const members = (await this.db.all('SELECT issue_id FROM delivery_issue WHERE delivery_id = ?', [dl.id])) as Array<{ issue_id: string }>
+      const members = (await this.d.db.all('SELECT issue_id FROM delivery_issue WHERE delivery_id = ?', [dl.id])) as Array<{ issue_id: string }>
       const next = worst([...(await this.ciByIssue(dl.project_id, members.map((m) => m.issue_id))).values()])
       if (next !== 'none' && next !== dl.ci) {
         // Sürüm koşulu yok: değer bu işlemde okunan satırlardan türetilir.
-        await bumpRowAsync(this.db, 'delivery', dl.id, { ci: next }, now, null)
+        await bumpRowAsync(this.d.db, 'delivery', dl.id, { ci: next }, now, null)
         changed++
       }
     }
@@ -119,7 +114,7 @@ export class GitCiService {
   /* ===================== okuma ===================== */
 
   private async shasOf(projectId: string, issueId: string): Promise<string[]> {
-    const rows = (await this.db.all(
+    const rows = (await this.d.db.all(
         `SELECT sha FROM git_check_issue WHERE project_id = ? AND issue_id = ?
          UNION SELECT c.sha FROM git_commit_issue ci JOIN git_commit c ON c.id = ci.commit_id WHERE ci.issue_id = ?
          UNION SELECT p.head_sha FROM git_pull_request p JOIN issue i ON i.id = ? WHERE p.project_id = ? AND p.head_sha IS NOT NULL AND (${contains('p.title', "'[' || i.key || ']'")} OR ${contains('upper(p.head_branch)', 'i.key')})`,
@@ -129,7 +124,7 @@ export class GitCiService {
   }
 
   private async checksOf(projectId: string, sha: string): Promise<CheckRow[]> {
-    return (await this.db.all('SELECT name, status, conclusion, url, updated_at FROM git_check_run WHERE project_id = ? AND sha = ? ORDER BY name', [projectId, sha])) as CheckRow[]
+    return (await this.d.db.all('SELECT name, status, conclusion, url, updated_at FROM git_check_run WHERE project_id = ? AND sha = ? ORDER BY name', [projectId, sha])) as CheckRow[]
   }
 
   private async ciByIssue(projectId: string, issueIds: readonly string[]): Promise<Map<string, Ci>> {
@@ -142,7 +137,7 @@ export class GitCiService {
   private async issueCi(projectId: string, issueId: string): Promise<{ ci: Ci; sha: string | null; checks: CheckRow[] }> {
     const shas = await this.shasOf(projectId, issueId)
     if (shas.length === 0) return { ci: 'none', sha: null, checks: [] }
-    const top = (await this.db.get(`SELECT sha, MAX(updated_at) AS m, MAX(${insertOrder('git_check_run')}) AS r FROM git_check_run WHERE project_id = ? AND sha IN (${placeholders(shas.length)}) GROUP BY sha ORDER BY m DESC, r DESC LIMIT 1`, [projectId, ...shas])) as { sha: string } | undefined
+    const top = (await this.d.db.get(`SELECT sha, MAX(updated_at) AS m, MAX(${insertOrder('git_check_run')}) AS r FROM git_check_run WHERE project_id = ? AND sha IN (${placeholders(shas.length)}) GROUP BY sha ORDER BY m DESC, r DESC LIMIT 1`, [projectId, ...shas])) as { sha: string } | undefined
     if (!top) return { ci: 'none', sha: null, checks: [] }
     const checks = await this.checksOf(projectId, top.sha)
     return { ci: aggregateCi(checks), sha: top.sha, checks }
@@ -150,7 +145,7 @@ export class GitCiService {
 
   async issueGit(p: Principal, ref: string) {
     // Kimlikle tek kayıt: arşivli projenin işini yalnız CEO açar (REQ-4).
-    const issue = await asAsync(this.d.repo).issueByRef(Scope.of(p).withArchived(), ref)
+    const issue = await this.d.repo.issueByRef(Scope.of(p).withArchived(), ref)
     if (!issue) throw notFound()
     const st = await this.issueCi(issue.project_id, issue.id)
     const mine = (await this.repo.pulls(issue.project_id)).filter((r) => keysIn(r.title).includes(issue.key) || keysIn(r.head_branch, true).includes(issue.key))
@@ -171,8 +166,8 @@ export class GitCiService {
 
   setGithubRepo(ctx: WriteCtx, ref: string, githubRepo: string | null): Promise<Written<null>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
-      const proj = await mustProjectAsync(asAsync(this.d.repo), Scope.of(ctx.principal), ref)
-      const r = await this.db.run('UPDATE git_connection SET github_repo = ?, version = version + 1, updated_at = ? WHERE project_id = ?', [githubRepo, this.d.clock.nowIso(), proj.id])
+      const proj = await mustProjectAsync(this.d.repo, Scope.of(ctx.principal), ref)
+      const r = await this.d.db.run('UPDATE git_connection SET github_repo = ?, version = version + 1, updated_at = ? WHERE project_id = ?', [githubRepo, this.d.clock.nowIso(), proj.id])
       if (r.changes === 0) throw new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
       await tx.audit({ action: 'setGithubRepo', recordType: 'project', recordId: proj.id, after: JSON.stringify({ githubRepo }), summary: `GitHub deposu ${githubRepo ? `ayarlandı: ${githubRepo}` : 'kaldırıldı'} (${proj.code})` })
       return null
@@ -181,14 +176,14 @@ export class GitCiService {
 
   /** Yoklanacak sha'lar: işe bağlı son commit'ler ve açık PR başları. */
   private async candidateShas(projectId: string): Promise<string[]> {
-    const a = (await this.db.all(`SELECT c.sha AS sha FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id WHERE c.project_id = ? GROUP BY c.sha ORDER BY MAX(c.authored_at) DESC, MIN(${insertOrder('c')}) LIMIT 30`, [projectId])) as Array<{ sha: string }>
-    const b = (await this.db.all("SELECT head_sha AS sha FROM git_pull_request WHERE project_id = ? AND state = 'open' AND head_sha IS NOT NULL LIMIT 20", [projectId])) as Array<{ sha: string }>
+    const a = (await this.d.db.all(`SELECT c.sha AS sha FROM git_commit c JOIN git_commit_issue ci ON ci.commit_id = c.id WHERE c.project_id = ? GROUP BY c.sha ORDER BY MAX(c.authored_at) DESC, MIN(${insertOrder('c')}) LIMIT 30`, [projectId])) as Array<{ sha: string }>
+    const b = (await this.d.db.all("SELECT head_sha AS sha FROM git_pull_request WHERE project_id = ? AND state = 'open' AND head_sha IS NOT NULL LIMIT 20", [projectId])) as Array<{ sha: string }>
     return [...new Set([...a, ...b].map((x) => x.sha))]
   }
 
   async pollProject(projectId: string): Promise<{ polled: number; updated: number }> {
     const c = await this.repo.connection(projectId)
-    const gh = ((await this.db.get('SELECT github_repo FROM git_connection WHERE project_id = ?', [projectId])) as { github_repo: string | null } | undefined)?.github_repo
+    const gh = ((await this.d.db.get('SELECT github_repo FROM git_connection WHERE project_id = ?', [projectId])) as { github_repo: string | null } | undefined)?.github_repo
     if (!c) throw new AppError(409, 'rule_violation', 'Rule violation', 'The project has no git connection.', { subcode: 'git_not_connected' })
     if (!gh || !this.fetcher) throw new AppError(409, 'rule_violation', 'Rule violation', 'No GitHub repository is configured for CI polling.', { subcode: 'github_repo_missing' })
     let polled = 0
@@ -201,9 +196,9 @@ export class GitCiService {
         continue
       }
       polled++
-      if (await isProjectArchivedAsync(this.db, projectId)) break // ağ çağrısı sırasında arşivlenmiş olabilir: yazma yok
+      if (await isProjectArchivedAsync(this.d.db, projectId)) break // ağ çağrısı sırasında arşivlenmiş olabilir: yazma yok
       if (checks.length === 0) continue
-      const before = (await this.db.all('SELECT name, status, conclusion FROM git_check_run WHERE project_id = ? AND sha = ?', [projectId, sha])) as Array<{ name: string; status: string; conclusion: string | null }>
+      const before = (await this.d.db.all('SELECT name, status, conclusion FROM git_check_run WHERE project_id = ? AND sha = ?', [projectId, sha])) as Array<{ name: string; status: string; conclusion: string | null }>
       const same = checks.length === before.length && checks.every((n) => before.some((b) => b.name === n.name && b.status === n.status && b.conclusion === n.conclusion))
       if (same) continue
       await this.ingest(projectId, sha, checks)
@@ -213,7 +208,7 @@ export class GitCiService {
   }
 
   async pollByRef(ctx: WriteCtx, ref: string) {
-    const proj = await mustProjectAsync(asAsync(this.d.repo), Scope.of(ctx.principal), ref)
+    const proj = await mustProjectAsync(this.d.repo, Scope.of(ctx.principal), ref)
     const r = await this.pollProject(proj.id)
     return this.d.uow.writeAsync(ctx, async (tx) => {
       await tx.audit({ action: 'pollGitCi', recordType: 'project', recordId: proj.id, summary: `CI yoklandı: ${proj.code} (${r.updated} değişti)`, payload: r })
@@ -227,9 +222,9 @@ export class GitCiService {
     if (!this.fetcher) return { ok: 0, failed: 0, skipped }
     let ok = 0
     let failed = 0
-    for (const r of (await this.db.all('SELECT project_id FROM git_connection WHERE github_repo IS NOT NULL')) as Array<{ project_id: string }>) {
+    for (const r of (await this.d.db.all('SELECT project_id FROM git_connection WHERE github_repo IS NOT NULL')) as Array<{ project_id: string }>) {
       // Arşivli proje: ağa çıkılmaz, satır yazılmaz, hata günlüğü yok (REQ-11).
-      if (await isProjectArchivedAsync(this.db, r.project_id)) {
+      if (await isProjectArchivedAsync(this.d.db, r.project_id)) {
         skipped.push({ projectId: r.project_id, result: 'skipped:project_archived' })
         continue
       }

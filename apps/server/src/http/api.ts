@@ -7,7 +7,6 @@ import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.
 import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { principalKeyOf, registerIdempotency } from '../core/idempotency.js'
-import { asAsync } from '../db/async.js'
 import { declareAuthority, deniedInQueue, recheckAuthority, runInContext } from '../core/tx.js'
 import { generateContract } from '../mcp/contract.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
@@ -90,10 +89,10 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   await app.register(fastifyCookie)
   app.decorateRequest('principal', null)
   app.decorateRequest('session', null)
-  const agents = asAsync(s.agents)
-  const sessions = asAsync(s.sessions)
-  const updates = asAsync(s.updates)
-  const audit = asAsync(s.audit)
+  const agents = s.agents
+  const sessions = s.sessions
+  const updates = s.updates
+  const audit = s.audit
 
   const limit = rateLimiters(app)
   const ceoLimit = limit.make({ name: 'ceo', max: config.ceoRatePerMin, windowMs: 60_000 })
@@ -145,7 +144,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
       const valid: SessionInfo[] = []
       for (const sid of sids) {
-        const found = await asAuth(request, () => sessions.authenticate(sid))
+        const found = await asAuth(request, () => Promise.resolve(sessions.authenticate(sid)))
         if (found) valid.push(found)
       }
       if (valid.length > 1) throw new AppError(400, 'ambiguous_auth', 'Ambiguous authentication', 'Send a single valid session cookie.')

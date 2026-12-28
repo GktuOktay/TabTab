@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { ConnectGitInput, CreateReleaseNotesInput, ListGitCommitsQuery, RepoSpecFileQuery, RequestGitActionInput, SetGithubRepoInput } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -12,10 +11,10 @@ import { bearerSources } from '../http/sources.js'
 const G = (recordType = 'git') => ({ action: 'readRecords', recordType, idParam: 'id', hiddenInCustomerView: true }) as const
 
 export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const git = asAsync(deps.services.git)
-  const updates = asAsync(deps.services.updates)
-  const gitCi = asAsync(deps.services.gitCi)
-  const releaseNotes = asAsync(deps.services.releaseNotes)
+  const git = deps.services.git
+  const updates = deps.services.updates
+  const gitCi = deps.services.gitCi
+  const releaseNotes = deps.services.releaseNotes
   const P = `/projects/:id(${KEY})/git`
 
   app.get(P, { config: G() }, async (request) => await git.get(principalOf(request), param(request)))

@@ -4,7 +4,6 @@ import type { AuditService } from '../audit/service.js'
 import type { IdentityService } from '../auth/identity.js'
 import type { SignRegistry } from '../auth/sign.js'
 import type { Config } from '../config.js'
-import type { Db } from '../db/connection.js'
 import type { EventService } from '../events/service.js'
 import type { ExternalNotifier } from '../notifications/external.js'
 import type { NotificationService } from '../notifications/service.js'
@@ -12,10 +11,13 @@ import type { QuestionRepo } from '../questions/repo.js'
 import type { SpecRepo } from '../specs/repo.js'
 import type { WorkRepo } from '../work/repo.js'
 import type { Uow } from './tx.js'
+import type { AsyncDb } from '../db/async.js'
 
 /** T-18..T-21 servislerinin ortak bağımlılıkları (çekirdek kaynak `WorkDeps` + bildirim, kimlik, imza kayıt defteri). */
 export interface CoreDeps {
-  db: Db
+  db: AsyncDb
+  /** Veritabanı dosyası: ayrı iş parçacığındaki doğrulama işi için. */
+  dbPath: string
   config: Config
   repo: WorkRepo
   questions: QuestionRepo

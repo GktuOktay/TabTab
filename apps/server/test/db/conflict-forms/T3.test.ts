@@ -6,6 +6,7 @@ import { DSORT, QSORT, QuestionRepo } from '../../../src/questions/repo.js'
 import { asSystem } from '../../helpers.js'
 import { tempDb } from '../testdb.js'
 import { checkInsert, sourceSql } from './kit.js'
+import { asyncOf } from '../../../src/db/async.js'
 
 const NOW = '2026-11-18T10:00:00.000Z'
 
@@ -79,11 +80,11 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
     if (a !== null) db.prepare("INSERT INTO question_answer (question_id, seq, by, at) VALUES ('q1', ?, 'ceo', ?)").run(a, NOW)
     if (c !== null) db.prepare("INSERT INTO question_clarification (seq, question_id, comment_id, at) VALUES (?, 'q2', 'm', ?)").run(c + 1, 'x')
     const today = db.prepare('SELECT MAX(COALESCE((SELECT MAX(seq) FROM question_answer), 0), COALESCE((SELECT MAX(seq) FROM question_clarification), 0)) AS m').get() as { m: unknown }
-    expect(await new QuestionRepo(db).maxAnswerSeq()).toBe(today.m)
+    expect(await new QuestionRepo(asyncOf(db)).maxAnswerSeq()).toBe(today.m)
   })
 
   it('imleçler yalnız ileri gider; NULL reddedilir', async () => {
-    const repo = new QuestionRepo(db)
+    const repo = new QuestionRepo(asyncOf(db))
     const acked: number[] = []
     for (const n of [5, 3, 5, 9]) acked.push(await asSystem(() => repo.ackCursor('a', n)))
     expect(acked).toEqual([5, 5, 5, 9])
@@ -111,7 +112,7 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
   it('sözlük araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', async () => {
     const ins = db.prepare("INSERT INTO glossary_term (id, project_id, term, term_key, definition, aliases_json, links_json, created_by, created_at, updated_at) VALUES (?, 'p', ?, ?, ?, '[]', '[]', 'ceo', ?, ?)")
     ;[['1', 'oran%', 'x'], ['2', 'a_b', 'x'], ['3', 'axb', 'Büyük HARF'], ['4', 'oran', '100%']].forEach(([id, term, def]) => ins.run(id, term, termKey(term!), def, NOW, NOW))
-    const svc = new GlossaryService({ db } as never)
+    const svc = new GlossaryService({ db: asyncOf(db) } as never)
     const ids = async (q: string): Promise<string[]> => (await svc.list({ kind: 'ceo' }, { q, limit: 50 } as never)).map((r) => r.id).sort()
     expect(await ids('%')).toEqual(['1', '4'])
     expect(await ids('_')).toEqual(['2'])
@@ -122,7 +123,7 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
   it('denetim araması: % ve _ düz karakter, ASCII harf büyüklüğü ayrımsız', async () => {
     const ins = db.prepare("INSERT INTO audit_event (id, at, actor_kind, actor_id, via, action, record_type, record_id, result, summary, prev_hash, hash) VALUES (?, ?, 'ceo', 'ceo', 'rest', 'act', 't', 'r', 'ok', ?, ?, ?)")
     ;['yüzde %5', 'a_b', 'axb Deneme'].forEach((s, i) => ins.run(`e${i}`, NOW, s, i ? `h${i - 1}` : '0'.repeat(64), `h${i}`))
-    const repo = new MiscRepo(db)
+    const repo = new MiscRepo(asyncOf(db))
     const ids = async (q: string): Promise<string[]> => (await repo.listAudit({ q })).items.map((r) => r.id).sort()
     expect(await ids('%')).toEqual(['e0'])
     expect(await ids('_')).toEqual(['e1'])

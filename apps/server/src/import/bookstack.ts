@@ -13,7 +13,7 @@ import { auditDiff } from '../work/common.js'
 import { attachReviewToSpec } from './link.js'
 import { decisionVerdict, deriveDecisionTitle, externalSignature, isReviewPage, pageSourceDate, reviewedSpecNo, specNoOfName } from './classify.js'
 import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
-import { asAsync, asyncOf, assertOutsideTx, type Async, type AsyncDb } from '../db/async.js'
+import { assertOutsideTx } from '../db/async.js'
 
 // BookStack aktarımı (spec-0003 S-8, kabul 5). Girdi bir dump (raf → kitap → sayfa → yorum); `fetchBookStackDump` canlı
 // BookStack API'sinden aynı biçimi üretir. İdempotent: her kaynak nesne tek kayıt (`import_map` / `document.source_path`);
@@ -276,28 +276,24 @@ export class ImportService {
     private readonly files?: FileService,
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
+  private get repo(): CoreDeps['repo'] {
+    return this.d.repo
   }
 
-  private get repo(): Async<CoreDeps['repo']> {
-    return asAsync(this.d.repo)
+  private get specs(): CoreDeps['specs'] {
+    return this.d.specs
   }
 
-  private get specs(): Async<CoreDeps['specs']> {
-    return asAsync(this.d.specs)
-  }
-
-  private get questions(): Async<CoreDeps['questions']> {
-    return asAsync(this.d.questions)
+  private get questions(): CoreDeps['questions'] {
+    return this.d.questions
   }
 
   private async mapGet(source: string, id: string | number): Promise<{ record_type: string; record_id: string; content_hash: string } | null> {
-    return (await this.db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [`${SOURCE}:${source}`, String(id)]) as { record_type: string; record_id: string; content_hash: string } | undefined) ?? null
+    return (await this.d.db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [`${SOURCE}:${source}`, String(id)]) as { record_type: string; record_id: string; content_hash: string } | undefined) ?? null
   }
 
   private async mapSet(source: string, id: string | number, type: string, recordId: string, hash = ''): Promise<void> {
-    await this.db.run('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash', [`${SOURCE}:${source}`, String(id), type, recordId, hash])
+    await this.d.db.run('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash', [`${SOURCE}:${source}`, String(id), type, recordId, hash])
   }
 
   /** Var olan projeye aktarım yazmadır: arşivliyse raf atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
@@ -349,7 +345,7 @@ export class ImportService {
       if (p) return this.existing(p, shelf.name, warnings)
     }
     const key = norm(shelf.name)
-    const all = await this.db.all('SELECT * FROM project') as ProjectRow[]
+    const all = await this.d.db.all('SELECT * FROM project') as ProjectRow[]
     const hit = all.find((p) => norm(p.code) === key || norm(p.title) === key)
     if (hit) return this.existing(hit, shelf.name, warnings)
     const taken = new Set(all.map((p) => p.code))
@@ -366,7 +362,7 @@ export class ImportService {
     }
     const now = this.d.clock.nowIso().slice(0, 10)
     const end = `${Number(now.slice(0, 4)) + 1}${now.slice(4)}`
-    const w = await asAsync(this.projects).create({ principal: IMPORT_PRINCIPAL, requestId: null }, { code, title: shelf.name.slice(0, 200), startDate: now, targetDate: end, ...(shelf.description ? { description: shelf.description.slice(0, 20_000) } : {}) })
+    const w = await this.projects.create({ principal: IMPORT_PRINCIPAL, requestId: null }, { code, title: shelf.name.slice(0, 200), startDate: now, targetDate: end, ...(shelf.description ? { description: shelf.description.slice(0, 20_000) } : {}) })
     const created = (await repo.projectByRef(Scope.of(sys), w.value.id))!
     return { project: created, created: true }
   }
@@ -502,13 +498,13 @@ export class ImportService {
       let spec: { id: string; key: string } | undefined
       if (no !== null) {
         const id = this.specByNo.get(no)
-        spec = id ? (await this.db.get('SELECT id, key FROM spec WHERE id = ?', [id]) as { id: string; key: string } | undefined) : (await this.db.get('SELECT id, key FROM spec WHERE key = ? AND project_id = ?', [keyFor.spec(no), project.id]) as { id: string; key: string } | undefined)
+        spec = id ? (await this.d.db.get('SELECT id, key FROM spec WHERE id = ?', [id]) as { id: string; key: string } | undefined) : (await this.d.db.get('SELECT id, key FROM spec WHERE key = ? AND project_id = ?', [keyFor.spec(no), project.id]) as { id: string; key: string } | undefined)
       }
       if (!spec) {
         r.warnings.push(`${project.code}/${rv.name}: incelenen spec belirlenemedi; rapor bağsız kaldı`)
         continue
       }
-      await attachReviewToSpec(this.db, { reportId: rv.reportId, specId: spec.id, specKey: spec.key, linkId: this.d.ids.next('lk'), by: ACTOR, at: this.d.clock.nowIso() })
+      await attachReviewToSpec(this.d.db, { reportId: rv.reportId, specId: spec.id, specKey: spec.key, linkId: this.d.ids.next('lk'), by: ACTOR, at: this.d.clock.nowIso() })
     }
     this.pendingReviews.length = 0
   }
@@ -516,7 +512,7 @@ export class ImportService {
   private async phaseOf(project: ProjectRow, faz: string | undefined, r: ImportReport): Promise<string | null> {
     if (!faz) return null
     const f = faz.trim().toUpperCase()
-    const row = await this.db.get('SELECT id FROM phase WHERE project_id = ? AND (key = ? OR key = ?)', [project.id, f, `${project.code}-${f}`]) as { id: string } | undefined
+    const row = await this.d.db.get('SELECT id FROM phase WHERE project_id = ? AND (key = ? OR key = ?)', [project.id, f, `${project.code}-${f}`]) as { id: string } | undefined
     if (!row) r.warnings.push(`${project.code}: faz bulunamadı (${faz}), fazsız aktarıldı`)
     return row?.id ?? null
   }
@@ -562,10 +558,10 @@ export class ImportService {
     const phase = await this.phaseOf(project, meta.faz, r)
     if (kind === 'requirement') {
       const delivered = /yap[ıi]ld[ıi]|teslim|tamam/i.test(norm(meta.durum ?? '').toLowerCase())
-      await this.db.run(`INSERT INTO requirement (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, goal_id, objective_index, delivery_id, acceptance, requested_by)
+      await this.d.db.run(`INSERT INTO requirement (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, goal_id, objective_index, delivery_id, acceptance, requested_by)
            VALUES (?, ?, ?, ?, ?, ?, 'internal', ?, ?, 1, NULL, ?, NULL, NULL, NULL, ?, ?)`, [id, key, project.id, phase, title, delivered ? 'delivered' : 'new', now, now, ACTOR, JSON.stringify(body.trim() === '' ? [] : [body.slice(0, 2000)]), ACTOR])
     } else {
-      await this.db.run(`INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
+      await this.d.db.run(`INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
            VALUES (?, ?, ?, ?, ?, 'read', 'internal', ?, ?, 1, NULL, ?, ?, ?, '[]', ?)`, [id, key, project.id, phase, title, now, now, ACTOR, ACTOR, body, now])
     }
     await this.mapSet('page', page.id, kind, id, sha256(`${page.name}\n${body}`))
@@ -589,7 +585,7 @@ export class ImportService {
       r.revisions.added += res.row.current_version - 1
       if ((page.tags ?? []).length) r.tags.recorded++
       if (norm(meta.durum ?? '') === 'ESKIDI') {
-        await this.db.run('UPDATE document SET archived_at = ? WHERE id = ?', [this.d.clock.nowIso(), res.documentId])
+        await this.d.db.run('UPDATE document SET archived_at = ? WHERE id = ?', [this.d.clock.nowIso(), res.documentId])
         r.archived++
       }
     } else if (res.outcome !== 'unchanged') r.changes.push(`${res.outcome === 'conflict' ? 'çakışma (öneri açıldı)' : 'güncellendi'}: ${project.code}/${page.name}`)
@@ -601,7 +597,7 @@ export class ImportService {
       const text = commentText(c)
       // NUL ile başlayan metnin SQL uzunluğu 0'dır: CHECK reddeder, `ON CONFLICT` yutmaz (spec 0030 R-4).
       if (text === '' || text.startsWith('\0')) continue
-      const ins = await this.db.run('INSERT INTO document_comment (id, document_id, author, text, at, visibility, import_ref) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('dm'), documentId, `bookstack:${c.author}`.slice(0, 120), text.slice(0, 5000), c.created_at ?? this.d.clock.nowIso(), 'internal', String(c.id)])
+      const ins = await this.d.db.run('INSERT INTO document_comment (id, document_id, author, text, at, visibility, import_ref) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('dm'), documentId, `bookstack:${c.author}`.slice(0, 120), text.slice(0, 5000), c.created_at ?? this.d.clock.nowIso(), 'internal', String(c.id)])
       r.comments.added += ins.changes
     }
   }
@@ -609,8 +605,8 @@ export class ImportService {
   /* ----- spec / karar ----- */
 
   private async nextKeyNumber(projectId: string, kind: string, wanted: number | null, exists: (n: number) => Promise<boolean>): Promise<number> {
-    const db = this.db
-    const n = wanted === null || (await exists(wanted)) ? await nextCounterAsync(this.db, projectId, kind) : wanted
+    const db = this.d.db
+    const n = wanted === null || (await exists(wanted)) ? await nextCounterAsync(this.d.db, projectId, kind) : wanted
     await raiseCounterAsync(db, projectId, kind, n + 1)
     return n
   }
@@ -647,7 +643,7 @@ export class ImportService {
       }
       return
     }
-    const n = await this.nextKeyNumber('*', 'spec', m ? Number(m[1]) : null, async (num) => await this.db.get('SELECT 1 FROM spec WHERE key = ?', [keyFor.spec(num)]) !== undefined)
+    const n = await this.nextKeyNumber('*', 'spec', m ? Number(m[1]) : null, async (num) => await this.d.db.get('SELECT 1 FROM spec WHERE key = ?', [keyFor.spec(num)]) !== undefined)
     const now = clock.nowIso()
     const id = ids.next('sp')
     const lane = 2
@@ -662,7 +658,7 @@ export class ImportService {
     const ext = externalSignature(page, meta, opts.ceoName ? { ceoName: opts.ceoName } : {})
     if (ext) {
       // Geçmiş imza taşınmaz (durum `draft`, imza satırı yok); yalnız bilgi amaçlı işaret yazılır (ADR-0009), imza TabTab'ta yeniden atılır.
-      await this.db.run('UPDATE spec SET external_status = ?, external_source = ?, external_at = ? WHERE id = ?', [ext.status, SOURCE, ext.at, id])
+      await this.d.db.run('UPDATE spec SET external_status = ?, external_source = ?, external_at = ? WHERE id = ?', [ext.status, SOURCE, ext.at, id])
       r.externalSigned++
       await this.repo.insertComment({ id: ids.next('cm'), record_type: 'spec', record_id: id, author: ACTOR, text: "BookStack'te imzalı görünüyordu; imza taşınmadı, TabTab'ta yeniden imzalanmalı.", at: now, visibility: 'internal' })
     }
@@ -682,7 +678,7 @@ export class ImportService {
       return
     }
     const key = (num: number): string => keyFor.decision(project.code, num)
-    const n = await this.nextKeyNumber(project.id, 'decision', m ? Number(m[1]) : null, async (num) => await this.db.get('SELECT 1 FROM decision WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined)
+    const n = await this.nextKeyNumber(project.id, 'decision', m ? Number(m[1]) : null, async (num) => await this.d.db.get('SELECT 1 FROM decision WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined)
     const now = clock.nowIso()
     // BookStack'te kayıtlı karar verilmiş karardır (accepted, kaynak zamanıyla); kaynak açıkça "öneri/taslak" diyorsa proposed kalır.
     const verdict = decisionVerdict(page, meta, context)
@@ -691,7 +687,7 @@ export class ImportService {
     const derived = deriveDecisionTitle(title, context)
     const id = ids.next('dc')
     await questions.insertDecision({ id, key: key(n), project_id: project.id, phase_id: await this.phaseOf(project, meta.faz, r), title: derived ?? title, status: accepted ? 'accepted' : 'proposed', visibility: 'internal', created_at: now, updated_at: now, version: 1, archived_at: null, created_by: ACTOR, context, chosen_option_id: null, superseded_by: null, question_id: null })
-    if (accepted || derived) await this.db.run('UPDATE decision SET decided_source = ?, decided_at = ?, original_title = ? WHERE id = ?', [accepted ? SOURCE : null, accepted ? (pageSourceDate(page) ?? now) : null, derived ? title : null, id])
+    if (accepted || derived) await this.d.db.run('UPDATE decision SET decided_source = ?, decided_at = ?, original_title = ? WHERE id = ?', [accepted ? SOURCE : null, accepted ? (pageSourceDate(page) ?? now) : null, derived ? title : null, id])
     await this.mapSet('page', page.id, 'decision', id)
     r.decisions.created++
     r.changes.push(`yeni karar: ${key(n)} ${derived ?? title}`)
@@ -726,7 +722,7 @@ export class ImportService {
       return
     }
     const key = (num: number): string => `${project.code}-S${num}`
-    const used = async (num: number): Promise<boolean> => await this.db.get('SELECT 1 FROM question WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined
+    const used = async (num: number): Promise<boolean> => await this.d.db.get('SELECT 1 FROM question WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined
     const num = await this.nextKeyNumber(project.id, 'question', n, used)
     const body = sanitizeMarkdown(pageBody(page, opts.assets?.get(String(page.id)))).text.slice(0, 20_000)
     const row: QuestionRow = {
@@ -762,7 +758,7 @@ export class ImportService {
   }
 
   private async writeAnswer(q: QuestionRow, text: string, at: string): Promise<void> {
-    const seq = await nextCounterAsync(this.db, '*', 'answer')
+    const seq = await nextCounterAsync(this.d.db, '*', 'answer')
     await this.questions.insertAnswer({ questionId: q.id, seq, optionId: null, custom: text, comment: null, at })
     await this.questions.update('question', q.id, { status: 'answered' }, at)
   }
@@ -775,18 +771,18 @@ export class ImportService {
     const done = /yapt[ıi]m|tamamland[ıi]|yapild[ıi]|yapıldı/i.test(lastComment) || /yap[ıi]ld[ıi]|tamam/i.test(norm(meta.durum ?? '').toLowerCase())
     const now = this.d.clock.nowIso()
     if (prev) {
-      const e = await this.db.get('SELECT status FROM expectation WHERE id = ?', [prev.record_id]) as { status: string } | undefined
+      const e = await this.d.db.get('SELECT status FROM expectation WHERE id = ?', [prev.record_id]) as { status: string } | undefined
       if (e?.status === 'open' && done) {
-        await this.db.run("UPDATE expectation SET status = 'done', done_at = ?, note = ?, version = version + 1, updated_at = ? WHERE id = ?", [now, lastComment.slice(0, 2000), now, prev.record_id])
+        await this.d.db.run("UPDATE expectation SET status = 'done', done_at = ?, note = ?, version = version + 1, updated_at = ? WHERE id = ?", [now, lastComment.slice(0, 2000), now, prev.record_id])
         r.expectations.done++
       } else r.expectations.unchanged++
       return
     }
     const key = (num: number): string => `${project.code}-B${num}`
-    const used = async (num: number): Promise<boolean> => await this.db.get('SELECT 1 FROM expectation WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined
+    const used = async (num: number): Promise<boolean> => await this.d.db.get('SELECT 1 FROM expectation WHERE project_id = ? AND key = ?', [project.id, key(num)]) !== undefined
     const num = await this.nextKeyNumber(project.id, 'expectation', n, used)
     const id = this.d.ids.next('ex')
-    await this.db.run(`INSERT INTO expectation (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, description, how, source, issue_id, note, done_at)
+    await this.d.db.run(`INSERT INTO expectation (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, description, how, source, issue_id, note, done_at)
          VALUES (?, ?, ?, ?, ?, ?, 'internal', ?, ?, 1, NULL, ?, ?, NULL, ?, NULL, ?, ?)`, [id, key(num), project.id, await this.phaseOf(project, meta.faz, r), title.slice(0, 200), done ? 'done' : 'open', now, now, ACTOR, sanitizeMarkdown(pageBody(page)).text.slice(0, 20_000), `bookstack:page:${page.id}`, done ? lastComment.slice(0, 2000) : null, done ? now : null])
     await this.mapSet('page', page.id, 'expectation', id)
     r.expectations.created++

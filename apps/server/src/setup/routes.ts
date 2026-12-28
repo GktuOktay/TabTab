@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { ClaudeConnectInput, SetupSkipInput, SetupStepData, Ulid, z } from '@tabtab/api-contract'
 import { authorize, type Principal } from '@tabtab/domain'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
@@ -17,8 +16,8 @@ const SSE_MAX_MS = 120_000
 const SSE_POLL_MS = 1_000
 
 export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const setup = asAsync(deps.services.setup)
-  const claudeConnect = asAsync(deps.services.claudeConnect)
+  const setup = deps.services.setup
+  const claudeConnect = deps.services.claudeConnect
   const closers = new Set<() => void>()
   app.addHook('onClose', async () => {
     for (const c of [...closers]) c()

@@ -1,6 +1,5 @@
 import type { Visibility } from '@tabtab/domain'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { bumpRowAsync } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
 import { insertOrder } from '../db/dialect.js'
@@ -33,10 +32,10 @@ export interface TargetRow {
 const COLS = (a: string) => ({ project: `${a}.project_id`, visibility: `${a}.visibility` })
 
 export class PlansRepo {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: AsyncDb) {}
 
   private get adb(): AsyncDb {
-    return asyncOf(this.db)
+    return this.db
   }
 
   /* ---------- kalemler ---------- */

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { domainClock } from '../../src/clock.js'
-import { currentAuthority } from '../../src/db/async.js'
+import { asyncOf, currentAuthority } from '../../src/db/async.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { isDue, JobRunner, latestScheduledAt, type JobDef } from '../../src/jobs/runner.js'
 import { NotificationService } from '../../src/notifications/service.js'
@@ -47,7 +47,7 @@ describe('JobRunner', () => {
     const ids = ulidIdGen(() => clock.now().getTime())
     const notifications = new NotificationService(t.db, dc, ids)
     const { logger } = memoryLogger()
-    return { ...t, clock, notifications, runner: new JobRunner({ db: t.db, clock, domainClock: dc, ids, logger, notifications, jobs }) }
+    return { ...t, clock, notifications, runner: new JobRunner({ db: asyncOf(t.db), clock, domainClock: dc, ids, logger, notifications, jobs }) }
   }
 
   it('tick yalnız zamanı gelen işleri çalıştırır ve job_run yazar', async () => {

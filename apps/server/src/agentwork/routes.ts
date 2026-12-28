@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { AgentWorkSettingsPatch, ForceReleaseRequest } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { ceoOf, parse } from '../http/route-kit.js'
 
@@ -9,7 +8,7 @@ const hidden = { hiddenInCustomerView: true } as const
 const ULID_RE = '^[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerAgentWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const agentWork = asAsync(deps.services.agentWork)
+  const agentWork = deps.services.agentWork
 
   app.get('/agent-work/desk', { config: { action: 'readAgentDesk', recordType: 'agent', ...hidden } }, async (request) => {
     ceoOf(request)

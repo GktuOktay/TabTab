@@ -97,7 +97,7 @@ describe('yetki bildirimi: rota, MCP aracı, iş', () => {
       digest: { service: env.services.digest, ...env.config.digest },
     }
     const jobs = standardJobs(deps)
-    const runner = new JobRunner({ db: env.db, clock: env.clock, domainClock: domainClock(env.clock), ids: ulidIdGen(() => env.clock.now().getTime()), logger: env.logs.logger, notifications: env.notifications, jobs })
+    const runner = new JobRunner({ db: asyncOf(env.db), clock: env.clock, domainClock: domainClock(env.clock), ids: ulidIdGen(() => env.clock.now().getTime()), logger: env.logs.logger, notifications: env.notifications, jobs })
     for (const j of jobs) {
       expect(await runner.runJob(j.name), j.name).not.toBeNull()
       expect(refused(), j.name).toEqual(NONE)

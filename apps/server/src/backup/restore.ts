@@ -13,7 +13,7 @@ import type { IdGen, Clock as DomainClock } from '@tabtab/domain'
 import { AuditService } from '../audit/service.js'
 import { writeMarker, type AnchorSpool } from '../audit/anchor-spool.js'
 import { markerKind, markerPayload, verifyChain, type AnchorMismatch, type ChainResult } from '../audit/verify.js'
-import { asAsync, assertOutsideTx, runInContext, SqliteAsyncDb } from '../db/async.js'
+import { assertOutsideTx, runInContext, SqliteAsyncDb } from '../db/async.js'
 import { openDatabase, type Db } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { NotificationService } from '../notifications/service.js'
@@ -646,14 +646,14 @@ async function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, ma
         { anchor: false },
       )
       // Kayıp bildiriminden önce yazılır: listede en üstte kayıp kalır.
-      await asAsync(notes).notifyAsync(accessNote(access))
+      await notes.notifyAsync(accessNote(access))
       if (lossy) {
         // Yedeğin gönderilmemiş eski çapaları gönderilmiş sayılır. `restore` kaydının çapası `sign` olamaz (adı işaretle çakışır).
         await adb.run('UPDATE audit_anchor SET spooled_at = ? WHERE spooled_at IS NULL', [d.clock.nowIso()])
         await audit.recordAnchorAsync(r, 'daily', d.ids.next('an'))
-        await asAsync(notes).notifyAsync({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
+        await notes.notifyAsync({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
       } else await audit.recordAnchorAsync(r, 'sign')
-      if (files.missing > 0) await asAsync(notes).notifyAsync({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
+      if (files.missing > 0) await notes.notifyAsync({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
       return { row: r, access }
     })
     const chain = verifyChain(db)

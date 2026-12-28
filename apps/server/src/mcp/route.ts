@@ -7,7 +7,7 @@ import { hasSessionCookie } from '../auth/session-cookie.js'
 import type { Clock } from '../clock.js'
 import type { Config } from '../config.js'
 import { principalKeyOf } from '../core/idempotency.js'
-import { asAsync, currentSignal, declareAuthority, recheckAuthority, runInContext, type Authority } from '../core/tx.js'
+import { currentSignal, declareAuthority, recheckAuthority, runInContext, type Authority } from '../core/tx.js'
 import { AppError, errorHandler, problemBody, sendProblem } from '../http/problem.js'
 import { rateLimiters } from '../http/rate-limit.js'
 import type { Services } from '../services.js'
@@ -97,7 +97,7 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
       throw invalid()
     }
     // Her çağrıda yeniden doğrulama (durumsuz): iptal, süre, token/ajan duraklatması.
-    const r = await runInContext({ kind: 'system', name: 'auth', caller: request.ip }, () => asAsync(services.agents).authenticateBearer(bearer, 'mcp'))
+    const r = await runInContext({ kind: 'system', name: 'auth', caller: request.ip }, () => services.agents.authenticateBearer(bearer, 'mcp'))
     if (!r.ok) {
       request.log.warn({ reason: r.reason }, 'mcp bearer rejected')
       // agency-gate: süresi dolmuş/döndürülmüş token nedenini görür (REQ-10); diğer her red tekdüze.
@@ -106,8 +106,8 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
     request.mcpPrincipal = r.principal
     const authority = (write: boolean): Authority =>
       recheckAuthority(principalKeyOf(r.principal), async () => {
-        if (!(await asAsync(services.agents).authenticateBearer(bearer, 'mcp')).ok) throw invalid()
-        if (write) await asAsync(services.updates).assertWritable()
+        if (!(await services.agents.authenticateBearer(bearer, 'mcp')).ok) throw invalid()
+        if (write) await services.updates.assertWritable()
       })
     request.mcpAuthority = authority
     declareAuthority(authority(true))

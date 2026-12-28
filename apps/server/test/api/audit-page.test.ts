@@ -4,6 +4,7 @@ import { MiscRepo } from '../../src/misc/repo.js'
 import { asSystem } from '../helpers.js'
 import { body, problem } from '../work/env.js'
 import { recEnv, type RecEnv } from '../records/env.js'
+import { asyncOf } from '../../src/db/async.js'
 
 // spec 0020 CB-1 (GET /audit süzgeç, q, sort, imleç), CB-2 (GET /audit/facets), PB-1 (ajan yalnız kendini görür, müşteri 404).
 
@@ -47,7 +48,7 @@ describe('GET /audit (CB-1)', () => {
     return (async () => {
       w = await recEnv()
       await seed([{ action: 'a', summary: 'eskiişaret' }, { action: 'a', summary: 'x1' }, { action: 'a', summary: 'x2' }, { action: 'a', summary: 'yeniişaret' }])
-      const repo = new MiscRepo(w.env.db)
+      const repo = new MiscRepo(asyncOf(w.env.db))
       const max = (w.env.db.prepare('SELECT MAX(seq) AS m FROM audit_event').get() as { m: number }).m
       expect((await asSystem(() => repo.listAudit({ q: 'eskiişaret', window: 3 }))).total).toBe(0)
       expect((await asSystem(() => repo.listAudit({ q: 'eskiişaret', window: max }))).total).toBe(1)
@@ -58,7 +59,7 @@ describe('GET /audit (CB-1)', () => {
   it('sahte imleç tabanı pencereyi genişletemez: etkin taban = max(imleç tabanı, MAX(seq) - pencere)', async () => {
     w = await recEnv()
     await seed(Array.from({ length: 8 }, (_, i) => ({ action: 'p', summary: `s${i} bul` })))
-    const repo = new MiscRepo(w.env.db)
+    const repo = new MiscRepo(asyncOf(w.env.db))
     const f = { q: 'bul', window: 3, limit: 1 } as const
     const first = await asSystem(() => repo.listAudit(f))
     expect(first.nextCursor).not.toBeNull()

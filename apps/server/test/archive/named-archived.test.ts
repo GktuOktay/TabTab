@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Scope } from '../../src/core/scope.js'
 import { WorkRepo } from '../../src/work/repo.js'
-import { asAsync } from '../../src/db/async.js'
 import { namedScopeAsync } from '../../src/work/named-scope.js'
 import { asSystem } from '../helpers.js'
 import { buildWorld, type World } from './matrix-kit.js'
+import { asyncOf } from '../../src/db/async.js'
 
 // spec-0018 REQ-4: tam olarak bir arşivli proje adlandırılırsa CEO kayıtlarını görür; birden çok ya da hiç: gizli; ajan/müşteri: asla.
 // `projectIdsByRefs` kapsamı değiştirmez (salt okunur); açma `namedScope` ile yapılır.
@@ -46,17 +46,17 @@ describe('adlandırılmış tek arşivli proje: CEO kayıtları görür', () => 
 
 describe('projectIdsByRefs kapsamı değiştirmez', () => {
   it('CEO kapsamı arşivli adlandırmadan sonra hâlâ hide; kimlik çözülmez; namedScope yeni kapsam döner', async () => {
-    const repo = new WorkRepo(W.w.env.db)
+    const repo = new WorkRepo(asyncOf(W.w.env.db))
     const scope = Scope.of({ kind: 'ceo' })
     expect(await asSystem(() => repo.projectIdsByRefs(scope, [W.A.code]))).toEqual([])
     expect(scope.archived).toBe('hide')
-    const opened = await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo' }, [W.A.code]))
+    const opened = await asSystem(() => namedScopeAsync(repo, { kind: 'ceo' }, [W.A.code]))
     expect(opened.ids).toEqual([W.A.id])
     expect(opened.scope.archived).toBe('show')
     expect(scope.archived).toBe('hide')
     // iki ad: arşivli gizli kalır
-    expect((await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo' }, [W.A.code, W.B.code]))).ids).toEqual([W.B.id])
+    expect((await asSystem(() => namedScopeAsync(repo, { kind: 'ceo' }, [W.A.code, W.B.code]))).ids).toEqual([W.B.id])
     // müşteri görünümü: açılmaz
-    expect((await asSystem(() => namedScopeAsync(asAsync(repo), { kind: 'ceo', customerView: true }, [W.A.code]))).ids).toEqual([])
+    expect((await asSystem(() => namedScopeAsync(repo, { kind: 'ceo', customerView: true }, [W.A.code]))).ids).toEqual([])
   })
 })

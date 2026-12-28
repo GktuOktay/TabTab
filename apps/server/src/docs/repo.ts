@@ -1,7 +1,6 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { runPageAsync, type Page } from '../core/paging.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
@@ -120,11 +119,7 @@ export const KEY_LOOKUP_SQL = (table: 'document' | 'issue' | 'spec', where: stri
 }
 
 export class DocsRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /* ===================== belge ===================== */
 

@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
 import { z } from 'zod'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
@@ -17,7 +16,7 @@ const AGENT_ID_RE = '^[a-z][a-z0-9-]{1,39}'
 const ULID_RE = '^[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const agents = asAsync(deps.services.agents)
+  const agents = deps.services.agents
   const { idempotency } = deps.services
 
   // Anahtar kapanamazsa sonuç değişmez, anahtar `in_flight` kalır (token yanıtı kaybolmaz).

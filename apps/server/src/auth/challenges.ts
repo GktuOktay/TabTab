@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Clock as DomainClock } from '@tabtab/domain'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { b64url } from './crypto.js'
 
 // WebAuthn challenge deposu (spec-0001 §6.1 `webauthn_challenge`, §10, §20.11). 120 sn, tek kullanım (`used_at`),
@@ -59,13 +58,9 @@ interface Raw {
 
 export class ChallengeService {
   constructor(
-    private readonly conn: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
   ) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
 
   async create(i: CreateChallenge): Promise<{ nonce: string; challenge: string; expiresAt: string }> {
     const nonce = b64url(randomBytes(16))

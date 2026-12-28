@@ -7,7 +7,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ExportRequest, ImportApplyRequest } from '@tabtab/api-contract'
 import { validation } from '../core/errors.js'
 import { projectArchivedError } from '../core/scope.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -65,7 +64,7 @@ function sse(request: FastifyRequest, reply: FastifyReply, get: () => Job, subsc
 
 export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const { transfer } = deps.services
-  const writes = asAsync(transfer)
+  const writes = transfer
   const actor = (request: FastifyRequest): ActorCtx => ({ principal: principalOf(request), via: 'rest', requestId: request.id })
 
   /* ---------- dışa aktarma ---------- */

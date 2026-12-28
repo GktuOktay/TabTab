@@ -13,6 +13,7 @@ import { runInline, workerExecutor } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { memoryLogger, testConfig } from '../helpers.js'
 import { auditEnv } from './helpers.js'
+import { asyncOf } from '../../src/db/async.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -34,7 +35,7 @@ function runner(e: ReturnType<typeof env>, opts: { exec?: typeof runInline; anch
   const notifications = new NotificationService(e.db, domainClock(e.clock), e.ids)
   const { logger, lines } = memoryLogger()
   const r = new JobRunner({
-    db: e.db,
+    db: asyncOf(e.db),
     clock: e.clock,
     domainClock: domainClock(e.clock),
     ids: e.ids,

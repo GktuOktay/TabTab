@@ -24,7 +24,6 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, mustProjectAsync, visibilityFor } from '../work/common.js'
 import { mapPhase } from '../work/mappers.js'
 import type { PhaseRow, ProjectRow } from '../work/rows.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import { PlanningRepo, type DeliveryRow, type GoalRow, type Kind, type ListFilter, type ReportRow, type RequirementRow, type RiskRow, type RowByKind, type WorkPackageRow } from './repo.js'
 
@@ -91,13 +90,6 @@ export type PlanView = ReturnType<typeof mapWorkPackage> | ReturnType<typeof map
 const COUNTER: Partial<Record<Kind, string>> = { 'work-packages': 'workPackage', goals: 'goal', requirements: 'requirement', risks: 'risk', deliveries: 'delivery', reports: 'report', phases: 'phase' }
 const RECORD_TYPE: Record<Kind, string> = { phases: 'phase', 'work-packages': 'workPackage', goals: 'goal', requirements: 'requirement', risks: 'risk', deliveries: 'delivery', reports: 'report' }
 
-/** `asAsync` genel türlü metotlarda tür bilgisini düşürür: üçü elle yazılır. */
-type Store = Omit<Async<PlanningRepo>, 'byRef' | 'raw' | 'list'> & {
-  byRef<K extends Kind>(kind: K, scope: Scope, ref: string): Promise<RowByKind[K] | null>
-  raw<K extends Kind>(kind: K, id: string): Promise<RowByKind[K] | null>
-  list<K extends Kind>(kind: K, scope: Scope, f: ListFilter): Promise<Page<RowByKind[K]>>
-}
-
 export class PlanningService {
   readonly repo: PlanningRepo
 
@@ -105,16 +97,8 @@ export class PlanningService {
     this.repo = new PlanningRepo(d.db)
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get store(): Store {
-    return asAsync(this.repo) as Store
-  }
-
-  private get work(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
+  private get work(): WorkRepo {
+    return this.d.repo
   }
 
   /* ===================== okuma ===================== */
@@ -139,24 +123,24 @@ export class PlanningService {
   }
 
   async list(kind: Kind, p: Principal, q: Q): Promise<Page<PlanView>> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor)
       // Tam olarak bir proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); çok projeli süzgeçte gizli kalır.
       // `open` (daraltılmamış): proje süzgeci `projects` ile repoda uygulanır; çok projeli kayıtlar (haftalık özet) kapsam daraltmasıyla elenmemeli.
       const { open: scope, ids } = await namedScopeAsync(this.work, p, q.project)
       const f: ListFilter = { projects: ids, status: q['f.status'], from: q.from, to: q.to, sort: q.sort, orphan: q['f.orphan'], ci: q['f.ci'], author: q['f.author'], kind: q['f.kind'], q: q['f.q'], level: q['f.level'], cursor: q.cursor, limit: q.limit }
-      const page = await this.store.list(kind, scope, f)
-      const links = kind === 'deliveries' ? await this.store.issueIdsOf(scope, page.items.map((r) => r.id)) : undefined
+      const page = await this.repo.list(kind, scope, f)
+      const links = kind === 'deliveries' ? await this.repo.issueIdsOf(scope, page.items.map((r) => r.id)) : undefined
       return { ...page, items: page.items.map((r) => this.view(kind, r, scope, links)) }
     })
   }
 
   async get<K extends Kind>(kind: K, p: Principal, ref: string): Promise<{ row: RowByKind[K]; body: PlanView }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const scope = Scope.of(p).withArchived() // kimlikle tek kayıt: arşivliyi yalnız CEO açar (REQ-4)
-      const row = await this.store.byRef(kind, scope, ref)
+      const row = await this.repo.byRef(kind, scope, ref)
       if (!row) throw notFound()
-      return { row, body: this.view(kind, row, scope, kind === 'deliveries' ? await this.store.issueIdsOf(scope, [row.id]) : undefined) }
+      return { row, body: this.view(kind, row, scope, kind === 'deliveries' ? await this.repo.issueIdsOf(scope, [row.id]) : undefined) }
     })
   }
 
@@ -177,7 +161,7 @@ export class PlanningService {
   }
 
   private async cur<K extends Kind>(ctx: WriteCtx, kind: K, ref: string, match: IfMatch): Promise<RowByKind[K]> {
-    const row = await this.store.byRef(kind, Scope.of(ctx.principal).forWriteGuard(), ref)
+    const row = await this.repo.byRef(kind, Scope.of(ctx.principal).forWriteGuard(), ref)
     if (!row) throw notFound()
     // Haftalık özet projesizdir (barındıran proje yalnız teknik): barındıran arşivlense de özetin okundu işareti ve yenilemesi engellenmez.
     if (!(kind === 'reports' && (row as { kind?: string }).kind === 'haftalik_ozet')) await guardProjectWriteAsync(this.work, row)
@@ -187,7 +171,7 @@ export class PlanningService {
 
   private async phaseCheck(scope: Scope, phaseId: string | null | undefined, projectId: string): Promise<string | null> {
     if (phaseId === undefined || phaseId === null) return null
-    if (!await this.store.phaseInProject(scope, phaseId, projectId)) throw validation({ path: 'phaseId', code: 'not_found' })
+    if (!await this.repo.phaseInProject(scope, phaseId, projectId)) throw validation({ path: 'phaseId', code: 'not_found' })
     return phaseId
   }
 
@@ -213,10 +197,10 @@ export class PlanningService {
   /** Projede tek etkin faz: öncekiler tamamsa `done`, değilse `planned`; proje işaretçisi taşınır. */
   private async activate(tx: AsyncTx, projectId: string, phaseId: string): Promise<void> {
     const now = this.d.clock.nowIso()
-    for (const other of await this.store.activePhases(projectId)) {
+    for (const other of await this.repo.activePhases(projectId)) {
       if (other.id === phaseId) continue
       const to = other.progress >= 100 ? 'done' : 'planned'
-      await this.store.update('phases', other.id, { status: to }, now, other.version)
+      await this.repo.update('phases', other.id, { status: to }, now, other.version)
       await tx.audit({ action: 'updatePhase', recordType: 'phase', recordId: other.id, ...auditDiff({ status: 'active' }, { status: to }), summary: `${other.key} etkin fazdan çıktı` })
     }
     await this.work.setActivePhase(projectId, phaseId)
@@ -243,9 +227,9 @@ export class PlanningService {
       if (progress !== cur.progress) fields.progress = progress
       if (!Object.keys(fields).length) return { row: cur, body: mapPhase(cur) }
       const now = this.d.clock.nowIso()
-      await this.store.update('phases', cur.id, fields, now, cur.version)
+      await this.repo.update('phases', cur.id, fields, now, cur.version)
       if (to === 'active' && cur.status !== 'active') await this.activate(tx, cur.project_id, cur.id)
-      const row = (await this.store.raw('phases', cur.id))!
+      const row = (await this.repo.raw('phases', cur.id))!
       await this.done(tx, 'updatePhase', 'phases', row, `${row.key} güncellendi`, { status: cur.status, progress: cur.progress, start: cur.start, end: cur.end }, { status: row.status, progress: row.progress, start: row.start, end: row.end })
       return { row, body: mapPhase(row) }
     })
@@ -260,7 +244,7 @@ export class PlanningService {
       cleanAll({ title: input.title, description: input.description })
       const b = await this.baseRow(ctx, project, 'work-packages', input)
       const row: WorkPackageRow = { ...b, phase_id: await this.phaseCheck(scope, input.phaseId, project.id), status: 'planned', description: input.description ?? '', paused: 0 }
-      await this.store.insert('work-packages', row)
+      await this.repo.insert('work-packages', row)
       await this.done(tx, 'createWorkPackage', 'work-packages', row, `İş paketi eklendi: ${row.key}`, null, { key: row.key })
       return { row, body: mapWorkPackage(row) }
     })
@@ -279,8 +263,8 @@ export class PlanningService {
       if (to !== cur.status) fields.status = to
       if (input.paused !== undefined && (input.paused ? 1 : 0) !== cur.paused) fields.paused = input.paused ? 1 : 0
       if (!Object.keys(fields).length) return { row: cur, body: mapWorkPackage(cur) }
-      await this.store.update('work-packages', cur.id, fields, this.d.clock.nowIso(), cur.version)
-      const row = (await this.store.raw('work-packages', cur.id))!
+      await this.repo.update('work-packages', cur.id, fields, this.d.clock.nowIso(), cur.version)
+      const row = (await this.repo.raw('work-packages', cur.id))!
       await this.done(tx, 'updateWorkPackage', 'work-packages', row, `${row.key} güncellendi`, { status: cur.status, paused: cur.paused }, { status: row.status, paused: row.paused })
       return { row, body: mapWorkPackage(row) }
     })
@@ -293,10 +277,10 @@ export class PlanningService {
       const scope = Scope.of(ctx.principal)
       const project = await mustProjectAsync(this.work, scope, input.projectId)
       cleanAll({ title: input.title, purpose: input.purpose, objectives: input.objectives, principles: input.principles, successCriteria: input.successCriteria })
-      if (await this.store.goalOfProject(project.id)) throw ruleViolation('wrong_stage', 'Projede zaten bir amaç kaydı var; güncelleyin.')
+      if (await this.repo.goalOfProject(project.id)) throw ruleViolation('wrong_stage', 'Projede zaten bir amaç kaydı var; güncelleyin.')
       const b = await this.baseRow(ctx, project, 'goals', { title: input.title ?? 'Amaç', visibility: input.visibility })
       const row: GoalRow = { ...b, status: 'active', purpose: input.purpose, objectives: json(input.objectives), principles: json(input.principles), success_criteria: json(input.successCriteria) }
-      await this.store.insert('goals', row)
+      await this.repo.insert('goals', row)
       await this.done(tx, 'upsertGoal', 'goals', row, `Amaç eklendi: ${row.key}`, null, { key: row.key, objectives: input.objectives.length })
       return { row, body: mapGoal(row) }
     })
@@ -307,15 +291,15 @@ export class PlanningService {
       const cur = await this.cur(ctx, 'goals', ref, match)
       cleanAll({ title: input.title, purpose: input.purpose, objectives: input.objectives, principles: input.principles, successCriteria: input.successCriteria })
       // Hedef kısaltılırken bir isterin bağlı olduğu sıra silinemez.
-      if (input.objectives && await this.store.maxObjectiveIndex(cur.id) >= input.objectives.length) throw validation({ path: 'objectives', code: 'in_use' })
+      if (input.objectives && await this.repo.maxObjectiveIndex(cur.id) >= input.objectives.length) throw validation({ path: 'objectives', code: 'in_use' })
       const fields: Record<string, string | number | null> = {}
       if (input.title !== undefined) fields.title = input.title
       if (input.purpose !== undefined) fields.purpose = input.purpose
       if (input.objectives !== undefined) fields.objectives = json(input.objectives)
       if (input.principles !== undefined) fields.principles = json(input.principles)
       if (input.successCriteria !== undefined) fields.success_criteria = json(input.successCriteria)
-      await this.store.update('goals', cur.id, fields, this.d.clock.nowIso(), cur.version)
-      const row = (await this.store.raw('goals', cur.id))!
+      await this.repo.update('goals', cur.id, fields, this.d.clock.nowIso(), cur.version)
+      const row = (await this.repo.raw('goals', cur.id))!
       await this.done(tx, 'updateGoal', 'goals', row, `${row.key} güncellendi`, { fields: Object.keys(fields).length }, { fields: Object.keys(fields) })
       return { row, body: mapGoal(row) }
     })
@@ -329,7 +313,7 @@ export class PlanningService {
       if (objective !== null && objective !== undefined) throw validation({ path: 'objectiveId', code: 'goal_required' })
       return { goal_id: null, objective_index: null }
     }
-    const g = await this.store.goalInProject(scope, goalId, projectId)
+    const g = await this.repo.goalInProject(scope, goalId, projectId)
     if (!g) throw validation({ path: 'goalId', code: 'not_found' })
     unwrap(checkObjectiveIndex(objective ?? null, arr(g.objectives).length))
     return { goal_id: g.id, objective_index: objective ?? null }
@@ -343,7 +327,7 @@ export class PlanningService {
       const link = await this.goalLink(scope, project.id, input.goalId, input.objectiveId)
       const b = await this.baseRow(ctx, project, 'requirements', input)
       const row: RequirementRow = { ...b, status: 'new', ...link, delivery_id: null, acceptance: json(input.acceptance), requested_by: actorLabel(ctx.principal) }
-      await this.store.insert('requirements', row)
+      await this.repo.insert('requirements', row)
       await this.done(tx, 'createRequirement', 'requirements', row, `İster eklendi: ${row.key}`, null, { key: row.key, goal: link.goal_id !== null })
       return { row, body: mapRequirement(row) }
     })
@@ -377,8 +361,8 @@ export class PlanningService {
       }
       let deliveryId = cur.delivery_id
       if (input.deliveryId !== undefined) {
-        if (input.deliveryId !== null && !await this.store.deliveryInProject(scope, input.deliveryId, cur.project_id)) throw validation({ path: 'deliveryId', code: 'not_found' })
-        deliveryId = input.deliveryId === null ? null : (await this.store.deliveryInProject(scope, input.deliveryId, cur.project_id))!.id
+        if (input.deliveryId !== null && !await this.repo.deliveryInProject(scope, input.deliveryId, cur.project_id)) throw validation({ path: 'deliveryId', code: 'not_found' })
+        deliveryId = input.deliveryId === null ? null : (await this.repo.deliveryInProject(scope, input.deliveryId, cur.project_id))!.id
         fields.delivery_id = deliveryId
       }
       const to = input.status ?? cur.status
@@ -386,8 +370,8 @@ export class PlanningService {
       unwrap(checkRequirementTransition(cur.status, to, { deliveryId }))
       if (to !== cur.status) fields.status = to
       if (!Object.keys(fields).length) return { row: cur, body: mapRequirement(cur) }
-      await this.store.update('requirements', cur.id, fields, this.d.clock.nowIso(), cur.version)
-      const row = (await this.store.raw('requirements', cur.id))!
+      await this.repo.update('requirements', cur.id, fields, this.d.clock.nowIso(), cur.version)
+      const row = (await this.repo.raw('requirements', cur.id))!
       await this.done(tx, 'updateRequirement', 'requirements', row, `${row.key} güncellendi`, { status: cur.status, goalId: cur.goal_id, deliveryId: cur.delivery_id }, { status: row.status, goalId: row.goal_id, deliveryId: row.delivery_id })
       return { row, body: mapRequirement(row) }
     })
@@ -402,7 +386,7 @@ export class PlanningService {
       unwrap(checkRiskScale(input))
       const b = await this.baseRow(ctx, project, 'risks', input)
       const row: RiskRow = { ...b, status: 'open', probability: input.probability, impact: input.impact, mitigation: input.mitigation, owner_id: input.ownerId ?? null }
-      await this.store.insert('risks', row)
+      await this.repo.insert('risks', row)
       await this.done(tx, 'createRisk', 'risks', row, `Risk eklendi: ${row.key}`, null, { key: row.key, probability: row.probability, impact: row.impact })
       return { row, body: mapRisk(row, false) }
     })
@@ -424,8 +408,8 @@ export class PlanningService {
       if (input.ownerId !== undefined) fields.owner_id = input.ownerId
       if (to !== cur.status) fields.status = to
       if (!Object.keys(fields).length) return { row: cur, body: mapRisk(cur, false) }
-      await this.store.update('risks', cur.id, fields, this.d.clock.nowIso(), cur.version)
-      const row = (await this.store.raw('risks', cur.id))!
+      await this.repo.update('risks', cur.id, fields, this.d.clock.nowIso(), cur.version)
+      const row = (await this.repo.raw('risks', cur.id))!
       await this.done(tx, 'updateRisk', 'risks', row, `${row.key} güncellendi`, { status: cur.status, probability: cur.probability, impact: cur.impact }, { status: row.status, probability: row.probability, impact: row.impact })
       return { row, body: mapRisk(row, false) }
     })
@@ -435,7 +419,7 @@ export class PlanningService {
 
   private async issueSet(scope: Scope, projectId: string, ids: readonly string[]): Promise<string[]> {
     const unique = [...new Set(ids)]
-    const found = await this.store.issuesInProject(scope, unique, projectId)
+    const found = await this.repo.issuesInProject(scope, unique, projectId)
     if (found.length !== unique.length) throw validation({ path: 'issueIds', code: 'not_found' })
     return unique
   }
@@ -448,8 +432,8 @@ export class PlanningService {
       const issues = await this.issueSet(scope, project.id, input.issueIds)
       const b = await this.baseRow(ctx, project, 'deliveries', input)
       const row: DeliveryRow = { ...b, status: 'planned', repo: input.repo, pr: input.pr ?? null, ci: input.ci, release_version: input.version, release_notes: input.releaseNotes }
-      await this.store.insert('deliveries', row)
-      await this.store.setDeliveryIssues(row.id, issues)
+      await this.repo.insert('deliveries', row)
+      await this.repo.setDeliveryIssues(row.id, issues)
       await this.done(tx, 'createDelivery', 'deliveries', row, `Teslim eklendi: ${row.key}`, null, { key: row.key, issues: issues.length })
       return { row, body: mapDelivery(row, issues, false) }
     })
@@ -464,7 +448,7 @@ export class PlanningService {
       const to = input.status ?? cur.status
       const ci = input.ci ?? cur.ci
       this.agentStatusGuard(ctx, 'deliveries', cur.status, to)
-      unwrap(checkDeliveryTransition(cur.status, to, { ci, linkedIssues: issues ? issues.length : await this.store.linkedIssueCount(cur.id) }))
+      unwrap(checkDeliveryTransition(cur.status, to, { ci, linkedIssues: issues ? issues.length : await this.repo.linkedIssueCount(cur.id) }))
       const fields: Record<string, string | number | null> = {}
       if (input.title !== undefined) fields.title = input.title
       if (input.repo !== undefined) fields.repo = input.repo
@@ -473,22 +457,22 @@ export class PlanningService {
       if (input.version !== undefined) fields.release_version = input.version
       if (input.releaseNotes !== undefined) fields.release_notes = input.releaseNotes
       if (to !== cur.status) fields.status = to
-      if (!Object.keys(fields).length && !issues) return { row: cur, body: mapDelivery(cur, (await this.store.issueIdsOf(scope, [cur.id])).get(cur.id) ?? [], false) }
+      if (!Object.keys(fields).length && !issues) return { row: cur, body: mapDelivery(cur, (await this.repo.issueIdsOf(scope, [cur.id])).get(cur.id) ?? [], false) }
       const now = this.d.clock.nowIso()
-      await this.store.update('deliveries', cur.id, fields, now, cur.version)
-      if (issues) await this.store.setDeliveryIssues(cur.id, issues)
+      await this.repo.update('deliveries', cur.id, fields, now, cur.version)
+      if (issues) await this.repo.setDeliveryIssues(cur.id, issues)
       // Teslim edilince ona bağlı isterler de teslim edilmiş olur.
       if (to === 'delivered' && cur.status !== 'delivered') {
-        for (const r of await this.store.requirementsByDelivery(cur.id)) {
+        for (const r of await this.repo.requirementsByDelivery(cur.id)) {
           if (r.status === 'planned' || r.status === 'in_progress') {
-            await this.store.update('requirements', r.id, { status: 'delivered' }, now, r.version)
+            await this.repo.update('requirements', r.id, { status: 'delivered' }, now, r.version)
             await tx.audit({ action: 'updateRequirement', recordType: 'requirement', recordId: r.id, ...auditDiff({ status: r.status }, { status: 'delivered' }), summary: `${r.key} teslim edildi` })
           }
         }
       }
-      const row = (await this.store.raw('deliveries', cur.id))!
+      const row = (await this.repo.raw('deliveries', cur.id))!
       await this.done(tx, 'updateDelivery', 'deliveries', row, `${row.key} güncellendi`, { status: cur.status, ci: cur.ci }, { status: row.status, ci: row.ci, issues: issues?.length })
-      return { row, body: mapDelivery(row, (await this.store.issueIdsOf(scope, [row.id])).get(row.id) ?? [], false) }
+      return { row, body: mapDelivery(row, (await this.repo.issueIdsOf(scope, [row.id])).get(row.id) ?? [], false) }
     })
   }
 
@@ -500,7 +484,7 @@ export class PlanningService {
       cleanAll({ title: input.title, body: input.body, attachments: input.attachments })
       const b = await this.baseRow(ctx, project, 'reports', input)
       const row: ReportRow = { ...b, status: 'unread', author_id: actorLabel(ctx.principal), body: input.body, attachments: json(input.attachments), read_at: null }
-      await this.store.insert('reports', row)
+      await this.repo.insert('reports', row)
       await this.done(tx, 'createReport', 'reports', row, `Rapor eklendi: ${row.key}`, null, { key: row.key, size: row.body.length })
       // WP-13 (WP-3 eksiği): ajan raporu CEO'ya bildirim olur (başlık ajan metni: iç başlık).
       if (ctx.principal.kind === 'agent') await this.d.notifications.notifyAsync({ event: 'agent_report', title: `Yeni rapor: ${row.title}`, meta: `${row.author_id} · ${row.key}`, projectId: project.id, record: { type: 'report', id: row.id, visibility: row.visibility }, toPath: '/raporlar', internalTitle: true })
@@ -514,8 +498,8 @@ export class PlanningService {
       const cur = await this.cur(ctx, 'reports', ref, match)
       if (cur.status === 'read') return { row: cur, body: mapReport(cur) }
       const now = this.d.clock.nowIso()
-      await this.store.update('reports', cur.id, { status: 'read', read_at: now }, now, cur.version)
-      const row = (await this.store.raw('reports', cur.id))!
+      await this.repo.update('reports', cur.id, { status: 'read', read_at: now }, now, cur.version)
+      const row = (await this.repo.raw('reports', cur.id))!
       await this.done(tx, 'markReportRead', 'reports', row, `${row.key} okundu`, { status: 'unread' }, { status: 'read' })
       return { row, body: mapReport(row) }
     })

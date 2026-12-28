@@ -4,7 +4,6 @@ import { checkCreateProject, type Principal } from '@tabtab/domain'
 import { effectivePolicyModeAsync } from '../approvals/policy.js'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { jsonField } from '../db/dialect.js'
 import { notFound, unwrap } from '../core/errors.js'
 import { Scope, assertProjectRowWritable } from '../core/scope.js'
@@ -67,10 +66,6 @@ export class CaptureService {
     x.approvals.onEnvelopeDecided((id, decision) => this.onDecided(id, decision))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   /* ===================== hızlı yakalama (F-109) ===================== */
 
   private describe(text: string, ctx: Ctx): string {
@@ -86,26 +81,26 @@ export class CaptureService {
 
   async create(ctx: WriteCtx, input: z.infer<typeof CreateCaptureInput>): Promise<Written<CaptureOut>> {
     const scope = Scope.of(ctx.principal)
-    const proj = await mustProjectAsync(asAsync(this.d.repo), scope, input.projectId)
+    const proj = await mustProjectAsync(this.d.repo, scope, input.projectId)
     const c = input.context
     // Bağlam bir işe işaret ediyorsa ve aynı projedeyse bağlanır; eski/yabancı bağ sessizce düşer (yakalama yine de kaydedilir).
-    const linked = c?.recordType === 'issue' && c.recordRef ? await asAsync(this.d.repo).issueByRef(scope, c.recordRef) : null
+    const linked = c?.recordType === 'issue' && c.recordRef ? await this.d.repo.issueByRef(scope, c.recordRef) : null
     const issue = linked && linked.project_id === proj.id ? linked : null
     const description = this.describe(input.text, c)
     const title = oneLine(input.text.split('\n')[0]!, 120) || 'Hızlı istek'
 
     let record: CaptureOut['record']
     if (input.kind === 'issue') {
-      const w = await asAsync(this.x.issues).create(ctx, { projectId: proj.id, title, body: description, status: 'todo' })
+      const w = await this.x.issues.create(ctx, { projectId: proj.id, title, body: description, status: 'todo' })
       record = { type: 'issue', id: w.value.row.id, key: w.value.row.key }
     } else if (input.kind === 'expectation') {
-      const w = await asAsync(this.x.misc).createExpectation(ctx, { projectId: proj.id, title, description, ...(issue ? { issueId: issue.id } : {}) })
+      const w = await this.x.misc.createExpectation(ctx, { projectId: proj.id, title, description, ...(issue ? { issueId: issue.id } : {}) })
       record = { type: 'expectation', id: w.value.row.id, key: w.value.row.key }
     } else if (issue) {
-      const w = await asAsync(this.x.issues).addComment(ctx, issue.id, { text: description.slice(0, 5000), visibility: 'internal' })
+      const w = await this.x.issues.addComment(ctx, issue.id, { text: description.slice(0, 5000), visibility: 'internal' })
       record = { type: 'comment', id: w.value.id, key: issue.key }
     } else {
-      const w = await asAsync(this.x.docs).createDocument(ctx, { projectId: proj.id, title: `Not: ${title}`.slice(0, 200), body: description, kind: 'belge', book: 'Notlar', format: 'markdown', status: 'draft' })
+      const w = await this.x.docs.createDocument(ctx, { projectId: proj.id, title: `Not: ${title}`.slice(0, 200), body: description, kind: 'belge', book: 'Notlar', format: 'markdown', status: 'draft' })
       record = { type: 'document', id: w.value.row.id, key: w.value.row.key }
     }
 
@@ -113,7 +108,7 @@ export class CaptureService {
     const id = this.d.ids.next('cp')
     const stored = JSON.stringify({ route: c ? cleanRoute(c.route) : null, recordType: c?.recordType ?? null, recordRef: c?.recordRef ?? null, linkedKey: issue?.key ?? null, selectedText: c?.selectedText ? c.selectedText.slice(0, 4000) : null })
     const w = await this.d.uow.writeAsync(ctx, async (tx) => {
-      await this.db.run('INSERT INTO capture (id, project_id, kind, record_type, record_id, record_key, context_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, proj.id, input.kind, record.type, record.id, record.key, stored, actorLabel(ctx.principal), now])
+      await this.d.db.run('INSERT INTO capture (id, project_id, kind, record_type, record_id, record_key, context_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, proj.id, input.kind, record.type, record.id, record.key, stored, actorLabel(ctx.principal), now])
       await tx.audit({ action: 'createCapture', recordType: 'capture', recordId: id, after: JSON.stringify({ kind: input.kind, record: record.key, route: c ? cleanRoute(c.route) : null, linked: issue?.key ?? null, selectedChars: c?.selectedText?.length ?? 0 }), summary: `Hızlı yakalama: ${input.kind} → ${record.key}` })
       return { id, kind: input.kind, projectId: proj.id, record, linkedKey: issue?.key ?? null, createdAt: now } satisfies CaptureOut
     })
@@ -130,7 +125,7 @@ export class CaptureService {
 
   private async complete(ctx: WriteCtx, input: z.infer<typeof InitProjectInput>): Promise<InitOut> {
     const scope = Scope.of(ctx.principal)
-    const repo = asAsync(this.d.repo)
+    const repo = this.d.repo
     let created = false
     // Arşivli projede idempotent tamamlama da yazmadır: 409 `project_archived` (kapsam dışı ajan: `null`, kod alınmış gibi davranır).
     let proj = await repo.projectByRef(scope.forWriteGuard(), input.code)
@@ -138,21 +133,21 @@ export class CaptureService {
     // spec-0011: ajanın açtığı projeye CEO `init` (idempotent tamamlama) uygulanmaz; kod alınmıştır. CEO ve sistem projelerinde davranış aynı.
     if (proj && isAgentLabel(proj.created_by)) throw codeTaken()
     if (!proj) {
-      const w = await asAsync(this.x.projects).create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}), ...(input.visibility !== undefined ? { visibility: input.visibility } : {}) })
+      const w = await this.x.projects.create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}), ...(input.visibility !== undefined ? { visibility: input.visibility } : {}) })
       created = true
       proj = await repo.projectByRef(scope, w.value.id)
       if (!proj) throw notFound()
     }
     const docs: InitOut['docs'] = []
     if (input.withPlanDocs) {
-      const existing = (await asAsync(this.x.docs).listDocuments(ctx.principal, { project: [proj.id], kind: ['plan'], limit: 200 })).items
+      const existing = (await this.x.docs.listDocuments(ctx.principal, { project: [proj.id], kind: ['plan'], limit: 200 })).items
       for (const t of PLAN_DOCS) {
         const have = existing.find((e) => e.title === t.title)
         if (have) {
           docs.push({ id: have.id, key: have.key, title: have.title, audience: t.audience, created: false })
           continue
         }
-        const w = await asAsync(this.x.docs).createDocument(ctx, { projectId: proj.id, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
+        const w = await this.x.docs.createDocument(ctx, { projectId: proj.id, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
         docs.push({ id: w.value.row.id, key: w.value.row.key, title: t.title, audience: t.audience, created: true })
       }
     }
@@ -174,15 +169,15 @@ export class CaptureService {
     let w: Written<DirectOut>
     try {
       w = await this.d.uow.writeAsync(ctx, async (tx) => {
-        if ((await effectivePolicyModeAsync(this.db, null, 'agent_project_create')).mode !== 'auto') throw new AppError(409, 'direct_create_disabled', 'Direct project creation is disabled', 'The CEO turned off direct project creation by agents.')
+        if ((await effectivePolicyModeAsync(this.d.db, null, 'agent_project_create')).mode !== 'auto') throw new AppError(409, 'direct_create_disabled', 'Direct project creation is disabled', 'The CEO turned off direct project creation by agents.')
         const cutoff = new Date(Date.parse(this.d.clock.nowIso()) - QUOTA_WINDOW_MS).toISOString()
-        const used = (await this.db.get('SELECT COUNT(*) AS n FROM project WHERE created_by = ? AND created_at > ?', [by, cutoff]) as { n: number }).n
+        const used = (await this.d.db.get('SELECT COUNT(*) AS n FROM project WHERE created_by = ? AND created_at > ?', [by, cutoff]) as { n: number }).n
         if (used >= PROJECT_QUOTA) throw new AppError(429, 'project_quota', 'Project quota reached', `An agent may open ${PROJECT_QUOTA} projects per 24 hours.`)
-        const created = await asAsync(this.x.projects).create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}) })
+        const created = await this.x.projects.create(ctx, { code: input.code, title: input.title, ...(input.description !== undefined ? { description: input.description } : {}), startDate: input.startDate, targetDate: input.targetDate, ...(input.customerName !== undefined ? { customerName: input.customerName } : {}) })
         const projectId = created.value.id
         const docs: DirectOut['docs'] = []
         for (const t of PLAN_DOCS) {
-          const d = await asAsync(this.x.docs).createDocument(ctx, { projectId, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
+          const d = await this.x.docs.createDocument(ctx, { projectId, title: t.title, body: t.body, kind: 'plan', book: 'Planlar', format: 'markdown', status: 'draft' })
           docs.push({ id: d.value.row.id, key: d.value.row.key, title: t.title, audience: t.audience })
         }
         await tx.audit({ action: 'agentCreateProject', recordType: 'project', recordId: projectId, summary: `Ajan proje açtı: ${input.code} (${by})`, payload: { agentId: p.agentId, tokenId: p.tokenId, code: input.code, projectId } }, { anchor: true })
@@ -204,7 +199,7 @@ export class CaptureService {
   private async noteQuotaExceeded(agentId: string): Promise<void> {
     try {
       const since = new Date(Date.parse(this.d.clock.nowIso()) - QUOTA_WINDOW_MS).toISOString()
-      const prior = await this.db.get(`SELECT 1 FROM audit_event WHERE actor_id = ? AND action = 'agentCreateProject' AND result = 'denied' AND ${jsonField('payload_json', '$.code')} = 'project_quota' AND at > ? LIMIT 1`, [agentId, since])
+      const prior = await this.d.db.get(`SELECT 1 FROM audit_event WHERE actor_id = ? AND action = 'agentCreateProject' AND result = 'denied' AND ${jsonField('payload_json', '$.code')} = 'project_quota' AND at > ? LIMIT 1`, [agentId, since])
       if (prior === undefined) await this.d.notifications.notifyAsync({ event: 'info', title: `Ajan proje kotasını aştı: ${agentId}`, projectId: null, toPath: '/projeler', record: null })
     } catch (e) {
       this.d.logger.warn({ err: e }, 'project quota notification failed')
@@ -218,13 +213,13 @@ export class CaptureService {
    * Kod ve tarihler istek anında doğrulanır; onay anında kod hâlâ boş olmalıdır.
    */
   async request(ctx: WriteCtx, anchorProject: string, input: z.infer<typeof RequestProjectInput>): Promise<Written<{ requestId: string; approvalId: string; approvalKey: string }>> {
-    const anchor = await mustProjectAsync(asAsync(this.d.repo), Scope.of(ctx.principal), anchorProject)
-    unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, await asAsync(this.d.repo).takenProjectCodes()))
+    const anchor = await mustProjectAsync(this.d.repo, Scope.of(ctx.principal), anchorProject)
+    unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, await this.d.repo.takenProjectCodes()))
     // D-3 (S-07): ajana yalnız genel `invalid_repo_path` döner (dosya sistemi yoklaması yok); alt kod CEO bildirimindedir.
     let repoLine = ''
     if (input.repoPath !== undefined) {
       const branch = input.defaultBranch ?? 'main'
-      const r = await asAsync(this.x.git).inspectRepo(input.repoPath, { branch })
+      const r = await this.x.git.inspectRepo(input.repoPath, { branch })
       if (!r.ok) {
         await this.d.notifications.notifyAsync({ event: 'info', title: `Proje isteği reddedildi (${input.code}): geçersiz depo yolu, ${r.subcode}`, projectId: anchor.id, toPath: '/projeler', record: null })
         throw new AppError(422, 'invalid_repo_path', 'Invalid repository path', 'The repository path cannot be used.')
@@ -238,23 +233,23 @@ export class CaptureService {
       { projectId: anchor.id, type: 'push', action: `Yeni proje aç: ${input.code} — ${oneLine(input.title, 80)}`, impact: `${input.code} kodlu yeni proje açılır (yedi durum, etiketler, ilk faz, müşteri ve teknik plan taslağı). Silinemez, arşivlenebilir.${repoLine}`, reversible: false, evidence: [`project_request:${requestId}`, `code:${input.code}`, `by:${by}`] },
       async (_tx, ap) => {
         const now = this.d.clock.nowIso()
-        await this.db.run('INSERT INTO project_request (id, approval_id, params_json, status, project_id, result, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)', [requestId, ap.id, JSON.stringify(input), 'requested', by, now, now])
+        await this.d.db.run('INSERT INTO project_request (id, approval_id, params_json, status, project_id, result, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)', [requestId, ap.id, JSON.stringify(input), 'requested', by, now, now])
       },
     )
     return { auditId: w.auditId, value: { requestId, approvalId: w.value.body.id, approvalKey: w.value.body.key } }
   }
 
   private async onDecided(approvalId: string, decision: 'approved' | 'rejected'): Promise<void> {
-    const pr = await this.db.get('SELECT * FROM project_request WHERE approval_id = ?', [approvalId]) as { id: string; params_json: string; status: string } | undefined
+    const pr = await this.d.db.get('SELECT * FROM project_request WHERE approval_id = ?', [approvalId]) as { id: string; params_json: string; status: string } | undefined
     if (!pr) return
     const now = (): string => this.d.clock.nowIso()
-    const set = async (to: string, projectId: string | null, result: string | null): Promise<boolean> => (await this.db.run("UPDATE project_request SET status = ?, project_id = COALESCE(?, project_id), result = ?, updated_at = ? WHERE id = ? AND status = 'requested'", [to, projectId, result, now(), pr.id])).changes === 1
+    const set = async (to: string, projectId: string | null, result: string | null): Promise<boolean> => (await this.d.db.run("UPDATE project_request SET status = ?, project_id = COALESCE(?, project_id), result = ?, updated_at = ? WHERE id = ? AND status = 'requested'", [to, projectId, result, now(), pr.id])).changes === 1
     if (decision === 'rejected') {
       await set('rejected', null, null)
       return
     }
     // Kapılar git eylemiyle aynı: onay satırı `approved`, karar CEO'dan (oturum); `webauthn` kipinde assertion da kayıtlı olmalı.
-    const ap = await asAsync(this.d.specs).rawApproval(approvalId)
+    const ap = await this.d.specs.rawApproval(approvalId)
     if (!ap || ap.status !== 'approved' || (ap.auth_mode === 'webauthn' && ap.assertion_json === null) || ap.decided_by !== 'ceo') {
       await set('failed', null, 'not_approved')
       return
@@ -265,18 +260,18 @@ export class CaptureService {
     try {
       const r = await this.d.uow.writeAsync(sys, async (tx) => {
         // spec-0011: istek ile doğrudan açış çakışabilir; kod bu arada alındıysa istek başarısız olur, projeye hiçbir şey yazılmaz.
-        if ((await asAsync(this.d.repo).takenProjectCodes()).includes(input.code)) return null
+        if ((await this.d.repo.takenProjectCodes()).includes(input.code)) return null
         let repoPath: string | undefined
         const branch = input.defaultBranch ?? 'main'
         if (input.repoPath !== undefined) {
-          const chk = await asAsync(this.x.git).inspectRepo(input.repoPath, { branch })
+          const chk = await this.x.git.inspectRepo(input.repoPath, { branch })
           if (!chk.ok) throw new RepoPhaseError(chk.subcode)
           repoPath = chk.path
         }
         const out = await this.init(sys, { ...input, withPlanDocs: true })
         if (repoPath !== undefined) {
           try {
-            await asAsync(this.x.git).connect(sys, out.value.projectId, { repoPath, defaultBranch: branch, mode: 'poll', isProduct: false })
+            await this.x.git.connect(sys, out.value.projectId, { repoPath, defaultBranch: branch, mode: 'poll', isProduct: false })
           } catch (e) {
             throw new RepoPhaseError(e instanceof AppError && typeof e.extra?.['subcode'] === 'string' ? (e.extra['subcode'] as string) : 'connect_failed')
           }
@@ -303,7 +298,7 @@ export class CaptureService {
 
   /** Test/yönetim için: isteğin durumu. */
   async requestStatus(approvalId: string): Promise<{ status: string; projectId: string | null } | null> {
-    return (await this.db.get('SELECT status, project_id AS "projectId" FROM project_request WHERE approval_id = ?', [approvalId]) as { status: string; projectId: string | null } | undefined) ?? null
+    return (await this.d.db.get('SELECT status, project_id AS "projectId" FROM project_request WHERE approval_id = ?', [approvalId]) as { status: string; projectId: string | null } | undefined) ?? null
   }
 }
 

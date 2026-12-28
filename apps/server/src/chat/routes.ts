@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { ChannelReadInput, ConvertMessageInput, ListMessagesQuery, RecordChannelInput, SendMessageInputX } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, param, principalOf, query, writeCtx } from '../http/route-util.js'
@@ -9,7 +8,7 @@ import { audited, param, principalOf, query, writeCtx } from '../http/route-util
 const ID = '[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerChatRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const chat = asAsync(deps.services.chat)
+  const chat = deps.services.chat
 
   app.get('/chat/channels', { config: { action: 'readRecords', recordType: 'channel' } }, async (request) => await chat.listChannels(principalOf(request)))
 

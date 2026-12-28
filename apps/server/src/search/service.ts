@@ -1,6 +1,5 @@
 import type { Principal } from '@tabtab/domain'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { placeholders } from '../core/rowops.js'
 import type { Scope } from '../core/scope.js'
 import { namedScopeAsync } from '../work/named-scope.js'
@@ -191,17 +190,13 @@ export class SearchService {
   private readonly windowMax: number
 
   constructor(
-    private readonly conn: Db,
+    private readonly db: AsyncDb,
     private readonly repo: WorkRepo,
     private readonly cap: number = SEARCH_CANDIDATE_CAP,
   ) {
     this.directMax = cap * 10
     this.windowMin = cap * 2
     this.windowMax = cap * 20
-  }
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
   }
 
   /** Bu kimlik bu türü hiç görebilir mi (sohbet: yalnız CEO tam görünümü ve ajan). */
@@ -331,7 +326,7 @@ export class SearchService {
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
     // Arşivli proje yalnız CEO tek başına adlandırınca açılır (REQ-4); `projects` ayrıca süzülür: ajanın DM kolu kapsam SQL'inin dışındadır.
-    const { scope, ids: projects } = await namedScopeAsync(asAsync(this.repo), p, q.project)
+    const { scope, ids: projects } = await namedScopeAsync(this.repo, p, q.project)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)
     const input = { projects, status: q.status, from: q.from, to: q.to }
     const filters = SEARCH_TYPES.filter((t) => this.typeAllowed(p, t)).flatMap((t) => this.where(p, scope, t, DEFS[t], input) ?? [])

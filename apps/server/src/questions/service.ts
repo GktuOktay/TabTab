@@ -38,7 +38,6 @@ import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { resolveParent } from './parent.js'
 import type { WorkRepo } from '../work/repo.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, mustProjectAsync, visibilityFor } from '../work/common.js'
 import { mapComment } from '../work/mappers.js'
 import { CUSTOM_OPTION_LABEL, mapAnswer, mapDecisionAsync, mapQuestionAsync } from './mappers.js'
@@ -51,7 +50,7 @@ type QuestionView = Awaited<ReturnType<typeof mapQuestionAsync>>
 type DecisionView = Awaited<ReturnType<typeof mapDecisionAsync>>
 
 /** Kısa anahtar (`S-3`, `D-2`) yalnız `project` ile çözülür; proje yoksa `422 ambiguous_key` (§20.3). */
-export async function resolveRef(repo: Async<WorkRepo>, scope: Scope, ref: string, kind: 'S' | 'D', project?: string): Promise<string> {
+export async function resolveRef(repo: WorkRepo, scope: Scope, ref: string, kind: 'S' | 'D', project?: string): Promise<string> {
   const m = new RegExp(`^${kind}-(\\d+)$`).exec(ref)
   if (!m) return ref
   if (!project) throw new AppError(422, 'ambiguous_key', 'Ambiguous key', 'A short key needs the project parameter.')
@@ -67,7 +66,7 @@ const ceoSession = (p: Principal): string => {
   return p.sessionId
 }
 
-const domainQuestion = async (questions: Async<QuestionRepo>, r: QuestionRow): Promise<Pick<DQuestion, 'key' | 'status' | 'options' | 'askedBy' | 'kind' | 'typeSpec'>> => ({
+const domainQuestion = async (questions: QuestionRepo, r: QuestionRow): Promise<Pick<DQuestion, 'key' | 'status' | 'options' | 'askedBy' | 'kind' | 'typeSpec'>> => ({
   key: r.key,
   kind: (r.kind ?? 'single') as QuestionKind,
   typeSpec: r.spec_json ? (JSON.parse(r.spec_json) as QuestionTypeSpec) : undefined,
@@ -81,22 +80,18 @@ export class QuestionService {
     d.notifications.registerCounter('questions', (p, ids, named) => d.questions.openQuestionCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
-  }
-
-  private get questions(): Async<QuestionRepo> {
-    return asAsync(this.d.questions)
+  private get questions(): QuestionRepo {
+    return this.d.questions
   }
 
   /* ===================== okuma ===================== */
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; phase?: string[] | undefined; asker?: string[] | undefined; round?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<QuestionView>> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor, orderLen(q.sort, QSORT))
       const { project, ...rest } = q
       const { scope, ids } = await namedScopeAsync(this.repo, p, project)
@@ -106,7 +101,7 @@ export class QuestionService {
   }
 
   async get(p: Principal, ref: string, project?: string): Promise<{ row: QuestionRow; body: QuestionView }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma: CEO arşivliyi görür (REQ-4)
       const row = await this.questions.questionByRef(scope, await resolveRef(this.repo, scope, ref, 'S', project))
       if (!row) throw notFound()
@@ -140,7 +135,7 @@ export class QuestionService {
       // Üst iş kaydı (`relatedTo`): soru bir işe, spec'e ya da diyagrama bağlanır.
       let parent: { kind: string; id: string } | null = null
       if (input.relatedTo) {
-        parent = await resolveParent(this.db, project.id, input.relatedTo)
+        parent = await resolveParent(this.d.db, project.id, input.relatedTo)
         if (!parent) throw validation({ path: 'relatedTo', code: 'not_found' })
       }
       if (input.roundId) await questions.ensureRound(project.id, input.roundId, input.roundTitle ?? input.roundId, by, now)
@@ -488,7 +483,7 @@ export class QuestionService {
 
   /** `since` verilirse `seq > since` (imleç yazmaz); verilmezse `agent_cursor.last_seq`. */
   async answersSince(p: Principal, since: number | undefined): Promise<{ items: Array<{ questionId: string; key: string; kind: 'answer' | 'clarification'; answer: { optionId: string | null; custom?: string; comment: string; value?: TypedValue }; at: string; seq: number }>; cursor: number }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const scope = Scope.of(p)
       const from = since ?? (p.kind === 'agent' ? await this.questions.agentCursor(p.agentId) : 0)
       const rows = await this.questions.answersSince(scope, from, 200)
@@ -513,20 +508,16 @@ export class DecisionService {
     d.sign.register('decision', (req) => this.signSubject(req))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
-  }
-
-  private get questions(): Async<QuestionRepo> {
-    return asAsync(this.d.questions)
+  private get questions(): QuestionRepo {
+    return this.d.questions
   }
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<DecisionView>> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor, orderLen(q.sort, DSORT))
       const { project, ...rest } = q
       const { scope, ids } = await namedScopeAsync(this.repo, p, project)
@@ -536,7 +527,7 @@ export class DecisionService {
   }
 
   async get(p: Principal, ref: string, project?: string): Promise<{ row: DecisionRow; body: DecisionView }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const scope = Scope.of(p).withArchived()
       const row = await this.questions.decisionByRef(scope, await resolveRef(this.repo, scope, ref, 'D', project))
       if (!row) throw notFound()
@@ -665,16 +656,16 @@ export class DecisionService {
 export class CommentService {
   constructor(private readonly d: CoreDeps) {}
 
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
-  private get questions(): Async<QuestionRepo> {
-    return asAsync(this.d.questions)
+  private get questions(): QuestionRepo {
+    return this.d.questions
   }
 
   private get specs() {
-    return asAsync(this.d.specs)
+    return this.d.specs
   }
 
   async add(ctx: WriteCtx, type: 'question' | 'decision' | 'spec', ref: string, input: z.infer<typeof CreateCommentInput>): Promise<Written<ReturnType<typeof mapComment>>> {

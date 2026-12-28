@@ -19,7 +19,6 @@ import {
 } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
@@ -33,7 +32,7 @@ const ULID = '[0-9A-HJKMNP-TV-Z]{26}'
 const num = (v: unknown): number | undefined => (typeof v === 'string' && /^\d{1,6}$/.test(v) ? Number(v) : undefined)
 
 export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const docs = asAsync(deps.services.docs)
+  const docs = deps.services.docs
 
   /* ===================== belgeler ===================== */
   app.get('/documents', { config: READ('document') }, async (request) => {
@@ -78,7 +77,7 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
   // WP-5: geri bağlantılar, şablonlar, sunucuda dot çizimi.
   app.get(`/documents/:id(${KEY})/links`, { config: READ('document') }, async (request) => await docs.links(principalOf(request), param(request)))
   app.get(`/documents/:id(${KEY})/backlinks`, { config: READ('document') }, async (request) => await docs.backlinks(principalOf(request), param(request)))
-  app.get('/document-templates', { config: READ('document') }, async () => await docs.templates())
+  app.get('/document-templates', { config: READ('document') }, async () => docs.templates())
   app.post('/render/dot', { config: READ('document') }, async (request) => ({ svg: await renderDot(parse(RenderDotInput, request.body).source) }))
 
   app.get(`/documents/:id(${KEY})/comments`, { config: READ('document') }, async (request) => await docs.comments(principalOf(request), param(request)))
@@ -102,7 +101,7 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
   })
 
   // Topoloji: şablonlar ve docker compose içe aktarma (CEO).
-  app.get('/diagram-templates', { config: READ('diagram') }, async () => await docs.diagramTemplates())
+  app.get('/diagram-templates', { config: READ('diagram') }, async () => docs.diagramTemplates())
   app.post('/diagrams::from-template', { config: { action: 'createDiagram', recordType: 'diagram', idem: 'create' } }, async (request, reply) => {
     const { row, body } = audited(reply, await docs.createDiagramFromTemplate(writeCtx(request), parse(CreateDiagramFromTemplateInput, request.body)))
     setEtag(reply, row.id, row.version)
@@ -152,7 +151,7 @@ export function registerDocRoutes(app: FastifyInstance, deps: ApiDeps): void {
 }
 
 function registerProposalRoutes(app: FastifyInstance, deps: ApiDeps, kind: Kind, base: 'documents' | 'diagrams', proposeAction: string): void {
-  const docs = asAsync(deps.services.docs)
+  const docs = deps.services.docs
 
   app.get(`/${base}/:id(${KEY})/proposals`, { config: READ(kind) }, async (request) => await docs.proposals(principalOf(request), kind, param(request)))
 

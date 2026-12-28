@@ -33,7 +33,7 @@ describe('sayaç ve arama sonuçları değişmez (T2)', () => {
   beforeEach(() => {
     t = tempDb()
     t.db.pragma('foreign_keys = OFF')
-    repo = new WorkRepo(t.db)
+    repo = new WorkRepo(asyncOf(t.db))
   })
   afterEach(() => t.cleanup())
 

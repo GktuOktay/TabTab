@@ -1,7 +1,6 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPageAsync, type Page } from '../core/paging.js'
@@ -173,11 +172,7 @@ const ASORT = { updated: 'a.updated_at', created: 'a.created_at', name: 'lower(a
 export { SSORT, ASORT }
 
 export class SpecRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /** ADR-0009: bu spec başka türe taşındıysa (`record_redirect`) yeni kaydın kimliği/anahtarı. */
   async movedTo(specId: string): Promise<{ type: 'report'; id: string; key: string } | null> {

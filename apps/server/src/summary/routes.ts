@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { DecisionNeighborsQuery, QuestionNeighborsQuery, RefsQuery, SummaryQuery } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { KEY, param, principalOf } from '../http/route-util.js'
@@ -9,7 +8,7 @@ import { KEY, param, principalOf } from '../http/route-util.js'
 const CFG = { action: 'readCounters', recordType: 'summary' } as const
 
 export function registerSummaryRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const summary = asAsync(deps.services.summary)
+  const summary = deps.services.summary
   app.get('/projects/summary', { config: CFG }, async (request) => await summary.projects(principalOf(request), parse(SummaryQuery, request.query).project))
   app.get(`/projects/:id(${KEY})/overview`, { config: CFG }, async (request) => await summary.overview(principalOf(request), param(request)))
   app.get('/cycles/summary', { config: CFG }, async (request) => await summary.windows(principalOf(request), 'cycle', parse(SummaryQuery, request.query).project))

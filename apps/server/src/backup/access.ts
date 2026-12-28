@@ -4,7 +4,7 @@ import { effectivePolicyModeAsync } from '../approvals/policy.js'
 import { strictIsoMs } from '../audit/verify.js'
 import { DISABLED_HASH } from '../auth/password.js'
 import { SessionService } from '../auth/sessions.js'
-import { asAsync, asyncOf } from '../db/async.js'
+import { asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 
 // Geri yükleme kapatılmış erişimi geri açmaz (spec 0024). Kapatan bilgi eski veritabanının okunabilen her tablosundan alınır;
@@ -102,7 +102,7 @@ export async function applyAccess(db: Db, old: OldAccess, o: { verified: boolean
   const all = async <T>(sql: string, ...args: unknown[]): Promise<T[]> => (await adb.all(sql, args)) as T[]
   const run = async (sql: string, ...args: unknown[]): Promise<number> => (await adb.run(sql, args)).changes
 
-  const sessionsClosed = await asAsync(new SessionService(db, o.clock)).revokeAll()
+  const sessionsClosed = await new SessionService(db, o.clock).revokeAll()
   for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) await run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
 
   // Token ve ajanlar. Sayım kümesi değişiklikten ÖNCE alınır.

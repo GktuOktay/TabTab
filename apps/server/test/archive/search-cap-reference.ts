@@ -2,7 +2,6 @@ import type { Principal } from '@tabtab/domain'
 import type { Db } from '../../src/db/connection.js'
 import { placeholders } from '../../src/core/rowops.js'
 import type { Scope } from '../../src/core/scope.js'
-import { asAsync } from '../../src/db/async.js'
 import { namedScopeAsync } from '../../src/work/named-scope.js'
 import type { WorkRepo } from '../../src/work/repo.js'
 import { makeSnippet, markText, queryTerms } from '../../src/search/highlight.js'
@@ -176,7 +175,7 @@ export class ReferenceSearch {
     const match = toMatchQuery(q.q)
     const counts: Record<string, number> = Object.fromEntries(SEARCH_TYPES.map((t) => [t, 0]))
     if (!match) return { items: [], total: 0, counts, capped: false, cappedTypes: [] }
-    const { scope, ids: projects } = await namedScopeAsync(asAsync(this.repo), p, q.project)
+    const { scope, ids: projects } = await namedScopeAsync(this.repo, p, q.project)
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50)
     const offset = Math.min(Math.max(q.offset ?? 0, 0), 500)
     const selected = new Set(q.type?.length ? q.type : SEARCH_TYPES)

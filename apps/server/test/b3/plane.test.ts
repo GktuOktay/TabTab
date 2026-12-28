@@ -4,6 +4,7 @@ import { fetchPlaneDump, mapState, type PlDump } from '../../src/import/plane.js
 import { verifyPlane } from '../../src/import/verify.js'
 import { b3Env, body, type B3Env } from './env.js'
 import { planeDump } from './fixtures/plane-dump.js'
+import { asyncOf } from '../../src/db/async.js'
 
 // WP-1 (spec-0006): Plane içe aktarıcı; idempotent, CEO düzeltmesi ezilmez, anahtar/sayaç/zaman korunur, ağ yalnız sahte fetch.
 let w: B3Env
@@ -174,15 +175,15 @@ describe('import-verify (Plane)', () => {
   it('aktarım sonrası eşit; kayıt silinirse uyuşmazlık', async () => {
     w = await b3Env()
     await run()
-    const ok = await verifyPlane(w.env.db, planeDump())
+    const ok = await verifyPlane(asyncOf(w.env.db), planeDump())
     expect(ok.mismatches).toEqual([])
     expect(ok.ok).toBe(true)
     expect(ok.checks.find((c) => c.name === 'iş')).toEqual({ name: 'iş', expected: 8, actual: 8, ok: true })
     expect(ok.checks.find((c) => c.name === 'ilişki')!.expected).toBe(4)
     w.env.db.prepare("DELETE FROM import_map WHERE source = 'plane:issue' AND source_id = 'i55'").run()
-    const bad = await verifyPlane(w.env.db, planeDump())
+    const bad = await verifyPlane(asyncOf(w.env.db), planeDump())
     expect(bad.ok).toBe(false)
     expect(bad.mismatches).toContain('iş yok: SRI-55')
-    expect((await verifyPlane(w.env.db, { projects: [{ id: 'yok', identifier: 'YOK', name: 'Yok' }] })).ok).toBe(false)
+    expect((await verifyPlane(asyncOf(w.env.db), { projects: [{ id: 'yok', identifier: 'YOK', name: 'Yok' }] })).ok).toBe(false)
   })
 })

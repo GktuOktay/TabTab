@@ -21,29 +21,16 @@ import {
   UpdateStateInput,
 } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
-import type { z } from 'zod'
 import { assertCursorShape } from '../core/paging.js'
-import { ifMatchOf, setEtag, type IfMatch } from '../core/etag.js'
+import { ifMatchOf, setEtag } from '../core/etag.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { asAsync, type Async } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
-import type { mapCycle, mapModule } from './mappers.js'
-import type { ProjectService } from './projects.js'
-import type { WindowRow } from './rows.js'
 
 // Çekirdek kaynak uçları (spec-0001 §8.2 "Projeler, iş yapısı" ve "İşler"; T-16, T-17). Yetki matrisi `config.action` ile
 // api.ts preHandler'ında uygulanır (ajan CEO-only eylemde 403, kapsam eksikse 403); burada yalnız ayrıştırma, servis
 // çağrısı ve yanıt başlıkları (ETag, X-Audit-Id) vardır. Rota yazımı: `/issues/{id}:move` → `/issues/:id(re)::move`.
-
-/** `Async<T>` aşırı yüklemede yalnız son imzayı tutar; bu iki metot elle yazılır. */
-interface AsyncWindows {
-  createWindow(kind: 'cycle', ctx: WriteCtx, input: z.infer<typeof CreateCycleInput>): Promise<Written<ReturnType<typeof mapCycle>>>
-  createWindow(kind: 'module', ctx: WriteCtx, input: z.infer<typeof CreateModuleInput>): Promise<Written<ReturnType<typeof mapModule>>>
-  patchWindow(kind: 'cycle', ctx: WriteCtx, id: string, input: z.infer<typeof CyclePatch>, match: IfMatch): Promise<Written<{ row: WindowRow; view: ReturnType<typeof mapCycle> }>>
-  patchWindow(kind: 'module', ctx: WriteCtx, id: string, input: z.infer<typeof ModulePatch>, match: IfMatch): Promise<Written<{ row: WindowRow; view: ReturnType<typeof mapModule> }>>
-}
 
 const KEY = '[A-Za-z0-9-]{1,40}'
 const PROJ = '[A-Za-z0-9]{2,26}'
@@ -66,8 +53,8 @@ const q = (request: FastifyRequest): Record<string, unknown> => (request.query ?
 const id = (request: FastifyRequest, name = 'id'): string => (request.params as Record<string, string>)[name]!
 
 export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const projects = asAsync(deps.services.projects) as Omit<Async<ProjectService>, keyof AsyncWindows> & AsyncWindows
-  const issues = asAsync(deps.services.issues)
+  const projects = deps.services.projects
+  const issues = deps.services.issues
 
   /* ===================== projeler ===================== */
 

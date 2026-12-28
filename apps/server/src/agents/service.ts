@@ -6,8 +6,7 @@ import type { IdentityService, RequestCtx } from '../auth/identity.js'
 import { sha256Hex } from '../auth/crypto.js'
 import { proveStep } from '../core/assertion.js'
 import type { SignRegistry } from '../auth/sign.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
 import { displayPrefix, generateToken, TOKEN_RE } from './token.js'
@@ -126,7 +125,7 @@ function decodeScopes(json: string): Scope[] | null {
 }
 
 export interface AgentDeps {
-  db: Db
+  db: AsyncDb
   clock: DomainClock
   ids: IdGen
   logger: Logger
@@ -156,12 +155,8 @@ export class AgentService {
 
   /* ---------- ajan ---------- */
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   async exists(id: string): Promise<boolean> {
-    return (await this.db.get('SELECT 1 FROM agent WHERE id = ?', [id])) !== undefined
+    return (await this.d.db.get('SELECT 1 FROM agent WHERE id = ?', [id])) !== undefined
   }
 
   private tokenView(r: TokenRow): TokenView {
@@ -178,13 +173,13 @@ export class AgentService {
   }
 
   private async tokensOf(agentId: string): Promise<TokenView[]> {
-    const rows = (await this.db.all('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE agent_id = ? ORDER BY created_at DESC, id DESC', [agentId])) as TokenRow[]
+    const rows = (await this.d.db.all('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE agent_id = ? ORDER BY created_at DESC, id DESC', [agentId])) as TokenRow[]
     return rows.map((r) => this.tokenView(r))
   }
 
   async list(): Promise<AgentView[]> {
-    return this.db.readTx(async () => {
-      const rows = (await this.db.all('SELECT id, display_name, paused_at FROM agent ORDER BY created_at, id')) as Array<{ id: string; display_name: string; paused_at: string | null }>
+    return this.d.db.readTx(async () => {
+      const rows = (await this.d.db.all('SELECT id, display_name, paused_at FROM agent ORDER BY created_at, id')) as Array<{ id: string; display_name: string; paused_at: string | null }>
       const out: AgentView[] = []
       for (const r of rows) out.push({ id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(r.id) })
       return out
@@ -192,8 +187,8 @@ export class AgentService {
   }
 
   async get(id: string): Promise<AgentView> {
-    return this.db.readTx(async () => {
-      const r = (await this.db.get('SELECT id, display_name, paused_at FROM agent WHERE id = ?', [id])) as { id: string; display_name: string; paused_at: string | null } | undefined
+    return this.d.db.readTx(async () => {
+      const r = (await this.d.db.get('SELECT id, display_name, paused_at FROM agent WHERE id = ?', [id])) as { id: string; display_name: string; paused_at: string | null } | undefined
       if (!r) throw notFound()
       return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(id) }
     })
@@ -201,17 +196,17 @@ export class AgentService {
 
   async create(input: { id: string; displayName: string }, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
     if (!AGENT_ID_PATTERN.test(input.id) || RESERVED_IDS.has(input.id)) throw validationFailed('id', 'reserved or malformed agent id')
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       if (await this.exists(input.id)) throw new AppError(409, 'rule_violation', 'Agent exists', 'An agent with this id already exists.')
-      await this.db.run('INSERT INTO agent (id, display_name, created_at) VALUES (?, ?, ?)', [input.id, input.displayName, this.d.clock.nowIso()])
+      await this.d.db.run('INSERT INTO agent (id, display_name, created_at) VALUES (?, ?, ?)', [input.id, input.displayName, this.d.clock.nowIso()])
       await this.d.audit.appendAsync({ principal, action: 'agentCreated', recordType: 'agent', recordId: input.id, summary: `Ajan oluşturuldu: ${input.id}`, requestId: ctx.requestId })
     })
     return this.get(input.id)
   }
 
   async rename(id: string, displayName: string, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
-    await this.db.tx(async () => {
-      const r = await this.db.run('UPDATE agent SET display_name = ? WHERE id = ?', [displayName, id])
+    await this.d.db.tx(async () => {
+      const r = await this.d.db.run('UPDATE agent SET display_name = ? WHERE id = ?', [displayName, id])
       if (r.changes === 0) throw notFound()
       await this.d.audit.appendAsync({ principal, action: 'agentRenamed', recordType: 'agent', recordId: id, summary: `Ajan yeniden adlandırıldı: ${id}`, requestId: ctx.requestId })
     })
@@ -220,20 +215,20 @@ export class AgentService {
 
   /** Yalnız hiç token üretilmemiş ajan silinir; geçmişi olanlar denetim bütünlüğü için kalır (duraklat/iptal kullanılır). */
   async remove(id: string, principal: Principal, ctx: RequestCtx): Promise<void> {
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       if (!(await this.exists(id))) throw notFound()
-      const n = ((await this.db.get('SELECT COUNT(*) AS c FROM agent_token WHERE agent_id = ?', [id])) as { c: number }).c
+      const n = ((await this.d.db.get('SELECT COUNT(*) AS c FROM agent_token WHERE agent_id = ?', [id])) as { c: number }).c
       if (n > 0) throw new AppError(409, 'rule_violation', 'Agent has tokens', 'An agent with token history cannot be deleted; pause it instead.')
-      await this.db.run('DELETE FROM agent WHERE id = ?', [id])
+      await this.d.db.run('DELETE FROM agent WHERE id = ?', [id])
       await this.d.audit.appendAsync({ principal, action: 'agentDeleted', recordType: 'agent', recordId: id, summary: `Ajan silindi: ${id}`, requestId: ctx.requestId })
     })
   }
 
   async setPaused(id: string, paused: boolean, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
-    await this.db.tx(
+    await this.d.db.tx(
       async () => {
         if (!(await this.exists(id))) throw notFound()
-        await this.db.run('UPDATE agent SET paused_at = ? WHERE id = ?', [paused ? this.d.clock.nowIso() : null, id])
+        await this.d.db.run('UPDATE agent SET paused_at = ? WHERE id = ?', [paused ? this.d.clock.nowIso() : null, id])
         await this.d.audit.appendAsync({ principal, action: paused ? 'agentPaused' : 'agentResumed', recordType: 'agent', recordId: id, summary: paused ? `Ajan duraklatıldı: ${id}` : `Ajan devam ettirildi: ${id}`, requestId: ctx.requestId })
       },
       { cls: 'guvenlik' },
@@ -271,12 +266,12 @@ export class AgentService {
     const token = generateToken(tokenId)
     const now = this.d.clock.nowIso()
     const expiresAt = new Date(Date.parse(now) + grant.ttlDays * 86_400_000).toISOString()
-    await this.db.tx(
+    await this.d.db.tx(
       async () => {
         if (!(await this.exists(agentId))) throw notFound()
         // Yazma koşulu: passkey etkin.
         if (proof.method === 'passkey' && !(await this.d.identity.isKnownCredential(proof.credentialId))) throw new AppError(422, 'assertion_invalid', 'Assertion invalid', 'The passkey assertion could not be verified.')
-        await this.db.run('INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [tokenId, agentId, sha256Hex(token), displayPrefix(token), JSON.stringify(grant.scopes), encodeProjects(grant.projects), now, expiresAt])
+        await this.d.db.run('INSERT INTO agent_token (id, agent_id, token_hash, prefix, scopes, projects, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [tokenId, agentId, sha256Hex(token), displayPrefix(token), JSON.stringify(grant.scopes), encodeProjects(grant.projects), now, expiresAt])
         // Denetime token DEĞERİ girmez: yalnız kimlik, önek, kapsam, proje, süre (redact listesi + bu yapı).
         await this.d.audit.appendAsync(
           {
@@ -298,17 +293,17 @@ export class AgentService {
   }
 
   private async tokenOf(agentId: string, tokenId: string): Promise<TokenRow> {
-    const r = (await this.db.get('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE id = ? AND agent_id = ?', [tokenId, agentId])) as TokenRow | undefined
+    const r = (await this.d.db.get('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE id = ? AND agent_id = ?', [tokenId, agentId])) as TokenRow | undefined
     if (!r) throw notFound()
     return r
   }
 
   async revokeToken(agentId: string, tokenId: string, reason: string, principal: Principal, ctx: RequestCtx): Promise<void> {
-    await this.db.tx(
+    await this.d.db.tx(
       async () => {
         const t = await this.tokenOf(agentId, tokenId)
         if (t.revoked_at !== null) return
-        await this.db.run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', [this.d.clock.nowIso(), reason, tokenId])
+        await this.d.db.run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', [this.d.clock.nowIso(), reason, tokenId])
         await this.d.audit.appendAsync({ principal, action: 'agentTokenRevoked', recordType: 'agent_token', recordId: tokenId, summary: `Token iptal edildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } }, { anchor: true })
       },
       { cls: 'guvenlik' },
@@ -321,14 +316,14 @@ export class AgentService {
    * `agentTokenRevoked`. `only` verilirse yalnız o kimlikler. İptal edilen kimlikleri döndürür.
    */
   async revokeActive(agentId: string, o: { keep?: string | null; only?: readonly string[] }, reason: string, principal: Principal, ctx: RequestCtx): Promise<string[]> {
-    const done = await this.db.tx(
+    const done = await this.d.db.tx(
       async () => {
         const revoked: string[] = []
         const now = this.d.clock.nowIso()
-        const rows = (await this.db.all('SELECT id FROM agent_token WHERE agent_id = ? AND revoked_at IS NULL ORDER BY created_at, id', [agentId])) as Array<{ id: string }>
+        const rows = (await this.d.db.all('SELECT id FROM agent_token WHERE agent_id = ? AND revoked_at IS NULL ORDER BY created_at, id', [agentId])) as Array<{ id: string }>
         for (const { id } of rows) {
           if (id === o.keep || (o.only && !o.only.includes(id))) continue
-          await this.db.run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', [now, reason, id])
+          await this.d.db.run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', [now, reason, id])
           await this.d.audit.appendAsync({ principal, action: 'agentTokenRevoked', recordType: 'agent_token', recordId: id, summary: `Token iptal edildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } }, { anchor: true })
           revoked.push(id)
         }
@@ -342,12 +337,12 @@ export class AgentService {
 
   /** CEO elle duraklatır (C-22): gerekçe denetime düşer, token anında 401 alır. İptal edilmiş token duraklatılamaz. */
   async pauseToken(agentId: string, tokenId: string, reason: string, principal: Principal, ctx: RequestCtx): Promise<void> {
-    await this.db.tx(
+    await this.d.db.tx(
       async () => {
         const t = await this.tokenOf(agentId, tokenId)
         if (t.revoked_at !== null) throw new AppError(409, 'rule_violation', 'Token revoked', 'A revoked token cannot be paused.')
         if (t.paused_at !== null) return
-        await this.db.run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', [this.d.clock.nowIso(), reason, tokenId])
+        await this.d.db.run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', [this.d.clock.nowIso(), reason, tokenId])
         await this.d.audit.appendAsync({ principal, action: 'agentTokenPaused', recordType: 'agent_token', recordId: tokenId, summary: `Token duraklatıldı: ${agentId}`, requestId: ctx.requestId, payload: { agentId, reason } })
       },
       { cls: 'guvenlik' },
@@ -356,10 +351,10 @@ export class AgentService {
   }
 
   async resumeToken(agentId: string, tokenId: string, principal: Principal, ctx: RequestCtx): Promise<void> {
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       const t = await this.tokenOf(agentId, tokenId)
       if (t.revoked_at !== null) throw new AppError(409, 'rule_violation', 'Token revoked', 'A revoked token cannot be resumed.')
-      await this.db.run('UPDATE agent_token SET paused_at = NULL, paused_reason = NULL WHERE id = ?', [tokenId])
+      await this.d.db.run('UPDATE agent_token SET paused_at = NULL, paused_reason = NULL WHERE id = ?', [tokenId])
       await this.d.audit.appendAsync({ principal, action: 'agentTokenResumed', recordType: 'agent_token', recordId: tokenId, summary: `Token devam ettirildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId } })
     })
     this.denials.delete(tokenId)
@@ -371,7 +366,7 @@ export class AgentService {
   async authenticateBearer(raw: string, via: 'rest' | 'mcp'): Promise<BearerResult> {
     const m = TOKEN_RE.exec(raw)
     if (!m) return { ok: false, reason: 'malformed' }
-    const r = (await this.db.get(
+    const r = (await this.d.db.get(
       `SELECT t.id, t.agent_id, t.scopes, t.projects, t.expires_at, t.last_used_at, t.revoked_at, t.revoked_reason, t.paused_at, a.paused_at AS agent_paused
        FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.token_hash = ?`,
       [sha256Hex(raw)],
@@ -389,7 +384,7 @@ export class AgentService {
     if (!scopes || !projects) return { ok: false, reason: 'corrupt_grant' }
     if (r.last_used_at === null || Date.parse(now) - Date.parse(r.last_used_at) >= LAST_USED_EVERY_MS) {
       try {
-        await this.db.tx(() => this.db.run('UPDATE agent_token SET last_used_at = ? WHERE id = ?', [now, r.id]), { aux: true, cls: 'istek' })
+        await this.d.db.tx(() => this.d.db.run('UPDATE agent_token SET last_used_at = ? WHERE id = ?', [now, r.id]), { aux: true, cls: 'istek' })
       } catch (err) {
         // Kullanım damgası yazılamazsa istek düşmez.
         this.d.logger.warn({ err, tokenId: r.id }, 'last_used_at write failed')
@@ -414,9 +409,9 @@ export class AgentService {
     this.denials.delete(p.tokenId)
     let paused = false
     try {
-      await this.db.tx(
+      await this.d.db.tx(
         async () => {
-          const r = await this.db.run("UPDATE agent_token SET paused_at = ?, paused_reason = 'agent_not_allowed_limit' WHERE id = ? AND paused_at IS NULL AND revoked_at IS NULL", [this.d.clock.nowIso(), p.tokenId])
+          const r = await this.d.db.run("UPDATE agent_token SET paused_at = ?, paused_reason = 'agent_not_allowed_limit' WHERE id = ? AND paused_at IS NULL AND revoked_at IS NULL", [this.d.clock.nowIso(), p.tokenId])
           if (r.changes === 0) return
           paused = true
           await this.d.audit.appendAsync({

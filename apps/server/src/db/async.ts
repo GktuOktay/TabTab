@@ -222,9 +222,6 @@ export const detached = <R>(db: Db, fn: () => R): R => (isOff(db, 'K6') ? fn() :
 /** Bağlantının tek örneği; yoksa varsayılanı kurar. */
 export const asyncOf = (db: Db): AsyncDb => instances.get(db) ?? new SqliteAsyncDb(db)
 
-/** Her metodu `Promise` dönen görünüm: karşı taraf senkronken de unutulan `await` türde görünür. */
-export type Async<T> = { [K in keyof T]: T[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<Awaited<R>> : T[K] }
-export const asAsync = <T>(x: T): Async<T> => x as unknown as Async<T>
 
 /* ---------- SQLite uygulaması ---------- */
 

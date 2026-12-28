@@ -16,7 +16,6 @@ import {
   SignOptionsRequest,
 } from '@tabtab/api-contract'
 import { authorize } from '@tabtab/domain'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { RateLimiters } from '../http/rate-limit.js'
@@ -26,11 +25,11 @@ import { clear as clearSessionCookie, issue as issueSessionCookie } from './sess
 // Kimlik uçları (spec-0001 §8.2 "Sistem ve kimlik", §10, §20.4; ADR-0008 parola girişi): /auth/*, /me, /credentials, /sign/options.
 
 export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: RateLimiters): void {
-  const identity = asAsync(deps.services.identity)
-  const sign = asAsync(deps.services.sign)
-  const sessions = asAsync(deps.services.sessions)
-  const password = asAsync(deps.services.password)
-  const setup = asAsync(deps.services.setup)
+  const identity = deps.services.identity
+  const sign = deps.services.sign
+  const sessions = deps.services.sessions
+  const password = deps.services.password
+  const setup = deps.services.setup
 
   // Kimliksiz uçlar (§8.3): IP başına 10/dk; verify uçları ayrıca 50/sa. Bilinen credentialId'li istek IP kovasına değil
   // kendi kovasına düşer (agent kullanıcısının IP seli CEO'yu kilitlemez, C-11).
@@ -223,7 +222,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps, limit: R
     if (!p.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     const body = parse(SignOptionsRequest, request.body)
     const subject = await sign.resolve({ subjectType: body.subjectType, subjectId: body.subjectId, versionN: body.versionN, bind: body.bind })
-    const ch = await asAsync(deps.services.challenges).create({
+    const ch = await deps.services.challenges.create({
       purpose: subject.purpose ?? 'sign',
       subjectType: subject.subjectType ?? body.subjectType,
       subjectId: subject.subjectId,

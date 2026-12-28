@@ -1,5 +1,4 @@
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import type { GitActionKind, RawBranch, RawCommit } from './ports.js'
 
 // B4 SQL katmanı (spec-0004 §4). Proje kapsamı servis katmanında `mustProject` ile çözülür; burada her sorgu `project_id` alır.
@@ -74,11 +73,7 @@ export interface UpdateRunRow {
 const marks = (n: number): string => Array.from({ length: n }, () => '?').join(',')
 
 export class GitRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /* ---- bağlantı ---- */
   async connection(projectId: string): Promise<ConnectionRow | null> {
