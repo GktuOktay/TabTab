@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify'
 import { AcceptDecisionInput, AckAnswersInput, AnswerQuestionInput, AnswersQuery, CreateCommentInput, CreateQuestionInput, CreateSpecFromDecisionInput, ListDecisionsQuery, ListQuestionsQuery, ReplyToQuestionInput, ReportChangeInput, RequestClarificationInput, SaveDraftInput, SupersedeDecisionInput, TypedAnswerInput, WithdrawQuestionInput } from '@tabtab/api-contract'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http/route-util.js'
@@ -11,10 +10,10 @@ import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http
 // api.ts preHandler'ında (ajan CEO-only eylemde 403 + denetim); burada ayrıştırma, servis çağrısı ve başlıklar vardır.
 
 export function registerQuestionRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const questions = asAsync(deps.services.questions)
-  const decisions = asAsync(deps.services.decisions)
-  const comments = asAsync(deps.services.comments)
-  const specs = asAsync(deps.services.specs)
+  const questions = deps.services.questions
+  const decisions = deps.services.decisions
+  const comments = deps.services.comments
+  const specs = deps.services.specs
 
   app.get('/questions', { config: READ('question') }, async (request) => {
     assertCursorShape(query(request).cursor)

@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { asSystem } from '../helpers.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -21,7 +22,7 @@ import {
 import { checkCandidate } from '../../src/backup/loss.js'
 import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
-import { auditEnv } from './helpers.js'
+import { auditEnv, inTx, readTail, readRange } from './helpers.js'
 
 // CB-10 / CB-11 kural düzeyi: elle kurulmuş günlükler, sahte veri. Uçtan uca (gerçek toplayıcı) P2'de.
 
@@ -53,10 +54,10 @@ const logDir = (lines: string[]): string => {
 async function oldChain(n: number): Promise<{ e: Env; rows: SealedAudit[] }> {
   const e = mk()
   await e.write(n)
-  return { e, rows: e.audit.range(0, n + 5) }
+  return { e, rows: readRange(e.db, 0, n + 5) }
 }
 /** Eski zincirin ilk `k` satırı + (10:30'da) `restore` kaydı; aday veritabanı. */
-function candidate(src: Env, k: number, range: { base: number; top: number; unproven?: boolean } | null, at = T(30)): { e: Env; restore: SealedAudit | null } {
+async function candidate(src: Env, k: number, range: { base: number; top: number; unproven?: boolean } | null, at = T(30)): Promise<{ e: Env; restore: SealedAudit | null }> {
   const e = mk()
   const rows = src.db.prepare('SELECT * FROM audit_event WHERE seq <= ? ORDER BY seq').all(k) as Array<Record<string, unknown>>
   for (const r of rows) {
@@ -65,12 +66,12 @@ function candidate(src: Env, k: number, range: { base: number; top: number; unpr
   }
   if (!range) return { e, restore: null }
   e.clock.set(at)
-  const audit = new AuditService({ db: e.db, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()) })
+  const audit = new AuditService({ db: e.adb, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()) })
   const mp = markerPayload(range.base, range.top, range.unproven ?? false)
   let restore!: SealedAudit
-  e.db.transaction(() => {
-    restore = audit.append({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'restore', recordType: 'database', recordId: 'main', summary: 'geri yüklendi', payload: { ...mp } }, { anchor: false })
-  })()
+  await inTx(e.adb, async () => {
+    restore = await audit.appendAsync({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'restore', recordType: 'database', recordId: 'main', summary: 'geri yüklendi', payload: { ...mp } }, { anchor: false })
+  })
   return { e, restore }
 }
 const markerLine = (r: SealedAudit, base: number, top: number, recv: string, unproven = false): string => line(r.seq, r.hash, r.at, markerKind(base, top, unproven), r.id, recv)
@@ -87,7 +88,7 @@ describe('işaret türü', () => {
 describe('CB-10 temiz kabul', () => {
   it('geçerli işaretin kapsamındaki eski çapalar temiz; işaret listelenir', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const dir = logDir([
       line(8, rows[7]!.hash, T(0), 'daily', 'ev8', T(0, 5)),
       line(10, rows[9]!.hash, T(1), 'daily', 'ev10', T(1, 5)),
@@ -101,7 +102,7 @@ describe('CB-10 temiz kabul', () => {
 
   it('sonradan toplanan eski çapa (işaretten <= 10 dk sonra, at işaretten önce) temiz; ileri at geri yüklemeyi durdurmaz', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const dir = logDir([
       markerLine(restore!, 5, 10, T(30, 5)),
       line(9, rows[8]!.hash, T(0), 'daily', 'ev9', T(39)),
@@ -123,13 +124,13 @@ describe('CB-10 temiz kabul', () => {
 describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
   it('(a) satırları yeniden yazmak: işaret yokken uyuşmayan çapa yakalanır; tabanın altı da', async () => {
     const { e: old, rows } = await oldChain(6)
-    const { e: c } = candidate(old, 6, null)
+    const { e: c } = await candidate(old, 6, null)
     const dir = logDir([line(4, H('d'), T(0), 'daily', 'ev4', T(1))])
     const r = verifyAnchors(c.db, dir)
     expect(r.ok).toBe(false)
     expect(r.mismatches[0]).toMatchObject({ seq: 4, kind: 'hash_mismatch' })
     // işaret olsa bile tabanın altındaki (seq <= taban) uyuşmayan çapa kapsam dışı
-    const { e: c2, restore } = candidate(old, 3, { base: 3, top: 6 })
+    const { e: c2, restore } = await candidate(old, 3, { base: 3, top: 6 })
     const dir2 = logDir([markerLine(restore!, 3, 6, T(30, 5)), line(2, H('e'), T(0), 'daily', 'ev2', T(1)), line(3, rows[2]!.hash, T(0), 'daily', 'ev3', T(1))])
     expect(verifyAnchors(c2.db, dir2).mismatches.map((m) => m.seq)).toEqual([2])
   })
@@ -137,10 +138,10 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
   it('(b) sahte restore satırı + işaret türünde audit_anchor: flushAnchors spool\'a işaret YAZMAZ; FileAnchorSpool de reddeder', async () => {
     const e = mk()
     await e.write(3)
-    const t = e.audit.tail()!
+    const t = readTail(e.db)!
     // tablo CHECK'i de işaret türünü reddeder (ikinci savunma)
     expect(() => e.db.prepare('INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)').run('01ABCDEFGHJKMNPQRSTVWXYZ01', t.seq, t.hash, T(0), 'restore.0.3')).toThrow(/CHECK/)
-    expect(e.audit.flushAnchors()).toBe(0)
+    expect(await asSystem(() => e.audit.flushAnchorsAsync())).toBe(0)
     expect(e.spool!.entries).toEqual([])
     const dir = tmp()
     const fs = new FileAnchorSpool(dir)
@@ -153,7 +154,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 
   it('(b) sahte restore satırı (günlükteki işaretle aynı özet ama aralık/payload tutmuyor) hiçbir çapayı mazur göstermez', async () => {
     const { e: old, rows } = await oldChain(6)
-    const { e: c, restore } = candidate(old, 3, { base: 3, top: 6 })
+    const { e: c, restore } = await candidate(old, 3, { base: 3, top: 6 })
     // saldırgan işaret satırı: DB'de seq/hash/id var ama günlükte aralık büyütülmüş (payload 3..6)
     const dir = logDir([markerLine(restore!, 0, 6, T(30, 5)), line(2, H('f'), T(0), 'daily', 'ev2', T(1))])
     const r = verifyAnchors(c.db, dir)
@@ -165,7 +166,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
   it('(c) işaretten sonra çapalanmış satırı yeniden yazmak: pencere dışı, at >= işaret, aralık dışı, 10 dk sonra toplanan hep yakalanır', async () => {
     const { e: old, rows } = await oldChain(10)
     void rows
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const m = markerLine(restore!, 5, 10, T(30, 5))
     const cases: Array<[string, string]> = [
       ['at işaretten sonra', line(8, H('1'), T(31), 'daily', 'e1', T(31, 10))],
@@ -182,7 +183,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 
   it('(d) işaretin satırını silmek ya da aralığını büyütmek: işaret etkisiz/sıradan, kapsam kalkar', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const anchor = line(8, rows[7]!.hash, T(0), 'daily', 'ev8', T(1))
     expect(verifyAnchors(c.db, logDir([markerLine(restore!, 5, 10, T(30, 5)), anchor])).ok).toBe(true)
     // satır silindi: aynı işaret satırı artık veritabanında yok
@@ -192,7 +193,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
     expect(del.ok).toBe(false)
     expect(del.acceptedLosses).toEqual([{ at: restore!.at, fromSeq: 6, toSeq: 10, state: 'inactive', unproven: false }])
     // aralık büyütüldü: günlükteki tür payload'dan farklı
-    const { e: c2, restore: r2 } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c2, restore: r2 } = await candidate(old, 5, { base: 5, top: 10 })
     const big = verifyAnchors(c2.db, logDir([markerLine(r2!, 2, 10, T(30, 5)), line(4, H('9'), T(0), 'daily', 'ev4', T(1))]))
     expect(big.ok).toBe(false)
     expect(big.acceptedLosses).toEqual([])
@@ -200,7 +201,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 
   it('(f) spool işareti: toplayıcı kurallarına uyan ve ilk 15 dk içindeki kabul; uymayan ya da geç kalan kabul edilmez', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const anchor = line(8, rows[7]!.hash, T(0), 'daily', 'ev8', T(1))
     const empty = logDir([anchor, line(10, H('a'), T(0), 'daily', 'ev10', T(1))]) // günlükte işaret yok
     const base = restore!.at
@@ -236,7 +237,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 
   it('(h) geçerli işareti ileri at ile yeniden yollayıp satır yazmak: ilk satır sayılır, pencere oynamaz', async () => {
     const { e: old } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const resend = line(restore!.seq, restore!.hash, T(59), markerKind(5, 10, false), restore!.id, T(59, 5))
     const forged = line(8, H('8'), T(50), 'daily', 'e8', T(58)) // yeniden yazılmış satırın çapası; ileri pencereye sığdırılmaya çalışılıyor
     const r = verifyAnchors(c.db, logDir([markerLine(restore!, 5, 10, T(30, 5)), resend, forged]))
@@ -247,14 +248,14 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 
   it('REGRESSION bayrağı: işaret/kapsam/üst/etkisiz kuralları; başka her şey alarm', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const m = markerLine(restore!, 5, 10, T(30, 5))
     // kapsamdaki REGRESSION ve işaret satırı kendisi açıklanmış
     expect(verifyAnchors(c.db, logDir([m + ' REGRESSION', line(8, rows[7]!.hash, T(0), 'daily', 'e8', T(1), true)])).ok).toBe(true)
     // eşleşen ve seq <= üst: açıklanmış
     expect(verifyAnchors(c.db, logDir([m, line(3, rows[2]!.hash, T(0), 'daily', 'e3', T(1), true)])).ok).toBe(true)
     // üstün üstünde eşleşen REGRESSION: alarm
-    const { e: c2, restore: r2 } = candidate(old, 5, { base: 5, top: 7 })
+    const { e: c2, restore: r2 } = await candidate(old, 5, { base: 5, top: 7 })
     const x = verifyAnchors(c2.db, logDir([markerLine(r2!, 5, 7, T(30, 5)), line(r2!.seq + 2, H('0'), T(0), 'daily', 'ex', T(1), true)]))
     expect(x.mismatches.map((q) => q.kind)).toContain('regression_marker')
     // işaretsiz REGRESSION alarm
@@ -268,7 +269,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
 describe('P2 için dışa açılanlar', () => {
   it('lastCommonSeq / computeLossBounds / lostCount', async () => {
     const { e: old, rows } = await oldChain(10)
-    const { e: c } = candidate(old, 5, null)
+    const { e: c } = await candidate(old, 5, null)
     expect(lastCommonSeq(old.db, c.db)).toBe(5)
     const lines = readAnchorLog(logDir([line(4, rows[3]!.hash, T(0), 'daily', 'a', T(1)), line(8, rows[7]!.hash, T(0), 'daily', 'b', T(1)), line(10, rows[9]!.hash, T(0), 'daily', 'c', T(1))])).lines
     const b = computeLossBounds(c.db, lines, 10)
@@ -278,7 +279,7 @@ describe('P2 için dışa açılanlar', () => {
     const lines2 = readAnchorLog(logDir([line(4, H('d'), T(0), 'daily', 'a', T(1))])).lines
     expect(computeLossBounds(c.db, lines2, 10)).toMatchObject({ base: 3, top: 10, firstUnexplainedSeq: 4 })
     // işaret satırları üst'e girmez
-    const { e: c2, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c2, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const l3 = readAnchorLog(logDir([markerLine(restore!, 5, 10, T(30, 5))])).lines
     expect(computeLossBounds(c2.db, l3, 5)).toMatchObject({ top: 5, firstUnexplainedSeq: null, logTopSeq: 0 })
   })
@@ -287,7 +288,7 @@ describe('P2 için dışa açılanlar', () => {
     const { e: old, rows } = await oldChain(4)
     expect(oldDbCleanCheck(old.db, logDir([line(4, rows[3]!.hash, T(0), 'daily', 'a', T(1))])).clean).toBe(true)
     expect(oldDbCleanCheck(old.db, logDir([line(4, H('a'), T(0), 'daily', 'a', T(1))])).clean).toBe(false)
-    const { e: c, restore } = candidate(old, 2, { base: 2, top: 9, unproven: true })
+    const { e: c, restore } = await candidate(old, 2, { base: 2, top: 9, unproven: true })
     const res = oldDbCleanCheck(c.db, logDir([markerLine(restore!, 2, 9, T(30, 5), true), line(7, H('b'), T(0), 'daily', 'b', T(1))]))
     expect(res.clean).toBe(true)
     expect(res.anchors.excusedByUnproven).toEqual([{ seq: restore!.seq, hash: restore!.hash }])
@@ -296,7 +297,7 @@ describe('P2 için dışa açılanlar', () => {
 
   it('abandonedBranchCheck: A->B->A kuyruksuz/kuyruklu; işaretin restore satırını içeren aday kola dönüş değil; daily satırı yoksa dönem yok', async () => {
     const { e: a, rows } = await oldChain(10) // A: 10 satır, çapalar 4 ve 8
-    const b = candidate(a, 5, { base: 5, top: 10 }) // B: A'nın 5'i + restore(6)
+    const b = await candidate(a, 5, { base: 5, top: 10 }) // B: A'nın 5'i + restore(6)
     const R = b.restore!
     const aAnch = [line(4, rows[3]!.hash, T(0), 'daily', 'a4', T(1)), line(8, rows[7]!.hash, T(2), 'daily', 'a8', T(3))]
     const log = [...aAnch, markerLine(R, 5, 10, T(30, 5)), line(R.seq, R.hash, R.at, 'daily', 'rd', T(31))]
@@ -306,7 +307,7 @@ describe('P2 için dışa açılanlar', () => {
     expect(r).toMatchObject({ branch: true, markerSeq: 6, matchedLastSeq: 8, unprovenCount: 2, unprovenFromSeq: 9, unprovenToSeq: 10, requiresAcceptUnexplained: true })
     expect(r.message).toBe('2 kayıt (#9–#10) hiçbir çapayla doğrulanamadı, yeniden yazılmış olabilir')
     // A, çapadan sonra satırsız ise bayrak gerekmez
-    const a8 = candidate(a, 8, null)
+    const a8 = await candidate(a, 8, null)
     expect(abandonedBranchCheck(a8.e.db, lines)).toMatchObject({ branch: true, requiresAcceptUnexplained: false, unprovenCount: 0 })
     // B'nin kendisi (işaretin restore satırını içerir): kola dönüş değil
     expect(abandonedBranchCheck(b.e.db, lines).branch).toBe(false)
@@ -344,11 +345,11 @@ describe('rastgele: yeniden yazma ve kesme asla gizlenmez', () => {
   }
   it('rastgele satırlar: ok == modelin beklentisi; işaretsiz kesilmiş aday hiçbir eski çapayı kabul etmez', async () => {
     const { e: old, rows } = await oldChain(12)
-    const { e: c, restore } = candidate(old, 6, { base: 6, top: 12 })
+    const { e: c, restore } = await candidate(old, 6, { base: 6, top: 12 })
     const markerAt = Date.parse(restore!.at)
     const recvM = markerAt + 5000
     const m = markerLine(restore!, 6, 12, new Date(recvM).toISOString())
-    const cRows = c.audit.range(0, 50)
+    const cRows = readRange(c.db, 0, 50)
     for (let i = 0; i < 300; i++) {
       const seq = 1 + rnd(16)
       const right = seq <= cRows.length && rnd(3) === 0
@@ -361,7 +362,7 @@ describe('rastgele: yeniden yazma ve kesme asla gizlenmez', () => {
       expect(verifyAnchors(c.db, logDir([m, l])).ok, `i=${i} ${l}`).toBe(expectedClean)
     }
     // kesme: işaretsiz kısa aday, eski zincirin kayıtlı çapalarının hiçbirini gizleyemez
-    const { e: cut } = candidate(old, 6, null)
+    const { e: cut } = await candidate(old, 6, null)
     for (let k = 7; k <= 12; k++) expect(verifyAnchors(cut.db, logDir([line(k, rows[k - 1]!.hash, T(0), 'daily', `k${k}`, T(1))])).ok, `kes ${k}`).toBe(false)
   })
 })
@@ -369,7 +370,7 @@ describe('rastgele: yeniden yazma ve kesme asla gizlenmez', () => {
 describe('işaretin geri yükleme kaydına bağlanması', () => {
   it('özet ve seq tutsa bile tek bir alanı değişen işaret `valid` olmaz', async () => {
     const { e: old } = await oldChain(10)
-    const { e: c, restore } = candidate(old, 5, { base: 5, top: 10 })
+    const { e: c, restore } = await candidate(old, 5, { base: 5, top: 10 })
     const r = restore!
     const recv = T(30, 5)
     const state = (l: string, db = c.db): string | undefined => {
@@ -379,11 +380,11 @@ describe('işaretin geri yükleme kaydına bağlanması', () => {
     expect(state(markerLine(r, 5, 10, recv))).toBe('valid') // taban çizgisi: değişmemiş işaret geçerli
 
     // aynı seq+özetli, `restore` olmayan eylemli ama payload'u tutan satır (yalnız eylem farklı)
-    const other = new AuditService({ db: c.db, clock: domainClock(c.clock), ids: ulidIdGen(() => c.clock.now().getTime()) })
+    const other = new AuditService({ db: c.adb, clock: domainClock(c.clock), ids: ulidIdGen(() => c.clock.now().getTime()) })
     let notRestore!: SealedAudit
-    c.db.transaction(() => {
-      notRestore = other.append({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'createIssue', recordType: 'issue', recordId: 'x1', summary: 'sıradan', payload: { ...markerPayload(5, 10, false) } }, { anchor: false })
-    })()
+    await inTx(c.adb, async () => {
+      notRestore = await other.appendAsync({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'createIssue', recordType: 'issue', recordId: 'x1', summary: 'sıradan', payload: { ...markerPayload(5, 10, false) } }, { anchor: false })
+    })
 
     const cases: Array<[string, string]> = [
       ['eventId', line(r.seq, r.hash, r.at, markerKind(5, 10, false), 'baska-olay-kimligi', recv)],
@@ -402,7 +403,7 @@ describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
   /** A: 10 satır, çapalar 4 ve 8; B: A'nın 5'i + restore(6), işaret (5,10). Günlük: A çapaları, işaret, işaretin `daily` satırı. */
   async function scene() {
     const { e: a, rows } = await oldChain(10)
-    const b = candidate(a, 5, { base: 5, top: 10 })
+    const b = await candidate(a, 5, { base: 5, top: 10 })
     const R = b.restore!
     const a4 = line(4, rows[3]!.hash, T(0), 'daily', 'a4', T(1))
     const a8 = line(8, rows[7]!.hash, T(2), 'daily', 'a8', T(3))
@@ -413,7 +414,7 @@ describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
 
   it('adayın son seq\'inden sonraki satır atlanır: kola dönüş sayılır, kuyruk istemez, kayıp sayımı onu görür', async () => {
     const { a, a4, a8, lines } = await scene()
-    const c = candidate(a, 8, null) // son seq 8; günlükte 10'a kadar çapa var
+    const c = await candidate(a, 8, null) // son seq 8; günlükte 10'a kadar çapa var
     const a10 = line(10, a.db.prepare('SELECT hash FROM audit_event WHERE seq = 10').pluck().get() as string, T(0), 'daily', 'a10', T(1))
     const r = abandonedBranchCheck(c.e.db, lines([a4, a8, a10]))
     expect(r).toMatchObject({ branch: true, matchedLastSeq: 8, unprovenCount: 0, requiresAcceptUnexplained: false })
@@ -435,13 +436,13 @@ describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
 
   it('eşleşen hiçbir çapası olmayan aday reddedilir (tüm satırlar atlansa da)', async () => {
     const { a, a4, a8, lines } = await scene()
-    const short = candidate(a, 3, null) // 3 satır: 4 ve 8 adayın ötesinde
+    const short = await candidate(a, 3, null) // 3 satır: 4 ve 8 adayın ötesinde
     expect(abandonedBranchCheck(short.e.db, lines([a4, a8])).branch).toBe(false)
   })
 
   it('günlük tepesinin altına kesilmiş, yeniden yazılmış veritabanı çapayla çelişince reddedilir', async () => {
     const { a, rows, a4, a8, lines } = await scene()
-    const fake = candidate(a, 3, null) // ilk 3 satır gerçek
+    const fake = await candidate(a, 3, null) // ilk 3 satır gerçek
     await fake.e.write(3) // 4-6 uydurma: aynı seq, farklı özet
     const a3 = line(3, rows[2]!.hash, T(0), 'daily', 'a3', T(1))
     expect(abandonedBranchCheck(fake.e.db, lines([a3, a4, a8])).branch).toBe(false)
@@ -449,7 +450,7 @@ describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
 
   it('adayın son seq\'i işaretin üstünü aşarsa reddedilir', async () => {
     const { a, a4, a8, lines } = await scene()
-    const over = candidate(a, 10, null)
+    const over = await candidate(a, 10, null)
     await over.e.write(2) // 11-12 > üst 10
     expect(abandonedBranchCheck(over.e.db, lines([a4, a8])).branch).toBe(false)
   })
@@ -458,7 +459,7 @@ describe('abandonedBranchCheck: atlama kuralı ve korumalar', () => {
     const { a, a4, a8, lines } = await scene()
     const dir = logDir([a4, a8, ...lines([]).map((l) => line(l.seq, l.hash, l.at, l.kind, l.eventId, l.receivedAt))])
     const run = async (tailAt: string) => {
-      const c = candidate(a, 8, null)
+      const c = await candidate(a, 8, null)
       c.e.clock.set(tailAt)
       await c.e.write(2) // 9-10: günlükte çapası yok
       return checkCandidate(c.e.db, { anchorsDir: dir, nowMs: Date.parse(T(60)) })

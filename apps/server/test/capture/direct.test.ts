@@ -1,6 +1,6 @@
 import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { asyncOf, type Params } from '../../src/db/async.js'
+import { type Params } from '../../src/db/async.js'
 import { verifyChain } from '../../src/audit/verify.js'
 import { call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem } from '../work/env.js'
@@ -292,7 +292,7 @@ describe('AC-11 kota', () => {
   it('3. açılış başarılı, arşivlenince bile 4. 429 project_quota (proje yok, 1 denied, 1 bildirim); 5. 429 + denied, ikinci bildirim yok; B bağımsız', async () => {
     const { direct } = await setup()
     const inTx: boolean[] = []
-    const adb = asyncOf(m.env.db)
+    const adb = m.env.adb
     for (const kind of ['get', 'all'] as const) {
       const orig = adb[kind].bind(adb) as (sql: string, params?: Params) => Promise<never>
       vi.spyOn(adb, kind).mockImplementation((sql: string, params?: Params) => {
@@ -350,7 +350,7 @@ describe('AC-12 bildirim', () => {
     expect(n.title).toContain('NEO')
     expect(n.title).toContain('arch')
     expect(n.project_id).toBe(r.s.projectId)
-    vi.spyOn(m.env.notifications, 'notify').mockImplementation(() => {
+    vi.spyOn(m.env.notifications, 'notifyAsync').mockImplementation(() => {
       throw new Error('notify down')
     })
     const r2 = await direct({ code: 'NEP' })

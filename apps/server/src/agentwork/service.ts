@@ -5,7 +5,6 @@ import { notFound, ruleViolation, unwrap } from '../core/errors.js'
 import type { CoreDeps } from '../core/deps.js'
 import { assertProjectWritableAsync, notArchivedSql, projectArchivedError, Scope } from '../core/scope.js'
 import type { AsyncTx, Written, WriteCtx } from '../core/tx.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { constraintError } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
 import type { WorkRepo } from '../work/repo.js'
@@ -71,18 +70,14 @@ export interface AvailableWork {
 export class AgentWorkService {
   constructor(private readonly d: CoreDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
   /* ---------- ayarlar ---------- */
 
   async settings(): Promise<Settings> {
-    const rows = (await this.db.all('SELECT key, value FROM agent_work_setting')) as Array<{ key: string; value: number }>
+    const rows = (await this.d.db.all('SELECT key, value FROM agent_work_setting')) as Array<{ key: string; value: number }>
     const m = new Map(rows.map((r) => [r.key, r.value]))
     return { maxActiveClaims: m.get('max_active_claims') ?? CLAIM_MAX_ACTIVE_DEFAULT, defaultTtlSeconds: m.get('default_ttl_seconds') ?? CLAIM_TTL_DEFAULT_S }
   }
@@ -91,8 +86,8 @@ export class AgentWorkService {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const before = await this.settings()
       const up = 'INSERT INTO agent_work_setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-      if (patch.maxActiveClaims !== undefined) await this.db.run(up, ['max_active_claims', patch.maxActiveClaims])
-      if (patch.defaultTtlSeconds !== undefined) await this.db.run(up, ['default_ttl_seconds', patch.defaultTtlSeconds])
+      if (patch.maxActiveClaims !== undefined) await this.d.db.run(up, ['max_active_claims', patch.maxActiveClaims])
+      if (patch.defaultTtlSeconds !== undefined) await this.d.db.run(up, ['default_ttl_seconds', patch.defaultTtlSeconds])
       const after = await this.settings()
       await tx.audit({ action: 'setAgentWorkSettings', recordType: 'agent_work_setting', recordId: 'settings', before: JSON.stringify(before), after: JSON.stringify(after), summary: 'İş alımı ayarları güncellendi' })
       return after
@@ -102,22 +97,22 @@ export class AgentWorkService {
   /* ---------- okuma ---------- */
 
   private async rowById(id: string): Promise<ClaimRow | null> {
-    return ((await this.db.get(`${CLAIM_SELECT} WHERE c.id = ?`, [id])) as ClaimRow | undefined) ?? null
+    return ((await this.d.db.get(`${CLAIM_SELECT} WHERE c.id = ?`, [id])) as ClaimRow | undefined) ?? null
   }
 
   async activeClaims(): Promise<Claim[]> {
-    const rows = (await this.db.all(`${CLAIM_SELECT} WHERE c.released_at IS NULL AND ${notArchivedSql('i.project_id')} ORDER BY c.claimed_at, c.id`)) as ClaimRow[]
+    const rows = (await this.d.db.all(`${CLAIM_SELECT} WHERE c.released_at IS NULL AND ${notArchivedSql('i.project_id')} ORDER BY c.claimed_at, c.id`)) as ClaimRow[]
     return rows.map(toClaim)
   }
 
   /** Ajan masası (F-64, F-102): durum, alınan iş, CEO'yu bekleyenler, son etkinlik, token durumu. */
   async desk(): Promise<DeskItem[]> {
-    return this.db.readTx(() => this.deskRows())
+    return this.d.db.readTx(() => this.deskRows())
   }
 
   private async deskRows(): Promise<DeskItem[]> {
     const now = this.d.clock.nowIso()
-    const db = this.db
+    const db = this.d.db
     const agents = (await db.all('SELECT id, display_name, paused_at FROM agent ORDER BY created_at, id')) as Array<{ id: string; display_name: string; paused_at: string | null }>
     const claims = await this.activeClaims()
     const out: DeskItem[] = []
@@ -149,7 +144,7 @@ export class AgentWorkService {
     const proj = o.project ? await this.repo.projectIdsByRefs(scope, [o.project]) : null
     if (proj && proj.length === 0) return []
     const now = this.d.clock.nowIso()
-    const rows = (await this.db.all(
+    const rows = (await this.d.db.all(
         `SELECT i.* FROM issue i WHERE ${w.sql} ${proj ? `AND i.project_id IN (${proj.map(() => '?').join(',')})` : ''}
          AND i.archived_at IS NULL AND i.paused = 0
          AND ((i.status = 'todo' AND (i.assignee IS NULL OR i.assignee = ?)) OR (i.status = 'doing' AND i.assignee = ?))
@@ -182,9 +177,9 @@ export class AgentWorkService {
       conds.push('c.agent_id = ?')
       params.push(where.agentId)
     }
-    const due = (await this.db.all(`${CLAIM_SELECT} WHERE ${conds.join(' AND ')}`, params)) as ClaimRow[]
+    const due = (await this.d.db.all(`${CLAIM_SELECT} WHERE ${conds.join(' AND ')}`, params)) as ClaimRow[]
     for (const r of due) {
-      await this.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'expired' WHERE id = ? AND released_at IS NULL", [now, r.id])
+      await this.d.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'expired' WHERE id = ? AND released_at IS NULL", [now, r.id])
       await tx.audit({ action: 'expireClaim', recordType: 'issue_claim', recordId: r.id, summary: `Kilit süresi doldu: ${r.issue_key} (${r.agent_id})`, payload: { issueId: r.issue_id, agentId: r.agent_id, expiredAt: r.expires_at } })
     }
     return due.length
@@ -193,7 +188,7 @@ export class AgentWorkService {
   /** İş: süresi dolan kilitleri düşürür. Dönen: düşürülen sayısı. */
   async expireDue(): Promise<number> {
     const now = this.d.clock.nowIso()
-    const n = ((await this.db.get('SELECT COUNT(*) AS c FROM issue_claim WHERE released_at IS NULL AND expires_at <= ?', [now])) as { c: number }).c
+    const n = ((await this.d.db.get('SELECT COUNT(*) AS c FROM issue_claim WHERE released_at IS NULL AND expires_at <= ?', [now])) as { c: number }).c
     if (n === 0) return 0
     return (await this.d.uow.writeAsync({ principal: SYSTEM, requestId: null }, (tx) => this.expireIn(tx))).value
   }
@@ -205,18 +200,18 @@ export class AgentWorkService {
       const scope = Scope.of(ctx.principal).forWriteGuard()
       const issue = await this.repo.issueByRef(scope, ref)
       if (!issue) throw notFound()
-      await assertProjectWritableAsync(this.db, issue.project_id)
+      await assertProjectWritableAsync(this.d.db, issue.project_id)
       const settings = await this.settings()
       const ttl = clampTtl(ttlSeconds, settings.defaultTtlSeconds)
       // Tembel temizlik: aynı işteki ve ajanın kendi süresi dolmuş kiraları sayıdan düşer.
       await this.expireIn(tx, { issueId: issue.id })
       await this.expireIn(tx, { agentId })
       const now = this.d.clock.nowIso()
-      const cur = (await this.db.get(`${CLAIM_SELECT} WHERE c.issue_id = ? AND c.released_at IS NULL`, [issue.id])) as ClaimRow | undefined
+      const cur = (await this.d.db.get(`${CLAIM_SELECT} WHERE c.issue_id = ? AND c.released_at IS NULL`, [issue.id])) as ClaimRow | undefined
       if (cur) {
         if (cur.agent_id !== agentId) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
         // Aynı ajan yeniden alırsa kira uzar (idempotent).
-        await this.db.run('UPDATE issue_claim SET heartbeat_at = ?, expires_at = ?, ttl_seconds = ? WHERE id = ?', [now, leaseExpiresAt(now, ttl), ttl, cur.id])
+        await this.d.db.run('UPDATE issue_claim SET heartbeat_at = ?, expires_at = ?, ttl_seconds = ? WHERE id = ?', [now, leaseExpiresAt(now, ttl), ttl, cur.id])
         await tx.audit({ action: 'renewClaim', recordType: 'issue_claim', recordId: cur.id, summary: `Kilit uzatıldı: ${issue.key} (${agentId})`, payload: { ttlSeconds: ttl } })
         return { claim: toClaim((await this.rowById(cur.id))!), renewed: true }
       }
@@ -225,11 +220,11 @@ export class AgentWorkService {
       // K-2: imzasız spec'e bağlı iş başlatılamaz (spec_unsigned); kilit de başlangıç sayılır.
       const world = await loadWorldAsync(this.repo, nodeOf(issue))
       unwrap(canStart(world.issue as never, 'doing', world))
-      const active = ((await this.db.get('SELECT COUNT(*) AS c FROM issue_claim WHERE agent_id = ? AND released_at IS NULL', [agentId])) as { c: number }).c
+      const active = ((await this.d.db.get('SELECT COUNT(*) AS c FROM issue_claim WHERE agent_id = ? AND released_at IS NULL', [agentId])) as { c: number }).c
       if (active >= settings.maxActiveClaims) throw ruleViolation('claim_limit', `The agent already holds ${active} active claim(s) (limit ${settings.maxActiveClaims}).`)
       const id = this.d.ids.next('ic')
       try {
-        await this.db.run('INSERT INTO issue_claim (id, issue_id, agent_id, claimed_at, heartbeat_at, expires_at, ttl_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, issue.id, agentId, now, now, leaseExpiresAt(now, ttl), ttl])
+        await this.d.db.run('INSERT INTO issue_claim (id, issue_id, agent_id, claimed_at, heartbeat_at, expires_at, ttl_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, issue.id, agentId, now, now, leaseExpiresAt(now, ttl), ttl])
       } catch (e) {
         if (constraintError(e)) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
         throw e
@@ -246,7 +241,7 @@ export class AgentWorkService {
       const r = await this.rowById(claimId)
       if (!r || r.agent_id !== agentId) throw notFound()
       // Arşivleme kirayı bırakır; ajan "yeniden al" yerine gerçek nedeni görür (kapsam dışıysa 404). Arşivden çıkınca bırakılmış kira yine lease_expired verir.
-      const proj = (await this.db.get('SELECT p.id, p.code, p.visibility, p.archived_at FROM issue i JOIN project p ON p.id = i.project_id WHERE i.id = ?', [r.issue_id])) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+      const proj = (await this.d.db.get('SELECT p.id, p.code, p.visibility, p.archived_at FROM issue i JOIN project p ON p.id = i.project_id WHERE i.id = ?', [r.issue_id])) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
       if (proj && proj.archived_at !== null) {
         if (!Scope.of(ctx.principal).forWriteGuard().canSeeProject(proj)) throw notFound()
         throw projectArchivedError()
@@ -257,7 +252,7 @@ export class AgentWorkService {
         await this.expireIn(tx, { issueId: r.issue_id })
         return { expired: true as const }
       }
-      await this.db.run('UPDATE issue_claim SET heartbeat_at = ?, expires_at = ? WHERE id = ?', [now, leaseExpiresAt(now, r.ttl_seconds), claimId])
+      await this.d.db.run('UPDATE issue_claim SET heartbeat_at = ?, expires_at = ? WHERE id = ?', [now, leaseExpiresAt(now, r.ttl_seconds), claimId])
       await tx.audit({ action: 'renewClaim', recordType: 'issue_claim', recordId: claimId, summary: `Kilit uzatıldı: ${r.issue_key} (${agentId})`, payload: { ttlSeconds: r.ttl_seconds } })
       return { expired: false as const, claim: toClaim((await this.rowById(claimId))!) }
     })
@@ -272,7 +267,7 @@ export class AgentWorkService {
       const r = await this.rowById(claimId)
       if (!r || r.agent_id !== agentId) throw notFound()
       if (r.released_at !== null) return { released: true, alreadyReleased: true }
-      await this.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'released', release_note = ? WHERE id = ?", [this.d.clock.nowIso(), note ?? null, claimId])
+      await this.d.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'released', release_note = ? WHERE id = ?", [this.d.clock.nowIso(), note ?? null, claimId])
       await tx.audit({ action: 'releaseClaim', recordType: 'issue_claim', recordId: claimId, summary: `Kilit bırakıldı: ${r.issue_key} (${agentId})` })
       return { released: true, alreadyReleased: false }
     })
@@ -284,7 +279,7 @@ export class AgentWorkService {
       const r = await this.rowById(claimId)
       if (!r) throw notFound()
       if (r.released_at !== null) throw new AppError(409, 'rule_violation', 'Rule violation', 'The claim is already released.', { subcode: 'claim_unavailable' })
-      await this.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'forced', release_note = ? WHERE id = ?", [this.d.clock.nowIso(), reason, claimId])
+      await this.d.db.run("UPDATE issue_claim SET released_at = ?, release_reason = 'forced', release_note = ? WHERE id = ?", [this.d.clock.nowIso(), reason, claimId])
       await tx.audit({ action: 'forceReleaseClaim', recordType: 'issue_claim', recordId: claimId, summary: `Kilit zorla bırakıldı: ${r.issue_key} (${r.agent_id})`, payload: { agentId: r.agent_id, issueId: r.issue_id, reason } })
       return null
     })
@@ -292,7 +287,7 @@ export class AgentWorkService {
 }
 
 /** Alınabilirlik için K-2: iş başlangıç durumuna geçebilir mi (imzasız bağlı spec yok mu). */
-async function canStartRow(repo: Async<WorkRepo>, r: IssueRow): Promise<boolean> {
+async function canStartRow(repo: WorkRepo, r: IssueRow): Promise<boolean> {
   const w = await loadWorldAsync(repo, nodeOf(r))
   return canStart(w.issue as never, 'doing', w).ok
 }

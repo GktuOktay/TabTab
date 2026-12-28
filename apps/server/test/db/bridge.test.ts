@@ -4,7 +4,7 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { domainClock } from '../../src/clock.js'
 import { Uow } from '../../src/core/tx.js'
-import { asyncOf, currentAuthority, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
+import { currentAuthority, isOff, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
 import { EventService } from '../../src/events/service.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { identityEnv } from '../auth/env.js'
@@ -19,7 +19,7 @@ function sys(fn: () => unknown): unknown {
   return runInContext({ kind: 'system', name: 'test' }, fn)
 }
 const code = (c: string) => expect.objectContaining({ code: c })
-const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['write']>[0]
+const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['writeAsync']>[0]
 
 const open: Array<() => void> = []
 afterEach(() => { while (open.length) open.pop()!() })
@@ -30,12 +30,12 @@ function env(test: AsyncDbTestOptions = {}) {
   t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   const clock = domainClock(fakeClock())
   const ids = ulidIdGen(() => 0)
-  const events = new EventService(t.db, clock, ids)
-  const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
+  const events = new EventService(t.adb, clock, ids, t.db)
+  const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
   return {
     ...t,
     events,
-    uow: new Uow(t.db, audit, memoryLogger().logger, events),
+    uow: new Uow(t.adb, audit, memoryLogger().logger, events),
     add: (v: string) => t.adb.run('INSERT INTO t (v) VALUES (?)', [v]),
     sync: (v: string) => t.db.prepare('INSERT INTO t (v) VALUES (?)').run(v),
     rows: () => (t.db.prepare('SELECT v FROM t ORDER BY id').all() as Array<{ v: string }>).map((r) => r.v),
@@ -66,12 +66,12 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
     await expect(sys(() => e.adb.tx(async () => { await e.add('a'); await new Promise((r) => setTimeout(r, 5)) }))).rejects.toEqual(code('tx_crossed'))
     expect(e.rows()).toEqual([])
   },
-  // Senkron `Uow` ve `db.transaction` açık async işleme katılır.
+  // `Uow`, `db.transaction` ve çıplak `BEGIN` açık async işleme katılır.
   K4: async (e) => {
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = sys(() => e.adb.tx(async () => {
       await e.add('a')
-      e.uow.write(ctx, () => e.sync('b'))
+      await e.uow.writeAsync(ctx, async () => e.sync('b'))
       e.db.transaction(() => e.sync('c')).immediate()
       e.db.exec('BEGIN IMMEDIATE')
       e.sync('d')
@@ -80,17 +80,17 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
     await expect(p).resolves.toBeUndefined()
     expect(e.rows()).toEqual(['a', 'b', 'c'])
   },
-  // Senkron `Uow`'a verilen async geri çağrı yazmadan önce reddedilir.
+  // `writeAsync`'e verilen Promise dönmeyen geri çağrı reddedilir, hiçbir şey yazılmaz.
   K5: async (e) => {
-    const wrong = e.uow.write as unknown as (c: typeof ctx, fn: () => Promise<void>) => unknown
-    expect(() => wrong.call(e.uow, ctx, async () => { e.sync('a') })).toThrow(code('async_callback'))
+    const wrong = e.uow.writeAsync.bind(e.uow) as unknown as (c: typeof ctx, fn: () => void) => Promise<unknown>
+    await expect(sys(() => wrong(ctx, () => { e.sync('a') }))).rejects.toEqual(code('sync_callback'))
     expect(e.rows()).toEqual([])
   },
   // Abone, yayanın akışını ve işlemini devralmaz; yayın en dış COMMIT'ten sonradır.
   K6: async (e) => {
     const seen: unknown[] = []
     e.events.subscribe(() => seen.push(currentAuthority()))
-    await sys(() => e.adb.tx(async () => { e.events.record({ type: 'issue.updated' } as Parameters<EventService['record']>[0]); await e.add('a') }))
+    await sys(() => e.adb.tx(async () => { await e.events.recordAsync({ type: 'issue.updated' } as Parameters<EventService['recordAsync']>[0]); await e.add('a') }))
     expect(seen).toEqual([null])
   },
 }
@@ -171,8 +171,8 @@ describe('bağlantı bekçisi', () => {
   })
 
   it('bağlantı başına tek örnek; test seçeneği production\'da reddedilir', () => {
-    const e = env()
-    expect(asyncOf(e.db)).toBe(e.adb)
+    const e = env({ off: ['K6'] })
+    expect(isOff(e.db, 'K6')).toBe(true)
     expect(() => new SqliteAsyncDb(e.db)).toThrow(/already exists/)
     vi.stubEnv('NODE_ENV', 'production')
     try {

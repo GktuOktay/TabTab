@@ -9,7 +9,7 @@ import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
 import { Scope, isProjectArchivedAsync, projectArchivedError } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { asAsync, asyncOf, currentAuthority, runInContext, type Async, type AsyncDb, type Authority } from '../db/async.js'
+import { currentAuthority, runInContext, type Authority } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProjectAsync } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
@@ -88,12 +88,8 @@ export class GitService {
     approvals.onEnvelopeDecided((id, decision) => this.onDecided(id, decision))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<GitRepo> {
-    return asAsync(this.rows)
+  private get repo(): GitRepo {
+    return this.rows
   }
 
   /* ===================== bağlantı ===================== */
@@ -116,7 +112,7 @@ export class GitService {
 
   /** Yazma yolunda arşivli proje 409 `project_archived`; `read: true` okuma yoludur (arşivli proje yalnız CEO'ya, adlandırılarak açılır, REQ-4). */
   private project(p: Principal, ref: string, read = false): Promise<ProjectRow> {
-    const repo = asAsync(this.d.repo)
+    const repo = this.d.repo
     return read ? mustProjectAsync(repo, Scope.of(p).withArchived(), ref, { read: true }) : mustProjectAsync(repo, Scope.of(p), ref)
   }
 
@@ -243,7 +239,7 @@ export class GitService {
   /** İş yoklaması ve elle eşitleme: yalnız okur, ağa çıkmaz. Hata bağlantı satırına yazılır. */
   async syncProject(projectId: string): Promise<{ commits: number; newCommits: number; linked: number; branches: number }> {
     // Arka plan yazıcısı arşivli projeye yazmaz (REQ-11); çağıranlar (`pollAll`, webhook, elle eşitleme) önceden eler, bu son kapıdır.
-    if (await isProjectArchivedAsync(this.db, projectId)) throw projectArchivedError()
+    if (await isProjectArchivedAsync(this.d.db, projectId)) throw projectArchivedError()
     const c = await this.repo.connection(projectId)
     if (!c) throw noConnection()
     const now = this.d.clock.nowIso()
@@ -265,8 +261,8 @@ export class GitService {
 
   /** Eşitleme yazması: arşiv (REQ-11) ve okunan klonun hâlâ bağlı olduğu, yazmayla aynı işlemde denetlenir. */
   private writeSync<T>(c: ConnectionRow, write: () => Promise<T>): Promise<T> {
-    return this.db.tx(async () => {
-      if (await isProjectArchivedAsync(this.db, c.project_id)) throw projectArchivedError()
+    return this.d.db.tx(async () => {
+      if (await isProjectArchivedAsync(this.d.db, c.project_id)) throw projectArchivedError()
       if ((await this.repo.connection(c.project_id))?.repo_path !== c.repo_path) throw noConnection()
       return write()
     })
@@ -289,7 +285,7 @@ export class GitService {
     const skipped: Array<{ projectId: string; result: 'skipped:project_archived' }> = []
     for (const c of await this.repo.pollable()) {
       // Arşivli proje: sessizce atlanır (hata günlüğü ve bağlantı satırı yazımı yok, REQ-11).
-      if (await isProjectArchivedAsync(this.db, c.project_id)) {
+      if (await isProjectArchivedAsync(this.d.db, c.project_id)) {
         skipped.push({ projectId: c.project_id, result: 'skipped:project_archived' })
         continue
       }
@@ -298,7 +294,7 @@ export class GitService {
         ok++
       } catch {
         // Yoklama sırasında arşivlendiyse hata değil, atlama.
-        if (await isProjectArchivedAsync(this.db, c.project_id)) skipped.push({ projectId: c.project_id, result: 'skipped:project_archived' })
+        if (await isProjectArchivedAsync(this.d.db, c.project_id)) skipped.push({ projectId: c.project_id, result: 'skipped:project_archived' })
         else failed++
       }
     }
@@ -312,7 +308,7 @@ export class GitService {
   /** Webhook: HMAC doğrulaması (zamanlama güvenli) sonra PR olayı ya da `push` → eşitleme. Kaynak adresi rota katmanında denetlenir. */
   async webhook(projectRef: string, rawBody: Buffer, signature: string | undefined, event: string | undefined): Promise<void> {
     // Arşiv durumu HMAC'ten SONRA bakılır (S-07): hatalı imza her durumda 401; `{ read: true }` arşivliyi 409'a çevirmeden çözer.
-    const proj = await mustProjectAsync(asAsync(this.d.repo), Scope.of({ kind: 'system', job: 'git-webhook' }), projectRef, { read: true })
+    const proj = await mustProjectAsync(this.d.repo, Scope.of({ kind: 'system', job: 'git-webhook' }), projectRef, { read: true })
     const c = await this.repo.connection(proj.id)
     if (!c || c.mode !== 'webhook' || !c.webhook_secret) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
     const want = createHmac('sha256', c.webhook_secret).update(rawBody).digest('hex')
@@ -333,8 +329,8 @@ export class GitService {
       if (!pr) throw validation({ path: 'pull_request', code: 'required' })
       const headSha = (pr.head as { sha?: unknown }).sha
       const pull: Parameters<GitRepo['upsertPull']>[0] = { id: this.d.ids.next('gp'), project_id: proj.id, number: pr.number, title: pr.title, state: pr.state === 'open' ? 'open' : pr.merged ? 'merged' : 'closed', head_branch: pr.head.ref, base_branch: pr.base.ref, author: pr.user.login, url: pr.html_url ?? null, updated_at: this.d.clock.nowIso(), head_sha: typeof headSha === 'string' && /^[0-9a-f]{7,64}$/.test(headSha) ? headSha : null }
-      await this.db.tx(async () => {
-        if (await isProjectArchivedAsync(this.db, proj.id)) return
+      await this.d.db.tx(async () => {
+        if (await isProjectArchivedAsync(this.d.db, proj.id)) return
         await this.repo.upsertPull(pull)
       })
     } else if ((event === 'check_run' || event === 'workflow_run') && this.git.ci) {
@@ -402,7 +398,7 @@ export class GitService {
     const desc = describe(input)
     const actionId = this.d.ids.next('ga')
     const by = actorLabel(ctx.principal)
-    const w = await asAsync(this.approvals).createAsync(
+    const w = await this.approvals.createAsync(
       ctx,
       { projectId: proj.id, type: desc.type, action: desc.action, impact: desc.impact, reversible: desc.reversible, evidence: [`git_action:${actionId}`, `repo:${proj.code}`, `params:${canonicalJson(desc.params)}`] },
       async (_tx, ap) => {
@@ -413,7 +409,7 @@ export class GitService {
       { policyKind: policyKindFor(desc.type, input.kind) },
     )
     // WP-14: politikası `auto` olan eylem onay beklemez; satır kalıcı olduktan sonra burada yürür (CEO kararı yok, `decided_by = policy`).
-    await asAsync(this.approvals).settleAuto(w.value.row.id)
+    await this.approvals.settleAuto(w.value.row.id)
     return { auditId: w.auditId, value: { actionId, approvalId: w.value.body.id, approvalKey: w.value.body.key, authMode: w.value.row.auth_mode ?? 'session' } }
   }
 
@@ -423,7 +419,7 @@ export class GitService {
     const a = await this.repo.actionByApproval(approvalId)
     if (!a) return
     if (decision === 'rejected') {
-      await this.db.tx(async () => {
+      await this.d.db.tx(async () => {
         await this.repo.transition(a.id, 'requested', 'rejected', this.d.clock.nowIso())
       }, { cls: 'guvenlik' })
       return
@@ -446,7 +442,7 @@ export class GitService {
         await this.repo.transition(a.id, 'requested', 'failed', clock.nowIso(), msg)
         return null
       }
-      const ap = await asAsync(this.d.specs).rawApproval(a.approval_id)
+      const ap = await this.d.specs.rawApproval(a.approval_id)
       // Kapı, onayın AÇILIRKEN kayda yazılan kipine göre: webauthn = CEO + assertion; session = CEO oturumu; auto = politika.
       const mode = ap?.auth_mode ?? 'session'
       const decidedOk = ap !== null && ap.status === 'approved' && (mode === 'auto' ? ap.decided_by === 'policy' : ap.decided_by === 'ceo' && (mode === 'session' || ap.assertion_json !== null))
@@ -474,13 +470,13 @@ export class GitService {
     // Dış etki oldu: sonuç uzun sıra sınıfında yazılır, eylem `running` kalmaz.
     await this.d.uow.writeAsync(sys, async (tx) => {
       await this.repo.transition(a.id, 'running', result.ok ? 'succeeded' : 'failed', clock.nowIso(), result.output.slice(0, 2000))
-      await tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi ${result.ok ? 'yürütüldü' : 'başarısız'}: ${a.kind}`, payload: { kind: a.kind, ok: result.ok, ...((await isProjectArchivedAsync(this.db, a.project_id)) ? { archivedDuringRun: true } : {}) } })
+      await tx.audit({ action: 'executeGitAction', recordType: 'approval', recordId: a.approval_id, summary: `Git eylemi ${result.ok ? 'yürütüldü' : 'başarısız'}: ${a.kind}`, payload: { kind: a.kind, ok: result.ok, ...((await isProjectArchivedAsync(this.d.db, a.project_id)) ? { archivedDuringRun: true } : {}) } })
       await this.d.notifications.notifyAsync({ event: result.ok ? 'info' : 'job_failed', title: `Git ${a.kind} ${result.ok ? 'tamamlandı' : 'başarısız'}`, projectId: a.project_id, toPath: '/onaylar', record: null })
     }, { cls: 'guvenlik' })
   }
 
   private async stopReason(projectId: string, requester: Authority | null): Promise<keyof typeof STOP_LABELS | null> {
-    if (await isProjectArchivedAsync(this.db, projectId)) return 'project_archived'
+    if (await isProjectArchivedAsync(this.d.db, projectId)) return 'project_archived'
     if ((await this.repo.flag('maintenance')) !== null) return 'maintenance'
     if (requester?.kind !== 'recheck') return null
     try {

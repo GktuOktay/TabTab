@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto'
 import { AUDIT_SEARCH_WINDOW, decodeCursor, encodeCursor, isUlid } from '@tabtab/api-contract'
 import { AppError } from '../http/problem.js'
 import type { Visibility } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPageAsync, type Page } from '../core/paging.js'
@@ -67,11 +66,7 @@ export interface SavedViewRow {
 export const ESORT = { updated: 'e.updated_at', created: 'e.created_at', name: 'lower(e.title)', key: 'substr(CAST(1000 + length(e.key) AS TEXT), 2) || e.key' } as const
 
 export class MiscRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /* ---------- beklenen ---------- */
 

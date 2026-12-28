@@ -15,7 +15,7 @@ import { JobRunner } from './jobs/runner.js'
 import { standardJobs } from './jobs/standard.js'
 import { workerExecutor } from './jobs/worker.js'
 import { NotificationService } from './notifications/service.js'
-import { asAsync, runInContext, SqliteAsyncDb } from './db/async.js'
+import { runInContext, SqliteAsyncDb } from './db/async.js'
 import { openDatabase } from './db/connection.js'
 import { migrate, MigrationError } from './db/migrate.js'
 import { dbReadyCheck } from './db/ready.js'
@@ -59,10 +59,10 @@ async function main(): Promise<void> {
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const dclock = domainClock(systemClock)
-  const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
-  const notifications = new NotificationService(db, dclock, ids)
+  const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
+  const notifications = new NotificationService(asyncDb, dclock, ids)
   const readyChecks = [proxyTrustReadyCheck(config), dbReadyCheck(readDb, systemClock, undefined, logger), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
-  const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
+  const services = createServices({ db, adb: asyncDb, config, clock: dclock, ids, logger, audit, notifications })
   const app = buildApp({ config, logger, readyChecks, services })
 
   // Ağır işler worker_threads içinde (A-10); zamanlayıcı yalnız tetikler.
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   backup?.cleanup()
   for (const dir of [dirname(config.dbFile), config.backupDir ?? `${config.dataDir}/backups`]) cleanupLeftovers(dir, { now: Date.now(), olderThanMs: 0, prefixes: ['.restore-'] })
   const runner = new JobRunner({
-    db,
+    db: asyncDb,
     clock: systemClock,
     domainClock: dclock,
     ids,
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   const tickSchedules = async (): Promise<void> => {
     scheduling = true
     try {
-      await asAsync(services.schedules).tick()
+      await services.schedules.tick()
     } finally {
       scheduling = false
     }
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
 
   await app.listen({ host: config.host, port: config.port })
   // ADR-0008, spec-0025: süper admin yokken tek kullanımlık kurulum kodu günlüğe basılır (boş kurulumda bu bilgisayardan kod gerekmez).
-  const setupCode = await runInContext({ kind: 'system', name: 'lifecycle' }, () => asAsync(services.password).setupCode())
+  const setupCode = await runInContext({ kind: 'system', name: 'lifecycle' }, () => services.password.setupCode())
   if (setupCode) logger.warn(`İlk kurulum: boş kurulumda bu bilgisayardan kod gerekmez; diğer her durumda süper admin şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic). Kod ayrıca ${config.dataDir}/setup-code.txt dosyasındadır.`)
 }
 

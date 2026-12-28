@@ -1,5 +1,4 @@
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { classifyPage, type BsDump } from './bookstack.js'
 import { mapState, type PlDump } from './plane.js'
 
@@ -43,8 +42,8 @@ interface MapRow {
 const mapOf = async (db: AsyncDb, source: string, id: string | number): Promise<MapRow | undefined> => await db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [source, String(id)]) as MapRow | undefined
 const exists = async (db: AsyncDb, table: string, id: string): Promise<boolean> => await db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]) !== undefined
 
-export function verifyBookStack(raw: Db, dump: BsDump): Promise<VerifyResult> {
-  const db = asyncOf(raw)
+export function verifyBookStack(raw: AsyncDb, dump: BsDump): Promise<VerifyResult> {
+  const db = raw
   return db.readTx(() => bookStack(db, dump))
 }
 
@@ -109,8 +108,8 @@ async function bookStack(db: AsyncDb, dump: BsDump): Promise<VerifyResult> {
   return a.done()
 }
 
-export function verifyPlane(raw: Db, dump: PlDump): Promise<VerifyResult> {
-  const db = asyncOf(raw)
+export function verifyPlane(raw: AsyncDb, dump: PlDump): Promise<VerifyResult> {
+  const db = raw
   return db.readTx(() => plane(db, dump))
 }
 

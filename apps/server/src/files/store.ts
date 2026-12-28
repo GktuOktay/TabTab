@@ -30,13 +30,13 @@ export class FileStore {
 
   // DEĞİŞMEZ (veri kaybı yarışı): bir baytı yazan/yeniden kullanan HER kod (yükleme, içe aktarma) o özeti `hold` ile tutar; tutma
   // `has`/yazma denetiminden ÖNCE, eşzamanlı adımda başlar ve satır işlemi (COMMIT/ROLLBACK) bitip silme kararı verilene dek sürer.
-  // Dosya yalnız `release` ya da `releaseAsync` içinde silinebilir: "bu çağrı yarattı + sayaç 0 + `file` satırı/logo yok". Sayaç denetimi
-  // ile silme arasında `await` yoktur. `release` kararı TEK eşzamanlı adımda verir; `releaseAsync` kendi yazma işleminde satıra yeniden
+  // Dosya yalnız `releaseAsync` içinde silinebilir: "bu çağrı yarattı + sayaç 0 + `file` satırı/logo yok". Sayaç denetimi
+  // ile silme arasında `await` yoktur. `releaseAsync` kendi yazma işleminde satıra yeniden
   // bakar, sonra sayaca (sırada beklerken gelen `hold` baytı korur). Emin olunamayan her durumda bayt kalır (sahipsiz bayt, kayıp değil).
-  // Depodaki başka silme yolu yoktur (`removeSync` yalnız bu ikisinden çağrılır).
+  // Depodaki başka silme yolu yoktur (`removeSync` yalnız oradan çağrılır).
   private readonly holds = new Map<string, number>()
 
-  /** Özeti tutar (eşzamanlı). Her `hold` için tam bir `release` çağrılmalıdır (finally içinde). */
+  /** Özeti tutar (eşzamanlı). Her `hold` için tam bir `releaseAsync` çağrılmalıdır (finally içinde). */
   hold(sha: string): void {
     this.holds.set(sha, (this.holds.get(sha) ?? 0) + 1)
   }
@@ -47,22 +47,7 @@ export class FileStore {
   }
 
   /**
-   * Tutmayı bırakır ve silme kararını AYNI eşzamanlı adımda verir (araya await girmez): `created` (bu çağıran yarattı) ve sayaç 0 ve
-   * `isUsed(sha)` yanlışsa bayt silinir. Hiçbir hata dışarı çıkmaz (asıl hata korunur); silme hatası `onError`'a gider.
-   */
-  release(sha: string, o: { created?: boolean; isUsed?: (sha: string) => boolean; onError?: (err: unknown) => void } = {}): void {
-    const left = this.drop(sha)
-    if (!o.created || left > 0) return
-    try {
-      if (o.isUsed?.(sha)) return
-      this.removeSync(sha)
-    } catch (err) {
-      o.onError?.(err)
-    }
-  }
-
-  /**
-   * `release`'in async ikizi (spec-0031 Ek E). Sayaç çağrı anında düşer; karar kendi `aux` işleminde, 60 sn sınıfında verilir.
+   * Tutmayı bırakır (spec-0031 Ek E). `created` (bu çağıran yarattı) ve sayaç 0 ve `isUsed(sha)` yanlışsa bayt silinir. Sayaç çağrı anında düşer; karar kendi `aux` işleminde, 60 sn sınıfında verilir.
    * Açık işlem içinden çağrılırsa silmez: karar COMMIT edilmemiş görünüme dayanırdı ve geri alınan işlem baytı geri getirmez.
    * Hiçbir zaman hata fırlatmaz (`finally` içinde çağrılır).
    */
@@ -136,7 +121,7 @@ export class FileStore {
     }
   }
 
-  /** YALNIZ `release` ve `releaseAsync` çağırır (bkz. değişmez); yoksa sessiz. */
+  /** YALNIZ `releaseAsync` çağırır (bkz. değişmez); yoksa sessiz. */
   private removeSync(sha: string): void {
     try {
       unlinkSync(this.path(sha))

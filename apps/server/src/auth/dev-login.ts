@@ -28,7 +28,7 @@ export async function devLoginPlugin(app: FastifyInstance, deps: { config: Confi
     }
     declareAuthority({ kind: 'public', caller: ip })
     await deps.services.setup.markRequiredDoneForDevLogin()
-    const created = deps.services.sessions.create({ ip, userAgent: ua })
+    const created = await deps.services.sessions.create({ ip, userAgent: ua })
     issueSessionCookie(reply, deps.config, created.id)
     reply.header('cache-control', 'no-store')
     return { csrfToken: created.csrfToken }

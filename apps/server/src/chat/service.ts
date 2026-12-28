@@ -4,7 +4,6 @@ import { authorize, extractKeyCandidates, extractMentions, mentionsCeo, validate
 import type { Principal } from '@tabtab/domain'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound, validation } from '../core/errors.js'
 import { Scope, assertProjectRowWritable, assertProjectWritableAsync } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -148,10 +147,6 @@ export class ChatService {
     private readonly c?: ChatConvertDeps,
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   /* ---------- kapsam ---------- */
 
   /** Müşteri görünümü sohbeti hiç görmez (V-2, F-41). */
@@ -161,7 +156,7 @@ export class ChatService {
   }
 
   private async channelRow(id: string): Promise<ChannelRow | null> {
-    return (await this.db.get('SELECT * FROM chat_channel WHERE id = ?', [id]) as ChannelRow | undefined) ?? null
+    return (await this.d.db.get('SELECT * FROM chat_channel WHERE id = ?', [id]) as ChannelRow | undefined) ?? null
   }
 
   /** Kanal principal'a görünür mü (ajan: token projesi ya da kendi DM'i). */
@@ -171,7 +166,7 @@ export class ChatService {
     // Genel kanal projesizdir: yalnız tüm projelere token'ı olan ajan görür (kapsamlı ajan başka proje konuşmalarını okumasın).
     if (ch.kind === 'general') return p.kind === 'ceo' || p.projects === '*' || p.projects.includes('*')
     if (ch.kind === 'dm') return p.kind === 'ceo' || ch.agent_id === p.agentId
-    const proj = await this.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    const proj = await this.d.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     return proj !== undefined && scope.canSeeProject(proj)
   }
 
@@ -184,13 +179,13 @@ export class ChatService {
     const ch = await this.channelRow(id)
     const scope = mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived()
     if (!ch || !await this.canSee(p, ch, scope)) throw notFound()
-    if (mode === 'write') await assertProjectWritableAsync(this.db, ch.project_id)
+    if (mode === 'write') await assertProjectWritableAsync(this.d.db, ch.project_id)
     return ch
   }
 
   /** Eksik kanalları tembel oluşturur (işlem dışı, denetimsiz konut işlemi). */
   private async ensureChannels(p: Principal): Promise<void> {
-    const { db } = this
+    const { db } = this.d
     const { ids, clock } = this.d
     const now = clock.nowIso()
     const scope = Scope.of(p)
@@ -206,16 +201,16 @@ export class ChatService {
   }
 
   private async cursorOf(reader: string, channelId: string): Promise<number> {
-    return ((await this.db.get('SELECT last_seq AS s FROM chat_read_cursor WHERE reader = ? AND channel_id = ?', [reader, channelId]) as { s: number } | undefined)?.s ?? 0)
+    return ((await this.d.db.get('SELECT last_seq AS s FROM chat_read_cursor WHERE reader = ? AND channel_id = ?', [reader, channelId]) as { s: number } | undefined)?.s ?? 0)
   }
 
   private async maxSeq(channelId: string): Promise<number> {
-    return ((await this.db.get('SELECT MAX(seq) AS s FROM chat_message WHERE channel_id = ?', [channelId]) as { s: number | null }).s ?? 0)
+    return ((await this.d.db.get('SELECT MAX(seq) AS s FROM chat_message WHERE channel_id = ?', [channelId]) as { s: number | null }).s ?? 0)
   }
 
   private async unreadOf(p: Principal, channelId: string): Promise<number> {
     const me = authorOf(p)
-    return (await this.db.get('SELECT COUNT(*) AS c FROM chat_message WHERE channel_id = ? AND seq > ? AND author <> ?', [channelId, await this.cursorOf(readerOf(p), channelId), me]) as { c: number }).c
+    return (await this.d.db.get('SELECT COUNT(*) AS c FROM chat_message WHERE channel_id = ? AND seq > ? AND author <> ?', [channelId, await this.cursorOf(readerOf(p), channelId), me]) as { c: number }).c
   }
 
   /* ---------- okuma ---------- */
@@ -223,7 +218,7 @@ export class ChatService {
   async listChannels(p: Principal): Promise<{ items: ChannelView[]; totalUnread: number }> {
     this.assertChatVisible(p)
     await this.ensureChannels(p)
-    const { db } = this
+    const { db } = this.d
     const rows = await db.all('SELECT * FROM chat_channel ORDER BY kind, created_at, id') as ChannelRow[]
     const items: ChannelView[] = []
     for (const ch of rows) {
@@ -241,7 +236,7 @@ export class ChatService {
   }
 
   private async viewOf(p: Principal, ch: ChannelRow): Promise<ChannelView> {
-    const { db } = this
+    const { db } = this.d
     const last = await db.get('SELECT seq, created_at FROM chat_message WHERE channel_id = ? ORDER BY seq DESC LIMIT 1', [ch.id]) as { seq: number; created_at: string } | undefined
     let name: string
     let record: ChannelView['record'] = null
@@ -263,21 +258,21 @@ export class ChatService {
     this.assertChatVisible(p)
     const table = RECORD_TABLE[input.recordType]
     const scope = Scope.of(p).forWriteGuard() // kanal oluşturma yazmadır: arşivli kaydın projesi bulunur, aşağıda 409 verilir
-    const rows = await this.db.all(`SELECT id, project_id FROM ${table} WHERE id = ? OR key = ? ORDER BY (id = ?) DESC`, [input.recordId, input.recordId, input.recordId]) as Array<{ id: string; project_id: string }>
+    const rows = await this.d.db.all(`SELECT id, project_id FROM ${table} WHERE id = ? OR key = ? ORDER BY (id = ?) DESC`, [input.recordId, input.recordId, input.recordId]) as Array<{ id: string; project_id: string }>
     let rec: { id: string; project_id: string } | undefined
     for (const r of rows) {
-      const proj = await this.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [r.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+      const proj = await this.d.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [r.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
       if (proj !== undefined && scope.canSeeProject(proj)) {
         rec = r
         break
       }
     }
     if (!rec) throw notFound()
-    await assertProjectWritableAsync(this.db, rec.project_id)
-    const find = async (): Promise<ChannelRow | undefined> => await this.db.get("SELECT * FROM chat_channel WHERE kind = 'record' AND record_type = ? AND record_id = ?", [input.recordType, rec.id]) as ChannelRow | undefined
+    await assertProjectWritableAsync(this.d.db, rec.project_id)
+    const find = async (): Promise<ChannelRow | undefined> => await this.d.db.get("SELECT * FROM chat_channel WHERE kind = 'record' AND record_type = ? AND record_id = ?", [input.recordType, rec.id]) as ChannelRow | undefined
     let ch = await find()
     if (!ch) {
-      await this.db.run("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at, record_type, record_id) VALUES (?, 'record', ?, NULL, ?, ?, ?) ON CONFLICT DO NOTHING", [this.d.ids.next('ch'), rec.project_id, this.d.clock.nowIso(), input.recordType, rec.id])
+      await this.d.db.run("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at, record_type, record_id) VALUES (?, 'record', ?, NULL, ?, ?, ?) ON CONFLICT DO NOTHING", [this.d.ids.next('ch'), rec.project_id, this.d.clock.nowIso(), input.recordType, rec.id])
       ch = (await find())!
     }
     return await this.viewOf(p, ch)
@@ -295,13 +290,13 @@ export class ChatService {
     await this.ensureChannels(p)
     if (ref.projectId === undefined) {
       if (p.kind !== 'agent') throw notFound()
-      return await this.db.get("SELECT * FROM chat_channel WHERE kind = 'dm' AND agent_id = ?", [p.agentId]) as ChannelRow
+      return await this.d.db.get("SELECT * FROM chat_channel WHERE kind = 'dm' AND agent_id = ?", [p.agentId]) as ChannelRow
     }
     // Okuma: tek adlandırılan arşivli proje yalnız CEO'ya (REQ-4). Yazma: arşivli proje bulunur ve 409 verir (kapsam dışı ajan 404).
-    const project = await asAsync(this.d.repo).projectByRef(mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived(), ref.projectId)
+    const project = await this.d.repo.projectByRef(mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived(), ref.projectId)
     if (!project) throw notFound()
     if (mode === 'write') assertProjectRowWritable(project)
-    const ch = await this.db.get("SELECT * FROM chat_channel WHERE kind = 'project' AND project_id = ?", [project.id]) as ChannelRow | undefined
+    const ch = await this.d.db.get("SELECT * FROM chat_channel WHERE kind = 'project' AND project_id = ?", [project.id]) as ChannelRow | undefined
     if (!ch) throw notFound()
     return ch
   }
@@ -313,7 +308,7 @@ export class ChatService {
   async listMessages(p: Principal, channelId: string, q: { before?: number | undefined; since?: number | undefined; limit?: number | undefined }): Promise<{ channelId: string; items: MessageView[]; nextBefore: number | null; lastSeq: number }> {
     const ch = await this.visibleChannel(p, channelId)
     const limit = Math.min(Math.max(q.limit ?? 50, 1), MAX_PAGE)
-    const { db } = this
+    const { db } = this.d
     let rows: MessageRow[]
     let nextBefore: number | null = null
     if (q.since !== undefined) {
@@ -344,7 +339,7 @@ export class ChatService {
     const ch = await this.visibleChannel(p, channelId)
     const target = Math.min(upTo ?? Number.MAX_SAFE_INTEGER, await this.maxSeq(ch.id))
     const reader = readerOf(p)
-    await this.db.run('INSERT INTO chat_read_cursor (reader, channel_id, last_seq) VALUES (?, ?, ?) ON CONFLICT (reader, channel_id) DO UPDATE SET last_seq = CASE WHEN excluded.last_seq > chat_read_cursor.last_seq THEN excluded.last_seq ELSE chat_read_cursor.last_seq END', [reader, ch.id, target])
+    await this.d.db.run('INSERT INTO chat_read_cursor (reader, channel_id, last_seq) VALUES (?, ?, ?) ON CONFLICT (reader, channel_id) DO UPDATE SET last_seq = CASE WHEN excluded.last_seq > chat_read_cursor.last_seq THEN excluded.last_seq ELSE chat_read_cursor.last_seq END', [reader, ch.id, target])
     // Diğer sekmeler okunmamış rozetini yenilesin (olay yükü kimlik içerir, metin değil).
     await this.d.events.recordAsync({ type: 'record.changed', projectId: ch.project_id, payload: { type: 'channel', id: ch.id } })
     return { cursor: await this.cursorOf(reader, ch.id), unread: await this.unreadOf(p, ch.id) }
@@ -356,7 +351,7 @@ export class ChatService {
   private async decorate(p: Principal, rows: MessageRow[]): Promise<MessageView[]> {
     const bySrc = new Map<string, Array<{ record_type: string; record_id: string }>>()
     if (rows.length) {
-      const src = await this.db.all(`SELECT message_id, record_type, record_id FROM chat_message_source WHERE message_id IN (${rows.map(() => '?').join(',')}) ORDER BY created_at, id`, [...rows.map((r) => r.id)]) as Array<{ message_id: string; record_type: string; record_id: string }>
+      const src = await this.d.db.all(`SELECT message_id, record_type, record_id FROM chat_message_source WHERE message_id IN (${rows.map(() => '?').join(',')}) ORDER BY created_at, id`, [...rows.map((r) => r.id)]) as Array<{ message_id: string; record_type: string; record_id: string }>
       for (const s of src) bySrc.set(s.message_id, [...(bySrc.get(s.message_id) ?? []), s])
     }
     const scope = Scope.of(p)
@@ -372,9 +367,9 @@ export class ChatService {
   private async refOf(scope: Scope, type: string, id: string): Promise<ChatRefView | null> {
     const table = REF_TABLE[type]
     if (!table) return null
-    const row = await this.db.get(`SELECT id, key, title, status, project_id FROM ${table} WHERE id = ?`, [id]) as { id: string; key: string; title: string; status: string; project_id: string } | undefined
+    const row = await this.d.db.get(`SELECT id, key, title, status, project_id FROM ${table} WHERE id = ?`, [id]) as { id: string; key: string; title: string; status: string; project_id: string } | undefined
     if (!row) return null
-    const proj = await this.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [row.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    const proj = await this.d.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [row.project_id]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     // CEO arşivli projedeki kaydın önizlemesini `archived: true` ile görür (GET /refs gibi); ajan ve müşteri görünümünde `withArchived` etkisizdir, bağ düşer.
     if (!proj || !scope.withArchived().canSeeProject(proj)) return null
     return { type, id: row.id, key: row.key, title: row.title, status: row.status, projectId: row.project_id, ...(proj.archived_at !== null ? { archived: true as const } : {}) }
@@ -386,7 +381,7 @@ export class ChatService {
     if (uniq.length > MAX_ATTACHMENTS) throw validation({ path: 'attachmentIds', code: 'too_many' })
     const out: ChatAttachmentView[] = []
     for (const id of uniq) {
-      const f = await this.db.get('SELECT * FROM file WHERE id = ?', [id]) as { id: string; sha256: string; name: string; mime: string; size: number; kind: string; project_id: string | null; created_by: string } | undefined
+      const f = await this.d.db.get('SELECT * FROM file WHERE id = ?', [id]) as { id: string; sha256: string; name: string; mime: string; size: number; kind: string; project_id: string | null; created_by: string } | undefined
       if (!f || f.kind !== 'attachment' || f.created_by !== actorLabel(p) || (f.project_id ?? null) !== (ch.project_id ?? null)) throw validation({ path: 'attachmentIds', code: 'attachment_invalid' })
       out.push({ id: f.id, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, url: `/api/v1/files/${f.sha256}` })
     }
@@ -407,7 +402,7 @@ export class ChatService {
       const raw = text.trim() ? text : `Ek: ${attachments.map((a) => a.name).join(', ')}`
       const v = validateChatText(raw)
       if (!v.ok) throw denyToError(v)
-      const { db } = this
+      const { db } = this.d
     const { ids, clock } = this.d
       const known = new Set((await db.all('SELECT id FROM agent') as Array<{ id: string }>).map((a) => a.id))
       const mentions = extractMentions(v.text, known)
@@ -446,7 +441,7 @@ export class ChatService {
   }
 
   private async insertSource(messageId: string, rec: { type: string; id: string; key: string }, by: string, now: string): Promise<void> {
-    await this.db.run('INSERT INTO chat_message_source (id, message_id, record_type, record_id, record_key, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [this.d.ids.next('mg'), messageId, rec.type, rec.id, rec.key, by, now])
+    await this.d.db.run('INSERT INTO chat_message_source (id, message_id, record_type, record_id, record_key, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [this.d.ids.next('mg'), messageId, rec.type, rec.id, rec.key, by, now])
   }
 
   /**
@@ -464,7 +459,7 @@ export class ChatService {
     if (!r.ok) throw denyToError(r)
     const ch = await this.visibleChannel(p, channelId, 'write')
     if (ch.kind === 'project' || ch.kind === 'record') {
-      const proj = await this.db.get('SELECT id, code FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string }
+      const proj = await this.d.db.get('SELECT id, code FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string }
       if (projectRef !== proj.id && projectRef !== proj.code) throw validation({ path: 'channelId', code: 'project_mismatch' })
     }
     return ch
@@ -482,14 +477,14 @@ export class ChatService {
     if (!c) throw new Error('chat convert deps missing')
     const p = ctx.principal
     this.assertChatVisible(p)
-    const msg = await this.db.get('SELECT * FROM chat_message WHERE id = ?', [messageId]) as MessageRow | undefined
+    const msg = await this.d.db.get('SELECT * FROM chat_message WHERE id = ?', [messageId]) as MessageRow | undefined
     if (!msg) throw notFound()
     const ch = await this.visibleChannel(p, msg.channel_id, 'write')
     const auth = authorize(p, CONVERT_ACTION[input.to])
     if (!auth.ok) throw denyToError(auth)
     let projectId: string
     if (ch.kind === 'project' || ch.kind === 'record') {
-      const proj = await this.db.get('SELECT id, code FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string }
+      const proj = await this.d.db.get('SELECT id, code FROM project WHERE id = ?', [ch.project_id]) as { id: string; code: string }
       if (input.projectId !== undefined && input.projectId !== proj.id && input.projectId !== proj.code) throw validation({ path: 'projectId', code: 'project_mismatch' })
       projectId = proj.id
     } else {
@@ -504,12 +499,12 @@ export class ChatService {
     let rec: { type: 'question' | 'expectation' | 'approval' | 'issue' | 'document'; id: string; key: string }
     switch (input.to) {
       case 'question': {
-        const w = await asAsync(c.questions).create(ctx, { projectId, title, body, ...(input.options ? { options: input.options } : {}), ...(input.recommendation ? { recommendation: input.recommendation } : {}), source: src })
+        const w = await c.questions.create(ctx, { projectId, title, body, ...(input.options ? { options: input.options } : {}), ...(input.recommendation ? { recommendation: input.recommendation } : {}), source: src })
         rec = { type: 'question', id: w.value.body.id, key: w.value.body.key }
         break
       }
       case 'expectation': {
-        const w = await asAsync(c.misc).createExpectation(ctx, { projectId, title, description: body, ...(input.how ? { how: input.how } : {}) })
+        const w = await c.misc.createExpectation(ctx, { projectId, title, description: body, ...(input.how ? { how: input.how } : {}) })
         rec = { type: 'expectation', id: w.value.body.id, key: w.value.body.key }
         break
       }
@@ -519,18 +514,18 @@ export class ChatService {
         break
       }
       case 'issue': {
-        const w = await asAsync(c.issues).create(ctx, { projectId, title, body })
+        const w = await c.issues.create(ctx, { projectId, title, body })
         rec = { type: 'issue', id: w.value.body.id, key: w.value.body.key }
         break
       }
       case 'document': {
-        const w = await asAsync(c.docs).createDocument(ctx, { projectId, title, body, kind: 'belge', book: '', format: 'markdown' })
+        const w = await c.docs.createDocument(ctx, { projectId, title, body, kind: 'belge', book: '', format: 'markdown' })
         rec = { type: 'document', id: w.value.row.id, key: w.value.row.key }
         break
       }
     }
     return this.d.uow.writeAsync(ctx, async (tx) => {
-      const { db } = this
+      const { db } = this.d
       const { clock } = this.d
       await this.insertSource(msg.id, rec, actorLabel(p), clock.nowIso())
       if (rec.type === 'question') await db.run('UPDATE question SET message_id = ? WHERE id = ?', [msg.id, rec.id])
@@ -551,7 +546,7 @@ export class ChatService {
       // önizleme okuma anında bakanın kapsamıyla süzülür.
       const global = t.type === 'spec' || projectId === null
       const sql = global ? `SELECT id, key FROM ${t.table} WHERE key = ?` : `SELECT id, key FROM ${t.table} WHERE key = ? AND project_id = ?`
-      const row = (await this.db.get(sql, [...(global ? [key] : [key, projectId])]) as { id: string; key: string } | undefined) ?? undefined
+      const row = (await this.d.db.get(sql, [...(global ? [key] : [key, projectId])]) as { id: string; key: string } | undefined) ?? undefined
       if (row && !out.some((l) => l.id === row.id)) out.push({ type: t.type, id: row.id, key: row.key })
     }
     return out

@@ -3,7 +3,6 @@ import type { z } from 'zod'
 import type { AgentScorecardList, DecisionTimeline, DecisionTimelineQuery } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound } from '../core/errors.js'
 
 // WP-19: karar zaman çizelgesi (F-74) ve ajan karnesi (F-106). Yeni tablo yok: mevcut kayıt, denetim ve iş alımı verilerinden
@@ -41,17 +40,13 @@ function bound(v: string | undefined, end: boolean): number | null {
 export class InsightService {
   constructor(private readonly d: CoreDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   timeline(p: Principal, q: TimelineQuery): Promise<Timeline> {
-    return this.db.readTx(() => this.readTimeline(p, q))
+    return this.d.db.readTx(() => this.readTimeline(p, q))
   }
 
   private async readTimeline(p: Principal, q: TimelineQuery): Promise<Timeline> {
-    const db = this.db
-    const named = await namedScopeAsync(asAsync(this.d.repo), p, q.project ? [q.project] : undefined)
+    const db = this.d.db
+    const named = await namedScopeAsync(this.d.repo, p, q.project ? [q.project] : undefined)
     const w = named.scope.where({ project: 'd.project_id', visibility: 'd.visibility' })
     const sql = ["d.archived_at IS NULL", "d.status IN ('accepted','superseded')", w.sql]
     const params: unknown[] = [...w.params]
@@ -103,11 +98,11 @@ export class InsightService {
   }
 
   scorecards(days: number): Promise<Scorecards> {
-    return this.db.readTx(() => this.readScorecards(days))
+    return this.d.db.readTx(() => this.readScorecards(days))
   }
 
   private async readScorecards(days: number): Promise<Scorecards> {
-    const db = this.db
+    const db = this.d.db
     const since = new Date(ms(this.d.clock.nowIso()) - days * 24 * HOUR).toISOString()
     const agents = await db.all('SELECT id, display_name, paused_at FROM agent ORDER BY id') as Array<{ id: string; display_name: string; paused_at: string | null }>
     const items = await Promise.all(agents.map(async (a) => {

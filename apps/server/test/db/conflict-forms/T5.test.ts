@@ -33,7 +33,7 @@ describe('F1-T5 ekleme biçimleri', () => {
         link.run(s, 'i1')
         link.run(s, 'i2')
       }
-      const service = new GitCiService({ db: t.db } as never, null as never, null)
+      const service = new GitCiService({ db: t.adb } as never, null as never, null)
       expect((await service['candidateShas']('p')).map((s) => s[0])).toEqual(['e', 'c', 'a', 'd', 'b'])
     } finally {
       t.cleanup()

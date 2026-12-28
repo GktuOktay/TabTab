@@ -6,7 +6,7 @@ import { FileAnchorSpool, MemoryAnchorSpool } from '../../src/audit/anchor-spool
 import { ANCHOR_ACTIONS, AuditService } from '../../src/audit/service.js'
 import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
-import { auditEnv, CEO } from './helpers.js'
+import { auditEnv, CEO, inTx, readTail } from './helpers.js'
 import { asSystem } from '../helpers.js'
 
 const cleanups: Array<() => void> = []
@@ -24,27 +24,27 @@ describe('KA-34 çapa spool (§20.8)', () => {
   it('olay eylemi aynı işlemde audit_anchor kaydı açar, commit sonrası spool dosyası yazılır', async () => {
     const e = env()
     expect(ANCHOR_ACTIONS.has('sign')).toBe(true)
-    e.db.transaction(() => {
-      e.audit.append({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's1', summary: 'imza' })
+    await inTx(e.adb, async () => {
+      await e.audit.appendAsync({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's1', summary: 'imza' })
       expect(e.spool!.entries).toHaveLength(0) // commit öncesi spool'a yazılmaz
-    })()
+    })
     await tick()
     await tick()
     expect(e.spool!.entries).toHaveLength(1)
     const a = e.spool!.entries[0]!
     expect(a).toMatchObject({ seq: 1, kind: 'sign' })
-    expect(a.hash).toBe(e.audit.tail()!.hash)
+    expect(a.hash).toBe(readTail(e.db)!.hash)
     expect(e.db.prepare('SELECT spooled_at FROM audit_anchor').get()).not.toEqual({ spooled_at: null })
   })
 
   it('geri alınan işlemin çapası da geri alınır; olay olmayan eylem çapa üretmez', async () => {
     const e = env()
-    expect(() =>
-      e.db.transaction(() => {
-        e.audit.append({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's1', summary: 'imza' })
+    await expect(
+      inTx(e.adb, async () => {
+        await e.audit.appendAsync({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's1', summary: 'imza' })
         throw new Error('x')
-      })(),
-    ).toThrow()
+      }),
+    ).rejects.toThrow('x')
     await e.write(1, 'createIssue')
     await tick()
     await tick()
@@ -55,14 +55,14 @@ describe('KA-34 çapa spool (§20.8)', () => {
   it('spool yazılamazsa satır bekler, sonraki flush yeniden dener', async () => {
     const e = env()
     e.spool!.failNext = true
-    e.db.transaction(() => e.audit.append({ principal: CEO, action: 'createToken', recordType: 'token', recordId: 't', summary: 's' }))()
+    await inTx(e.adb, () => e.audit.appendAsync({ principal: CEO, action: 'createToken', recordType: 'token', recordId: 't', summary: 's' }))
     await tick()
     await tick()
     expect(e.spool!.entries).toHaveLength(0)
     expect(e.db.prepare('SELECT count(*) c FROM audit_anchor WHERE spooled_at IS NULL').get()).toEqual({ c: 1 })
-    expect(e.audit.flushAnchors()).toBe(1)
+    expect(await asSystem(() => e.audit.flushAnchorsAsync())).toBe(1)
     expect(e.spool!.entries).toHaveLength(1)
-    expect(e.audit.flushAnchors()).toBe(0)
+    expect(await asSystem(() => e.audit.flushAnchorsAsync())).toBe(0)
   })
 
   it('saatlik çapa: son halka kind=daily; boş zincirde yazılmaz; olay olmasa da her saat satır üretir', async () => {
@@ -90,15 +90,15 @@ describe('KA-34 çapa spool (§20.8)', () => {
     expect(() => spool.write(entry)).toThrow(/EEXIST/)
   })
 
-  it('EEXIST (yarım kalmış önceki deneme) hata sayılmaz, satır işaretlenir', () => {
+  it('EEXIST (yarım kalmış önceki deneme) hata sayılmaz, satır işaretlenir', async () => {
     const e = env({ spool: false })
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-spool-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
-    const audit = new AuditService({ db: e.db, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()), spool: new FileAnchorSpool(dir) })
-    e.db.transaction(() => audit.append({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's', summary: 's' }))()
-    expect(audit.flushAnchors()).toBe(1)
+    const audit = new AuditService({ db: e.adb, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()), spool: new FileAnchorSpool(dir) })
+    await inTx(e.adb, () => audit.appendAsync({ principal: CEO, action: 'sign', recordType: 'spec', recordId: 's', summary: 's' }))
+    expect(await asSystem(() => audit.flushAnchorsAsync())).toBe(1)
     e.db.prepare('UPDATE audit_anchor SET spooled_at = NULL').run()
-    expect(audit.flushAnchors()).toBe(1)
+    expect(await asSystem(() => audit.flushAnchorsAsync())).toBe(1)
     expect(readdirSync(dir)).toHaveLength(1)
   })
 

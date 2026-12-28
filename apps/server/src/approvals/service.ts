@@ -11,7 +11,6 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import { nextCounterAsync } from '../core/rowops.js'
 import type { AsyncTx, AuditEntry, Written, WriteCtx } from '../core/tx.js'
-import { asAsync, asyncOf } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, mustProjectAsync } from '../work/common.js'
 import { ASORT, type ApprovalRow, type SpecRow } from '../specs/repo.js'
@@ -98,10 +97,10 @@ export class ApprovalService {
   }
 
   private async signSubject(req: { subjectId: string; versionN?: number | undefined; bind?: Record<string, unknown> | undefined }) {
-    const specs = asAsync(this.d.specs)
+    const specs = this.d.specs
     const ap = await specs.approvalByRef(sys, req.subjectId)
     if (!ap) throw notFound()
-    await guardProjectWriteAsync(asAsync(this.d.repo), ap.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
+    await guardProjectWriteAsync(this.d.repo, ap.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
     if (ap.status !== 'pending') throw ruleViolation('approval_stale', `${ap.key} zaten karara bağlanmış.`)
     if (ap.type === 'imza') {
       const spec = ap.spec_id ? await specs.rawSpec(ap.spec_id) : null
@@ -127,13 +126,13 @@ export class ApprovalService {
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<ApprovalView>> {
     assertCursorShape(q.cursor, orderLen(q.sort, ASORT))
     const { project, ...rest } = q
-    const { scope, ids } = await namedScopeAsync(asAsync(this.d.repo), p, project)
-    const page = await asAsync(this.d.specs).listApprovals(scope, { ...rest, projects: ids, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
+    const { scope, ids } = await namedScopeAsync(this.d.repo, p, project)
+    const page = await this.d.specs.listApprovals(scope, { ...rest, projects: ids, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
     return { ...page, items: page.items.map(mapApproval) }
   }
 
   async get(p: Principal, ref: string): Promise<{ row: ApprovalRow; body: ApprovalView }> {
-    const row = await asAsync(this.d.specs).approvalByRef(Scope.of(p).withArchived(), ref, p.kind === 'agent' ? p.agentId : undefined)
+    const row = await this.d.specs.approvalByRef(Scope.of(p).withArchived(), ref, p.kind === 'agent' ? p.agentId : undefined)
     if (!row) throw notFound()
     return { row, body: mapApproval(row) }
   }
@@ -143,16 +142,16 @@ export class ApprovalService {
   /** `extra`: aynı işlemde ek satır yazmak için (örn. git eylemi onayla birlikte atomik doğar). */
   async createAsync(ctx: WriteCtx, input: CreateInput, extra?: (tx: AsyncTx, row: ApprovalRow) => Promise<void>, opts?: { policyKind?: PolicyKind }): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
     const { clock, ids, notifications, db } = this.d
-    const specs = asAsync(this.d.specs)
+    const specs = this.d.specs
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const project = await mustProjectAsync(asAsync(this.d.repo), scope, input.projectId)
+      const project = await mustProjectAsync(this.d.repo, scope, input.projectId)
       const by = actorLabel(ctx.principal)
       assertMayRequest(await specs.pendingEnvelopeCount(by), by, input.type)
       const link = input.specId !== undefined ? linkedSpec(await specs.specByRef(scope, input.specId), project.id) : null
       const now = clock.nowIso()
       const { mode } = await this.policies.effective(project.id, opts?.policyKind ?? policyKindFor(input.type))
-      const n = await nextCounterAsync(asyncOf(db), project.id, 'approval')
+      const n = await nextCounterAsync(db, project.id, 'approval')
       const row = newApproval({ id: ids.next('ap'), code: project.code, projectId: project.id, n, by, input, link, mode, now })
       await specs.insertApproval(row)
       await extra?.(tx, row)
@@ -164,7 +163,7 @@ export class ApprovalService {
 
   /** Politikası `auto` olan onay açılışında: yan etkileri (örn. git yürütmesi) satır kalıcı olduktan sonra tetikler. `session`/`webauthn` onaylarda no-op. */
   async settleAuto(approvalId: string): Promise<void> {
-    const ap = await asAsync(this.d.specs).rawApproval(approvalId)
+    const ap = await this.d.specs.rawApproval(approvalId)
     if (!ap || ap.auth_mode !== 'auto' || ap.status !== 'approved' || ap.decided_by !== 'policy') return
     await this.runHooks(ap.id, 'approved', ap.key)
   }
@@ -183,8 +182,8 @@ export class ApprovalService {
 
   async decide(ctx: WriteCtx, ref: string, input: z.infer<typeof DecideApprovalInput>, match: IfMatch): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
     const { clock } = this.d
-    const specs = asAsync(this.d.specs)
-    const repo = asAsync(this.d.repo)
+    const specs = this.d.specs
+    const repo = this.d.repo
     const scope = Scope.of(ctx.principal)
     const cur = await specs.approvalByRef(scope.forWriteGuard(), ref)
     if (!cur) throw notFound()

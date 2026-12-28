@@ -1,5 +1,4 @@
 import { namedScopeAsync } from '../work/named-scope.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import type { QuestionRepo } from '../questions/repo.js'
 import type { z } from 'zod'
@@ -90,24 +89,20 @@ export class MiscService {
     d.notifications.registerCounter('expectations', (p, ids, named) => this.repo.openExpectationCount(ids ? (named ? Scope.of(p).withArchived() : Scope.of(p)).narrow(ids) : Scope.of(p)))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
+  private get store(): MiscRepo {
+    return this.repo
   }
 
-  private get store(): Async<MiscRepo> {
-    return asAsync(this.repo)
+  private get work(): WorkRepo {
+    return this.d.repo
   }
 
-  private get work(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
-  }
-
-  private get questions(): Async<QuestionRepo> {
-    return asAsync(this.d.questions)
+  private get questions(): QuestionRepo {
+    return this.d.questions
   }
 
   private get notifications() {
-    return asAsync(this.d.notifications)
+    return this.d.notifications
   }
 
   /* ===================== beklenen ===================== */
@@ -174,7 +169,7 @@ export class MiscService {
   /* ===================== bildirim ===================== */
 
   async listNotifications(p: Principal, q: z.infer<typeof ListNotificationsQuery>, projectIds?: readonly string[]): Promise<Page<ReturnType<typeof mapNotification>>> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor, 1)
       const limit = q.limit
       let before: { createdAt: string; id: string } | undefined
@@ -214,7 +209,7 @@ export class MiscService {
   }
 
   async getNotifyPrefs(): Promise<NotifyPrefsValue> {
-    return await this.notifications.prefs()
+    return this.notifications.prefs()
   }
 
   async setNotifyPrefs(ctx: WriteCtx, prefs: NotifyPrefsValue): Promise<Written<NotifyPrefsValue>> {
@@ -252,7 +247,7 @@ export class MiscService {
       if (!proj) throw notFound()
       projectId = proj.id
     }
-    return { count: await this.db.tx(async () => this.notifications.markRead(p, 'ids' in input ? input.ids : undefined, projectId)) }
+    return { count: await this.d.db.tx(async () => this.notifications.markRead(p, 'ids' in input ? input.ids : undefined, projectId)) }
   }
 
   /** `?project=` kod/id listesi görünür projelere çözülür; çözülmeyen ad sayıya girmez (boş küme = 0). */
@@ -273,7 +268,7 @@ export class MiscService {
 
   /** Süzgeç seçenekleri: aktörler indeksten, eylemler artımlı bellek önbelleğinden. Ajan yalnız kendi aktörünü/eylemlerini görür. */
   async auditFacets(p: Principal): Promise<{ actors: string[]; actions: string[] }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const c = this.facets_
       const max = await this.store.maxAuditSeq()
       if (c.lastSeq > 0 && (max < c.lastSeq || await this.store.auditIdAt(c.lastSeq) !== c.lastId)) {
@@ -309,7 +304,7 @@ export class MiscService {
       cur = (async () => {
         // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
         const expected = await this.store.auditCount()
-        const r = await this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir, ...(this.d.config.anchorSpoolDir ? { spoolDir: this.d.config.anchorSpoolDir } : {}) } : {})
+        const r = await this.exec<VerifyJobResult>('audit-verify', this.d.dbPath, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir, ...(this.d.config.anchorSpoolDir ? { spoolDir: this.d.config.anchorSpoolDir } : {}) } : {})
         return { r, expected }
       })()
       const run = cur
@@ -338,7 +333,7 @@ export class MiscService {
 
   /** Derinlik ≤ 8, görünürlük süzgeçli (görünmeyen düğüm ve ona giden kenar yok); başlangıç görünmezse 404. */
   async chain(p: Principal, type: NodeType, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const scope = Scope.of(p)
       // Kimlikle açılan başlangıç düğümü arşivliyse yalnız CEO görür (REQ-4); komşular her zaman gizle kipiyle çözülür.
       const start = await this.store.node(scope.withArchived(), type, ref)

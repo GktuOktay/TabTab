@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify'
 import { AddPenpotLinkInput, ListPenpotLinksQuery } from '@tabtab/api-contract'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { parse } from '../http/route-kit.js'
 import { audited, param, principalOf, READ, writeCtx } from '../http/route-util.js'
@@ -10,7 +9,7 @@ import { audited, param, principalOf, READ, writeCtx } from '../http/route-util.
 const ULID = '[0-9A-HJKMNP-TV-Z]{26}'
 
 export function registerPenpotRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const penpot = asAsync(deps.services.penpot)
+  const penpot = deps.services.penpot
 
   app.get('/penpot/config', { config: { action: 'viewSetup', recordType: 'penpot', hiddenInCustomerView: true } }, async (_request, reply) => {
     reply.header('cache-control', 'no-store')

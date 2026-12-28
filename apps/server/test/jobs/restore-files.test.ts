@@ -14,11 +14,13 @@ import { restoreBackup, type RestoreDeps, type RestoreResult, type RestoreStep }
 import { BackupService } from '../../src/backup/service.js'
 import { domainClock, systemClock } from '../../src/clock.js'
 import { openDatabase, type Db } from '../../src/db/connection.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 import { migrate } from '../../src/db/migrate.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { runInline } from '../../src/jobs/worker.js'
 import { ZipReader, ZipWriter } from '../../src/transfer/zip.js'
 import { FakeAge } from './fake-age.js'
+import { inTx } from '../audit/helpers.js'
 
 // CB-5 (düşman arşivler), CB-6 (kesinti, kilit, artık WAL, bozuk canlı veritabanı), CB-7 (dosyasız/kısmi yedek). Uydurma veri.
 
@@ -51,13 +53,18 @@ function world() {
       db.close()
     }
   }
-  const write = (n: number, tag = 's'): void =>
-    withDb((db) => {
-      const audit = new AuditService({ db, clock: dclock, ids })
-      db.transaction(() => {
-        for (let i = 0; i < n; i++) audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
-      })()
-    })
+  const write = async (n: number, tag = 's'): Promise<void> => {
+    const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
+    try {
+      const audit = new AuditService({ db: adb, clock: dclock, ids })
+      await inTx(adb, async () => {
+        for (let i = 0; i < n; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
+      })
+    } finally {
+      db.close()
+    }
+  }
   const at = (s: string): string => join(p.files, s.slice(0, 2), s)
   const put = (data: Buffer, o: { name?: string; bytes?: boolean } = {}): string => {
     const s = sha(data)
@@ -120,9 +127,11 @@ function killedServer(w: World, tag: string, n: number): void {
     const { openDatabase } = await import(${dist('db/connection.js')})
     const { AuditService } = await import(${dist('audit/service.js')})
     const { ulidIdGen } = await import(${dist('ids.js')})
+    const { SqliteAsyncDb, runInContext } = await import(${dist('db/async.js')})
     const db = openDatabase(${JSON.stringify(w.p.db)})
-    const audit = new AuditService({ db, clock: { nowIso: () => new Date().toISOString() }, ids: ulidIdGen(() => Date.now()) })
-    db.transaction(() => { for (let i = 0; i < ${n}; i++) audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'i', summary: ${JSON.stringify(tag)} + i }) })()
+    const adb = new SqliteAsyncDb(db)
+    const audit = new AuditService({ db: adb, clock: { nowIso: () => new Date().toISOString() }, ids: ulidIdGen(() => Date.now()) })
+    await runInContext({ kind: 'system', name: 'cli' }, () => adb.tx(async () => { for (let i = 0; i < ${n}; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'i', summary: ${JSON.stringify(tag)} + i }) }))
     process.kill(process.pid, 'SIGKILL')
   `
   expect(spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8' }).signal).toBe('SIGKILL')
@@ -136,7 +145,7 @@ describe('CB-5/CB-7 sağlam tam yedek', () => {
     const b = w.put(Buffer.from('ikinci'))
     const c = w.put(Buffer.from('ucuncu'))
     const l = w.put(Buffer.from('dorduncu'))
-    w.write(3)
+    await w.write(3)
     const bk = await w.backup()
     rmSync(w.at(a))
     writeFileSync(w.at(b), 'IKINCI') // aynı boyut, bozuk içerik
@@ -160,7 +169,7 @@ describe('CB-5/CB-7 sağlam tam yedek', () => {
   it('doğru baytlara işaret eden bağ, dosya sağlam sayılmaz: yerine düz dosya yazılır, bağın hedefine dokunulmaz', async () => {
     const w = world()
     const a = w.put(Buffer.from('birinci'))
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     const outside = join(w.dir, 'disarida')
     writeFileSync(outside, 'birinci') // baytlar doğru
@@ -207,10 +216,10 @@ describe('CB-5/CB-7 sağlam tam yedek', () => {
 
   it('pre-restore-*.db.age geri yüklenince eski kayıtlar ve dosyalar okunur', async () => {
     const w = world()
-    w.write(1, 'ortak')
+    await w.write(1, 'ortak')
     const bk = await w.backup()
     const f = w.put(Buffer.from('sonradan'))
-    w.write(2, 'eski-kol')
+    await w.write(2, 'eski-kol')
     const r = await w.restore(bk, { acceptLoss: true })
     expect(w.summaries().join()).not.toContain('eski-kol')
     const back = await w.restore(r.preRestoreBackup!, { acceptLoss: true, acceptUnexplained: true })
@@ -294,10 +303,10 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
     const w = world()
     w.put(A)
     w.put(B)
-    w.write(2)
+    await w.write(2)
     const evil = await build(w, change, post)
     rmSync(w.at(sha(B)))
-    w.write(1)
+    await w.write(1)
     const before = w.snap()
     const err = await w.restore(evil, { acceptLoss: true, acceptUnexplained: true }).catch((e: unknown) => e)
     expect(err).toMatchObject({ name: 'RestoreError', code: 'archive_invalid' })
@@ -327,7 +336,7 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
     const w = world()
     w.put(A)
     w.put(B)
-    w.write(3)
+    await w.write(3)
     const evil = await build(w, (x) =>
       rewriteDb(
         w,
@@ -352,7 +361,7 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
     expect(chk.pragma('integrity_check')).not.toEqual([{ integrity_check: 'ok' }]) // önkoşul: gerçekten bozuk, ama açılabiliyor
     expect(verifyChain(chk).ok).toBe(true)
     chk.close()
-    w.write(1)
+    await w.write(1)
     const before = w.snap()
     await expect(w.restore(evil, { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ name: 'RestoreError', code: 'integrity' })
     expect(w.snap()).toBe(before)
@@ -362,13 +371,13 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
     const w = world()
     w.put(A)
     w.put(B)
-    w.write(4)
+    await w.write(4)
     const evil = await build(w, (x) => rewriteDb(w, x, (db) => {
       db.exec('DROP TRIGGER IF EXISTS audit_event_no_update')
       for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_event'").all() as Array<{ name: string }>) db.exec(`DROP TRIGGER "${t.name}"`)
       db.prepare("UPDATE audit_event SET summary = 'degistirildi' WHERE seq = 2").run()
     }))
-    w.write(1)
+    await w.write(1)
     const before = w.snap()
     await expect(w.restore(evil, { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ name: 'RestoreError', code: 'chain_broken', message: expect.stringContaining('yedekteki denetim zinciri bozuk') })
     expect(w.snap()).toBe(before)
@@ -377,9 +386,9 @@ describe('CB-5 düşman arşivler: hepsi yıkıcı adımdan önce reddedilir, hi
   it('yedek klasöründe yer yoksa (veri klasöründe bol yer olsa da) no_space, hiçbir bayt değişmez', async () => {
     const w = world()
     w.put(A)
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
-    w.write(1)
+    await w.write(1)
     const before = w.snap()
     const MiB = 1024 * 1024
     const err = await w.restore(bk, { acceptLoss: true, freeBytes: (d) => (d === w.p.backups ? 256 * MiB : 100_000 * MiB) }).catch((e: unknown) => e)
@@ -412,12 +421,12 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
   const steps: RestoreStep[] = ['verified', 'locked', 'pre_restore', 'files', 'prepared', 'marker', 'swapped']
   it.each(steps)('%s adımından hemen sonra SIGKILL: tablo neyse o; yinelenen komut işi bitirir', async (step) => {
     const w = world()
-    w.write(2, 'ortak')
+    await w.write(2, 'ortak')
     const gone = w.put(Buffer.from('yedekteki'))
     const bk = await w.backup()
     rmSync(w.at(gone))
     const kept = w.put(Buffer.from('yeni kolun dosyasi'))
-    w.write(3, 'canli')
+    await w.write(3, 'canli')
     killAt(w, bk, step)
     const s = w.summaries()
     const leftovers = readdirSync(w.p.data).filter((f) => f.startsWith('.restore-'))
@@ -442,7 +451,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('öldürülmüş sunucunun WAL satırları pre-restore’da var, yeni veritabanına karışmaz', async () => {
     const w = world()
-    w.write(2, 'ortak')
+    await w.write(2, 'ortak')
     const bk = await w.backup()
     killedServer(w, 'waldaki', 40)
     const r = await w.restore(bk, { acceptLoss: true })
@@ -455,11 +464,11 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('açık ikinci bağlantı (çalışan sunucu): db_in_use, hiçbir bayt değişmez', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     w.put(A1)
     const bk = await w.backup()
     rmSync(w.at(sha(A1)))
-    w.write(2)
+    await w.write(2)
     const child = spawn(process.execPath, ['--input-type=module', '-e', `const { openDatabase } = await import(${dist('db/connection.js')}); const db = openDatabase(${JSON.stringify(w.p.db)}); db.prepare('SELECT COUNT(*) FROM audit_event').get(); console.log('acik'); setInterval(() => { db.open }, 1000)` /* db'ye başvuru kalmazsa çöp toplayıcı bağlantıyı kapatır */])
     cleanups.push(() => child.kill('SIGKILL'))
     await new Promise((ok) => child.stdout.once('data', ok))
@@ -471,9 +480,9 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it.each([['var', true], ['yok', false]] as const)('süren geri yükleme sırasında sunucu başlatılırsa (canlı veritabanı %s) başlayamaz, kullanılan adayı silemez', async (_n, live) => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
-    if (live) w.write(1)
+    if (live) await w.write(1)
     else rmSync(w.p.db)
     const env = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', TABTAB_DATA_DIR: w.p.data, TABTAB_DB_FILE: w.p.db, TABTAB_BACKUP_DIR: w.p.backups, TABTAB_PORT: '0' }
     const seen: Array<{ status: number | null; err: string; cand: number }> = []
@@ -494,7 +503,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('canlı veritabanı açılamıyor: ham db/-wal pre-restore-*.raw.age olur, UYARI yazılır, iş sürer', async () => {
     const w = world()
-    w.write(2, 'ortak')
+    await w.write(2, 'ortak')
     const bk = await w.backup()
     const junk = Buffer.alloc(8192, 0x5a)
     writeFileSync(w.p.db, junk)
@@ -516,7 +525,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('sayfası bozuk ama açılan canlı veritabanı: ham kopya, artık WAL yeni veritabanına uygulanmaz', async () => {
     const w = world()
-    w.write(400, 'ortak')
+    await w.write(400, 'ortak')
     const bk = await w.backup()
     killedServer(w, 'waldaki', 5)
     const b = readFileSync(w.p.db)
@@ -538,7 +547,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it.each([['sağlam', false], ['bozuk', true]] as const)('şifreleme hatası durdurur (%s canlı veritabanı): pre_backup_failed, veritabanı yerinde', async (_n, corrupt) => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     if (corrupt) writeFileSync(w.p.db, Buffer.alloc(8192, 0x5a))
     const before = readFileSync(w.p.db)
@@ -551,7 +560,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('takastan sonra çapa gönderilemezse uyarıdır, hata değil; aynı saniyedeki iki pre-restore birbirini ezmez', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     const fixed = new Date()
     const clock = { ...dclock, nowDate: () => fixed }
@@ -568,9 +577,9 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it.each(['onaysız', 'başarısız', 'onaylı'] as const)('SIGKILL sonrası /backups altındaki düz aday yaşına bakılmadan silinir: %s koşu', async (mode) => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
-    w.write(1)
+    await w.write(1)
     killAt(w, bk, 'prepared')
     const left = readdirSync(w.p.backups).find((f) => f.startsWith('.restore-'))!
     expect(existsSync(join(w.p.backups, left, 'candidate.db'))).toBe(true)
@@ -587,9 +596,9 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('SIGKILL sonrası sunucu açılışı iki klasörü de temizler', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
-    w.write(1)
+    await w.write(1)
     killAt(w, bk, 'prepared')
     expect(hidden(w)).toHaveLength(2)
     const env = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', TABTAB_DATA_DIR: w.p.data, TABTAB_DB_FILE: w.p.db, TABTAB_BACKUP_DIR: w.p.backups, PORT: String(20_000 + Math.floor(Math.random() * 20_000)), HOST: '127.0.0.1' }
@@ -600,7 +609,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('kilidi henüz almamış eşzamanlı geri yüklemenin klasörü silinmez', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     let inner: RestoreResult | null = null
     const r = await w.restore(bk, {
@@ -617,7 +626,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it.each(['0 bayt', 'yok'] as const)('ana dosya %s ama -wal dolu: onaysız koşu baytlara dokunmaz, onaylı koşu önce ham yedek alır', async (mode) => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     killedServer(w, 'waldaki', 5)
     const wal = readFileSync(`${w.p.db}-wal`)
@@ -642,7 +651,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('ana dosya 0 bayta düşmüş ama sunucu hâlâ açık: db_in_use; süren koşuda sunucu başlayamaz', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     const bk = await w.backup()
     const child = spawn(process.execPath, ['--input-type=module', '-e', `const { openDatabase } = await import(${dist('db/connection.js')}); const db = openDatabase(${JSON.stringify(w.p.db)}); db.exec('CREATE TABLE deneme (x)'); console.log('acik'); setInterval(() => { db.open }, 1000)`])
     cleanups.push(() => child.kill('SIGKILL'))
@@ -667,7 +676,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
     const RX = /sunucunun durdurulduğu doğrulanamadı/
     for (const mode of ['bozuk', 'silinmiş', 'yeni'] as const) {
       const w = world()
-      w.write(2)
+      await w.write(2)
       const bk = await w.backup()
       if (mode === 'bozuk') writeFileSync(w.p.db, Buffer.alloc(8192, 0x5a))
       else rmSync(w.p.db)
@@ -683,7 +692,7 @@ describe('CB-6 kesinti, kilit, artık WAL, bozuk canlı veritabanı', () => {
 
   it('bozuk veritabanında yana kopyalama başarısızsa onaysız koşu yine -wal ve ana dosyayı korur', async () => {
     const w = world()
-    w.write(400, 'ortak')
+    await w.write(400, 'ortak')
     const bk = await w.backup()
     killedServer(w, 'waldaki', 5)
     const b = readFileSync(w.p.db)

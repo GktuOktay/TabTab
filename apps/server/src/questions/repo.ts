@@ -1,7 +1,6 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { insertOrder } from '../db/dialect.js'
 import { bumpRowAsync } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
@@ -109,11 +108,7 @@ const DSORT = { updated: 'd.updated_at', created: 'd.created_at', name: 'lower(d
 export { QSORT, DSORT }
 
 export class QuestionRepo {
-  constructor(private readonly conn: Db) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
+  constructor(private readonly db: AsyncDb) {}
 
   /* ---------- soru ---------- */
 

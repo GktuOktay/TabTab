@@ -6,7 +6,6 @@ import { assertMatch, type IfMatch } from '../core/etag.js'
 import { Scope, projectArchivedError } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { nextCounterAsync } from '../core/rowops.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { auditDiff, actorLabel, guardProjectWriteAsync, mustProjectAsync, visibilityFor, type WorkDeps } from './common.js'
 import { mapCycle, mapLabel, mapModule, mapPhase, mapProject, mapProjectDetail, mapState } from './mappers.js'
@@ -22,12 +21,8 @@ const projectAudit = (p: ProjectRow) => ({ code: p.code, title: p.title, status:
 export class ProjectService {
   constructor(private readonly d: WorkDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
   /* ---------- okuma ---------- */
@@ -147,7 +142,7 @@ export class ProjectService {
       for (const s of plan.states) await repo.insertState({ id: ids.next('st'), project_id: id, slug: s.slug, name: s.name, color: s.color, position: s.position })
       for (const l of plan.labels) await repo.insertLabel({ id: ids.next('lb'), project_id: id, name: l.name, color: l.color })
       const phaseId = ids.next('ph')
-      await repo.insertPhase({ id: phaseId, key: keyFor.phase(input.code, await nextCounterAsync(this.db, id, 'phase')), project_id: id, title: plan.phase.title, status: plan.phase.status, visibility: row.visibility, created_at: now, updated_at: now, created_by: actorLabel(ctx.principal), start: plan.phase.start, end: plan.phase.end, progress: 0, customer_summary: '' })
+      await repo.insertPhase({ id: phaseId, key: keyFor.phase(input.code, await nextCounterAsync(this.d.db, id, 'phase')), project_id: id, title: plan.phase.title, status: plan.phase.status, visibility: row.visibility, created_at: now, updated_at: now, created_by: actorLabel(ctx.principal), start: plan.phase.start, end: plan.phase.end, progress: 0, customer_summary: '' })
       await repo.setActivePhase(id, phaseId)
       const created = (await repo.projectByRef(Scope.of({ kind: 'system', job: 'scaffold' }), id))!
       await tx.audit({ action: 'createProject', recordType: 'project', recordId: id, ...auditDiff(null, projectAudit(created)), summary: `Proje oluşturuldu: ${input.code}` })
@@ -279,7 +274,7 @@ export class ProjectService {
       const now = clock.nowIso()
       const row: WindowRow & { created_by: string } = {
         id: ids.next(kind === 'cycle' ? 'cy' : 'md'),
-        key: keyFor[kind](p.code, await nextCounterAsync(this.db, p.id, kind)),
+        key: keyFor[kind](p.code, await nextCounterAsync(this.d.db, p.id, kind)),
         project_id: p.id,
         phase_id: kind === 'module' ? (mod.phaseId ?? null) : null,
         title: input.name,

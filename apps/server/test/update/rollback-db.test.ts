@@ -18,9 +18,11 @@ import { DEFAULT_MIGRATIONS_DIR, migrate, MigrationError } from '../../src/db/mi
 import { backupSnapshotJob } from '../../src/jobs/handlers.js'
 import { runInline } from '../../src/jobs/worker.js'
 import { runUpdate, type Current, type UpdaterPorts, type UpdateRunRecord } from '../../src/update/updater.js'
-import { auditEnv } from '../audit/helpers.js'
+import { auditEnv, readRange } from '../audit/helpers.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { NEW, OLD, REPO } from './fakes.js'
+import { inTx } from '../audit/helpers.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 
 // Gerçek SQLite ile geri dönüş: kasıtlı başarısız migration ve sağlıksız yeni imajda veri kaybı YOK, denetim zinciri sağlam.
 // Çalışma zamanı (docker) sahte; veritabanı işlemleri üretimdeki kodun kendisi (migrate, VACUUM INTO, restoreBackup).
@@ -119,7 +121,7 @@ async function setup(extraSql: string) {
   await e.write(5)
   e.db.prepare("INSERT INTO system_flag (key, value, updated_at) VALUES ('canary', 'veri', 'now')").run()
   e.db.pragma('wal_checkpoint(TRUNCATE)')
-  const before = { rows: e.audit.range(0, 100).map((r) => r.hash), applied: (e.db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c }
+  const before = { rows: readRange(e.db, 0, 100).map((r) => r.hash), applied: (e.db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c }
   e.db.close()
   const ports = new LocalPorts(e, migrationsWith(extraSql))
   const inspect = <T>(f: (db: ReturnType<typeof openDatabase>) => T): T => {
@@ -199,11 +201,15 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
     s.ports.migrate = async () => {
       await migrateOk()
       // Yeni imaj bir denetim satırı yazar ve çapalar; toplayıcı günlüğe alır.
-      s.inspect((db) => {
-        const audit = new AuditService({ db, clock: domainClock(s.e.clock), ids: s.e.ids })
-        const row = db.transaction(() => audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'x', summary: 'yeni imaj' }))()
+      const db = openDatabase(s.e.path)
+      const adb = new SqliteAsyncDb(db)
+      try {
+        const audit = new AuditService({ db: adb, clock: domainClock(s.e.clock), ids: s.e.ids })
+        const row = await inTx(adb, () => audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'x', summary: 'yeni imaj' }))
         writeFileSync(join(anchorsDir, '2026-11-18.log'), `${row.seq} ${row.hash} ${row.at} daily ${s.e.ids.next('an')} ${row.at}\n`)
-      })
+      } finally {
+        db.close()
+      }
     }
     expect((await s.go()).status).toBe('rolled_back')
     s.inspect((db) => {
@@ -240,11 +246,12 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
       expect(db.prepare('SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL').get()).toEqual({ c: 0 })
     })
     const db = openDatabase(s.e.path)
+    const adb = new SqliteAsyncDb(db)
     cleanups.push(() => db.close())
     const config = testConfig()
     const clock = domainClock(s.e.clock)
     const { logger } = memoryLogger()
-    const services = createServices({ db, config, clock, ids: s.e.ids, logger, audit: new AuditService({ db, clock, ids: s.e.ids }), notifications: new NotificationService(db, clock, s.e.ids) })
+    const services = createServices({ db, adb, config, clock, ids: s.e.ids, logger, audit: new AuditService({ db: adb, clock, ids: s.e.ids }), notifications: new NotificationService(adb, clock, s.e.ids) })
     const app = buildApp({ config, logger, clock: s.e.clock, services })
     cleanups.push(() => {
       app.close().catch(() => undefined)

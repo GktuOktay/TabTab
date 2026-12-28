@@ -1,7 +1,6 @@
 import { copyFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nextCounterAsync } from '../../../src/core/rowops.js'
-import { asyncOf } from '../../../src/db/async.js'
 import { asSystem } from '../../helpers.js'
 import { body } from '../../work/env.js'
 import { ACTOR, exportTo, pair, seed, type Pair, type Seed } from '../../transfer/fixture.js'
@@ -30,7 +29,7 @@ const finished = async (read: () => { state: string }): Promise<void> => until((
 describe('Y4 sayaç', () => {
   it('aynı işlemde 10 paralel numara: 10 ayrı, ardışık', async () => {
     const env = (p = await pair())
-    const db = asyncOf(env.dst.env.db)
+    const db = env.dst.env.adb
     const got = await asSystem(() => db.tx(() => Promise.all(Array.from({ length: 10 }, () => nextCounterAsync(db, '*', 'spec')))))
     expect([...got].sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => got[0]! + i))
   })

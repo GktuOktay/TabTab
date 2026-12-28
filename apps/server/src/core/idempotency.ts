@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { canonicalJson, sha256Hex, type Clock as DomainClock, type Principal } from '@tabtab/domain'
 import { IDEMPOTENCY_KEY_RE } from '../idempotency.js'
-import { asyncOf, currentAuthority } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { currentAuthority, type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 
 // Genel Idempotency matrisi (spec-0001 §8.1, C-2, C-29, B-4; T-15). Gizli dönen uçlar (`SecretIdempotency`) bundan ayrıdır.
@@ -38,24 +37,16 @@ export interface Replay {
 
 export class IdempotencyStore {
   constructor(
-    private readonly db: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
   ) {}
-
-  /** Yeni anahtarsa kaydeder ve null döner; bitmiş aynı istekse yanıtı, aksi halde hata. */
-  begin(principalKey: string, key: string, requestHash: string): Replay | null {
-    const row = this.db.prepare(SELECT_KEY).get(principalKey, key)
-    if (row) return this.decide(row, requestHash)
-    this.db.prepare(INSERT_KEY).run(principalKey, key, requestHash, this.clock.nowIso())
-    return null
-  }
 
   /**
    * Önce ekler, 0 satırsa bugünkü karar (spec-0031 Y1). Kayıtlı yanıt, isteğin yetkisi aynı işlemde yeniden
    * doğrulanmadan dönmez: anahtar açma sırada beklerken token ya da oturum düşmüş olabilir.
    */
   async beginAsync(principalKey: string, key: string, requestHash: string): Promise<Replay | null> {
-    const db = asyncOf(this.db)
+    const db = this.db
     return db.tx(
       async () => {
         if ((await db.run(`${INSERT_KEY} ON CONFLICT DO NOTHING`, [principalKey, key, requestHash, this.clock.nowIso()])).changes === 1) return null
@@ -77,17 +68,9 @@ export class IdempotencyStore {
     return { status: row.status_code, headers: saved.headers, body: saved.body }
   }
 
-  finish(principalKey: string, key: string, status: number, headers: Record<string, string>, body: string): void {
-    if (this.storable(status, body)) {
-      this.db.prepare(STORE_REPLY).run(status, JSON.stringify({ headers, body }), principalKey, key)
-    } else {
-      this.db.prepare(DELETE_KEY).run(principalKey, key)
-    }
-  }
-
   /** Saklanmayan sonuçta akış bir şey COMMIT ettiyse anahtar silinmez: yineleme ikinci kez yazamaz (Ek G). */
   async finishAsync(principalKey: string, key: string, status: number, headers: Record<string, string>, body: string): Promise<void> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const committed = db.hasCommitted()
     await db.tx(
       async () => {

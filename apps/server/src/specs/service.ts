@@ -34,7 +34,6 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import { nextCounterAsync } from '../core/rowops.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { AGENCY_GATE_AGENT_ID } from '../agents/service.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync } from '../work/common.js'
@@ -74,16 +73,12 @@ export class SpecService {
     })
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get specs(): Async<SpecRepo> {
-    return asAsync(this.d.specs)
+  private get specs(): SpecRepo {
+    return this.d.specs
   }
 
   private get repo() {
-    return asAsync(this.d.repo)
+    return this.d.repo
   }
 
   /** İmza konusu: `spec` ve (imza onayı için) `approval` aynı challenge'ı kullanır; satır konusu hep `spec`'tir. */
@@ -163,14 +158,14 @@ export class SpecService {
   async createFromDecision(ctx: WriteCtx, decisionRef: string, input: z.infer<typeof CreateSpecFromDecisionInput>): Promise<Written<{ row: SpecRow; view: SpecView }>> {
     const { clock, ids } = this.d
     const { repo, specs } = this
-    const questions = asAsync(this.d.questions)
+    const questions = this.d.questions
     const w = await this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
       const dec = await questions.decisionByRef(scope.forWriteGuard(), decisionRef)
       if (!dec) throw notFound()
       await guardProjectWriteAsync(repo, dec.project_id)
       const now = clock.nowIso()
-      const n = await nextCounterAsync(this.db, '*', 'spec')
+      const n = await nextCounterAsync(this.d.db, '*', 'spec')
       const built = unwrap(
         buildSpecFromDecision(
           { id: dec.id, key: dec.key, title: dec.title, status: dec.status, projectId: dec.project_id, phaseId: dec.phase_id, options: (await questions.decisionOptions(dec.id)).map((o) => ({ id: o.id, label: o.label })), chosenOptionId: dec.chosen_option_id },
@@ -221,7 +216,7 @@ export class SpecService {
     if (!needsSignApproval({ id: spec.id }, await pendingSignApprovals(specs, spec.id))) return null
     const project = (await repo.projectByRef(sys, spec.project_id))!
     const now = clock.nowIso()
-    const n = await nextCounterAsync(this.db, spec.project_id, 'approval')
+    const n = await nextCounterAsync(this.d.db, spec.project_id, 'approval')
     const row: ApprovalRow = {
       id: ids.next('ap'),
       key: keyFor.approval(project.code, n),
@@ -493,7 +488,7 @@ export class SpecService {
     const pre = await check()
     // ADR-0008: oturumlu süper admin imzalar; assertion gönderilmişse (isteğe bağlı passkey) doğrulanır. Politika `spec_sign = webauthn` ise assertion şart.
     const proof = await proveStep({
-      require: (await effectivePolicyModeAsync(this.db, pre.row.project_id, 'spec_sign')).mode === 'webauthn',
+      require: (await effectivePolicyModeAsync(this.d.db, pre.row.project_id, 'spec_sign')).mode === 'webauthn',
       assertion: input.assertion,
       nonce: input.nonce,
       verify: (assertion, nonce) =>
@@ -510,7 +505,7 @@ export class SpecService {
       const agg = await check()
       const cur = agg.row
       // Yazma koşulları: politika güncel, passkey etkin.
-      if (proof.method === 'session' && (await effectivePolicyModeAsync(this.db, cur.project_id, 'spec_sign')).mode === 'webauthn') throw assertionMissing()
+      if (proof.method === 'session' && (await effectivePolicyModeAsync(this.d.db, cur.project_id, 'spec_sign')).mode === 'webauthn') throw assertionMissing()
       if (proof.method === 'passkey' && !(await this.d.identity.isKnownCredential(proof.credentialId))) throw new AppError(422, 'assertion_invalid', 'Assertion invalid', 'The passkey assertion could not be verified.')
       const dom = toDomain(agg)
       const now = clock.nowIso()

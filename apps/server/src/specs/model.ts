@@ -1,5 +1,4 @@
 import { GATE_NAMES, type Approval, type Issue, type Spec as DSpec, type SpecFinding as DFinding } from '@tabtab/domain'
-import type { Async } from '../db/async.js'
 import { SEVERITY_FROM_DB, type FindingRow, type GateResultRow, type SignatureRow, type SpecRepo, type SpecRow, type VersionRow } from './repo.js'
 
 // Sunucu satırlarından domain kurallarının beklediği şekil (mock `Spec`). Sürüm metni `String(current_version)`:
@@ -17,7 +16,7 @@ export interface SpecAgg {
   active: SignatureRow | null
 }
 
-export async function loadAggAsync(repo: Async<SpecRepo>, row: SpecRow): Promise<SpecAgg> {
+export async function loadAggAsync(repo: SpecRepo, row: SpecRow): Promise<SpecAgg> {
   const ver = (await repo.versionOf(row.id, row.current_version))!
   const results = await repo.latestGateResults(row.id, row.current_version)
   return aggOf(row, ver, results, await repo.gatesOf(row.id), await repo.findingsOf(row.id), await repo.signaturesOf(row.id))
@@ -64,7 +63,7 @@ export function toDomain(a: SpecAgg): DSpec {
 export type LatestResult = GateResultRow
 
 /** Engel dünyası: spec'in projesindeki işler (+ `implements` ile bağlı olanlar) domain `Issue` biçiminde. */
-export async function issueWorld(repo: Async<SpecRepo>, spec: SpecRow): Promise<Issue[]> {
+export async function issueWorld(repo: SpecRepo, spec: SpecRow): Promise<Issue[]> {
   const nodes = await repo.issueNodes(spec.project_id, spec.id)
   const impl = await repo.implementsMap(nodes.map((n) => n.id))
   return nodes.map(
@@ -86,4 +85,4 @@ export async function issueWorld(repo: Async<SpecRepo>, spec: SpecRow): Promise<
   )
 }
 
-export const pendingSignApprovals = async (repo: Async<SpecRepo>, specId: string): Promise<Approval[]> => (await repo.pendingApprovalsOf(specId)).map((a) => ({ id: a.id, specId: a.spec_id, type: 'imza', status: 'pending' }) as unknown as Approval)
+export const pendingSignApprovals = async (repo: SpecRepo, specId: string): Promise<Approval[]> => (await repo.pendingApprovalsOf(specId)).map((a) => ({ id: a.id, specId: a.spec_id, type: 'imza', status: 'pending' }) as unknown as Approval)

@@ -1,6 +1,5 @@
 import { isValidCron, nextRun, type Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { bumpRowAsync } from '../core/rowops.js'
@@ -67,21 +66,17 @@ export class ScheduleService {
     private readonly refs: { misc: MiscService; issues: IssueService },
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   private running: Promise<{ fired: number; skipped: number }> | null = null
 
   private async row(id: string): Promise<ScheduleRow | null> {
-    return (await this.db.get('SELECT * FROM agent_schedule WHERE id = ?', [id]) as ScheduleRow | undefined) ?? null
+    return (await this.d.db.get('SELECT * FROM agent_schedule WHERE id = ?', [id]) as ScheduleRow | undefined) ?? null
   }
 
   /** CEO tümünü, ajan yalnız kendi programlarını (token projeleriyle sınırlı) görür; müşteri görünümü hiçbirini. */
   async list(p: Principal, scope: Scope = Scope.of(p)): Promise<Array<ReturnType<typeof mapSchedule>>> {
     if (p.kind === 'ceo' && p.customerView) throw notFound()
     if (p.kind === 'system') throw notFound()
-    const rows = await this.db.all('SELECT * FROM agent_schedule ORDER BY created_at, id') as ScheduleRow[]
+    const rows = await this.d.db.all('SELECT * FROM agent_schedule ORDER BY created_at, id') as ScheduleRow[]
     // Liste arşivli projenin programlarını gizler (REQ-3); CEO için de (yalnız kimlikle tek kayıt açılır).
     const visible: ScheduleRow[] = []
     for (const r of rows) if ((await this.projectVisible(scope, r.project_id)) && (p.kind === 'ceo' || r.agent_id === (p as Extract<Principal, { kind: 'agent' }>).agentId)) visible.push(r)
@@ -96,7 +91,7 @@ export class ScheduleService {
   }
 
   private async projectVisible(scope: Scope, projectId: string): Promise<boolean> {
-    const p = await this.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [projectId]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+    const p = await this.d.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [projectId]) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
     return p !== undefined && scope.canSeeProject(p)
   }
 
@@ -104,16 +99,16 @@ export class ScheduleService {
   private async writable(ctx: WriteCtx, id: string): Promise<ScheduleRow> {
     const cur = await this.row(id)
     if (!cur || !(await this.projectVisible(Scope.of(ctx.principal).forWriteGuard(), cur.project_id))) throw notFound()
-    await guardProjectWriteAsync(asAsync(this.d.repo), cur)
+    await guardProjectWriteAsync(this.d.repo, cur)
     return cur
   }
 
   async create(ctx: WriteCtx, input: ScheduleInput): Promise<Written<{ row: ScheduleRow; body: ReturnType<typeof mapSchedule> }>> {
-    const { db } = this
+    const { db } = this.d
     const { ids, clock } = this.d
     return this.d.uow.writeAsync(ctx, async (tx) => {
       // Proje önce çözülür: arşivli proje 409 (CEO ve kapsamdaki ajan), kapsam dışı/yok doğrulama hatası olarak kalır.
-      const project = await asAsync(this.d.repo).projectByRef(Scope.of(ctx.principal).forWriteGuard(), input.projectId)
+      const project = await this.d.repo.projectByRef(Scope.of(ctx.principal).forWriteGuard(), input.projectId)
       if (project) assertProjectRowWritable(project)
       const errs = []
       if (!isValidCron(input.cron)) errs.push({ path: 'cron', code: 'invalid_cron' })
@@ -132,7 +127,7 @@ export class ScheduleService {
   }
 
   async update(ctx: WriteCtx, id: string, patch: { title?: string | undefined; body?: string | undefined; cron?: string | undefined; enabled?: boolean | undefined }, match: IfMatch): Promise<Written<{ row: ScheduleRow; body: ReturnType<typeof mapSchedule> }>> {
-    const { db } = this
+    const { db } = this.d
     const { clock } = this.d
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.writable(ctx, id)
@@ -155,7 +150,7 @@ export class ScheduleService {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.writable(ctx, id)
       assertMatch(match, cur)
-      await this.db.run('DELETE FROM agent_schedule WHERE id = ?', [id])
+      await this.d.db.run('DELETE FROM agent_schedule WHERE id = ?', [id])
       await tx.audit({ action: 'deleteSchedule', recordType: 'schedule', recordId: id, ...auditDiff({ agentId: cur.agent_id, cron: cur.cron }, null), summary: `Zamanlanmış iş silindi: ${cur.agent_id}` })
       return null
     })
@@ -176,7 +171,7 @@ export class ScheduleService {
   }
 
   private async runDue(): Promise<{ fired: number; skipped: number }> {
-    const { db } = this
+    const { db } = this.d
     const { clock } = this.d
     const nowIso = clock.nowIso()
     const due = await db.all('SELECT * FROM agent_schedule WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at, id', [nowIso]) as ScheduleRow[]
@@ -193,7 +188,7 @@ export class ScheduleService {
 
   /** `null`: program, listelendiği andan talebe kadar silinmiş, kapatılmış ya da ilerletilmiş; sayılmaz. */
   private async runOne(id: string, nowIso: string): Promise<boolean | null> {
-    const { db } = this
+    const { db } = this.d
     const ctx: WriteCtx = { principal: SYSTEM, requestId: null }
     // 1) Talep: oku + ilerlet + denetim (tek işlem). Yinelenen çalışmayı önler.
     const claim = (
@@ -217,10 +212,10 @@ export class ScheduleService {
     let result: string
     try {
       if (s.kind === 'expectation') {
-        const w = await asAsync(this.refs.misc).createExpectation(ctx, { projectId: s.project_id, title: s.title, description: s.body || `Zamanlanmış iş (${s.agent_id}): ${s.cron}`, how: `Program: ${s.cron} · ajan: ${s.agent_id}` })
+        const w = await this.refs.misc.createExpectation(ctx, { projectId: s.project_id, title: s.title, description: s.body || `Zamanlanmış iş (${s.agent_id}): ${s.cron}`, how: `Program: ${s.cron} · ajan: ${s.agent_id}` })
         result = `expectation:${w.value.body.key}`
       } else {
-        const w = await asAsync(this.refs.issues).create(ctx, { projectId: s.project_id, title: s.title, body: s.body, assignee: s.agent_id, status: 'todo' })
+        const w = await this.refs.issues.create(ctx, { projectId: s.project_id, title: s.title, body: s.body, assignee: s.agent_id, status: 'todo' })
         result = `issue:${w.value.row.key}`
       }
     } catch (e) {

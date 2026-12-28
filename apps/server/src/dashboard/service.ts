@@ -1,7 +1,6 @@
 import type { Principal } from '@tabtab/domain'
 import { DASHBOARD_QUEUE_LIMIT } from '@tabtab/api-contract'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import type { Scope } from '../core/scope.js'
 import { namedScopeAsync } from '../work/named-scope.js'
 import type { ApprovalService } from '../approvals/service.js'
@@ -36,19 +35,15 @@ export class DashboardService {
     private readonly s: { questions: QuestionService; approvals: ApprovalService; misc: MiscService; planning: PlanningService },
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   /** Bütün sayılar ve listeler tek görünümden okunur. */
   summary(p: Principal, refs?: string[]) {
-    return this.db.readTx(() => this.read(p, refs))
+    return this.d.db.readTx(() => this.read(p, refs))
   }
 
   private async read(p: Principal, refs?: string[]) {
-    const { db } = this
+    const { db } = this.d
     const { repo, clock } = this.d
-    const { scope, ids } = await namedScopeAsync(asAsync(repo), p, refs)
+    const { scope, ids } = await namedScopeAsync(repo, p, refs)
     const today = clock.nowIso().slice(0, 10)
 
     const count = async (sql: string, w: { sql: string; params: string[] }, ...extra: Array<string | number>): Promise<number> =>
@@ -75,17 +70,17 @@ export class DashboardService {
     const narrowed = ids ? { project: ids } : {}
     return {
       counts,
-      questions: await Promise.all(qIds.map(async (id) => (await asAsync(this.s.questions).get(p, id)).body)),
-      approvals: await Promise.all(aIds.map(async (id) => (await asAsync(this.s.approvals).get(p, id)).body)),
-      expectations: await Promise.all(eIds.map(async (id) => (await asAsync(this.s.misc).getExpectation(p, id)).body)),
-      notifications: (await asAsync(this.s.misc).listNotifications(p, { limit: 30 } as Parameters<MiscService['listNotifications']>[1], ids)).items,
-      delivered: (await asAsync(this.s.planning).list('deliveries', p, { ...narrowed, 'f.status': ['delivered'], limit: 5 })).items,
+      questions: await Promise.all(qIds.map(async (id) => (await this.s.questions.get(p, id)).body)),
+      approvals: await Promise.all(aIds.map(async (id) => (await this.s.approvals.get(p, id)).body)),
+      expectations: await Promise.all(eIds.map(async (id) => (await this.s.misc.getExpectation(p, id)).body)),
+      notifications: (await this.s.misc.listNotifications(p, { limit: 30 } as Parameters<MiscService['listNotifications']>[1], ids)).items,
+      delivered: (await this.s.planning.list('deliveries', p, { ...narrowed, 'f.status': ['delivered'], limit: 5 })).items,
       projects: await this.projectStats(scope, today),
     }
   }
 
   private async projectStats(scope: Scope, today: string): Promise<ProjectStat[]> {
-    const { db } = this
+    const { db } = this.d
     const wp = scope.where(PCOLS, { isProject: true })
     const stats = new Map<string, ProjectStat>()
     for (const r of await db.all(`SELECT p.id, ph.title AS phase FROM project p LEFT JOIN phase ph ON ph.id = p.active_phase_id WHERE ${wp.sql}`, [...wp.params]) as Array<{ id: string; phase: string | null }>) {

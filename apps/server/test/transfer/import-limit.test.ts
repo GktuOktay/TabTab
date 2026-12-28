@@ -1,4 +1,3 @@
-import { asyncOf } from '../../src/db/async.js'
 import { asSystem } from '../helpers.js'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -83,7 +82,7 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
       const session = await asSystem(async () => t.prepareImport(await exportTo(p.src, p.dir, [projectId], undefined, 'a.tabtab'), undefined))
       const spy = vi.spyOn(p.dst.env.db, 'prepare')
       // Async katman hazırlamayı kendi bağlı işleviyle yapar: o da sayılır.
-      const layer = vi.spyOn((asyncOf(p.dst.env.db) as unknown as { raw: { prepare: (sql: string) => unknown } }).raw, 'prepare')
+      const layer = vi.spyOn((p.dst.env.adb as unknown as { raw: { prepare: (sql: string) => unknown } }).raw, 'prepare')
       const run = async (action: 'new' | 'merge'): Promise<number> => {
         spy.mockClear()
         layer.mockClear()

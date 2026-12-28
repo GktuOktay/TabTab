@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { verifyChain } from '../../src/audit/verify.js'
 import { workerExecutor, type JobExecutor } from '../../src/jobs/worker.js'
 import { body, problem, workEnv, type WorkEnv } from '../work/env.js'
+import { inTx } from './helpers.js'
 
 // spec 0020 CB-4: GET /audit/verify ağır işi işçide (auditVerifyJob) çalıştırır; aynı gövde, TAM zincir, eşzamanlı çağrılar tek işe katılır.
 
@@ -10,11 +11,10 @@ afterEach(async () => w?.close())
 
 type Extra = Parameters<typeof workEnv>[1]
 const withExec = (exec: JobExecutor): Extra => ({ exec }) as unknown as Extra
-const rows = (n: number): void => {
-  w.env.db.transaction(() => {
-    for (let i = 0; i < n; i++) w.env.audit.append({ principal: { kind: 'ceo' }, action: 'bulk', recordType: 'issue', recordId: `i${i}`, summary: `s${i}` })
-  })()
-}
+const rows = (n: number): Promise<void> =>
+  inTx(w.env.adb, async () => {
+    for (let i = 0; i < n; i++) await w.env.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'bulk', recordType: 'issue', recordId: `i${i}`, summary: `s${i}` })
+  })
 
 describe('GET /audit/verify acceptedLosses (0021 CB-12)', () => {
   it('çapa klasörü ve toplayıcı klasörü işçiye geçer; kabul edilmiş kayıp işaretleri gövdeye aynen geçer', async () => {
@@ -40,7 +40,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
       return workerExecutor(job, dbPath, args)
     }
     w = await workEnv({}, withExec(exec))
-    rows(3000)
+    await rows(3000)
     let maxGap = 0
     let last = Date.now()
     const t = setInterval(() => {
@@ -64,7 +64,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
 
   it('bozuk zincir: ok:false ve aynı brokenAtSeq (tam zincir, artımlı kontrol noktası yok)', async () => {
     w = await workEnv({}, withExec(workerExecutor))
-    rows(20)
+    await rows(20)
     w.env.db.exec('DROP TRIGGER audit_no_update')
     w.env.db.prepare("UPDATE audit_event SET summary = 'kurcalandı' WHERE seq = 7").run()
     const v = body(await w.ceo('GET', '/audit/verify'))
@@ -81,7 +81,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
       return workerExecutor(job, dbPath, args)
     }
     w = await workEnv({}, withExec(exec))
-    rows(10)
+    await rows(10)
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const three = [w.ceo('GET', '/audit/verify'), w.ceo('GET', '/audit/verify'), w.ceo('GET', '/audit/verify')]
     await new Promise((r) => setTimeout(r, 50))
@@ -97,7 +97,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
   it('işçi 0 satır doğruladı ama veritabanında satır var: 503 verify_unavailable, asla ok:true', async () => {
     const exec: JobExecutor = async () => ({ chain: { ok: true, count: 0 }, anchors: null }) as never
     w = await workEnv({}, withExec(exec))
-    rows(5)
+    await rows(5)
     const r = await w.ceo('GET', '/audit/verify')
     expect(r.statusCode).toBe(503)
     expect(problem(r).code).toBe('verify_unavailable')
@@ -108,7 +108,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
     let count = 0
     const exec: JobExecutor = async () => ({ chain: { ok: true, count }, anchors: null }) as never
     w = await workEnv({}, withExec(exec))
-    rows(5)
+    await rows(5)
     const total = (w.env.db.prepare('SELECT COUNT(*) AS c FROM audit_event').get() as { c: number }).c
     count = total - 1
     expect((await w.ceo('GET', '/audit/verify')).statusCode).toBe(503)
@@ -123,7 +123,7 @@ describe('GET /audit/verify işçide (CB-4)', () => {
       return workerExecutor(job, dbPath, args)
     }
     w = await workEnv({}, withExec(exec))
-    rows(5)
+    await rows(5)
     const r = await w.ceo('GET', '/audit/verify')
     expect(r.statusCode).toBe(503)
     expect(problem(r).code).toBe('verify_unavailable')

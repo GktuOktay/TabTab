@@ -3,14 +3,13 @@ import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import { forbidden, notFound } from '../core/errors.js'
 import type { Uow, WriteCtx } from '../core/tx.js'
-import type { Async } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import type { AsyncDb } from '../db/async.js'
 import { assertProjectRowWritable, Scope } from '../core/scope.js'
 import type { WorkRepo } from './repo.js'
 import type { ProjectRow } from './rows.js'
 
 export interface WorkDeps {
-  db: Db
+  db: AsyncDb
   repo: WorkRepo
   uow: Uow
   clock: DomainClock
@@ -35,7 +34,7 @@ export function visibilityFor(p: Principal, requested: Visibility | undefined): 
  * - `{ read: true }`: okuma yolu; `scope`'un arşiv kipine uyar (varsayılan gizle: arşivli proje 404; CEO için `scope.withArchived()` ile açılır).
  * - `{ allowArchived: true }`: arşivli projeyi hata vermeden döndürür (yalnız arşivden çıkarma `PATCH` yolu).
  */
-export async function mustProjectAsync(repo: Async<WorkRepo>, scope: Scope, ref: string, opts: { read?: boolean; allowArchived?: boolean } = {}): Promise<ProjectRow> {
+export async function mustProjectAsync(repo: WorkRepo, scope: Scope, ref: string, opts: { read?: boolean; allowArchived?: boolean } = {}): Promise<ProjectRow> {
   return usableProject(await repo.projectByRef(opts.read ? scope : scope.forWriteGuard(), ref), opts)
 }
 
@@ -49,7 +48,7 @@ function usableProject(p: ProjectRow | null, opts: { read?: boolean; allowArchiv
  * Yazma koruması (K-2), `uow.write` içinde çağrılır. `target`: proje satırı (`archived_at` bilinir), kaydın `project_id`'si (string) ya da
  * `project_id` taşıyan kayıt satırı; `null` proje-siz kayıt geçer. Arşivliyse 409 `project_archived`. Kapsam kontrolü ÖNCE yapılır (kapsam dışı 404).
  */
-export async function guardProjectWriteAsync(repo: Async<WorkRepo>, target: ProjectRow | { project_id: string | null } | string | null): Promise<void> {
+export async function guardProjectWriteAsync(repo: WorkRepo, target: ProjectRow | { project_id: string | null } | string | null): Promise<void> {
   if (isProjectRow(target)) return assertProjectRowWritable(target)
   await repo.guardProjectWrite(projectIdOf(target))
 }

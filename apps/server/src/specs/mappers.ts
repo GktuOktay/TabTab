@@ -1,5 +1,4 @@
 import type { Scope } from '../core/scope.js'
-import type { Async } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
 import { gateIndependence } from '@tabtab/domain'
@@ -28,7 +27,7 @@ export interface SignatureView {
 /** API yöntemi: oturum imzası `proof_kind`'dan türetilir (korunan tabloda `method` CHECK'i genişletilemez). */
 export const signatureMethod = (s: Pick<SignatureRow, 'method' | 'proof_kind'>): 'session' | 'passkey' | 'demo' => (s.proof_kind === 'session' ? 'session' : s.method)
 
-export async function signatureView(repo: Async<SpecRepo>, agg: SpecAgg, s: SignatureRow): Promise<SignatureView> {
+export async function signatureView(repo: SpecRepo, agg: SpecAgg, s: SignatureRow): Promise<SignatureView> {
   const ver = agg.row.current_version === s.version_n ? agg.ver : await repo.versionOf(s.spec_id, s.version_n)
   // `signatureValid` = sürüm güncel && özet güncel gövdeyle eşit && WebAuthn kanıtı geçerli (§10.3).
   const fresh = s.revoked_at === null && s.version_n === agg.row.current_version && s.body_hash === agg.ver.body_hash
@@ -57,7 +56,7 @@ export function independenceOf(agg: SpecAgg) {
   return { gateTokens, gateAgents, ...gateIndependence({ authorTokenId: agg.ver.author_token_id, gateTokens }) }
 }
 
-export async function mapSpec(repo: Async<SpecRepo>, work: Async<WorkRepo>, scope: Scope, row: SpecRow) {
+export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row: SpecRow) {
   const agg = await loadAggAsync(repo, row)
   const { gateTokens, gateAgents, level, sharedGates } = independenceOf(agg)
   const history = agg.sigs.filter((s) => s.revoked_at !== null)

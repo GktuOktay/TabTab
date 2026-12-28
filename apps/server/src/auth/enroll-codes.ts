@@ -1,6 +1,5 @@
 import type { Clock as DomainClock } from '@tabtab/domain'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { safeEqual } from './crypto.js'
 import { codeHash, generateCode, normalizeCode } from './words.js'
 
@@ -12,13 +11,9 @@ export type CodePurpose = 'enroll' | 'recovery'
 
 export class EnrollCodeService {
   constructor(
-    private readonly conn: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
   ) {}
-
-  private get db(): AsyncDb {
-    return asyncOf(this.conn)
-  }
 
   /** Yeni kod üretir; aynı amaçtaki eski kullanılmamış kodlar geçersiz kılınır (aynı anda tek geçerli kod). */
   async issue(purpose: CodePurpose): Promise<{ code: string; expiresAt: string }> {

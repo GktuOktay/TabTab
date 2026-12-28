@@ -1,6 +1,5 @@
 import { canonicalJson, sha256Hex, type Clock as DomainClock } from '@tabtab/domain'
-import { asyncOf } from './db/async.js'
-import type { Db } from './db/connection.js'
+import type { AsyncDb } from './db/async.js'
 import { AppError } from './http/problem.js'
 
 // Idempotency kaydı, yalnız GİZLİ DÖNEN uçlar için (spec-0001 §8.1 matris son satırı, B-4): yanıt gövdesi ASLA saklanmaz
@@ -28,7 +27,7 @@ function refuse(found: unknown, requestHash: string): never {
 
 export class SecretIdempotency {
   constructor(
-    private readonly db: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
   ) {}
 
@@ -38,18 +37,10 @@ export class SecretIdempotency {
     return sha256Hex(canonicalJson({ method, path, body: rest }))
   }
 
-  /** Anahtar yeni ise kaydeder ve true döner; tekrar ise uygun hatayı fırlatır. Başlık yoksa çağrılmaz. */
-  begin(principalKey: string, key: string, requestHash: string): void {
-    assertKey(key)
-    const existing = this.db.prepare(SELECT_KEY).get(principalKey, key)
-    if (existing) refuse(existing, requestHash)
-    this.db.prepare(INSERT_KEY).run(principalKey, key, requestHash, this.clock.nowIso())
-  }
-
-  /** Önce ekler, 0 satırsa bugünkü red (spec-0031 Y1). Saklı gövde yoktur, hiçbir yanıt geri verilmez. */
+  /** Anahtar yeni ise kaydeder, tekrar ise uygun hatayı fırlatır (başlık yoksa çağrılmaz). Önce ekler (spec-0031 Y1); saklı gövde yoktur, hiçbir yanıt geri verilmez. */
   async beginAsync(principalKey: string, key: string, requestHash: string): Promise<void> {
     assertKey(key)
-    const db = asyncOf(this.db)
+    const db = this.db
     await db.tx(
       async () => {
         if ((await db.run(`${INSERT_KEY} ON CONFLICT DO NOTHING`, [principalKey, key, requestHash, this.clock.nowIso()])).changes === 1) return
@@ -59,15 +50,9 @@ export class SecretIdempotency {
     )
   }
 
-  /** Başarıda durumu işler (gövde yok); başarısızlıkta kaydı siler. */
-  finish(principalKey: string, key: string, status: number): void {
-    if (status >= 200 && status < 300) this.db.prepare(STORE_STATUS).run(status, principalKey, key)
-    else this.db.prepare(DELETE_KEY).run(principalKey, key)
-  }
-
-  /** Akış bir şey COMMIT ettiyse başarısız sonuç da durumuyla saklanır: yineleme `idempotent_replay_secret` alır (Ek G). */
+  /** Başarıda durum işlenir (gövde yok), başarısızlıkta kayıt silinir. Akış bir şey COMMIT ettiyse başarısız sonuç da durumuyla saklanır: yineleme `idempotent_replay_secret` alır (Ek G). */
   async finishAsync(principalKey: string, key: string, status: number): Promise<void> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const keep = (status >= 200 && status < 300) || db.hasCommitted()
     await db.tx(
       async () => {

@@ -1,5 +1,4 @@
-import { asyncOf } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import type { FileStore } from '../files/store.js'
 import { AUDIT_SELECT, REGISTRY } from './registry.js'
 import { BUNDLE_FORMAT, BUNDLE_FORMAT_VERSION, encodeValue, instanceId, localSchema, type Manifest } from './bundle.js'
@@ -16,7 +15,7 @@ export interface ExportProgress {
 }
 
 export interface ExportInput {
-  db: Db
+  db: AsyncDb
   store: FileStore
   appVersion: string
   nowIso: () => string
@@ -27,7 +26,7 @@ export interface ExportInput {
 }
 
 export async function buildBundle(i: ExportInput): Promise<Manifest> {
-  const db = asyncOf(i.db)
+  const db = i.db
   const all = i.projectIds === 'all'
   const ids = all ? (await db.all('SELECT id FROM project ORDER BY code') as Array<{ id: string }>).map((r) => r.id) : i.projectIds
   const params = { p: JSON.stringify(ids), all: all ? 1 : 0 }

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ulidIdGen } from '../ids.js'
-import { asyncOf } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { loadMigrationBundle } from '../db/migrate.js'
 
 // `.tabtab` paketi biçimi (spec-0008 §2). Zip: `manifest.json`, `records/<tablo>.jsonl`, `audit/events.jsonl`, `files/<sha256>`.
@@ -76,8 +75,8 @@ export function localSchema(): { level: number; tag: string } {
 }
 
 /** Örnek kimliği (`system_flag.instance_id`): ilk kullanımda üretilir, değişmez. */
-export async function instanceId(rawDb: Db, nowIso: () => string): Promise<string> {
-  const db = asyncOf(rawDb)
+export async function instanceId(rawDb: AsyncDb, nowIso: () => string): Promise<string> {
+  const db = rawDb
   const row = await db.get("SELECT value FROM system_flag WHERE key = 'instance_id'") as { value: string } | undefined
   if (row) return row.value
   const id = ulidIdGen(() => Date.now()).next('in')

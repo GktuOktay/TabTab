@@ -45,9 +45,9 @@ describe('JobRunner', () => {
     const clock = fakeClock()
     const dc = domainClock(clock)
     const ids = ulidIdGen(() => clock.now().getTime())
-    const notifications = new NotificationService(t.db, dc, ids)
+    const notifications = new NotificationService(t.adb, dc, ids)
     const { logger } = memoryLogger()
-    return { ...t, clock, notifications, runner: new JobRunner({ db: t.db, clock, domainClock: dc, ids, logger, notifications, jobs }) }
+    return { ...t, clock, notifications, runner: new JobRunner({ db: t.adb, clock, domainClock: dc, ids, logger, notifications, jobs }) }
   }
 
   it('tick yalnız zamanı gelen işleri çalıştırır ve job_run yazar', async () => {
@@ -76,7 +76,7 @@ describe('JobRunner', () => {
     const rows = m.db.prepare('SELECT job, result, detail FROM job_run ORDER BY job').all() as Array<{ job: string; result: string; detail: string }>
     expect(rows.map((r) => [r.job, r.result])).toEqual([['bad', 'failed'], ['boom', 'failed']])
     expect(JSON.parse(rows[1]!.detail)).toEqual({ error: 'patladı' })
-    const urgent = m.notifications.list({ kind: 'ceo' })
+    const urgent = await m.notifications.list({ kind: 'ceo' })
     expect(urgent).toHaveLength(2)
     expect(urgent.every((n) => n.urgent && n.visibility === 'internal')).toBe(true)
   })

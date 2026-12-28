@@ -7,9 +7,8 @@ import { pipeline } from 'node:stream/promises'
 import { ALLOWED_MIME, FILE_LIMITS, ProjectCode } from '@tabtab/api-contract'
 import { hashBody, type IdGen, type Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
-import type { Db } from '../db/connection.js'
 import { isProjectArchivedAsync } from '../core/scope.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
+import { type AsyncDb } from '../db/async.js'
 import { constraintError, foreignKeyViolations, inList, tableColumns } from '../db/dialect.js'
 import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
 import { detectFileType } from '../files/detect.js'
@@ -246,8 +245,8 @@ export interface Analysis {
   warnings: string[]
 }
 
-export async function suggestCode(rawDb: Db, base: string): Promise<string> {
-  const db = asyncOf(rawDb)
+export async function suggestCode(rawDb: AsyncDb, base: string): Promise<string> {
+  const db = rawDb
   const taken = (c: string): Promise<boolean> => codeTaken(db, c)
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
   const root = base.slice(0, 4)
@@ -256,8 +255,8 @@ export async function suggestCode(rawDb: Db, base: string): Promise<string> {
   return 'ZZZZZ'
 }
 
-export async function analyze(rawDb: Db, h: BundleHandle, groups: Group[], localInstanceId: string): Promise<Analysis> {
-  const db = asyncOf(rawDb)
+export async function analyze(rawDb: AsyncDb, h: BundleHandle, groups: Group[], localInstanceId: string): Promise<Analysis> {
+  const db = rawDb
   const local = localSchema()
   const out: GroupAnalysis[] = []
   for (const g of groups) {
@@ -350,7 +349,7 @@ export interface GroupResult {
 }
 
 export interface ApplyEnv {
-  db: Db
+  db: AsyncDb
   audit: AuditService
   ids: IdGen
   store: FileStore
@@ -385,8 +384,8 @@ async function identityOf(db: AsyncDb, spec: TableSpec): Promise<string[]> {
 
 const stable = (r: Row, skip: ReadonlySet<string>): string => JSON.stringify(Object.keys(r).filter((k) => !skip.has(k)).sort().map((k) => [k, Buffer.isBuffer(r[k]) ? (r[k] as Buffer).toString('base64') : r[k]]))
 
-export async function validateMappings(rawDb: Db, mappings: Mapping[], analysis: Analysis, opts: ApplyOptions): Promise<Map<string, Mapping>> {
-  const db = asyncOf(rawDb)
+export async function validateMappings(rawDb: AsyncDb, mappings: Mapping[], analysis: Analysis, opts: ApplyOptions): Promise<Map<string, Mapping>> {
+  const db = rawDb
   const out = new Map<string, Mapping>()
   const usedCodes = new Set<string>()
   for (const g of analysis.groups) {
@@ -486,7 +485,7 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
 const SOFT = (spec: TableSpec): ReadonlySet<string> => new Set(spec.softJson ?? [])
 
 async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'>> {
-  const db = asyncOf(env.db)
+  const db = env.db
   const mode = m.action as 'merge' | 'new'
   const isNew = mode === 'new'
   const oldCode = g.code
@@ -647,7 +646,7 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
 }
 
 async function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: Row, raw: Row, sigHash: Map<string, string>, bump: (m: Record<string, number>, t: string) => void, res: { inserted: Record<string, number>; keptLocal: number; same: number }, isNew: boolean): Promise<void> {
-  const db = asyncOf(env.db)
+  const db = env.db
   const specId = String(row.spec_id)
   const vn = Number(row.version_n)
   // Gövde özeti: imza, aynı spec sürümünün özetine bağlı kalmalı.
@@ -705,7 +704,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
     env.onProgress?.(done, todo.length, `${g.code ?? 'Proje dışı kayıtlar'} aktarılıyor`)
     const created = new Set<string>()
     let applied = false
-    const db = asyncOf(env.db)
+    const db = env.db
     // Grubun tüm özetleri (tekrarsız) `has` denetiminden ÖNCE tutulur, COMMIT/ROLLBACK ve silme kararından sonra bırakılır.
     const held = [...new Set((g.rows.get('file') ?? []).map((r) => String(r.sha256)))]
     for (const sha of held) env.store.hold(sha)

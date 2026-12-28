@@ -3,8 +3,7 @@ import type { UpdateRecordInput } from '@tabtab/api-contract'
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Config } from '../config.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import { GitRepo, type UpdateRunRow } from '../git/repo.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
@@ -16,7 +15,7 @@ import { COSIGN_ISSUER, TAG_REF_PATTERN, WORKFLOW_PATH } from './policy.js'
 const MAINTENANCE = 'maintenance'
 
 export interface UpdateDeps {
-  db: Db
+  db: AsyncDb
   config: Config
   clock: DomainClock
   ids: IdGen
@@ -43,12 +42,8 @@ export class UpdateService {
     this.repo = new GitRepo(d.db)
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get rows(): Async<GitRepo> {
-    return asAsync(this.repo)
+  private get rows(): GitRepo {
+    return this.repo
   }
 
   async isMaintenance(): Promise<boolean> {
@@ -62,14 +57,14 @@ export class UpdateService {
 
   async setMaintenance(on: boolean): Promise<void> {
     const now = this.d.clock.nowIso()
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.rows.setFlag(MAINTENANCE, on ? now : null, now)
       await this.d.audit.appendAsync({ principal: { kind: 'system', job: 'updater' }, via: 'cli', action: 'setMaintenance', recordType: 'system', recordId: 'maintenance', summary: `Bakım kipi ${on ? 'açıldı' : 'kapandı'}`, payload: { on } })
     })
   }
 
   async status() {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const runs = (await this.rows.updateRuns(10)).map(mapRun)
       return {
         current: { version: this.d.config.version, commit: this.d.config.commit, migration: await this.rows.lastMigration() },
@@ -84,7 +79,7 @@ export class UpdateService {
   /** Host güncelleyicisinin nihai kaydı (CLI). Denetim satırı + durum başarısızsa acil bildirim. */
   async record(input: z.infer<typeof UpdateRecordInput>): Promise<string> {
     const id = this.d.ids.next('ur')
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.rows.insertUpdateRun({ id, started_at: input.startedAt, finished_at: input.finishedAt, from_version: input.fromVersion, to_version: input.toVersion, image_digest: input.imageDigest, status: input.status, reason: input.reason, steps_json: JSON.stringify(input.steps), backup_file: input.backupFile })
       await this.d.audit.appendAsync({ principal: { kind: 'system', job: 'updater' }, via: 'cli', action: 'recordUpdate', recordType: 'system', recordId: id, summary: `Güncelleme ${input.status}: ${input.fromVersion} -> ${input.toVersion}`, payload: { status: input.status, imageDigest: input.imageDigest } }, { anchor: true })
       const ok = input.status === 'succeeded'

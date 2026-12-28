@@ -111,7 +111,7 @@ describe('spec 0031 Ek D: lint kuralları', { timeout: 60_000 }, () => {
   })
 
   it('src/mcp `**/db/*` import yasağı sürer (E-2)', async () => {
-    const [r] = await eslint.lintText("import { asyncOf } from '../db/async.js'\nexport const a = asyncOf\n", { filePath: root + 'src/mcp/route.ts' })
+    const [r] = await eslint.lintText("import { runInContext } from '../db/async.js'\nexport const a = runInContext\n", { filePath: root + 'src/mcp/route.ts' })
     expect(r!.messages.map((m) => m.ruleId)).toContain('no-restricted-imports')
   })
 

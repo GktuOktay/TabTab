@@ -3,7 +3,6 @@ import { CompleteExpectationInput, CountersQuery, CreateExpectationInput, Notify
 import { normalizePrefs } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -15,7 +14,7 @@ import { VISIBILITY_TABLES, type NodeType, type VisibilityType } from './repo.js
 const NODE_TYPES: Record<string, NodeType> = { question: 'question', questions: 'question', decision: 'decision', decisions: 'decision', spec: 'spec', specs: 'spec', issue: 'issue', issues: 'issue' }
 
 export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const misc = asAsync(deps.services.misc)
+  const misc = deps.services.misc
 
   /* ----- beklenenler ----- */
   app.get('/expectations', { config: READ('expectation') }, async (request) => {
@@ -60,7 +59,7 @@ export function registerMiscRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.get('/notification-external', { config: { action: 'readExternalNotify', recordType: 'notification' } }, async (_request, reply) => {
     reply.header('cache-control', 'no-store')
-    return await misc.externalStatus()
+    return misc.externalStatus()
   })
 
   app.post('/notification-external/test', { config: { action: 'testExternalNotify', recordType: 'notification' } }, async (request, reply) => audited(reply, await misc.sendExternalTest(writeCtx(request))))

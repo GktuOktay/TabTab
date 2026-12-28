@@ -7,7 +7,6 @@ import { sessionCandidates, tooManySessionValues } from '../auth/session-cookie.
 import type { SessionInfo } from '../auth/sessions.js'
 import { registerAuthRoutes } from '../auth/routes.js'
 import { principalKeyOf, registerIdempotency } from '../core/idempotency.js'
-import { asAsync } from '../db/async.js'
 import { declareAuthority, deniedInQueue, recheckAuthority, runInContext } from '../core/tx.js'
 import { generateContract } from '../mcp/contract.js'
 import { registerApprovalRoutes } from '../approvals/routes.js'
@@ -90,10 +89,10 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   await app.register(fastifyCookie)
   app.decorateRequest('principal', null)
   app.decorateRequest('session', null)
-  const agents = asAsync(s.agents)
-  const sessions = asAsync(s.sessions)
-  const updates = asAsync(s.updates)
-  const audit = asAsync(s.audit)
+  const agents = s.agents
+  const sessions = s.sessions
+  const updates = s.updates
+  const audit = s.audit
 
   const limit = rateLimiters(app)
   const ceoLimit = limit.make({ name: 'ceo', max: config.ceoRatePerMin, windowMs: 60_000 })
@@ -173,7 +172,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     }
     if (isUnsafe(request.method) && request.session && request.routeOptions.config.csrf !== false) {
       const t = request.headers['x-csrf-token']
-      if (!(await sessions.verifyCsrf(request.session, typeof t === 'string' ? t : undefined))) {
+      if (!sessions.verifyCsrf(request.session, typeof t === 'string' ? t : undefined)) {
         request.log.warn({ route }, 'csrf rejected')
         throw new AppError(403, 'csrf', 'CSRF rejected', 'The X-CSRF-Token header is missing or invalid.')
       }

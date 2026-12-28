@@ -15,6 +15,7 @@ import { BackupService } from '../../src/backup/service.js'
 import { domainClock } from '../../src/clock.js'
 import { dbReadyCheck } from '../../src/db/ready.js'
 import { openDatabase, type Db } from '../../src/db/connection.js'
+import type { AsyncDb } from '../../src/db/async.js'
 import { migrate } from '../../src/db/migrate.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { runInline } from '../../src/jobs/worker.js'
@@ -24,6 +25,8 @@ import { ADMIN, identityEnv, type Env, type Session } from '../auth/env.js'
 import { FakeAuthenticator } from '../auth/fake-authenticator.js'
 import { asSystem, memoryLogger } from '../helpers.js'
 import { FakeAge } from './fake-age.js'
+import { inTx } from '../audit/helpers.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 
 // Spec 0024: geri yükleme, kapatılmış erişimi geri açmaz. Gerçek SQLite + HTTP `inject`; yalnız uydurma veri.
 // Akış: veri hazırla → yedek al → canlıda kapat/değiştir → geri yükle → geri yüklenen veritabanında HTTP ile dene.
@@ -53,19 +56,20 @@ const run = (path: string, q: string, ...args: unknown[]): void => sql(path, (db
 const rows = (path: string, q: string, ...args: unknown[]): Array<Record<string, unknown>> => sql(path, (db) => db.prepare(q).all(...args) as Array<Record<string, unknown>>)
 const row = (path: string, q: string, ...args: unknown[]): Record<string, unknown> | undefined => rows(path, q, ...args)[0]
 /** Tek bir denetim satırı (servis işlem ister). */
-const record = (db: Db, audit: AuditService, recordId: string): void =>
-  db.transaction(() => void audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId, summary: recordId }))()
+const record = (adb: AsyncDb, audit: AuditService, recordId: string): Promise<void> =>
+  inTx(adb, async () => void await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId, summary: recordId }))
 
 /** Geri yüklenen veritabanı üzerinde yeni sunucu. */
 function serve(env: Env, path = env.path) {
   const db = openDatabase(path)
+  const adb = new SqliteAsyncDb(db)
   const clock = env.clock
   const dclock = domainClock(clock)
   const ids = ulidIdGen(() => clock.now().getTime())
   const mem = memoryLogger()
-  const audit = new AuditService({ db, clock: dclock, ids, spool: new MemoryAnchorSpool() })
-  const notifications = new NotificationService(db, dclock, ids)
-  const services = createServices({ db, config: env.config, clock: dclock, ids, logger: mem.logger, audit, notifications })
+  const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new MemoryAnchorSpool() })
+  const notifications = new NotificationService(adb, dclock, ids)
+  const services = createServices({ db, adb, config: env.config, clock: dclock, ids, logger: mem.logger, audit, notifications })
   const app: FastifyInstance = buildApp({ config: env.config, logger: mem.logger, clock, services, readyChecks: [dbReadyCheck(db, clock)] })
   cleanups.push(async () => {
     await app.close()
@@ -126,7 +130,7 @@ async function world() {
 
   /** Yedeği alır ve o anki son denetim satırını çapa günlüğüne yazar. */
   const backup = async (): Promise<string> => {
-    record(env.db, env.audit, 'x')
+    await record(env.adb, env.audit, 'x')
     file = (await new BackupService({ dbPath: env.path, backupDir, clock: env.clock, encryptor: age, exec: runInline }).run()).file
     anchor()
     return file
@@ -264,13 +268,17 @@ describe('spec 0024: token ve ajanlar', () => {
     ['çapa klasörü boş', (w) => rmSync(join(w.anchors, '2026-11-18.log'))],
     [
       'yedekle ortak denetim kaydı yok',
-      (w) => {
+      async (w) => {
         // Aynı token satırlarını taşıyan ama başka bir zincire sahip veritabanı.
-        sql(w.env.path, (db) => {
+        const db = openDatabase(w.env.path)
+        const adb = new SqliteAsyncDb(db)
+        try {
           db.exec('DROP TRIGGER audit_no_delete')
           db.exec('DELETE FROM audit_anchor; DELETE FROM audit_event')
-          record(db, new AuditService({ db, clock: domainClock(w.env.clock), ids: ulidIdGen(() => w.env.clock.now().getTime()) }), 'y')
-        })
+          await record(adb, new AuditService({ db: adb, clock: domainClock(w.env.clock), ids: ulidIdGen(() => w.env.clock.now().getTime()) }), 'y')
+        } finally {
+          db.close()
+        }
         w.anchor()
       },
     ],
@@ -555,7 +563,7 @@ describe('spec 0024: kesinti ve onay bekleme (AC-10)', () => {
     await asSystem(() => w.env.services.codes.issue('enroll'))
     await w.backup()
     run(w.env.path, 'UPDATE agent_token SET revoked_at = ? WHERE id = ?', LATER, t.id)
-    record(w.env.db, w.env.audit, 'z')
+    await record(w.env.adb, w.env.audit, 'z')
     w.env.db.close()
     const spoolDir = join(w.env.dir, 'spool')
     mkdirSync(spoolDir)

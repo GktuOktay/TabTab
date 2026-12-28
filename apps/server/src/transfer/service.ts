@@ -5,8 +5,7 @@ import type { Logger } from 'pino'
 import type { Clock, IdGen, Principal } from '@tabtab/domain'
 import type { AuditService } from '../audit/service.js'
 import type { Config } from '../config.js'
-import { asyncOf, type AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { type AsyncDb } from '../db/async.js'
 import type { FileStore } from '../files/store.js'
 import { buildBundle, type ExportProgress } from './exporter.js'
 import { analyze, applyBundle, INSTANCE_GROUP, loadRows, openBundle, partition, validateMappings, verifyBundle, type Analysis, type ApplyOptions, type BundleHandle, type GroupResult, type Mapping } from './importer.js'
@@ -66,7 +65,7 @@ interface ImportSession {
 }
 
 export interface TransferDeps {
-  db: Db
+  db: AsyncDb
   config: Config
   clock: Clock
   ids: IdGen
@@ -101,10 +100,6 @@ export class TransferService {
 
   constructor(private readonly d: TransferDeps) {
     this.sweepDisk()
-  }
-
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
   }
 
   get dir(): string {
@@ -177,7 +172,7 @@ export class TransferService {
     if (refs === 'all') return 'all'
     const out: string[] = []
     for (const r of refs) {
-      const row = await this.db.get('SELECT id FROM project WHERE id = ? OR code = ?', [r, r]) as { id: string } | undefined
+      const row = await this.d.db.get('SELECT id FROM project WHERE id = ? OR code = ?', [r, r]) as { id: string } | undefined
       if (!row) throw new TransferError('not_found', `Proje bulunamadı: ${r}`)
       if (!out.includes(row.id)) out.push(row.id)
     }
@@ -211,7 +206,7 @@ export class TransferService {
   private async auditExport(m: Manifest, bytes: number, encrypted: boolean, actor: ActorCtx): Promise<void> {
     const one = m.scope === 'projects' && m.projects.length === 1
     // Paket dosyası yazıldı: denetim kaydı sırada uzun bekler.
-    await this.db.tx(async () => {
+    await this.d.db.tx(async () => {
       await this.d.audit.appendAsync({
         principal: actor.principal,
         via: actor.via,

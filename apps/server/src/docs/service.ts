@@ -18,7 +18,6 @@ import { DOC_TEMPLATES } from './templates.js'
 import { composeToTopology } from './compose-import.js'
 import { DIAGRAM_TEMPLATES } from './topology-templates.js'
 import { drawioToDiagram } from './drawio-import.js'
-import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import type { QuestionRepo } from '../questions/repo.js'
 import { DocsRepo, type CommentRow, type DiagramRow, type DocumentRow, type Kind, type PinRow, type ProposalRow, type VersionRow } from './repo.js'
@@ -152,20 +151,16 @@ export class DocsService {
 
   private scope = (p: Principal): Scope => Scope.of(p)
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
+  private get store(): DocsRepo {
+    return this.docs
   }
 
-  private get store(): Async<DocsRepo> {
-    return asAsync(this.docs)
+  private get repo(): WorkRepo {
+    return this.d.repo
   }
 
-  private get repo(): Async<WorkRepo> {
-    return asAsync(this.d.repo)
-  }
-
-  private get questions(): Async<QuestionRepo> {
-    return asAsync(this.d.questions)
+  private get questions(): QuestionRepo {
+    return this.d.questions
   }
 
   private async docView(s: Scope, r: DocumentRow): Promise<DocumentView> {
@@ -230,7 +225,7 @@ export class DocsService {
   /* ===================== belge: okuma ===================== */
 
   async listDocuments(p: Principal, q: { project?: string[] | undefined; kind?: string[] | undefined; status?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<DocumentView>> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor, 1)
       const { scope, ids } = await namedScopeAsync(this.repo, p, q.project)
       const page = await this.store.listDocuments(scope, { ...q, projects: ids })
@@ -239,7 +234,7 @@ export class DocsService {
   }
 
   async getDocument(p: Principal, ref: string): Promise<{ row: DocumentRow; body: DocumentView & { body: string; bodyHash: string } }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       const v = (await this.store.versionOf('document', row.id, row.current_version))!
       return { row, body: { ...await this.docView(this.scope(p), row), body: v.body, bodyHash: v.body_hash } }
@@ -247,14 +242,14 @@ export class DocsService {
   }
 
   async documentVersions(p: Principal, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       return (await this.store.versionsOf('document', row.id)).map((v) => ({ n: v.n, format: v.format!, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at }))
     })
   }
 
   async documentVersion(p: Principal, ref: string, n: number) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       const v = await this.store.versionOf('document', row.id, n)
       if (!v) throw notFound()
@@ -263,7 +258,7 @@ export class DocsService {
   }
 
   async documentDiff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       const to = await this.store.versionOf('document', row.id, q.to ?? row.current_version)
       if (!to) throw notFound()
@@ -277,13 +272,13 @@ export class DocsService {
 
   /** WP-5: bu belgeye `[[anahtar]]` ya da `[[başlık]]` ile bağlanan (görünür) belgeler. */
   async backlinks(p: Principal, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       const scope = this.scope(p).withArchived() // CEO: arşivli projedeki kaynak belge `archived:true` ile; ajan/müşteri: düşer
       const out: Array<{ id: string; key: string; title: string; kind: DocumentRow['kind']; projectId: string; label: string; archived?: true }> = []
       for (const s of await this.store.linkSources([...new Set([normLink(row.key), normLink(row.title)])], row.id)) {
         const src = await this.store.documentByRef(scope, s.document_id)
-        if (src) out.push({ id: src.id, key: src.key, title: src.title, kind: src.kind, projectId: src.project_id, label: s.label, ...(await isProjectArchivedAsync(this.db, src.project_id) ? { archived: true as const } : {}) })
+        if (src) out.push({ id: src.id, key: src.key, title: src.title, kind: src.kind, projectId: src.project_id, label: s.label, ...(await isProjectArchivedAsync(this.d.db, src.project_id) ? { archived: true as const } : {}) })
       }
       return out.sort((a, b) => a.key.localeCompare(b.key))
     })
@@ -294,7 +289,7 @@ export class DocsService {
    * (yalnız belgenin kendi projesi, yalnız çözülmeyen hedef kaldıysa). Görünürlük `Scope` ile; göremeyen için çözülmeyen ile aynı (yok).
    */
   async links(p: Principal, ref: string): Promise<{ items: Array<{ target: string; kind: 'doc' | 'issue' | 'spec'; id: string; key: string; title: string }> }> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref) // CEO arşivli projedeki belgeyi açar; hedefler aşağıda `hide` kapsamıyla çözülür
       if (row.format !== 'markdown') return { items: [] }
       const v = await this.store.versionOf('document', row.id, row.current_version)
@@ -474,7 +469,7 @@ export class DocsService {
   /* ===================== belge: öneri ===================== */
 
   async proposals(p: Principal, kind: Kind, ref: string): Promise<ProposalView[]> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const rec = kind === 'document' ? await this.mustDoc(p, ref) : await this.mustDiagram(p, ref)
       const cur = rec.current_version
       const id = rec.id
@@ -504,7 +499,7 @@ export class DocsService {
     const row: ProposalRow = { id: this.d.ids.next('pr'), record_type: kind, record_id: recordId, base_version: base, body, summary, status: 'pending', source, source_sha: sourceSha, by, at: this.nowIso(), decided_at: null, decided_version: null }
     await this.store.insertProposal(row)
     await tx.audit({ action: kind === 'document' ? 'proposeDocChange' : 'proposeDiagramChange', recordType: kind, recordId, ...auditDiff(null, { proposalId: row.id, baseVersion: base, bytes: body.length, source }), summary: `${key} için öneri (${source})` })
-    this.d.notifications.notify({ event: 'info', title: `Değişiklik önerisi: ${key}`, meta: `${by} · ${source === 'repo' ? 'repo çakışması' : 'öneri'}`, projectId, record: { type: kind, id: recordId, visibility }, toPath: kind === 'document' ? `/belgeler/${recordId}` : '/mimari', internalTitle: true })
+    await this.d.notifications.notifyAsync({ event: 'info', title: `Değişiklik önerisi: ${key}`, meta: `${by} · ${source === 'repo' ? 'repo çakışması' : 'öneri'}`, projectId, record: { type: kind, id: recordId, visibility }, toPath: kind === 'document' ? `/belgeler/${recordId}` : '/mimari', internalTitle: true })
     return row
   }
 
@@ -636,7 +631,7 @@ export class DocsService {
   /* ===================== yorum ===================== */
 
   async comments(p: Principal, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDoc(p, ref)
       return (await this.store.commentsOf(this.scope(p), row.id)).map((c) => ({ id: c.id, documentId: c.document_id, author: c.author, text: c.text, at: c.at, visibility: c.visibility }))
     })
@@ -681,7 +676,7 @@ export class DocsService {
   }
 
   async listDiagrams(p: Principal, q: { project?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       assertCursorShape(q.cursor, 1)
       const { scope, ids } = await namedScopeAsync(this.repo, p, q.project)
       const page = await this.store.listDiagrams(scope, { ...q, projects: ids })
@@ -697,21 +692,21 @@ export class DocsService {
   }
 
   async getDiagram(p: Principal, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDiagram(p, ref)
       return { row, body: await this.diagramView(this.scope(p), row, (await this.store.versionOf('diagram', row.id, row.current_version))!) }
     })
   }
 
   async diagramVersions(p: Principal, ref: string) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDiagram(p, ref)
       return (await this.store.versionsOf('diagram', row.id)).map((v) => ({ n: v.n, bodyHash: v.body_hash, summary: v.summary, author: v.author, source: v.source, createdAt: v.created_at }))
     })
   }
 
   async diagramVersion(p: Principal, ref: string, n: number) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDiagram(p, ref)
       const v = await this.store.versionOf('diagram', row.id, n)
       if (!v) throw notFound()
@@ -720,7 +715,7 @@ export class DocsService {
   }
 
   async diagramDiff(p: Principal, ref: string, q: { from?: number | undefined; to?: number | undefined }) {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       const row = await this.mustDiagram(p, ref)
       const to = await this.store.versionOf('diagram', row.id, q.to ?? row.current_version)
       if (!to) throw notFound()
@@ -795,7 +790,7 @@ export class DocsService {
   }
 
   async pins(p: Principal, ref: string): Promise<PinRow[]> {
-    return this.db.readTx(async () => {
+    return this.d.db.readTx(async () => {
       return await this.store.pinsOf((await this.mustDiagram(p, ref)).id)
     })
   }

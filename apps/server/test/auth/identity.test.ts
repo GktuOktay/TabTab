@@ -98,7 +98,7 @@ describe('KA-2 ilk kayıt ve kurtarma', () => {
     expect((await env.req('DELETE', '/me/recovery-review', { session: s2 })).statusCode).toBe(204)
     expect((await env.req('GET', '/me', { session: s2 })).json()).toEqual({ kind: 'ceo', customerView: false, csrfToken: expect.any(String) })
     expect(env.auditRows("action='recoveryUsed'")).toHaveLength(1)
-    expect(env.notifications.list({ kind: 'ceo' }).find((n) => n.title.includes('Kurtarma'))).toMatchObject({ urgent: true })
+    expect((await env.notifications.list({ kind: 'ceo' })).find((n) => n.title.includes('Kurtarma'))).toMatchObject({ urgent: true })
     // kurtarma kodu tek kullanım
     expect((await env.req('POST', '/auth/register/options', { body: { recoveryCode: code } })).statusCode).toBe(401)
   })
@@ -228,7 +228,7 @@ describe('KA-6 (giriş kısmı) assertion doğrulaması, B-16', () => {
     const r = await env.req('POST', '/auth/login/verify', { body: { nonce: o.nonce, assertion: auth.assertion(o.options.challenge, { counter: 1 }) } })
     expect(r.statusCode).toBe(422)
     expect(problem(r).code).toBe('assertion_invalid')
-    expect(env.notifications.list({ kind: 'ceo' }).some((n) => n.urgent && n.title.includes('sayacı'))).toBe(true)
+    expect((await env.notifications.list({ kind: 'ceo' })).some((n) => n.urgent && n.title.includes('sayacı'))).toBe(true)
     // kayıtlı sayaç korunur
     expect(env.db.prepare('SELECT sign_count FROM webauthn_credential').get()).toEqual({ sign_count: 2 })
   })

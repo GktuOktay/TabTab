@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { formatEtag, MCP_TOOL_CATALOG } from '@tabtab/api-contract'
 import { BackupService } from '../../src/backup/service.js'
 import { domainClock } from '../../src/clock.js'
-import { asyncOf, type SqliteAsyncDb } from '../../src/db/async.js'
+import { type SqliteAsyncDb } from '../../src/db/async.js'
 import { JobRunner } from '../../src/jobs/runner.js'
 import { standardJobs, type StandardJobsDeps } from '../../src/jobs/standard.js'
 import { ulidIdGen } from '../../src/ids.js'
@@ -36,7 +36,7 @@ afterAll(async () => {
 })
 
 const refused = (): { no_authority: number; authority_misuse: number } => {
-  const { counts } = asyncOf(W.w.env.db) as SqliteAsyncDb
+  const { counts } = W.w.env.adb as SqliteAsyncDb
   return { no_authority: counts.no_authority ?? 0, authority_misuse: counts.authority_misuse ?? 0 }
 }
 const NONE = { no_authority: 0, authority_misuse: 0 }
@@ -97,7 +97,7 @@ describe('yetki bildirimi: rota, MCP aracı, iş', () => {
       digest: { service: env.services.digest, ...env.config.digest },
     }
     const jobs = standardJobs(deps)
-    const runner = new JobRunner({ db: env.db, clock: env.clock, domainClock: domainClock(env.clock), ids: ulidIdGen(() => env.clock.now().getTime()), logger: env.logs.logger, notifications: env.notifications, jobs })
+    const runner = new JobRunner({ db: env.adb, clock: env.clock, domainClock: domainClock(env.clock), ids: ulidIdGen(() => env.clock.now().getTime()), logger: env.logs.logger, notifications: env.notifications, jobs })
     for (const j of jobs) {
       expect(await runner.runJob(j.name), j.name).not.toBeNull()
       expect(refused(), j.name).toEqual(NONE)

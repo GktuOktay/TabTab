@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { AppError } from '../../src/http/problem.js'
-import { ARCHIVED_PROJECT_IDS_SQL, Scope, assertProjectRowWritable, assertProjectWritable, isProjectArchived, notArchivedSql } from '../../src/core/scope.js'
+import { ARCHIVED_PROJECT_IDS_SQL, Scope, assertProjectRowWritable, assertProjectWritableAsync, isProjectArchivedAsync, notArchivedSql } from '../../src/core/scope.js'
 import { workEnv, type WorkEnv } from '../work/env.js'
 
 // spec-0018 K-1: arşiv süzgeci Scope içinde, varsayılan gizle.
@@ -136,12 +136,12 @@ describe('K-1 SQL davranışı ve proje_id ile yazma koruması (gerçek SQLite)'
     const pw = Scope.of(CEO).where({ project: 'p.id', code: 'p.code' }, { isProject: true })
     expect((w.env.db.prepare(`SELECT p.code FROM project p WHERE ${pw.sql}`).all(...pw.params) as Array<{ code: string }>).map((x) => x.code)).toEqual(['SR'])
 
-    expect(isProjectArchived(w.env.db, gone.id)).toBe(true)
-    expect(isProjectArchived(w.env.db, live.id)).toBe(false)
-    expect(isProjectArchived(w.env.db, null)).toBe(false)
-    expect(isProjectArchived(w.env.db, 'yok')).toBe(false)
-    expect(() => assertProjectWritable(w.env.db, live.id)).not.toThrow()
-    expect(() => assertProjectWritable(w.env.db, null)).not.toThrow()
-    expect(() => assertProjectWritable(w.env.db, gone.id)).toThrow(AppError)
+    expect(await isProjectArchivedAsync(w.env.adb, gone.id)).toBe(true)
+    expect(await isProjectArchivedAsync(w.env.adb, live.id)).toBe(false)
+    expect(await isProjectArchivedAsync(w.env.adb, null)).toBe(false)
+    expect(await isProjectArchivedAsync(w.env.adb, 'yok')).toBe(false)
+    await expect(assertProjectWritableAsync(w.env.adb, live.id)).resolves.toBeUndefined()
+    await expect(assertProjectWritableAsync(w.env.adb, null)).resolves.toBeUndefined()
+    await expect(assertProjectWritableAsync(w.env.adb, gone.id)).rejects.toThrow(AppError)
   })
 })

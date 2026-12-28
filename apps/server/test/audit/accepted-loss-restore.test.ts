@@ -23,6 +23,8 @@ import { runInline } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { memoryLogger } from '../helpers.js'
+import { inTx, readTail } from './helpers.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 
 // CB-10 / CB-11 uçtan uca: gerçek BackupService, restoreBackup, dosya spool'u ve GERÇEK toplayıcı betiği (`--once`). Uydurma veri.
 
@@ -71,8 +73,18 @@ function world() {
   const age = new FakeAge()
   const withDb = <T>(f: (db: Db, audit: AuditService) => T): T => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      return f(db, new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
+      return f(db, new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
+    } finally {
+      db.close()
+    }
+  }
+  const withDbAsync = async <T>(f: (db: Db, audit: AuditService) => Promise<T>): Promise<T> => {
+    const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
+    try {
+      return await f(db, new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
     } finally {
       db.close()
     }
@@ -80,16 +92,23 @@ function world() {
   const boot = openDatabase(p.db)
   migrate(boot)
   boot.close()
-  const write = (n: number, tag = 's'): void =>
-    withDb((db, audit) =>
-      db.transaction(() => {
-        for (let i = 0; i < n; i++) audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
-      })(),
-    )
+  const write = async (n: number, tag = 's'): Promise<void> => {
+    const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
+    try {
+      const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
+      await inTx(adb, async () => {
+        for (let i = 0; i < n; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
+      })
+    } finally {
+      db.close()
+    }
+  }
   const anchor = async (): Promise<void> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      await asSystem(() => new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
+      await asSystem(() => new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
     } finally {
       db.close()
     }
@@ -114,9 +133,10 @@ function world() {
   /** Sunucunun doğrulama işi (gerçek JobRunner) + `/readyz` `auditChain`. */
   const check = async (job = JOB_AUDIT_FULL): Promise<{ job: string; ready: boolean }> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      const audit = new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
-      const r = new JobRunner({ db, clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(db, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
+      const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
+      const r = new JobRunner({ db: adb, clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(adb, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
       const rec = await r.runJob(job)
       return { job: rec!.result!, ready: (await auditChainReadyCheck(db).run()).ok }
     } finally {
@@ -124,7 +144,7 @@ function world() {
     }
   }
   const losses = () => withDb((db) => verifyAnchors(db, p.anchors, { spoolDir: p.spool }).acceptedLosses)
-  const tail = (): number => withDb((_d, a) => a.tail()?.seq ?? 0)
+  const tail = (): number => withDb((db) => readTail(db)?.seq ?? 0)
   const log = () => readAnchorLog(p.anchors).lines
   /** `from`..son satırları içerik değiştirip zinciri yeniden kurar (DB'ye yazabilen saldırgan). */
   const rewrite = (from: number, to = Number.MAX_SAFE_INTEGER, at?: string): void =>
@@ -146,7 +166,7 @@ function world() {
       db.prepare('DELETE FROM audit_event WHERE seq > ?').run(after)
     })
   const atOf = (seq: number): string => withDb((db) => (db.prepare('SELECT at FROM audit_event WHERE seq = ?').get(seq) as { at: string }).at)
-  return { dir, p, age, withDb, write, anchor, collect, backup, deps, restore, check, losses, tail, log, rewrite, cut, atOf }
+  return { dir, p, age, withDb, withDbAsync, write, anchor, collect, backup, deps, restore, check, losses, tail, log, rewrite, cut, atOf }
 }
 type World = ReturnType<typeof world>
 const OK = { job: 'ok', ready: true }
@@ -155,7 +175,7 @@ const ALARM = { job: 'failed', ready: false }
 /** Yedek seq 0, çapa seq 1 (CB-10'un çıkış durumu). */
 async function lossy(w: World, kind: 'full' | 'db' = 'full'): Promise<string> {
   const b = await w.backup(kind)
-  w.write(1)
+  await w.write(1)
   await w.anchor()
   w.collect()
   return b
@@ -178,7 +198,7 @@ describe('CB-10 kayıplı geri yükleme sonrası', () => {
     const b = await lossy(w, kind)
     await w.restore(b, { acceptLoss: true })
     w.collect()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const later = await w.backup(kind)
@@ -207,21 +227,21 @@ function killAt(w: World, file: string, step: string, flags: { acceptLoss?: bool
 describe('CB-10 devam eden hayat', () => {
   it('seq eski tepenin altındayken ve geçtikten sonra: alarm yok, o anki yedek yüklenir', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(8)
+    await w.write(8)
     await w.anchor()
     w.collect()
     expect(await w.restore(b)).toMatchObject({ status: 'needs_confirmation', lost: 8, anchorSeq: 10, unproven: false })
     expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ lost: 8, marker: { base: 2, top: 10, unproven: false } })
     w.collect()
-    w.write(2) // seq 5 < 10
+    await w.write(2) // seq 5 < 10
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
     const below = await w.backup()
-    w.write(9) // seq 14 > 10
+    await w.write(9) // seq 14 > 10
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -236,20 +256,20 @@ describe('CB-10 devam eden hayat', () => {
 
   it('eski günlük tepesinin ALTINDA kalan yeni yedek yüklenir, sonraki yedek de', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b0 = await w.backup()
-    w.write(8)
+    await w.write(8)
     await w.anchor()
     w.collect()
     await w.restore(b0, { acceptLoss: true })
     w.collect()
     for (const n of [3, 2]) {
-      w.write(n)
+      await w.write(n)
       await w.anchor()
       w.collect()
       const b = await w.backup()
-      w.write(1)
+      await w.write(1)
       await w.anchor()
       w.collect()
       expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ status: 'restored', marker: { unproven: false } })
@@ -260,11 +280,11 @@ describe('CB-10 devam eden hayat', () => {
 
   it('art arda üç kayıplı yükleme: her biri temiz kabul, hepsi listelenir', async () => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     const b = await w.backup()
     for (let i = 0; i < 3; i++) {
-      w.write(2 + i, `tur${i}`)
+      await w.write(2 + i, `tur${i}`)
       await w.anchor()
       w.collect()
       const r = await w.restore(b, { acceptLoss: true })
@@ -274,7 +294,7 @@ describe('CB-10 devam eden hayat', () => {
       expect(await w.check()).toEqual(OK)
     }
     expect(w.losses().map((l) => l.state)).toEqual(['inactive', 'inactive', 'accepted'])
-    w.write(1)
+    await w.write(1)
     await w.anchor()
     w.collect()
     expect(await w.restore(await w.backup(), { acceptLoss: true })).toMatchObject({ status: 'restored' })
@@ -282,10 +302,10 @@ describe('CB-10 devam eden hayat', () => {
 
   it('A→B→A: pre-restore ile dönüş; kuyruk çapalıysa --accept-loss yeter', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(4)
+    await w.write(4)
     await w.anchor()
     w.collect()
     const r1 = await w.restore(b, { acceptLoss: true })
@@ -303,13 +323,13 @@ describe('CB-10 devam eden hayat', () => {
 
   it('A→B→A: çapasız kuyrukta --accept-unexplained şart, aralık yazılır, işaret kanıtsız', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
-    w.write(3) // 5-7 çapasız
+    await w.write(3) // 5-7 çapasız
     const r1 = await w.restore(b, { acceptLoss: true })
     w.collect()
     const before = w.tail()
@@ -327,11 +347,11 @@ describe('CB-10 devam eden hayat', () => {
 
   it('sonradan toplanan eski çapa alarm vermez; günlükte ileri `at` geri yüklemeyi durdurmaz', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     const b = await w.backup()
-    w.write(3)
+    await w.write(3)
     await w.anchor() // spool'da bekler: işaretten sonra toplanır
     const r = await w.restore(b, { acceptLoss: true })
     expect(r).toMatchObject({ lost: 3, marker: { base: 2, top: 5 } })
@@ -340,9 +360,9 @@ describe('CB-10 devam eden hayat', () => {
     expect(await w.check()).toEqual(OK)
 
     const w2 = world()
-    w2.write(2)
+    await w2.write(2)
     const b2 = await w2.backup()
-    w2.write(1)
+    await w2.write(1)
     const t = w2.withDb((db) => db.prepare('SELECT seq, hash FROM audit_event ORDER BY seq DESC LIMIT 1').get() as { seq: number; hash: string })
     new FileAnchorSpool(w2.p.spool).write({ seq: t.seq, hash: t.hash, at: '2099-01-01T00:00:00Z', kind: 'daily', event_id: ids.next('x') })
     w2.collect()
@@ -353,10 +373,10 @@ describe('CB-10 devam eden hayat', () => {
 
   it('kesinti: işaret yazılıp TOPLANDIKTAN sonra, takastan önce SIGKILL: eski veritabanı sağlıklı, aynı seq çapası alarm vermez, yinelenen komut bitirir', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(1) // eski son seq 3 = işaretin seq'i
+    await w.write(1) // eski son seq 3 = işaretin seq'i
     await w.anchor()
     w.collect()
     const hash3 = w.withDb((db) => (db.prepare('SELECT hash FROM audit_event WHERE seq = 3').get() as { hash: string }).hash)
@@ -369,7 +389,7 @@ describe('CB-10 devam eden hayat', () => {
     await w.anchor() // eski son seq = işaretin seq'i, farklı özet
     w.collect()
     expect(await w.check()).toEqual(OK)
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -387,7 +407,7 @@ describe('CB-10 devam eden hayat', () => {
     killAt(w, b, 'swapped')
     expect(w.withDb((db) => db.prepare('SELECT COUNT(*) c FROM audit_anchor WHERE spooled_at IS NULL').get())).toEqual({ c: 1 })
     expect(await w.check()).toEqual(OK)
-    w.withDb((_db, audit) => expect(audit.flushAnchors()).toBe(1))
+    await w.withDbAsync(async (_db, audit) => expect(await asSystem(() => audit.flushAnchorsAsync())).toBe(1))
     w.collect()
     expect(await w.check()).toEqual(OK)
   })
@@ -421,10 +441,10 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
   /** 2 çapalı + 4 sonra, yedek seq 2; canlı veritabanı `harm` ile bozulur. */
   const damaged = async (harm: (w: World) => void): Promise<{ w: World; b: string }> => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(4)
+    await w.write(4)
     await w.anchor()
     w.collect()
     harm(w)
@@ -462,14 +482,14 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
 
   it('(g) yalnız çapasız satır kaybettiren yüklemeden sonra satırları yeniden yazılmış veritabanının yedeği: anchor_mismatch (bayraklarla da)', async () => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b = await w.backup()
-    w.write(2) // çapasız
+    await w.write(2) // çapasız
     expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ lost: 2, marker: { base: 3, top: 5 } })
     w.collect()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -480,7 +500,7 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
     w.rewrite(4) // restore satırı da sahte: "vazgeçilmiş kol" gibi görünür ama satırlar işaretten sonraki zamanı taşır
     await expect(w.restore(await w.backup(), { acceptLoss: true, acceptUnexplained: true })).rejects.toMatchObject({ code: 'anchor_mismatch' })
     const w2 = world()
-    w2.write(3)
+    await w2.write(3)
     await w2.anchor()
     w2.collect()
     w2.rewrite(2)
@@ -489,15 +509,15 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
 
   it('(g) 6-7 arasında kesilen yüklemeden sonra yeniden yazılmış veritabanının yedeği: anchor_mismatch', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     killAt(w, b, 'marker')
     w.collect()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -509,15 +529,15 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
   /** 3 çapalı satır, yedek, 2 çapasız satır, kayıplı yükleme (işaret 3..5), sonra 10 çapalı satır (tepe 14). */
   const afterLoss = async (): Promise<{ w: World; old: string }> => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b = await w.backup()
-    w.write(2)
+    await w.write(2)
     const old = w.atOf(3)
     expect(await w.restore(b, { acceptLoss: true })).toMatchObject({ marker: { base: 3, top: 5 } })
     w.collect()
-    w.write(10)
+    await w.write(10)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -549,23 +569,23 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
 
   it('(g) kesilmiş yükleme + audit_anchor üzerinden üretilmiş `daily` satırı + geriye alınmış `at`: anchor_mismatch', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     const b = await w.backup()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     killAt(w, b, 'marker')
     w.collect()
     const m = w.log().find((l) => l.kind.startsWith('restore'))!
-    w.write(6)
+    await w.write(6)
     await w.anchor()
     w.collect()
     w.rewrite(6, undefined, w.atOf(5))
     const f = await w.backup()
-    w.withDb((db, audit) => {
+    await w.withDbAsync(async (db, audit) => {
       db.prepare("INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FAV', ?, ?, ?, 'daily')").run(m.seq, m.hash, new Date().toISOString())
-      audit.flushAnchors()
+      await asSystem(() => audit.flushAnchorsAsync())
     })
     w.collect()
     expect(w.log().some((l) => l.kind === 'daily' && l.seq === m.seq && l.hash === m.hash)).toBe(true)
@@ -593,7 +613,7 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
 
   it('okunamayan eski veritabanı + boş günlük: işaret aralığı boştur (üst = taban), kabul geçerli ve kanıtsız', async () => {
     const w = world()
-    w.write(5)
+    await w.write(5)
     const b = await w.backup()
     writeFileSync(w.p.db, Buffer.alloc(8192, 0x5a))
     expect(await w.restore(b, { acceptLoss: true, acceptUnexplained: true })).toMatchObject({ status: 'restored', marker: { base: 5, top: 5, unproven: true } })
@@ -607,7 +627,7 @@ describe('CB-11 kurcalama yakalanır (uçtan uca)', () => {
     const w0 = w
     await w0.restore(b, { acceptLoss: true, acceptUnexplained: true })
     w0.collect()
-    w0.write(2)
+    await w0.write(2)
     await w0.anchor()
     w0.collect()
     expect(await w0.check()).toEqual(OK)
@@ -624,17 +644,17 @@ describe('CB-10 yanlış yedek, sonra doğrusu', () => {
   /** eski yedek A (seq a), sonra daha yeni B (seq b), sonra canlıda 3 satır daha. */
   async function twoDays() {
     const w = world()
-    w.write(2, 'eski')
+    await w.write(2, 'eski')
     await w.anchor()
     w.collect()
     const A = await w.backup()
     const aTail = w.tail()
-    w.write(6, 'yeni')
+    await w.write(6, 'yeni')
     await w.anchor()
     w.collect()
     const B = await w.backup()
     const bTail = w.tail()
-    w.write(3, 'son')
+    await w.write(3, 'son')
     await w.anchor()
     w.collect()
     return { w, A, B, aTail, bTail }
@@ -643,7 +663,7 @@ describe('CB-10 yanlış yedek, sonra doğrusu', () => {
   /** Eski tepenin ötesine satır geçirir, her turda toplar; sonra yeni bir yedek alıp yükler. */
   async function laterBackupRestores(w: World): Promise<void> {
     for (let i = 0; i < 3; i++) {
-      w.write(4, `sonra${i}`)
+      await w.write(4, `sonra${i}`)
       await w.anchor()
       w.collect()
       expect(await w.check()).toEqual(OK)
@@ -706,15 +726,15 @@ describe('S-11/S-13 vazgeçilmiş kola dönüş ve toplanmamış son çapa', () 
   /** b1 (seq 3), b2 (seq 8); canlının son çapası spool'da, toplanmamış. */
   async function spooled() {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b1 = await w.backup()
-    w.write(5)
+    await w.write(5)
     await w.anchor()
     w.collect()
     const b2 = await w.backup()
-    w.write(4)
+    await w.write(4)
     await w.anchor() // toplanmaz
     const liveTop = w.tail()
     expect(readdirSync(w.p.spool).length).toBeGreaterThan(0)
@@ -732,12 +752,12 @@ describe('S-11/S-13 vazgeçilmiş kola dönüş ve toplanmamış son çapa', () 
     w.collect()
     expect(await w.check()).toEqual(OK)
     expect(w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool }).mismatches)).toEqual([])
-    w.write(6)
+    await w.write(6)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
     const next = await w.backup()
-    w.write(1)
+    await w.write(1)
     expect(await restoreAny(w, next)).toMatchObject({ status: 'restored' })
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -775,26 +795,26 @@ describe('S-18 toplayıcı kapalıyken ikinci geri yükleme ilk işaretten 15 dk
 
   it('(S-18) b1 kabul, saat +20 dk, b2 kabul, sonra toplama: iş ok, hazır, sonraki yedek yüklenir', async () => {
     const w = world()
-    w.write(3)
+    await w.write(3)
     await w.anchor()
     w.collect()
     const b1 = await w.backup()
-    w.write(5)
+    await w.write(5)
     await w.anchor() // toplanmaz
     const b2 = await w.backup()
-    w.write(4)
+    await w.write(4)
     await w.anchor() // toplanmaz
     expect(await w.restore(b1, { acceptLoss: true })).toMatchObject({ status: 'restored' })
     expect(await w.restore(b2, { acceptLoss: true, ...late })).toMatchObject({ status: 'restored' })
     w.collect()
     expect(await w.check()).toEqual(OK)
     expect(w.withDb((db) => verifyAnchors(db, w.p.anchors, { spoolDir: w.p.spool }).mismatches)).toEqual([])
-    w.write(6)
+    await w.write(6)
     await w.anchor()
     w.collect()
     expect(await w.check()).toEqual(OK)
     const next = await w.backup()
-    w.write(1)
+    await w.write(1)
     expect(await w.restore(next, { acceptLoss: true })).toMatchObject({ status: 'restored' })
     w.collect()
     expect(await w.check()).toEqual(OK)
@@ -834,7 +854,7 @@ describe('S-16/S-17 spool klasörü listelenmez', () => {
 
   it('(S-16) listeleme yasak spool: kayıpsız yükleme yüklenir, toplamadan sonra iş ok', async () => {
     const w = world()
-    w.write(2)
+    await w.write(2)
     await w.anchor()
     w.collect()
     const b = await w.backup()

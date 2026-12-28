@@ -6,7 +6,6 @@ import type { CoreDeps } from '../core/deps.js'
 import { notFound, validation } from '../core/errors.js'
 import { Scope, assertProjectRowWritable, assertProjectWritableAsync } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { actorLabel } from '../work/common.js'
 import { PenpotClient, type FetchFn, type PenpotMeta } from './client.js'
 import { normalizeBase, parsePenpotUrl } from './url.js'
@@ -60,15 +59,11 @@ export class PenpotService {
     this.client = new PenpotClient(() => this.base(), fetchFn, PenpotClient.tokenFrom(d.config.penpotTokenFile, d.config.penpotToken))
   }
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   /** Ortam değişkeni, yoksa kurulum sihirbazının `penpot` adımına kaydedilen adres. */
   async base(): Promise<string | null> {
     const env = normalizeBase(this.d.config.penpotUrl)
     if (env) return env
-    const row = (await this.db.get("SELECT data_json FROM setup_state WHERE step_id = 'penpot'")) as { data_json: string } | undefined
+    const row = (await this.d.db.get("SELECT data_json FROM setup_state WHERE step_id = 'penpot'")) as { data_json: string } | undefined
     if (!row) return null
     try {
       return normalizeBase((JSON.parse(row.data_json) as { penpotUrl?: unknown }).penpotUrl as string | undefined)
@@ -90,40 +85,40 @@ export class PenpotService {
     const scope = mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived()
     if (scope.customer) throw notFound()
     if (type === 'chat_message') {
-      const r = (await this.db.get('SELECT c.project_id AS "projectId" FROM chat_message m JOIN chat_channel c ON c.id = m.channel_id WHERE m.id = ?', [id])) as { projectId: string | null } | undefined
+      const r = (await this.d.db.get('SELECT c.project_id AS "projectId" FROM chat_message m JOIN chat_channel c ON c.id = m.channel_id WHERE m.id = ?', [id])) as { projectId: string | null } | undefined
       if (!r) throw notFound()
       // DM (projesiz) yalnız CEO'ya açık.
       if (r.projectId === null) {
         if (p.kind === 'ceo' || p.kind === 'system') return { projectId: null }
         throw notFound()
       }
-      const proj = (await this.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [r.projectId])) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
+      const proj = (await this.d.db.get('SELECT id, code, visibility, archived_at FROM project WHERE id = ?', [r.projectId])) as { id: string; code: string; visibility: string; archived_at: string | null } | undefined
       if (!proj || !scope.canSeeProject(proj)) throw notFound()
       if (mode === 'write') assertProjectRowWritable(proj)
       return { projectId: r.projectId }
     }
     const table = TABLES[type]
     const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
-    const r = (await this.db.get(`SELECT t.project_id AS "projectId" FROM ${table} t WHERE t.id = ? AND t.archived_at IS NULL AND ${w.sql}`, [id, ...w.params])) as { projectId: string } | undefined
+    const r = (await this.d.db.get(`SELECT t.project_id AS "projectId" FROM ${table} t WHERE t.id = ? AND t.archived_at IS NULL AND ${w.sql}`, [id, ...w.params])) as { projectId: string } | undefined
     if (!r) throw notFound()
-    if (mode === 'write') await assertProjectWritableAsync(this.db, r.projectId)
+    if (mode === 'write') await assertProjectWritableAsync(this.d.db, r.projectId)
     return { projectId: r.projectId }
   }
 
   /* ---------- önbellek ---------- */
 
   private async metaRow(key: string): Promise<MetaRow | null> {
-    return ((await this.db.get('SELECT cache_key, status, file_name, page_name, board_name, CASE WHEN thumb IS NOT NULL THEN 1 ELSE 0 END AS has_thumb, fetched_at FROM penpot_meta WHERE cache_key = ?', [key])) as MetaRow | undefined) ?? null
+    return ((await this.d.db.get('SELECT cache_key, status, file_name, page_name, board_name, CASE WHEN thumb IS NOT NULL THEN 1 ELSE 0 END AS has_thumb, fetched_at FROM penpot_meta WHERE cache_key = ?', [key])) as MetaRow | undefined) ?? null
   }
 
   private async writeMeta(key: string, m: PenpotMeta | null): Promise<void> {
     const now = this.d.clock.nowIso()
     if (m === null) {
       // Başarısız yenileme mevcut iyi önbelleği ezmez; yalnız yoksa `unavailable` yazılır.
-      await this.db.run("INSERT INTO penpot_meta (cache_key, status, fetched_at) VALUES (?, 'unavailable', ?) ON CONFLICT(cache_key) DO NOTHING", [key, now])
+      await this.d.db.run("INSERT INTO penpot_meta (cache_key, status, fetched_at) VALUES (?, 'unavailable', ?) ON CONFLICT(cache_key) DO NOTHING", [key, now])
       return
     }
-    await this.db.run(
+    await this.d.db.run(
         `INSERT INTO penpot_meta (cache_key, status, file_name, page_name, board_name, thumb, thumb_type, fetched_at) VALUES (?, 'ok', ?, ?, ?, ?, ?, ?)
          ON CONFLICT(cache_key) DO UPDATE SET status = 'ok', file_name = excluded.file_name, page_name = excluded.page_name, board_name = excluded.board_name, thumb = excluded.thumb, thumb_type = excluded.thumb_type, fetched_at = excluded.fetched_at`,
       [key, m.fileName, m.pageName, m.boardName, m.thumb?.bytes ?? null, m.thumb?.type ?? null, now],
@@ -185,12 +180,12 @@ export class PenpotService {
     // Önbellek bağlantıyla aynı işlemde yazılır: ayrı bir yazma işlemi açılmaz.
     const meta = this.isFresh(await this.metaRow(key)) ? undefined : await this.client.metadata(p.fileId, p.pageId, p.boardId)
     return this.d.uow.writeAsync(ctx, async (tx) => {
-      await assertProjectWritableAsync(this.db, t.projectId) // ağ çağrısı sırasında arşivlenmiş olabilir
+      await assertProjectWritableAsync(this.d.db, t.projectId) // ağ çağrısı sırasında arşivlenmiş olabilir
       if (meta !== undefined) await this.writeMeta(key, meta)
-      const existing = (await this.db.get("SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? AND COALESCE(anchor, '') = ? AND url = ?", [input.recordType, input.recordId, input.anchor ?? '', p.url])) as LinkRow | undefined
+      const existing = (await this.d.db.get("SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? AND COALESCE(anchor, '') = ? AND url = ?", [input.recordType, input.recordId, input.anchor ?? '', p.url])) as LinkRow | undefined
       if (existing) return this.view(existing)
       const row: LinkRow = { id: this.d.ids.next('pl'), record_type: input.recordType, record_id: input.recordId, anchor: input.anchor ?? null, project_id: t.projectId, url: p.url, file_id: p.fileId, page_id: p.pageId, board_id: p.boardId, created_by: actorLabel(ctx.principal), created_at: this.d.clock.nowIso() }
-      await this.db.run('INSERT INTO penpot_link (id, record_type, record_id, anchor, project_id, url, file_id, page_id, board_id, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [row.id, row.record_type, row.record_id, row.anchor, row.project_id, row.url, row.file_id, row.page_id, row.board_id, row.created_by, row.created_at])
+      await this.d.db.run('INSERT INTO penpot_link (id, record_type, record_id, anchor, project_id, url, file_id, page_id, board_id, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [row.id, row.record_type, row.record_id, row.anchor, row.project_id, row.url, row.file_id, row.page_id, row.board_id, row.created_by, row.created_at])
       await tx.audit({ action: 'addPenpotLink', recordType: input.recordType, recordId: input.recordId, after: { penpotLink: row.id, fileId: row.file_id, boardId: row.board_id, anchor: row.anchor }, summary: `Penpot bağlantısı eklendi (${input.recordType})` })
       return this.view(row)
     })
@@ -203,9 +198,9 @@ export class PenpotService {
     let rows: LinkRow[]
     if (q.recordType && q.recordId) {
       await this.target(p, q.recordType, q.recordId)
-      rows = (await this.db.all('SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? ORDER BY created_at, id LIMIT ?', [q.recordType, q.recordId, q.limit])) as LinkRow[]
+      rows = (await this.d.db.all('SELECT * FROM penpot_link WHERE record_type = ? AND record_id = ? ORDER BY created_at, id LIMIT ?', [q.recordType, q.recordId, q.limit])) as LinkRow[]
     } else {
-      const named = await namedScopeAsync(asAsync(this.d.repo), p, q.project ? [q.project] : undefined)
+      const named = await namedScopeAsync(this.d.repo, p, q.project ? [q.project] : undefined)
       const w = named.scope.where({ project: 'l.project_id' })
       const sql = [w.sql]
       const params: unknown[] = [...w.params]
@@ -221,7 +216,7 @@ export class PenpotService {
         sql.push('l.record_type = ?')
         params.push(q.recordType)
       }
-      rows = (await this.db.all(`SELECT l.* FROM penpot_link l WHERE ${sql.join(' AND ')} ORDER BY l.created_at DESC, l.id DESC LIMIT ?`, [...params, q.limit])) as LinkRow[]
+      rows = (await this.d.db.all(`SELECT l.* FROM penpot_link l WHERE ${sql.join(' AND ')} ORDER BY l.created_at DESC, l.id DESC LIMIT ?`, [...params, q.limit])) as LinkRow[]
     }
     // Eskiyen önbellek yenilenir (en çok birkaç tane; başarısızlık eskiyi korur).
     const fresh = await Promise.all(rows.map(async (r) => this.isFresh(await this.metaRow(cacheKey(r)))))
@@ -233,7 +228,7 @@ export class PenpotService {
   }
 
   private async linkRow(p: Principal, id: string, mode: 'read' | 'write' = 'read'): Promise<LinkRow> {
-    const l = (await this.db.get('SELECT * FROM penpot_link WHERE id = ?', [id])) as LinkRow | undefined
+    const l = (await this.d.db.get('SELECT * FROM penpot_link WHERE id = ?', [id])) as LinkRow | undefined
     if (!l) throw notFound()
     await this.target(p, l.record_type, l.record_id, mode)
     return l
@@ -242,7 +237,7 @@ export class PenpotService {
   /** Küçük resim baytları; yoksa/erişilemezse 404. */
   async thumbnail(p: Principal, id: string): Promise<{ bytes: Buffer; type: string }> {
     const l = await this.linkRow(p, id)
-    const r = (await this.db.get('SELECT thumb, thumb_type FROM penpot_meta WHERE cache_key = ?', [cacheKey(l)])) as { thumb: Buffer | null; thumb_type: string | null } | undefined
+    const r = (await this.d.db.get('SELECT thumb, thumb_type FROM penpot_meta WHERE cache_key = ?', [cacheKey(l)])) as { thumb: Buffer | null; thumb_type: string | null } | undefined
     if (!r?.thumb || !r.thumb_type) throw notFound()
     return { bytes: Buffer.from(r.thumb), type: r.thumb_type }
   }
@@ -250,7 +245,7 @@ export class PenpotService {
   remove(ctx: WriteCtx, id: string): Promise<Written<{ id: string }>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const l = await this.linkRow(ctx.principal, id, 'write')
-      await this.db.run('DELETE FROM penpot_link WHERE id = ?', [id])
+      await this.d.db.run('DELETE FROM penpot_link WHERE id = ?', [id])
       await tx.audit({ action: 'removePenpotLink', recordType: l.record_type, recordId: l.record_id, before: { penpotLink: l.id, fileId: l.file_id }, summary: `Penpot bağlantısı kaldırıldı (${l.record_type})` })
       return { id }
     })

@@ -1,7 +1,6 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
-import { asyncOf, detached, runInContext } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { detached, runInContext, type AsyncDb } from '../db/async.js'
 import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
 
@@ -78,7 +77,7 @@ function insertParams(sealed: ReturnType<typeof sealAuditRecord>) {
 }
 
 export interface AuditServiceDeps {
-  db: Db
+  db: AsyncDb
   clock: DomainClock
   ids: IdGen
   logger?: Logger
@@ -133,7 +132,7 @@ export function rowToSealed(r: RawRow): SealedAudit {
 }
 
 export class AuditService {
-  private readonly db: Db
+  private readonly db: AsyncDb
   private readonly clock: DomainClock
   private readonly ids: IdGen
   private readonly log: Logger | undefined
@@ -143,38 +142,16 @@ export class AuditService {
   /** Aynı işlemdeki `appendAsync` çağrılarının sırası. */
   private chain: Promise<void> | undefined
 
-  private readonly selTail
-  private readonly insEvent
-  private readonly insAnchor
-  private readonly selPending
-  private readonly markSpooled
-
   constructor(deps: AuditServiceDeps) {
     this.db = deps.db
     this.clock = deps.clock
     this.ids = deps.ids
     this.log = deps.logger
     this.spool = deps.spool
-    this.selTail = this.db.prepare(SELECT_TAIL)
-    this.insEvent = this.db.prepare(INSERT_EVENT)
-    this.insAnchor = this.db.prepare(INSERT_ANCHOR)
-    this.selPending = this.db.prepare(SELECT_PENDING)
-    this.markSpooled = this.db.prepare(MARK_SPOOLED)
-  }
-
-  tail(): { seq: number; hash: string } | null {
-    return (this.selTail.get() as { seq: number; hash: string } | undefined) ?? null
-  }
-
-  private insertSealed(rec: AuditRecord): SealedAudit {
-    const prev = this.tail()?.hash ?? GENESIS_HASH
-    const sealed = sealAuditRecord(rec, prev)
-    const { seq } = this.insEvent.get(insertParams(sealed)) as { seq: number }
-    return { ...sealed, seq }
   }
 
   private async insertSealedAsync(rec: AuditRecord): Promise<SealedAudit> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const prev = ((await db.get(SELECT_TAIL)) as { hash: string } | undefined)?.hash ?? GENESIS_HASH
     const sealed = sealAuditRecord(rec, prev)
     const { seq } = (await db.get(INSERT_EVENT, insertParams(sealed))) as { seq: number }
@@ -184,20 +161,11 @@ export class AuditService {
   /**
    * Başarılı eylemin `ok` satırı. Çağıranın işlemi içinde olmalıdır (eylemle birlikte commit ya da birlikte geri
    * alınır, §20.5). `anchor` verilmezse eylem adı `ANCHOR_ACTIONS` içindeyse olay çapası da aynı işlemde kaydedilir.
-   */
-  append(input: Omit<AuditInput, 'result'> & { result?: 'ok' }, opts: { anchor?: boolean } = {}): SealedAudit {
-    if (!this.db.inTransaction) throw new Error('AuditService.append bir işlem içinde çağrılmalı (§20.5)')
-    const row = this.insertSealed(buildAuditRecord({ ...input, result: 'ok' }, this.clock, this.ids))
-    if (opts.anchor ?? ANCHOR_ACTIONS.has(input.action)) this.recordAnchor(row, 'sign')
-    return row
-  }
-
-  /**
-   * `append`'in async ikizi. Aynı işlemdeki paralel çağrılar çağrı sırasına girer: ikisi de aynı halkayı okuyup zinciri
-   * çatallayamaz (spec-0031 Ek E). Kimlik ve zaman çağrı anında alınır.
+   * Aynı işlemdeki paralel çağrılar çağrı sırasına girer: ikisi de aynı halkayı okuyup zinciri çatallayamaz
+   * (spec-0031 Ek E). Kimlik ve zaman çağrı anında alınır.
    */
   async appendAsync(input: Omit<AuditInput, 'result'> & { result?: 'ok' }, opts: { anchor?: boolean } = {}): Promise<SealedAudit> {
-    if (!asyncOf(this.db).inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
+    if (!this.db.inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
     const rec = buildAuditRecord({ ...input, result: 'ok' }, this.clock, this.ids)
     const previous = this.chain
     let release = noop
@@ -213,31 +181,12 @@ export class AuditService {
   }
 
   /**
-   * Red: ana işlem ROLLBACK edildikten SONRA çağrılır; ayrı kısa `BEGIN IMMEDIATE … COMMIT` işlemi açar (§20.5).
-   * Aynı principal 10 dk içinde 50'yi aşarsa sonraki redler tek `deniedBurst` özet satırına toplanır. Satır yazılmadıysa null.
+   * Red: ana işlem ROLLBACK edildikten SONRA çağrılır; ayrı kısa bir işlem açar (§20.5). Aynı principal 10 dk içinde
+   * 50'yi aşarsa sonraki redler tek `deniedBurst` özet satırına toplanır. Satır yazılmadıysa null.
+   * `aux`: reddin kendisi yüzünden yeniden denetim koşup ret kaydı kaybolmaz.
    */
-  appendDenied(input: DeniedInput): SealedAudit | null {
-    if (this.db.inTransaction) throw new Error('AuditService.appendDenied açık işlem dışında çağrılmalı (ayrı işlem, §20.5)')
-    const actor = actorFields(input.principal).actorId
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const now = this.clock.nowIso()
-      const recent = (this.db.prepare(RECENT_DENIALS).all(actor) as Array<{ at: string }>).map((r) => r.at)
-      const plan = this.planDenial(input, actor, this.bursts.get(actor), now, recent)
-      if (plan.summary) this.insertSealed(plan.summary)
-      const out = plan.row ? this.insertSealed(plan.row) : null
-      this.db.exec('COMMIT')
-      this.setBurst(actor, plan.next)
-      return out
-    } catch (e) {
-      if (this.db.inTransaction) this.db.exec('ROLLBACK')
-      throw e
-    }
-  }
-
-  /** `appendDenied`'in async ikizi; `aux`: reddin kendisi yüzünden yeniden denetim koşup ret kaydı kaybolmaz. */
   async appendDeniedAsync(input: DeniedInput): Promise<SealedAudit | null> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (db.inTx()) throw new Error('AuditService.appendDeniedAsync açık işlem dışında çağrılmalı (ayrı işlem, §20.5)')
     const actor = actorFields(input.principal).actorId
     let undo: (() => void) | null = null
@@ -292,7 +241,7 @@ export class AuditService {
 
   /** Süresi dolmuş seli kapatan özet satırı (`deniedBurst`, sayım); saatlik temizlik işi çağırır. */
   async flushBursts(): Promise<number> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const nowMs = Date.parse(this.clock.nowIso())
     let written = 0
     for (const [actor, st] of [...this.bursts]) {
@@ -321,15 +270,9 @@ export class AuditService {
     )
   }
 
-  /** `audit_anchor` iç kaydı (yeniden deneme için); çağıranın işleminde. Spool yazımı commit sonrası `flushAnchors`. */
-  recordAnchor(row: Pick<SealedAudit, 'seq' | 'hash' | 'at' | 'id'>, kind: AnchorKind, eventId: string = row.id): void {
-    if (!this.db.inTransaction) throw new Error('recordAnchor bir işlem içinde çağrılmalı')
-    this.insAnchor.run(eventId, row.seq, row.hash, row.at, kind)
-    this.scheduleFlush()
-  }
-
+  /** `audit_anchor` iç kaydı (yeniden deneme için); çağıranın işleminde. Spool yazımı commit sonrası `flushAnchorsAsync`. */
   async recordAnchorAsync(row: Pick<SealedAudit, 'seq' | 'hash' | 'at' | 'id'>, kind: AnchorKind, eventId: string = row.id): Promise<void> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (!db.inTx()) throw new Error('recordAnchorAsync bir işlem içinde çağrılmalı')
     await db.run(INSERT_ANCHOR, [eventId, row.seq, row.hash, row.at, kind])
     this.scheduleFlush()
@@ -337,7 +280,7 @@ export class AuditService {
 
   /** Saatlik çapa (§20.8-1): zincirin son halkası `kind='daily'` olarak kaydedilir ve spool'a yazılır. Boş zincirde null. */
   async periodicAnchor(): Promise<{ seq: number; hash: string } | null> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const t = await db.tx(async () => {
       const tail = ((await db.get(SELECT_TAIL)) as { seq: number; hash: string } | undefined) ?? null
       if (tail) await db.run(INSERT_ANCHOR, [this.ids.next('an'), tail.seq, tail.hash, this.clock.nowIso(), 'daily'])
@@ -348,21 +291,8 @@ export class AuditService {
   }
 
   /** Bekleyen çapaları spool'a yazar; yazılamayan satır bekler, sonraki çağrıda yeniden denenir. Yazılan sayıyı döner. */
-  flushAnchors(): number {
-    if (!this.spool || this.db.inTransaction) return 0
-    let n = 0
-    for (const p of this.selPending.all() as PendingAnchor[]) {
-      const state = this.spoolOne(p)
-      if (state === 'stop') break
-      if (state === 'skip') continue
-      this.markSpooled.run(this.clock.nowIso(), p.event_id)
-      n++
-    }
-    return n
-  }
-
   async flushAnchorsAsync(): Promise<number> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (!this.spool || db.inTx()) return 0
     let n = 0
     for (const p of (await db.all(SELECT_PENDING)) as PendingAnchor[]) {
@@ -403,10 +333,5 @@ export class AuditService {
     }
     // İşlemden kurulan zamanlayıcı kapanmış işlemin bağlamını miras almasın (spec-0031 K6).
     detached(this.db, () => setImmediate(tick))
-  }
-
-  /** Listeleme/tanı: seq aralığı. */
-  range(fromSeqExclusive: number, limit: number): SealedAudit[] {
-    return (this.db.prepare('SELECT * FROM audit_event WHERE seq > ? ORDER BY seq LIMIT ?').all(fromSeqExclusive, limit) as RawRow[]).map(rowToSealed)
   }
 }

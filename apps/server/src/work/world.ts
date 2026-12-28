@@ -1,5 +1,4 @@
 import type { Issue, IssueStatus, IssueWorld, Spec } from '@tabtab/domain'
-import type { Async } from '../db/async.js'
 import type { WorkRepo } from './repo.js'
 import type { IssueRow } from './rows.js'
 
@@ -38,7 +37,7 @@ type Ancestors = Awaited<ReturnType<WorkRepo['ancestorsOf']>>
  * `first` ve ebeveyn zinciri için dünya. `first` henüz kaydedilmemiş (oluşturma) ya da değişmiş alanlı (yeni specRef/parentId)
  * bir düğüm olabilir; ebeveyn zinciri `first.parentId`'den DB'den okunur.
  */
-export async function loadWorldAsync(repo: Async<WorkRepo>, first: Node, opts: WorldOpts = {}): Promise<World> {
+export async function loadWorldAsync(repo: WorkRepo, first: Node, opts: WorldOpts = {}): Promise<World> {
   const nodes = chainOf(first, await repo.ancestorsOf(first.parentId, 8))
   const impl = await repo.implementedBy(nodes.map((n) => n.id))
   const specIds = linkedSpecIds(nodes, impl, opts)

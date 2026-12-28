@@ -28,7 +28,7 @@ describe('CLI ve sunucu aynı anda yazar', () => {
   it('zincir sağlam; kayıp ve çift numara yok', async () => {
     const t = tempDb()
     cleanups.push(t.cleanup)
-    const audit = new AuditService({ db: t.db, clock: domainClock(systemClock), ids: ulidIdGen(() => Date.now()) })
+    const audit = new AuditService({ db: t.adb, clock: domainClock(systemClock), ids: ulidIdGen(() => Date.now()) })
     const write = (i: number): Promise<void> =>
       asSystem(() =>
         t.adb.tx(async () => {

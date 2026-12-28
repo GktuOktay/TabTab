@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
 import { problem } from '../work/env.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from './env.js'
 
@@ -236,7 +237,7 @@ describe('T-18 sorudan karar (K-16), cevap imleci, kabul (K-17)', () => {
     const ok = await acc({ optionId: o2, ...s3 })
     expect(ok.statusCode, ok.body).toBe(200)
     expect(body(ok)).toMatchObject({ status: 'accepted', chosenOptionId: o2 })
-    w.env.audit.flushAnchors()
+    await asSystem(() => w.env.audit.flushAnchorsAsync())
     expect(w.env.spool.entries.some((e) => e.kind === 'sign')).toBe(true) // olay çapası
     expect(w.env.auditRows("action='acceptDecision' AND result='ok'")).toHaveLength(1)
     const s4 = await w.signedFor({ subjectType: 'decision', subjectId: d.id, bind: { action: 'accept', optionId: o2 } }).catch((e: Error) => e)

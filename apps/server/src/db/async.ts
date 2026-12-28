@@ -31,6 +31,9 @@ export interface AsyncDb {
   tx<R>(fn: () => Promise<R>, opts?: TxOptions): Promise<R>
   readTx<R>(fn: () => Promise<R>): Promise<R>
   inTx(): boolean
+  /** Bu akışın açık işleminin kimliği (`Uow` çerçevesi işlem başınadır); işlem yoksa null. */
+  bridgedTx(): object | null
+  isOff(k: BridgeCondition): boolean
   /** Geri alınamaz dış etki gerçekleşti (push bitti, ileti gitti): ilk COMMIT gibi sayılır. */
   externalEffect(): void
   /** Bu akışta aux olmayan bir COMMIT ya da dış etki oldu mu. */
@@ -84,6 +87,7 @@ const MESSAGES = {
   external_in_tx: 'external call refused inside a transaction',
   queue_timeout: 'write queue wait timed out',
   async_callback: 'synchronous transaction callback returned a promise',
+  sync_callback: 'transaction callback did not return a promise',
 } as const
 export type DbLayerCode = keyof typeof MESSAGES
 
@@ -217,14 +221,9 @@ export const openTransaction = (db: Db): object | null => instances.get(db)?.bri
 export const afterCommit = (db: Db, fn: () => void): boolean => instances.get(db)?.afterCommit(fn) ?? false
 
 /** `fn`'i her akış ve işlem bağlamının dışında koşar (K6). */
-export const detached = <R>(db: Db, fn: () => R): R => (isOff(db, 'K6') ? fn() : als.run(undefined, fn))
+export const detached = <R>(db: AsyncDb, fn: () => R): R => (db.isOff('K6') ? fn() : als.run(undefined, fn))
 
-/** Bağlantının tek örneği; yoksa varsayılanı kurar. */
-export const asyncOf = (db: Db): AsyncDb => instances.get(db) ?? new SqliteAsyncDb(db)
 
-/** Her metodu `Promise` dönen görünüm: karşı taraf senkronken de unutulan `await` türde görünür. */
-export type Async<T> = { [K in keyof T]: T[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<Awaited<R>> : T[K] }
-export const asAsync = <T>(x: T): Async<T> => x as unknown as Async<T>
 
 /* ---------- SQLite uygulaması ---------- */
 
@@ -432,7 +431,7 @@ export class SqliteAsyncDb implements AsyncDb {
       this.raw.exec('COMMIT')
       this.closeTx(tx)
       if (!aux && !tx.readonly) flow.committed = true
-      for (const cb of s.frames[0].after) detached(this.conn, cb)
+      for (const cb of s.frames[0].after) detached(this, cb)
       return value
     } catch (e) {
       if (!tx.closed) this.rollback(tx)

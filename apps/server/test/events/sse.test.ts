@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net'
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
 
@@ -165,15 +166,15 @@ describe('KA-40: Last-Event-ID yeniden oynatma', () => {
     await s.until((f) => f.some((x) => x.event === 'ready'))
     // CEO müşteri görünümündeyken yazamaz; ayrı bir CEO-dışı yazma yolu: sistem olayları doğrudan kaydedilir.
     const ev = w.env.services.events
-    ev.record({ type: 'record.changed', payload: { type: 'issue', id: 'x' } })
-    ev.record({ type: 'message', projectId: p.id, payload: { channelId: 'c', projectId: p.id, seq: 1, author: 'a' } })
-    ev.record({ type: 'notification', payload: { id: 'n', kind: 'bildirim', urgent: false, projectId: p.id } })
-    ev.record({ type: 'counter', visibility: 'customer' })
+    await asSystem(() => ev.recordAsync({ type: 'record.changed', payload: { type: 'issue', id: 'x' } }))
+    await asSystem(() => ev.recordAsync({ type: 'message', projectId: p.id, payload: { channelId: 'c', projectId: p.id, seq: 1, author: 'a' } }))
+    await asSystem(() => ev.recordAsync({ type: 'notification', payload: { id: 'n', kind: 'bildirim', urgent: false, projectId: p.id } }))
+    await asSystem(() => ev.recordAsync({ type: 'counter', visibility: 'customer' }))
     await s.until((f) => f.some((x) => x.event === 'counter'))
     expect(s.events.map((f) => f.event)).toEqual(['counter'])
     // görünümü kapatınca (aynı oturum, açık akış) iç olaylar akmaya başlar
     await w.ceo('PUT', '/me/customer-view', { body: { on: false } })
-    ev.record({ type: 'record.changed', payload: { type: 'issue', id: 'y' } })
+    await asSystem(() => ev.recordAsync({ type: 'record.changed', payload: { type: 'issue', id: 'y' } }))
     await s.until((f) => f.some((x) => x.event === 'record.changed'))
   })
 })

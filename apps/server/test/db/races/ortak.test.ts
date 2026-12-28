@@ -4,7 +4,7 @@ import { AuditService } from '../../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../../src/audit/anchor-spool.js'
 import { verifyChain } from '../../../src/audit/verify.js'
 import { domainClock } from '../../../src/clock.js'
-import { neighborIds, neighborIdsAsync, runPage, runPageAsync } from '../../../src/core/paging.js'
+import { neighborIdsAsync, runPageAsync } from '../../../src/core/paging.js'
 import { bumpRowAsync, nextCounterAsync } from '../../../src/core/rowops.js'
 import { Uow } from '../../../src/core/tx.js'
 import { EventService, type LiveEvent } from '../../../src/events/service.js'
@@ -139,9 +139,9 @@ describe('çekirdek ikizleri', () => {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => Date.parse('2026-11-18T10:00:00.000Z'))
     spool = new MemoryAnchorSpool()
-    audit = new AuditService({ db: t.db, clock, ids, spool })
-    events = new EventService(t.db, clock, ids)
-    uow = new Uow(t.db, audit, memoryLogger().logger, events)
+    audit = new AuditService({ db: t.adb, clock, ids, spool })
+    events = new EventService(t.adb, clock, ids, t.db)
+    uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
     events.subscribe((ev) => seen.push(ev))
     t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
@@ -170,7 +170,7 @@ describe('çekirdek ikizleri', () => {
       const failed = await tx.attempt(async () => { await t.adb.run("INSERT INTO t (v) VALUES ('geri')"); throw boom })
       expect(failed).toEqual({ ok: false, error: boom })
       await expect(uow.writeAsync(ctx, async (inner) => { await inner.audit(entry('iç')); throw boom })).rejects.toBe(boom)
-      uow.write(ctx, (inner) => inner.audit(entry('senkron')))
+      await uow.writeAsync(ctx, (inner) => inner.audit(entry('senkron')))
       await tx.audit(entry('dış'))
     }))
     function count(table: string): number {
@@ -205,34 +205,33 @@ describe('çekirdek ikizleri', () => {
     expect(await sys(() => t.adb.tx(async () => [await nextCounterAsync(t.adb, 'p', 'k', 5), await nextCounterAsync(t.adb, 'p', 'k')]))).toEqual([5, 6])
   })
 
-  it('runPageAsync ve neighborIdsAsync senkron biçimle aynı sonucu verir', async () => {
+  it('runPageAsync ve neighborIdsAsync sayfa, imleç ve komşu sonucunu verir', async () => {
     t.db.exec('CREATE TABLE s (id TEXT PRIMARY KEY, v TEXT NOT NULL)')
     for (const [id, v] of [['1', 'c'], ['2', 'a'], ['3', 'b']]) t.db.prepare('INSERT INTO s (id, v) VALUES (?, ?)').run(`01ARZ3NDEKTSV4RRFFQ69G5FA${id}`, v)
     const spec = { select: 'SELECT v FROM s', idExpr: 'id', where: { sql: '1 = 1', params: [] }, keys: [{ expr: 'v', dir: 'asc' as const }], limit: 2, map: (rows: Array<Record<string, unknown>>) => rows.map((r) => r.v) }
-    const first = runPage({ ...spec, db: t.db })
-    expect(await runPageAsync({ ...spec, db: t.adb })).toEqual(first)
+    const first = await runPageAsync({ ...spec, db: t.adb })
+    expect(first).toEqual({ items: ['a', 'b'], nextCursor: expect.any(String), total: 3 })
     const cursor = first.nextCursor!
-    expect(await runPageAsync({ ...spec, db: t.adb, cursor })).toEqual(runPage({ ...spec, db: t.db, cursor }))
+    expect(await runPageAsync({ ...spec, db: t.adb, cursor })).toEqual({ items: ['c'], nextCursor: null, total: 3 })
     const n = { from: 'FROM s', idExpr: 'id', where: spec.where, keys: spec.keys }
-    expect(await neighborIdsAsync({ ...n, db: t.adb }, '01ARZ3NDEKTSV4RRFFQ69G5FA2')).toEqual(neighborIds({ ...n, db: t.db }, '01ARZ3NDEKTSV4RRFFQ69G5FA2'))
+    expect(await neighborIdsAsync({ ...n, db: t.adb }, '01ARZ3NDEKTSV4RRFFQ69G5FA2')).toEqual({ index: 1, total: 3, prevId: null, nextId: '01ARZ3NDEKTSV4RRFFQ69G5FA3' })
   })
 
-  it('bildirim ikizleri; senkron counters async sağlayıcıyı reddeder', async () => {
-    const n = new NotificationService(t.db, domainClock(fakeClock()), ulidIdGen(() => 0))
+  it('bildirim ikizleri; counters async sağlayıcıyı bekler', async () => {
+    const n = new NotificationService(t.adb, domainClock(fakeClock()), ulidIdGen(() => 0))
     n.setEvents(events)
     n.registerCounter('questions', async () => 7)
-    expect(() => n.counters(ceo)).toThrow('countersAsync')
     const record = { type: 'question', id: 'q', visibility: 'customer' as const }
     const row = await sys(() => n.notifyAsync({ event: 'question_asked', title: 'Soru', toPath: '/q', record }))
     expect(await sys(() => n.countersAsync(ceo))).toMatchObject({ questions: 7, notifications: 1 })
     expect(await sys(() => n.syncVisibilityAsync('question', 'q', 'internal'))).toBe(1)
     expect(await sys(() => n.markRecordReadAsync('question', 'q'))).toBe(1)
-    expect(n.get(row!.id)).toMatchObject({ visibility: 'internal' })
-    expect(n.get(row!.id)!.readAt).not.toBeNull()
+    expect(await n.get(row!.id)).toMatchObject({ visibility: 'internal' })
+    expect((await n.get(row!.id))!.readAt).not.toBeNull()
   })
 
   it('gizli yanıt: finishAsync COMMIT olmuş akışta anahtarı silmez', async () => {
-    const s = new SecretIdempotency(t.db, domainClock(fakeClock()))
+    const s = new SecretIdempotency(t.adb, domainClock(fakeClock()))
     const flow = async (key: string, write: boolean) => sys(async () => {
       await s.beginAsync('ceo', key, 'h')
       await expect(s.beginAsync('ceo', key, 'h')).rejects.toMatchObject({ code: 'idempotency_in_flight' })

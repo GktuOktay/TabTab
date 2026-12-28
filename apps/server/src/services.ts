@@ -16,6 +16,7 @@ import { SignRegistry } from './auth/sign.js'
 import { PasswordAuthService } from './auth/password-auth.js'
 import { WebAuthn } from './auth/webauthn.js'
 import type { Config } from './config.js'
+import type { AsyncDb } from './db/async.js'
 import type { Db } from './db/connection.js'
 import { SecretIdempotency } from './idempotency.js'
 import { EventService } from './events/service.js'
@@ -136,7 +137,10 @@ export interface Services {
 }
 
 export interface ServicesDeps {
+  /** Ham bağlantı; yalnız senkron kalan sınıflara gider. */
   db: Db
+  /** O bağlantının tek async örneği. */
+  adb: AsyncDb
   config: Config
   clock: DomainClock
   ids: IdGen
@@ -158,22 +162,23 @@ export interface ServicesDeps {
 }
 
 export function createServices(d: ServicesDeps): Services {
-  const sessions = new SessionService(d.db, d.clock, d.config.sessionIdleMs)
-  const challenges = new ChallengeService(d.db, d.clock)
-  const codes = new EnrollCodeService(d.db, d.clock)
+  const db = d.adb
+  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.db, d.logger)
+  const challenges = new ChallengeService(db, d.clock)
+  const codes = new EnrollCodeService(db, d.clock)
   const sign = new SignRegistry()
   const webauthn = new WebAuthn({ rpId: d.config.rpId, origin: d.config.origin })
-  const identity = new IdentityService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
-  const password = new PasswordAuthService({ db: d.db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
-  const agents = new AgentService({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
-  const repo = new WorkRepo(d.db)
-  const events = new EventService(d.db, d.clock, d.ids)
+  const identity = new IdentityService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
+  const password = new PasswordAuthService({ db: db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
+  const agents = new AgentService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
+  const repo = new WorkRepo(db)
+  const events = new EventService(db, d.clock, d.ids, d.db)
   d.notifications.setEvents(events)
   const external = new ExternalNotifier({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
   d.notifications.setExternal(external)
-  const uow = new Uow(d.db, d.audit, d.logger, events)
-  const work = { db: d.db, repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
-  const core: CoreDeps = { db: d.db, config: d.config, repo, questions: new QuestionRepo(d.db), specs: new SpecRepo(d.db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, external, identity, sign, events }
+  const uow = new Uow(db, d.audit, d.logger, events)
+  const work = { db: db, repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
+  const core: CoreDeps = { db, dbPath: d.db.name, config: d.config, repo, questions: new QuestionRepo(db), specs: new SpecRepo(db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, external, identity, sign, events }
   const specs = new SpecService(core)
   const policies = new PolicyService(core)
   const approvals = new ApprovalService(core, specs, policies)
@@ -182,12 +187,12 @@ export function createServices(d: ServicesDeps): Services {
   const planning = new PlanningService(core)
   const issues = new IssueService(work)
   const projects = new ProjectService(work)
-  const docsRepo = new DocsRepo(d.db)
+  const docsRepo = new DocsRepo(db)
   const docs = new DocsService(core, docsRepo)
   const files = new FileService(core)
   const questions = new QuestionService(core)
   const gitReader = d.gitReader ?? new GitCliReader()
-  const gitCi = new GitCiService(core, new GitRepo(d.db), d.gitCiFetcher ?? new GithubCiFetcher(d.config.githubApi, d.config.githubTokenFile))
+  const gitCi = new GitCiService(core, new GitRepo(db), d.gitCiFetcher ?? new GithubCiFetcher(d.config.githubApi, d.config.githubTokenFile))
   const git = new GitService(core, approvals, { reader: gitReader, executor, ci: gitCi })
   return {
     audit: d.audit,
@@ -200,8 +205,8 @@ export function createServices(d: ServicesDeps): Services {
     identity,
     password,
     agents,
-    idempotency: new SecretIdempotency(d.db, d.clock),
-    idem: new IdempotencyStore(d.db, d.clock),
+    idempotency: new SecretIdempotency(db, d.clock),
+    idem: new IdempotencyStore(db, d.clock),
     uow,
     projects,
     issues,
@@ -216,18 +221,18 @@ export function createServices(d: ServicesDeps): Services {
     dashboard: new DashboardService(core, { questions, approvals, misc, planning }),
     summary: new SummaryService(core),
     git,
-    updates: new UpdateService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
+    updates: new UpdateService({ db: db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, notifications: d.notifications }),
     events,
     chat: new ChatService(core, { questions, misc, approvals, issues, docs }),
     schedules: new ScheduleService(core, { misc, issues }),
     docs,
     diagramExtra: new DiagramExtraService(core, docsRepo, issues),
     files,
-    search: new SearchService(d.db, repo),
+    search: new SearchService(db, repo),
     importer: new ImportService(core, projects, docs, files),
     planeImporter: new PlaneImportService(core, projects),
     importRepair: new RepairService(core),
-    setup: new SetupService({ db: d.db, config: d.config, clock: d.clock, audit: d.audit }),
+    setup: new SetupService({ db: db, config: d.config, clock: d.clock, audit: d.audit }),
     claudeConnect: new ClaudeConnectService({ agents, clock: d.clock, origin: d.config.origin }),
     agentWork: new AgentWorkService(core),
     penpot: new PenpotService(core, d.penpotFetch ?? ((i, init) => fetch(i, init))),
@@ -237,8 +242,8 @@ export function createServices(d: ServicesDeps): Services {
     summaries: new WorkSummaryService(core),
     capture: new CaptureService(core, { projects, issues, misc, docs, approvals, git }),
     gitCi,
-    releaseNotes: new ReleaseNotesService(core, new GitRepo(d.db), gitReader, docs),
+    releaseNotes: new ReleaseNotesService(core, new GitRepo(db), gitReader, docs),
     plans: new PlansService(core, docs),
-    transfer: new TransferService({ db: d.db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, store: files.store, logger: d.logger }),
+    transfer: new TransferService({ db: db, config: d.config, clock: d.clock, ids: d.ids, audit: d.audit, store: files.store, logger: d.logger }),
   }
 }

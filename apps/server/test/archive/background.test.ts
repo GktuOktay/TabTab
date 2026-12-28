@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { computeDigest } from '../../src/digest/aggregate.js'
-import { asyncOf } from '../../src/db/async.js'
 import { weekOf, weekWindow } from '../../src/digest/tz.js'
 import { asSystem } from '../helpers.js'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
@@ -118,7 +117,7 @@ describe('REQ-3 haftalık özet toplulaştırması', () => {
     const s = await setup()
     const now = w.env.clock.now().toISOString()
     const win = weekWindow(weekOf(new Date(now), 'UTC'), 'UTC')
-    const run = () => asSystem(() => computeDigest(asyncOf(w.env.db), { win, tz: 'UTC', now }))
+    const run = () => asSystem(() => computeDigest(w.env.adb, { win, tz: 'UTC', now }))
     const live0 = await run()
     expect(live0.waiting.approvals.count).toBe(2)
     await s.archive()
@@ -137,7 +136,7 @@ describe('REQ-16 bildirim', () => {
   it('arşivli proje için yeni bildirim üretilmez; sayaç/liste arşivlide gizli, projesiz kalır; arşivden çıkınca okunmamışlar geri gelir', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    const mk = (title: string, projectId: string | null) => asSystem(() => nt.notify({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) }))
+    const mk = (title: string, projectId: string | null) => asSystem(() => nt.notifyAsync({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) }))
     await mk('canli', s.live.id)
     await mk('arsiv-once', s.arch.id)
     await mk('projesiz', null)
@@ -158,7 +157,7 @@ describe('REQ-16 bildirim', () => {
   it('tek proje adlandırılıp arşivliyse CEO sayacı gösterir; çok projeli süzgeç gizli kalır', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    await asSystem(() => nt.notify({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id }))
+    await asSystem(() => nt.notifyAsync({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id }))
     await s.archive()
     const ceo: Principal = { kind: 'ceo' }
     expect((await asSystem(() => nt.countersAsync(ceo, [s.arch.id]))).notifications).toBe(1)

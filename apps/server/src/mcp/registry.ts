@@ -4,7 +4,7 @@ import { authorize, canonicalJson, classifyDenial, sha256Hex, type Deny, type Ga
 import type { z } from 'zod'
 import { principalKeyOf } from '../core/idempotency.js'
 import { errorToDeny } from '../core/errors.js'
-import { deniedInQueue, runInContext, type Async, type Authority } from '../core/tx.js'
+import { deniedInQueue, runInContext, type Authority } from '../core/tx.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { Services } from '../services.js'
 
@@ -14,7 +14,7 @@ import type { Services } from '../services.js'
 // `structuredContent = {code, title, status, auditId}`. Redler REST ile aynı sınıflandırmayla `denied` denetim satırı yazar (§20.5).
 
 /** Araçlar servisleri yalnız bu görünümle çağırır: karşı taraf senkronken de unutulan `await` türde görünür (spec-0031). */
-export type AsyncServices = { [K in keyof Services]: Async<Services[K]> }
+export type AsyncServices = { [K in keyof Services]: Services[K] }
 const asyncServices = (s: Services): AsyncServices => s as unknown as AsyncServices
 
 export interface ToolCtx {

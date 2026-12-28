@@ -1,6 +1,5 @@
 import { stateGroupOf, type IssueStatus } from '@tabtab/domain'
 import type { Scope } from '../core/scope.js'
-import type { Async } from '../db/async.js'
 import type { WorkRepo } from './repo.js'
 import type { ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, StateRow, WindowRow } from './rows.js'
 
@@ -69,7 +68,7 @@ export const mapModule = (c: WindowRow) => ({ id: c.id, projectId: c.project_id,
 
 export class IssueMapper {
   constructor(
-    private readonly repo: Async<WorkRepo>,
+    private readonly repo: WorkRepo,
     private readonly scope: Scope,
   ) {}
 

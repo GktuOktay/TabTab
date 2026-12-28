@@ -3,7 +3,6 @@ import { AddGateInput, CloseFindingInput, GateName, GateResultInput, ListSpecsQu
 import { authorize, type GateName as Gate } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
-import { asAsync } from '../db/async.js'
 import type { ApiDeps } from '../http/api.js'
 import { denyToError } from '../http/problem.js'
 import { parse } from '../http/route-kit.js'
@@ -15,7 +14,7 @@ import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http
 const GATES = 'spec-critic|appsec|architecture-board'
 
 export function registerSpecRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const specs = asAsync(deps.services.specs)
+  const specs = deps.services.specs
 
   app.get('/specs', { config: READ('spec') }, async (request) => {
     assertCursorShape(query(request).cursor)

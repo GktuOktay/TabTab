@@ -1,7 +1,6 @@
 import { verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { signChallenge } from '@tabtab/domain'
 import { b64url } from '../auth/crypto.js'
-import type { Async } from '../db/async.js'
 import { proofSpecId, type SignatureRow, type SpecRepo } from './repo.js'
 
 /**
@@ -9,7 +8,7 @@ import { proofSpecId, type SignatureRow, type SpecRepo } from './repo.js'
  * bodyHash, nonce) yeniden hesaplanır, assertion kayıtlı passkey açık anahtarı ve imza anındaki origin/rpId ile doğrulanır.
  * Passkey iptali geçmiş imzayı geçersiz kılmaz (§20.9; `public_key` silinmez).
  */
-export async function webauthnSignatureValid(repo: Async<SpecRepo>, sig: SignatureRow): Promise<boolean> {
+export async function webauthnSignatureValid(repo: SpecRepo, sig: SignatureRow): Promise<boolean> {
   const cred = await repo.credential(sig.credential_id)
   if (!cred) return false
   try {

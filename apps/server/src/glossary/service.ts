@@ -3,7 +3,6 @@ import type { z } from 'zod'
 import type { CreateGlossaryTermInput, GlossaryTermPatch, ListGlossaryQuery } from '@tabtab/api-contract'
 import type { Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import { notFound, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -44,10 +43,6 @@ const arr = <T>(s: string): T[] => {
 export class GlossaryService {
   constructor(private readonly d: CoreDeps) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
   private view(r: Row) {
     return {
       id: r.id,
@@ -66,8 +61,8 @@ export class GlossaryService {
     // Tek proje adlandırıldıysa arşivliyse yalnız CEO görür (REQ-4); ajan/müşteride `withArchived` etkisiz.
     if (Scope.of(p).customer) return []
     // Kapsam çözümü ile sorgu tek anlık görüntüyü görsün (arada arşivlenen projenin terimi sızmasın).
-    return this.db.readTx(async () => {
-      const named = await namedScopeAsync(asAsync(this.d.repo), p, q.project ? [q.project] : undefined)
+    return this.d.db.readTx(async () => {
+      const named = await namedScopeAsync(this.d.repo, p, q.project ? [q.project] : undefined)
       const w = named.scope.where({ project: 'g.project_id' })
       const sql = [w.sql]
       const params: unknown[] = [...w.params]
@@ -82,7 +77,7 @@ export class GlossaryService {
         sql.push("(lower(g.term_key) LIKE lower(?) ESCAPE '\\' OR lower(g.definition) LIKE lower(?) ESCAPE '\\' OR lower(g.aliases_json) LIKE lower(?) ESCAPE '\\')")
         params.push(like, like, like)
       }
-      const rows = (await this.db.all(`SELECT g.* FROM glossary_term g WHERE ${sql.join(' AND ')} ORDER BY g.term_key, g.id LIMIT ?`, [...params, q.limit])) as Row[]
+      const rows = (await this.d.db.all(`SELECT g.* FROM glossary_term g WHERE ${sql.join(' AND ')} ORDER BY g.term_key, g.id LIMIT ?`, [...params, q.limit])) as Row[]
       return rows.map((r) => this.view(r))
     })
   }
@@ -92,14 +87,14 @@ export class GlossaryService {
     const scope = Scope.of(p).forWriteGuard()
     if (scope.customer) throw notFound()
     const w = scope.where({ project: 'g.project_id' })
-    const r = (await this.db.get(`SELECT g.* FROM glossary_term g WHERE g.id = ? AND ${w.sql}`, [id, ...w.params])) as Row | undefined
+    const r = (await this.d.db.get(`SELECT g.* FROM glossary_term g WHERE g.id = ? AND ${w.sql}`, [id, ...w.params])) as Row | undefined
     if (!r) throw notFound()
     return r
   }
 
   /** Takma ad ya da terim başka bir terimle çakışıyor mu (yalnız terim adları tekildir; takma ad çakışması uyarı değil hata değildir). */
   private async assertFreeTerm(projectId: string, key: string, exceptId?: string): Promise<void> {
-    const r = (await this.db.get('SELECT id FROM glossary_term WHERE project_id = ? AND term_key = ?', [projectId, key])) as { id: string } | undefined
+    const r = (await this.d.db.get('SELECT id FROM glossary_term WHERE project_id = ? AND term_key = ?', [projectId, key])) as { id: string } | undefined
     if (r && r.id !== exceptId) throw validation({ path: 'term', code: 'duplicate' })
   }
 
@@ -107,7 +102,7 @@ export class GlossaryService {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
       if (scope.customer) throw notFound()
-      const project = await mustProjectAsync(asAsync(this.d.repo), scope, input.projectId)
+      const project = await mustProjectAsync(this.d.repo, scope, input.projectId)
       const term = cleanTerm(input.term)
       const key = termKey(term)
       await this.assertFreeTerm(project.id, key)
@@ -124,7 +119,7 @@ export class GlossaryService {
         created_at: now,
         updated_at: now,
       }
-      await this.db.run(
+      await this.d.db.run(
         'INSERT INTO glossary_term (id, project_id, term, term_key, definition, aliases_json, links_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
         [row.id, row.project_id, row.term, row.term_key, row.definition, row.aliases_json, row.links_json, row.created_by, row.created_at, row.updated_at],
       )
@@ -136,7 +131,7 @@ export class GlossaryService {
   async patch(ctx: WriteCtx, id: string, input: Patch): Promise<Written<ReturnType<GlossaryService['view']>>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.row(ctx.principal, id)
-      await guardProjectWriteAsync(asAsync(this.d.repo), cur)
+      await guardProjectWriteAsync(this.d.repo, cur)
       const term = input.term !== undefined ? cleanTerm(input.term) : cur.term
       const key = termKey(term)
       if (key !== cur.term_key) await this.assertFreeTerm(cur.project_id, key, cur.id)
@@ -149,7 +144,7 @@ export class GlossaryService {
         links_json: input.links ? JSON.stringify(input.links) : cur.links_json,
         updated_at: this.d.clock.nowIso(),
       }
-      await this.db.run('UPDATE glossary_term SET term = ?, term_key = ?, definition = ?, aliases_json = ?, links_json = ?, updated_at = ? WHERE id = ?', [next.term, next.term_key, next.definition, next.aliases_json, next.links_json, next.updated_at, id])
+      await this.d.db.run('UPDATE glossary_term SET term = ?, term_key = ?, definition = ?, aliases_json = ?, links_json = ?, updated_at = ? WHERE id = ?', [next.term, next.term_key, next.definition, next.aliases_json, next.links_json, next.updated_at, id])
       await tx.audit({ action: 'updateGlossaryTerm', recordType: 'glossary_term', recordId: id, before: { term: cur.term }, after: { term: next.term }, summary: `Sözlük terimi güncellendi: ${next.term}` })
       return this.view(next)
     })
@@ -158,8 +153,8 @@ export class GlossaryService {
   async remove(ctx: WriteCtx, id: string): Promise<Written<{ id: string }>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const cur = await this.row(ctx.principal, id)
-      await guardProjectWriteAsync(asAsync(this.d.repo), cur)
-      await this.db.run('DELETE FROM glossary_term WHERE id = ?', [id])
+      await guardProjectWriteAsync(this.d.repo, cur)
+      await this.d.db.run('DELETE FROM glossary_term WHERE id = ?', [id])
       await tx.audit({ action: 'removeGlossaryTerm', recordType: 'glossary_term', recordId: id, before: { term: cur.term }, summary: `Sözlük terimi silindi: ${cur.term}` })
       return { id }
     })

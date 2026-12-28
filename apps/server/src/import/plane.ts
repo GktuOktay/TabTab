@@ -7,7 +7,7 @@ import type { ProjectService } from '../work/projects.js'
 import type { IssueRow, ProjectRow, WindowRow } from '../work/rows.js'
 import { auditDiff } from '../work/common.js'
 import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
-import { asAsync, asyncOf, assertOutsideTx, type Async, type AsyncDb } from '../db/async.js'
+import { assertOutsideTx } from '../db/async.js'
 import { htmlToMarkdown, htmlToText, norm } from './bookstack.js'
 
 // Plane aktarımı (spec-0006 §3). Girdi bir dump (proje → durum/etiket/cycle/modül/iş → yorum/ilişki/ek üst verisi);
@@ -202,20 +202,16 @@ export class PlaneImportService {
     private readonly projects: ProjectService,
   ) {}
 
-  private get db(): AsyncDb {
-    return asyncOf(this.d.db)
-  }
-
-  private get repo(): Async<CoreDeps['repo']> {
-    return asAsync(this.d.repo)
+  private get repo(): CoreDeps['repo'] {
+    return this.d.repo
   }
 
   private async mapGet(kind: string, id: string): Promise<MapRow | null> {
-    return (await this.db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [`${SOURCE}:${kind}`, id]) as MapRow | undefined) ?? null
+    return (await this.d.db.get('SELECT record_type, record_id, content_hash FROM import_map WHERE source = ? AND source_id = ?', [`${SOURCE}:${kind}`, id]) as MapRow | undefined) ?? null
   }
 
   private async mapSet(kind: string, id: string, type: string, recordId: string, hash = ''): Promise<void> {
-    await this.db.run('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash', [`${SOURCE}:${kind}`, id, type, recordId, hash])
+    await this.d.db.run('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash', [`${SOURCE}:${kind}`, id, type, recordId, hash])
   }
 
   /** Var olan projeye aktarım yazmadır: arşivliyse proje atlanır, hiçbir kayıt yazılmaz (spec-0018 REQ-6). */
@@ -245,7 +241,7 @@ export class PlaneImportService {
       const hit = await repo.projectByRef(sys, prev.record_id)
       if (hit) return this.existing(hit, p.identifier, warnings)
     }
-    const all = await this.db.all('SELECT * FROM project') as ProjectRow[]
+    const all = await this.d.db.all('SELECT * FROM project') as ProjectRow[]
     const hit = all.find((x) => norm(x.code) === norm(p.identifier) || norm(x.title) === norm(p.name))
     if (hit) return this.existing(hit, p.identifier, warnings)
     const code = (mapped ?? p.identifier).toUpperCase()
@@ -259,7 +255,7 @@ export class PlaneImportService {
     }
     const now = this.d.clock.nowIso().slice(0, 10)
     const end = `${Number(now.slice(0, 4)) + 1}${now.slice(4)}`
-    const w = await asAsync(this.projects).create({ principal: IMPORT_PRINCIPAL, requestId: null }, { code, title: p.name.slice(0, 200), startDate: now, targetDate: end, ...(p.description ? { description: htmlToText(p.description).slice(0, 20_000) } : {}) })
+    const w = await this.projects.create({ principal: IMPORT_PRINCIPAL, requestId: null }, { code, title: p.name.slice(0, 200), startDate: now, targetDate: end, ...(p.description ? { description: htmlToText(p.description).slice(0, 20_000) } : {}) })
     const created = (await repo.projectByRef(sys, w.value.id))!
     await this.mapSet('project', p.id, 'project', created.id)
     return { project: created, created: true }
@@ -325,7 +321,7 @@ export class PlaneImportService {
   private async importProject(project: ProjectRow, p: PlProject, members: Map<string, PlMember>, opts: PlaneImportOptions, r: PlaneReport): Promise<void> {
     const { ids } = this.d
     const repo = this.repo
-    const db = this.db
+    const db = this.d.db
     const now = this.d.clock.nowIso()
 
     // durumlar: kaynak durum kimliği → TabTab durumu
@@ -340,7 +336,7 @@ export class PlaneImportService {
         labelId.set(l.id, prev.record_id)
         continue
       }
-      const ex = await this.db.get('SELECT id FROM label WHERE project_id = ? AND name = ?', [project.id, l.name]) as { id: string } | undefined
+      const ex = await this.d.db.get('SELECT id FROM label WHERE project_id = ? AND name = ?', [project.id, l.name]) as { id: string } | undefined
       if (ex) {
         labelId.set(l.id, ex.id)
         await this.mapSet('label', l.id, 'label', ex.id)
@@ -409,9 +405,9 @@ export class PlaneImportService {
       const id = issueId.get(it.id)
       if (!id) continue
       if (it.parent && issueId.has(it.parent)) {
-        const cur = await this.db.get('SELECT parent_id FROM issue WHERE id = ?', [id]) as { parent_id: string | null }
+        const cur = await this.d.db.get('SELECT parent_id FROM issue WHERE id = ?', [id]) as { parent_id: string | null }
         if (cur.parent_id === null && !await this.mapGet('parent', it.id)) {
-          await this.db.run('UPDATE issue SET parent_id = ? WHERE id = ?', [issueId.get(it.parent), id])
+          await this.d.db.run('UPDATE issue SET parent_id = ? WHERE id = ?', [issueId.get(it.parent), id])
           await this.mapSet('parent', it.id, 'issue', id)
         }
       } else if (it.parent) r.warnings.push(`${project.code}-${it.sequence_id}: üst iş aktarımda yok (${it.parent})`)
@@ -456,7 +452,7 @@ export class PlaneImportService {
       }
       const state = (await repo.stateBySlug(project.id, status))!
       const now = this.d.clock.nowIso()
-      await this.db.run('UPDATE issue SET title = ?, body = ?, status = ?, state_id = ?, priority = ?, assignee = ?, start_date = ?, due = ?, estimate = ?, cycle_id = ?, version = version + 1, updated_at = ? WHERE id = ?', [mapped.title, mapped.body, status, state.id, priority, assignee, mapped.start_date, mapped.due, mapped.estimate, cycleId, it.updated_at ?? now, cur.id])
+      await this.d.db.run('UPDATE issue SET title = ?, body = ?, status = ?, state_id = ?, priority = ?, assignee = ?, start_date = ?, due = ?, estimate = ?, cycle_id = ?, version = version + 1, updated_at = ? WHERE id = ?', [mapped.title, mapped.body, status, state.id, priority, assignee, mapped.start_date, mapped.due, mapped.estimate, cycleId, it.updated_at ?? now, cur.id])
       await repo.insertActivity({ id: ids.next('ac'), issue_id: cur.id, at: now, actor: ACTOR, kind: 'updated', field: 'plane', from: null, to: null, text: null, visibility: 'internal' })
       await this.mapSet('issue', it.id, 'issue', cur.id, `${srcHash}:${rowHash({ ...cur, ...mapped })}`)
       r.issues.updated++
@@ -464,7 +460,7 @@ export class PlaneImportService {
       return cur.id
     }
 
-    if (await this.db.get('SELECT 1 FROM issue WHERE project_id = ? AND key = ?', [project.id, key])) {
+    if (await this.d.db.get('SELECT 1 FROM issue WHERE project_id = ? AND key = ?', [project.id, key])) {
       r.warnings.push(`${key}: aynı anahtarlı iş zaten var (Plane'den gelmedi), atlandı`)
       return null
     }
@@ -486,13 +482,13 @@ export class PlaneImportService {
     for (const l of it.labels ?? []) {
       const id = labelId.get(l)
       if (id && !await this.mapGet('issue-label', `${it.id}:${l}`)) {
-        await this.db.run('INSERT INTO issue_label (issue_id, label_id) VALUES (?, ?) ON CONFLICT (issue_id, label_id) DO NOTHING', [issueId, id])
+        await this.d.db.run('INSERT INTO issue_label (issue_id, label_id) VALUES (?, ?) ON CONFLICT (issue_id, label_id) DO NOTHING', [issueId, id])
         await this.mapSet('issue-label', `${it.id}:${l}`, 'issue_label', issueId)
       }
     }
     for (const m of moduleIds) {
       if (!await this.mapGet('issue-module', `${it.id}:${m}`)) {
-        await this.db.run('INSERT INTO issue_module (issue_id, module_id) VALUES (?, ?) ON CONFLICT (issue_id, module_id) DO NOTHING', [issueId, m])
+        await this.d.db.run('INSERT INTO issue_module (issue_id, module_id) VALUES (?, ?) ON CONFLICT (issue_id, module_id) DO NOTHING', [issueId, m])
         await this.mapSet('issue-module', `${it.id}:${m}`, 'issue_module', issueId)
       }
     }
@@ -512,11 +508,11 @@ export class PlaneImportService {
       for (const t of targets) {
         const to = issueId.get(t)
         if (!to || to === id) continue
-        const exists = await this.db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [id, to, type])
+        const exists = await this.d.db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [id, to, type])
         const wasImported = await this.mapGet('relation', `${id}:${to}:${type}`)
         if (exists || wasImported) continue
-        await this.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), id, to, type])
-        await this.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), to, id, inverse[type]])
+        await this.d.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), id, to, type])
+        await this.d.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), to, id, inverse[type]])
         await this.mapSet('relation', `${id}:${to}:${type}`, 'issue_relation', id)
         await this.mapSet('relation', `${to}:${id}:${inverse[type]}`, 'issue_relation', to)
         r.relations.added++
