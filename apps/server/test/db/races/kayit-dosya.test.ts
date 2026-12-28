@@ -54,9 +54,9 @@ describe('Y2, Y9 sürüm koşulu', () => {
     const req = (await asSystem(() => s.planning.createRequirement(ctx, { projectId: p.id, title: 'İster', acceptance: [] } as never))).value.row
     const etag = async (url: string): Promise<string> => etagOf(await env.ceo('GET', url))
     const cases = [
-      { url: `/questions/${q.id}`, send: (tag: string) => env.ceoMatch('POST', `/questions/${q.id}/answer`, tag, { custom: 'metin' }), stale: () => s.questions['d'].questions.update('question', q.id, {}, NOW, 1) },
-      { url: `/documents/${doc.id}`, send: (tag: string, i: number) => env.ceoMatch('PATCH', `/documents/${doc.id}`, tag, { body: `sürüm ${i}` }), stale: () => s.docs.docs.updateRow('document', doc.id, { title: 'eski' }, NOW, 1) },
-      { url: `/requirements/${req.id}`, send: (tag: string, i: number) => env.ceoMatch('PATCH', `/requirements/${req.id}`, tag, { title: `başlık ${i}` }), stale: () => s.planning.repo.update('requirements', req.id, {}, NOW, 1) },
+      { url: `/questions/${q.id}`, send: (tag: string) => env.ceoMatch('POST', `/questions/${q.id}/answer`, tag, { custom: 'metin' }), stale: () => asSystem(() => s.questions['d'].questions.update('question', q.id, {}, NOW, 1)) },
+      { url: `/documents/${doc.id}`, send: (tag: string, i: number) => env.ceoMatch('PATCH', `/documents/${doc.id}`, tag, { body: `sürüm ${i}` }), stale: () => asSystem(() => s.docs.docs.updateRow('document', doc.id, { title: 'eski' }, NOW, 1)) },
+      { url: `/requirements/${req.id}`, send: (tag: string, i: number) => env.ceoMatch('PATCH', `/requirements/${req.id}`, tag, { title: `başlık ${i}` }), stale: () => asSystem(() => s.planning.repo.update('requirements', req.id, {}, NOW, 1)) },
     ]
     for (const c of cases) {
       const tag = await etag(c.url)
