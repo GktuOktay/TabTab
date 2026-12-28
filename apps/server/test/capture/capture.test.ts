@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -127,12 +128,12 @@ describe('WP-10 MCP: create_project (onaylı), create_document, create_expectati
     const ap = body(await m.ceo('GET', `/approvals/${r.s.approvalId}`))
     expect(ap).toMatchObject({ status: 'pending', type: 'push', requestedBy: 'arch', reversible: false })
     expect(ap.action).toContain('NEO')
-    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'requested', projectId: null })
+    expect(await asSystem(() => m.env.services.capture.requestStatus(r.s.approvalId))).toEqual({ status: 'requested', projectId: null })
 
     expect((await approve(r.s.approvalId, 'approved')).statusCode).toBe(200)
     const created = m.env.db.prepare("SELECT id FROM project WHERE code = 'NEO'").get() as { id: string }
     expect(created).toBeTruthy()
-    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'created', projectId: created.id })
+    expect(await asSystem(() => m.env.services.capture.requestStatus(r.s.approvalId))).toEqual({ status: 'created', projectId: created.id })
     expect(m.count('document', "kind = 'plan' AND project_id = ?", created.id)).toBe(2)
     expect(m.count('issue_state', 'project_id = ?', created.id)).toBe(7)
     const list = await call(c, 'list_projects', {})
@@ -148,7 +149,7 @@ describe('WP-10 MCP: create_project (onaylı), create_document, create_expectati
     const r = await call(c, 'create_project', { anchorProjectId: home.id, code: 'NEO', title: 'Yeni ürün', ...D, idempotencyKey: idem() })
     expect((await approve(r.s.approvalId, 'rejected')).statusCode).toBe(200)
     expect(m.count('project', "code = 'NEO'")).toBe(0)
-    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'rejected', projectId: null })
+    expect(await asSystem(() => m.env.services.capture.requestStatus(r.s.approvalId))).toEqual({ status: 'rejected', projectId: null })
 
     const taken = await call(c, 'create_project', { anchorProjectId: home.id, code: 'XY', title: 'Çakışan', ...D, idempotencyKey: idem() })
     expect(taken.isError).toBe(true)
@@ -300,7 +301,7 @@ describe('D-3 create_project + repoPath', () => {
     expect(ap.impact).toContain(`repo: ${dir} @ main`)
     expect((await approve(r.s.approvalId)).statusCode).toBe(200)
     const created = m.env.db.prepare("SELECT id FROM project WHERE code = 'NEO'").get() as { id: string }
-    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'created', projectId: created.id })
+    expect(await asSystem(() => m.env.services.capture.requestStatus(r.s.approvalId))).toEqual({ status: 'created', projectId: created.id })
     expect(conns()).toEqual([{ repo_path: dir, mode: 'poll', is_product: 0 }])
     expect(m.env.auditRows("action = 'connectGit'")).toHaveLength(1)
     expect(m.env.auditRows("action = 'createProject' AND record_type = 'project_request'")).toHaveLength(1)

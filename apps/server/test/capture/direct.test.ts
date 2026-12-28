@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { verifyChain } from '../../src/audit/verify.js'
 import { call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
@@ -144,8 +145,8 @@ describe('AC-6 atomiklik', () => {
   it('agentCreateProject denetimi hata verirse hiçbir satır ve bildirim kalmaz; aynı anahtarla yeniden deneme başarılı', async () => {
     const { direct } = await setup()
     const k = idem()
-    const orig = m.env.audit.append.bind(m.env.audit)
-    vi.spyOn(m.env.audit, 'append').mockImplementation(((e: Parameters<typeof orig>[0], o: Parameters<typeof orig>[1]) => {
+    const orig = m.env.audit.appendAsync.bind(m.env.audit)
+    vi.spyOn(m.env.audit, 'appendAsync').mockImplementation(((e: Parameters<typeof orig>[0], o: Parameters<typeof orig>[1]) => {
       if (e.action === 'agentCreateProject') throw new Error('boom')
       return orig(e, o)
     }) as never)
@@ -197,7 +198,7 @@ describe('AC-7 kod çakışması', () => {
     const cur = await m.ceo('GET', `/approvals/${r.s.approvalId}`)
     const s = await m.signedFor({ subjectType: 'approval', subjectId: r.s.approvalId, bind: { decision: 'approved' } })
     expect((await m.ceoMatch('POST', `/approvals/${r.s.approvalId}/decide`, etagOf(cur), { decision: 'approved', ...s })).statusCode).toBe(200)
-    expect(m.env.services.capture.requestStatus(r.s.approvalId)).toEqual({ status: 'failed', projectId: null })
+    expect(await asSystem(() => m.env.services.capture.requestStatus(r.s.approvalId))).toEqual({ status: 'failed', projectId: null })
     expect((m.env.db.prepare('SELECT result FROM project_request WHERE approval_id = ?').get(r.s.approvalId) as { result: string }).result).toBe('code_taken')
     expect(m.count('document', 'project_id = ?', ok.s.projectId)).toBe(docsBefore)
     expect(notes('Proje isteği başarısız (NEO)%')).toBe(1)
