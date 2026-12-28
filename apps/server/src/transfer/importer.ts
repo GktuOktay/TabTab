@@ -484,7 +484,7 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
 
 const SOFT = (spec: TableSpec): ReadonlySet<string> => new Set(spec.softJson ?? [])
 
-async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'>> {
+async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping, dryRun: boolean): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'>> {
   const db = env.db
   const mode = m.action as 'merge' | 'new'
   const isNew = mode === 'new'
@@ -528,6 +528,13 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
   }
   const skipped = new Set<string>()
 
+  // Bayt, `writeBlobs` ile bu işlem arasında da depoda kalmış olmalı; kuru çalıştırma bayt yazmaz.
+  const absent = new Set(h.manifest.files.missing)
+  const needBytes = (table: string, row: Row): void => {
+    const sha = table === 'file' ? row.sha256 : table === 'project' ? row.logo_sha : null
+    if (!dryRun && typeof sha === 'string' && !absent.has(sha) && !env.store.has(sha)) throw new TransferError('missing_entry', `Dosya baytı depoda yok: ${sha.slice(0, 12)}…`)
+  }
+
   // Birleştirme: sürümlü gövdelerde iki taraf da değişmişse (aynı n, farklı özet) o kayıt yerel kalır.
   const conflictRoots = new Set<string>()
   if (!isNew) {
@@ -568,6 +575,7 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
       const insertCols = Object.keys(row).filter((c) => cols.includes(c) && c !== spec.autoSeq && c !== spec.renumber)
       const vals = (): unknown[] => insertCols.map((c) => row[c])
       const insert = async (): Promise<void> => {
+        needBytes(spec.table, row)
         const names = [...insertCols]
         const values = vals()
         if (spec.renumber) {
@@ -635,6 +643,7 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
       }
       if (spec.mutable && typeof row.updated_at === 'string' && typeof local.updated_at === 'string' && row.updated_at > local.updated_at) {
         const set = insertCols.filter((c) => !ident.includes(c) && c !== 'version')
+        needBytes(spec.table, row)
         await db.run(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`, [...set.map((c) => row[c]), ...ident.map((c) => row[c])])
         bump(res.updated, spec.table)
       } else {
@@ -721,7 +730,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
             if (m.action === 'new' && (await codeTaken(db, m.newCode!))) throw new TransferError('code_taken', `${m.newCode!} kodu kullanımda.`)
             const local = m.action === 'merge' && g.id !== INSTANCE_GROUP ? g.id : null
             if (await isProjectArchivedAsync(db, local)) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
-            const r = await applyGroupRows(env, h, g, m)
+            const r = await applyGroupRows(env, h, g, m, opts.dryRun)
             const isInst = g.id === INSTANCE_GROUP
             await env.audit.appendAsync({
               principal: env.principal,

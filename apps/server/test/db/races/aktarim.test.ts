@@ -1,6 +1,7 @@
-import { copyFileSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { copyFileSync, rmSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextCounterAsync } from '../../../src/core/rowops.js'
+import { FileStore } from '../../../src/files/store.js'
 import { asSystem } from '../../helpers.js'
 import { body } from '../../work/env.js'
 import { ACTOR, exportTo, pair, seed, type Pair, type Seed } from '../../transfer/fixture.js'
@@ -10,6 +11,7 @@ import { until } from '../testdb.js'
 
 let p: Pair | undefined
 afterEach(async () => {
+  vi.restoreAllMocks()
   await p?.close()
   p = undefined
 })
@@ -70,5 +72,34 @@ describe('içe aktarma', () => {
     env.dst.env.db.exec("CREATE TRIGGER t_ilk BEFORE INSERT ON signature BEGIN SELECT RAISE(ABORT, 'ilk_hata'); END")
     const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
     expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'failed', error: 'ilk_hata' })
+  })
+
+  const rows = () => ['project', 'file'].map((t) => (p!.dst.env.db.prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c)
+
+  it('bayt yazımdan sonra depodan kalkmışsa grup satır yazmaz', async () => {
+    const { transfer, sess } = await session()
+    const real = FileStore.prototype.publishFile
+    vi.spyOn(FileStore.prototype, 'publishFile').mockImplementation(async function (this: FileStore, sha, tmp) {
+      const r = await real.call(this, sha, tmp)
+      rmSync(this.path(sha))
+      return r
+    })
+    const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
+    expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'failed', error: expect.stringContaining('depoda yok') })
+    expect(rows()).toEqual([0, 0])
+  })
+
+  it('logosunun baytı ne pakette ne depoda olan proje yazılmaz', async () => {
+    const { transfer, sess } = await session(() => p!.src.env.db.prepare('UPDATE project SET logo_sha = ?').run('a'.repeat(64)))
+    const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
+    expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'failed', error: expect.stringContaining('depoda yok') })
+    expect(rows()).toEqual([0, 0])
+  })
+
+  it('kaynakta baytı olmayan dosyanın kaydı yine gelir', async () => {
+    const { transfer, sess } = await session((s) => rmSync(p!.src.env.services.files.store.path(s.fileSha)))
+    const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
+    expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'applied', files: { missing: 1 } })
+    expect(rows()).toEqual([1, 1])
   })
 })
