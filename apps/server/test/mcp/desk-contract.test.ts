@@ -1,0 +1,105 @@
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ERROR_CODES, RULE_VIOLATION_SUBCODES } from '@tabtab/api-contract'
+import { canonicalJson, sha256Hex } from '@tabtab/domain'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { checkManifest, generateManifest } from '../../src/cli/tools-manifest.js'
+import type { ToolsManifest } from '../../src/cli/tools-manifest-diff.js'
+import { generateContract } from '../../src/mcp/contract.js'
+import { DESK_TOOL_NAMES } from '../../src/mcp/desk.js'
+import { mcpEnv, type McpEnv } from './env.js'
+
+// spec-0034 F1-T2: üretilen masa sözleşmesi, REST ucu ve `tools:manifest:check` denetimi.
+const api = (f: string): string => fileURLToPath(new URL(`../../../../packages/api-contract/${f}`, import.meta.url))
+const committed = (): string => readFileSync(api('desk-contract.v1.json'), 'utf8')
+
+let m: McpEnv | undefined
+afterEach(async () => {
+  await m?.close()
+  m = undefined
+})
+
+describe('AC-5 sözleşme dosyası', () => {
+  it('anahtarlar, sabitler, sha256 ve iki üretim', async () => {
+    const text = committed()
+    expect(await generateContract()).toBe(text)
+    expect(await generateContract()).toBe(text)
+    const c = JSON.parse(text) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(text).toBe(`${JSON.stringify(c, null, 2)}\n`)
+    expect(Object.keys(c)).toEqual(['contractVersion', 'description', 'mcpPath', 'restPaths', 'errorCodes', 'ruleSubcodes', 'tools', 'sha256'])
+    expect(c.contractVersion).toBe('1.0')
+    expect(c.description).toMatch(/minor.*major.*new file name/s)
+    expect(c.mcpPath).toBe('/mcp/desk')
+    expect(c.restPaths).toEqual(['/api/v1/desk-contract.json'])
+    expect(c.errorCodes).toEqual([...ERROR_CODES])
+    expect(c.ruleSubcodes).toEqual([...RULE_VIOLATION_SUBCODES])
+    const { sha256, ...rest } = c
+    expect(sha256).toBe(sha256Hex(canonicalJson(rest)))
+  })
+
+  it('araçlar /mcp tools/list ile aynı; deprecated yalnız yalın set dışında false değil', async () => {
+    m = await mcpEnv()
+    const a = await m.agent('claude-a', ['read'])
+    const live = (await (await m.client(a.token)).listTools()).tools
+    const tools = (JSON.parse(committed()) as { tools: Array<Record<string, unknown>> }).tools
+    expect(tools.map((t) => t.name)).toEqual(live.map((t) => t.name).sort())
+    for (const t of tools) {
+      expect(Object.keys(t)).toEqual(['name', 'title', 'description', 'readOnly', 'inputSchema', 'outputSchema', 'deprecated'])
+      const l = live.find((x) => x.name === t.name)!
+      expect(t).toEqual({ name: l.name, title: l.title, description: l.description, readOnly: l.annotations?.readOnlyHint === true, inputSchema: l.inputSchema, outputSchema: l.outputSchema, deprecated: !DESK_TOOL_NAMES.includes(l.name) })
+      expect([typeof t.title, typeof t.description, typeof t.inputSchema, typeof t.outputSchema]).toEqual(['string', 'string', 'object', 'object'])
+    }
+    expect(tools.filter((t) => t.deprecated === false).map((t) => t.name)).toEqual([...DESK_TOOL_NAMES].sort())
+  })
+})
+
+describe('AC-6 ve AC-8 denetim işlevi', () => {
+  let manifest: ToolsManifest
+  let dir: string
+  beforeAll(async () => {
+    manifest = await generateManifest()
+    dir = mkdtempSync(join(tmpdir(), 'tt-desk-'))
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('temiz klasör boş liste; bozuk ve silinmiş sözleşme dosyanın adıyla hata', async () => {
+    const out = join(dir, 'mcp-tools.json')
+    const contract = join(dir, 'desk-contract.v1.json')
+    copyFileSync(api('mcp-tools.json'), out)
+    copyFileSync(api('desk-contract.v1.json'), contract)
+    expect(await checkManifest(manifest, out)).toEqual([])
+    writeFileSync(contract, committed().replace('1.0', '1.1'))
+    expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
+    rmSync(contract)
+    expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
+  })
+
+  it('yalın set bütçesi: 58.000 geçer, 58.001 geçmez', async () => {
+    const sized = (total: number): ToolsManifest => ({
+      ...manifest,
+      // Set dışı bir aracın baytı sayılmaz.
+      tools: [...DESK_TOOL_NAMES, 'create_project'].map((name, i) => ({ name, readOnly: false, inputSchemaSha: '', schemaBytes: i === 0 ? total : i === DESK_TOOL_NAMES.length ? 99_999 : 0 })),
+    })
+    const budget = async (total: number): Promise<string[]> => (await checkManifest(sized(total), join(dir, 'mcp-tools.json'))).filter((e) => e.includes('budget'))
+    expect(await budget(58_000)).toEqual([])
+    expect(await budget(58_001)).toEqual([expect.stringContaining('58001')])
+  })
+})
+
+describe('AC-7 GET /api/v1/desk-contract.json', () => {
+  it('sahip ve kapsamsız ajan bayt bayt aynı; müşteri görünümü 404; kimliksiz 401', async () => {
+    m = await mcpEnv()
+    const a = await m.agent('claude-a', ['read'])
+    for (const r of [await m.ceo('GET', '/desk-contract.json'), await a.req('GET', '/desk-contract.json')]) {
+      expect(r.statusCode, r.body).toBe(200)
+      expect(r.headers['content-type']).toMatch(/^application\/json/)
+      expect(r.body).toBe(committed())
+    }
+    const anon = await m.env.app.inject({ method: 'GET', url: '/api/v1/desk-contract.json', headers: { host: 'tabtab.home.arpa' } })
+    expect(anon.statusCode).toBe(401)
+    await m.ceo('PUT', '/me/customer-view', { body: { on: true } })
+    expect((await m.ceo('GET', '/desk-contract.json')).statusCode).toBe(404)
+  })
+})

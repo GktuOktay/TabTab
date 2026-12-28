@@ -83,6 +83,7 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "GET /deliveries/:id/context": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "PATCH /deliveries/:id/visibility": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /diagram-templates": ['exempt', "durumsuz/sistem uç noktası ya da denetim (REQ-10)"],
+  "GET /desk-contract.json": ['exempt', "koddan üretilen sözleşme: proje kaydı yok"],
   "GET /diagrams": ['list', "liste/sayaç/özet/arama: arşivli gizli (T-2 hide-matrix)"],
   "POST /diagrams": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "POST /diagrams::from-compose": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
