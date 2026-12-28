@@ -286,7 +286,6 @@ describe('kapanış', () => {
     await anchorsSpooled(w.env.db)
     const lock = holdLock(w.env.path)
     const data = JSON.stringify({ projectId: p.id, title: 'kapanışta yazma' })
-    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const write = new Promise<number>((resolve, reject) => {
       const headers = { ...cookie, 'x-csrf-token': w.session.csrf, origin: w.env.config.origin, host: new URL(w.env.config.origin).host, 'content-type': 'application/json' }
       request(`${base}/api/v1/issues`, { method: 'POST', agent, headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) }).on('error', reject).end(data)

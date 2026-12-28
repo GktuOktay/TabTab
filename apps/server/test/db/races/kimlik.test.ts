@@ -550,6 +550,7 @@ describe('iptal yazmaları uzun sırada tamamlanır', () => {
     await anchorsSpooled(e.db)
     const lock = holdLock(e.path)
     const gone = new AbortController()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const sent = fetch(`http://127.0.0.1:${(e.app.server.address() as AddressInfo).port}/api/v1/auth/logout`, { method: 'POST', signal: gone.signal, headers: { cookie: `${e.config.sessionCookie.name}=${session.cookie}`, 'x-csrf-token': session.csrf, origin: e.config.origin } }).catch(() => 'ayrıldı')
     await until(() => queued(e.adb) === 1, 4_000).finally(async () => {
       gone.abort()
