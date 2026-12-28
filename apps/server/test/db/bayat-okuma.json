@@ -19,7 +19,6 @@
   {"file":"src/git/repo.ts","function":"GitRepo.connection","table":"git_connection","reason":"Bağlantı okunur, git beklenir, last_sync_at/last_error koşulsuz yazılır (arada kaldırılmışsa 0 satır). Servis T3c, repo T5b."},
   {"file":"src/git/repo.ts","function":"GitRepo.flag","table":"system_flag","reason":"Tablo düzeyi eşleşme: okunan bayrak anahtarı başka, yazılan 'instance_id'. repo T5b."},
   {"file":"src/idempotency.ts","function":"SecretIdempotency.begin","table":"idempotency_key","reason":"Senkron biçim: SELECT ile INSERT arasında await yok, birincil anahtar ikinciyi reddeder. Önce-ekle ikizi beginAsync hazır; çağıran agents/routes.ts: T3a (Y18)."},
-  {"file":"src/jobs/runner.ts","function":"lastOk","table":"job_run","reason":"Önceki başarılı koşular okunur; yazılan yalnız bu koşunun kendi satırı (WHERE id = ?). T2c."},
   {"file":"src/notifications/external.ts","function":"ExternalNotifier.testRetryAfter","table":"notify_delivery","reason":"Arada await yok; çevrilirken ikisi tek işlemde olur: T6b."},
   {"file":"src/penpot/service.ts","function":"PenpotService.metaRow","table":"penpot_meta","reason":"Önbellek: başarılı yazım ON CONFLICT DO UPDATE (son yazan kazanır); \"unavailable\" yolu okuyup ekler, arada await yok. T3c."},
   {"file":"src/setup/service.ts","function":"SetupService.adminExists","table":"ceo_user","reason":"markRequiredDoneForDevLogin: yönetici yoksa işlemde ON CONFLICT DO NOTHING + UPDATE; denetim işlemde yinelenmez, arada await yok. T3a."},
