@@ -394,7 +394,7 @@ export class ImportService {
   }
 
   /**
-   * Görsel/ek dosyalarını dosya deposuna alır (async), sonra senkron aktarımı çalıştırır. Projeler önce çözülür (yeni proje
+   * Görsel/ek dosyalarını dosya deposuna alır (async), sonra aktarımı çalıştırır. Projeler önce çözülür (yeni proje
    * burada açılır); dosyalar proje kapsamında saklanır. Dosya olmayan dump'ta `import` ile aynıdır.
    */
   async importAsync(dump: BsDump, opts: ImportOptions = {}): Promise<ImportReport> {

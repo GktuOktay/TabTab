@@ -260,7 +260,7 @@ export class TransferService {
       })
     } catch (e) {
       await rm(plain, { force: true })
-      await rm(final, { force: true });
+      await rm(final, { force: true })
       this.d.logger.error({ err: e }, 'export failed')
       this.finish(j, (x) => {
         x.state = 'failed'
@@ -338,7 +338,7 @@ export class TransferService {
   async startApply(importId: string, mappings: Mapping[], opts: ApplyOptions, actor: ActorCtx): Promise<Job> {
     const s = this.importSession(importId)
     if (this.busy || s.applying) throw new TransferError('busy', 'Başka bir içe aktarma sürüyor.')
-    // Eşleme doğrulaması eşzamanlıdır: hata HTTP yanıtına gider, iş hiç başlamaz.
+    // Eşleme doğrulaması iş başlamadan biter: hata HTTP yanıtına gider.
     // İkisi de `await`'ten önce atanır; doğrulama düşerse geri alınır.
     this.busy = true
     s.applying = true
