@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
 import { z } from 'zod'
 import { asAsync } from '../db/async.js'
@@ -19,6 +19,15 @@ const ULID_RE = '^[0-9A-HJKMNP-TV-Z]{26}'
 export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const agents = asAsync(deps.services.agents)
   const { idempotency } = deps.services
+
+  // Anahtar kapanamazsa sonuç değişmez, anahtar `in_flight` kalır (token yanıtı kaybolmaz).
+  const finishKey = async (request: FastifyRequest, key: string, status: number): Promise<void> => {
+    try {
+      await idempotency.finishAsync('ceo', key, status)
+    } catch (err) {
+      request.log.error({ err }, 'idempotency finish failed')
+    }
+  }
 
   app.get('/agents', { config: { action: 'listAgents', recordType: 'agent', ...hidden } }, async (request) => {
     ceoOf(request)
@@ -78,15 +87,15 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const key = request.headers['idempotency-key']
     if (key !== undefined && typeof key !== 'string') throw new AppError(400, 'bad_request', 'Bad request', 'Idempotency-Key is malformed.')
     const principalKey = 'ceo'
-    if (key !== undefined) idempotency.begin(principalKey, key, SecretIdempotency.hashRequest('POST', `/agents/${id}/tokens`, body))
+    if (key !== undefined) await idempotency.beginAsync(principalKey, key, SecretIdempotency.hashRequest('POST', `/agents/${id}/tokens`, body))
     let out
     try {
       out = await agents.createToken(id, body, p, ctxOf(request))
-      if (key !== undefined) idempotency.finish(principalKey, key, 201)
     } catch (e) {
-      if (key !== undefined) idempotency.finish(principalKey, key, e instanceof AppError ? e.status : 500)
+      if (key !== undefined) await finishKey(request, key, e instanceof AppError ? e.status : 500)
       throw e
     }
+    if (key !== undefined) await finishKey(request, key, 201)
     // try dışında: yanıt hatası, oluşmuş tokenın anahtarını silmemeli (F-1).
     return reply.code(201).header('cache-control', 'no-store').send(out)
   })

@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hashPassword } from '../../../src/auth/password.js'
+import { ALL_SCOPES } from '../../../src/agents/service.js'
 import { WebAuthn, type AssertionInput } from '../../../src/auth/webauthn.js'
 import { recheckAuthority, runInContext } from '../../../src/core/tx.js'
 import { AppError } from '../../../src/http/problem.js'
+import { SecretIdempotency } from '../../../src/idempotency.js'
 import { ADMIN, identityEnv, type Env, type OptionsBody } from '../../auth/env.js'
 import { FakeAuthenticator } from '../../auth/fake-authenticator.js'
 import { asSystem } from '../../helpers.js'
+import { mcpEnv, type McpEnv } from '../../mcp/env.js'
 import { anchorsSpooled, holdLock, queued, until } from '../testdb.js'
 
 // Kimlik yarışları (spec-0031 Ek A: Y7, Y8, Y8b, Y14; Ek B: COMMIT sonrası yetki).
@@ -359,5 +362,100 @@ describe('Y14: daha önce COMMIT olmuş akışta karar yazması yetkiyi yeniden 
 describe('scrypt', () => {
   it('açık işlem içinden çağrılamaz', async () => {
     await expect(asSystem(() => e.adb.tx(() => hashPassword('x')))).rejects.toThrow('external call refused')
+  })
+})
+
+describe('token yazma koşulu', () => {
+  it('passkey yazma işleminde yeniden okunur', async () => {
+    const { auth, session } = await e.enroll()
+    await e.req('POST', '/agents', { session, body: { id: 'yaris', displayName: 'yaris' } })
+    const grant = { scopes: ['read'], projects: ['*'], ttlDays: 14 }
+    const token = await e.signed(session, auth, { subjectType: 'token', subjectId: 'yaris', bind: grant })
+    const real = e.services.identity.verifyBound.bind(e.services.identity)
+    vi.spyOn(e.services.identity, 'verifyBound').mockImplementationOnce(async (a) => {
+      const r = await real(a)
+      e.db.exec(REVOKE_PASSKEY)
+      return r
+    })
+    const r = await e.req('POST', '/agents/yaris/tokens', { session, body: { ...grant, ...token } })
+    expect(r.statusCode).toBe(422)
+    expect(count('agent_token')).toBe(0)
+  })
+})
+
+describe('Y18: POST /agents/:id/tokens', () => {
+  it.each([['başarılı kapama'], ['kapama hatası']] as const)('%s: yineleme 409 alır, tek token', async (name) => {
+    await e.seedAdmin()
+    const { session } = await e.passwordLogin()
+    await e.req('POST', '/agents', { session, body: { id: 'yaris', displayName: 'yaris' } })
+    if (name === 'kapama hatası') vi.spyOn(SecretIdempotency.prototype, 'finishAsync').mockRejectedValueOnce(new Error('yazılamadı'))
+    const send = () => e.req('POST', '/agents/yaris/tokens', { session, headers: { 'idempotency-key': 'token-yaris-0001' }, body: { scopes: ['read'], projects: ['*'], ttlDays: 14 } })
+    expect((await send()).statusCode).toBe(201)
+    expect((await send()).statusCode).toBe(409)
+    expect(count('agent_token')).toBe(1)
+  })
+})
+
+describe('Y3 ve Y17: ajan yazmaları', () => {
+  let m: McpEnv
+  beforeEach(async () => {
+    m = await mcpEnv()
+  })
+  afterEach(async () => m.close())
+
+  const claim = (agentId: string, issue: string) =>
+    outcome(() => asSystem(() => m.env.services.agentWork.claim({ principal: { kind: 'agent', agentId, tokenId: 'tk', scopes: [...ALL_SCOPES], projects: '*', via: 'mcp' }, requestId: null }, issue)))
+
+  it('sınır 3 iken 10 iş isteyen ajan: 3 aktif kayıt', async () => {
+    const p = await m.project('SR')
+    await m.agent('dev-a', ALL_SCOPES)
+    expect((await m.ceo('PATCH', '/agent-work/settings', { body: { maxActiveClaims: 3 } })).statusCode).toBe(200)
+    const issues: string[] = []
+    for (let i = 0; i < 10; i++) issues.push((await m.issue(p.id, { title: `iş ${i}`, status: 'todo' })).id)
+    const rs = await Promise.all(issues.map((id) => claim('dev-a', id)))
+    expect(rs.filter((x) => x === 'ok')).toHaveLength(3)
+    expect(m.count('issue_claim', 'released_at IS NULL')).toBe(3)
+  })
+
+  it('aynı işi isteyen 10 ajan: 1 kayıt, 9 ret', async () => {
+    const p = await m.project('SR')
+    const issue = (await m.issue(p.id, { title: 'tek', status: 'todo' })).id
+    const agents = Array.from({ length: 10 }, (_, i) => `dev-${i}`)
+    for (const id of agents) await m.agent(id, ALL_SCOPES)
+    const rs = await Promise.all(agents.map((id) => claim(id, issue)))
+    expect(rs.filter((x) => x === 'ok')).toHaveLength(1)
+    expect(rs.filter((x) => x === 'rule_violation')).toHaveLength(9)
+    expect(m.count('issue_claim', 'released_at IS NULL')).toBe(1)
+  })
+
+  it('yazma sırası doluyken 5. red: yanıt aynı 403 kalır, sonraki red yine duraklatır', async () => {
+    const { token } = await m.agent('dev-a', ALL_SCOPES)
+    const forbidden = () => m.env.req('GET', '/agents', { headers: { authorization: `Bearer ${token}` } })
+    for (let i = 0; i < 4; i++) expect((await forbidden()).statusCode).toBe(403)
+    await anchorsSpooled(m.env.db)
+    const paused = () => m.count('agent_token', 'paused_at IS NOT NULL')
+    const lock = holdLock(m.env.path)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let done = false
+    let status = 0
+    try {
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      const p = forbidden().then((r) => {
+        status = r.statusCode
+        done = true
+      })
+      for (let i = 0; i < 100 && !done; i++) {
+        await new Promise((r) => setImmediate(r))
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      await p
+    } finally {
+      vi.useRealTimers()
+      lock.release()
+    }
+    expect(status).toBe(403)
+    expect(paused()).toBe(0)
+    expect((await forbidden()).statusCode).toBe(403)
+    expect(paused()).toBe(1)
   })
 })

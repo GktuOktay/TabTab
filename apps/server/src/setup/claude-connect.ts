@@ -78,7 +78,7 @@ export class ClaudeConnectService {
       grant = { scopes: [...(input.scopes ?? ALL_SCOPES.filter((s) => !s.startsWith('gate:') && s !== PROJECT_CREATE_SCOPE))], projects: input.projects ?? '*', ttlDays: input.ttlDays ?? 365 }
     }
     normalizeGrant(grant) // spec-0011: write:projects kuralları ajan satırı yazılmadan önce (AC-2); createToken aynı kuralı yine uygular
-    if (!this.d.agents.exists(agentId)) this.d.agents.create({ id: agentId, displayName: gate ? 'Agency gate' : 'Claude Code' }, principal, ctx)
+    if (!(await this.d.agents.exists(agentId))) await this.d.agents.create({ id: agentId, displayName: gate ? 'Agency gate' : 'Claude Code' }, principal, ctx)
     const { tokenId, token } = await this.d.agents.createToken(agentId, grant, principal, ctx)
     const now = this.nowMs()
     this.prune(now)
@@ -95,7 +95,7 @@ export class ClaudeConnectService {
   }
 
   /** Kodu tüketir (tek kullanım) ve betiği döndürür; geçersiz/kullanılmış/süresi dolmuş kod için null. */
-  consume(code: string, ctx: RequestCtx = { requestId: null }): string | null {
+  async consume(code: string, ctx: RequestCtx = { requestId: null }): Promise<string | null> {
     const k = hash(code)
     const p = this.pending.get(k)
     if (!p) return null
@@ -105,17 +105,17 @@ export class ClaudeConnectService {
     // REQ-6 (S-06): diğer bekleyen agency-gate kodları düşer, onaysız kurulum token'ları iptal (`superseded`).
     for (const [ck, cv] of this.pending) if (cv.agentId === AGENCY_GATE_AGENT_ID) this.pending.delete(ck)
     const stale = [...this.unconfirmed].filter((id) => id !== p.tokenId)
-    if (stale.length > 0) this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { only: stale }, 'superseded', INSTALL_SYSTEM, ctx)
+    if (stale.length > 0) await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { only: stale }, 'superseded', INSTALL_SYSTEM, ctx)
     for (const id of stale) this.unconfirmed.delete(id)
     this.latestConsumed = p.tokenId
     return agencyGateScript({ token: p.token, confirmUrl: `${this.d.origin}/api/v1/setup/agency-gate/confirm`, agentId: p.agentId })
   }
 
   /** REQ-7: betik başarıyı bildirince (bearer = yeni token) diğer tüm etkin agency-gate token'ları tek işlemde iptal (`rotated`). */
-  confirm(principal: Principal, ctx: RequestCtx): void {
+  async confirm(principal: Principal, ctx: RequestCtx): Promise<void> {
     if (principal.kind !== 'agent' || principal.agentId !== AGENCY_GATE_AGENT_ID) throw new AppError(403, 'forbidden', 'Forbidden', 'Only an agency-gate install token can confirm.')
     if (principal.tokenId !== this.latestConsumed) throw new AppError(409, 'not_pending', 'Not pending', 'This token is not the latest pending agency-gate install.')
-    this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { keep: principal.tokenId }, 'rotated', principal, ctx)
+    await this.d.agents.revokeActive(AGENCY_GATE_AGENT_ID, { keep: principal.tokenId }, 'rotated', principal, ctx)
     this.latestConsumed = null
     this.unconfirmed.clear()
   }

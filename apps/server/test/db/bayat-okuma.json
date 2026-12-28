@@ -1,5 +1,5 @@
 [
-  {"file":"src/agents/service.ts","function":"AgentService.authenticateBearer","table":"agent_token","reason":"Yalnız last_used_at damgası yazılır. Henüz çevrilmedi: T3a."},
+  {"file":"src/agents/service.ts","function":"AgentService.authenticateBearer","table":"agent_token","reason":"Yalnız last_used_at damgası yazılır."},
   {"file":"src/agents/service.ts","function":"AgentService.tokensOf","table":"agent_token","reason":"Token listesi yanıt için okunur; aynı akıştaki createToken yeni satır ekler ve işleminde yalnız ajanın varlığını okur, bu listeye dayanmaz. T3a."},
   {"file":"src/audit/service.ts","function":"AuditService.flushAnchorsAsync","table":"audit_anchor","reason":"Bilerek böyle: spool yazımı işlem dışındadır; MARK_SPOOLED event_id ile yinelenebilir, spooldaki kayıt \"done\" sayılır. Zaten async; T6a yalnız senkron ikizi siler."},
   {"file":"src/auth/identity.ts","function":"IdentityService.isKnownCredential","table":"webauthn_credential","reason":"Koşullu yazma: UPDATE ... revoked_at IS NULL AND sayaç ileri, 1 satır değilse düşer. T3a.","conditional":true,"test":{"file":"test/db/races/kimlik.test.ts","name":"loginVerify: oturum ve giriş kaydı yok"}},
