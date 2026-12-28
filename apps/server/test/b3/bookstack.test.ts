@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fetchBookStackDump, htmlToMarkdown, htmlToText, norm, type BsDump, type ImportReport } from '../../src/import/bookstack.js'
 import { b3Env, body, etagOf, type B3Env } from './env.js'
@@ -82,13 +83,13 @@ const tableCounts = () => ({
   audit: w.count('audit_event'),
 })
 
-const run = (d: BsDump = dump()): ImportReport => w.env.services.importer.import(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
+const run = (d: BsDump = dump()): Promise<ImportReport> => asSystem(() => w.env.services.importer.import(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' }))
 
 describe('BookStack aktarımı', () => {
   it('raflar, kitaplar, sayfalar ve yorumlar taşınır; açık sorular açık, cevaplananlar cevaplı; beklenenler; dizin sayfaları atlanır', async () => {
     w = await b3Env()
     await w.project('SR')
-    const r = run()
+    const r = await run()
     expect(r.shelves).toEqual([
       { shelf: 'Atlas Stok', project: 'SR', projectCreated: false },
       { shelf: 'Güney Analiz', project: 'GUNEY', projectCreated: true },
@@ -144,16 +145,16 @@ describe('BookStack aktarımı', () => {
   it('İKİNCİ ÇALIŞTIRMA kopya üretmez: hiçbir tablo değişmez, denetim satırı eklenmez', async () => {
     w = await b3Env()
     await w.project('SR')
-    run()
+    await run()
     const before = tableCounts()
-    const r2 = run()
+    const r2 = await run()
     expect(tableCounts()).toEqual(before)
     expect(r2.documents).toEqual({ created: 0, updated: 0, unchanged: 3, conflict: 0 })
     expect(r2.questions).toEqual({ created: 0, answered: 0, unchanged: 3 })
     expect(r2.expectations).toEqual({ created: 0, done: 0, unchanged: 2 })
     expect(r2.comments.added).toBe(0)
     expect(r2.shelves.every((s) => !s.projectCreated)).toBe(true)
-    const r3 = run()
+    const r3 = await run()
     expect(tableCounts()).toEqual(before)
     expect(r3.documents.unchanged).toBe(3)
   })
@@ -161,10 +162,10 @@ describe('BookStack aktarımı', () => {
   it('kaynak değişir, CEO araya girmediyse yeni sürüm; CEO düzeltmesi ezilmez (çakışma + öneri, tekrar çalıştırmada çoğalmaz)', async () => {
     w = await b3Env()
     await w.project('SR')
-    run()
+    await run()
     const kurulum = () => w.env.db.prepare("SELECT id, current_version, sync_state FROM document WHERE source_path = 'bookstack:page:107'").get() as { id: string; current_version: number; sync_state: string }
     // CEO araya girmedi: güncelleme
-    expect(run(dump({ doc: '# Kurulum\n\nadım 1 ve 2' })).documents).toEqual({ created: 0, updated: 1, unchanged: 2, conflict: 0 })
+    expect((await run(dump({ doc: '# Kurulum\n\nadım 1 ve 2' }))).documents).toEqual({ created: 0, updated: 1, unchanged: 2, conflict: 0 })
     expect(kurulum()).toMatchObject({ current_version: 2, sync_state: 'clean' })
 
     // CEO uygulamada düzeltir
@@ -174,13 +175,13 @@ describe('BookStack aktarımı', () => {
     const before = tableCounts()
 
     // BookStack'te yine değişir: ezilmez
-    const r = run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
+    const r = await run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
     expect(r.documents).toEqual({ created: 0, updated: 0, unchanged: 2, conflict: 1 })
     expect(body(await w.ceo('GET', `/documents/${id}`))).toMatchObject({ body: '# Kurulum\n\nCEO düzeltmesi', versionN: 3, syncState: 'conflict', pendingProposals: 1 })
     expect(tableCounts().proposal).toBe(before.proposal + 1)
     // tekrar tekrar: öneri çoğalmaz
-    run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
-    run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
+    await run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
+    await run(dump({ doc: '# Kurulum\n\nadım 1, 2 ve 3' }))
     expect(tableCounts().proposal).toBe(before.proposal + 1)
     expect(tableCounts().document_version).toBe(before.document_version)
   })
@@ -188,7 +189,7 @@ describe('BookStack aktarımı', () => {
   it('durum korunur: TabTab\'ta cevaplanan soru BookStack\'te açık görünse de açık kalmaz; BookStack\'te sonradan cevaplanan açık soru cevaplanır; beklenen yaptım ile kapanır', async () => {
     w = await b3Env()
     await w.project('SR')
-    run()
+    await run()
     // CEO S-1'i uygulamada cevaplar (BookStack hâlâ açık diyor)
     const s1 = await w.ceo('GET', '/questions/SR-S1')
     const detail = body(s1)
@@ -197,7 +198,7 @@ describe('BookStack aktarımı', () => {
     // S-2 BookStack'te cevaplanmış (Cevaplananlar kitabına taşınmış); B-1'e "yaptım" yorumu eklenmiş
     const d2 = dump({ s2InAnswered: true })
     d2.shelves[0]!.books[2]!.pages[1]!.comments = [{ id: 1041, author: 'Göktuğ', text: 'Yaptım, alındı' }]
-    const r = run(d2)
+    const r = await run(d2)
     expect(r.questions).toEqual({ created: 0, answered: 1, unchanged: 2 })
     expect(r.expectations).toMatchObject({ created: 0, done: 1 })
     const st = Object.fromEntries((w.env.db.prepare("SELECT key, status FROM question").all() as Array<{ key: string; status: string }>).map((x) => [x.key, x.status]))
@@ -207,7 +208,7 @@ describe('BookStack aktarımı', () => {
     expect(w.env.db.prepare("SELECT status, note FROM expectation WHERE key = 'SR-B1'").get()).toEqual({ status: 'done', note: 'Yaptım, alındı' })
     // ve bir daha çalışınca hiçbir şey değişmez
     const before = tableCounts()
-    run(d2)
+    await run(d2)
     expect(tableCounts()).toEqual(before)
   })
 
@@ -215,11 +216,11 @@ describe('BookStack aktarımı', () => {
     w = await b3Env()
     const p = await w.project('SR')
     await w.ceo('POST', '/questions', { body: { projectId: p.id, title: 'Önceden vardı' } })
-    run()
+    await run()
     const keys = (w.env.db.prepare("SELECT key, title FROM question ORDER BY key").all() as Array<{ key: string; title: string }>).map((q) => `${q.key}:${q.title}`)
     expect(keys).toEqual(['SR-S1:Önceden vardı', 'SR-S2:Hangi veritabanı?', 'SR-S3:Kuyruk nerede?', 'SR-S4:Sunucu dili?'])
     const before = tableCounts()
-    run()
+    await run()
     expect(tableCounts()).toEqual(before)
   })
 
@@ -234,7 +235,7 @@ describe('BookStack aktarımı', () => {
         { id: 'c', name: 'ornek-calisma', books: [{ id: 1, name: 'Belgeler', pages: [{ id: 1, name: 'A', markdown: 'x' }] }] },
       ],
     }
-    const r = w.env.services.importer.import(d)
+    const r = await asSystem(() => w.env.services.importer.import(d))
     expect(r.shelves).toEqual([
       { shelf: 'guney-analiz', project: 'GUNEY', projectCreated: false },
       { shelf: 'Kuzey Panel', project: 'KUZEA', projectCreated: true },
@@ -242,7 +243,7 @@ describe('BookStack aktarımı', () => {
     ])
     // ikinci çalıştırma: önceki aktarım eşlemesi (raf yeniden adlandırılsa da)
     d.shelves[1]!.name = 'Kuzey Panel v2'
-    expect(w.env.services.importer.import(d).shelves[1]).toEqual({ shelf: 'Kuzey Panel v2', project: 'KUZEA', projectCreated: false })
+    expect((await asSystem(() => w.env.services.importer.import(d))).shelves[1]).toEqual({ shelf: 'Kuzey Panel v2', project: 'KUZEA', projectCreated: false })
     expect(w.count('project')).toBe(4)
   })
 })

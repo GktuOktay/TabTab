@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { keyFor, type Principal } from '@tabtab/domain'
 import type { CoreDeps } from '../core/deps.js'
-import { bumpRow } from '../core/rowops.js'
-import type { Tx } from '../core/tx.js'
+import { bumpRowAsync, nextCounterAsync } from '../core/rowops.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
+import type { AsyncTx } from '../core/tx.js'
 import { sanitizeMarkdown } from '../content/sanitize.js'
 import { auditDiff } from '../work/common.js'
 import { classifyPage, parseMasa, reviewComments, type BsBook, type BsDump, type BsPage } from './bookstack.js'
@@ -77,58 +78,66 @@ const pristine = (r: { created_by: string; version: number; created_at: string; 
 export class RepairService {
   constructor(private readonly d: CoreDeps) {}
 
-  private mapOf(source: string, id: string | number): { record_type: string; record_id: string } | undefined {
-    return this.d.db.prepare('SELECT record_type, record_id FROM import_map WHERE source = ? AND source_id = ?').get(`${SOURCE}:${source}`, String(id)) as { record_type: string; record_id: string } | undefined
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
   }
 
-  repairBookStack(dump: BsDump, opts: { ceoName?: string } = {}): RepairReport {
+  private get repo(): Async<CoreDeps['repo']> {
+    return asAsync(this.d.repo)
+  }
+
+  private async mapOf(source: string, id: string | number): Promise<{ record_type: string; record_id: string } | undefined> {
+    return await this.db.get('SELECT record_type, record_id FROM import_map WHERE source = ? AND source_id = ?', [`${SOURCE}:${source}`, String(id)]) as { record_type: string; record_id: string } | undefined
+  }
+
+  async repairBookStack(dump: BsDump, opts: { ceoName?: string } = {}): Promise<RepairReport> {
     const r = newRepairReport()
     for (const shelf of dump.shelves) {
-      const proj = this.mapOf('shelf', shelf.id)
+      const proj = await this.mapOf('shelf', shelf.id)
       if (!proj) {
         r.warnings.push(`raf aktarılmamış, atlandı: ${shelf.name}`)
         continue
       }
-      const code = (this.d.db.prepare('SELECT code FROM project WHERE id = ?').get(proj.record_id) as { code: string } | undefined)?.code ?? shelf.name
+      const code = (await this.db.get('SELECT code FROM project WHERE id = ?', [proj.record_id]) as { code: string } | undefined)?.code ?? shelf.name
       // Numara → spec kimliği (inceleme bağı): yalnız spec olarak kalan sayfalardan; anahtar çakışmasına dayanıklı.
       const specByNo = new Map<number, string>()
       for (const book of shelf.books)
         for (const page of book.pages) {
           if (classifyPage(book, page) !== 'spec') continue
           const no = specNoOfName(page.name)
-          const m = this.mapOf('page', page.id)
+          const m = await this.mapOf('page', page.id)
           if (no !== null && m?.record_type === 'spec') specByNo.set(no, m.record_id)
         }
-      this.d.uow.write({ principal: REPAIR_PRINCIPAL, requestId: null }, (tx) => {
-        for (const book of shelf.books) for (const page of book.pages) this.repairPage(tx, code, proj.record_id, book, page, specByNo, opts, r)
+      await this.d.uow.writeAsync({ principal: REPAIR_PRINCIPAL, requestId: null }, async (tx) => {
+        for (const book of shelf.books) for (const page of book.pages) await this.repairPage(tx, code, proj.record_id, book, page, specByNo, opts, r)
       })
     }
     return r
   }
 
-  private repairPage(tx: Tx, code: string, projectId: string, book: BsBook, page: BsPage, specByNo: Map<number, string>, opts: { ceoName?: string }, r: RepairReport): void {
+  private async repairPage(tx: AsyncTx, code: string, projectId: string, book: BsBook, page: BsPage, specByNo: Map<number, string>, opts: { ceoName?: string }, r: RepairReport): Promise<void> {
     const kind = classifyPage(book, page)
     if (kind !== 'spec' && kind !== 'report' && kind !== 'decision') return
-    const m = this.mapOf('page', page.id)
+    const m = await this.mapOf('page', page.id)
     if (!m) {
       if (kind === 'spec' || kind === 'decision') r.missing++
       return
     }
-    if (kind === 'decision') return m.record_type === 'decision' ? this.repairDecision(tx, code, m.record_id, page, r) : undefined
-    if (kind === 'spec') return m.record_type === 'spec' ? this.repairSpecFlag(tx, code, m.record_id, page, opts, r) : undefined
+    if (kind === 'decision') return m.record_type === 'decision' ? await this.repairDecision(tx, code, m.record_id, page, r) : undefined
+    if (kind === 'spec') return m.record_type === 'spec' ? await this.repairSpecFlag(tx, code, m.record_id, page, opts, r) : undefined
     // kind === 'report': inceleme sayfası; ilk aktarımda spec olarak gelmiş olabilir.
-    if (m.record_type === 'spec') return this.moveReview(tx, code, projectId, m.record_id, page, specByNo, r)
+    if (m.record_type === 'spec') return await this.moveReview(tx, code, projectId, m.record_id, page, specByNo, r)
     if (m.record_type === 'report') r.reviewsMoved.already++
   }
 
-  private audit(tx: Tx, action: string, recordType: string, recordId: string, summary: string, before: Record<string, unknown> | null, after: Record<string, unknown>): void {
-    tx.audit({ via: 'cli', action, recordType, recordId, ...auditDiff(before, after), summary, payload: { via: 'import-repair', source: SOURCE } })
+  private async audit(tx: AsyncTx, action: string, recordType: string, recordId: string, summary: string, before: Record<string, unknown> | null, after: Record<string, unknown>): Promise<void> {
+    await tx.audit({ via: 'cli', action, recordType, recordId, ...auditDiff(before, after), summary, payload: { via: 'import-repair', source: SOURCE } })
   }
 
   /* ----- 1. dışarıda imzalı spec: yalnız bilgi amaçlı işaret, imza yok ----- */
 
-  private repairSpecFlag(tx: Tx, code: string, specId: string, page: BsPage, opts: { ceoName?: string }, r: RepairReport): void {
-    const row = this.d.db.prepare('SELECT * FROM spec WHERE id = ?').get(specId) as SpecRow | undefined
+  private async repairSpecFlag(tx: AsyncTx, code: string, specId: string, page: BsPage, opts: { ceoName?: string }, r: RepairReport): Promise<void> {
+    const row = await this.db.get('SELECT * FROM spec WHERE id = ?', [specId]) as SpecRow | undefined
     if (!row) return r.warnings.push(`${code}/${page.name}: spec kaydı yok`), undefined
     const ext = externalSignature(page, parseMasa(page.markdown ?? page.html ?? ''), opts.ceoName ? { ceoName: opts.ceoName } : {})
     if (!ext) return
@@ -142,88 +151,85 @@ export class RepairService {
       return
     }
     const at = ext.at ?? row.created_at
-    bumpRow(this.d.db, 'spec', row.id, { external_status: ext.status, external_source: SOURCE, external_at: at }, this.d.clock.nowIso())
-    this.audit(tx, 'importRepairExternalSigned', 'spec', row.id, `${row.key}: BookStack'te ${ext.status === 'signed' ? 'imzalandı' : 'imzalanabilir'} işareti (imza değildir)`, { status: row.status, external_status: null }, { status: row.status, external_status: ext.status, external_at: at, evidence: ext.evidence })
+    await bumpRowAsync(this.db, 'spec', row.id, { external_status: ext.status, external_source: SOURCE, external_at: at }, this.d.clock.nowIso(), row.version)
+    await this.audit(tx, 'importRepairExternalSigned', 'spec', row.id, `${row.key}: BookStack'te ${ext.status === 'signed' ? 'imzalandı' : 'imzalanabilir'} işareti (imza değildir)`, { status: row.status, external_status: null }, { status: row.status, external_status: ext.status, external_at: at, evidence: ext.evidence })
     r.externalSigned.changed++
     r.changes.push(`spec ${row.key} "${row.title}": BookStack'te ${ext.status === 'signed' ? 'imzalandı' : 'imzalanabilir'} (${ext.evidence}, ${at.slice(0, 10)}); durum ${row.status} kalır`)
   }
 
   /* ----- 2. inceleme sayfası spec olarak gelmiş: rapora taşı ----- */
 
-  private moveReview(tx: Tx, code: string, projectId: string, specId: string, page: BsPage, specByNo: Map<number, string>, r: RepairReport): void {
-    const { db } = this.d
-    const row = db.prepare('SELECT * FROM spec WHERE id = ?').get(specId) as SpecRow | undefined
+  private async moveReview(tx: AsyncTx, code: string, projectId: string, specId: string, page: BsPage, specByNo: Map<number, string>, r: RepairReport): Promise<void> {
+    const db = this.db
+    const row = await this.db.get('SELECT * FROM spec WHERE id = ?', [specId]) as SpecRow | undefined
     if (!row) return
     const c = r.reviewsMoved
-    const redirected = db.prepare("SELECT 1 FROM record_redirect WHERE from_type = 'spec' AND from_id = ?").get(specId)
+    const redirected = await this.db.get("SELECT 1 FROM record_redirect WHERE from_type = 'spec' AND from_id = ?", [specId])
     if (redirected) {
       c.already++
       return
     }
-    const why = this.reviewBlocker(row)
+    const why = await this.reviewBlocker(row)
     if (why) {
       c.skipped++
       r.warnings.push(`${code}/${row.key} "${page.name}": rapora taşınmadı (${why})`)
       return
     }
-    const ver = db.prepare('SELECT body FROM spec_version WHERE spec_id = ? AND n = 1').get(specId) as { body: string } | undefined
+    const ver = await this.db.get('SELECT body FROM spec_version WHERE spec_id = ? AND n = 1', [specId]) as { body: string } | undefined
     const now = this.d.clock.nowIso()
     const rid = this.d.ids.next('rp')
-    const n = this.d.repo.nextCounter(projectId, 'report')
+    const n = await nextCounterAsync(db, projectId, 'report')
     const key = keyFor.report(code, n)
     const body = sanitizeMarkdown(`${ver?.body ?? ''}${reviewComments(page)}`).text.slice(0, 100_000)
     const title = page.name.slice(0, 200) || row.title
-    db.prepare(
-      `INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
-       VALUES (?, ?, ?, ?, ?, 'read', 'internal', ?, ?, 1, NULL, ?, ?, ?, '[]', ?)`,
-    ).run(rid, key, projectId, row.phase_id, title, row.created_at, row.created_at, REPAIR_ACTOR, REPAIR_ACTOR, body, now)
-    db.prepare('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash').run(`${SOURCE}:page`, String(page.id), 'report', rid, sha256(`${page.name}\n${body}`))
+    await this.db.run(`INSERT INTO report (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, author_id, body, attachments, read_at)
+       VALUES (?, ?, ?, ?, ?, 'read', 'internal', ?, ?, 1, NULL, ?, ?, ?, '[]', ?)`, [rid, key, projectId, row.phase_id, title, row.created_at, row.created_at, REPAIR_ACTOR, REPAIR_ACTOR, body, now])
+    await this.db.run('INSERT INTO import_map (source, source_id, record_type, record_id, content_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET record_type = excluded.record_type, record_id = excluded.record_id, content_hash = excluded.content_hash', [`${SOURCE}:page`, String(page.id), 'report', rid, sha256(`${page.name}\n${body}`)])
     // eski spec: arşivlenir (sürümleri değişmez), eski anahtar/kimlik yeni rapora yönlenir
-    bumpRow(db, 'spec', specId, { archived_at: now }, now)
-    addRedirect(db, { from_type: 'spec', from_id: specId, from_key: row.key, to_type: 'report', to_id: rid, to_key: key }, REPAIR_ACTOR, now)
-    this.d.repo.insertComment({ id: this.d.ids.next('cm'), record_type: 'spec', record_id: specId, author: REPAIR_ACTOR, text: `İnceleme sayfası olduğu için rapora taşındı: ${key}. Bu kayıt arşivlendi.`, at: now, visibility: 'internal' })
+    await bumpRowAsync(db, 'spec', specId, { archived_at: now }, now, row.version)
+    await addRedirect(db, { from_type: 'spec', from_id: specId, from_key: row.key, to_type: 'report', to_id: rid, to_key: key }, REPAIR_ACTOR, now)
+    await this.repo.insertComment({ id: this.d.ids.next('cm'), record_type: 'spec', record_id: specId, author: REPAIR_ACTOR, text: `İnceleme sayfası olduğu için rapora taşındı: ${key}. Bu kayıt arşivlendi.`, at: now, visibility: 'internal' })
     // konu spec'e bağ
     const no = reviewedSpecNo(page.name, body)
-    const targetId = no !== null ? (specByNo.get(no) ?? ((db.prepare('SELECT id FROM spec WHERE key = ? AND project_id = ? AND id <> ?').get(keyFor.spec(no), projectId, specId) as { id: string } | undefined)?.id ?? null)) : null
+    const targetId = no !== null ? (specByNo.get(no) ?? ((await this.db.get('SELECT id FROM spec WHERE key = ? AND project_id = ? AND id <> ?', [keyFor.spec(no), projectId, specId]) as { id: string } | undefined)?.id ?? null)) : null
     let linked = ''
     if (targetId) {
-      const t = db.prepare('SELECT key FROM spec WHERE id = ?').get(targetId) as { key: string }
-      attachReviewToSpec(db, { reportId: rid, specId: targetId, specKey: t.key, linkId: this.d.ids.next('lk'), by: REPAIR_ACTOR, at: now })
+      const t = await this.db.get('SELECT key FROM spec WHERE id = ?', [targetId]) as { key: string }
+      await attachReviewToSpec(db, { reportId: rid, specId: targetId, specKey: t.key, linkId: this.d.ids.next('lk'), by: REPAIR_ACTOR, at: now })
       c.linked++
       linked = `, konu ${t.key}`
     } else {
       c.unlinked++
       r.warnings.push(`${code}/${key} "${page.name}": incelenen spec belirlenemedi; rapor bağsız`)
     }
-    this.audit(tx, 'importRepairMoveReview', 'report', rid, `${key}: ${row.key} spec olarak aktarılmış inceleme rapora taşındı`, null, { from: row.key, to: key, title, linkedSpec: targetId })
-    this.audit(tx, 'importRepairArchiveSpec', 'spec', specId, `${row.key}: rapora taşındı (${key}), arşivlendi`, { archived: false }, { archived: true, movedTo: key })
+    await this.audit(tx, 'importRepairMoveReview', 'report', rid, `${key}: ${row.key} spec olarak aktarılmış inceleme rapora taşındı`, null, { from: row.key, to: key, title, linkedSpec: targetId })
+    await this.audit(tx, 'importRepairArchiveSpec', 'spec', specId, `${row.key}: rapora taşındı (${key}), arşivlendi`, { archived: false }, { archived: true, movedTo: key })
     c.changed++
     r.changes.push(`spec ${row.key} "${page.name}" → rapor ${key}${linked}; eski ${row.key} adresi yönlenir`)
   }
 
   /** Taşıma için "aktarımdan beri değişmedi" kanıtı: sürüm 1, imza/kapı/bulgu/onay/bağlı iş/insan yorumu yok. Sorun varsa gerekçe. */
-  private reviewBlocker(row: SpecRow): string | null {
-    const { db } = this.d
+  private async reviewBlocker(row: SpecRow): Promise<string | null> {
     if (!pristine(row)) return 'aktarımdan sonra değişmiş'
     if (row.current_version !== 1 || row.status !== 'draft') return 'sürüm/durum değişmiş'
-    const one = (sql: string, n = 1): number => (db.prepare(sql).get(...Array<string>(n).fill(row.id)) as { c: number }).c
-    if (one('SELECT COUNT(*) c FROM spec_version WHERE spec_id = ? AND author <> \'system:import-bookstack\'') > 0) return 'başka yazarlı sürüm var'
-    if (one('SELECT COUNT(*) c FROM signature WHERE spec_id = ?') > 0) return 'imza var'
-    if (one('SELECT COUNT(*) c FROM gate_result WHERE spec_id = ?') > 0) return 'kapı sonucu var'
-    if (one('SELECT COUNT(*) c FROM spec_finding WHERE spec_id = ?') > 0) return 'bulgu var'
-    if (one('SELECT COUNT(*) c FROM approval WHERE spec_id = ?') > 0) return 'onay kaydı var'
-    if (one("SELECT COUNT(*) c FROM record_link WHERE (from_type = 'spec' AND from_id = ?) OR (to_type = 'spec' AND to_id = ?)", 2) > 0) return 'bağlantı var'
-    if (one('SELECT COUNT(*) c FROM issue WHERE spec_ref = ?') > 0) return 'bağlı iş var'
-    if (one("SELECT COUNT(*) c FROM comment WHERE record_type = 'spec' AND record_id = ? AND lower(author) NOT LIKE lower('bookstack:%') AND author <> 'system:import-bookstack'") > 0) return 'insan/ajan yorumu var'
-    if (db.prepare('SELECT 1 FROM decision WHERE id = (SELECT decision_id FROM spec WHERE id = ?)').get(row.id) !== undefined) return 'karara bağlı'
+    const one = async (sql: string, n = 1): Promise<number> => (await this.db.get(sql, [...Array<string>(n).fill(row.id)]) as { c: number }).c
+    if (await one('SELECT COUNT(*) c FROM spec_version WHERE spec_id = ? AND author <> \'system:import-bookstack\'') > 0) return 'başka yazarlı sürüm var'
+    if (await one('SELECT COUNT(*) c FROM signature WHERE spec_id = ?') > 0) return 'imza var'
+    if (await one('SELECT COUNT(*) c FROM gate_result WHERE spec_id = ?') > 0) return 'kapı sonucu var'
+    if (await one('SELECT COUNT(*) c FROM spec_finding WHERE spec_id = ?') > 0) return 'bulgu var'
+    if (await one('SELECT COUNT(*) c FROM approval WHERE spec_id = ?') > 0) return 'onay kaydı var'
+    if (await one("SELECT COUNT(*) c FROM record_link WHERE (from_type = 'spec' AND from_id = ?) OR (to_type = 'spec' AND to_id = ?)", 2) > 0) return 'bağlantı var'
+    if (await one('SELECT COUNT(*) c FROM issue WHERE spec_ref = ?') > 0) return 'bağlı iş var'
+    if (await one("SELECT COUNT(*) c FROM comment WHERE record_type = 'spec' AND record_id = ? AND lower(author) NOT LIKE lower('bookstack:%') AND author <> 'system:import-bookstack'") > 0) return 'insan/ajan yorumu var'
+    if (await this.db.get('SELECT 1 FROM decision WHERE id = (SELECT decision_id FROM spec WHERE id = ?)', [row.id]) !== undefined) return 'karara bağlı'
     return null
   }
 
   /* ----- 3. karar: accepted + özgün başlık ----- */
 
-  private repairDecision(tx: Tx, code: string, decisionId: string, page: BsPage, r: RepairReport): void {
-    const { db } = this.d
-    const row = db.prepare('SELECT * FROM decision WHERE id = ?').get(decisionId) as DecisionRow | undefined
+  private async repairDecision(tx: AsyncTx, code: string, decisionId: string, page: BsPage, r: RepairReport): Promise<void> {
+    const db = this.db
+    const row = await this.db.get('SELECT * FROM decision WHERE id = ?', [decisionId]) as DecisionRow | undefined
     if (!row) return
     const meta = parseMasa(page.markdown ?? page.html ?? '')
     const verdict = decisionVerdict(page, meta, row.context)
@@ -255,8 +261,8 @@ export class RepairService {
       fields.title = derived
       fields.original_title = row.title
     }
-    bumpRow(db, 'decision', row.id, fields, now)
-    this.audit(tx, 'importRepairDecision', 'decision', row.id, `${row.key}: ${[wantAccept ? 'accepted (BookStack kaynaklı)' : '', derived ? 'başlık türetildi' : ''].filter(Boolean).join(', ')}`, { status: row.status, title: row.title }, { status: fields.status ?? row.status, title: derived ?? row.title, decided_at: fields.decided_at ?? null, original_title: fields.original_title ?? null })
+    await bumpRowAsync(db, 'decision', row.id, fields, now, row.version)
+    await this.audit(tx, 'importRepairDecision', 'decision', row.id, `${row.key}: ${[wantAccept ? 'accepted (BookStack kaynaklı)' : '', derived ? 'başlık türetildi' : ''].filter(Boolean).join(', ')}`, { status: row.status, title: row.title }, { status: fields.status ?? row.status, title: derived ?? row.title, decided_at: fields.decided_at ?? null, original_title: fields.original_title ?? null })
     if (wantAccept) r.decisionsAccepted.changed++
     if (derived) r.decisionTitles.changed++
     r.changes.push(`karar ${row.key}: ${wantAccept ? `proposed → accepted (${fields.decided_at!.slice(0, 10)})` : ''}${wantAccept && derived ? '; ' : ''}${derived ? `başlık "${row.title}" → "${derived}"` : ''}`)

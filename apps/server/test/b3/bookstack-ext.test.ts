@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fetchBookStackDump, kindOfPage, parseMasa, type BsDump } from '../../src/import/bookstack.js'
 import { verifyBookStack } from '../../src/import/verify.js'
@@ -74,7 +75,7 @@ function dump(over: { specBody?: string } = {}): BsDump {
   }
 }
 
-const run = async (d: BsDump = dump()) => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } })
+const run = async (d: BsDump = dump()) => asSystem(() => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' } }))
 const tables = () => Object.fromEntries(['project', 'document', 'document_version', 'document_comment', 'spec', 'spec_version', 'signature', 'decision', 'comment', 'expectation', 'file', 'import_map', 'audit_event', 'proposal'].map((t) => [t, w.count(t)]))
 
 describe('masa meta', () => {
@@ -201,7 +202,7 @@ describe('BookStack genişletilmiş aktarım', () => {
       { id: 40, name: 'Sorular', pages: [{ id: 401, name: 'S-1 · Açık soru', markdown: 'ne?', comments: [] }] },
       { id: 41, name: 'Cevaplananlar', pages: [{ id: 402, name: 'S-2 · Kapanmış', markdown: 'ne?', comments: [{ id: 4021, author: 'Göktuğ', text: 'şu' }] }] },
     )
-    const r = await w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
+    const r = await asSystem(() => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' }))
     expect(r.questions).toEqual({ created: 2, answered: 1, unchanged: 0 })
     expect(w.env.db.prepare("SELECT key, status FROM question ORDER BY key").all()).toEqual([{ key: 'SR-S1', status: 'open' }, { key: 'SR-S2', status: 'answered' }])
   })
@@ -213,13 +214,13 @@ describe('import-verify (BookStack)', () => {
     await w.project('SR')
     const d = dump()
     d.shelves[0]!.books.push({ id: 41, name: 'Cevaplananlar', pages: [{ id: 402, name: 'S-2 · Kapanmış', markdown: 'ne?', comments: [{ id: 4021, author: 'Göktuğ', text: 'şu' }] }] })
-    await w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' })
-    const ok = verifyBookStack(w.env.db, d)
+    await asSystem(() => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' }))
+    const ok = await verifyBookStack(w.env.db, d)
     expect(ok.mismatches).toEqual([])
     expect(ok.ok).toBe(true)
     expect(ok.checks.find((c) => c.name === 'spec')).toEqual({ name: 'spec', expected: 2, actual: 2, ok: true })
     w.env.db.prepare("DELETE FROM import_map WHERE source = 'bookstack:page' AND source_id = '311'").run()
-    const bad = verifyBookStack(w.env.db, d)
+    const bad = await verifyBookStack(w.env.db, d)
     expect(bad.ok).toBe(false)
     expect(bad.checks.find((c) => c.name === 'decision')).toMatchObject({ expected: 2, actual: 1, ok: false })
     expect(bad.mismatches[0]).toContain('decision yok')

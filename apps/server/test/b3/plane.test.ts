@@ -1,3 +1,4 @@
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fetchPlaneDump, mapState, type PlDump } from '../../src/import/plane.js'
 import { verifyPlane } from '../../src/import/verify.js'
@@ -9,7 +10,7 @@ let w: B3Env
 afterEach(async () => w?.close())
 
 const OPTS = { memberMap: { 'Göktuğ Oktay': 'ceo', 'Ayşe Kaya': 'backend-agent', 'ceo@example.com': 'ceo' } }
-const run = (d: PlDump = planeDump()) => w.env.services.planeImporter.import(d, OPTS)
+const run = (d: PlDump = planeDump()) => asSystem(() => w.env.services.planeImporter.import(d, OPTS))
 const tables = () => Object.fromEntries(['project', 'issue', 'issue_label', 'issue_module', 'issue_relation', 'issue_activity', 'comment', 'cycle', 'module', 'label', 'import_map', 'audit_event'].map((t) => [t, w.count(t)]))
 const omit = <T extends object>(o: T, ...keys: string[]): Partial<T> => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as Partial<T>
 const issue = (key: string) => w.env.db.prepare('SELECT * FROM issue WHERE key = ?').get(key) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -23,7 +24,7 @@ describe('mapState', () => {
 describe('Plane aktarımı', () => {
   it('proje, durum, etiket, cycle, modül, iş, alt iş, ilişki, yorum taşınır; anahtar, zaman, atanan, sayaç korunur', async () => {
     w = await b3Env()
-    const r = run()
+    const r = await run()
     expect(r.projects).toEqual([{ identifier: 'SRI', project: 'SRI', projectCreated: true }])
     expect(r.issues).toEqual({ created: 8, updated: 0, unchanged: 0, conflict: 0 })
     expect(r.cycles).toEqual({ created: 1, unchanged: 0 })
@@ -80,46 +81,46 @@ describe('Plane aktarımı', () => {
 
   it('İKİNCİ ÇALIŞTIRMA kopya üretmez: hiçbir tablo değişmez, denetim satırı eklenmez', async () => {
     w = await b3Env()
-    run()
+    await run()
     const before = tables()
-    const r2 = run()
+    const r2 = await run()
     expect(tables()).toEqual(before)
     expect(r2.issues).toEqual({ created: 0, updated: 0, unchanged: 8, conflict: 0 })
     expect(r2.comments.added + r2.relations.added + r2.notes.assignees + r2.notes.attachments + r2.labels.created).toBe(0)
     expect(r2.projects[0]!.projectCreated).toBe(false)
-    run()
+    await run()
     expect(tables()).toEqual(before)
   })
 
   it('Plane değişir, CEO araya girmediyse güncellenir; CEO düzeltmesi ezilmez', async () => {
     w = await b3Env()
-    run()
-    expect(run(planeDump({ title51: 'Panoya tarih filtresi ekle' })).issues).toEqual({ created: 0, updated: 1, unchanged: 7, conflict: 0 })
+    await run()
+    expect((await run(planeDump({ title51: 'Panoya tarih filtresi ekle' }))).issues).toEqual({ created: 0, updated: 1, unchanged: 7, conflict: 0 })
     expect(issue('SRI-51').title).toBe('Panoya tarih filtresi ekle')
     expect(issue('SRI-51').version).toBe(2)
     // CEO TabTab'ta düzeltir
     w.env.db.prepare("UPDATE issue SET title = 'CEO başlığı', version = version + 1 WHERE key = 'SRI-51'").run()
     const before = tables()
-    const r = run(planeDump({ title51: 'Plane yine değişti' }))
+    const r = await run(planeDump({ title51: 'Plane yine değişti' }))
     expect(r.issues).toEqual({ created: 0, updated: 0, unchanged: 7, conflict: 1 })
     expect(issue('SRI-51').title).toBe('CEO başlığı')
     expect(r.warnings.join('\n')).toContain("SRI-51: TabTab'ta düzeltilmiş")
     expect(tables()).toEqual(before)
-    run(planeDump({ title51: 'Plane yine değişti' }))
+    await run(planeDump({ title51: 'Plane yine değişti' }))
     expect(tables()).toEqual(before)
   })
 
   it('--map ile mevcut projeye bağlanır; geçersiz tanımlayıcı uyarıyla atlanır', async () => {
     w = await b3Env()
     await w.project('SR')
-    const r = w.env.services.planeImporter.import(planeDump(), { projectMap: { SRI: 'SR' } })
+    const r = await asSystem(() => w.env.services.planeImporter.import(planeDump(), { projectMap: { SRI: 'SR' } }))
     expect(r.projects).toEqual([{ identifier: 'SRI', project: 'SR', projectCreated: false }])
     expect(issue('SR-51')).toBeTruthy()
     const bad = planeDump()
     bad.projects[0]!.identifier = 'SR1'
     bad.projects[0]!.id = 'p9'
     bad.projects[0]!.name = 'Başka'
-    const r2 = w.env.services.planeImporter.import(bad)
+    const r2 = await asSystem(() => w.env.services.planeImporter.import(bad))
     expect(r2.projects).toEqual([])
     expect(r2.warnings[0]).toContain('Proje atlandı')
   })
@@ -162,7 +163,7 @@ describe('Plane --fetch (sahte API)', () => {
     expect(got.projects[0]!.issues).toHaveLength(8)
     expect(got.members!.map((m) => m.display_name)).toEqual(['Göktuğ Oktay', 'Ayşe Kaya', 'Mehmet'])
     w = await b3Env()
-    const r = run(got)
+    const r = await run(got)
     expect(r.issues.created).toBe(8)
     expect(r.relations.added).toBe(2)
     expect(r.comments.added).toBe(3)
@@ -172,16 +173,16 @@ describe('Plane --fetch (sahte API)', () => {
 describe('import-verify (Plane)', () => {
   it('aktarım sonrası eşit; kayıt silinirse uyuşmazlık', async () => {
     w = await b3Env()
-    run()
-    const ok = verifyPlane(w.env.db, planeDump())
+    await run()
+    const ok = await verifyPlane(w.env.db, planeDump())
     expect(ok.mismatches).toEqual([])
     expect(ok.ok).toBe(true)
     expect(ok.checks.find((c) => c.name === 'iş')).toEqual({ name: 'iş', expected: 8, actual: 8, ok: true })
     expect(ok.checks.find((c) => c.name === 'ilişki')!.expected).toBe(4)
     w.env.db.prepare("DELETE FROM import_map WHERE source = 'plane:issue' AND source_id = 'i55'").run()
-    const bad = verifyPlane(w.env.db, planeDump())
+    const bad = await verifyPlane(w.env.db, planeDump())
     expect(bad.ok).toBe(false)
     expect(bad.mismatches).toContain('iş yok: SRI-55')
-    expect(verifyPlane(w.env.db, { projects: [{ id: 'yok', identifier: 'YOK', name: 'Yok' }] }).ok).toBe(false)
+    expect((await verifyPlane(w.env.db, { projects: [{ id: 'yok', identifier: 'YOK', name: 'Yok' }] })).ok).toBe(false)
   })
 })

@@ -204,7 +204,7 @@ export async function runImportPlane(config: Config, logger: Logger, args: strin
   const sandbox = dry ? dryRunSandbox(config) : null
   const { services, close } = open(sandbox?.config ?? config, logger)
   try {
-    const r = services.planeImporter.import(dump, { projectMap, memberMap, ...(values['default-assignee'] ? { defaultAssignee: values['default-assignee'] } : {}) })
+    const r = await services.planeImporter.import(dump, { projectMap, memberMap, ...(values['default-assignee'] ? { defaultAssignee: values['default-assignee'] } : {}) })
     printPlane(r, dry)
     return 0
   } finally {
@@ -225,7 +225,7 @@ function printPlane(r: PlaneReport, dry: boolean): void {
  * `./cli import-verify --source bookstack|plane <dump.json>`: dump ile TabTab'ı sayı ve kimlikte karşılaştırır (salt okunur);
  * uyuşmazlıkta çıkış kodu 1.
  */
-export function runImportVerify(config: Config, _logger: Logger, args: string[]): number {
+export async function runImportVerify(config: Config, _logger: Logger, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: { source: { type: 'string' } }, allowPositionals: true })
   const file = positionals[0]
   if ((values.source !== 'bookstack' && values.source !== 'plane') || !file) {
@@ -235,7 +235,7 @@ export function runImportVerify(config: Config, _logger: Logger, args: string[])
   const dump = JSON.parse(readFileSync(file, 'utf8')) as BsDump & PlDump
   const db = openDatabase(config.dbFile, { readonly: true })
   try {
-    const res = values.source === 'bookstack' ? verifyBookStack(db, dump) : verifyPlane(db, dump)
+    const res = await (values.source === 'bookstack' ? verifyBookStack(db, dump) : verifyPlane(db, dump))
     for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
     for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
     for (const i of res.info) console.warn(`bilgi: ${i}`)
@@ -263,7 +263,7 @@ export async function runRepairImport(config: Config, logger: Logger, args: stri
   const sandbox = dry ? dryRunSandbox(config) : null
   const { services, close } = open(sandbox?.config ?? config, logger)
   try {
-    const r = services.importRepair.repairBookStack(dump, values.ceo ? { ceoName: values.ceo } : {})
+    const r = await services.importRepair.repairBookStack(dump, values.ceo ? { ceoName: values.ceo } : {})
     printRepair(r, dry)
     return 0
   } finally {

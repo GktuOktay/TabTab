@@ -75,7 +75,7 @@ describe('T6 çakışma biçimleri (spec 0030 AC-2)', () => {
   it('elle düzenlenmiş dökümde NUL ile başlayan yorum atlanır, aktarım durmaz (R-4)', async () => {
     w = await b3Env()
     const dump = { shelves: [{ id: 1, name: 'Atlas Stok', books: [{ id: 2, name: 'Belgeler', pages: [{ id: 3, name: 'Mimari', markdown: 'Gövde', comments: [{ id: 4, author: 'a', text: '\u0000gizli' }, { id: 5, author: 'a', text: 'görünür' }] }] }] }] }
-    const r = await w.env.services.importer.importAsync(dump, { projectMap: { 'Atlas Stok': 'SR' } })
+    const r = await asSystem(() => w!.env.services.importer.importAsync(dump, { projectMap: { 'Atlas Stok': 'SR' } }))
     expect(r.comments.added).toBe(1)
     expect(w.env.db.prepare('SELECT text, import_ref FROM document_comment').all()).toEqual([{ text: 'görünür', import_ref: '5' }])
   })
