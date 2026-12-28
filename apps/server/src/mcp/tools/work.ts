@@ -1,7 +1,7 @@
 import { IssueSort } from '@tabtab/api-contract'
 import type { Page } from '../../core/paging.js'
 import { validation } from '../../core/errors.js'
-import { defineTool, readIfVisible, type ToolCtx, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisibleAsync, type ToolCtx, type ToolDef } from '../registry.js'
 import {
   CreateIssueToolInput,
   CreateIssueToolOutput,
@@ -45,11 +45,11 @@ export const listProjects = defineTool({
   action: 'readRecords',
   recordType: 'project',
   write: false,
-  handler: ({ principal, services }) => {
+  handler: async ({ principal, services }) => {
     const items: Array<{ id: string; code: string; status: string; untrusted: { title: string } }> = []
     let cursor: string | undefined
     for (let i = 0; i < MAX_PROJECT_PAGES; i++) {
-      const page: Page<{ id: string; key: string; title: string; status: string }> = services.projects.list(principal, { limit: 200, ...(cursor ? { cursor } : {}) })
+      const page: Page<{ id: string; key: string; title: string; status: string }> = await services.projects.list(principal, { limit: 200, ...(cursor ? { cursor } : {}) })
       for (const p of page.items) items.push({ id: p.id, code: p.key, status: p.status, untrusted: { title: p.title } })
       if (page.nextCursor === null) break
       cursor = page.nextCursor
@@ -68,8 +68,8 @@ export const getIssue = defineTool({
   recordType: 'issue',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey }) => {
-    const { row, body: b } = services.issues.get(principal, idOrKey)
+  handler: async ({ principal, services }, { idOrKey }) => {
+    const { row, body: b } = await services.issues.get(principal, idOrKey)
     return {
       value: {
         issue: {
@@ -111,15 +111,15 @@ export const getProject = defineTool({
   recordType: 'project',
   write: false,
   recordId: (i) => i.idOrCode,
-  handler: ({ principal, services }, { idOrCode }) => {
-    const { row, body: b } = services.projects.get(principal, idOrCode)
-    const labels = services.projects.labels(principal, row.id)
-    const cycles = services.projects.cycles(principal, row.id)
-    const modules = services.projects.modules(principal, row.id)
+  handler: async ({ principal, services }, { idOrCode }) => {
+    const { row, body: b } = await services.projects.get(principal, idOrCode)
+    const labels = await services.projects.labels(principal, row.id)
+    const cycles = await services.projects.cycles(principal, row.id)
+    const modules = await services.projects.modules(principal, row.id)
     return {
       value: {
         project: { id: b.id, code: b.key, status: b.status, startDate: b.startDate, targetDate: b.targetDate, activePhaseId: b.activePhaseId },
-        states: services.projects.states(principal, row.id).map((s) => ({ id: s.id, slug: s.slug, name: s.name, group: s.group })),
+        states: (await services.projects.states(principal, row.id)).map((s) => ({ id: s.id, slug: s.slug, name: s.name, group: s.group })),
         labels: labels.map((l) => ({ id: l.id, color: l.color })),
         cycles: cycles.map((c) => ({ id: c.id, start: c.start, end: c.end, status: c.status, rowVersion: c.rowVersion })),
         modules: modules.map((m) => ({ id: m.id, phaseId: m.phaseId, start: m.start, end: m.end, status: m.status, rowVersion: m.rowVersion })),
@@ -139,14 +139,14 @@ export const listIssues = defineTool({
   action: 'readRecords',
   recordType: 'issue',
   write: false,
-  handler: ({ principal, services }, i) => {
+  handler: async ({ principal, services }, i) => {
     let sort: ReturnType<typeof IssueSort.parse> | undefined
     if (i.sort !== undefined) {
       const r = IssueSort.safeParse(i.sort)
       if (!r.success) throw validation({ path: 'sort', code: 'invalid' })
       sort = r.data
     }
-    const page = services.issues.list(principal, {
+    const page = await services.issues.list(principal, {
       project: csv(i.project),
       status: i.status,
       assignee: csv(i.assignee),
@@ -197,10 +197,10 @@ export const createIssue = defineTool({
   recordType: 'issue',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, ...rest } = input
     void _k
-    const w = c.services.issues.create(wctx(c), rest)
+    const w = await c.services.issues.create(wctx(c), rest)
     const { row, body } = w.value
     return { value: { id: row.id, key: row.key, status: body.status, blockedBy: body.blockedBy, version: row.version }, summary: `${row.key} created (${body.status})`, auditId: w.auditId }
   },
@@ -216,9 +216,9 @@ export const updateIssue = defineTool({
   recordType: 'issue',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = readIfVisible(() => c.services.issues.get(c.principal, id).row)
-    const w = c.services.issues.patch(wctx(c), id, patch, { id: cur?.id ?? id, rowVersion: ifRowVersion })
+  handler: async (c, { id, ifRowVersion, patch }) => {
+    const cur = await readIfVisibleAsync(async () => (await c.services.issues.get(c.principal, id)).row)
+    const w = await c.services.issues.patch(wctx(c), id, patch, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, changed } = w.value
     return { value: { id: row.id, version: row.version, changed }, summary: `${row.key}: ${changed.length} field(s) changed`, auditId: w.auditId }
   },
@@ -234,9 +234,9 @@ export const moveIssue = defineTool({
   recordType: 'issue',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, status }) => {
-    const cur = readIfVisible(() => c.services.issues.get(c.principal, id).row)
-    const w = c.services.issues.move(wctx(c), id, { status }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
+  handler: async (c, { id, ifRowVersion, status }) => {
+    const cur = await readIfVisibleAsync(async () => (await c.services.issues.get(c.principal, id)).row)
+    const w = await c.services.issues.move(wctx(c), id, { status }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, body } = w.value
     return { value: { id: row.id, status: body.status, version: row.version }, summary: `${row.key} -> ${body.status}`, auditId: w.auditId }
   },
@@ -252,11 +252,11 @@ export const listCyclesModules = defineTool({
   recordType: 'project',
   write: false,
   recordId: (i) => i.projectId,
-  handler: ({ principal, services }, { projectId }) => {
-    const { row } = services.projects.get(principal, projectId)
-    const labels = services.projects.labels(principal, row.id)
-    const cycles = services.projects.cycles(principal, row.id)
-    const modules = services.projects.modules(principal, row.id)
+  handler: async ({ principal, services }, { projectId }) => {
+    const { row } = await services.projects.get(principal, projectId)
+    const labels = await services.projects.labels(principal, row.id)
+    const cycles = await services.projects.cycles(principal, row.id)
+    const modules = await services.projects.modules(principal, row.id)
     return {
       value: {
         cycles: cycles.map((c) => ({ id: c.id, start: c.start, end: c.end, status: c.status, rowVersion: c.rowVersion })),

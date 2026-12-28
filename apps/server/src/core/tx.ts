@@ -9,7 +9,7 @@ import { AppError } from '../http/problem.js'
 import { ruleViolation } from './errors.js'
 
 // `src/mcp` veritabanı katmanını içe aktaramaz (§9.1); bağlam ve yetki adlarını buradan alır. Sorgu yüzeyi dışa verilmez.
-export { currentSignal, declareAuthority, runInContext, type Authority } from '../db/async.js'
+export { asAsync, currentSignal, declareAuthority, runInContext, type Async, type Authority } from '../db/async.js'
 
 const queuedDenials = new WeakSet<object>()
 

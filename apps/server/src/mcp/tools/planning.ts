@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../../idempotency.js'
-import { defineTool, readIfVisible, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisibleAsync, type ToolDef } from '../registry.js'
 import { wctx } from './work.js'
 
 // Planlama kayıtları araçları (WP-3): faz, iş paketi, amaç, ister, risk, teslim, rapor. Ajan okur ve ister, risk, teslim ve rapor AÇAR
@@ -33,8 +33,8 @@ export const listPhases = defineTool({
   recordType: 'phase',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('phases', principal, q(i))
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('phases', principal, q(i))
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; progress: number; start: string; end: string; title: string; customerSummary: string }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, progress: r.progress, start: r.start, end: r.end, untrusted: { title: r.title, customerSummary: r.customerSummary } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} phase(s)` }
   },
 })
@@ -49,8 +49,8 @@ export const listWorkPackages = defineTool({
   recordType: 'workPackage',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('work-packages', principal, q(i))
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('work-packages', principal, q(i))
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; phaseId: string | null; paused: boolean; title: string; description: string }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, phaseId: r.phaseId, paused: r.paused, untrusted: { title: r.title, description: r.description } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} work package(s)` }
   },
 })
@@ -65,8 +65,8 @@ export const getGoal = defineTool({
   recordType: 'goal',
   write: false,
   recordId: (i) => i.project,
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('goals', principal, { project: [i.project], limit: 1 })
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('goals', principal, { project: [i.project], limit: 1 })
     const g = p.items[0] as { id: string; key: string; projectId: string; rowVersion: number; title: string; purpose: string; objectives: string[]; principles: string[]; successCriteria: string[] } | undefined
     return { value: { goal: g ? { id: g.id, key: g.key, projectId: g.projectId, rowVersion: g.rowVersion, objectiveCount: g.objectives.length, untrusted: { title: g.title, purpose: g.purpose, objectives: g.objectives, principles: g.principles, successCriteria: g.successCriteria } } : null }, summary: g ? g.key : 'no goal' }
   },
@@ -82,8 +82,8 @@ export const listRequirements = defineTool({
   recordType: 'requirement',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('requirements', principal, { ...q(i), 'f.orphan': i.orphan })
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('requirements', principal, { ...q(i), 'f.orphan': i.orphan })
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; goalId: string | null; objectiveId: number | null; deliveryId: string | null; requestedBy: string; title: string; acceptance: string[] }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, goalId: r.goalId, objectiveIndex: r.objectiveId, deliveryId: r.deliveryId, requestedBy: r.requestedBy, untrusted: { title: r.title, acceptance: r.acceptance } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} requirement(s)` }
   },
 })
@@ -98,8 +98,8 @@ export const listRisks = defineTool({
   recordType: 'risk',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('risks', principal, q(i))
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('risks', principal, q(i))
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; probability: number; impact: number; ownerId: string | null; title: string; mitigation: string }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, probability: r.probability, impact: r.impact, ownerId: r.ownerId, untrusted: { title: r.title, mitigation: r.mitigation } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} risk(s)` }
   },
 })
@@ -114,8 +114,8 @@ export const listDeliveries = defineTool({
   recordType: 'delivery',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('deliveries', principal, q(i))
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('deliveries', principal, q(i))
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; ci: string; pr: string | null; version: string; issueIds: string[]; title: string; repo: string; releaseNotes: string }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, ci: r.ci, pr: r.pr, version: r.version, issueIds: r.issueIds, untrusted: { title: r.title, repo: r.repo, releaseNotes: r.releaseNotes } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} delivery(ies)` }
   },
 })
@@ -130,8 +130,8 @@ export const listReports = defineTool({
   recordType: 'report',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.planning.list('reports', principal, q(i))
+  handler: async ({ principal, services }, i) => {
+    const p = await services.planning.list('reports', principal, q(i))
     return { value: { items: p.items.map((x) => { const r = x as { id: string; key: string; projectId: string; status: string; rowVersion: number; authorId: string; attachments: string[]; title: string }; return { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, authorId: r.authorId, attachmentCount: r.attachments.length, untrusted: { title: r.title } } }), nextCursor: p.nextCursor, total: p.total }, summary: `${p.items.length} report(s)` }
   },
 })
@@ -146,8 +146,8 @@ export const readReport = defineTool({
   recordType: 'report',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey }) => {
-    const { body } = services.planning.get('reports', principal, idOrKey)
+  handler: async ({ principal, services }, { idOrKey }) => {
+    const { body } = await services.planning.get('reports', principal, idOrKey)
     const r = body as { id: string; key: string; projectId: string; status: string; rowVersion: number; authorId: string; createdAt: string; title: string; body: string; attachments: string[] }
     return { value: { report: { id: r.id, key: r.key, projectId: r.projectId, status: r.status, rowVersion: r.rowVersion, authorId: r.authorId, createdAt: r.createdAt }, untrusted: { title: r.title, body: r.body, attachments: r.attachments } }, summary: r.key }
   },
@@ -165,8 +165,8 @@ export const createRequirement = defineTool({
   recordType: 'requirement',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.planning.createRequirement(wctx(c), { projectId: i.projectId, title: i.title, acceptance: i.acceptance ?? [], goalId: i.goalId ?? null, objectiveId: i.objectiveIndex ?? null })
+  handler: async (c, i) => {
+    const w = await c.services.planning.createRequirement(wctx(c), { projectId: i.projectId, title: i.title, acceptance: i.acceptance ?? [], goalId: i.goalId ?? null, objectiveId: i.objectiveIndex ?? null })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version }, summary: `${w.value.row.key} created`, auditId: w.auditId }
   },
 })
@@ -181,8 +181,8 @@ export const createRisk = defineTool({
   recordType: 'risk',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.planning.createRisk(wctx(c), { projectId: i.projectId, title: i.title, probability: i.probability, impact: i.impact, mitigation: i.mitigation ?? '' })
+  handler: async (c, i) => {
+    const w = await c.services.planning.createRisk(wctx(c), { projectId: i.projectId, title: i.title, probability: i.probability, impact: i.impact, mitigation: i.mitigation ?? '' })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version }, summary: `${w.value.row.key} created`, auditId: w.auditId }
   },
 })
@@ -209,8 +209,8 @@ export const createDelivery = defineTool({
   recordType: 'delivery',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.planning.createDelivery(wctx(c), { projectId: i.projectId, title: i.title, repo: i.repo ?? '', pr: i.pr ?? null, ci: i.ci ?? 'none', version: i.version ?? '', releaseNotes: i.releaseNotes ?? '', issueIds: i.issueIds ?? [] })
+  handler: async (c, i) => {
+    const w = await c.services.planning.createDelivery(wctx(c), { projectId: i.projectId, title: i.title, repo: i.repo ?? '', pr: i.pr ?? null, ci: i.ci ?? 'none', version: i.version ?? '', releaseNotes: i.releaseNotes ?? '', issueIds: i.issueIds ?? [] })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version }, summary: `${w.value.row.key} created`, auditId: w.auditId }
   },
 })
@@ -225,8 +225,8 @@ export const createReport = defineTool({
   recordType: 'report',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.planning.createReport(wctx(c), { projectId: i.projectId, title: i.title, body: i.body, attachments: i.attachments ?? [] })
+  handler: async (c, i) => {
+    const w = await c.services.planning.createReport(wctx(c), { projectId: i.projectId, title: i.title, body: i.body, attachments: i.attachments ?? [] })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version }, summary: `${w.value.row.key} written`, auditId: w.auditId }
   },
 })
@@ -258,10 +258,10 @@ export const updateRequirement = defineTool({
   recordType: 'requirement',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = readIfVisible(() => c.services.planning.get('requirements', c.principal, id))
+  handler: async (c, { id, ifRowVersion, patch }) => {
+    const cur = await readIfVisibleAsync(() => c.services.planning.get('requirements', c.principal, id))
     const { objectiveIndex, ...rest } = patch
-    const w = c.services.planning.patchRequirement(wctx(c), id, { ...rest, ...(objectiveIndex !== undefined ? { objectiveId: objectiveIndex } : {}) }, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+    const w = await c.services.planning.patchRequirement(wctx(c), id, { ...rest, ...(objectiveIndex !== undefined ? { objectiveId: objectiveIndex } : {}) }, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },
 })
@@ -287,9 +287,9 @@ export const updateRisk = defineTool({
   recordType: 'risk',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = readIfVisible(() => c.services.planning.get('risks', c.principal, id))
-    const w = c.services.planning.patchRisk(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+  handler: async (c, { id, ifRowVersion, patch }) => {
+    const cur = await readIfVisibleAsync(() => c.services.planning.get('risks', c.principal, id))
+    const w = await c.services.planning.patchRisk(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed: diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>) }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },
 })
@@ -324,9 +324,9 @@ export const updateDelivery = defineTool({
   recordType: 'delivery',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, patch }) => {
-    const cur = readIfVisible(() => c.services.planning.get('deliveries', c.principal, id))
-    const w = c.services.planning.patchDelivery(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
+  handler: async (c, { id, ifRowVersion, patch }) => {
+    const cur = await readIfVisibleAsync(() => c.services.planning.get('deliveries', c.principal, id))
+    const w = await c.services.planning.patchDelivery(wctx(c), id, patch, { id: cur?.row.id ?? id, rowVersion: ifRowVersion })
     const changed = [...diff((cur?.row ?? {}) as unknown as Record<string, unknown>, w.value.row as unknown as Record<string, unknown>), ...(patch.issueIds ? ['issueIds'] : [])]
     return { value: { id: w.value.row.id, key: w.value.row.key, status: w.value.row.status, version: w.value.row.version, changed }, summary: `${w.value.row.key} updated`, auditId: w.auditId }
   },

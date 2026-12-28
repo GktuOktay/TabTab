@@ -17,8 +17,8 @@ export const listCommits = defineTool({
   recordType: 'git_commit',
   write: false,
   recordId: (i) => i.project,
-  handler: ({ principal, services }, { project, branch, issue, limit }) => {
-    const items = services.git.commits(principal, project, { branch, issue, limit: limit ?? 50 })
+  handler: async ({ principal, services }, { project, branch, issue, limit }) => {
+    const items = await services.git.commits(principal, project, { branch, issue, limit: limit ?? 50 })
     return {
       value: { items: items.map((c) => ({ sha: c.sha, authoredAt: c.authoredAt, issues: c.issues, untrusted: { subject: c.subject, author: c.author, branch: c.branch } })) },
       summary: `${items.length} commit(s)`,

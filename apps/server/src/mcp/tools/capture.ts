@@ -40,10 +40,10 @@ export const createProject = defineTool({
   recordType: 'project_request',
   write: true,
   recordId: (i) => i.anchorProjectId,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, anchorProjectId, ...rest } = input
     void _k
-    const w = c.services.capture.request(wctx(c), anchorProjectId, rest)
+    const w = await c.services.capture.request(wctx(c), anchorProjectId, rest)
     return { value: { ...w.value, state: 'requested' as const }, summary: `${w.value.approvalKey} requested (project ${rest.code})`, auditId: w.auditId }
   },
 })
@@ -71,10 +71,10 @@ export const createProjectDirect = defineTool({
   recordType: 'project',
   write: true,
   recordId: (i) => i.code,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, ...rest } = input
     void _k
-    const w = c.services.capture.createDirect(wctx(c), rest)
+    const w = await c.services.capture.createDirect(wctx(c), rest)
     return { value: w.value, summary: `project ${w.value.code} created`, auditId: w.auditId }
   },
 })
@@ -89,8 +89,8 @@ export const createDocument = defineTool({
   recordType: 'document',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.docs.createDocument(wctx(c), { projectId: i.projectId, title: i.title, body: i.body ?? '', kind: i.kind ?? 'belge', book: i.book ?? '', format: 'markdown', status: 'draft' })
+  handler: async (c, i) => {
+    const w = await c.services.docs.createDocument(wctx(c), { projectId: i.projectId, title: i.title, body: i.body ?? '', kind: i.kind ?? 'belge', book: i.book ?? '', format: 'markdown', status: 'draft' })
     return { value: { id: w.value.row.id, key: w.value.row.key, status: 'draft' as const, versionN: w.value.body.versionN }, summary: `${w.value.row.key} draft created`, auditId: w.auditId }
   },
 })
@@ -105,8 +105,8 @@ export const createExpectation = defineTool({
   recordType: 'expectation',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, i) => {
-    const w = c.services.misc.createExpectation(wctx(c), { projectId: i.projectId, title: i.title, description: i.description, ...(i.how !== undefined ? { how: i.how } : {}), ...(i.issueId !== undefined ? { issueId: i.issueId } : {}) })
+  handler: async (c, i) => {
+    const w = await c.services.misc.createExpectation(wctx(c), { projectId: i.projectId, title: i.title, description: i.description, ...(i.how !== undefined ? { how: i.how } : {}), ...(i.issueId !== undefined ? { issueId: i.issueId } : {}) })
     return { value: { id: w.value.body.id, key: w.value.body.key, status: 'open' as const }, summary: `${w.value.body.key} opened`, auditId: w.auditId }
   },
 })

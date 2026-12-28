@@ -15,8 +15,8 @@ export const saveWorkSummary = defineTool({
   recordType: 'work_summary',
   write: true,
   recordId: (i) => i.item,
-  handler: (c, { item, summary }) => {
-    const w = c.services.summaries.saveSummary(wctx(c), item, summary)
+  handler: async (c, { item, summary }) => {
+    const w = await c.services.summaries.saveSummary(wctx(c), item, summary)
     return { value: w.value, summary: `${w.value.itemKey} summary saved (${w.value.chars} chars)`, auditId: w.auditId }
   },
 })
@@ -32,8 +32,8 @@ export const getWorkSummary = defineTool({
   recordType: 'work_summary',
   write: false,
   recordId: (i) => i.item,
-  handler: (c, { item }) => {
-    const { summary, ...rest } = c.services.summaries.getSummary(c.principal, item)
+  handler: async (c, { item }) => {
+    const { summary, ...rest } = await c.services.summaries.getSummary(c.principal, item)
     return { value: { ...rest, untrusted: { summary } }, summary: summary === null ? `${rest.itemKey} has no saved summary` : `${rest.itemKey} summary returned (${summary.length} chars)` }
   },
 })

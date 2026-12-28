@@ -42,8 +42,8 @@ export const claimIssue = defineTool({
   recordType: 'issue_claim',
   write: true,
   recordId: (i) => i.issue,
-  handler: (c, { issue, ttlSeconds }) => {
-    const w = c.services.agentWork.claim(wctx(c), issue, ttlSeconds)
+  handler: async (c, { issue, ttlSeconds }) => {
+    const w = await c.services.agentWork.claim(wctx(c), issue, ttlSeconds)
     const { claim, renewed } = w.value
     return {
       value: { claimId: claim.id, issueId: claim.issueId, issueKey: claim.issueKey, agentId: claim.agentId, claimedAt: claim.claimedAt, expiresAt: claim.expiresAt, ttlSeconds: claim.ttlSeconds, renewed },
@@ -63,8 +63,8 @@ export const renewClaim = defineTool({
   recordType: 'issue_claim',
   write: true,
   recordId: (i) => i.claimId,
-  handler: (c, { claimId }) => {
-    const w = c.services.agentWork.renew(wctx(c), claimId)
+  handler: async (c, { claimId }) => {
+    const w = await c.services.agentWork.renew(wctx(c), claimId)
     const { claim } = w.value
     return { value: { claimId: claim.id, issueKey: claim.issueKey, heartbeatAt: claim.heartbeatAt, expiresAt: claim.expiresAt }, summary: `${claim.issueKey} lease until ${claim.expiresAt}`, auditId: w.auditId }
   },
@@ -80,8 +80,8 @@ export const releaseClaim = defineTool({
   recordType: 'issue_claim',
   write: true,
   recordId: (i) => i.claimId,
-  handler: (c, { claimId, note }) => {
-    const w = c.services.agentWork.release(wctx(c), claimId, note)
+  handler: async (c, { claimId, note }) => {
+    const w = await c.services.agentWork.release(wctx(c), claimId, note)
     return { value: { claimId, ...w.value }, summary: w.value.alreadyReleased ? 'already released' : 'released', auditId: w.auditId }
   },
 })
@@ -100,8 +100,8 @@ export const listAvailableWork = defineTool({
   action: 'readRecords',
   recordType: 'issue',
   write: false,
-  handler: ({ principal, services }, { project, limit }) => {
-    const items = services.agentWork.listAvailable(principal, { project, limit })
+  handler: async ({ principal, services }, { project, limit }) => {
+    const items = await services.agentWork.listAvailable(principal, { project, limit })
     return { value: { items: items.map((i) => ({ id: i.id, key: i.key, projectId: i.projectId, status: i.status, priority: i.priority, resume: i.resume, untrusted: { title: i.title } })) }, summary: `${items.length} available issue(s)` }
   },
 })

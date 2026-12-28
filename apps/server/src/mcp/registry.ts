@@ -4,7 +4,7 @@ import { authorize, canonicalJson, classifyDenial, sha256Hex, type Deny, type Ga
 import type { z } from 'zod'
 import { principalKeyOf } from '../core/idempotency.js'
 import { errorToDeny } from '../core/errors.js'
-import { deniedInQueue, runInContext, type Authority } from '../core/tx.js'
+import { deniedInQueue, runInContext, type Async, type Authority } from '../core/tx.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { Services } from '../services.js'
 
@@ -13,9 +13,13 @@ import type { Services } from '../services.js'
 // Sonuç: başarı `structuredContent` = çıktı + `content[0].text` kısa özet; hata `isError:true`,
 // `structuredContent = {code, title, status, auditId}`. Redler REST ile aynı sınıflandırmayla `denied` denetim satırı yazar (§20.5).
 
+/** Araçlar servisleri yalnız bu görünümle çağırır: karşı taraf senkronken de unutulan `await` türde görünür (spec-0031). */
+export type AsyncServices = { [K in keyof Services]: Async<Services[K]> }
+const asyncServices = (s: Services): AsyncServices => s as unknown as AsyncServices
+
 export interface ToolCtx {
   principal: Principal
-  services: Services
+  services: AsyncServices
   requestId: string
   /** Yazma aracı başına hız sınırı (token başına 30/dk); aşılırsa `429 rate_limited` fırlatır. */
   checkWriteLimit: () => Promise<void>
@@ -82,7 +86,7 @@ export interface Registrar {
 export const PROJECT_QUOTA_CODE = 'project_quota'
 
 /** Reddi sınıflandırır ve gerekiyorsa ayrı işlemde `denied` satırı yazar; satır kimliğini döner. */
-function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError): string | null {
+async function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError): Promise<string | null> {
   const d: Deny = errorToDeny(err)
   // spec-0011: `project_quota` 429'u istisnadır, denetlenir (kod işgali izi); yazma hızı 429'u denetimsiz kalır.
   if (err.code !== PROJECT_QUOTA_CODE && !deniedInQueue(err) && classifyDenial(d, { authenticated: true, write: def.write }) !== 'row') {
@@ -99,7 +103,7 @@ function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError):
       requestId: r.requestId,
       deny: d,
     }
-    const sealed = runInContext({ kind: 'system', name: 'auth' }, () => r.services.audit.appendDenied(denied))
+    const sealed = await runInContext({ kind: 'system', name: 'auth' }, () => asyncServices(r.services).audit.appendDeniedAsync(denied))
     return sealed?.id ?? null
   } catch (e) {
     r.log.error({ err: e }, 'mcp denied audit write failed')
@@ -111,15 +115,6 @@ function auditDenied(r: Registrar, def: ToolDef, input: unknown, err: AppError):
  * Yazma aracının ön okuması (sürüm/fark için): kayıt okuma kapsamında görünmüyorsa (arşivli proje ya da kapsam dışı) `null` döner;
  * yazma çağrısı kendi `forWriteGuard` yoluyla kapsamdakine 409 `project_archived`, kapsam dışına 404 verir (spec-0018 K-2).
  */
-export function readIfVisible<T>(f: () => T): T | null {
-  try {
-    return f()
-  } catch (e) {
-    if (e instanceof AppError && e.status === 404) return null
-    throw e
-  }
-}
-
 export async function readIfVisibleAsync<T>(f: () => Promise<T>): Promise<T | null> {
   try {
     return await f()
@@ -137,42 +132,53 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
     const err = new AppError(422, 'validation_failed', 'Validation failed', 'Request validation failed.', {
       errors: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.code })),
     })
-    return errorResult(err, auditDenied(r, def, rawInput, err))
+    return errorResult(err, await auditDenied(r, def, rawInput, err))
   }
   const input = parsed.data
+  const services = asyncServices(r.services)
   let idem: { pk: string; key: string } | null = null
+  // Anahtar kapanamazsa sonuç değişmez, anahtar `in_flight` kalır; COMMIT'ten sonra silinmez kuralı `finishAsync`'tedir.
+  const closeKey = async (status: number, body: string): Promise<void> => {
+    if (!idem) return
+    try {
+      await services.idem.finishAsync(idem.pk, idem.key, status, {}, body)
+    } catch (e) {
+      r.log.error({ err: e, tool: def.name }, 'mcp idempotency key could not be closed')
+    }
+  }
   try {
     const a = def.authzAnyGate ? authorizeAny(r.principal, def.action, def.authzAnyGate) : authorize(r.principal, def.action, def.authzCtx?.(input) ?? {})
     if (!a.ok) throw denyToError(a)
     // Güncelleme sırasında (bakım kipi) yazma araçları 503 `maintenance` döner (spec-0004 §5.2).
-    if (def.write) r.services.updates.assertWritable()
+    if (def.write) await services.updates.assertWritable()
+    // Sınır anahtardan önce: tek token toplu yinelemeyle yazma sırasını dolduramaz.
+    if (def.write) await r.checkWriteLimit()
     // Idempotency (§8.1, §9.1): yazma araçlarında `idempotencyKey` varsa ilk sonuç saklanır; aynı anahtar + aynı girdi ilk sonucu döner.
     const key = (input as { idempotencyKey?: unknown }).idempotencyKey
     if (def.write && typeof key === 'string') {
       const { idempotencyKey: _k, ...rest } = input as Record<string, unknown>
       void _k
       const pk = principalKeyOf(r.principal)
-      const replay = r.services.idem.begin(pk, key, sha256Hex(canonicalJson({ tool: def.name, input: rest })))
+      const replay = await services.idem.beginAsync(pk, key, sha256Hex(canonicalJson({ tool: def.name, input: rest })))
       if (replay) {
         const saved = JSON.parse(replay.body) as { value: Record<string, unknown>; summary: string; auditId: string | null }
         return { content: [{ type: 'text', text: saved.summary }], structuredContent: saved.value, _meta: { ...(saved.auditId ? { auditId: saved.auditId } : {}), replayed: true } }
       }
       idem = { pk, key }
     }
-    if (def.write) await r.checkWriteLimit()
-    const ctx: ToolCtx = { principal: r.principal, services: r.services, requestId: r.requestId, checkWriteLimit: r.checkWriteLimit, lastAuditId: null }
+    const ctx: ToolCtx = { principal: r.principal, services, requestId: r.requestId, checkWriteLimit: r.checkWriteLimit, lastAuditId: null }
     const res = await def.handler(ctx, input)
     const out = def.output.parse(res.value)
-    if (idem) r.services.idem.finish(idem.pk, idem.key, 200, {}, JSON.stringify({ value: out, summary: res.summary, auditId: res.auditId ?? null }))
+    await closeKey(200, JSON.stringify({ value: out, summary: res.summary, auditId: res.auditId ?? null }))
     return {
       content: [{ type: 'text', text: res.summary }],
       structuredContent: out as Record<string, unknown>,
       ...(res.auditId ? { _meta: { auditId: res.auditId } } : {}),
     }
   } catch (e) {
-    // Başarısız deneme anahtar kaydını siler: istemci aynı anahtarla yeniden deneyebilir.
-    if (idem) r.services.idem.finish(idem.pk, idem.key, 500, {}, '')
-    if (e instanceof AppError) return errorResult(e, e.status === 429 && e.code !== PROJECT_QUOTA_CODE ? null : auditDenied(r, def, input, e))
+    // Başarısız deneme anahtar kaydını siler (istemci yeniden deneyebilir); akış bir şey COMMIT ettiyse silmez.
+    await closeKey(500, '')
+    if (e instanceof AppError) return errorResult(e, e.status === 429 && e.code !== PROJECT_QUOTA_CODE ? null : await auditDenied(r, def, input, e))
     r.log.error({ err: e, tool: def.name }, 'mcp tool failed')
     return errorResult(new AppError(500, 'internal_error', 'Internal error'), null)
   }
