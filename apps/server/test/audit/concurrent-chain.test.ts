@@ -14,17 +14,18 @@ describe('200 eşzamanlı denetimli yazma', () => {
       // Her beşinci işlem üç satırı paralel yazar; her yedinci geri alınır.
       const ids = i % 5 === 0 ? [`${i}a`, `${i}b`, `${i}c`] : [`${i}`]
       const fail = i % 7 === 0
-      const run = asSystem(() =>
-        adb.tx(async () => {
-          await Promise.all(ids.map((id) => audit.appendAsync({ principal: CEO, action: 'createIssue', recordType: 'issue', recordId: id, summary: id })))
-          if (fail) throw new Error('geri al')
-        }),
-      )
+      const run = (): Promise<void> =>
+        asSystem(() =>
+          adb.tx(async () => {
+            await Promise.all(ids.map((id) => audit.appendAsync({ principal: CEO, action: 'createIssue', recordType: 'issue', recordId: id, summary: id })))
+            if (fail) throw new Error('geri al')
+          }),
+        )
       if (fail) {
-        await expect(run).rejects.toThrow('geri al')
+        await expect(run()).rejects.toThrow('geri al')
         rolledBack++
       } else {
-        await run
+        await run()
         committed.push(...ids)
       }
     }
