@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectivePolicyMode, effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
+import { effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
 import type { WriteCtx } from '../../../src/core/tx.js'
 import { SignRegistry } from '../../../src/auth/sign.js'
 import { Scope } from '../../../src/core/scope.js'
@@ -271,10 +271,10 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     expect(await loadAggAsync(asAsync(specs), row)).toEqual(loadAgg(specs, row))
 
     const policy = () => asSystem(() => effectivePolicyModeAsync(w.env.adb, p.id, 'git_push'))
-    expect(await policy()).toEqual(effectivePolicyMode(w.env.db, p.id, 'git_push'))
+    expect(await policy()).toEqual({ mode: 'session', source: 'default' })
     w.env.db.prepare("INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, 'git_push', 'webauthn', '2026-01-01', 'ceo')").run(p.id)
     try {
-      expect(await policy()).toEqual(effectivePolicyMode(w.env.db, p.id, 'git_push'))
+      expect(await policy()).toEqual({ mode: 'webauthn', source: 'project' })
       expect((await policy()).source).toBe('project')
     } finally {
       w.env.db.exec('DELETE FROM approval_policy')
