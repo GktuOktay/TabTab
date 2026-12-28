@@ -136,13 +136,9 @@ describe('AC-10 create_issue proje kodu', () => {
   it('ULID, kod, eski kod; kapsam dışı ve olmayan aynı 404; arşivli 409', async () => {
     m = await mcpEnv()
     const sr = await m.project('SR')
-    const ar = await m.project('AR')
-    const ot = await m.project('OT')
-    const oa = await m.project('OA')
-    const alias = (id: string, code: string) => m.env.db.prepare('INSERT INTO project_key_alias (project_id, old_code) VALUES (?, ?)').run(id, code)
-    alias(sr.id, 'SROLD')
-    alias(ot.id, 'OTOLD')
-    for (const id of [ar.id, oa.id]) m.env.db.prepare("UPDATE project SET archived_at = '2026-01-01T00:00:00.000Z', status = 'archived' WHERE id = ?").run(id)
+    for (const code of ['AR', 'OT', 'OA']) await m.project(code)
+    m.env.db.exec(`INSERT INTO project_key_alias (project_id, old_code) SELECT id, code || 'OLD' FROM project WHERE code IN ('SR', 'OT');
+      UPDATE project SET archived_at = '2026-01-01T00:00:00.000Z', status = 'archived' WHERE code IN ('AR', 'OA')`)
     const a = await m.agent('writer-a', ALL_SCOPES, ['SR', 'AR'])
     const c = await m.client(a.token)
     const make = (projectId: string) => call(c, 'create_issue', { projectId, title: 'x', idempotencyKey: idem() })
