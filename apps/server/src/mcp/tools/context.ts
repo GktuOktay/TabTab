@@ -42,7 +42,7 @@ export const getContext = defineTool({
   write: false,
   recordId: (i) => i.projectId,
   handler: async ({ principal, services }, input) => {
-    const { row: project, body: p } = services.projects.get(principal, input.projectId)
+    const { row: project, body: p } = await services.projects.get(principal, input.projectId)
     const pid = project.id
     const inc = new Set<string>(input.include ?? CONTEXT_SECTIONS)
     const since = input.since === undefined ? null : Date.parse(input.since)
@@ -50,16 +50,14 @@ export const getContext = defineTool({
     const N = CONTEXT_LIST_MAX
 
     const decisions = inc.has('decisions')
-      ? services.decisions
-          .list(principal, { project: [pid], status: ['accepted'], limit: 200 })
+      ? (await services.decisions.list(principal, { project: [pid], status: ['accepted'], limit: 200 }))
           .items.filter((d) => after(d.updatedAt))
           .slice(0, N)
           .map((d) => ({ key: d.key, chosenOptionId: d.chosenOptionId, acceptedAt: d.updatedAt, untrusted: { title: d.title } }))
       : []
 
     const openQuestions = inc.has('open_questions')
-      ? services.questions
-          .list(principal, { project: [pid], status: ['open', 'clarification_requested'], limit: 200 })
+      ? (await services.questions.list(principal, { project: [pid], status: ['open', 'clarification_requested'], limit: 200 }))
           .items.filter((q) => after(q.createdAt))
           .slice(0, N)
           
@@ -68,11 +66,11 @@ export const getContext = defineTool({
 
     const newAnswers: Out['newAnswers'] = []
     if (inc.has('answers')) {
-      for (const a of services.questions.answersSince(principal, undefined).items) {
+      for (const a of (await services.questions.answersSince(principal, undefined)).items) {
         if (newAnswers.length >= N) break
         if (!after(a.at)) continue
         try {
-          if (services.questions.get(principal, a.questionId).row.project_id !== pid) continue
+          if ((await services.questions.get(principal, a.questionId)).row.project_id !== pid) continue
         } catch (e) {
           if (e instanceof AppError) continue
           throw e
@@ -92,16 +90,14 @@ export const getContext = defineTool({
 
     const agentId = principal.kind === 'agent' ? principal.agentId : null
     const myIssues = inc.has('issues') && agentId !== null
-      ? services.issues
-          .list(principal, { project: [pid], assignee: [agentId], limit: 200 })
+      ? (await services.issues.list(principal, { project: [pid], assignee: [agentId], limit: 200 }))
           .items.filter((i) => i.status !== 'done' && i.status !== 'canceled' && after(i.updatedAt))
           .slice(0, N)
           .map((i) => ({ key: i.key, status: i.status, blockedBy: i.blockedBySpecId ? [specKey.get(i.blockedBySpecId) ?? i.blockedBySpecId] : [], untrusted: { title: i.title } }))
       : []
 
     const openExpectations = inc.has('expectations')
-      ? services.misc
-          .listExpectations(principal, { project: [pid], status: ['open'], limit: 200 })
+      ? (await services.misc.listExpectations(principal, { project: [pid], status: ['open'], limit: 200 }))
           .items.filter((e) => after(e.createdAt))
           .slice(0, N)
           .map((e) => ({ key: e.key, createdAt: e.createdAt, untrusted: { title: e.title } }))

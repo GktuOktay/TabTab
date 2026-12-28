@@ -28,8 +28,8 @@ export const listDocuments = defineTool({
   recordType: 'document',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.docs.listDocuments(principal, { project: i.project ? [i.project] : undefined, kind: i.kind ? [i.kind] : undefined, cursor: i.cursor, limit: i.limit })
+  handler: async ({ principal, services }, i) => {
+    const p = await services.docs.listDocuments(principal, { project: i.project ? [i.project] : undefined, kind: i.kind ? [i.kind] : undefined, cursor: i.cursor, limit: i.limit })
     return {
       value: { items: p.items.map((d) => ({ id: d.id, key: d.key, projectId: d.projectId, status: d.status, kind: d.kind, format: d.format, versionN: d.versionN, rowVersion: d.rowVersion, pendingProposals: d.pendingProposals, untrusted: { title: d.title, book: d.book } })), nextCursor: p.nextCursor, total: p.total },
       summary: `${p.items.length} document(s)`,
@@ -52,13 +52,13 @@ export const readDocument = defineTool({
   recordType: 'document',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey, versionN }) => {
-    const { row, body: d } = services.docs.getDocument(principal, idOrKey)
-    const v = versionN !== undefined && versionN !== d.versionN ? services.docs.documentVersion(principal, idOrKey, versionN) : null
+  handler: async ({ principal, services }, { idOrKey, versionN }) => {
+    const { row, body: d } = await services.docs.getDocument(principal, idOrKey)
+    const v = versionN !== undefined && versionN !== d.versionN ? await services.docs.documentVersion(principal, idOrKey, versionN) : null
     return {
       value: {
         document: { id: d.id, key: d.key, projectId: d.projectId, status: d.status, kind: d.kind, format: d.format, currentVersionN: d.versionN, versionN: v?.n ?? d.versionN, bodyHash: v?.bodyHash ?? d.bodyHash, rowVersion: row.version, pendingProposals: d.pendingProposals },
-        untrusted: { title: d.title, body: v?.body ?? d.body, comments: services.docs.comments(principal, idOrKey).map((c) => ({ author: c.author, text: c.text, at: c.at })) },
+        untrusted: { title: d.title, body: v?.body ?? d.body, comments: (await services.docs.comments(principal, idOrKey)).map((c) => ({ author: c.author, text: c.text, at: c.at })) },
       },
       summary: `${d.key} v${v?.n ?? d.versionN}`,
     }
@@ -76,7 +76,7 @@ export const proposeDocumentChange = defineTool({
   write: true,
   recordId: (i) => i.idOrKey,
   handler: async (c, { idOrKey, body, summary }) => {
-    const w = c.services.docs.proposeDocument(wctx(c), idOrKey, { body, summary: summary ?? '' })
+    const w = await c.services.docs.proposeDocument(wctx(c), idOrKey, { body, summary: summary ?? '' })
     return { value: { proposalId: w.value.id, baseVersion: w.value.baseVersion, status: 'pending' as const }, summary: 'proposal recorded', auditId: w.auditId }
   },
 })
@@ -93,8 +93,8 @@ export const listDiagrams = defineTool({
   recordType: 'diagram',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, i) => {
-    const p = services.docs.listDiagrams(principal, { project: i.project ? [i.project] : undefined, cursor: i.cursor, limit: i.limit })
+  handler: async ({ principal, services }, i) => {
+    const p = await services.docs.listDiagrams(principal, { project: i.project ? [i.project] : undefined, cursor: i.cursor, limit: i.limit })
     return {
       value: { items: p.items.map((d) => ({ id: d.id, key: d.key, projectId: d.projectId, versionN: d.versionN, rowVersion: d.rowVersion, nodeCount: d.nodeCount, pendingProposals: d.pendingProposals, untrusted: { title: d.title } })), nextCursor: p.nextCursor, total: p.total },
       summary: `${p.items.length} diagram(s)`,
@@ -120,11 +120,11 @@ export const readDiagram = defineTool({
   recordType: 'diagram',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey, versionN }) => {
-    const { row, body: g } = services.docs.getDiagram(principal, idOrKey)
-    const v = versionN !== undefined && versionN !== g.versionN ? services.docs.diagramVersion(principal, idOrKey, versionN) : null
-    const threads = services.diagramExtra.threads(principal, idOrKey)
-    const marks = services.diagramExtra.marks(principal, idOrKey)
+  handler: async ({ principal, services }, { idOrKey, versionN }) => {
+    const { row, body: g } = await services.docs.getDiagram(principal, idOrKey)
+    const v = versionN !== undefined && versionN !== g.versionN ? await services.docs.diagramVersion(principal, idOrKey, versionN) : null
+    const threads = await services.diagramExtra.threads(principal, idOrKey)
+    const marks = await services.diagramExtra.marks(principal, idOrKey)
     return {
       value: {
         diagram: { id: g.id, key: g.key, projectId: g.projectId, currentVersionN: g.versionN, versionN: v?.n ?? g.versionN, bodyHash: v?.bodyHash ?? g.bodyHash, rowVersion: row.version },
@@ -153,7 +153,7 @@ export const proposeDiagramChange = defineTool({
   write: true,
   recordId: (i) => i.idOrKey,
   handler: async (c, { idOrKey, body, summary }) => {
-    const w = c.services.docs.proposeDiagram(wctx(c), idOrKey, { body, summary: summary ?? '' })
+    const w = await c.services.docs.proposeDiagram(wctx(c), idOrKey, { body, summary: summary ?? '' })
     return { value: { proposalId: w.value.id, baseVersion: w.value.baseVersion, status: 'pending' as const }, summary: 'proposal recorded', auditId: w.auditId }
   },
 })
@@ -169,7 +169,7 @@ export const answerPin = defineTool({
   write: true,
   recordId: (i) => i.idOrKey,
   handler: async (c, { idOrKey, pinId, text }) => {
-    const w = c.services.diagramExtra.addMessage(wctx(c), idOrKey, pinId, text)
+    const w = await c.services.diagramExtra.addMessage(wctx(c), idOrKey, pinId, text)
     return { value: { messageId: w.value.id, pinId: w.value.pinId }, summary: 'pin message recorded', auditId: w.auditId }
   },
 })
@@ -186,8 +186,8 @@ export const searchRecords = defineTool({
   recordType: 'search',
   write: false,
   recordId: () => 'n/a',
-  handler: ({ principal, services }, i) => {
-    const r = services.search.search(principal, { q: i.q, project: i.project ? [i.project] : undefined, type: i.type ? [i.type] : undefined, limit: i.limit })
+  handler: async ({ principal, services }, i) => {
+    const r = await services.search.search(principal, { q: i.q, project: i.project ? [i.project] : undefined, type: i.type ? [i.type] : undefined, limit: i.limit })
     return { value: { items: r.items.map((h) => ({ type: h.type, id: h.id, key: h.key, projectId: h.projectId ?? '', untrusted: { title: h.title, snippet: h.snippet } })), total: r.total }, summary: `${r.items.length} hit(s)` }
   },
 })

@@ -22,8 +22,8 @@ export const getApprovalPolicy = defineTool({
   recordType: 'approval_policy',
   write: false,
   recordId: (i) => i.project ?? '*',
-  handler: ({ principal, services }, { project }) => {
-    const r = services.policies.list(principal, project)
+  handler: async ({ principal, services }, { project }) => {
+    const r = await services.policies.list(principal, project)
     return { value: { projectId: r.projectId, items: r.items.map((p) => ({ kind: p.kind, mode: p.mode, source: p.source, floor: p.floor, immutable: p.immutable })) }, summary: `${r.items.length} policy kind(s)` }
   },
 })

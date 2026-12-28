@@ -1,6 +1,6 @@
 import type { TypedValue } from '@tabtab/domain'
 import { notFound } from '../../core/errors.js'
-import { defineTool, readIfVisible, type ToolDef } from '../registry.js'
+import { defineTool, readIfVisibleAsync, type ToolDef } from '../registry.js'
 import {
   AckAnswersInput,
   AckAnswersOutput,
@@ -52,10 +52,10 @@ export const askQuestion = defineTool({
   recordType: 'question',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, ...rest } = input
     void _k
-    const w = c.services.questions.create(wctx(c), rest as Parameters<typeof c.services.questions.create>[1])
+    const w = await c.services.questions.create(wctx(c), rest as Parameters<typeof c.services.questions.create>[1])
     const { row, body } = w.value
     return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version }, summary: `${body.key} opened`, auditId: w.auditId }
   },
@@ -71,8 +71,8 @@ export const getQuestion = defineTool({
   recordType: 'question',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey, project }) => {
-    const { row, body: q } = services.questions.get(principal, idOrKey, project)
+  handler: async ({ principal, services }, { idOrKey, project }) => {
+    const { row, body: q } = await services.questions.get(principal, idOrKey, project)
     return {
       value: {
         question: { id: q.id, key: q.key, projectId: q.projectId, status: q.status, askedBy: q.askedBy, decisionId: q.decisionId, createdAt: q.createdAt, kind: q.kind ?? 'single', roundId: q.roundId, ...(q.typeSpec ? { spec: q.typeSpec } : {}) },
@@ -105,8 +105,8 @@ export const getAnswersSince = defineTool({
   action: 'readRecords',
   recordType: 'answer',
   write: false,
-  handler: ({ principal, services }, { since }) => {
-    const r = services.questions.answersSince(principal, since)
+  handler: async ({ principal, services }, { since }) => {
+    const r = await services.questions.answersSince(principal, since)
     return {
       value: {
         items: r.items.map((a) => ({
@@ -134,8 +134,8 @@ export const ackAnswers = defineTool({
   action: 'readRecords',
   recordType: 'answer',
   write: false,
-  handler: ({ principal, services }, { upTo }) => {
-    const r = services.questions.ack(principal, upTo)
+  handler: async ({ principal, services }, { upTo }) => {
+    const r = await services.questions.ack(principal, upTo)
     return { value: { cursor: r.cursor }, summary: `cursor ${r.cursor}` }
   },
 })
@@ -151,8 +151,8 @@ export const replyToQuestion = defineTool({
   recordType: 'question',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, text, options, recommendation }) => {
-    const w = c.services.questions.reply(wctx(c), id, { text, ...(options ? { options } : {}), ...(recommendation !== undefined ? { recommendation } : {}) })
+  handler: async (c, { id, text, options, recommendation }) => {
+    const w = await c.services.questions.reply(wctx(c), id, { text, ...(options ? { options } : {}), ...(recommendation !== undefined ? { recommendation } : {}) })
     return { value: { status: 'open' as const, commentId: w.value.commentId, version: w.value.row.version }, summary: `${w.value.row.key} reply posted`, auditId: w.auditId }
   },
 })
@@ -168,8 +168,8 @@ export const reportChangeFromAnswer = defineTool({
   recordType: 'question',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, summary, changes }) => {
-    const w = c.services.questions.reportChange(wctx(c), id, { summary, ...(changes ? { changes } : {}) })
+  handler: async (c, { id, summary, changes }) => {
+    const w = await c.services.questions.reportChange(wctx(c), id, { summary, ...(changes ? { changes } : {}) })
     return { value: { changeId: w.value.reportId, version: w.value.row.version }, summary: `${w.value.row.key} change reported`, auditId: w.auditId }
   },
 })
@@ -184,9 +184,9 @@ export const withdrawQuestion = defineTool({
   recordType: 'question',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { id, ifRowVersion, reason }) => {
-    const cur = readIfVisible(() => c.services.questions.get(c.principal, id).row)
-    const w = c.services.questions.withdraw(wctx(c), id, { reason }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
+  handler: async (c, { id, ifRowVersion, reason }) => {
+    const cur = await readIfVisibleAsync(async () => (await c.services.questions.get(c.principal, id)).row)
+    const w = await c.services.questions.withdraw(wctx(c), id, { reason }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     return { value: { status: 'withdrawn' as const, version: w.value.row.version }, summary: `${w.value.row.key} withdrawn`, auditId: w.auditId }
   },
 })
@@ -200,8 +200,8 @@ export const listDecisions = defineTool({
   action: 'readRecords',
   recordType: 'decision',
   write: false,
-  handler: ({ principal, services }, i) => {
-    const page = services.decisions.list(principal, { project: csv(i.project), status: i.status, cursor: i.cursor, limit: i.limit })
+  handler: async ({ principal, services }, i) => {
+    const page = await services.decisions.list(principal, { project: csv(i.project), status: i.status, cursor: i.cursor, limit: i.limit })
     return {
       value: { items: page.items.map((d) => ({ id: d.id, key: d.key, projectId: d.projectId, status: d.status, chosenOptionId: d.chosenOptionId, updatedAt: d.updatedAt, untrusted: { title: d.title } })), nextCursor: page.nextCursor, total: page.total },
       summary: `${page.items.length} of ${page.total} decision(s)`,
@@ -219,8 +219,8 @@ export const getDecision = defineTool({
   recordType: 'decision',
   write: false,
   recordId: (i) => i.idOrKey,
-  handler: ({ principal, services }, { idOrKey, project }) => {
-    const { row, body: d } = services.decisions.get(principal, idOrKey, project)
+  handler: async ({ principal, services }, { idOrKey, project }) => {
+    const { row, body: d } = await services.decisions.get(principal, idOrKey, project)
     return {
       value: {
         decision: { id: d.id, key: d.key, projectId: d.projectId, status: d.status, chosenOptionId: d.chosenOptionId, supersededBy: d.supersededBy, sourceQuestionId: d.sourceQuestionId },
@@ -243,8 +243,8 @@ export const comment = defineTool({
   recordType: 'comment',
   write: true,
   recordId: (i) => i.id,
-  handler: (c, { recordType, id, text }) => {
-    const w = recordType === 'issue' ? c.services.issues.addComment(wctx(c), id, { text }) : c.services.comments.add(wctx(c), recordType, id, { text })
+  handler: async (c, { recordType, id, text }) => {
+    const w = recordType === 'issue' ? await c.services.issues.addComment(wctx(c), id, { text }) : await c.services.comments.add(wctx(c), recordType, id, { text })
     return { value: { commentId: w.value.id }, summary: `comment added to ${recordType}`, auditId: w.auditId }
   },
 })
@@ -259,10 +259,10 @@ export const requestApproval = defineTool({
   recordType: 'approval',
   write: true,
   recordId: (i) => i.projectId,
-  handler: (c, input) => {
+  handler: async (c, input) => {
     const { idempotencyKey: _k, specId, ...rest } = input
     void _k
-    const w = c.services.approvals.create(wctx(c), { ...rest, ...(specId !== undefined ? { specId } : {}) })
+    const w = await c.services.approvals.createAsync(wctx(c), { ...rest, ...(specId !== undefined ? { specId } : {}) })
     return { value: { approvalId: w.value.body.id, key: w.value.body.key }, summary: `${w.value.body.key} requested`, auditId: w.auditId }
   },
 })
@@ -277,8 +277,8 @@ export const getApproval = defineTool({
   recordType: 'approval',
   write: false,
   recordId: (i) => i.id,
-  handler: ({ principal, services }, { id }) => {
-    const { body: a } = services.approvals.get(principal, id)
+  handler: async ({ principal, services }, { id }) => {
+    const { body: a } = await services.approvals.get(principal, id)
     if (principal.kind === 'agent' && a.requestedBy !== principal.agentId) throw notFound()
     return {
       value: { id: a.id, key: a.key, status: a.status, decision: a.decision ? { by: a.decision.by, at: a.decision.at } : null, untrusted: { note: a.decision?.note ?? '' } },
@@ -296,8 +296,8 @@ export const listExpectations = defineTool({
   action: 'readRecords',
   recordType: 'expectation',
   write: false,
-  handler: ({ principal, services }, i) => {
-    const page = services.misc.listExpectations(principal, { project: csv(i.project), status: i.status, cursor: i.cursor, limit: i.limit })
+  handler: async ({ principal, services }, i) => {
+    const page = await services.misc.listExpectations(principal, { project: csv(i.project), status: i.status, cursor: i.cursor, limit: i.limit })
     return {
       value: {
         items: page.items.map((e) => ({ id: e.id, key: e.key, projectId: e.projectId, status: e.status, issueId: e.issueId, createdAt: e.createdAt, untrusted: { title: e.title, description: e.description, how: e.how, note: e.note } })),
@@ -318,10 +318,9 @@ export const listNotifications = defineTool({
   action: 'readRecords',
   recordType: 'notification',
   write: false,
-  handler: ({ principal, services }, i) => {
-    const projectId = i.project === undefined ? undefined : services.projects.get(principal, i.project).row.id
-    const rows = services.notifications
-      .list(principal, { limit: i.limit ?? 100 })
+  handler: async ({ principal, services }, i) => {
+    const projectId = i.project === undefined ? undefined : (await services.projects.get(principal, i.project)).row.id
+    const rows = (await services.notifications.list(principal, { limit: i.limit ?? 100 }))
       .filter((n) => (projectId === undefined || n.projectId === projectId) && (i.since === undefined || n.createdAt > i.since))
     return {
       value: { items: rows.map((n) => ({ id: n.id, kind: n.kind, recordType: n.recordType, recordId: n.recordId, createdAt: n.createdAt, untrusted: { title: n.title } })) },
@@ -339,8 +338,8 @@ export const getMyAudit = defineTool({
   action: 'readRecords',
   recordType: 'audit',
   write: false,
-  handler: ({ principal, services }, i) => {
-    const page = services.misc.listAudit(principal, { limit: i.limit ?? 50, ...(i.result ? { result: i.result } : {}) })
+  handler: async ({ principal, services }, i) => {
+    const page = await services.misc.listAudit(principal, { limit: i.limit ?? 50, ...(i.result ? { result: i.result } : {}) })
     const items = page.items.filter((a) => i.since === undefined || a.seq > i.since)
     return {
       value: { items: items.map((a) => ({ seq: a.seq, at: a.at, action: a.action, recordType: a.recordType, recordId: a.recordId, result: a.result, reason: a.reason })) },

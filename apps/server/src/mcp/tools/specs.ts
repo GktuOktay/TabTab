@@ -55,7 +55,7 @@ export const getSpec = defineTool({
     let text = s.body
     let hash = s.bodyHash
     if (n !== s.versionN) {
-      const v = services.specs.version(principal, idOrKey, n)
+      const v = await services.specs.version(principal, idOrKey, n)
       text = v.body
       hash = v.bodyHash
     }
@@ -100,7 +100,7 @@ export const reviseSpec = defineTool({
   recordId: (i) => i.id,
   handler: async (c, { id, ifRowVersion, body, note }) => {
     const cur = (await readIfVisibleAsync(() => c.services.specs.get(c.principal, id)))?.row ?? null
-    const w = c.services.specs.revise(wctx(c), id, { body, note }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
+    const w = await c.services.specs.revise(wctx(c), id, { body, note }, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, body: r } = w.value
     return { value: { versionN: r.n, status: r.status, signatureRevoked: r.signatureRevoked, reblocked: r.reblocked, version: row.version }, summary: `${row.key} -> v${r.n}`, auditId: w.auditId }
   },
