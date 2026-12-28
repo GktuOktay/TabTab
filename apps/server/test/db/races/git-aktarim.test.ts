@@ -1,6 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, describe, expect, it } from 'vitest'
-import { asyncOf } from '../../../src/db/async.js'
 import { GithubCiFetcher } from '../../../src/git/ci-github.js'
 import { GitRepo } from '../../../src/git/repo.js'
 import { gitBytes } from '../../../src/git/cli.js'
@@ -207,7 +206,7 @@ describe('Y18 dış etkiden sonraki yazma', () => {
 })
 
 describe('AC-11 git ve Penpot dış çağrıları işlem içinde hata verir', () => {
-  const inTx = (fn: () => Promise<unknown>) => asSystem(() => asyncOf(w.env.db).tx(fn))
+  const inTx = (fn: () => Promise<unknown>) => asSystem(() => w.env.adb.tx(fn))
 
   it('git süreçleri, GitHub ve Penpot çağrıları işlemden reddedilir, hiçbir istek gitmez', async () => {
     const { repo } = await setup()
@@ -237,7 +236,7 @@ describe('GitRepo.applySync', () => {
     const t = tempDb()
     try {
       t.db.pragma('foreign_keys = OFF')
-      const repo = new GitRepo(asyncOf(t.db))
+      const repo = new GitRepo(t.adb)
       let n = 0
       const commit = { sha: 'a'.repeat(40), author: 'x', authoredAt: 'n', subject: 's', body: '', branch: 'main', issueKeys: [] }
       await expect(asSystem(() => repo.applySync('p', 'n', () => `gm${++n}`, [commit], [{ name: 'main', headSha: null as unknown as string }]))).rejects.toThrow(/NOT NULL/)

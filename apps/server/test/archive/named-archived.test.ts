@@ -4,7 +4,6 @@ import { WorkRepo } from '../../src/work/repo.js'
 import { namedScopeAsync } from '../../src/work/named-scope.js'
 import { asSystem } from '../helpers.js'
 import { buildWorld, type World } from './matrix-kit.js'
-import { asyncOf } from '../../src/db/async.js'
 
 // spec-0018 REQ-4: tam olarak bir arşivli proje adlandırılırsa CEO kayıtlarını görür; birden çok ya da hiç: gizli; ajan/müşteri: asla.
 // `projectIdsByRefs` kapsamı değiştirmez (salt okunur); açma `namedScope` ile yapılır.
@@ -46,7 +45,7 @@ describe('adlandırılmış tek arşivli proje: CEO kayıtları görür', () => 
 
 describe('projectIdsByRefs kapsamı değiştirmez', () => {
   it('CEO kapsamı arşivli adlandırmadan sonra hâlâ hide; kimlik çözülmez; namedScope yeni kapsam döner', async () => {
-    const repo = new WorkRepo(asyncOf(W.w.env.db))
+    const repo = new WorkRepo(W.w.env.adb)
     const scope = Scope.of({ kind: 'ceo' })
     expect(await asSystem(() => repo.projectIdsByRefs(scope, [W.A.code]))).toEqual([])
     expect(scope.archived).toBe('hide')

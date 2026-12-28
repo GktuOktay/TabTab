@@ -26,19 +26,19 @@ afterEach(async () => {
 describe('T-30 demo-seed (KA-32)', () => {
   it('boş DB\'ye 4 proje, iş, soru, karar, spec, onay yazar; zincir geçerli; ikinci çalışma reddedilir', async () => {
     env = identityEnv()
-    const r = await runDemoSeed({ db: env.db, config: cfg(), clock: env.clock, logger: env.logs.logger, spool: env.spool })
+    const r = await runDemoSeed({ db: env.db, adb: env.adb, config: cfg(), clock: env.clock, logger: env.logs.logger, spool: env.spool })
     expect(r).toMatchObject({ projects: 4, chain: { ok: true } })
     expect(r.issues).toBeGreaterThanOrEqual(20)
     expect(r.questions).toBeGreaterThanOrEqual(12)
     expect(r.decisions).toBeGreaterThanOrEqual(4)
     expect(r.specs).toBe(5)
     expect(r.approvals).toBeGreaterThanOrEqual(5)
-    await expect(runDemoSeed({ db: env.db, config: cfg(), clock: env.clock, logger: env.logs.logger })).rejects.toMatchObject({ code: 'not_empty' })
+    await expect(runDemoSeed({ db: env.db, adb: env.adb, config: cfg(), clock: env.clock, logger: env.logs.logger })).rejects.toMatchObject({ code: 'not_empty' })
   })
 
   it('API üzerinden: zincir doğrulama ok; imzalı spec\'ler signatureValid=false; imzasız spec\'e bağlı işler blocked (K-3); kurallar geçerli', async () => {
     env = identityEnv()
-    await runDemoSeed({ db: env.db, config: cfg(), clock: env.clock, logger: env.logs.logger })
+    await runDemoSeed({ db: env.db, adb: env.adb, config: cfg(), clock: env.clock, logger: env.logs.logger })
     const { session } = await env.enroll()
     const ceo = (m: 'GET', p: string) => env!.req(m, p, { session })
     const v = body(await ceo('GET', '/audit/verify'))
@@ -70,7 +70,7 @@ describe('T-30 demo-seed (KA-32)', () => {
 
   it('demo verisinin tüm liste yanıtları api-contract şemasına uyar (strict): web http modu bad_response vermez', async () => {
     env = identityEnv()
-    await runDemoSeed({ db: env.db, config: cfg(), clock: env.clock, logger: env.logs.logger })
+    await runDemoSeed({ db: env.db, adb: env.adb, config: cfg(), clock: env.clock, logger: env.logs.logger })
     const { session } = await env.enroll()
     const get = async (path: string) => env!.req('GET', path, { session }).then((r) => r.json())
     const cases: Array<[string, { safeParse(v: unknown): { success: boolean; error?: { issues: unknown[] } } }]> = [
@@ -105,7 +105,7 @@ describe('T-30 demo-seed (KA-32)', () => {
   it('üretim modunda reddedilir: ayrıştırılmış hata ve CLI çıkış 2 (veritabanına dokunmaz)', async () => {
     env = identityEnv()
     const prod = { ...cfg(), env: 'production' as const }
-    await expect(runDemoSeed({ db: env.db, config: prod, clock: env.clock, logger: env.logs.logger })).rejects.toBeInstanceOf(DemoSeedError)
+    await expect(runDemoSeed({ db: env.db, adb: env.adb, config: prod, clock: env.clock, logger: env.logs.logger })).rejects.toBeInstanceOf(DemoSeedError)
     expect(env.db.prepare('SELECT COUNT(*) c FROM project').get()).toEqual({ c: 0 })
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-demo-'))
     dirs.push(dir)

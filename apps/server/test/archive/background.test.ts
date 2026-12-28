@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { computeDigest } from '../../src/digest/aggregate.js'
-import { asyncOf } from '../../src/db/async.js'
 import { weekOf, weekWindow } from '../../src/digest/tz.js'
 import { asSystem } from '../helpers.js'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
@@ -118,7 +117,7 @@ describe('REQ-3 haftalık özet toplulaştırması', () => {
     const s = await setup()
     const now = w.env.clock.now().toISOString()
     const win = weekWindow(weekOf(new Date(now), 'UTC'), 'UTC')
-    const run = () => asSystem(() => computeDigest(asyncOf(w.env.db), { win, tz: 'UTC', now }))
+    const run = () => asSystem(() => computeDigest(w.env.adb, { win, tz: 'UTC', now }))
     const live0 = await run()
     expect(live0.waiting.approvals.count).toBe(2)
     await s.archive()

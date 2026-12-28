@@ -22,8 +22,8 @@ import { runInline } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { memoryLogger } from '../helpers.js'
-import { asyncOf } from '../../src/db/async.js'
-import { inTx } from './helpers.js'
+import { inTx, readTail } from './helpers.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 
 // Kabul edilen kayıp testlerinin ortak dünyası: gerçek BackupService, restoreBackup, dosya spool'u ve GERÇEK toplayıcı betiği. Uydurma veri.
 
@@ -71,8 +71,9 @@ export function world() {
   const age = new FakeAge()
   const withDb = <T>(f: (db: Db, audit: AuditService) => T): T => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      return f(db, new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
+      return f(db, new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
     } finally {
       db.close()
     }
@@ -82,9 +83,10 @@ export function world() {
   boot.close()
   const write = async (n: number, tag = 's'): Promise<void> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      const audit = new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
-      await inTx(db, async () => {
+      const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
+      await inTx(adb, async () => {
         for (let i = 0; i < n; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
       })
     } finally {
@@ -93,8 +95,9 @@ export function world() {
   }
   const anchor = async (): Promise<void> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      await asSystem(() => new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
+      await asSystem(() => new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
     } finally {
       db.close()
     }
@@ -119,9 +122,10 @@ export function world() {
   /** Sunucunun doğrulama işi (gerçek JobRunner) + `/readyz` `auditChain`. */
   const check = async (job = JOB_AUDIT_FULL): Promise<{ job: string; ready: boolean }> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      const audit = new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
-      const r = new JobRunner({ db: asyncOf(db), clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(db, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
+      const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
+      const r = new JobRunner({ db: adb, clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(adb, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })
       const rec = await r.runJob(job)
       return { job: rec!.result!, ready: (await auditChainReadyCheck(db).run()).ok }
     } finally {
@@ -129,7 +133,7 @@ export function world() {
     }
   }
   const losses = () => withDb((db) => verifyAnchors(db, p.anchors, { spoolDir: p.spool }).acceptedLosses)
-  const tail = (): number => withDb((_d, a) => a.tail()?.seq ?? 0)
+  const tail = (): number => withDb((db) => readTail(db)?.seq ?? 0)
   const log = () => readAnchorLog(p.anchors).lines
   /** `from`..son satırları içerik değiştirip zinciri yeniden kurar (DB'ye yazabilen saldırgan). */
   const rewrite = (from: number, to = Number.MAX_SAFE_INTEGER, at?: string): void =>

@@ -31,10 +31,10 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
   const ids = ulidIdGen(() => clock.now().getTime())
   const mem = memoryLogger()
   const spool = new MemoryAnchorSpool()
-  const audit = new AuditService({ db: t.db, clock: dclock, ids, spool })
-  const notifications = new NotificationService(t.db, dclock, ids)
+  const audit = new AuditService({ db: t.adb, clock: dclock, ids, spool })
+  const notifications = new NotificationService(t.adb, dclock, ids)
   const config = testConfig(configOver)
-  const services = createServices({ db: t.db, config, clock: dclock, ids, logger: mem.logger, audit, notifications, ...extra })
+  const services = createServices({ db: t.db, adb: t.adb, config, clock: dclock, ids, logger: mem.logger, audit, notifications, ...extra })
   const app: FastifyInstance = buildApp({ config, logger: mem.logger, clock, services })
 
   const req = (method: InjectOptions['method'], path: string, o: { session?: Session | undefined; origin?: string | null; body?: unknown; headers?: Record<string, string>; remoteAddress?: string; csrf?: boolean } = {}): Promise<LightMyRequestResponse> => {

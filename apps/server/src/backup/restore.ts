@@ -629,10 +629,10 @@ async function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, ma
     migrate(db, { nowIso: () => d.clock.nowIso() })
     const adb = (asyncDb = new SqliteAsyncDb(db, d.logger ? { logger: d.logger } : {}))
     // Spool verilmez: bu aşamada hiçbir çapa dışarı çıkamaz.
-    const audit = new AuditService({ db, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
-    const notes = new NotificationService(db, d.clock, d.ids)
+    const audit = new AuditService({ db: adb, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
+    const notes = new NotificationService(adb, d.clock, d.ids)
     const { row, access } = await adb.tx(async () => {
-      const access = await applyAccess(db, old, { verified, clock: d.clock })
+      const access = await applyAccess(adb, db, old, { verified, clock: d.clock })
       const r = await audit.appendAsync(
         {
           principal: { kind: 'system', job: 'restore' },
@@ -834,7 +834,7 @@ async function restore(d: RestoreDeps): Promise<RestoreResult> {
         let asyncDb: SqliteAsyncDb | undefined
         try {
           asyncDb = new SqliteAsyncDb(db, d.logger ? { logger: d.logger } : {})
-          const audit = new AuditService({ db, clock: d.clock, ids: d.ids, spool: d.spool, ...(d.logger ? { logger: d.logger } : {}) })
+          const audit = new AuditService({ db: asyncDb, clock: d.clock, ids: d.ids, spool: d.spool, ...(d.logger ? { logger: d.logger } : {}) })
           await audit.flushAnchorsAsync()
           const left = ((await asyncDb.get("SELECT COUNT(*) AS c FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily','sign')")) as { c: number }).c
           if (left > 0) warnings.push(`${left} çapa gönderilemedi; sunucu açılışta yeniden dener`)

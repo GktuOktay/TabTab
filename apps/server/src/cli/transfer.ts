@@ -24,8 +24,8 @@ function open(config: Config, logger: Logger): { services: Services; close: () =
   const dclock = domainClock(systemClock)
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-  const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-  const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications: new NotificationService(db, dclock, ids) })
+  const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+  const services = createServices({ db, adb: asyncDb, config, clock: dclock, ids, logger, audit, notifications: new NotificationService(asyncDb, dclock, ids) })
   return {
     services,
     close: async () => {

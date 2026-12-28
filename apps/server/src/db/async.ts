@@ -221,10 +221,8 @@ export const openTransaction = (db: Db): object | null => instances.get(db)?.bri
 export const afterCommit = (db: Db, fn: () => void): boolean => instances.get(db)?.afterCommit(fn) ?? false
 
 /** `fn`'i her akış ve işlem bağlamının dışında koşar (K6). */
-export const detached = <R>(db: Db, fn: () => R): R => (isOff(db, 'K6') ? fn() : als.run(undefined, fn))
+export const detached = <R>(db: AsyncDb, fn: () => R): R => (db.isOff('K6') ? fn() : als.run(undefined, fn))
 
-/** Bağlantının tek örneği; yoksa varsayılanı kurar. */
-export const asyncOf = (db: Db): AsyncDb => instances.get(db) ?? new SqliteAsyncDb(db)
 
 
 /* ---------- SQLite uygulaması ---------- */
@@ -433,7 +431,7 @@ export class SqliteAsyncDb implements AsyncDb {
       this.raw.exec('COMMIT')
       this.closeTx(tx)
       if (!aux && !tx.readonly) flow.committed = true
-      for (const cb of s.frames[0].after) detached(this.conn, cb)
+      for (const cb of s.frames[0].after) detached(this, cb)
       return value
     } catch (e) {
       if (!tx.closed) this.rollback(tx)

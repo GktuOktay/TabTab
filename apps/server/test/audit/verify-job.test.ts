@@ -12,8 +12,7 @@ import { JOB_AUDIT_FULL, JOB_AUDIT_INCREMENTAL, standardJobs } from '../../src/j
 import { runInline, workerExecutor } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { memoryLogger, testConfig } from '../helpers.js'
-import { auditEnv } from './helpers.js'
-import { asyncOf } from '../../src/db/async.js'
+import { auditEnv, readRange } from './helpers.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -32,10 +31,10 @@ const anchorsDir = (lines: string[]): string => {
 }
 
 function runner(e: ReturnType<typeof env>, opts: { exec?: typeof runInline; anchors?: string } = {}) {
-  const notifications = new NotificationService(e.db, domainClock(e.clock), e.ids)
+  const notifications = new NotificationService(e.adb, domainClock(e.clock), e.ids)
   const { logger, lines } = memoryLogger()
   const r = new JobRunner({
-    db: asyncOf(e.db),
+    db: e.adb,
     clock: e.clock,
     domainClock: domainClock(e.clock),
     ids: e.ids,
@@ -151,7 +150,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
   it('eşleşen çapalar ok; boş/yok dizin ok', async () => {
     const e = env()
     await e.write(3)
-    const rows = e.audit.range(0, 10)
+    const rows = readRange(e.db, 0, 10)
     const dir = anchorsDir([`2 ${rows[1]!.hash} 2026-11-18T10:00:00Z sign ev2 2026-11-18T10:00:05Z`, `3 ${rows[2]!.hash} 2026-11-18T11:00:00Z daily ev3 2026-11-18T11:00:05Z`, ''])
     expect(verifyAnchors(e.db, dir)).toMatchObject({ ok: true, checked: 2, lastAnchorSeq: 3 })
     expect(verifyAnchors(e.db, join(dir, 'yok'))).toMatchObject({ ok: true, checked: 0, lastAnchorSeq: null })
@@ -160,7 +159,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
   it('hash uyuşmazlığı, DB’den ileri seq (silinmiş kayıt) ve REGRESSION işareti alarm', async () => {
     const e = env()
     await e.write(3)
-    const rows = e.audit.range(0, 10)
+    const rows = readRange(e.db, 0, 10)
     const dir = anchorsDir([`2 ${H('a')} t sign e2 r`, `9 ${H('b')} t daily e9 r`, `3 ${rows[2]!.hash} t daily e3 r REGRESSION`, 'bozuk satır'])
     const c = verifyAnchors(e.db, dir)
     expect(c.ok).toBe(false)
@@ -182,7 +181,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
   it('kaydı silinmiş DB: çapadaki seq son seq’ten büyük => alarm', async () => {
     const e = env()
     await e.write(2)
-    const rows = e.audit.range(0, 10)
+    const rows = readRange(e.db, 0, 10)
     const dir = anchorsDir([`5 ${rows[1]!.hash} t daily e5 r`])
     expect(verifyAnchors(e.db, dir).mismatches[0]).toMatchObject({ kind: 'ahead_of_db', seq: 5 })
   })

@@ -225,7 +225,7 @@ describe('Uow köprüde', () => {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => 0)
     const events = new EventService(t.adb, clock, ids, t.db)
-    const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
+    const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
     return { events, uow: new Uow(t.adb, audit, memoryLogger().logger, events) }
   }
   const sync = (v: string) => t.db.prepare('INSERT INTO t (v) VALUES (?)').run(v)

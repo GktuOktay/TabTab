@@ -1,6 +1,5 @@
 import { performance } from 'node:perf_hooks'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { asyncOf } from '../../src/db/async.js'
 import { asSystem } from '../helpers.js'
 import { QuestionRepo } from '../../src/questions/repo.js'
 import { WorkRepo } from '../../src/work/repo.js'
@@ -41,6 +40,7 @@ async function measure(op: string, target: number, fn: (i: number) => Promise<{ 
 beforeAll(async () => {
   w = await recEnv()
   const db = w.env.db
+  const adb = w.env.adb
   const pa = await w.project('PA')
   const pb = await w.project('PB')
   // Müşteri görünümü ölçümü için projeler müşteriye açık (kayıt görünürlüğü proje görünürlüğüyle birlikte süzülür).
@@ -48,8 +48,8 @@ beforeAll(async () => {
     const g = await w.ceo('GET', `/projects/${pr.id}`)
     expect((await w.ceoMatch('PATCH', `/projects/${pr.id}/visibility`, g.headers.etag as string, { visibility: 'customer' })).statusCode).toBe(200)
   }
-  const work = new WorkRepo(asyncOf(db))
-  const qrepo = new QuestionRepo(asyncOf(db))
+  const work = new WorkRepo(adb)
+  const qrepo = new QuestionRepo(adb)
   const STATUS = ['backlog', 'todo', 'doing', 'review', 'done', 'canceled'] as const
   const PRIO = ['none', 'low', 'medium', 'high', 'urgent'] as const
   const base = Date.parse('2026-01-01T00:00:00.000Z')
@@ -115,7 +115,7 @@ beforeAll(async () => {
     }
   }
   // 12.000 ekleme tek işlemde.
-  await asSystem(() => asyncOf(db).tx(seed))
+  await asSystem(() => adb.tx(seed))
   // Sayaç seed'in ötesine: yeni iş anahtarı çakışmaz.
   db.prepare("UPDATE project_counter SET next = ? WHERE kind = 'issue'").run(ISSUES / 2 + 10)
   db.prepare("UPDATE project_counter SET next = ? WHERE kind = 'question'").run(QUESTIONS + 10)

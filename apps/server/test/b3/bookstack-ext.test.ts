@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { fetchBookStackDump, kindOfPage, parseMasa, type BsDump } from '../../src/import/bookstack.js'
 import { verifyBookStack } from '../../src/import/verify.js'
 import { EXE, PNG, b3Env, type B3Env } from './env.js'
-import { asyncOf } from '../../src/db/async.js'
 
 // WP-2 (spec-0006): kitap türüne göre spec/karar/ister eşlemesi, masa meta, etiket, revizyon, görsel/ek, imza kuralı, doğrulama.
 let w: B3Env
@@ -216,12 +215,12 @@ describe('import-verify (BookStack)', () => {
     const d = dump()
     d.shelves[0]!.books.push({ id: 41, name: 'Cevaplananlar', pages: [{ id: 402, name: 'S-2 · Kapanmış', markdown: 'ne?', comments: [{ id: 4021, author: 'Göktuğ', text: 'şu' }] }] })
     await asSystem(() => w.env.services.importer.importAsync(d, { projectMap: { 'Atlas Stok': 'SR' }, ceoName: 'Göktuğ' }))
-    const ok = await verifyBookStack(asyncOf(w.env.db), d)
+    const ok = await verifyBookStack(w.env.adb, d)
     expect(ok.mismatches).toEqual([])
     expect(ok.ok).toBe(true)
     expect(ok.checks.find((c) => c.name === 'spec')).toEqual({ name: 'spec', expected: 2, actual: 2, ok: true })
     w.env.db.prepare("DELETE FROM import_map WHERE source = 'bookstack:page' AND source_id = '311'").run()
-    const bad = await verifyBookStack(asyncOf(w.env.db), d)
+    const bad = await verifyBookStack(w.env.adb, d)
     expect(bad.ok).toBe(false)
     expect(bad.checks.find((c) => c.name === 'decision')).toMatchObject({ expected: 2, actual: 1, ok: false })
     expect(bad.mismatches[0]).toContain('decision yok')

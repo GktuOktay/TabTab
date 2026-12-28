@@ -22,7 +22,7 @@ import {
 import { checkCandidate } from '../../src/backup/loss.js'
 import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
-import { auditEnv, inTx } from './helpers.js'
+import { auditEnv, inTx, readTail, readRange } from './helpers.js'
 
 // CB-10 / CB-11 kural düzeyi: elle kurulmuş günlükler, sahte veri. Uçtan uca (gerçek toplayıcı) P2'de.
 
@@ -54,7 +54,7 @@ const logDir = (lines: string[]): string => {
 async function oldChain(n: number): Promise<{ e: Env; rows: SealedAudit[] }> {
   const e = mk()
   await e.write(n)
-  return { e, rows: e.audit.range(0, n + 5) }
+  return { e, rows: readRange(e.db, 0, n + 5) }
 }
 /** Eski zincirin ilk `k` satırı + (10:30'da) `restore` kaydı; aday veritabanı. */
 async function candidate(src: Env, k: number, range: { base: number; top: number; unproven?: boolean } | null, at = T(30)): Promise<{ e: Env; restore: SealedAudit | null }> {
@@ -66,10 +66,10 @@ async function candidate(src: Env, k: number, range: { base: number; top: number
   }
   if (!range) return { e, restore: null }
   e.clock.set(at)
-  const audit = new AuditService({ db: e.db, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()) })
+  const audit = new AuditService({ db: e.adb, clock: domainClock(e.clock), ids: ulidIdGen(() => e.clock.now().getTime()) })
   const mp = markerPayload(range.base, range.top, range.unproven ?? false)
   let restore!: SealedAudit
-  await inTx(e.db, async () => {
+  await inTx(e.adb, async () => {
     restore = await audit.appendAsync({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'restore', recordType: 'database', recordId: 'main', summary: 'geri yüklendi', payload: { ...mp } }, { anchor: false })
   })
   return { e, restore }
@@ -138,7 +138,7 @@ describe('CB-11 (a)-(d), (f), (h) kural düzeyi', () => {
   it('(b) sahte restore satırı + işaret türünde audit_anchor: flushAnchors spool\'a işaret YAZMAZ; FileAnchorSpool de reddeder', async () => {
     const e = mk()
     await e.write(3)
-    const t = e.audit.tail()!
+    const t = readTail(e.db)!
     // tablo CHECK'i de işaret türünü reddeder (ikinci savunma)
     expect(() => e.db.prepare('INSERT INTO audit_anchor (event_id, seq, hash, at, kind) VALUES (?, ?, ?, ?, ?)').run('01ABCDEFGHJKMNPQRSTVWXYZ01', t.seq, t.hash, T(0), 'restore.0.3')).toThrow(/CHECK/)
     expect(await asSystem(() => e.audit.flushAnchorsAsync())).toBe(0)
@@ -349,7 +349,7 @@ describe('rastgele: yeniden yazma ve kesme asla gizlenmez', () => {
     const markerAt = Date.parse(restore!.at)
     const recvM = markerAt + 5000
     const m = markerLine(restore!, 6, 12, new Date(recvM).toISOString())
-    const cRows = c.audit.range(0, 50)
+    const cRows = readRange(c.db, 0, 50)
     for (let i = 0; i < 300; i++) {
       const seq = 1 + rnd(16)
       const right = seq <= cRows.length && rnd(3) === 0
@@ -380,9 +380,9 @@ describe('işaretin geri yükleme kaydına bağlanması', () => {
     expect(state(markerLine(r, 5, 10, recv))).toBe('valid') // taban çizgisi: değişmemiş işaret geçerli
 
     // aynı seq+özetli, `restore` olmayan eylemli ama payload'u tutan satır (yalnız eylem farklı)
-    const other = new AuditService({ db: c.db, clock: domainClock(c.clock), ids: ulidIdGen(() => c.clock.now().getTime()) })
+    const other = new AuditService({ db: c.adb, clock: domainClock(c.clock), ids: ulidIdGen(() => c.clock.now().getTime()) })
     let notRestore!: SealedAudit
-    await inTx(c.db, async () => {
+    await inTx(c.adb, async () => {
       notRestore = await other.appendAsync({ principal: { kind: 'system', job: 'restore' }, via: 'cli', action: 'createIssue', recordType: 'issue', recordId: 'x1', summary: 'sıradan', payload: { ...markerPayload(5, 10, false) } }, { anchor: false })
     })
 

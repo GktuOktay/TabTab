@@ -6,7 +6,7 @@ import { effectivePolicyModeAsync } from '../../../src/approvals/policy.js'
 import type { WriteCtx } from '../../../src/core/tx.js'
 import { SignRegistry } from '../../../src/auth/sign.js'
 import { Scope } from '../../../src/core/scope.js'
-import { asyncOf, runInContext, type SqliteAsyncDb } from '../../../src/db/async.js'
+import { runInContext, type SqliteAsyncDb } from '../../../src/db/async.js'
 import type { Db } from '../../../src/db/connection.js'
 import { FileStore } from '../../../src/files/store.js'
 import { AppError } from '../../../src/http/problem.js'
@@ -221,7 +221,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
 
   beforeAll(async () => {
     w = await recEnv()
-    repo = new WorkRepo(asyncOf(w.env.db))
+    repo = new WorkRepo(w.env.adb)
     p = await w.project()
     specId = (await w.spec(p.id)).spec.id as string
     const parent = await w.issue(p.id)
@@ -262,7 +262,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
     }
     expect((await loadWorldAsync(repo, first, { extraImplementing: [specId] })).specs).toHaveLength(1)
 
-    const specs = new SpecRepo(asyncOf(w.env.db))
+    const specs = new SpecRepo(w.env.adb)
     const row = (await specs.rawSpec(specId)) as SpecRow
     const agg = await loadAggAsync(specs, row)
     expect([agg.row, agg.ver.n, agg.ver.spec_id, agg.sigs, agg.active]).toEqual([row, row.current_version, specId, [], null])
@@ -279,7 +279,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
   })
 
   it('mapQuestion ve mapDecision', async () => {
-    const questions = new QuestionRepo(asyncOf(w.env.db))
+    const questions = new QuestionRepo(w.env.adb)
     const rows = w.env.db.prepare('SELECT * FROM question ORDER BY key').all() as QuestionRow[]
     expect(rows).toHaveLength(2)
     const opts = [{ label: 'SQLite', pros: 'basit', cons: 'tek yazıcı' }, { label: 'PostgreSQL', pros: 'ölçek', cons: 'işletme' }]

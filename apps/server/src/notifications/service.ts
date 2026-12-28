@@ -1,7 +1,6 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
 import { isProjectArchivedAsync, notArchivedSql } from '../core/scope.js'
-import { asyncOf } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import type { AsyncDb } from '../db/async.js'
 import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
 import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
 import type { EventService } from '../events/service.js'
@@ -162,7 +161,7 @@ export class NotificationService {
   private external: ExternalNotifier | null = null
 
   constructor(
-    private readonly db: Db,
+    private readonly db: AsyncDb,
     private readonly clock: DomainClock,
     private readonly ids: IdGen,
   ) {}
@@ -204,7 +203,7 @@ export class NotificationService {
   /** Bildirim üretir. Açık işlem varsa ona katılır (yardımcı `aux` işlem içinde de), yoksa satır, olay ve kuyruk tek işlemdedir. */
   async notifyAsync(input: NotifyInput): Promise<NotificationRow | null> {
     this.assertTitle(input)
-    const db = asyncOf(this.db)
+    const db = this.db
     const write = async (): Promise<NotificationRow | null> => {
       // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
       if (input.projectId && (await isProjectArchivedAsync(db, input.projectId))) return null
@@ -220,15 +219,15 @@ export class NotificationService {
 
   /** CEO bildirim tercihleri (tek satır); yoksa ya da bozuksa varsayılan. */
   async prefs(): Promise<NotifyPrefsValue> {
-    return parsePrefs(await asyncOf(this.db).get(SELECT_PREFS))
+    return parsePrefs(await this.db.get(SELECT_PREFS))
   }
 
   async savePrefs(prefs: NotifyPrefsValue): Promise<void> {
-    await asyncOf(this.db).run("INSERT INTO notify_pref (id, prefs_json, updated_at) VALUES ('ceo', ?, ?) ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at", [JSON.stringify(prefs), this.clock.nowIso()])
+    await this.db.run("INSERT INTO notify_pref (id, prefs_json, updated_at) VALUES ('ceo', ?, ?) ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at", [JSON.stringify(prefs), this.clock.nowIso()])
   }
 
   async get(id: string): Promise<NotificationRow | null> {
-    const r = (await asyncOf(this.db).get('SELECT * FROM notification WHERE id = ?', [id])) as Raw | undefined
+    const r = (await this.db.get('SELECT * FROM notification WHERE id = ?', [id])) as Raw | undefined
     return r ? toRow(r) : null
   }
 
@@ -252,7 +251,7 @@ export class NotificationService {
       params.push(opts.before.createdAt, opts.before.createdAt, opts.before.id)
     }
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
-    const rows = (await asyncOf(this.db).all(`SELECT * FROM notification WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, limit])) as Raw[]
+    const rows = (await this.db.all(`SELECT * FROM notification WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, limit])) as Raw[]
     return rows.map(toRow)
   }
 
@@ -267,7 +266,7 @@ export class NotificationService {
       where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`)
       params.push(...opts.kinds)
     }
-    return ((await asyncOf(this.db).get(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`, params)) as { c: number }).c
+    return ((await this.db.get(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`, params)) as { c: number }).c
   }
 
   private readQuery(recordType: string, recordId: string, kinds: readonly NotificationKind[] | undefined): { sql: string; params: string[] } {
@@ -278,7 +277,7 @@ export class NotificationService {
   /** Bir kayda bağlı okunmamış bildirimleri okundu yapar (soru cevaplanınca, beklenen kapanınca; sistem eylemi). */
   async markRecordReadAsync(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): Promise<number> {
     const q = this.readQuery(recordType, recordId, kinds)
-    return (await asyncOf(this.db).run(q.sql, q.params)).changes
+    return (await this.db.run(q.sql, q.params)).changes
   }
 
   /** Okundu işaretler; yalnız principal'a görünen satırlar etkilenir. `ids` yoksa görünenlerin tümü. Etkilenen sayıyı döner. */
@@ -296,7 +295,7 @@ export class NotificationService {
       where.push(`id IN (${ids.map(() => '?').join(',')})`)
       params.push(...ids)
     }
-    return (await asyncOf(this.db).run(`UPDATE notification SET read_at = ? WHERE ${where.join(' AND ')}`, params)).changes
+    return (await this.db.run(`UPDATE notification SET read_at = ? WHERE ${where.join(' AND ')}`, params)).changes
   }
 
   private unreadQuery(principal: Principal, projectIds: readonly string[] | undefined): { named: boolean; unread: { sql: string; params: string[] } | null } {
@@ -310,7 +309,7 @@ export class NotificationService {
   /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
   async countersAsync(principal: Principal, projectIds?: readonly string[]): Promise<{ questions: number; approvals: number; expectations: number; notifications: number }> {
     const { named, unread } = this.unreadQuery(principal, projectIds)
-    const db = asyncOf(this.db)
+    const db = this.db
     return db.readTx(async () => {
       const count = unread ? ((await db.get(unread.sql, unread.params)) as { c: number }).c : 0
       const p = async (k: 'questions' | 'approvals' | 'expectations'): Promise<number> => (await this.counterProviders.get(k)?.(principal, projectIds, named)) ?? 0
@@ -329,6 +328,6 @@ export class NotificationService {
    */
   async syncVisibilityAsync(recordType: string, recordId: string, visibility: Visibility): Promise<number> {
     if (visibility !== 'internal') return 0
-    return (await asyncOf(this.db).run(HIDE_NOTIFICATIONS, [recordType, recordId])).changes
+    return (await this.db.run(HIDE_NOTIFICATIONS, [recordType, recordId])).changes
   }
 }

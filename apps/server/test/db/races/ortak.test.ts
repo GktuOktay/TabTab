@@ -139,7 +139,7 @@ describe('çekirdek ikizleri', () => {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => Date.parse('2026-11-18T10:00:00.000Z'))
     spool = new MemoryAnchorSpool()
-    audit = new AuditService({ db: t.db, clock, ids, spool })
+    audit = new AuditService({ db: t.adb, clock, ids, spool })
     events = new EventService(t.adb, clock, ids, t.db)
     uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
@@ -218,7 +218,7 @@ describe('çekirdek ikizleri', () => {
   })
 
   it('bildirim ikizleri; counters async sağlayıcıyı bekler', async () => {
-    const n = new NotificationService(t.db, domainClock(fakeClock()), ulidIdGen(() => 0))
+    const n = new NotificationService(t.adb, domainClock(fakeClock()), ulidIdGen(() => 0))
     n.setEvents(events)
     n.registerCounter('questions', async () => 7)
     const record = { type: 'question', id: 'q', visibility: 'customer' as const }

@@ -8,7 +8,7 @@ import type { Db } from '../db/connection.js'
 import { ulidIdGen } from '../ids.js'
 import { NotificationService } from '../notifications/service.js'
 import { createServices, type Services } from '../services.js'
-import { asyncOf, runInContext } from '../db/async.js'
+import { runInContext, type AsyncDb } from '../db/async.js'
 import type { WriteCtx } from '../core/tx.js'
 import type { AnchorSpool } from '../audit/anchor-spool.js'
 import { verifyChain } from '../audit/verify.js'
@@ -30,6 +30,8 @@ export class DemoSeedError extends Error {
 
 export interface DemoSeedDeps {
   db: Db
+  /** O bağlantının tek async örneği. */
+  adb: AsyncDb
   config: Config
   clock: Clock
   logger: Logger
@@ -71,7 +73,7 @@ const asCli = <R>(fn: () => Promise<R>): Promise<R> => runInContext({ kind: 'sys
 
 export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   if (d.config.env === 'production') throw new DemoSeedError('production', 'demo-seed üretim modunda çalışmaz (NODE_ENV=production).')
-  const existing = (d.db.prepare('SELECT COUNT(*) AS c FROM project').get() as { c: number }).c
+  const existing = ((await d.adb.get('SELECT COUNT(*) AS c FROM project')) as { c: number }).c
   if (existing > 0) throw new DemoSeedError('not_empty', `Veritabanı boş değil (${existing} proje); demo-seed yalnız boş veritabanına yazar.`)
 
   // Hikâye geçmişten bugüne akar: sahte saat 28 gün öncesinden başlar, yalnız ileri gider.
@@ -89,15 +91,15 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const day = (offset: number): string => new Date(realNow + offset * DAY).toISOString().slice(0, 10)
 
   const ids = ulidIdGen(() => t)
-  const audit = new AuditService({ db: d.db, clock: dclock, ids, logger: d.logger, ...(d.spool ? { spool: d.spool } : {}) })
-  const notifications = new NotificationService(d.db, dclock, ids)
-  const s: Services = createServices({ db: d.db, config: d.config, clock: dclock, ids, logger: d.logger, audit, notifications })
+  const audit = new AuditService({ db: d.adb, clock: dclock, ids, logger: d.logger, ...(d.spool ? { spool: d.spool } : {}) })
+  const notifications = new NotificationService(d.adb, dclock, ids)
+  const s: Services = createServices({ db: d.db, adb: d.adb, config: d.config, clock: dclock, ids, logger: d.logger, audit, notifications })
 
   // Passkey taklidi: yalnız bu süreçte, yalnız bu servis örneğinde (üretimde bu dosya çalışmaz).
   ;(s.identity as unknown as { verifyBound: () => Promise<{ credentialId: string }> }).verifyBound = async () => ({ credentialId: DEMO_CRED })
   // Demo passkey satırı iptallidir; kimlik koşulu da aynı sahte doğrulayıcıyla karşılanır.
   ;(s.identity as unknown as { isKnownCredential: (id: string) => Promise<boolean> }).isKnownCredential = async (id) => id === DEMO_CRED
-  d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString())
+  await asCli(() => d.adb.tx(() => d.adb.run('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)', [DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString()])))
 
   const ceo: Principal = { kind: 'ceo', sessionId: 'demo-seed', customerView: false }
   // Token kimlikleri gerçek biçimde (ULID) olmalı: yanıt sözleşmesi `gateTokens` için ULID ister; aynı ajan+sonek hep aynı kimlik.
@@ -108,7 +110,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const m = (r: { id: string; version: number }) => ({ id: r.id, rowVersion: r.version })
   const rctx = { requestId: null }
 
-  await asCli(() => asyncOf(d.db).tx(() => audit.appendAsync({ principal: { kind: 'system', job: 'demo-seed' }, via: 'cli', action: 'demoSeed', recordType: 'system', recordId: 'demo-seed', summary: 'Demo verisi yüklendi (örnek imzalar geçersizdir)', payload: { sample: true } })))
+  await asCli(() => d.adb.tx(() => audit.appendAsync({ principal: { kind: 'system', job: 'demo-seed' }, via: 'cli', action: 'demoSeed', recordType: 'system', recordId: 'demo-seed', summary: 'Demo verisi yüklendi (örnek imzalar geçersizdir)', payload: { sample: true } })))
   tick()
 
   /* ---------------- ajanlar ---------------- */
@@ -339,17 +341,17 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   at(0.05, 17)
   await asCli(() => s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' }))
 
-  const count = (sql: string): number => (d.db.prepare(sql).get() as { c: number }).c
+  const count = async (sql: string): Promise<number> => ((await d.adb.get(sql)) as { c: number }).c
   const chain = verifyChain(d.db)
   await asCli(() => audit.flushAnchorsAsync())
   return {
-    projects: count('SELECT COUNT(*) c FROM project'),
-    issues: count('SELECT COUNT(*) c FROM issue'),
-    questions: count('SELECT COUNT(*) c FROM question'),
-    decisions: count('SELECT COUNT(*) c FROM decision'),
-    specs: count('SELECT COUNT(*) c FROM spec'),
-    approvals: count('SELECT COUNT(*) c FROM approval'),
-    auditEvents: count('SELECT COUNT(*) c FROM audit_event'),
+    projects: await count('SELECT COUNT(*) c FROM project'),
+    issues: await count('SELECT COUNT(*) c FROM issue'),
+    questions: await count('SELECT COUNT(*) c FROM question'),
+    decisions: await count('SELECT COUNT(*) c FROM decision'),
+    specs: await count('SELECT COUNT(*) c FROM spec'),
+    approvals: await count('SELECT COUNT(*) c FROM approval'),
+    auditEvents: await count('SELECT COUNT(*) c FROM audit_event'),
     chain: { ok: chain.ok, count: chain.ok ? chain.count : chain.count },
   }
 }

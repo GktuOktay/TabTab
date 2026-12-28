@@ -59,10 +59,10 @@ async function main(): Promise<void> {
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const dclock = domainClock(systemClock)
-  const audit = new AuditService({ db, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
-  const notifications = new NotificationService(db, dclock, ids)
+  const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
+  const notifications = new NotificationService(asyncDb, dclock, ids)
   const readyChecks = [proxyTrustReadyCheck(config), dbReadyCheck(readDb, systemClock, undefined, logger), auditChainReadyCheck(readDb), ...(config.anchorsDir ? [anchorReadyCheck(config.anchorsDir, systemClock)] : [])]
-  const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
+  const services = createServices({ db, adb: asyncDb, config, clock: dclock, ids, logger, audit, notifications })
   const app = buildApp({ config, logger, readyChecks, services })
 
   // Ağır işler worker_threads içinde (A-10); zamanlayıcı yalnız tetikler.

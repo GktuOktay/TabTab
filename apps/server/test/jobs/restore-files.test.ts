@@ -14,6 +14,7 @@ import { restoreBackup, type RestoreDeps, type RestoreResult, type RestoreStep }
 import { BackupService } from '../../src/backup/service.js'
 import { domainClock, systemClock } from '../../src/clock.js'
 import { openDatabase, type Db } from '../../src/db/connection.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 import { migrate } from '../../src/db/migrate.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { runInline } from '../../src/jobs/worker.js'
@@ -54,9 +55,10 @@ function world() {
   }
   const write = async (n: number, tag = 's'): Promise<void> => {
     const db = openDatabase(p.db)
+    const adb = new SqliteAsyncDb(db)
     try {
-      const audit = new AuditService({ db, clock: dclock, ids })
-      await inTx(db, async () => {
+      const audit = new AuditService({ db: adb, clock: dclock, ids })
+      await inTx(adb, async () => {
         for (let i = 0; i < n; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
       })
     } finally {
@@ -125,10 +127,11 @@ function killedServer(w: World, tag: string, n: number): void {
     const { openDatabase } = await import(${dist('db/connection.js')})
     const { AuditService } = await import(${dist('audit/service.js')})
     const { ulidIdGen } = await import(${dist('ids.js')})
-    const { asyncOf, runInContext } = await import(${dist('db/async.js')})
+    const { SqliteAsyncDb, runInContext } = await import(${dist('db/async.js')})
     const db = openDatabase(${JSON.stringify(w.p.db)})
-    const audit = new AuditService({ db, clock: { nowIso: () => new Date().toISOString() }, ids: ulidIdGen(() => Date.now()) })
-    await runInContext({ kind: 'system', name: 'cli' }, () => asyncOf(db).tx(async () => { for (let i = 0; i < ${n}; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'i', summary: ${JSON.stringify(tag)} + i }) }))
+    const adb = new SqliteAsyncDb(db)
+    const audit = new AuditService({ db: adb, clock: { nowIso: () => new Date().toISOString() }, ids: ulidIdGen(() => Date.now()) })
+    await runInContext({ kind: 'system', name: 'cli' }, () => adb.tx(async () => { for (let i = 0; i < ${n}; i++) await audit.appendAsync({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: 'i', summary: ${JSON.stringify(tag)} + i }) }))
     process.kill(process.pid, 'SIGKILL')
   `
   expect(spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8' }).signal).toBe('SIGKILL')

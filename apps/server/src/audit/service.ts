@@ -1,7 +1,6 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
-import { asyncOf, detached, runInContext } from '../db/async.js'
-import type { Db } from '../db/connection.js'
+import { detached, runInContext, type AsyncDb } from '../db/async.js'
 import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
 
@@ -78,7 +77,7 @@ function insertParams(sealed: ReturnType<typeof sealAuditRecord>) {
 }
 
 export interface AuditServiceDeps {
-  db: Db
+  db: AsyncDb
   clock: DomainClock
   ids: IdGen
   logger?: Logger
@@ -133,7 +132,7 @@ export function rowToSealed(r: RawRow): SealedAudit {
 }
 
 export class AuditService {
-  private readonly db: Db
+  private readonly db: AsyncDb
   private readonly clock: DomainClock
   private readonly ids: IdGen
   private readonly log: Logger | undefined
@@ -151,12 +150,8 @@ export class AuditService {
     this.spool = deps.spool
   }
 
-  tail(): { seq: number; hash: string } | null {
-    return (this.db.prepare(SELECT_TAIL).get() as { seq: number; hash: string } | undefined) ?? null
-  }
-
   private async insertSealedAsync(rec: AuditRecord): Promise<SealedAudit> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const prev = ((await db.get(SELECT_TAIL)) as { hash: string } | undefined)?.hash ?? GENESIS_HASH
     const sealed = sealAuditRecord(rec, prev)
     const { seq } = (await db.get(INSERT_EVENT, insertParams(sealed))) as { seq: number }
@@ -170,7 +165,7 @@ export class AuditService {
    * (spec-0031 Ek E). Kimlik ve zaman çağrı anında alınır.
    */
   async appendAsync(input: Omit<AuditInput, 'result'> & { result?: 'ok' }, opts: { anchor?: boolean } = {}): Promise<SealedAudit> {
-    if (!asyncOf(this.db).inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
+    if (!this.db.inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
     const rec = buildAuditRecord({ ...input, result: 'ok' }, this.clock, this.ids)
     const previous = this.chain
     let release = noop
@@ -191,7 +186,7 @@ export class AuditService {
    * `aux`: reddin kendisi yüzünden yeniden denetim koşup ret kaydı kaybolmaz.
    */
   async appendDeniedAsync(input: DeniedInput): Promise<SealedAudit | null> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (db.inTx()) throw new Error('AuditService.appendDeniedAsync açık işlem dışında çağrılmalı (ayrı işlem, §20.5)')
     const actor = actorFields(input.principal).actorId
     let undo: (() => void) | null = null
@@ -246,7 +241,7 @@ export class AuditService {
 
   /** Süresi dolmuş seli kapatan özet satırı (`deniedBurst`, sayım); saatlik temizlik işi çağırır. */
   async flushBursts(): Promise<number> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const nowMs = Date.parse(this.clock.nowIso())
     let written = 0
     for (const [actor, st] of [...this.bursts]) {
@@ -277,7 +272,7 @@ export class AuditService {
 
   /** `audit_anchor` iç kaydı (yeniden deneme için); çağıranın işleminde. Spool yazımı commit sonrası `flushAnchorsAsync`. */
   async recordAnchorAsync(row: Pick<SealedAudit, 'seq' | 'hash' | 'at' | 'id'>, kind: AnchorKind, eventId: string = row.id): Promise<void> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (!db.inTx()) throw new Error('recordAnchorAsync bir işlem içinde çağrılmalı')
     await db.run(INSERT_ANCHOR, [eventId, row.seq, row.hash, row.at, kind])
     this.scheduleFlush()
@@ -285,7 +280,7 @@ export class AuditService {
 
   /** Saatlik çapa (§20.8-1): zincirin son halkası `kind='daily'` olarak kaydedilir ve spool'a yazılır. Boş zincirde null. */
   async periodicAnchor(): Promise<{ seq: number; hash: string } | null> {
-    const db = asyncOf(this.db)
+    const db = this.db
     const t = await db.tx(async () => {
       const tail = ((await db.get(SELECT_TAIL)) as { seq: number; hash: string } | undefined) ?? null
       if (tail) await db.run(INSERT_ANCHOR, [this.ids.next('an'), tail.seq, tail.hash, this.clock.nowIso(), 'daily'])
@@ -297,7 +292,7 @@ export class AuditService {
 
   /** Bekleyen çapaları spool'a yazar; yazılamayan satır bekler, sonraki çağrıda yeniden denenir. Yazılan sayıyı döner. */
   async flushAnchorsAsync(): Promise<number> {
-    const db = asyncOf(this.db)
+    const db = this.db
     if (!this.spool || db.inTx()) return 0
     let n = 0
     for (const p of (await db.all(SELECT_PENDING)) as PendingAnchor[]) {
@@ -338,10 +333,5 @@ export class AuditService {
     }
     // İşlemden kurulan zamanlayıcı kapanmış işlemin bağlamını miras almasın (spec-0031 K6).
     detached(this.db, () => setImmediate(tick))
-  }
-
-  /** Listeleme/tanı: seq aralığı. */
-  range(fromSeqExclusive: number, limit: number): SealedAudit[] {
-    return (this.db.prepare('SELECT * FROM audit_event WHERE seq > ? ORDER BY seq LIMIT ?').all(fromSeqExclusive, limit) as RawRow[]).map(rowToSealed)
   }
 }

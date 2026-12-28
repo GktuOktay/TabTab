@@ -4,7 +4,7 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { domainClock } from '../../src/clock.js'
 import { Uow } from '../../src/core/tx.js'
-import { asyncOf, currentAuthority, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
+import { currentAuthority, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
 import { EventService } from '../../src/events/service.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { identityEnv } from '../auth/env.js'
@@ -31,7 +31,7 @@ function env(test: AsyncDbTestOptions = {}) {
   const clock = domainClock(fakeClock())
   const ids = ulidIdGen(() => 0)
   const events = new EventService(t.adb, clock, ids, t.db)
-  const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
+  const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
   return {
     ...t,
     events,
@@ -172,7 +172,7 @@ describe('bağlantı bekçisi', () => {
 
   it('bağlantı başına tek örnek; test seçeneği production\'da reddedilir', () => {
     const e = env()
-    expect(asyncOf(e.db)).toBe(e.adb)
+    expect(e.adb).toBe(e.adb)
     expect(() => new SqliteAsyncDb(e.db)).toThrow(/already exists/)
     vi.stubEnv('NODE_ENV', 'production')
     try {

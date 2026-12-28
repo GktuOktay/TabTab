@@ -46,7 +46,7 @@ async function issueCode(config: ReturnType<typeof loadConfig>, purpose: CodePur
       const dclock = domainClock(systemClock)
       const ids = ulidIdGen(() => systemClock.now().getTime())
       const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-      const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+      const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
       const codes = new EnrollCodeService(asyncDb, dclock)
       const issued = await asyncDb.tx(async () => {
         if (purpose === 'enroll') {
@@ -86,8 +86,8 @@ async function issueResetCode(config: ReturnType<typeof loadConfig>, logger: Ret
       const dclock = domainClock(systemClock)
       const ids = ulidIdGen(() => systemClock.now().getTime())
       const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-      const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-      const notifications = new NotificationService(db, dclock, ids)
+      const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+      const notifications = new NotificationService(asyncDb, dclock, ids)
       const svc = new PasswordAuthService({ db: asyncDb, clock: dclock, audit, notifications, sessions: new SessionService(asyncDb, dclock, config.sessionIdleMs, db, logger) })
       if (!(await svc.adminExists())) {
         console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
@@ -123,7 +123,7 @@ async function reportIncomplete(config: ReturnType<typeof loadConfig>, r: Backup
     try {
       const asyncDb = new SqliteAsyncDb(db)
       try {
-        const notifications = new NotificationService(db, domainClock(systemClock), ulidIdGen(() => systemClock.now().getTime()))
+        const notifications = new NotificationService(asyncDb, domainClock(systemClock), ulidIdGen(() => systemClock.now().getTime()))
         await asyncDb.tx(async () => void (await notifications.notifyAsync({ event: 'job_failed', title: describeIncomplete(r).title, meta: 'sistem · yedek (konsol)', toPath: '/ayarlar/sistem', record: null })))
         for (const m of r.missing.slice(0, 20)) {
           const row = (await asyncDb.get('SELECT name FROM file WHERE sha256 = ? ORDER BY created_at, id LIMIT 1', [m.sha256])) as { name: string } | undefined
@@ -249,8 +249,8 @@ async function main(argv: string[]): Promise<number> {
           const dclock = domainClock(systemClock)
           const ids = ulidIdGen(() => systemClock.now().getTime())
           const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-          const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-          const svc = new UpdateService({ db: asyncDb, config, clock: dclock, ids, audit, notifications: new NotificationService(db, dclock, ids) })
+          const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+          const svc = new UpdateService({ db: asyncDb, config, clock: dclock, ids, audit, notifications: new NotificationService(asyncDb, dclock, ids) })
           if (cmd === 'maintenance') {
             await svc.setMaintenance(mode === 'on')
             await audit.flushAnchorsAsync()
@@ -302,7 +302,7 @@ async function main(argv: string[]): Promise<number> {
         migrate(db)
         asyncDb = new SqliteAsyncDb(db, { logger })
         const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-        const r = await runDemoSeed({ db, config, clock: systemClock, logger, spool })
+        const r = await runDemoSeed({ db, adb: asyncDb, config, clock: systemClock, logger, spool })
         console.warn(`demo-seed ok: ${r.projects} proje, ${r.issues} iş, ${r.questions} soru, ${r.decisions} karar, ${r.specs} spec, ${r.approvals} onay, ${r.auditEvents} denetim kaydı; zincir ${r.chain.ok ? 'geçerli' : 'BOZUK'}`)
         return r.chain.ok ? 0 : 1
       } catch (e) {

@@ -8,7 +8,7 @@ import { FileAnchorSpool } from '../audit/anchor-spool.js'
 import { AuditService } from '../audit/service.js'
 import { domainClock, systemClock } from '../clock.js'
 import type { Config } from '../config.js'
-import { asyncOf, SqliteAsyncDb } from '../db/async.js'
+import { SqliteAsyncDb } from '../db/async.js'
 import { openDatabase } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { fetchBookStackDump, type BsDump, type ImportReport } from '../import/bookstack.js'
@@ -28,9 +28,9 @@ function open(config: Config, logger: Logger): { services: Services; close: () =
   const dclock = domainClock(systemClock)
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
-  const audit = new AuditService({ db, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
-  const notifications = new NotificationService(db, dclock, ids)
-  const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
+  const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
+  const notifications = new NotificationService(asyncDb, dclock, ids)
+  const services = createServices({ db, adb: asyncDb, config, clock: dclock, ids, logger, audit, notifications })
   return {
     services,
     close: async () => {
@@ -235,7 +235,8 @@ export async function runImportVerify(config: Config, _logger: Logger, args: str
   const dump = JSON.parse(readFileSync(file, 'utf8')) as BsDump & PlDump
   const db = openDatabase(config.dbFile, { readonly: true })
   try {
-    const res = await (values.source === 'bookstack' ? verifyBookStack(asyncOf(db), dump) : verifyPlane(asyncOf(db), dump))
+    const asyncDb = new SqliteAsyncDb(db)
+    const res = await (values.source === 'bookstack' ? verifyBookStack(asyncDb, dump) : verifyPlane(asyncDb, dump))
     for (const c of res.checks) console.warn(`${c.ok ? 'OK ' : 'FARK'} ${c.name}: beklenen ${c.expected}, TabTab ${c.actual}`)
     for (const m of res.mismatches) console.error(`uyuşmazlık: ${m}`)
     for (const i of res.info) console.warn(`bilgi: ${i}`)

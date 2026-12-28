@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { GitCiService } from '../../../src/git/ci.js'
 import { tempDb } from '../testdb.js'
 import { checkInsert, sourceSql } from './kit.js'
-import { asyncOf } from '../../../src/db/async.js'
 
 const NOW = '2026-11-18T10:00:00.000Z'
 const SHA = 'a'.repeat(40)
@@ -34,7 +33,7 @@ describe('F1-T5 ekleme biçimleri', () => {
         link.run(s, 'i1')
         link.run(s, 'i2')
       }
-      const service = new GitCiService({ db: asyncOf(t.db) } as never, null as never, null)
+      const service = new GitCiService({ db: t.adb } as never, null as never, null)
       expect((await service['candidateShas']('p')).map((s) => s[0])).toEqual(['e', 'c', 'a', 'd', 'b'])
     } finally {
       t.cleanup()

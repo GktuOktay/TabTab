@@ -12,7 +12,7 @@ afterEach(async () => w?.close())
 type Extra = Parameters<typeof workEnv>[1]
 const withExec = (exec: JobExecutor): Extra => ({ exec }) as unknown as Extra
 const rows = (n: number): Promise<void> =>
-  inTx(w.env.db, async () => {
+  inTx(w.env.adb, async () => {
     for (let i = 0; i < n; i++) await w.env.audit.appendAsync({ principal: { kind: 'ceo' }, action: 'bulk', recordType: 'issue', recordId: `i${i}`, summary: `s${i}` })
   })
 

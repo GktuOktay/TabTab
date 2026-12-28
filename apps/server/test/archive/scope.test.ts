@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { asyncOf } from '../../src/db/async.js'
 import type { Principal } from '@tabtab/domain'
 import { AppError } from '../../src/http/problem.js'
 import { ARCHIVED_PROJECT_IDS_SQL, Scope, assertProjectRowWritable, assertProjectWritableAsync, isProjectArchivedAsync, notArchivedSql } from '../../src/core/scope.js'
@@ -137,12 +136,12 @@ describe('K-1 SQL davranışı ve proje_id ile yazma koruması (gerçek SQLite)'
     const pw = Scope.of(CEO).where({ project: 'p.id', code: 'p.code' }, { isProject: true })
     expect((w.env.db.prepare(`SELECT p.code FROM project p WHERE ${pw.sql}`).all(...pw.params) as Array<{ code: string }>).map((x) => x.code)).toEqual(['SR'])
 
-    expect(await isProjectArchivedAsync(asyncOf(w.env.db), gone.id)).toBe(true)
-    expect(await isProjectArchivedAsync(asyncOf(w.env.db), live.id)).toBe(false)
-    expect(await isProjectArchivedAsync(asyncOf(w.env.db), null)).toBe(false)
-    expect(await isProjectArchivedAsync(asyncOf(w.env.db), 'yok')).toBe(false)
-    await expect(assertProjectWritableAsync(asyncOf(w.env.db), live.id)).resolves.toBeUndefined()
-    await expect(assertProjectWritableAsync(asyncOf(w.env.db), null)).resolves.toBeUndefined()
-    await expect(assertProjectWritableAsync(asyncOf(w.env.db), gone.id)).rejects.toThrow(AppError)
+    expect(await isProjectArchivedAsync(w.env.adb, gone.id)).toBe(true)
+    expect(await isProjectArchivedAsync(w.env.adb, live.id)).toBe(false)
+    expect(await isProjectArchivedAsync(w.env.adb, null)).toBe(false)
+    expect(await isProjectArchivedAsync(w.env.adb, 'yok')).toBe(false)
+    await expect(assertProjectWritableAsync(w.env.adb, live.id)).resolves.toBeUndefined()
+    await expect(assertProjectWritableAsync(w.env.adb, null)).resolves.toBeUndefined()
+    await expect(assertProjectWritableAsync(w.env.adb, gone.id)).rejects.toThrow(AppError)
   })
 })

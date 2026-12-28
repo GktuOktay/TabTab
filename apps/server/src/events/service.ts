@@ -76,7 +76,7 @@ export class EventService {
 
   private emit(e: LiveEvent): void {
     // Abone, yayanın akışına ve işlemine katılmaz (spec-0031 K6).
-    detached(this.raw, () => {
+    detached(this.db, () => {
       for (const s of [...this.subs]) {
         try {
           s(e)

@@ -16,7 +16,7 @@ import { SignRegistry } from './auth/sign.js'
 import { PasswordAuthService } from './auth/password-auth.js'
 import { WebAuthn } from './auth/webauthn.js'
 import type { Config } from './config.js'
-import { asyncOf } from './db/async.js'
+import type { AsyncDb } from './db/async.js'
 import type { Db } from './db/connection.js'
 import { SecretIdempotency } from './idempotency.js'
 import { EventService } from './events/service.js'
@@ -137,7 +137,10 @@ export interface Services {
 }
 
 export interface ServicesDeps {
+  /** Ham bağlantı; yalnız senkron kalan sınıflara gider. */
   db: Db
+  /** O bağlantının tek async örneği. */
+  adb: AsyncDb
   config: Config
   clock: DomainClock
   ids: IdGen
@@ -159,8 +162,7 @@ export interface ServicesDeps {
 }
 
 export function createServices(d: ServicesDeps): Services {
-  // Bağlantının tek async örneği; ham `d.db` yalnız senkron kalan sınıflara gider.
-  const db = asyncOf(d.db)
+  const db = d.adb
   const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.db, d.logger)
   const challenges = new ChallengeService(db, d.clock)
   const codes = new EnrollCodeService(db, d.clock)

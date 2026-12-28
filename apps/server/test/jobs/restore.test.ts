@@ -12,8 +12,9 @@ import { openDatabase } from '../../src/db/connection.js'
 import { DEFAULT_MIGRATIONS_DIR, loadMigrationBundle, migrate } from '../../src/db/migrate.js'
 import { runInline } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
-import { auditEnv } from '../audit/helpers.js'
+import { auditEnv, readRange } from '../audit/helpers.js'
 import { FakeAge } from './fake-age.js'
+import { SqliteAsyncDb } from '../../src/db/async.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -79,7 +80,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
   it('çapa yedekten ilerideyse: onay ister, HİÇBİR ŞEY değişmez; --accept-loss ile kayıp uyarısı + urgent bildirim', async () => {
     const s = await setup()
     await s.e.write(3)
-    const rows = s.e.audit.range(0, 20)
+    const rows = readRange(s.e.db, 0, 20)
     s.writeAnchors([`8 ${rows[7]!.hash} 2026-11-18T10:00:00Z daily ev8 r`, `5 ${rows[4]!.hash} 2026-11-18T09:00:00Z daily ev5 r`])
     s.e.db.close()
     const first = await restoreBackup(s.deps())
@@ -90,10 +91,11 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     const r = await restoreBackup(s.deps({ acceptLoss: true }))
     expect(r).toMatchObject({ status: 'restored', lost: 3 })
     const db = openDatabase(s.e.path)
+    const adb = new SqliteAsyncDb(db)
     cleanups.push(() => db.close())
     const ev = db.prepare("SELECT summary FROM audit_event WHERE action = 'restore'").get() as { summary: string }
     expect(ev.summary).toMatch(/3 kayıt kayıp/)
-    const notes = await new NotificationService(db, domainClock(s.e.clock), s.e.ids).list({ kind: 'ceo' })
+    const notes = await new NotificationService(adb, domainClock(s.e.clock), s.e.ids).list({ kind: 'ceo' })
     expect(notes[0]).toMatchObject({ urgent: true, visibility: 'internal' })
     expect(notes[0]!.title).toMatch(/3 denetim kaydı kayıp/)
   })

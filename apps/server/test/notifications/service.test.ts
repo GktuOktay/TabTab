@@ -20,7 +20,7 @@ function make() {
   for (const id of ['p1', 'p2']) {
     t.db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES (?, ?, 't', '2026-01-01', '2026-12-31', '2026-11-18T00:00:00Z', '2026-11-18T00:00:00Z')").run(id, id === 'p1' ? 'PA' : 'PB')
   }
-  const svc = new NotificationService(t.db, domainClock(clock), ulidIdGen(() => clock.now().getTime()))
+  const svc = new NotificationService(t.adb, domainClock(clock), ulidIdGen(() => clock.now().getTime()))
   return { ...t, clock, svc }
 }
 
@@ -122,9 +122,9 @@ describe('T-8c bildirim servisi', () => {
   })
 
   it('eylemle aynı işlemde: rollback bildirimi de geri alır', async () => {
-    const { db, svc } = make()
+    const { adb, svc } = make()
     await expect(
-      inTx(db, async () => {
+      inTx(adb, async () => {
         await svc.notifyAsync(base())
         throw new Error('x')
       }),

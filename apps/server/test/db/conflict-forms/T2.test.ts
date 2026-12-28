@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Scope } from '../../../src/core/scope.js'
-import { asyncOf } from '../../../src/db/async.js'
 import { WorkRepo, type IssueFilter } from '../../../src/work/repo.js'
 import type { IssueRow } from '../../../src/work/rows.js'
 import { asSystem } from '../../helpers.js'
@@ -33,7 +32,7 @@ describe('sayaç ve arama sonuçları değişmez (T2)', () => {
   beforeEach(() => {
     t = tempDb()
     t.db.pragma('foreign_keys = OFF')
-    repo = new WorkRepo(asyncOf(t.db))
+    repo = new WorkRepo(t.adb)
   })
   afterEach(() => t.cleanup())
 
@@ -43,14 +42,14 @@ describe('sayaç ve arama sonuçları değişmez (T2)', () => {
     t.db.prepare(`INSERT INTO ${table} (${cols.map((c) => `"${c.name}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((c) => (c.name === 'seq' ? seq : c.name === 'id' ? `${table}-${seq}` : /int/i.test(c.type) ? 1 : 'x')))
   }
 
-  it('boş projede 1\'den başlar; initCounters ilerlemiş sayacı geri almaz', () => asSystem(() => asyncOf(t.db).tx(async () => {
+  it('boş projede 1\'den başlar; initCounters ilerlemiş sayacı geri almaz', () => asSystem(() => t.adb.tx(async () => {
     await repo.initCounters('p', ['issue', 'phase'])
     expect([await repo.nextCounter('p', 'issue'), await repo.nextCounter('p', 'issue'), await repo.nextCounter('p', 'spec')]).toEqual([1, 2, 1])
     await repo.initCounters('p', ['issue', 'phase'])
     expect([await repo.nextCounter('p', 'issue'), await repo.nextCounter('p', 'phase')]).toEqual([3, 1])
   })))
 
-  it('answer: kayıtlı en büyük yanıt ya da netleştirme numarasının üstünden verir, geride kalan sayacı çeker', () => asSystem(() => asyncOf(t.db).tx(async () => {
+  it('answer: kayıtlı en büyük yanıt ya da netleştirme numarasının üstünden verir, geride kalan sayacı çeker', () => asSystem(() => t.adb.tx(async () => {
     expect(await repo.nextCounter('p', 'answer')).toBe(1)
     answered('question_answer', 7)
     expect(await repo.nextCounter('p', 'answer')).toBe(8)

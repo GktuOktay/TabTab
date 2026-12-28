@@ -49,10 +49,10 @@ describe('olay üretimi ve dağıtımı', () => {
 
   it('işlem içinde yazılan olay COMMIT\'ten önce dağıtılmaz; ROLLBACK atar', async () => {
     w = await workEnv()
-    const { db, services } = w.env
+    const { db, adb, services } = w.env
     const got = collect(w)
     await expect(
-      inTx(db, async () => {
+      inTx(adb, async () => {
         await services.events.recordAsync({ type: 'counter' })
         expect(got).toHaveLength(0)
         throw new Error('geri al')
@@ -60,7 +60,7 @@ describe('olay üretimi ve dağıtımı', () => {
     ).rejects.toThrow('geri al')
     expect(got).toHaveLength(0)
     expect(db.prepare('SELECT COUNT(*) c FROM event_log').get()).toEqual({ c: 0 })
-    await inTx(db, async () => {
+    await inTx(adb, async () => {
       await services.events.recordAsync({ type: 'counter' })
       expect(got).toHaveLength(0)
     })
