@@ -2,6 +2,7 @@ import { credChallenge, type Clock as DomainClock, type IdGen, type Principal } 
 import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import type { Db } from '../db/connection.js'
+import { constraintError } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
 import { proveStep } from '../core/assertion.js'
@@ -241,7 +242,7 @@ export class IdentityService {
           } else if (sessionId === null) {
             throw assertionInvalid()
           }
-          this.d.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
+          this.d.db.prepare("INSERT INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?) ON CONFLICT (id) DO NOTHING").run(now)
           const label = `Passkey ${(this.d.db.prepare('SELECT COUNT(*) AS c FROM webauthn_credential').get() as { c: number }).c + 1}`
           this.d.db
             .prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, transports, aaguid, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -265,7 +266,7 @@ export class IdentityService {
         })
         .immediate()
     } catch (e) {
-      if ((e as { code?: string }).code === 'SQLITE_CONSTRAINT_PRIMARYKEY') throw assertionInvalid()
+      if (constraintError(e)?.kind === 'pk') throw assertionInvalid()
       throw e
     }
     return created ? { credentialId: cred.id, session: created } : { credentialId: cred.id }
