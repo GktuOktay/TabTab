@@ -224,7 +224,7 @@ describe('Uow köprüde', () => {
   function uowEnv() {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => 0)
-    const events = new EventService(t.adb, clock, ids, t.db)
+    const events = new EventService(t.adb, clock, ids)
     const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
     return { events, uow: new Uow(t.adb, audit, memoryLogger().logger, events) }
   }

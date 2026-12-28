@@ -34,6 +34,8 @@ export interface AsyncDb {
   /** Bu akışın açık işleminin kimliği (`Uow` çerçevesi işlem başınadır); işlem yoksa null. */
   bridgedTx(): object | null
   isOff(k: BridgeCondition): boolean
+  /** Açık işlemde `fn`'i en dış COMMIT sonrasına bırakır ve true döner; işlem yoksa false. */
+  afterCommit(fn: () => void): boolean
   /** Geri alınamaz dış etki gerçekleşti (push bitti, ileti gitti): ilk COMMIT gibi sayılır. */
   externalEffect(): void
   /** Bu akışta aux olmayan bir COMMIT ya da dış etki oldu mu. */

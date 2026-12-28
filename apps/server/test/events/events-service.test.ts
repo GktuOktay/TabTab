@@ -73,15 +73,15 @@ describe('olay üretimi ve dağıtımı', () => {
     const a = await asSystem(() => services.events.recordAsync({ type: 'counter' }))
     const b = await asSystem(() => services.events.recordAsync({ type: 'message', payload: { channelId: 'c', projectId: null, seq: 1, author: 'ceo' } }))
     const c = await asSystem(() => services.events.recordAsync({ type: 'counter' }))
-    expect(services.events.since(a.id).events.map((e) => e.id)).toEqual([b.id, c.id])
-    expect(services.events.since(c.id)).toEqual({ events: [], reset: false })
-    expect(services.events.since('01ARZ3NDEKTSV4RRFFQ69G5FAV')).toEqual({ events: [], reset: true })
+    expect((await services.events.since(a.id)).events.map((e) => e.id)).toEqual([b.id, c.id])
+    expect(await services.events.since(c.id)).toEqual({ events: [], reset: false })
+    expect(await services.events.since('01ARZ3NDEKTSV4RRFFQ69G5FAV')).toEqual({ events: [], reset: true })
     const off = services.events.subscribe(() => undefined)
     expect(services.events.subscriberCount).toBe(1)
     off()
     expect(services.events.subscriberCount).toBe(0)
     expect(await asSystem(() => services.events.purge('2999-01-01T00:00:00.000Z'))).toBe(3)
-    expect(services.events.since(a.id).reset).toBe(true) // süresi geçmiş
+    expect((await services.events.since(a.id)).reset).toBe(true) // süresi geçmiş
   })
 
   it('müşteri görünümü yalnız customer olayları görür (K-45)', () => {

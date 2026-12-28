@@ -140,7 +140,7 @@ describe('çekirdek ikizleri', () => {
     const ids = ulidIdGen(() => Date.parse('2026-11-18T10:00:00.000Z'))
     spool = new MemoryAnchorSpool()
     audit = new AuditService({ db: t.adb, clock, ids, spool })
-    events = new EventService(t.adb, clock, ids, t.db)
+    events = new EventService(t.adb, clock, ids)
     uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
     events.subscribe((ev) => seen.push(ev))
@@ -158,7 +158,7 @@ describe('çekirdek ikizleri', () => {
     expect(w.auditId).toBe((t.db.prepare('SELECT id FROM audit_event ORDER BY seq DESC').get() as { id: string }).id)
     expect(seen.map((ev) => ev.type)).toEqual(['record.changed', 'record.changed', 'counter'])
     await until(() => spool.entries.length === 1)
-    expect((await sys(() => events.sinceAsync(seen[0]!.id))).events.map((ev) => ev.id)).toEqual(seen.slice(1).map((ev) => ev.id))
+    expect((await sys(() => events.since(seen[0]!.id))).events.map((ev) => ev.id)).toEqual(seen.slice(1).map((ev) => ev.id))
   })
 
   it('writeAsync: hata her şeyi ve olayları geri alır; attempt ve iç içe yazma yalnız kendi kısmını', async () => {

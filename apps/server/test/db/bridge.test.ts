@@ -30,7 +30,7 @@ function env(test: AsyncDbTestOptions = {}) {
   t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   const clock = domainClock(fakeClock())
   const ids = ulidIdGen(() => 0)
-  const events = new EventService(t.adb, clock, ids, t.db)
+  const events = new EventService(t.adb, clock, ids)
   const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
   return {
     ...t,

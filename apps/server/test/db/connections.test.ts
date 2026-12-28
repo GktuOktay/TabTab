@@ -50,9 +50,9 @@ const PARTIAL = [
   'src/backup/restore.ts#lockAside',
   'src/backup/restore.ts#lockLive',
   'src/backup/restore.ts#snapshotLocked',
-  // T6b'de async olacak üç yer (akış ve dış bildirim).
-  'src/auth/sessions.ts#streamState',
-  'src/events/service.ts#since',
+  // T6b'de async olacak yer (dış bildirim).
+  'src/notifications/external.ts',
+  // T6b'de async olacak yer (dış bildirim).
   'src/notifications/external.ts',
 ]
 
