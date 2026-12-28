@@ -4,7 +4,7 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { domainClock } from '../../src/clock.js'
 import { Uow } from '../../src/core/tx.js'
-import { currentAuthority, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
+import { currentAuthority, isOff, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
 import { EventService } from '../../src/events/service.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { identityEnv } from '../auth/env.js'
@@ -171,8 +171,8 @@ describe('bağlantı bekçisi', () => {
   })
 
   it('bağlantı başına tek örnek; test seçeneği production\'da reddedilir', () => {
-    const e = env()
-    expect(e.adb).toBe(e.adb)
+    const e = env({ off: ['K6'] })
+    expect(isOff(e.db, 'K6')).toBe(true)
     expect(() => new SqliteAsyncDb(e.db)).toThrow(/already exists/)
     vi.stubEnv('NODE_ENV', 'production')
     try {
