@@ -15,7 +15,7 @@ import { JobRunner } from './jobs/runner.js'
 import { standardJobs } from './jobs/standard.js'
 import { workerExecutor } from './jobs/worker.js'
 import { NotificationService } from './notifications/service.js'
-import { SqliteAsyncDb } from './db/async.js'
+import { asAsync, runInContext, SqliteAsyncDb } from './db/async.js'
 import { openDatabase } from './db/connection.js'
 import { migrate, MigrationError } from './db/migrate.js'
 import { dbReadyCheck } from './db/ready.js'
@@ -85,21 +85,30 @@ async function main(): Promise<void> {
   // Dış bildirim (e-posta özeti, ntfy): yalnız yapılandırılmışsa 30 sn'de bir dağıtılır.
   if (config.jobsEnabled) services.external.start()
   // Zamanlanmış ajan işleri (spec-0002 K-47): 30 sn'de bir; ağır iş yok (kayıt üretimi), süreç içinde çalışır.
+  // Süren tur bitmeden yenisi başlamaz; kapanış onu bekler.
+  let scheduling = false
+  const tickSchedules = async (): Promise<void> => {
+    scheduling = true
+    try {
+      await asAsync(services.schedules).tick()
+    } finally {
+      scheduling = false
+    }
+  }
   const scheduleTimer = config.jobsEnabled
     ? setInterval(() => {
-        try {
-          services.schedules.tick()
-        } catch (err) {
-          logger.error({ err }, 'schedule tick failed')
-        }
+        if (scheduling) return
+        runInContext({ kind: 'system', name: 'schedules' }, tickSchedules).catch((err: unknown) => logger.error({ err }, 'schedule tick failed'))
       }, 30_000)
     : null
   scheduleTimer?.unref()
+  // Sıra: zamanlayıcılar durur, süren işler biter, yazma sırası kapanır, sonra bağlantılar.
   app.addHook('onClose', async () => {
     if (scheduleTimer) clearInterval(scheduleTimer)
     runner.stop()
     services.external.stop()
     await runner.idle()
+    while (scheduling) await new Promise((r) => setTimeout(r, 25))
     await asyncDb.close()
     readDb.close()
     db.close()
@@ -123,7 +132,7 @@ async function main(): Promise<void> {
 
   await app.listen({ host: config.host, port: config.port })
   // ADR-0008, spec-0025: süper admin yokken tek kullanımlık kurulum kodu günlüğe basılır (boş kurulumda bu bilgisayardan kod gerekmez).
-  const setupCode = services.password.setupCode()
+  const setupCode = await runInContext({ kind: 'system', name: 'lifecycle' }, () => asAsync(services.password).setupCode())
   if (setupCode) logger.warn(`İlk kurulum: boş kurulumda bu bilgisayardan kod gerekmez; diğer her durumda süper admin şu kurulum koduyla oluşturulur: ${setupCode} (süreç ömrü boyunca geçerli; ${config.origin}/baslangic). Kod ayrıca ${config.dataDir}/setup-code.txt dosyasındadır.`)
 }
 

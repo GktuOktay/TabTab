@@ -8,6 +8,7 @@ import { FileAnchorSpool } from '../audit/anchor-spool.js'
 import { AuditService } from '../audit/service.js'
 import { domainClock, systemClock } from '../clock.js'
 import type { Config } from '../config.js'
+import { SqliteAsyncDb } from '../db/async.js'
 import { openDatabase } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { fetchBookStackDump, type BsDump, type ImportReport } from '../import/bookstack.js'
@@ -20,9 +21,10 @@ import { createServices, type Services } from '../services.js'
 
 // B3 yönetim komutları (spec-0003 V-7): yalnız host konsolundan (`docker exec`), HTTP yolu yok; principal `system`, denetim `via=cli`.
 
-function open(config: Config, logger: Logger): { services: Services; close: () => void } {
+function open(config: Config, logger: Logger): { services: Services; close: () => Promise<void> } {
   const db = openDatabase(config.dbFile)
   migrate(db)
+  const asyncDb = new SqliteAsyncDb(db, { logger })
   const dclock = domainClock(systemClock)
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
@@ -31,8 +33,9 @@ function open(config: Config, logger: Logger): { services: Services; close: () =
   const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications })
   return {
     services,
-    close: () => {
-      audit.flushAnchors()
+    close: async () => {
+      await audit.flushAnchorsAsync()
+      await asyncDb.close()
       db.close()
     },
   }
@@ -50,7 +53,7 @@ const walk = (dir: string, out: string[] = []): string[] => {
 }
 
 /** `./cli docs-sync <dizin> --project KOD`: dizindeki .md dosyaları (repo kaynağı) belgelere senkronlanır. */
-export function runDocsSync(config: Config, logger: Logger, args: string[]): number {
+export async function runDocsSync(config: Config, logger: Logger, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: { project: { type: 'string' } }, allowPositionals: true })
   const dir = positionals[0]
   if (!dir || !values.project) {
@@ -73,7 +76,7 @@ export function runDocsSync(config: Config, logger: Logger, args: string[]): num
     console.warn(`docs-sync ok: ${c.created} yeni, ${c.updated} güncellendi, ${c.unchanged} değişmedi, ${c.conflict} çakışma (öneri açıldı)`)
     return 0
   } finally {
-    close()
+    await close()
   }
 }
 
@@ -118,7 +121,7 @@ export async function runImportBookStack(config: Config, logger: Logger, args: s
     printBookStack(r, dry)
     return 0
   } finally {
-    close()
+    await close()
     sandbox?.cleanup()
   }
 }
@@ -205,7 +208,7 @@ export async function runImportPlane(config: Config, logger: Logger, args: strin
     printPlane(r, dry)
     return 0
   } finally {
-    close()
+    await close()
     sandbox?.cleanup()
   }
 }
@@ -248,7 +251,7 @@ export function runImportVerify(config: Config, _logger: Logger, args: string[])
  * yerinde onarır (imza işareti, inceleme → rapor, karar durumu/başlığı). İdempotent; imza üretmez; aktarımdan sonra düzenlenmiş
  * kayda dokunmaz. `--dry-run`: geçici kopyada çalışır, ne değişeceğini basar.
  */
-export function runRepairImport(config: Config, logger: Logger, args: string[]): number {
+export async function runRepairImport(config: Config, logger: Logger, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: { source: { type: 'string' }, ceo: { type: 'string' }, 'dry-run': { type: 'boolean' } }, allowPositionals: true })
   const file = positionals[0]
   if (values.source !== 'bookstack' || !file) {
@@ -264,7 +267,7 @@ export function runRepairImport(config: Config, logger: Logger, args: string[]):
     printRepair(r, dry)
     return 0
   } finally {
-    close()
+    await close()
     sandbox?.cleanup()
   }
 }

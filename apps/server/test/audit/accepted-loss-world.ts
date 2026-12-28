@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, expect } from 'vitest'
 import { sealAuditRecord } from '@tabtab/domain'
 import { FileAnchorSpool } from '../../src/audit/anchor-spool.js'
+import { asSystem } from '../helpers.js'
 import { auditChainReadyCheck } from '../../src/audit/ready.js'
 import { AuditService, rowToSealed } from '../../src/audit/service.js'
 import { readAnchorLog, verifyAnchors, verifyChain } from '../../src/audit/verify.js'
@@ -83,7 +84,14 @@ export function world() {
         for (let i = 0; i < n; i++) audit.append({ principal: { kind: 'ceo' }, action: 'createIssue', recordType: 'issue', recordId: `i${i}`, summary: `${tag}${i}` })
       })(),
     )
-  const anchor = (): void => withDb((_db, audit) => void audit.periodicAnchor())
+  const anchor = async (): Promise<void> => {
+    const db = openDatabase(p.db)
+    try {
+      await asSystem(() => new AuditService({ db, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
+    } finally {
+      db.close()
+    }
+  }
   const collect = (): void => {
     if (!HAS_JQ) return collectCopy(p.spool, p.anchors)
     execFileSync('bash', [COLLECT, '--once'], { env: { PATH: GNU_STAT ? process.env.PATH : `${p.bin}${delimiter}${process.env.PATH ?? ''}`, ANCHOR_SPOOL: p.spool, ANCHOR_OUT: p.anchors, ANCHOR_STATE: join(p.anchors, '.state') }, stdio: 'ignore' })
@@ -146,7 +154,7 @@ export const ALARM = { job: 'failed', ready: false }
 export async function lossy(w: World, kind: 'full' | 'db' = 'full'): Promise<string> {
   const b = await w.backup(kind)
   w.write(1)
-  w.anchor()
+  await w.anchor()
   w.collect()
   return b
 }
@@ -171,7 +179,7 @@ export async function runSeed(seed: number): Promise<SeedRun> {
   const problems: string[] = []
   const w = world()
   w.write(2)
-  w.anchor()
+  await w.anchor()
   w.collect()
   const bk: string[] = [await w.backup()]
   const trace: string[] = ['b0']
@@ -182,7 +190,7 @@ export async function runSeed(seed: number): Promise<SeedRun> {
       w.write(k)
       trace.push('w' + k)
     } else if (o < 5) {
-      w.anchor()
+      await w.anchor()
       trace.push('a')
       if (!slow) {
         w.collect()

@@ -1,4 +1,5 @@
 import type { AuditService } from '../audit/service.js'
+import { asAsync } from '../db/async.js'
 import type { VerifyJobResult, CleanupResult, CheckpointResult } from './handlers.js'
 import { describeIncomplete } from '../backup/archive.js'
 import type { BackupService } from '../backup/service.js'
@@ -35,7 +36,7 @@ export interface StandardJobsDeps {
 
 export function standardJobs(d: StandardJobsDeps): JobDef[] {
   const verify = (mode: 'incremental' | 'full'): JobDef['run'] => async (ctx) => {
-    const cp = mode === 'incremental' ? ctx.lastOk([JOB_AUDIT_INCREMENTAL, JOB_AUDIT_FULL]) : null
+    const cp = mode === 'incremental' ? await ctx.lastOk([JOB_AUDIT_INCREMENTAL, JOB_AUDIT_FULL]) : null
     const seq = typeof cp?.detail.verifiedSeq === 'number' ? cp.detail.verifiedSeq : 0
     const hash = typeof cp?.detail.verifiedHash === 'string' ? cp.detail.verifiedHash : ''
     const r = await d.exec<VerifyJobResult>('audit-verify', d.dbPath, {
@@ -65,7 +66,7 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
   }
 
   const jobs: JobDef[] = [
-    { name: 'audit-anchor', schedule: { kind: 'hourly' }, run: () => ({ ok: true, detail: { anchored: d.audit.periodicAnchor() } }) },
+    { name: 'audit-anchor', schedule: { kind: 'hourly' }, run: async () => ({ ok: true, detail: { anchored: await d.audit.periodicAnchor() } }) },
     { name: JOB_AUDIT_INCREMENTAL, schedule: { kind: 'hourly' }, run: verify('incremental') },
     { name: JOB_AUDIT_FULL, schedule: { kind: 'weekly', day: 0, hour: 2, minute: 0 }, run: verify('full') },
     {
@@ -73,7 +74,7 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
       schedule: { kind: 'hourly' },
       run: async () => {
         const r = await d.exec<CleanupResult>('cleanup', d.dbPath, { nowIso: d.clock.now().toISOString() })
-        return { ok: true, detail: { ...r, burstSummaries: d.audit.flushBursts() } }
+        return { ok: true, detail: { ...r, burstSummaries: await d.audit.flushBursts() } }
       },
     },
     {
@@ -99,14 +100,14 @@ export function standardJobs(d: StandardJobsDeps): JobDef[] {
   }
   if (d.agentWork) {
     const aw = d.agentWork
-    jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: () => ({ ok: true, detail: { expired: aw.expireDue() } }) })
+    jobs.push({ name: 'claim-expiry', schedule: { kind: 'every', minutes: 1 }, run: async () => ({ ok: true, detail: { expired: await asAsync(aw).expireDue() } }) })
   }
   if (d.digest) {
     const dg = d.digest
     jobs.push({
       name: JOB_WEEKLY_DIGEST,
       schedule: { kind: 'weekly', day: dg.day, hour: dg.hour, minute: dg.minute, tz: dg.timezone },
-      run: () => ({ ok: true, detail: { ...dg.service.runScheduled() } }),
+      run: async () => ({ ok: true, detail: { ...(await asAsync(dg.service).runScheduled()) } }),
     })
   }
   if (d.backup) {

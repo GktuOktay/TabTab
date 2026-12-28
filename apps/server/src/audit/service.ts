@@ -291,20 +291,20 @@ export class AuditService {
   }
 
   /** Süresi dolmuş seli kapatan özet satırı (`deniedBurst`, sayım); saatlik temizlik işi çağırır. */
-  flushBursts(): number {
+  async flushBursts(): Promise<number> {
+    const db = asyncOf(this.db)
     const nowMs = Date.parse(this.clock.nowIso())
     let written = 0
     for (const [actor, st] of [...this.bursts]) {
       if (nowMs - st.windowStart <= 10 * 60 * 1000) continue
+      // `await`'ten önce al; beklerken aynı aktör yeniden sayılabilir.
       this.bursts.delete(actor)
       if (st.suppressed <= 1) continue
-      this.db.exec('BEGIN IMMEDIATE')
       try {
-        this.insertSealed(this.burstSummary(actor, st)!)
-        this.db.exec('COMMIT')
+        await db.tx(async () => void (await this.insertSealedAsync(this.burstSummary(actor, st)!)))
         written++
       } catch (e) {
-        if (this.db.inTransaction) this.db.exec('ROLLBACK')
+        if (!this.bursts.has(actor)) this.bursts.set(actor, st)
         throw e
       }
     }
@@ -336,18 +336,14 @@ export class AuditService {
   }
 
   /** Saatlik çapa (§20.8-1): zincirin son halkası `kind='daily'` olarak kaydedilir ve spool'a yazılır. Boş zincirde null. */
-  periodicAnchor(): { seq: number; hash: string } | null {
-    const t = this.tail()
-    if (!t) return null
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      this.insAnchor.run(this.ids.next('an'), t.seq, t.hash, this.clock.nowIso(), 'daily')
-      this.db.exec('COMMIT')
-    } catch (e) {
-      if (this.db.inTransaction) this.db.exec('ROLLBACK')
-      throw e
-    }
-    this.flushAnchors()
+  async periodicAnchor(): Promise<{ seq: number; hash: string } | null> {
+    const db = asyncOf(this.db)
+    const t = await db.tx(async () => {
+      const tail = ((await db.get(SELECT_TAIL)) as { seq: number; hash: string } | undefined) ?? null
+      if (tail) await db.run(INSERT_ANCHOR, [this.ids.next('an'), tail.seq, tail.hash, this.clock.nowIso(), 'daily'])
+      return tail
+    })
+    if (t) await this.flushAnchorsAsync()
     return t
   }
 

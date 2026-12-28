@@ -6,6 +6,7 @@ import { FileAnchorSpool } from '../audit/anchor-spool.js'
 import { AuditService } from '../audit/service.js'
 import { domainClock, systemClock } from '../clock.js'
 import type { Config } from '../config.js'
+import { SqliteAsyncDb } from '../db/async.js'
 import { openDatabase } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { ulidIdGen } from '../ids.js'
@@ -16,9 +17,10 @@ import type { Action, Mapping } from '../transfer/importer.js'
 
 // Taşıma komutları (spec-0008): `export` ve `import`. Yalnız host konsolundan; principal CEO, denetim `via=cli`.
 
-function open(config: Config, logger: Logger): { services: Services; close: () => void } {
+function open(config: Config, logger: Logger): { services: Services; close: () => Promise<void> } {
   const db = openDatabase(config.dbFile)
   migrate(db)
+  const asyncDb = new SqliteAsyncDb(db, { logger })
   const dclock = domainClock(systemClock)
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
@@ -26,8 +28,9 @@ function open(config: Config, logger: Logger): { services: Services; close: () =
   const services = createServices({ db, config, clock: dclock, ids, logger, audit, notifications: new NotificationService(db, dclock, ids) })
   return {
     services,
-    close: () => {
-      audit.flushAnchors()
+    close: async () => {
+      await audit.flushAnchorsAsync()
+      await asyncDb.close()
       db.close()
     },
   }
@@ -68,7 +71,7 @@ export async function runExport(config: Config, logger: Logger, args: string[]):
     }
     throw e
   } finally {
-    close()
+    await close()
   }
 }
 
@@ -132,6 +135,6 @@ export async function runImport(config: Config, logger: Logger, args: string[]):
     }
     throw e
   } finally {
-    close()
+    await close()
   }
 }

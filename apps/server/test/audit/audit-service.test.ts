@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { verifyAuditChain, GENESIS_HASH } from '@tabtab/domain'
 import { triggerAbortCode } from '../../src/audit/service.js'
 import { verifyChain } from '../../src/audit/verify.js'
+import { asSystem } from '../helpers.js'
 import { auditEnv, CEO } from './helpers.js'
 
 const cleanups: Array<() => void> = []
@@ -69,7 +70,7 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     expect(JSON.parse(row!.payloadJson!)).toEqual({ code: 'validation_failed', fields: [{ path: 'title', code: 'required' }] })
   })
 
-  it('sel: 50 redden sonra tek deniedBurst satırı, kalanı bastırılır, pencere kapanınca özet', () => {
+  it('sel: 50 redden sonra tek deniedBurst satırı, kalanı bastırılır, pencere kapanınca özet', async () => {
     const e = env()
     for (let i = 0; i < 50; i++) e.audit.appendDenied(e.deniedInput(i))
     expect(e.db.prepare("SELECT count(*) c FROM audit_event WHERE action='updateIssue'").get()).toEqual({ c: 50 })
@@ -81,7 +82,11 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     const total = (e.db.prepare('SELECT count(*) c FROM audit_event').get() as { c: number }).c
     expect(total).toBeLessThan(60)
     e.clock.set('2026-11-18T10:30:00.000Z')
-    expect(e.audit.flushBursts()).toBe(1)
+    // Yazma düşerse sayım kaybolmaz; sonraki çağrı özeti yazar.
+    e.db.exec("CREATE TEMP TRIGGER t_burst BEFORE INSERT ON audit_event BEGIN SELECT RAISE(ABORT, 'dolu'); END")
+    await expect(asSystem(() => e.audit.flushBursts())).rejects.toThrow('dolu')
+    e.db.exec('DROP TRIGGER t_burst')
+    expect(await asSystem(() => e.audit.flushBursts())).toBe(1)
     const summary = e.db.prepare("SELECT payload_json FROM audit_event WHERE reason='denied_burst_summary'").get() as { payload_json: string }
     expect(JSON.parse(summary.payload_json).count).toBeGreaterThan(1)
     expect(verifyChain(e.db).ok).toBe(true)

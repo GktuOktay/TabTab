@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { assertOutsideTx } from '../db/async.js'
 
 // `age` arayüzü (spec-0001 §14.2). Gerçek uygulama `age` ikilisini kabuksuz çağırır; testler sahte kullanır.
 // `age` yoksa yedek BAŞARISIZ olur ve düz dosya bırakılmaz (açık hata: age_not_found).
@@ -23,6 +24,7 @@ export interface Decryptor {
 
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
+    assertOutsideTx('age')
     execFile(bin, args, { timeout: 10 * 60 * 1000 }, (err, _out, stderr) => {
       if (!err) return resolve()
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return reject(new BackupToolError('age_not_found', `"${bin}" bulunamadı: age kurulu değil (brew install age / apt install age)`))

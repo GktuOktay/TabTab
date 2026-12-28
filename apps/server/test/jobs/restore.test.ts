@@ -1,6 +1,6 @@
 import { copyFileSync, cpSync, existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BackupToolError } from '../../src/backup/age.js'
 import { BackupService } from '../../src/backup/service.js'
@@ -72,6 +72,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     expect(verifyChain(db)).toMatchObject({ ok: true, verifiedSeq: 6 }) // 5 + restore olayı
     expect(db.prepare("SELECT action, via, actor_id FROM audit_event WHERE seq = 6").get()).toEqual({ action: 'restore', via: 'cli', actor_id: 'system:restore' })
     expect(s.spool.entries.at(-1)).toMatchObject({ seq: 6, kind: 'sign' })
+    expect(db.prepare("SELECT COUNT(*) c FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily','sign')").get()).toEqual({ c: 0 })
     expect(readdirSync(s.backupDir).filter((f) => f.startsWith('.'))).toEqual([]) // çalışma dizini temizlendi
   })
 
@@ -115,6 +116,23 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     s.writeAnchors([`3 ${'f'.repeat(64)} 2026-11-18T10:00:00Z daily ev3 r`])
     s.e.db.close()
     await expect(restoreBackup(s.deps())).rejects.toMatchObject({ code: 'anchor_mismatch' })
+  })
+
+  it('aday veritabanındaki yazma işlemi düşerse canlı veritabanına dokunulmaz', async () => {
+    const s = await setup()
+    // Yalnız yedekteki ifade dizini (migration tetikleyicileri yeniden kurar, dizine dokunmaz): işlem, erişim kuralları ve
+    // `restore` kaydı yazıldıktan sonra bildirim eklenirken düşer.
+    s.e.db.exec('CREATE UNIQUE INDEX t_fail ON notification (abs(-9223372036854775807 - 1))')
+    s.e.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    const failing = join(s.e.dir, 'failing.db')
+    copyFileSync(s.e.path, failing)
+    s.e.db.exec('DROP INDEX t_fail')
+    await s.e.write(2)
+    s.e.db.close()
+    await expect(restoreBackup(s.deps({ file: failing, anchorsDir: undefined }))).rejects.toMatchObject({ code: 'prepare_failed', message: expect.stringContaining('integer overflow') })
+    expect(s.tailSeq()).toBe(7)
+    expect(readdirSync(dirname(s.e.path)).filter((f) => f.startsWith('.restore-'))).toEqual([])
+    expect(readdirSync(s.backupDir).filter((f) => f.startsWith('.'))).toEqual([])
   })
 
   it('mevcut DB yedeklenemezse (age yok) yıkıcı adım yapılmaz', async () => {

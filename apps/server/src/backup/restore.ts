@@ -13,6 +13,7 @@ import type { IdGen, Clock as DomainClock } from '@tabtab/domain'
 import { AuditService } from '../audit/service.js'
 import { writeMarker, type AnchorSpool } from '../audit/anchor-spool.js'
 import { markerKind, markerPayload, verifyChain, type AnchorMismatch, type ChainResult } from '../audit/verify.js'
+import { asAsync, assertOutsideTx, runInContext, SqliteAsyncDb } from '../db/async.js'
 import { openDatabase, type Db } from '../db/connection.js'
 import { migrate } from '../db/migrate.js'
 import { NotificationService } from '../notifications/service.js'
@@ -414,6 +415,7 @@ function closeKeepingBytes(conn: Database.Database, dbPath: string): void {
   const dir = dirname(dbPath)
   const names = rawNames(dbPath)
   let keep: string | null = null
+  assertOutsideTx('restore_copy') // `try` dışında: yedek yol hatayı yutmasın
   try {
     keep = mkdtempSync(join(dir, '.restore-ham-'))
     execFileSync(process.execPath, ['-e', COPY_SCRIPT, dir, keep, ...names], { stdio: 'ignore' })
@@ -459,6 +461,7 @@ async function backupRaw(d: RestoreDeps, work: string, placeholder: boolean): Pr
   const raw = join(work, 'raw')
   mkdirSync(raw, { mode: 0o700 })
   const names = rawNames(d.dbPath).filter((n) => !placeholder || n !== basename(d.dbPath)) // kilit için yaratılan boş dosya kanıt değildir
+  assertOutsideTx('restore_copy')
   await promisify(execFile)(process.execPath, ['-e', COPY_SCRIPT, dirname(d.dbPath), raw, ...names])
   const zipPath = join(work, 'raw.zip')
   const zip = new ZipWriter(zipPath)
@@ -617,48 +620,50 @@ interface Prepared {
 }
 
 /** Migration, erişim kuralları, `restore` kaydı, bildirim ve çapa satırı aday dosyada yazılır; spool'a dokunulmaz. Dosya WAL'sız kapanır. */
-function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: LossPlan['marker'], files: RestoreFiles, sources: AnchorSources, old: OldAccess, verified: boolean): Prepared {
+async function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, marker: LossPlan['marker'], files: RestoreFiles, sources: AnchorSources, old: OldAccess, verified: boolean): Promise<Prepared> {
   const restoredSeq = c.chain.verifiedSeq
   const lossy = plan.needsAcceptLoss
   const db = openDatabase(c.path)
+  let asyncDb: SqliteAsyncDb | undefined
   try {
     migrate(db, { nowIso: () => d.clock.nowIso() })
+    const adb = (asyncDb = new SqliteAsyncDb(db, d.logger ? { logger: d.logger } : {}))
     // Spool verilmez: bu aşamada hiçbir çapa dışarı çıkamaz.
     const audit = new AuditService({ db, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
     const notes = new NotificationService(db, d.clock, d.ids)
-    const { row, access } = db
-      .transaction(() => {
-        const access = applyAccess(db, old, { verified, clock: d.clock })
-        const r = audit.append(
-          {
-            principal: { kind: 'system', job: 'restore' },
-            via: 'cli',
-            action: 'restore',
-            recordType: 'database',
-            recordId: 'main',
-            summary: `Veritabanı geri yüklendi (seq ${restoredSeq})${lossy ? `; yedek sonrası ${lossText(plan.lost, plan.atLeast)}` : ''}${files.missing > 0 ? `; ${files.missing} dosya eksik` : ''}`,
-            payload: { restoredSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, missingFiles: files.missing, access, ...(marker ? markerPayload(marker.base, marker.top, marker.unproven) : {}) },
-          },
-          { anchor: false },
-        )
-        // Kayıp bildiriminden önce yazılır: listede en üstte kayıp kalır.
-        notes.notify(accessNote(access))
-        if (lossy) {
-          // Yedeğin gönderilmemiş eski çapaları gönderilmiş sayılır. `restore` kaydının çapası `sign` olamaz (adı işaretle çakışır).
-          db.prepare('UPDATE audit_anchor SET spooled_at = ? WHERE spooled_at IS NULL').run(d.clock.nowIso())
-          audit.recordAnchor(r, 'daily', d.ids.next('an'))
-          notes.notify({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
-        } else audit.recordAnchor(r, 'sign')
-        if (files.missing > 0) notes.notify({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
-        return { row: r, access }
-      })
-      .immediate()
+    const { row, access } = await adb.tx(async () => {
+      const access = await applyAccess(db, old, { verified, clock: d.clock })
+      const r = await audit.appendAsync(
+        {
+          principal: { kind: 'system', job: 'restore' },
+          via: 'cli',
+          action: 'restore',
+          recordType: 'database',
+          recordId: 'main',
+          summary: `Veritabanı geri yüklendi (seq ${restoredSeq})${lossy ? `; yedek sonrası ${lossText(plan.lost, plan.atLeast)}` : ''}${files.missing > 0 ? `; ${files.missing} dosya eksik` : ''}`,
+          payload: { restoredSeq, anchorSeq: plan.logTopSeq, lost: plan.lost, missingFiles: files.missing, access, ...(marker ? markerPayload(marker.base, marker.top, marker.unproven) : {}) },
+        },
+        { anchor: false },
+      )
+      // Kayıp bildiriminden önce yazılır: listede en üstte kayıp kalır.
+      await asAsync(notes).notifyAsync(accessNote(access))
+      if (lossy) {
+        // Yedeğin gönderilmemiş eski çapaları gönderilmiş sayılır. `restore` kaydının çapası `sign` olamaz (adı işaretle çakışır).
+        await adb.run('UPDATE audit_anchor SET spooled_at = ? WHERE spooled_at IS NULL', [d.clock.nowIso()])
+        await audit.recordAnchorAsync(r, 'daily', d.ids.next('an'))
+        await asAsync(notes).notifyAsync({ event: 'audit_alarm', title: `Geri yükleme: yedek sonrası ${lossText(plan.lost, plan.atLeast, 'denetim kaydı')}${marker ? (marker.unproven ? ' (kanıtsız kabul edildi)' : '') : ' (kabul işareti yazılmadı)'}`, toPath: '/denetim', record: null })
+      } else await audit.recordAnchorAsync(r, 'sign')
+      if (files.missing > 0) await asAsync(notes).notifyAsync({ event: 'job_failed', title: `Geri yükleme: ${files.missing} dosyanın içeriği yedekte yok`, toPath: '/ayarlar/sistem', record: null })
+      return { row: r, access }
+    })
     const chain = verifyChain(db)
     if (!chain.ok) throw new RestoreError('chain_broken', `geri yükleme sonrası zincir bozuk (seq ${chain.brokenAtSeq})`)
     const unexplained = lossy && !marker ? unexplainedAnchors(db, sources) : []
+    await adb.close() // `journal_mode`'dan önce: açık okuma WAL'dan çıkışı engeller
     if (db.pragma('journal_mode = DELETE', { simple: true }) !== 'delete') throw new Error('yeni veritabanı WAL kipinden çıkarılamadı')
     return { chain, access, unexplained, entry: marker ? { seq: row.seq, hash: row.hash, at: row.at, kind: markerKind(marker.base, marker.top, marker.unproven), event_id: row.id } : null }
   } finally {
+    await asyncDb?.close()
     db.close()
   }
 }
@@ -678,7 +683,11 @@ function accessNote(a: AccessSummary) {
 
 const NO_FILES: RestoreFiles = { total: 0, written: 0, present: 0, missing: 0, missingNames: [] }
 
-export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
+export function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
+  return runInContext({ kind: 'system', name: 'restore' }, () => restore(d))
+}
+
+async function restore(d: RestoreDeps): Promise<RestoreResult> {
   // Kesilmiş bir koşunun düz verisi (aday, açılmış yedek) yaşına bakılmadan silinir: bu koşu onaysız bitse ya da hata verse de. Kilidi henüz
   // almamış eşzamanlı geri yüklemenin klasörüne dokunulmaz (`holdWorkDir`).
   cleanupLeftovers(d.backupDir, { now: d.clock.nowDate().getTime(), olderThanMs: 0, prefixes: ['.restore-'] })
@@ -772,7 +781,7 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     let prepared: Prepared
     try {
       // `backupOld` eskiyi `unreadable`'a düşürdüyse kapatan bilgi kalır, "doğrulanmış" düşer.
-      prepared = prepareCandidate(d, cand, plan, marker, files, sources, oldAccess, plan.verified && lock.old.state === 'ok')
+      prepared = await prepareCandidate(d, cand, plan, marker, files, sources, oldAccess, plan.verified && lock.old.state === 'ok')
       if (existsSync(`${cand.path}-wal`)) throw new Error('yeni veritabanının WAL dosyası kaldı')
       copyFileSync(cand.path, incoming, constants.COPYFILE_EXCL)
       chmodSync(incoming, 0o600)
@@ -822,12 +831,15 @@ export async function restoreBackup(d: RestoreDeps): Promise<RestoreResult> {
     if (durable && d.spool) {
       try {
         const db = openDatabase(d.dbPath)
+        let asyncDb: SqliteAsyncDb | undefined
         try {
+          asyncDb = new SqliteAsyncDb(db, d.logger ? { logger: d.logger } : {})
           const audit = new AuditService({ db, clock: d.clock, ids: d.ids, spool: d.spool, ...(d.logger ? { logger: d.logger } : {}) })
-          audit.flushAnchors()
-          const left = (db.prepare("SELECT COUNT(*) AS c FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily','sign')").get() as { c: number }).c
+          await audit.flushAnchorsAsync()
+          const left = ((await asyncDb.get("SELECT COUNT(*) AS c FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily','sign')")) as { c: number }).c
           if (left > 0) warnings.push(`${left} çapa gönderilemedi; sunucu açılışta yeniden dener`)
         } finally {
+          await asyncDb?.close()
           db.close()
         }
       } catch (e) {

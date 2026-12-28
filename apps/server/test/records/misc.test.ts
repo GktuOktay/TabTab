@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { problem } from '../work/env.js'
+import { asSystem } from '../helpers.js'
 import { body, etagOf, idemKey, recEnv, type Json, type RecEnv } from './env.js'
 
 let w: RecEnv
@@ -190,7 +191,7 @@ describe('T-21 denetim ve zincir doğrulaması', () => {
     w = await recEnv()
     const p = await w.project()
     await w.issue(p.id)
-    w.env.audit.periodicAnchor()
+    await asSystem(() => w.env.audit.periodicAnchor())
     const v = body(await w.ceo('GET', '/audit/verify'))
     expect(v).toMatchObject({ ok: true, checked: expect.any(Number) })
     expect(v.checked).toBeGreaterThanOrEqual(2)

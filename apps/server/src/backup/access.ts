@@ -1,9 +1,10 @@
 import type Database from 'better-sqlite3'
 import { effectiveMode, POLICY_KINDS, strictness, type PolicyKind, type PolicyMode, type Clock as DomainClock } from '@tabtab/domain'
-import { effectivePolicyMode } from '../approvals/policy.js'
+import { effectivePolicyModeAsync } from '../approvals/policy.js'
 import { strictIsoMs } from '../audit/verify.js'
 import { DISABLED_HASH } from '../auth/password.js'
 import { SessionService } from '../auth/sessions.js'
+import { asAsync, asyncOf } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 
 // Geri yükleme kapatılmış erişimi geri açmaz (spec 0024). Kapatan bilgi eski veritabanının okunabilen her tablosundan alınır;
@@ -94,29 +95,29 @@ export interface AccessSummary {
 }
 
 /** Aday veritabanında uygular; çağıran işlem açmıştır (`restore` denetim kaydıyla aynı işlem). */
-export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; clock: DomainClock }): AccessSummary {
+export async function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; clock: DomainClock }): Promise<AccessSummary> {
+  const adb = asyncOf(db)
   const now = o.clock.nowIso()
   const at = (v: unknown): string => (typeof v === 'string' && strictIsoMs(v) !== null ? v : now)
-  const all = <T>(sql: string, ...args: unknown[]): T[] => db.prepare(sql).all(...args) as T[]
-  const run = (sql: string, ...args: unknown[]): number => db.prepare(sql).run(...args).changes
+  const all = async <T>(sql: string, ...args: unknown[]): Promise<T[]> => (await adb.all(sql, args)) as T[]
+  const run = async (sql: string, ...args: unknown[]): Promise<number> => (await adb.run(sql, args)).changes
 
-  const sessionsClosed = new SessionService(db, o.clock).revokeAll()
-  for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
+  const sessionsClosed = await asAsync(new SessionService(db, o.clock)).revokeAll()
+  for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) await run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
 
   // Token ve ajanlar. Sayım kümesi değişiklikten ÖNCE alınır.
-  const wasOpen = all<{ id: string }>('SELECT t.id FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.revoked_at IS NULL AND t.paused_at IS NULL AND a.paused_at IS NULL AND t.expires_at > ?', now)
-  for (const [id, pausedAt] of old.agents ?? []) if (pausedAt !== null) run('UPDATE agent SET paused_at = ? WHERE id = ? AND paused_at IS NULL', at(pausedAt), id)
-  for (const t of all<{ id: string; token_hash: string; paused_at: string | null }>('SELECT id, token_hash, paused_at FROM agent_token WHERE revoked_at IS NULL')) {
+  const wasOpen = await all<{ id: string }>('SELECT t.id FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.revoked_at IS NULL AND t.paused_at IS NULL AND a.paused_at IS NULL AND t.expires_at > ?', now)
+  for (const [id, pausedAt] of old.agents ?? []) if (pausedAt !== null) await run('UPDATE agent SET paused_at = ? WHERE id = ? AND paused_at IS NULL', at(pausedAt), id)
+  for (const t of await all<{ id: string; token_hash: string; paused_at: string | null }>('SELECT id, token_hash, paused_at FROM agent_token WHERE revoked_at IS NULL')) {
     const was = old.tokens?.get(t.id)
-    if (was && was.revoked_at !== null) run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', at(was.revoked_at), was.revoked_reason, t.id)
+    if (was && was.revoked_at !== null) await run('UPDATE agent_token SET revoked_at = ?, revoked_reason = ? WHERE id = ?', at(was.revoked_at), was.revoked_reason, t.id)
     else if (t.paused_at !== null) continue
-    else if (was && was.paused_at !== null) run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', at(was.paused_at), was.paused_reason, t.id)
-    else if (!(o.verified && was?.token_hash === t.token_hash && old.agents !== null)) run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', now, UNPROVEN, t.id)
+    else if (was && was.paused_at !== null) await run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', at(was.paused_at), was.paused_reason, t.id)
+    else if (!(o.verified && was?.token_hash === t.token_hash && old.agents !== null)) await run('UPDATE agent_token SET paused_at = ?, paused_reason = ? WHERE id = ?', now, UNPROVEN, t.id)
   }
   const tokens = { tokensOpen: 0, tokensRevoked: 0, tokensPaused: 0, tokensUnproven: 0 }
-  const state = db.prepare('SELECT t.revoked_at, t.paused_at, t.paused_reason, a.paused_at AS agent_paused FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.id = ?')
   for (const { id } of wasOpen) {
-    const r = state.get(id) as { revoked_at: string | null; paused_at: string | null; paused_reason: string | null; agent_paused: string | null }
+    const r = (await adb.get('SELECT t.revoked_at, t.paused_at, t.paused_reason, a.paused_at AS agent_paused FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.id = ?', [id])) as { revoked_at: string | null; paused_at: string | null; paused_reason: string | null; agent_paused: string | null }
     if (r.revoked_at !== null) tokens.tokensRevoked++
     else if (r.paused_at === null && r.agent_paused === null) tokens.tokensOpen++
     else {
@@ -126,63 +127,63 @@ export function applyAccess(db: Db, old: OldAccess, o: { verified: boolean; cloc
   }
 
   let passkeysUnverified = 0
-  for (const { id } of all<{ id: string }>('SELECT id FROM webauthn_credential WHERE revoked_at IS NULL')) {
+  for (const { id } of await all<{ id: string }>('SELECT id FROM webauthn_credential WHERE revoked_at IS NULL')) {
     const revokedAt = old.passkeys?.get(id)
-    if (revokedAt != null) run('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', at(revokedAt), id)
+    if (revokedAt != null) await run('UPDATE webauthn_credential SET revoked_at = ? WHERE id = ?', at(revokedAt), id)
     else if (!(o.verified && revokedAt === null)) passkeysUnverified++
   }
 
   // Parola. Özet ve zaman birlikte taşınır.
   let passwordState: AccessSummary['passwordState'] = 'none'
   let passwordSource: AccessSummary['passwordSource'] = 'backup'
-  const mine = all<UserRow>("SELECT username, password_hash, password_changed_at FROM ceo_user WHERE id = 'ceo'")[0]
+  const mine = (await all<UserRow>("SELECT username, password_hash, password_changed_at FROM ceo_user WHERE id = 'ceo'"))[0]
   if (mine?.password_hash != null) {
     const was = old.user
-    const take = (hash: string, changedAt: string | null): void => {
-      run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", hash, at(changedAt))
+    const take = async (hash: string, changedAt: string | null): Promise<void> => {
+      await run("UPDATE ceo_user SET password_hash = ?, password_changed_at = ? WHERE id = 'ceo'", hash, at(changedAt))
       passwordSource = 'current'
     }
     const ms = (v: string | null): number => (v === null ? null : strictIsoMs(v)) ?? -Infinity
     let effective = mine.password_hash
     if (was?.password_hash === DISABLED_HASH) {
-      take(DISABLED_HASH, was.password_changed_at)
+      await take(DISABLED_HASH, was.password_changed_at)
       effective = DISABLED_HASH
     } else if (o.verified && was?.password_hash && was.username === mine.username) {
       if (was.password_hash === mine.password_hash) passwordState = 'same'
       else if (ms(was.password_changed_at) > ms(mine.password_changed_at)) {
-        take(was.password_hash, was.password_changed_at)
+        await take(was.password_hash, was.password_changed_at)
         effective = was.password_hash
         passwordState = 'current'
       } else passwordState = 'backup'
     } else passwordState = 'unproven'
     if (effective === DISABLED_HASH) passwordState = 'closed'
   }
-  run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
+  await run("UPDATE ceo_user SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = 'ceo'")
 
   // Kurtarma anahtarı yalnız doğrulanmış şu anki veritabanı aynı anahtarı tutuyorsa sürer.
-  const backupKey = all<{ h: string | null }>("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'")[0]?.h ?? null
+  const backupKey = (await all<{ h: string | null }>("SELECT recovery_key_hash AS h FROM ceo_user WHERE id = 'ceo'"))[0]?.h ?? null
   const keyKept = o.verified && backupKey !== null && old.keyHash === backupKey
-  if (!keyKept) run("UPDATE ceo_user SET recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'")
+  if (!keyKept) await run("UPDATE ceo_user SET recovery_key_hash = NULL, recovery_key_created_at = NULL WHERE id = 'ceo'")
   const recoveryState: AccessSummary['recoveryState'] = keyKept ? 'kept' : backupKey !== null || old.keyHash !== null ? 'invalidated' : 'none'
 
   let webhooksCleared = 0
-  for (const c of all<{ id: string; project_id: string }>('SELECT id, project_id FROM git_connection WHERE webhook_secret IS NOT NULL')) {
+  for (const c of await all<{ id: string; project_id: string }>('SELECT id, project_id FROM git_connection WHERE webhook_secret IS NOT NULL')) {
     const was = old.git?.get(c.id)
     const keep = o.verified && was?.project_id === c.project_id && was.mode === 'webhook' ? was.webhook_secret : null
     if (!keep) webhooksCleared++
-    run('UPDATE git_connection SET webhook_secret = ? WHERE id = ?', keep || null, c.id)
+    await run('UPDATE git_connection SET webhook_secret = ? WHERE id = ?', keep || null, c.id)
   }
 
   // Onay kuralları: önce genel, sonra projeler (projenin etkin kipi güncellenmiş genele göre hesaplanır).
   let rulesKept = 0
   if (old.policies) {
     const oldMode = (scope: string, kind: PolicyKind): PolicyMode | undefined => old.policies!.get(`${scope} ${kind}`)
-    for (const scope of ['*', ...all<{ id: string }>('SELECT id FROM project').map((p) => p.id)]) {
+    for (const scope of ['*', ...(await all<{ id: string }>('SELECT id FROM project')).map((p) => p.id)]) {
       const project = scope === '*' ? null : scope
       for (const kind of POLICY_KINDS) {
         const was = effectiveMode(kind, { global: oldMode('*', kind), ...(project ? { project: oldMode(project, kind) } : {}) }).mode
-        if (!(strictness(was) > strictness(effectivePolicyMode(db, project, kind).mode))) continue
-        run('INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at', scope, kind, was, now)
+        if (!(strictness(was) > strictness((await effectivePolicyModeAsync(adb, project, kind)).mode))) continue
+        await run('INSERT INTO approval_policy (scope, kind, mode, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at', scope, kind, was, now)
         rulesKept++
       }
     }

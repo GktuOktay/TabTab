@@ -7,6 +7,7 @@ import { ANCHOR_ACTIONS, AuditService } from '../../src/audit/service.js'
 import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { auditEnv, CEO } from './helpers.js'
+import { asSystem } from '../helpers.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -66,11 +67,11 @@ describe('KA-34 çapa spool (§20.8)', () => {
 
   it('saatlik çapa: son halka kind=daily; boş zincirde yazılmaz; olay olmasa da her saat satır üretir', async () => {
     const e = env()
-    expect(e.audit.periodicAnchor()).toBeNull()
+    expect(await asSystem(() => e.audit.periodicAnchor())).toBeNull()
     await e.write(3)
-    e.audit.periodicAnchor()
+    await asSystem(() => e.audit.periodicAnchor())
     e.clock.set('2026-11-18T11:00:00.000Z')
-    e.audit.periodicAnchor()
+    await asSystem(() => e.audit.periodicAnchor())
     expect(e.spool!.entries.map((x) => [x.seq, x.kind])).toEqual([
       [3, 'daily'],
       [3, 'daily'],

@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { assertOutsideTx } from '../db/async.js'
 import { runHandler, type JobName, type WorkerRequest } from './handlers.js'
 
 /** Derlenmiş giriş yolu. Kaynaktan (vitest, .ts) çalışırken `dist` çıktısı kullanılır (testler önce `tsc -b` çalıştırır). */
@@ -11,6 +12,7 @@ export type JobExecutor = <T>(job: JobName, dbPath: string, args?: Record<string
 /** Ağır işi `worker_threads` içinde çalıştırır; sonuç ya da hata Promise ile döner, olay döngüsü serbest kalır. */
 export function runInWorker<T>(job: JobName, dbPath: string, args: Record<string, unknown> = {}, timeoutMs = 15 * 60 * 1000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    assertOutsideTx('worker')
     const req: WorkerRequest = { job, dbPath, args }
     const w = new Worker(workerEntryUrl(), { workerData: req })
     const timer = setTimeout(() => {
