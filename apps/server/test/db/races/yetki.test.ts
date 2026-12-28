@@ -11,6 +11,7 @@ import { addApiRoutes, anchorsSpooled, holdLock, queued, until } from '../testdb
 let e: Env
 let ceo: Session
 let agent: { tokenId: string; token: string }
+let projectId: string
 let mcpUrl: string
 const tools = TOOLS as unknown as ToolDef[]
 const toolCount = tools.length
@@ -59,6 +60,9 @@ beforeAll(async () => {
   const grant = { scopes: ['read', 'write:docs'], projects: ['*'], ttlDays: 14 }
   const s = await e.signed(session, auth, { subjectType: 'token', subjectId: 'yaris', bind: grant })
   agent = (await e.req('POST', '/agents/yaris/tokens', { session, body: { ...grant, ...s } })).json() as typeof agent
+  const project = await e.req('POST', '/projects', { session, body: { code: 'YR', title: 'Yarış', startDate: '2026-01-01', targetDate: '2026-12-31' } })
+  expect(project.statusCode, project.body).toBe(201)
+  projectId = (project.json() as { id: string }).id
   await e.app.listen({ port: 0, host: '127.0.0.1' })
   mcpUrl = `http://127.0.0.1:${(e.app.server.address() as AddressInfo).port}/mcp`
   // `last_used_at` ve `last_seen_at` dakikada bir yazılır: kilit tutulurken senkron yazma kalmasın.
@@ -70,7 +74,7 @@ afterAll(async () => {
   await e.close()
 })
 beforeEach(() => {
-  e.db.exec("DELETE FROM t; DELETE FROM system_flag WHERE key = 'maintenance'; UPDATE agent_token SET revoked_at = NULL, revoked_reason = NULL; UPDATE agent SET paused_at = NULL; UPDATE session SET revoked_at = NULL")
+  e.db.exec("DELETE FROM glossary_term; DELETE FROM t; DELETE FROM system_flag WHERE key = 'maintenance'; UPDATE agent_token SET revoked_at = NULL, revoked_reason = NULL; UPDATE agent SET paused_at = NULL; UPDATE session SET revoked_at = NULL")
 })
 
 const MAINTENANCE = "INSERT INTO system_flag (key, value, updated_at) VALUES ('maintenance', '1', '2026-01-01')"
@@ -78,13 +82,13 @@ const REVOKE = "UPDATE agent_token SET revoked_at = '2026-01-01', revoked_reason
 const PAUSE = "UPDATE agent SET paused_at = '2026-01-01' WHERE id = 'yaris'"
 
 /** İstek sıradayken `sql` COMMIT olur, sonra sıra açılır. */
-async function whileQueued<T>(sql: string, send: () => Promise<T>): Promise<T> {
+async function whileQueued<T>(sql: string | null, send: () => Promise<T>, waiting = 1): Promise<T> {
   const lock = holdLock(e.path)
   try {
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = send()
-    await until(() => queued(e.adb) === 1, 4_000)
-    expect(lock.sql(sql)).toBeGreaterThan(0)
+    await until(() => queued(e.adb) === waiting, 4_000)
+    if (sql !== null) expect(lock.sql(sql)).toBeGreaterThan(0)
     lock.release()
     return await p
   } catch (error) {
@@ -161,5 +165,39 @@ describe('Y13: sırada beklerken', () => {
     expect(r.body).toContain('write_busy')
     expect(r.body).toContain('"status":503')
     expect(rows()).toEqual([])
+  })
+})
+
+// Aynı kol gerçek bir modülün ucunda (spec-0031 T1d-3): `POST /glossary`.
+describe('Y13: POST /glossary', () => {
+  const terms = () => (e.db.prepare('SELECT count(*) n FROM glossary_term').get() as { n: number }).n
+  const addTerm = (headers: Record<string, string> = {}) => () => e.req('POST', '/glossary', { headers: { ...bearer(), ...headers }, body: { projectId, term: 'Pano', definition: 'x' } })
+  const asSession = () => e.req('POST', '/glossary', { session: ceo, body: { projectId, term: 'Pano', definition: 'x' } })
+
+  it.each([
+    ['token iptali', REVOKE, addTerm(), 401, 'unauthenticated'],
+    ['oturum iptali', "UPDATE session SET revoked_at = '2026-01-01'", asSession, 401, 'unauthenticated'],
+    ['ajan duraklatma', PAUSE, addTerm(), 401, 'unauthenticated'],
+    ['bakım', MAINTENANCE, addTerm(), 503, 'maintenance'],
+  ] as const)('%s: 0 terim ve bir ret kaydı', async (_n, sql, send, status, code) => {
+    const before = denied()
+    const r = await whileQueued(sql, send)
+    expect([r.statusCode, (r.json() as { code: string }).code]).toEqual([status, code])
+    expect(terms()).toBe(0)
+    expect(denied()).toBe(before + 1)
+  })
+
+  it('aynı terimi paralel ekleme: 1 başarı, 1 duplicate, 1 satır', async () => {
+    const rs = await whileQueued(null, () => Promise.all([addTerm()(), asSession()]), 2)
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([201, 422])
+    expect(rs.find((r) => r.statusCode === 422)!.body).toContain('duplicate')
+    expect(terms()).toBe(1)
+  })
+
+  it('aynı Idempotency-Key ile paralel iki istek: 1 satır', async () => {
+    const send = addTerm({ 'idempotency-key': 'glossary-yaris-0001' })
+    const rs = await whileQueued(null, () => Promise.all([send(), send()]), 2)
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([201, 409])
+    expect(terms()).toBe(1)
   })
 })

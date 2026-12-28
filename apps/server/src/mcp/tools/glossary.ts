@@ -27,8 +27,8 @@ export const listGlossary = defineTool({
   recordType: 'glossary_term',
   write: false,
   recordId: (i) => i.project ?? 'n/a',
-  handler: ({ principal, services }, input) => {
-    const items = services.glossary.list(principal, { ...(input.project ? { project: input.project } : {}), ...(input.q ? { q: input.q } : {}), limit: input.limit ?? 300 })
+  handler: async ({ principal, services }, input) => {
+    const items = await services.glossary.list(principal, { ...(input.project ? { project: input.project } : {}), ...(input.q ? { q: input.q } : {}), limit: input.limit ?? 300 })
     return {
       value: {
         items: items.map((t) => ({ id: t.id, projectId: t.projectId, term: t.term, links: t.links, updatedAt: t.updatedAt, untrusted: { definition: t.definition, aliases: t.aliases } })),

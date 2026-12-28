@@ -13,19 +13,19 @@ export function registerGlossaryRoutes(app: FastifyInstance, deps: ApiDeps): voi
 
   app.get('/glossary', { config: READ('glossary_term') }, async (request, reply) => {
     reply.header('cache-control', 'no-store')
-    return { items: glossary.list(principalOf(request), parse(ListGlossaryQuery, request.query)) }
+    return { items: await glossary.list(principalOf(request), parse(ListGlossaryQuery, request.query)) }
   })
 
   app.post('/glossary', { config: { action: 'addGlossaryTerm', recordType: 'glossary_term', idem: 'optional' } }, async (request, reply) => {
-    return reply.code(201).send(audited(reply, glossary.add(writeCtx(request), parse(CreateGlossaryTermInput, request.body))))
+    return reply.code(201).send(audited(reply, await glossary.add(writeCtx(request), parse(CreateGlossaryTermInput, request.body))))
   })
 
   app.patch(`/glossary/:id(${ULID})`, { config: { action: 'updateGlossaryTerm', recordType: 'glossary_term' } }, async (request, reply) => {
-    return audited(reply, glossary.patch(writeCtx(request), param(request), parse(GlossaryTermPatch, request.body)))
+    return audited(reply, await glossary.patch(writeCtx(request), param(request), parse(GlossaryTermPatch, request.body)))
   })
 
   app.delete(`/glossary/:id(${ULID})`, { config: { action: 'removeGlossaryTerm', recordType: 'glossary_term' } }, async (request, reply) => {
-    audited(reply, glossary.remove(writeCtx(request), param(request)))
+    audited(reply, await glossary.remove(writeCtx(request), param(request)))
     return reply.code(204).send()
   })
 }
