@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { DATA_SOURCE, repo, type Session } from '../repo'
+import { DATA_SOURCE, repo, type Result, type Session } from '../repo'
 import { keys } from './keys'
 
 export interface SessionState {
@@ -9,11 +9,11 @@ export interface SessionState {
   error?: string
   /** Giriş/kurulum sonrası oturumu yeniden okutur. */
   refresh: () => void
-  /** Çıkış: sunucu oturumunu kapatır ve önbelleği boşaltır. */
-  logout: () => Promise<void>
+  /** Çıkış: sunucu oturumunu kapatır ve önbelleği boşaltır. Başarısızsa oturum ve veri yerinde kalır. */
+  logout: () => Promise<Result<void>>
 }
 
-const MOCK: SessionState = { status: 'authenticated', session: { kind: 'ceo', customerView: false }, refresh: () => undefined, logout: async () => undefined }
+const MOCK: SessionState = { status: 'authenticated', session: { kind: 'ceo', customerView: false }, refresh: () => undefined, logout: async () => ({ ok: true, data: undefined }) }
 
 function useMockSession(): SessionState {
   return MOCK
@@ -36,9 +36,11 @@ function useHttpSession(): SessionState {
   })
   const refresh = useCallback(() => void qc.invalidateQueries({ queryKey: keys.me }), [qc])
   const logout = async () => {
-    await repo.auth.logout()
+    const r = await repo.auth.logout()
+    if (!r.ok && r.code !== 'unauthenticated') return r
     qc.removeQueries({ predicate: (x) => x.queryKey[0] !== keys.me[0] })
     qc.setQueryData(keys.me, null)
+    return { ok: true as const, data: undefined }
   }
   if (q.isPending) return { status: 'loading', session: null, refresh, logout }
   // Açık oturumdayken yeniden okuma hatası (ağ, 5xx) ekranı değiştirmez (spec-0025 REQ-15: anahtar ekranı kaybolmasın); 401 veri `null` yapar.

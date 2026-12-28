@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Bell, Compass, CircleHelp, ClipboardList, LogOut, Monitor, Moon, PanelLeft, Search, Settings, ShieldCheck, Sun, type LucideIcon } from 'lucide-react'
-import { Avatar, CountBadge, Menu, ScopePicker, Tooltip, cx, useFlagStore, type CountTone, type MenuItem } from '../ui'
+import { Avatar, CountBadge, Menu, ScopePicker, Tooltip, cx, pushFlag, useFlagStore, type CountTone, type MenuItem } from '../ui'
 import { useAllProjects, useCounts, useSession } from '../data'
 import { DATA_SOURCE } from '../repo'
 import { useScope, useScopedTo } from '../mocks/scope'
@@ -50,6 +50,11 @@ export function Topbar() {
   const ring = useFlagStore((s) => s.ringTick)
   const go = (p: string) => () => navigate(p)
   const startTour = useTour((s) => s.start)
+  const logout = async () => {
+    const r = await session.logout()
+    if (r.ok) navigate('/giris')
+    else pushFlag({ channel: 'hata', title: 'İşlem reddedildi', description: r.reason })
+  }
 
   const accountItems: MenuItem[] = [
     { type: 'custom', id: 'who', render: () => (
@@ -63,7 +68,7 @@ export function Topbar() {
     { type: 'separator', id: 's2' },
     { id: 'settings', label: 'Ayarlar', icon: Settings, onSelect: go('/ayarlar') },
     { id: 'tour', label: 'Başlangıç turunu başlat', icon: Compass, onSelect: startTour },
-    ...(DATA_SOURCE === 'http' ? ([{ type: 'separator', id: 's3' }, { id: 'logout', label: 'Çıkış yap', icon: LogOut, onSelect: () => void session.logout().then(() => navigate('/giris')) }] as MenuItem[]) : []),
+    ...(DATA_SOURCE === 'http' ? ([{ type: 'separator', id: 's3' }, { id: 'logout', label: 'Çıkış yap', icon: LogOut, onSelect: () => void logout() }] as MenuItem[]) : []),
   ]
 
   return (

@@ -79,4 +79,44 @@ describe('VITE_DATA_SOURCE=http uçtan uca', () => {
     await mount('/kurtarma')
     expect(await screen.findByRole('heading', { name: 'Parolamı unuttum' })).toBeTruthy()
   })
+
+  async function cikisYap() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Hesap CEO' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Çıkış yap' }))
+  }
+
+  it('çıkış başarılıysa giriş ekranı açılır', async () => {
+    signedIn = true
+    server.use(
+      http.post(`${B}/auth/logout`, () => {
+        signedIn = false
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await mount('/projeler')
+    await cikisYap()
+    expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
+  })
+
+  it('çıkış reddedilirse ekran ve oturum yerinde kalır, neden gösterilir; yeniden denenebilir', async () => {
+    signedIn = true
+    let down = true
+    const tokens: (string | null)[] = []
+    server.use(
+      http.get(`${B}/me`, () => HttpResponse.json({ kind: 'ceo', customerView: false, csrfToken: 'm'.repeat(32) })),
+      http.post(`${B}/auth/logout`, ({ request }) => {
+        tokens.push(request.headers.get('x-csrf-token'))
+        return down ? problemResponse(503, 'write_busy') : new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await mount('/projeler')
+    await cikisYap()
+    expect(await screen.findByText('İşlem reddedildi')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Projeler' })).toBeTruthy()
+    expect(screen.getByText('Sunucudan Gelen Proje')).toBeTruthy()
+    down = false
+    await cikisYap()
+    expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
+    expect(tokens).toEqual(['m'.repeat(32), 'm'.repeat(32)])
+  })
 })
