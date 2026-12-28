@@ -39,6 +39,9 @@ export async function until(ok: () => boolean, ms = 10_000): Promise<void> {
   }
 }
 
+/** Kurulumdan kalan çapa gönderimi bitsin: o da yazma sırasından geçer ve `queued` sayımına girerdi. */
+export const anchorsSpooled = (db: Db): Promise<void> => until(() => db.prepare("SELECT 1 FROM audit_anchor WHERE spooled_at IS NULL AND kind IN ('daily', 'sign')").get() === undefined)
+
 /** Başka süreç yerine geçen ikinci bağlantı: yazma kilidini tutar, istenirse o işlemde değişiklik yapıp bırakır. */
 export function holdLock(path: string): { sql: (sql: string, ...args: unknown[]) => number; release: () => void } {
   const other = openDatabase(path)

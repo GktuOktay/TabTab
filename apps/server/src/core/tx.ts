@@ -2,7 +2,7 @@ import type { Logger } from 'pino'
 import type { AuditInput, Principal } from '@tabtab/domain'
 import type { AuditService, SealedAudit } from '../audit/service.js'
 import { triggerAbortCode } from '../audit/service.js'
-import { DbLayerError, isOff, isThenable, openTransaction, type Authority } from '../db/async.js'
+import { asyncOf, DbLayerError, isOff, isThenable, openTransaction, type Authority, type TxOptions } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import type { EventService } from '../events/service.js'
 import { AppError } from '../http/problem.js'
@@ -48,6 +48,12 @@ export interface Tx {
   audit(entry: AuditEntry, opts?: { anchor?: boolean }): SealedAudit
   /** Savepoint içinde dener: hata olursa yalnız o kısım geri alınır (toplu işlemde kayıt başına sonuç). */
   attempt<R>(fn: () => R): { ok: true; value: R } | { ok: false; error: unknown }
+}
+
+export interface AsyncTx {
+  readonly ctx: WriteCtx
+  audit(entry: AuditEntry, opts?: { anchor?: boolean }): Promise<SealedAudit>
+  attempt<R>(fn: () => Promise<R>): Promise<{ ok: true; value: R } | { ok: false; error: unknown }>
 }
 
 export interface Written<T> {
@@ -181,6 +187,67 @@ export class Uow {
     } finally {
       st.frame = null
       st.depth = 0
+    }
+  }
+
+  private makeAsyncTx(ctx: WriteCtx, frame: Frame, aux: boolean): AsyncTx {
+    return {
+      ctx,
+      audit: async (entry, opts) => {
+        frame.touched.set(`${entry.recordType}:${entry.recordId}`, { type: entry.recordType, id: entry.recordId })
+        return (frame.last = await this.audit.appendAsync({ ...entry, principal: ctx.principal, requestId: ctx.requestId }, opts))
+      },
+      attempt: async (f) => {
+        try {
+          return { ok: true, value: await asyncOf(this.db).tx(f, { aux }) }
+        } catch (e) {
+          return { ok: false, error: this.translate(e) }
+        }
+      },
+    }
+  }
+
+  /**
+   * `write`'ın async ikizi. İç içe çağrı (async ya da senkron) aynı çerçeveyi paylaşır: denetim kimliği ve olaylar yalnız
+   * en dıştadır; olaylar COMMIT'ten sonra yayılır, geri almada düşer.
+   */
+  async writeAsync<T>(ctx: WriteCtx, fn: (tx: AsyncTx) => Promise<T>, opts: TxOptions = {}): Promise<Written<T>> {
+    const db = asyncOf(this.db)
+    const aux = opts.aux === true
+    try {
+      return await db.tx(async () => {
+        const st = this.state()
+        if (st.depth > 0) {
+          const frame = st.frame!
+          const lastBefore = frame.last
+          const touchedBefore = new Map(frame.touched)
+          try {
+            const value = await fn(this.makeAsyncTx(ctx, frame, aux))
+            return { value, auditId: frame.last ? frame.last.id : null }
+          } catch (e) {
+            frame.last = lastBefore
+            frame.touched.clear()
+            for (const [k, v] of touchedBefore) frame.touched.set(k, v)
+            throw e
+          }
+        }
+        const frame: Frame = { last: null, touched: new Map() }
+        st.frame = frame
+        st.depth = 1
+        try {
+          const value = await fn(this.makeAsyncTx(ctx, frame, aux))
+          if (this.events && frame.touched.size > 0) {
+            for (const t of frame.touched.values()) if (t.type !== 'message') await this.events.recordAsync({ type: 'record.changed', payload: { type: t.type, id: t.id } })
+            await this.events.recordAsync({ type: 'counter', visibility: 'customer' })
+          }
+          return { value, auditId: frame.last ? frame.last.id : null }
+        } finally {
+          st.frame = null
+          st.depth = 0
+        }
+      }, opts)
+    } catch (e) {
+      throw this.translate(e)
     }
   }
 

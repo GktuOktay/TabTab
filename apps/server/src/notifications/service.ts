@@ -1,5 +1,6 @@
 import type { Clock as DomainClock, IdGen, Principal, Visibility } from '@tabtab/domain'
-import { isProjectArchived, notArchivedSql } from '../core/scope.js'
+import { isProjectArchived, isProjectArchivedAsync, notArchivedSql } from '../core/scope.js'
+import { asyncOf, isThenable } from '../db/async.js'
 import type { Db } from '../db/connection.js'
 import { DEFAULT_NOTIFY_PREFS, decideDelivery, normalizePrefs } from '@tabtab/domain'
 import type { NotifyChannelId, NotifyPrefsValue } from '@tabtab/domain'
@@ -139,7 +140,23 @@ export interface ListOptions {
 }
 
 /** `named`: CEO tek proje adlandırdı (arşivli olabilir); sayaç o projeyi sayar (bildirim sayacıyla aynı kural, REQ-4). */
-export type CounterProvider = (principal: Principal, projectIds?: readonly string[], named?: boolean) => number
+export type CounterProvider = (principal: Principal, projectIds?: readonly string[], named?: boolean) => number | Promise<number>
+
+const noop = (): void => undefined
+
+const SELECT_PREFS = "SELECT prefs_json FROM notify_pref WHERE id = 'ceo'"
+const HIDE_NOTIFICATIONS = "UPDATE notification SET visibility = 'internal' WHERE record_type = ? AND record_id = ? AND visibility <> 'internal'"
+const INSERT_NOTIFICATION = `INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at, channel, badge, push, browser)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+function parsePrefs(found: unknown): NotifyPrefsValue {
+  if (!found) return DEFAULT_NOTIFY_PREFS
+  try {
+    return normalizePrefs(JSON.parse((found as { prefs_json: string }).prefs_json))
+  } catch {
+    return DEFAULT_NOTIFY_PREFS
+  }
+}
 
 export class NotificationService {
   private readonly counterProviders = new Map<'questions' | 'approvals' | 'expectations', CounterProvider>()
@@ -162,39 +179,62 @@ export class NotificationService {
     this.external = external
   }
 
-  /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
-  notify(input: NotifyInput): NotificationRow | null {
-    const def = NOTIFICATION_EVENTS[input.event]
+  private assertTitle(input: NotifyInput): void {
     if (input.title.trim().length === 0) throw new Error('notification title is required')
-    // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
-    if (input.projectId && isProjectArchived(this.db, input.projectId)) return null
+  }
+
+  private draft(input: NotifyInput, prefs: NotifyPrefsValue) {
+    const def = NOTIFICATION_EVENTS[input.event]
     const customer = !def.internalOnly && !input.internalTitle && input.record?.visibility === 'customer'
     const id = this.ids.next('nt')
     const at = this.clock.nowIso()
     const channel: NotifyChannelId = ('channel' in def ? def.channel : undefined) ?? channelOfKind(def.kind)
     // Teslim kararı yazım anında çözülür (tercih sonradan değişse de geçmiş kayıt değişmez). Acil geri alınamaz onay istisnası kural içinde.
-    const dec = decideDelivery(this.prefs(), { channel, projectId: input.projectId ?? null, urgentApproval: def.urgent && def.kind === 'onay', at: new Date(at) })
-    this.db
-      .prepare(
-        `INSERT INTO notification (id, kind, title, meta, project_id, record_type, record_id, to_path, tone, urgent, visibility, created_at, channel, badge, push, browser)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at, channel, dec.badge ? 1 : 0, dec.push ? 1 : 0, dec.browser ? 1 : 0)
+    const dec = decideDelivery(prefs, { channel, projectId: input.projectId ?? null, urgentApproval: def.urgent && def.kind === 'onay', at: new Date(at) })
+    const values = [id, def.kind, input.title, input.meta ?? '', input.projectId ?? null, input.record?.type ?? null, input.record?.id ?? null, input.toPath, def.tone, def.urgent ? 1 : 0, customer ? 'customer' : 'internal', at, channel, dec.badge ? 1 : 0, dec.push ? 1 : 0, dec.browser ? 1 : 0]
+    return { id, channel, dec, values }
+  }
+
+  private pushEvent(row: NotificationRow, channel: NotifyChannelId, browser: boolean) {
+    return { type: 'notification' as const, projectId: row.projectId, visibility: row.visibility, payload: { id: row.id, kind: row.kind, urgent: row.urgent, projectId: row.projectId, channel, browser } }
+  }
+
+  private enqueueExternal(row: NotificationRow, dec: ReturnType<typeof decideDelivery>): void {
+    if (dec.email || dec.ntfy) this.external?.enqueue({ id: row.id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
+  }
+
+  /** Bildirim üretir; çağıranın işleminde çalışabilir (eylemle birlikte commit/rollback). */
+  notify(input: NotifyInput): NotificationRow | null {
+    this.assertTitle(input)
+    // Arşivli proje için yeni bildirim üretilmez (REQ-16); arşivden çıkınca eski okunmamışlar zaten görünür olur.
+    if (input.projectId && isProjectArchived(this.db, input.projectId)) return null
+    const { id, channel, dec, values } = this.draft(input, this.prefs())
+    this.db.prepare(INSERT_NOTIFICATION).run(...values)
     const row = this.get(id)!
-    if (dec.push) this.events?.record({ type: 'notification', projectId: row.projectId, visibility: row.visibility, payload: { id, kind: row.kind, urgent: row.urgent, projectId: row.projectId, channel, browser: dec.browser } })
-    if (dec.email || dec.ntfy) this.external?.enqueue({ id, title: row.title, toPath: row.toPath, urgent: row.urgent }, { email: dec.email, ntfy: dec.ntfy })
+    if (dec.push) this.events?.record(this.pushEvent(row, channel, dec.browser))
+    this.enqueueExternal(row, dec)
     return row
+  }
+
+  /** Açık işlem varsa ona katılır (yardımcı `aux` işlem içinde de), yoksa satır, olay ve kuyruk tek işlemdedir. */
+  async notifyAsync(input: NotifyInput): Promise<NotificationRow | null> {
+    this.assertTitle(input)
+    const db = asyncOf(this.db)
+    const write = async (): Promise<NotificationRow | null> => {
+      if (input.projectId && (await isProjectArchivedAsync(db, input.projectId))) return null
+      const { id, channel, dec, values } = this.draft(input, parsePrefs(await db.get(SELECT_PREFS)))
+      await db.run(INSERT_NOTIFICATION, values)
+      const row = toRow((await db.get('SELECT * FROM notification WHERE id = ?', [id])) as Raw)
+      if (dec.push) await this.events?.recordAsync(this.pushEvent(row, channel, dec.browser))
+      this.enqueueExternal(row, dec)
+      return row
+    }
+    return db.inTx() ? write() : db.tx(write)
   }
 
   /** CEO bildirim tercihleri (tek satır); yoksa ya da bozuksa varsayılan. */
   prefs(): NotifyPrefsValue {
-    const r = this.db.prepare("SELECT prefs_json FROM notify_pref WHERE id = 'ceo'").get() as { prefs_json: string } | undefined
-    if (!r) return DEFAULT_NOTIFY_PREFS
-    try {
-      return normalizePrefs(JSON.parse(r.prefs_json))
-    } catch {
-      return DEFAULT_NOTIFY_PREFS
-    }
+    return parsePrefs(this.db.prepare(SELECT_PREFS).get())
   }
 
   savePrefs(prefs: NotifyPrefsValue): void {
@@ -246,10 +286,20 @@ export class NotificationService {
     return (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE ${where.join(' AND ')}`).get(...params) as { c: number }).c
   }
 
+  private readQuery(recordType: string, recordId: string, kinds: readonly NotificationKind[] | undefined): { sql: string; params: string[] } {
+    const k = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(',')})` : ''
+    return { sql: `UPDATE notification SET read_at = ? WHERE record_type = ? AND record_id = ? AND read_at IS NULL${k}`, params: [this.clock.nowIso(), recordType, recordId, ...(kinds ?? [])] }
+  }
+
   /** Bir kayda bağlı okunmamış bildirimleri okundu yapar (soru cevaplanınca, beklenen kapanınca; sistem eylemi). */
   markRecordRead(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): number {
-    const k = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(',')})` : ''
-    return this.db.prepare(`UPDATE notification SET read_at = ? WHERE record_type = ? AND record_id = ? AND read_at IS NULL${k}`).run(this.clock.nowIso(), recordType, recordId, ...(kinds ?? [])).changes
+    const q = this.readQuery(recordType, recordId, kinds)
+    return this.db.prepare(q.sql).run(...q.params).changes
+  }
+
+  async markRecordReadAsync(recordType: string, recordId: string, kinds?: readonly NotificationKind[]): Promise<number> {
+    const q = this.readQuery(recordType, recordId, kinds)
+    return (await asyncOf(this.db).run(q.sql, q.params)).changes
   }
 
   /** Okundu işaretler; yalnız principal'a görünen satırlar etkilenir. `ids` yoksa görünenlerin tümü. Etkilenen sayıyı döner. */
@@ -270,15 +320,36 @@ export class NotificationService {
     return this.db.prepare(`UPDATE notification SET read_at = ? WHERE ${where.join(' AND ')}`).run(...params).changes
   }
 
-  /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
-  counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
+  private unreadQuery(principal: Principal, projectIds: readonly string[] | undefined): { named: boolean; unread: { sql: string; params: string[] } | null } {
     // CEO tek proje adlandırdıysa (arşivli olabilir) sayaç onu gösterir; çok projeli süzgeç ve müşteri görünümü gizler (REQ-4).
     const named = principal.kind === 'ceo' && principal.customerView !== true && projectIds?.length === 1
     const vis = visibleClause(principal, named ? 'show' : 'hide')
     const proj = projectIds ? (projectIds.length ? { sql: ` AND project_id IN (${projectIds.map(() => '?').join(',')})`, params: [...projectIds] } : { sql: ' AND 0 = 1', params: [] }) : { sql: '', params: [] as string[] }
-    const unread = vis ? (this.db.prepare(`SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND badge = 1 AND ${vis.sql}${proj.sql}`).get(...vis.params, ...proj.params) as { c: number }).c : 0
-    const p = (k: 'questions' | 'approvals' | 'expectations'): number => this.counterProviders.get(k)?.(principal, projectIds, named) ?? 0
-    return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: unread }
+    return { named, unread: vis ? { sql: `SELECT COUNT(*) AS c FROM notification WHERE read_at IS NULL AND badge = 1 AND ${vis.sql}${proj.sql}`, params: [...vis.params, ...proj.params] } : null }
+  }
+
+  /** `GET /counters` gövdesi (§8.2): `notifications` okunmamış sayısı (görünürlüğe göre); diğerleri ilgili servisin sağlayıcısından (T-18+). */
+  counters(principal: Principal, projectIds?: readonly string[]): { questions: number; approvals: number; expectations: number; notifications: number } {
+    const { named, unread } = this.unreadQuery(principal, projectIds)
+    const count = unread ? (this.db.prepare(unread.sql).get(...unread.params) as { c: number }).c : 0
+    const p = (k: 'questions' | 'approvals' | 'expectations'): number => {
+      // eslint-disable-next-line tabtab/promise-handled -- sağlayıcı senkron da olabilir; söz dönerse aşağıda reddedilir
+      const v = this.counterProviders.get(k)?.(principal, projectIds, named) ?? 0
+      if (!isThenable(v)) return v
+      v.then(noop, noop)
+      throw new Error(`counter provider '${k}' is async; use countersAsync`)
+    }
+    return { questions: p('questions'), approvals: p('approvals'), expectations: p('expectations'), notifications: count }
+  }
+
+  async countersAsync(principal: Principal, projectIds?: readonly string[]): Promise<{ questions: number; approvals: number; expectations: number; notifications: number }> {
+    const { named, unread } = this.unreadQuery(principal, projectIds)
+    const db = asyncOf(this.db)
+    return db.readTx(async () => {
+      const count = unread ? ((await db.get(unread.sql, unread.params)) as { c: number }).c : 0
+      const p = async (k: 'questions' | 'approvals' | 'expectations'): Promise<number> => (await this.counterProviders.get(k)?.(principal, projectIds, named)) ?? 0
+      return { questions: await p('questions'), approvals: await p('approvals'), expectations: await p('expectations'), notifications: count }
+    })
   }
 
   registerCounter(key: 'questions' | 'approvals' | 'expectations', fn: CounterProvider): void {
@@ -292,6 +363,11 @@ export class NotificationService {
    */
   syncVisibility(recordType: string, recordId: string, visibility: Visibility): number {
     if (visibility !== 'internal') return 0
-    return this.db.prepare("UPDATE notification SET visibility = 'internal' WHERE record_type = ? AND record_id = ? AND visibility <> 'internal'").run(recordType, recordId).changes
+    return this.db.prepare(HIDE_NOTIFICATIONS).run(recordType, recordId).changes
+  }
+
+  async syncVisibilityAsync(recordType: string, recordId: string, visibility: Visibility): Promise<number> {
+    if (visibility !== 'internal') return 0
+    return (await asyncOf(this.db).run(HIDE_NOTIFICATIONS, [recordType, recordId])).changes
   }
 }
