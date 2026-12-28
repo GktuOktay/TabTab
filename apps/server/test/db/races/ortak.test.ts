@@ -141,7 +141,7 @@ describe('çekirdek ikizleri', () => {
     spool = new MemoryAnchorSpool()
     audit = new AuditService({ db: t.db, clock, ids, spool })
     events = new EventService(t.db, clock, ids)
-    uow = new Uow(t.db, audit, memoryLogger().logger, events)
+    uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
     events.subscribe((ev) => seen.push(ev))
     t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
@@ -170,7 +170,7 @@ describe('çekirdek ikizleri', () => {
       const failed = await tx.attempt(async () => { await t.adb.run("INSERT INTO t (v) VALUES ('geri')"); throw boom })
       expect(failed).toEqual({ ok: false, error: boom })
       await expect(uow.writeAsync(ctx, async (inner) => { await inner.audit(entry('iç')); throw boom })).rejects.toBe(boom)
-      uow.write(ctx, (inner) => inner.audit(entry('senkron')))
+      await uow.writeAsync(ctx, (inner) => inner.audit(entry('senkron')))
       await tx.audit(entry('dış'))
     }))
     function count(table: string): number {

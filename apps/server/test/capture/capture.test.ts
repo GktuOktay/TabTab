@@ -8,6 +8,7 @@ import { FakeGitExecutor, GitCliReader } from '../../src/git/cli.js'
 import { git } from '../git/helpers.js'
 import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem } from '../work/env.js'
+import type { AsyncTx } from '../../src/core/tx.js'
 
 let m: McpEnv
 afterEach(async () => m?.close())
@@ -192,60 +193,68 @@ describe('WP-10 MCP: create_project (onaylı), create_document, create_expectati
 
 /* ===================== Delta 2: iç içe Uow (SAVEPOINT) ===================== */
 
-describe('Uow.write iç içe (SAVEPOINT)', () => {
+describe('Uow.writeAsync iç içe (SAVEPOINT)', () => {
   const sys = { principal: { kind: 'system', job: 'tx-test' } as const, requestId: null }
   const entry = (id: string) => ({ action: 'createProject' as const, recordType: 'project_request', recordId: id, summary: `s-${id}` })
+  const write = <T>(fn: (tx: AsyncTx) => Promise<T>) => asSystem(() => m.env.services.uow.writeAsync(sys, fn))
+  const dispatched = () => {
+    const seen: string[] = []
+    m.env.services.events.subscribe((e) => seen.push(e.type))
+    return seen
+  }
   const rows = () => m.env.auditRows("record_type = 'project_request'")
 
   it('en dıştaki davranış aynı: bir işlem, bir denetim satırı, auditId döner; hata ROLLBACK eder ve fırlatır', async () => {
     m = await mcpEnv()
-    const w = m.env.services.uow.write(sys, (tx) => tx.audit(entry('a')).id)
+    const w = await write(async (tx) => (await tx.audit(entry('a'))).id)
     expect(w.auditId).toBe(w.value)
     expect(rows()).toHaveLength(1)
-    expect(() => m.env.services.uow.write(sys, (tx) => { tx.audit(entry('b')); throw new Error('boom') })).toThrow('boom')
+    await expect(write(async (tx) => { await tx.audit(entry('b')); throw new Error('boom') })).rejects.toThrow('boom')
     expect(rows()).toHaveLength(1)
     expect(m.env.db.inTransaction).toBe(false)
-    expect(m.env.services.uow.write(sys, () => 1).auditId).toBeNull()
+    expect((await write(async () => 1)).auditId).toBeNull()
   })
 
   it('iç başarılı: tek COMMIT, olay dağıtımı (flush) yalnız en dışta, auditId son satır', async () => {
     m = await mcpEnv()
-    const flush = vi.spyOn(m.env.services.events, 'flush')
-    const w = m.env.services.uow.write(sys, (tx) => {
-      tx.audit(entry('a'))
-      return m.env.services.uow.write(sys, (t2) => t2.audit(entry('b')).id)
+    const seen = dispatched()
+    const w = await write(async (tx) => {
+      await tx.audit(entry('a'))
+      const inner = await m.env.services.uow.writeAsync(sys, async (t2) => (await t2.audit(entry('b'))).id)
+      expect(seen).toEqual([])
+      return inner
     })
     expect(rows()).toHaveLength(2)
     expect(w.auditId).toBe(w.value.value)
-    expect(flush).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual(['record.changed', 'record.changed', 'counter'])
     expect(m.env.db.inTransaction).toBe(false)
   })
 
   it('iç hata dışta yakalanırsa yalnız iç kısım geri alınır; dış devam eder ve işlenir', async () => {
     m = await mcpEnv()
-    const flush = vi.spyOn(m.env.services.events, 'flush')
-    m.env.services.uow.write(sys, (tx) => {
-      tx.audit(entry('outer-1'))
-      expect(() => m.env.services.uow.write(sys, (t2) => { t2.audit(entry('inner')); throw new Error('inner-fail') })).toThrow('inner-fail')
-      tx.audit(entry('outer-2'))
+    const seen = dispatched()
+    await write(async (tx) => {
+      await tx.audit(entry('outer-1'))
+      await expect(m.env.services.uow.writeAsync(sys, async (t2) => { await t2.audit(entry('inner')); throw new Error('inner-fail') })).rejects.toThrow('inner-fail')
+      await tx.audit(entry('outer-2'))
     })
     expect(rows().map((r) => (r as { record_id: string }).record_id).sort()).toEqual(['outer-1', 'outer-2'])
-    expect(flush).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual(['record.changed', 'record.changed', 'counter'])
     expect(m.env.db.inTransaction).toBe(false)
   })
 
   it('iç hata dışta yakalanmazsa tamamı geri alınır, olay dağıtılmaz', async () => {
     m = await mcpEnv()
-    const flush = vi.spyOn(m.env.services.events, 'flush')
-    expect(() => m.env.services.uow.write(sys, (tx) => {
-      tx.audit(entry('outer'))
-      m.env.services.uow.write(sys, (t2) => { t2.audit(entry('inner')); throw new Error('inner-fail') })
-    })).toThrow('inner-fail')
+    const seen = dispatched()
+    await expect(write(async (tx) => {
+      await tx.audit(entry('outer'))
+      await m.env.services.uow.writeAsync(sys, async (t2) => { await t2.audit(entry('inner')); throw new Error('inner-fail') })
+    })).rejects.toThrow('inner-fail')
     expect(rows()).toHaveLength(0)
-    expect(flush).not.toHaveBeenCalled()
+    expect(seen).toEqual([])
     expect(m.env.db.inTransaction).toBe(false)
     // sonraki yazma temiz çalışır (derinlik sıfırlandı)
-    m.env.services.uow.write(sys, (tx) => tx.audit(entry('after')))
+    await write((tx) => tx.audit(entry('after')))
     expect(rows()).toHaveLength(1)
   })
 })

@@ -220,13 +220,13 @@ describe('bozuk çerçeve', () => {
 })
 
 describe('Uow köprüde', () => {
-  const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['write']>[0]
+  const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['writeAsync']>[0]
   function uowEnv() {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => 0)
     const events = new EventService(t.db, clock, ids)
     const audit = new AuditService({ db: t.db, clock, ids, spool: new MemoryAnchorSpool() })
-    return { events, uow: new Uow(t.db, audit, memoryLogger().logger, events) }
+    return { events, uow: new Uow(t.adb, audit, memoryLogger().logger, events) }
   }
   const sync = (v: string) => t.db.prepare('INSERT INTO t (v) VALUES (?)').run(v)
 
@@ -235,12 +235,12 @@ describe('Uow köprüde', () => {
     await sys(() =>
       adb.tx(async () => {
         await add('a')
-        uow.write(ctx, (tx) => {
+        await uow.writeAsync(ctx, async (tx) => {
           sync('b')
-          expect(tx.attempt(() => sync('b')).ok).toBe(false)
-          uow.write(ctx, () => sync('c'))
+          expect((await tx.attempt(async () => sync('b'))).ok).toBe(false)
+          await uow.writeAsync(ctx, async () => sync('c'))
         })
-        expect(() => uow.write(ctx, () => { sync('d'); throw new Error('iç') })).toThrow('iç')
+        await expect(uow.writeAsync(ctx, async () => { sync('d'); throw new Error('iç') })).rejects.toThrow('iç')
         await add('e')
       }),
     )
@@ -251,11 +251,11 @@ describe('Uow köprüde', () => {
     const { uow, events } = uowEnv()
     const seen: boolean[] = []
     events.subscribe(() => seen.push(t.db.inTransaction))
-    const record = () => uow.write(ctx, () => { events.record({ type: 'issue.updated' } as Parameters<EventService['record']>[0]) })
-    await sys(() => adb.tx(async () => { record(); await add('a'); expect(seen).toEqual([]) }))
+    const record = () => uow.writeAsync(ctx, async () => { await events.recordAsync({ type: 'issue.updated' } as Parameters<EventService['record']>[0]) })
+    await sys(() => adb.tx(async () => { await record(); await add('a'); expect(seen).toEqual([]) }))
     expect(seen).toEqual([false])
-    await expect(sys(() => adb.tx(async () => { record(); throw new Error('x') }))).rejects.toThrow('x')
-    record()
+    await expect(sys(() => adb.tx(async () => { await record(); throw new Error('x') }))).rejects.toThrow('x')
+    await sys(record)
     expect(seen).toEqual([false, false])
   })
 })

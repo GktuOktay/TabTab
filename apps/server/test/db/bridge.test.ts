@@ -19,7 +19,7 @@ function sys(fn: () => unknown): unknown {
   return runInContext({ kind: 'system', name: 'test' }, fn)
 }
 const code = (c: string) => expect.objectContaining({ code: c })
-const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['write']>[0]
+const ctx = { principal: { kind: 'ceo', name: 'CEO' }, via: 'cli' } as unknown as Parameters<Uow['writeAsync']>[0]
 
 const open: Array<() => void> = []
 afterEach(() => { while (open.length) open.pop()!() })
@@ -35,7 +35,7 @@ function env(test: AsyncDbTestOptions = {}) {
   return {
     ...t,
     events,
-    uow: new Uow(t.db, audit, memoryLogger().logger, events),
+    uow: new Uow(t.adb, audit, memoryLogger().logger, events),
     add: (v: string) => t.adb.run('INSERT INTO t (v) VALUES (?)', [v]),
     sync: (v: string) => t.db.prepare('INSERT INTO t (v) VALUES (?)').run(v),
     rows: () => (t.db.prepare('SELECT v FROM t ORDER BY id').all() as Array<{ v: string }>).map((r) => r.v),
@@ -66,12 +66,12 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
     await expect(sys(() => e.adb.tx(async () => { await e.add('a'); await new Promise((r) => setTimeout(r, 5)) }))).rejects.toEqual(code('tx_crossed'))
     expect(e.rows()).toEqual([])
   },
-  // Senkron `Uow` ve `db.transaction` açık async işleme katılır.
+  // `Uow`, `db.transaction` ve çıplak `BEGIN` açık async işleme katılır.
   K4: async (e) => {
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = sys(() => e.adb.tx(async () => {
       await e.add('a')
-      e.uow.write(ctx, () => e.sync('b'))
+      await e.uow.writeAsync(ctx, async () => e.sync('b'))
       e.db.transaction(() => e.sync('c')).immediate()
       e.db.exec('BEGIN IMMEDIATE')
       e.sync('d')
@@ -80,10 +80,10 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
     await expect(p).resolves.toBeUndefined()
     expect(e.rows()).toEqual(['a', 'b', 'c'])
   },
-  // Senkron `Uow`'a verilen async geri çağrı yazmadan önce reddedilir.
+  // `writeAsync`'e verilen Promise dönmeyen geri çağrı reddedilir, hiçbir şey yazılmaz.
   K5: async (e) => {
-    const wrong = e.uow.write as unknown as (c: typeof ctx, fn: () => Promise<void>) => unknown
-    expect(() => wrong.call(e.uow, ctx, async () => { e.sync('a') })).toThrow(code('async_callback'))
+    const wrong = e.uow.writeAsync.bind(e.uow) as unknown as (c: typeof ctx, fn: () => void) => Promise<unknown>
+    await expect(sys(() => wrong(ctx, () => { e.sync('a') }))).rejects.toEqual(code('sync_callback'))
     expect(e.rows()).toEqual([])
   },
   // Abone, yayanın akışını ve işlemini devralmaz; yayın en dış COMMIT'ten sonradır.

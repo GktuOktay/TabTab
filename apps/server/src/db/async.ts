@@ -31,6 +31,9 @@ export interface AsyncDb {
   tx<R>(fn: () => Promise<R>, opts?: TxOptions): Promise<R>
   readTx<R>(fn: () => Promise<R>): Promise<R>
   inTx(): boolean
+  /** Bu akışın açık işleminin kimliği (`Uow` çerçevesi işlem başınadır); işlem yoksa null. */
+  bridgedTx(): object | null
+  isOff(k: BridgeCondition): boolean
   /** Geri alınamaz dış etki gerçekleşti (push bitti, ileti gitti): ilk COMMIT gibi sayılır. */
   externalEffect(): void
   /** Bu akışta aux olmayan bir COMMIT ya da dış etki oldu mu. */
@@ -84,6 +87,7 @@ const MESSAGES = {
   external_in_tx: 'external call refused inside a transaction',
   queue_timeout: 'write queue wait timed out',
   async_callback: 'synchronous transaction callback returned a promise',
+  sync_callback: 'transaction callback did not return a promise',
 } as const
 export type DbLayerCode = keyof typeof MESSAGES
 
