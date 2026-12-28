@@ -154,13 +154,10 @@ describe('FileStore.releaseAsync (Y11)', () => {
     expect([store.has(SHA), errors.length]).toEqual([true, 1])
   })
 
-  it('`isUsed` veritabanı dışında bir şey beklerse işlem geri alınır ve sonradan da silinmez', async () => {
+  it('`isUsed` veritabanı dışında beklerse işlem yazma yerini tutar ve karar bitince silinir', async () => {
     await create()
-    let resumed = false
-    await release({ isUsed: async () => { await new Promise((r) => setImmediate(r)); resumed = true; return false } })
-    await until(() => resumed)
-    await new Promise((r) => setTimeout(r, 20))
-    expect([store.has(SHA), errors.length]).toEqual([true, 1])
+    await release({ isUsed: async () => { await new Promise((r) => setImmediate(r)); return false } })
+    expect([store.has(SHA), errors.length]).toEqual([false, 0])
   })
 
   it('açık işlem içinden çağrılırsa silmez (COMMIT edilmemiş görünüm)', async () => {

@@ -26,7 +26,9 @@ const mk = (opts?: Parameters<typeof tempDb>[0]) => {
 
 describe('T-7 pragma ve şema', () => {
   it('WAL, synchronous=FULL, foreign_keys, busy_timeout', () => {
-    const { db } = mk()
+    // Veri katmanı kendi yazma bağlantısında beklemeyi 0 yapar: açılış ayarı ayrı bir bağlantıda okunur.
+    const db = openDatabase(mk().path)
+    cleanups.push(() => db.close())
     expect(pragmaValue(db, 'journal_mode')).toBe('wal')
     expect(pragmaValue(db, 'synchronous')).toBe(2) // FULL
     expect(pragmaValue(db, 'foreign_keys')).toBe(1)

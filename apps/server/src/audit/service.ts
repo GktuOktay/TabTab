@@ -325,6 +325,11 @@ export class AuditService {
   }
 
   private scheduleFlush(): void {
+    // COMMIT'ten önce koşan gönderim satırı göremez; geri alınan işlemde kurulmaz.
+    if (!this.db.afterCommit(() => this.flushNextTurn())) this.flushNextTurn()
+  }
+
+  private flushNextTurn(): void {
     if (!this.spool || this.flushScheduled) return
     this.flushScheduled = true
     const tick = (): void => {

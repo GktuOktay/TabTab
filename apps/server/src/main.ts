@@ -54,9 +54,9 @@ async function main(): Promise<void> {
     db.close()
     process.exit(1)
   }
-  // Bağlantının tek örneği: `db` üstünde komut hazırlayan servislerden önce kurulur ki senkron yol da bekçiden geçsin.
-  const asyncDb = new SqliteAsyncDb(db, { logger })
+  // Veri katmanının tek örneği: `db` yazma bağlantısıdır, `readDb` işlem dışı okumanın salt okunur bağlantısıdır.
   const readDb = openDatabase(config.dbFile, { readonly: true, busyTimeoutMs: 200 })
+  const asyncDb = new SqliteAsyncDb(db, { logger, read: readDb })
   const ids = ulidIdGen(() => systemClock.now().getTime())
   const dclock = domainClock(systemClock)
   const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(config.anchorSpoolDir ? { spool: new FileAnchorSpool(config.anchorSpoolDir) } : {}) })
@@ -106,8 +106,7 @@ async function main(): Promise<void> {
   app.addHook('onClose', async () => {
     if (scheduleTimer) clearInterval(scheduleTimer)
     runner.stop()
-    services.external.stop()
-    await runner.idle()
+    await Promise.all([services.external.stop(), runner.idle()])
     while (scheduling) await new Promise((r) => setTimeout(r, 25))
     await asyncDb.close()
     readDb.close()

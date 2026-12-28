@@ -88,7 +88,7 @@ async function issueResetCode(config: ReturnType<typeof loadConfig>, logger: Ret
       const spool = config.anchorSpoolDir ? new FileAnchorSpool(config.anchorSpoolDir) : undefined
       const audit = new AuditService({ db: asyncDb, clock: dclock, ids, logger, ...(spool ? { spool } : {}) })
       const notifications = new NotificationService(asyncDb, dclock, ids)
-      const svc = new PasswordAuthService({ db: asyncDb, clock: dclock, audit, notifications, sessions: new SessionService(asyncDb, dclock, config.sessionIdleMs, db, logger) })
+      const svc = new PasswordAuthService({ db: asyncDb, clock: dclock, audit, notifications, sessions: new SessionService(asyncDb, dclock, config.sessionIdleMs, logger) })
       if (!(await svc.adminExists())) {
         console.error('Süper admin henüz oluşturulmadı; önce kurulum sihirbazından (/baslangic) oluşturun.')
         return 1

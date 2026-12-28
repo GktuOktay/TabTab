@@ -14,13 +14,13 @@ import { restoreBackup, type RestoreDeps, type RestoreResult, type RestoreStep }
 import { BackupService } from '../../src/backup/service.js'
 import { domainClock, systemClock } from '../../src/clock.js'
 import { openDatabase, type Db } from '../../src/db/connection.js'
-import { SqliteAsyncDb } from '../../src/db/async.js'
 import { migrate } from '../../src/db/migrate.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { runInline } from '../../src/jobs/worker.js'
 import { ZipReader, ZipWriter } from '../../src/transfer/zip.js'
 import { FakeAge } from './fake-age.js'
 import { inTx } from '../audit/helpers.js'
+import { testAdb } from '../db/testdb.js'
 
 // CB-5 (düşman arşivler), CB-6 (kesinti, kilit, artık WAL, bozuk canlı veritabanı), CB-7 (dosyasız/kısmi yedek). Uydurma veri.
 
@@ -55,7 +55,7 @@ function world() {
   }
   const write = async (n: number, tag = 's'): Promise<void> => {
     const db = openDatabase(p.db)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     try {
       const audit = new AuditService({ db: adb, clock: dclock, ids })
       await inTx(adb, async () => {

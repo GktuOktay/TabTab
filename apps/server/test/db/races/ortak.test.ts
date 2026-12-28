@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AuditService } from '../../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../../src/audit/anchor-spool.js'
@@ -13,11 +12,10 @@ import { ulidIdGen } from '../../../src/ids.js'
 import { NotificationService } from '../../../src/notifications/service.js'
 import { fakeClock, memoryLogger } from '../../helpers.js'
 import { identityEnv, type Env } from '../../auth/env.js'
-import { runInContext, type AsyncDbTestOptions } from '../../../src/db/async.js'
+import { runInContext } from '../../../src/db/async.js'
 import { addApiRoutes, anchorsSpooled, holdLock, queued, tempDb, until } from '../testdb.js'
 
 // Y1, REST yolu (spec-0031 Ek A): anahtar önce eklenir; kayıtlı yanıt yetki yeniden doğrulanmadan dönmez.
-// `DB_DELAY=on`: her komutun önüne gerçek bekleme girer. Senkron yol T6b'ye dek aynı bağlantıyı kullandığı için K2 ve K3 kapanır.
 
 let e: Env
 let agent: { token: string }
@@ -31,7 +29,6 @@ const codeOf = (r: { statusCode: number; json: () => unknown }) => [r.statusCode
 
 beforeAll(async () => {
   e = identityEnv()
-  if (process.env.DB_DELAY === 'on') Object.assign(Reflect.get(e.adb, 'test') as AsyncDbTestOptions, { off: ['K2', 'K3'], delay: () => sleep(1) })
   e.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   const config = { action: 'addGlossaryTerm', recordType: 'glossary_term', idem: 'optional' }
   addApiRoutes(e.app, [
@@ -140,7 +137,7 @@ describe('çekirdek ikizleri', () => {
     const ids = ulidIdGen(() => Date.parse('2026-11-18T10:00:00.000Z'))
     spool = new MemoryAnchorSpool()
     audit = new AuditService({ db: t.adb, clock, ids, spool })
-    events = new EventService(t.adb, clock, ids, t.db)
+    events = new EventService(t.adb, clock, ids)
     uow = new Uow(t.adb, audit, memoryLogger().logger, events)
     seen = []
     events.subscribe((ev) => seen.push(ev))
@@ -158,7 +155,15 @@ describe('çekirdek ikizleri', () => {
     expect(w.auditId).toBe((t.db.prepare('SELECT id FROM audit_event ORDER BY seq DESC').get() as { id: string }).id)
     expect(seen.map((ev) => ev.type)).toEqual(['record.changed', 'record.changed', 'counter'])
     await until(() => spool.entries.length === 1)
-    expect((await sys(() => events.sinceAsync(seen[0]!.id))).events.map((ev) => ev.id)).toEqual(seen.slice(1).map((ev) => ev.id))
+    expect((await sys(() => events.since(seen[0]!.id))).events.map((ev) => ev.id)).toEqual(seen.slice(1).map((ev) => ev.id))
+  })
+
+  it('çapa gönderimi COMMIT sonrasına kurulur: işlem çapadan sonra sürse de spool\'a gider', async () => {
+    await sys(() => uow.writeAsync({ principal: ceo, requestId: null }, async (tx) => {
+      await tx.audit(entry('a'), { anchor: true })
+      await new Promise((r) => setTimeout(r, 20))
+    }))
+    await until(() => spool.entries.length === 1, 2_000)
   })
 
   it('writeAsync: hata her şeyi ve olayları geri alır; attempt ve iç içe yazma yalnız kendi kısmını', async () => {

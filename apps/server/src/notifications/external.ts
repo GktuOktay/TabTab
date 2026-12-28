@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Logger } from 'pino'
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
-import type { Db } from '../db/connection.js'
+import { assertOutsideTx, runInContext, type AsyncDb } from '../db/async.js'
 import type { Config } from '../config.js'
 
 // Dış bildirim (WP-13 ek, CEO kararı): e-posta (SMTP) ve ntfy; ikisi de İSTEĞE BAĞLI. Yapılandırılmamışsa özellik görünmez/kapalıdır.
@@ -15,8 +15,10 @@ export const MAX_ATTEMPTS = 3
 const BACKOFF_MS = [60_000, 300_000] as const
 const DIGEST_MAX_ITEMS = 50
 const NTFY_BATCH = 20
+const TEST_TITLE = 'TabTab test bildirimi'
 
 export type ExternalTarget = 'email' | 'ntfy'
+export type TestIds = Partial<Record<ExternalTarget, string>>
 
 export interface EmailTarget {
   host: string
@@ -118,6 +120,7 @@ export function resolveTargets(c: Config['externalNotify']): ResolvedTargets {
 /** Gerçek aktarım: e-posta `nodemailer` (TLS zorunlu, sertifika doğrulaması açık), ntfy `fetch` (JSON yayın). */
 export class RealTransport implements ExternalTransport {
   async sendMail(t: Parameters<ExternalTransport['sendMail']>[0], m: MailMessage): Promise<void> {
+    assertOutsideTx('sendMail')
     const { createTransport } = await import('nodemailer')
     const tr = createTransport({
       host: t.host,
@@ -138,6 +141,7 @@ export class RealTransport implements ExternalTransport {
   }
 
   async sendNtfy(t: { url: string; topic: string; token?: string }, m: { title: string; message: string; click: string; priority: number }): Promise<void> {
+    assertOutsideTx('sendNtfy')
     const res = await fetch(t.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(t.token ? { authorization: `Bearer ${t.token}` } : {}) },
@@ -188,7 +192,7 @@ interface DeliveryRaw {
 }
 
 export interface ExternalDeps {
-  db: Db
+  db: AsyncDb
   clock: DomainClock
   ids: IdGen
   logger: Logger
@@ -201,7 +205,7 @@ export interface ExternalDeps {
 export class ExternalNotifier {
   private readonly targets: ResolvedTargets
   private readonly transport: ExternalTransport
-  private busy = false
+  private running: Promise<void> | null = null
   private timer: NodeJS.Timeout | undefined
 
   constructor(private readonly d: ExternalDeps) {
@@ -233,16 +237,14 @@ export class ExternalNotifier {
   }
 
   /** Bildirim yazımında çağrılır: tercih açık ve hedef yapılandırılmışsa `pending` satır açar. Asla fırlatmaz. */
-  enqueue(n: { id: string; title: string; toPath: string; urgent: boolean }, want: { email: boolean; ntfy: boolean }): void {
+  async enqueue(n: { id: string; title: string; toPath: string; urgent: boolean }, want: { email: boolean; ntfy: boolean }): Promise<void> {
     try {
       const now = this.d.clock.nowIso()
       const link = this.link(n.toPath)
       const title = cleanTitle(n.title, 200)
       for (const t of ['email', 'ntfy'] as const) {
         if (!want[t] || !this.targets[t]) continue
-        this.d.db
-          .prepare("INSERT INTO notify_delivery (id, target, kind, notification_id, title, link, urgent, state, attempts, next_attempt_at, created_at) VALUES (?, ?, 'notification', ?, ?, ?, ?, 'pending', 0, ?, ?)")
-          .run(this.d.ids.next('nd'), t, n.id, title, link, n.urgent ? 1 : 0, now, now)
+        await this.d.db.run("INSERT INTO notify_delivery (id, target, kind, notification_id, title, link, urgent, state, attempts, next_attempt_at, created_at) VALUES (?, ?, 'notification', ?, ?, ?, ?, 'pending', 0, ?, ?)", [this.d.ids.next('nd'), t, n.id, title, link, n.urgent ? 1 : 0, now, now])
       }
     } catch (err) {
       this.d.logger.warn({ err: this.redact(err, []) }, 'external notify enqueue failed')
@@ -264,53 +266,74 @@ export class ExternalNotifier {
     this.timer.unref()
   }
 
-  stop(): void {
+  /** Zamanlayıcıyı durdurur ve süren dağıtımın bitmesini bekler (kapanış). */
+  async stop(timeoutMs = 30_000): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    if (!this.running) return
+    let limit: NodeJS.Timeout | undefined
+    await Promise.race([this.running, new Promise<void>((resolve) => (limit = setTimeout(resolve, timeoutMs)))])
+    clearTimeout(limit)
   }
 
   /** Vadesi gelen teslimleri gönderir (e-posta özet, ntfy tek tek). Aynı anda tek çalışır. */
   async tick(): Promise<void> {
-    if (this.busy || !this.anyConfigured()) return
-    this.busy = true
+    if (this.running || !this.anyConfigured()) return
+    // eslint-disable-next-line tabtab/promise-handled -- süren tur saklanır: hemen altta beklenir, kapanış da bekler
+    this.running = runInContext({ kind: 'system', name: 'external' }, () => this.dispatch())
+    await this.running
+  }
+
+  private async dispatch(): Promise<void> {
     try {
       if (this.targets.email) await this.flushEmail(this.targets.email)
       if (this.targets.ntfy) await this.flushNtfy(this.targets.ntfy)
     } catch (err) {
       this.d.logger.error({ err: this.redact(err, []) }, 'external notify tick failed')
     } finally {
-      this.busy = false
+      this.running = null
     }
   }
 
-  private due(target: ExternalTarget, limit: number): DeliveryRaw[] {
-    return this.d.db
-      .prepare("SELECT * FROM notify_delivery WHERE state = 'pending' AND kind = 'notification' AND target = ? AND next_attempt_at <= ? ORDER BY created_at, id LIMIT ?")
-      .all(target, this.d.clock.nowIso(), limit) as DeliveryRaw[]
+  private async due(target: ExternalTarget, limit: number): Promise<DeliveryRaw[]> {
+    return (await this.d.db.all("SELECT * FROM notify_delivery WHERE state = 'pending' AND kind = 'notification' AND target = ? AND next_attempt_at <= ? ORDER BY created_at, id LIMIT ?", [target, this.d.clock.nowIso(), limit])) as DeliveryRaw[]
   }
 
-  private markSent(ids: string[], batchId: string): void {
+  /** Deneme sayısı yazma işleminde okunur; satır artık `pending` değilse null. */
+  private async pendingAttempts(id: string): Promise<number | null> {
+    return ((await this.d.db.get("SELECT attempts FROM notify_delivery WHERE id = ? AND state = 'pending'", [id])) as { attempts: number } | undefined)?.attempts ?? null
+  }
+
+  private async markSent(ids: string[], batchId: string): Promise<void> {
     const now = this.d.clock.nowIso()
-    const st = this.d.db.prepare("UPDATE notify_delivery SET state = 'sent', attempts = attempts + 1, sent_at = ?, batch_id = ?, last_error = NULL WHERE id = ?")
-    for (const id of ids) st.run(now, batchId, id)
+    await this.d.db.tx(async () => {
+      for (const id of ids) {
+        if ((await this.pendingAttempts(id)) === null) continue
+        await this.d.db.run("UPDATE notify_delivery SET state = 'sent', attempts = attempts + 1, sent_at = ?, batch_id = ?, last_error = NULL WHERE id = ?", [now, batchId, id])
+      }
+    })
   }
 
-  private markFailed(rows: DeliveryRaw[], error: string): void {
+  private async markFailed(rows: DeliveryRaw[], error: string): Promise<void> {
     const now = Date.parse(this.d.clock.nowIso())
-    const st = this.d.db.prepare('UPDATE notify_delivery SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?')
-    for (const r of rows) {
-      const attempts = r.attempts + 1
-      const final = attempts >= MAX_ATTEMPTS
-      const next = new Date(now + (BACKOFF_MS[attempts - 1] ?? BACKOFF_MS[BACKOFF_MS.length - 1]!)).toISOString()
-      st.run(final ? 'failed' : 'pending', attempts, next, error, r.id)
-    }
+    await this.d.db.tx(async () => {
+      for (const r of rows) {
+        const before = await this.pendingAttempts(r.id)
+        if (before === null) continue
+        const attempts = before + 1
+        const final = attempts >= MAX_ATTEMPTS
+        const next = new Date(now + (BACKOFF_MS[attempts - 1] ?? BACKOFF_MS[BACKOFF_MS.length - 1]!)).toISOString()
+        await this.d.db.run('UPDATE notify_delivery SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?', [final ? 'failed' : 'pending', attempts, next, error, r.id])
+      }
+    })
   }
 
   private async flushEmail(t: EmailTarget): Promise<void> {
-    const rows = this.due('email', DIGEST_MAX_ITEMS)
+    assertOutsideTx('flushEmail')
+    const rows = await this.due('email', DIGEST_MAX_ITEMS)
     if (rows.length === 0) return
     // En fazla 10 dakikada bir e-posta: son başarılı özetten beri pencere dolmadıysa bekler (satırlar birikir).
-    const last = (this.d.db.prepare("SELECT MAX(sent_at) AS s FROM notify_delivery WHERE target = 'email' AND kind = 'notification' AND state = 'sent'").get() as { s: string | null }).s
+    const last = ((await this.d.db.get("SELECT MAX(sent_at) AS s FROM notify_delivery WHERE target = 'email' AND kind = 'notification' AND state = 'sent'")) as { s: string | null }).s
     if (last !== null && Date.parse(this.d.clock.nowIso()) - Date.parse(last) < DIGEST_WINDOW_MS) return
     let pass: string | undefined
     try {
@@ -322,26 +345,27 @@ export class ExternalNotifier {
       void _pf
       void _ip
       await this.transport.sendMail({ ...base, ...(pass ? { pass } : {}) }, { from: t.from, to: t.to, subject, text })
-      this.markSent(rows.map((r) => r.id), this.d.ids.next('nb'))
+      await this.markSent(rows.map((r) => r.id), this.d.ids.next('nb'))
       this.d.logger.info({ target: 'email', count: rows.length }, 'external notify sent')
     } catch (err) {
       const e = this.redact(err, [pass, t.inlinePass])
-      this.markFailed(rows, e)
+      await this.markFailed(rows, e)
       this.d.logger.warn({ target: 'email', count: rows.length, error: e }, 'external notify failed')
     }
   }
 
   private async flushNtfy(t: NtfyTarget): Promise<void> {
-    const rows = this.due('ntfy', NTFY_BATCH)
+    assertOutsideTx('flushNtfy')
+    const rows = await this.due('ntfy', NTFY_BATCH)
     for (const r of rows) {
       let token: string | undefined
       try {
         token = this.secret(t.tokenFile)
         await this.transport.sendNtfy({ url: t.url, topic: t.topic, ...(token ? { token } : {}) }, { title: 'TabTab', message: r.title, click: r.link, priority: r.urgent === 1 ? 4 : 3 })
-        this.markSent([r.id], r.id)
+        await this.markSent([r.id], r.id)
       } catch (err) {
         const e = this.redact(err, [token])
-        this.markFailed([r], e)
+        await this.markFailed([r], e)
         this.d.logger.warn({ target: 'ntfy', error: e }, 'external notify failed')
       }
     }
@@ -349,8 +373,8 @@ export class ExternalNotifier {
 
   /* ---------- CEO: durum ve test ---------- */
 
-  status(): { email: { configured: boolean; to: string[] }; ntfy: { configured: boolean }; deliveries: DeliveryView[] } {
-    const rows = this.d.db.prepare('SELECT * FROM notify_delivery ORDER BY created_at DESC, id DESC LIMIT 30').all() as DeliveryRaw[]
+  async status(): Promise<{ email: { configured: boolean; to: string[] }; ntfy: { configured: boolean }; deliveries: DeliveryView[] }> {
+    const rows = (await this.d.db.all('SELECT * FROM notify_delivery ORDER BY created_at DESC, id DESC LIMIT 30')) as DeliveryRaw[]
     return {
       email: { configured: this.targets.email !== null, to: (this.targets.email?.to ?? []).map(maskAddr) },
       ntfy: { configured: this.targets.ntfy !== null },
@@ -359,29 +383,35 @@ export class ExternalNotifier {
   }
 
   /** Son test satırından beri geçen süreye göre kalan bekleme (sn); sınır yoksa 0. */
-  testRetryAfter(): number {
-    const r = this.d.db.prepare("SELECT MAX(created_at) AS c FROM notify_delivery WHERE kind = 'test'").get() as { c: string | null }
+  async testRetryAfter(): Promise<number> {
+    const r = (await this.d.db.get("SELECT MAX(created_at) AS c FROM notify_delivery WHERE kind = 'test'")) as { c: string | null }
     if (r.c === null) return 0
     const left = TEST_WINDOW_MS - (Date.parse(this.d.clock.nowIso()) - Date.parse(r.c))
     return left > 0 ? Math.ceil(left / 1000) : 0
   }
 
-  /** Yapılandırılmış her hedefe minimal test iletisi (tercihlerden ve sessiz saatten bağımsız). Tekrar denenmez. */
-  async runTest(): Promise<Array<{ target: ExternalTarget; ok: boolean; error: string | null }>> {
+  /** Yapılandırılmış her hedef için test satırı açar. Hız sınırı denetimiyle aynı işlemde çağrılır. */
+  async openTest(): Promise<TestIds> {
     const now = this.d.clock.nowIso()
-    const title = 'TabTab test bildirimi'
     const link = this.link('/')
-    const ids: Partial<Record<ExternalTarget, string>> = {}
-    // Satırlar gönderimden ÖNCE yazılır: eşzamanlı ikinci istek hız sınırına takılır.
+    const ids: TestIds = {}
     for (const t of ['email', 'ntfy'] as const) {
       if (!this.targets[t]) continue
       const id = this.d.ids.next('nd')
       ids[t] = id
-      this.d.db.prepare("INSERT INTO notify_delivery (id, target, kind, title, link, urgent, state, attempts, next_attempt_at, created_at) VALUES (?, ?, 'test', ?, ?, 0, 'pending', 0, ?, ?)").run(id, t, title, link, now, now)
+      await this.d.db.run("INSERT INTO notify_delivery (id, target, kind, title, link, urgent, state, attempts, next_attempt_at, created_at) VALUES (?, ?, 'test', ?, ?, 0, 'pending', 0, ?, ?)", [id, t, TEST_TITLE, link, now, now])
     }
+    return ids
+  }
+
+  /** `openTest` satırları COMMIT olduktan sonra gönderir (tercihlerden ve sessiz saatten bağımsız). Tekrar denenmez. */
+  async runTest(ids: TestIds): Promise<Array<{ target: ExternalTarget; ok: boolean; error: string | null }>> {
+    assertOutsideTx('runTest')
+    const title = TEST_TITLE
+    const link = this.link('/')
     const out: Array<{ target: ExternalTarget; ok: boolean; error: string | null }> = []
-    const done = (t: ExternalTarget, ok: boolean, error: string | null): void => {
-      this.d.db.prepare('UPDATE notify_delivery SET state = ?, attempts = 1, sent_at = ?, last_error = ? WHERE id = ?').run(ok ? 'sent' : 'failed', ok ? this.d.clock.nowIso() : null, error, ids[t]!)
+    const done = async (t: ExternalTarget, ok: boolean, error: string | null): Promise<void> => {
+      await this.d.db.tx(() => this.d.db.run("UPDATE notify_delivery SET state = ?, attempts = 1, sent_at = ?, last_error = ? WHERE id = ? AND state = 'pending'", [ok ? 'sent' : 'failed', ok ? this.d.clock.nowIso() : null, error, ids[t]!]), { cls: 'guvenlik' })
       out.push({ target: t, ok, error })
     }
     const em = this.targets.email
@@ -393,9 +423,9 @@ export class ExternalNotifier {
         void _pf
         void _ip
         await this.transport.sendMail({ ...base, ...(pass ? { pass } : {}) }, { from: em.from, to: em.to, subject: title, text: `- ${title}\n  ${link}\n` })
-        done('email', true, null)
+        await done('email', true, null)
       } catch (err) {
-        done('email', false, this.redact(err, [pass, em.inlinePass]))
+        await done('email', false, this.redact(err, [pass, em.inlinePass]))
       }
     }
     const nt = this.targets.ntfy
@@ -404,9 +434,9 @@ export class ExternalNotifier {
       try {
         token = this.secret(nt.tokenFile)
         await this.transport.sendNtfy({ url: nt.url, topic: nt.topic, ...(token ? { token } : {}) }, { title: 'TabTab', message: title, click: link, priority: 3 })
-        done('ntfy', true, null)
+        await done('ntfy', true, null)
       } catch (err) {
-        done('ntfy', false, this.redact(err, [token]))
+        await done('ntfy', false, this.redact(err, [token]))
       }
     }
     return out

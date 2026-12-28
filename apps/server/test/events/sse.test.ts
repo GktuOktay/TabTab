@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net'
 import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
+import { MAX_BUFFERED_EVENTS } from '../../src/events/routes.js'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
 
 // KA-39, KA-40, KA-41: gerçek dinleyen sunucuda SSE akışı.
@@ -200,6 +201,76 @@ describe('KA-41: eşzamanlı akış sınırı', () => {
     await Promise.all(streams.map((s) => s.end()))
     const t = Date.now() + 2000
     while (w.env.services.events.subscriberCount !== 0 && Date.now() < t) await new Promise((r) => setTimeout(r, 10))
+    expect(w.env.services.events.subscriberCount).toBe(0)
+  })
+})
+
+describe('AC-10: yeniden oynatma ve canlı akış arası', () => {
+  const record = () => asSystem(() => w.env.services.events.recordAsync({ type: 'counter' }))
+  const ids = (s: Sse): string[] => s.events.filter((f) => f.id).map((f) => f.id!)
+  const revoke = () => w.env.db.prepare('UPDATE session SET revoked_at = ?').run(new Date().toISOString())
+
+  /** Akış yeniden oynatma okumasının çevresinde `around` koşturulur. */
+  async function replay(around: (read: () => ReturnType<typeof w.env.services.events.since>) => ReturnType<typeof w.env.services.events.since>) {
+    const { cookie } = await setup()
+    const ev = w.env.services.events
+    const last = await record()
+    const since = ev.since.bind(ev)
+    ev.since = (id) => around(() => since(id))
+    return open({ ...cookie, 'last-event-id': last.id })
+  }
+
+  it('abonelik ile ilk okuma arasındaki ve okumadan sonraki olay bir kez gelir', async () => {
+    const made: string[] = []
+    const s = await replay(async (read) => {
+      made.push((await record()).id)
+      const r = await read()
+      made.push((await record()).id)
+      return r
+    })
+    await s.until(() => ids(s).length >= 2)
+    made.push((await record()).id)
+    await s.until(() => ids(s).includes(made.at(-1)!))
+    expect(ids(s)).toEqual(made)
+  })
+
+  it('iptal edilen oturumun akışı sonraki olaydan önce kapanır', async () => {
+    const { cookie } = await setup()
+    const s = await open(cookie)
+    await s.until((f) => f.some((x) => x.event === 'ready'))
+    revoke()
+    await record()
+    await s.end()
+    expect(ids(s)).toEqual([])
+    expect(w.env.services.events.subscriberCount).toBe(0)
+  })
+
+  it('oturum okuma sırasında iptal edilirse yeniden oynatılan olay da gitmez', async () => {
+    const s = await replay(async (read) => {
+      await record()
+      const r = await read()
+      revoke()
+      return r
+    })
+    await s.end()
+    expect(ids(s)).toEqual([])
+  })
+
+  it('bekleyen olay 500 sınırını aşınca akış kapanır', async () => {
+    const s = await replay(async (read) => {
+      const r = await read()
+      for (let i = 0; i <= MAX_BUFFERED_EVENTS; i++) await record()
+      return r
+    })
+    await s.end()
+    expect(ids(s)).toEqual([])
+    expect(w.env.services.events.subscriberCount).toBe(0)
+  })
+
+  it('yanıt devralındıktan sonraki hata akışı kapatır', async () => {
+    const s = await replay(() => Promise.reject(new Error('okunamadı')))
+    await s.end()
+    expect(s.closed).toBe(true)
     expect(w.env.services.events.subscriberCount).toBe(0)
   })
 })

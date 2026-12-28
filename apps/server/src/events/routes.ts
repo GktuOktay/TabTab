@@ -7,6 +7,8 @@ import { visibleToStream, type LiveEvent } from './service.js'
 // (`hijack`); oturum iptali ya da süre dolması bir sonraki olayda/kalp atışında akışı kapatır.
 
 export const MAX_STREAMS_PER_SESSION = 8
+/** Gönderilmeyi bekleyen en çok canlı olay; aşımda akış kapanır. */
+export const MAX_BUFFERED_EVENTS = 500
 const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/
 
 export function registerEventRoutes(app: FastifyInstance, deps: ApiDeps): void {
@@ -56,26 +58,57 @@ export function registerEventRoutes(app: FastifyInstance, deps: ApiDeps): void {
     }
     closers.add(close)
     raw.on('close', close)
+    const fail = (err: unknown): void => {
+      request.log.warn({ err }, 'event stream failed')
+      close()
+    }
 
-    const state = (): { valid: boolean; customerView: boolean } => sessions.streamState(sess.idHash)
-    const send = (e: LiveEvent): void => {
-      const st = state()
+    const send = async (e: LiveEvent): Promise<void> => {
+      const st = await sessions.streamState(sess.idHash)
+      if (closed) return
       if (!st.valid) return close()
       if (!visibleToStream(e, st.customerView)) return
       raw.write(`id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e.payload)}\n\n`)
     }
 
-    raw.write(`event: ready\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`)
-    if (lastRaw !== undefined) {
-      const r = lastId ? events.since(lastId) : { events: [], reset: true }
-      if (r.reset) raw.write('event: reset\ndata: {}\n\n')
-      else for (const e of r.events) send(e)
+    // Canlı olaylar tek kuyruktan sırayla gider; yeniden oynatma sürerken yalnız birikir.
+    const queue: LiveEvent[] = []
+    /** Yeniden oynatılan kimlikler: aynı olay kuyrukta da varsa bir kez gider. */
+    const replayed = new Set<string>()
+    let sending = true
+    const drain = async (): Promise<void> => {
+      sending = true
+      for (let e = queue.shift(); e && !closed; e = queue.shift()) if (!replayed.has(e.id)) await send(e)
+      sending = false
     }
-    unsub = events.subscribe(send)
-    timer = setInterval(() => {
-      if (!state().valid) return close()
-      raw.write(': hb\n\n')
-    }, events.heartbeatMs)
-    timer.unref()
+    try {
+      // Okumadan ÖNCE abone olunur: arada COMMIT olan olay kuyruğa düşer.
+      unsub = events.subscribe((e) => {
+        if (closed) return
+        if (queue.push(e) > MAX_BUFFERED_EVENTS) return close()
+        if (!sending) drain().catch(fail)
+      })
+      raw.write(`event: ready\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`)
+      if (lastRaw !== undefined) {
+        const r = lastId ? await events.since(lastId) : { events: [], reset: true }
+        if (r.reset) raw.write('event: reset\ndata: {}\n\n')
+        for (const e of r.events) {
+          if (closed) return
+          replayed.add(e.id)
+          await send(e)
+        }
+      }
+      await drain()
+      if (closed) return
+      timer = setInterval(() => {
+        sessions.streamState(sess.idHash).then((st) => {
+          if (!st.valid) close()
+          else if (!closed) raw.write(': hb\n\n')
+        }, fail)
+      }, events.heartbeatMs)
+      timer.unref()
+    } catch (err) {
+      fail(err)
+    }
   })
 }

@@ -163,7 +163,7 @@ export interface ServicesDeps {
 
 export function createServices(d: ServicesDeps): Services {
   const db = d.adb
-  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.db, d.logger)
+  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.logger)
   const challenges = new ChallengeService(db, d.clock)
   const codes = new EnrollCodeService(db, d.clock)
   const sign = new SignRegistry()
@@ -172,9 +172,9 @@ export function createServices(d: ServicesDeps): Services {
   const password = new PasswordAuthService({ db: db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
   const agents = new AgentService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(db)
-  const events = new EventService(db, d.clock, d.ids, d.db)
+  const events = new EventService(db, d.clock, d.ids)
   d.notifications.setEvents(events)
-  const external = new ExternalNotifier({ db: d.db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
+  const external = new ExternalNotifier({ db, clock: d.clock, ids: d.ids, logger: d.logger, config: d.config, ...(d.externalTransport ? { transport: d.externalTransport } : {}), ...(d.externalReadSecret ? { readSecret: d.externalReadSecret } : {}) })
   d.notifications.setExternal(external)
   const uow = new Uow(db, d.audit, d.logger, events)
   const work = { db: db, repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }

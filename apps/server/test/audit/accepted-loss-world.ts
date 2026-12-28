@@ -23,7 +23,7 @@ import { NotificationService } from '../../src/notifications/service.js'
 import { FakeAge } from '../jobs/fake-age.js'
 import { memoryLogger } from '../helpers.js'
 import { inTx, readTail } from './helpers.js'
-import { SqliteAsyncDb } from '../../src/db/async.js'
+import { testAdb } from '../db/testdb.js'
 
 // Kabul edilen kayıp testlerinin ortak dünyası: gerçek BackupService, restoreBackup, dosya spool'u ve GERÇEK toplayıcı betiği. Uydurma veri.
 
@@ -71,7 +71,7 @@ export function world() {
   const age = new FakeAge()
   const withDb = <T>(f: (db: Db, audit: AuditService) => T): T => {
     const db = openDatabase(p.db)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     try {
       return f(db, new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }))
     } finally {
@@ -83,7 +83,7 @@ export function world() {
   boot.close()
   const write = async (n: number, tag = 's'): Promise<void> => {
     const db = openDatabase(p.db)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     try {
       const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
       await inTx(adb, async () => {
@@ -95,7 +95,7 @@ export function world() {
   }
   const anchor = async (): Promise<void> => {
     const db = openDatabase(p.db)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     try {
       await asSystem(() => new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) }).periodicAnchor())
     } finally {
@@ -122,7 +122,7 @@ export function world() {
   /** Sunucunun doğrulama işi (gerçek JobRunner) + `/readyz` `auditChain`. */
   const check = async (job = JOB_AUDIT_FULL): Promise<{ job: string; ready: boolean }> => {
     const db = openDatabase(p.db)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     try {
       const audit = new AuditService({ db: adb, clock: dclock, ids, spool: new FileAnchorSpool(p.spool) })
       const r = new JobRunner({ db: adb, clock: systemClock, domainClock: dclock, ids, logger: memoryLogger().logger, notifications: new NotificationService(adb, dclock, ids), jobs: standardJobs({ dbPath: p.db, clock: systemClock, exec: runInline, audit, backup: null, anchorsDir: p.anchors, spoolDir: p.spool }) })

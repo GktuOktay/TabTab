@@ -41,7 +41,9 @@ async function setup() {
 function lockAtHooks(): void {
   const target = hooks()
   const real = target.runHooks.bind(target)
-  target.runHooks = (...a) => {
+  target.runHooks = async (...a) => {
+    // Ham kilit ancak sıra boşken alınır: açık bir yazma işlemiyle aynı anda istenirse olay döngüsü onu bitiremez.
+    await until(() => queued(w.env.adb) === 0)
     lock = holdLock(w.env.path)
     return real(...a)
   }

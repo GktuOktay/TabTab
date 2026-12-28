@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { asSystem } from '../helpers.js'
+import { tempDb } from './testdb.js'
 
 // Bağlantı kuralları (spec-0031 T6a, Ek H): async görünüm adları yoktur; senkron `.prepare(` ve çıplak `BEGIN` yalnız aşağıdaki yerlerdedir.
 
@@ -42,6 +44,7 @@ const WHOLE = new Set([
   'src/jobs/handlers.ts',
   'src/backup/archive.ts',
   'src/backup/loss.ts',
+  'src/backup/service.ts',
 ])
 
 /** Yalnız adı geçen işlevleri senkron kalan dosyalar. */
@@ -50,11 +53,28 @@ const PARTIAL = [
   'src/backup/restore.ts#lockAside',
   'src/backup/restore.ts#lockLive',
   'src/backup/restore.ts#snapshotLocked',
-  // T6b'de async olacak üç yer (akış ve dış bildirim).
-  'src/auth/sessions.ts#streamState',
-  'src/events/service.ts#since',
-  'src/notifications/external.ts',
 ]
+
+/** `openDatabase` ve `migrate` senkron kalır (Ek G): onları çağıran dosyalar. */
+const OPENERS = [
+  'src/backup/archive.ts',
+  'src/backup/restore.ts',
+  'src/cli.ts',
+  'src/cli/b3.ts',
+  'src/cli/transfer.ts',
+  'src/db/async.ts',
+  'src/db/ready.ts',
+  'src/jobs/handlers.ts',
+  'src/main.ts',
+]
+const MIGRATORS = ['src/backup/restore.ts', 'src/cli.ts', 'src/cli/b3.ts', 'src/cli/transfer.ts', 'src/main.ts']
+
+/** `name(...)` çağrısı olan mı (yöntem çağrısı `ports.migrate` sayılmaz). */
+function calls(file: string, text: string, name: string): boolean {
+  const visit = (node: ts.Node): true | undefined =>
+    (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name) || ts.forEachChild(node, visit) ? true : undefined
+  return visit(parse(file, text)) ?? false
+}
 
 const read = (f: string): string => readFileSync(root + f, 'utf8')
 
@@ -69,6 +89,24 @@ describe('tek async örnek', () => {
     const allowed = (site: string): boolean => PARTIAL.some((p) => (p.includes('#') ? site === p : site.startsWith(`${p}#`)))
     expect(sites.filter((s) => !allowed(s))).toEqual([])
     expect(PARTIAL.filter((p) => !sites.some((s) => s === p || s.startsWith(`${p}#`)))).toEqual([])
+  })
+
+  it('openDatabase ve migrate yalnız listedeki dosyalardan çağrılır', () => {
+    const callers = (name: string): string[] => files('src').filter((f) => calls(f, read(f), name)).sort()
+    expect(callers('openDatabase')).toEqual(OPENERS)
+    expect(callers('migrate')).toEqual(MIGRATORS)
+    expect(calls('a.ts', 'function f() { openDatabase(p) }', 'openDatabase')).toBe(true)
+    expect(calls('a.ts', "// migrate(db)\nports.migrate(x); const s = 'migrate(db)'", 'migrate')).toBe(false)
+  })
+
+  it('okuma bağlantısından yazılamaz', async () => {
+    const { adb, db, cleanup } = tempDb({ migrated: false })
+    db.exec('CREATE TABLE t (a INTEGER)')
+    const insert = 'INSERT INTO t VALUES (1) RETURNING a'
+    await expect(asSystem(() => adb.get(insert))).rejects.toMatchObject({ code: 'write_outside_tx' })
+    await expect(asSystem(() => adb.readTx(() => adb.run(insert)))).rejects.toMatchObject({ code: 'write_outside_tx' })
+    expect(db.prepare('SELECT COUNT(*) c FROM t').get()).toEqual({ c: 0 })
+    cleanup()
   })
 
   it('tarama her yasak türü yakalar, yorumları saymaz', () => {

@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import type { Clock as DomainClock } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import type { AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
 import { b64url, safeEqual, sha256Hex } from './crypto.js'
 
 // Oturum (spec-0001 §6.1 `session`, §11.1 V3): 32 bayt rastgele, DB'de yalnız sha256; boşta 12 sa (kayan), mutlak 7 gün.
@@ -33,8 +32,6 @@ export class SessionService {
     private readonly db: AsyncDb,
     private readonly clock: DomainClock,
     private readonly idleMs: number = IDLE_MS,
-    /** Yalnız `streamState` (T6b). */
-    private readonly rawDb: Db,
     private readonly logger?: Logger,
   ) {}
 
@@ -104,8 +101,9 @@ export class SessionService {
   }
 
   /** SSE akışı için salt okunur durum: oturum hâlâ geçerli mi ve müşteri görünümü açık mı (kayan süreyi uzatmaz). */
-  streamState(idHash: string): { valid: boolean; customerView: boolean } {
-    const r = this.rawDb.prepare('SELECT expires_at, revoked_at, customer_view FROM session WHERE id_hash = ?').get(idHash) as { expires_at: string; revoked_at: string | null; customer_view: number } | undefined
+  async streamState(idHash: string): Promise<{ valid: boolean; customerView: boolean }> {
+    const r = (await this.db.get('SELECT expires_at, revoked_at, customer_view FROM session WHERE id_hash = ?', [idHash])) as { expires_at: string; revoked_at: string | null; customer_view: number }
+      | undefined
     if (!r || r.revoked_at !== null || r.expires_at <= this.clock.nowIso()) return { valid: false, customerView: false }
     return { valid: true, customerView: r.customer_view === 1 }
   }

@@ -14,7 +14,7 @@ import { runInline } from '../../src/jobs/worker.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { auditEnv, readRange } from '../audit/helpers.js'
 import { FakeAge } from './fake-age.js'
-import { SqliteAsyncDb } from '../../src/db/async.js'
+import { testAdb } from '../db/testdb.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -68,6 +68,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     expect(r).toMatchObject({ status: 'restored', restoredSeq: 5, lost: 0 })
     expect(r.preRestoreBackup).toMatch(/pre-restore-.*\.db\.age$/)
     expect(existsSync(r.preRestoreBackup!)).toBe(true)
+    expect(['-wal', '-shm'].filter((x) => existsSync(s.e.path + x))).toEqual([])
     const db = openDatabase(s.e.path)
     cleanups.push(() => db.close())
     expect(verifyChain(db)).toMatchObject({ ok: true, verifiedSeq: 6 }) // 5 + restore olayı
@@ -91,7 +92,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     const r = await restoreBackup(s.deps({ acceptLoss: true }))
     expect(r).toMatchObject({ status: 'restored', lost: 3 })
     const db = openDatabase(s.e.path)
-    const adb = new SqliteAsyncDb(db)
+    const adb = testAdb(db)
     cleanups.push(() => db.close())
     const ev = db.prepare("SELECT summary FROM audit_event WHERE action = 'restore'").get() as { summary: string }
     expect(ev.summary).toMatch(/3 kayıt kayıp/)
@@ -132,6 +133,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     await s.e.write(2)
     s.e.db.close()
     await expect(restoreBackup(s.deps({ file: failing, anchorsDir: undefined }))).rejects.toMatchObject({ code: 'prepare_failed', message: expect.stringContaining('integer overflow') })
+    expect(['-wal', '-shm'].filter((x) => existsSync(s.e.path + x))).toEqual([])
     expect(s.tailSeq()).toBe(7)
     expect(readdirSync(dirname(s.e.path)).filter((f) => f.startsWith('.restore-'))).toEqual([])
     expect(readdirSync(s.backupDir).filter((f) => f.startsWith('.'))).toEqual([])

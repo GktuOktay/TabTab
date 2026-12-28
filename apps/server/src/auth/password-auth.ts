@@ -315,7 +315,7 @@ export class PasswordAuthService {
     await this.d.db.tx(
       async () => {
         await this.assertStillAllowed(verifiedHash)
-        if (!this.sessions.streamState(sessionId).valid) throw unauthenticated()
+        if (!(await this.sessions.streamState(sessionId)).valid) throw unauthenticated()
         const renewed = (await this.recoveryKeyStatus()).exists
         await this.d.db.run("UPDATE ceo_user SET recovery_key_hash = ?, recovery_key_created_at = ? WHERE id = 'ceo'", [recovery.hash, createdAt])
         await this.d.audit.appendAsync({ principal, action: 'recoveryKeyCreated', recordType: 'ceo_user', recordId: 'ceo', summary: 'Kurtarma anahtarı oluşturuldu', requestId: ctx.requestId, payload: { renewed } }, { anchor: true })

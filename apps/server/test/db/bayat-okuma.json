@@ -15,7 +15,6 @@
   {"file":"src/git/repo.ts","function":"GitRepo.actionByApproval","table":"git_action","reason":"Koşullu yazma: transition UPDATE ... AND status = ?; eylem yalnız bir kez 'running' olur. Repo T5b, servis T3c.","conditional":true,"test":{"file":"test/db/stale-guard.test.ts","name":"yarış: aynı git eylemini iki yürütücüden yalnız biri alır"}},
   {"file":"src/git/repo.ts","function":"GitRepo.flag","table":"system_flag","reason":"Tablo düzeyi eşleşme: okunan bayrak anahtarı başka, yazılan 'instance_id'. repo T5b."},
   {"file":"src/jobs/runner.ts","function":"lastOk","table":"job_run","reason":"Önceki başarılı koşular okunur; yazılan yalnız bu koşunun kendi satırı (WHERE id = ?). T2c."},
-  {"file":"src/notifications/external.ts","function":"ExternalNotifier.testRetryAfter","table":"notify_delivery","reason":"Arada await yok; çevrilirken ikisi tek işlemde olur: T6b."},
   {"file":"src/penpot/service.ts","function":"PenpotService.metaRow","table":"penpot_meta","reason":"Önbellek: okuma yalnız yenileme kararıdır; başarılı yazım ON CONFLICT DO UPDATE (son yazan kazanır), \"unavailable\" yazımı ON CONFLICT DO NOTHING."},
   {"file":"src/specs/repo.ts","function":"SpecRepo.signaturesOf","table":"webauthn_credential","reason":"İmza listesi yanıt için okunur. Repo T5b, servis T4a."},
   {"file":"src/transfer/bundle.ts","function":"instanceId","table":"system_flag","reason":"Al-ya-da-üret: ON CONFLICT DO NOTHING, ardından yeniden okunur. T3c."}

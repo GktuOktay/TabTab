@@ -1,9 +1,11 @@
+import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
 import { IDLE_MS, ABSOLUTE_MS, SessionService } from '../../src/auth/sessions.js'
 import { sha256Hex } from '../../src/auth/crypto.js'
 import type { AsyncDb } from '../../src/db/async.js'
 import { fakeClock } from '../helpers.js'
 import { SYSTEM_TEST, holdLock, tempDb } from '../db/testdb.js'
+import { workEnv } from '../work/env.js'
 
 const START = '2026-11-18T10:00:00.000Z'
 const later = (ms: number): string => new Date(Date.parse(START) + ms).toISOString()
@@ -15,7 +17,7 @@ async function make() {
   cleanup = t.cleanup
   const clock = fakeClock(START)
   const domain = { nowIso: () => clock.now().toISOString() }
-  const sessions = new SessionService(t.adb, domain, IDLE_MS, t.db)
+  const sessions = new SessionService(t.adb, domain, IDLE_MS)
   const { id } = await sessions.create()
   const idHash = sha256Hex(id)
   const lastSeen = (): string => (t.db.prepare('SELECT last_seen_at AS at FROM session WHERE id_hash = ?').get(idHash) as { at: string }).at
@@ -43,6 +45,16 @@ describe('oturum doğrulama', () => {
     expect(await s.sessions.authenticate(s.id)).toBeNull()
   })
 
+  it('akış durumu yalnız iptal edilmemiş ve süresi dolmamış oturumda geçerlidir', async () => {
+    const s = await make()
+    expect(await s.sessions.streamState(s.idHash)).toEqual({ valid: true, customerView: false })
+    s.clock.set(later(ABSOLUTE_MS))
+    expect((await s.sessions.streamState(s.idHash)).valid).toBe(false)
+    s.clock.set(START)
+    await s.sessions.revoke(s.idHash)
+    expect((await s.sessions.streamState(s.idHash)).valid).toBe(false)
+  })
+
   it('damga yalnız aralık dolunca yazılır', async () => {
     const s = await make()
     s.clock.set(later(59_000))
@@ -65,7 +77,7 @@ describe('oturum doğrulama', () => {
       run: s.adb.run.bind(s.adb),
       tx: s.adb.tx.bind(s.adb),
     })
-    await new SessionService(revoking, s.domain, IDLE_MS, s.db).authenticate(s.id)
+    await new SessionService(revoking, s.domain, IDLE_MS).authenticate(s.id)
     expect(s.lastSeen()).toBe(START)
   })
 
@@ -80,4 +92,24 @@ describe('oturum doğrulama', () => {
     }
     expect(s.lastSeen()).toBe(START)
   }, 15_000)
+})
+
+describe('gövde sürerken oturum kapanması', () => {
+  it('istek gövde doğrulamasından önce 401 alır', async () => {
+    const w = await workEnv()
+    cleanup = undefined
+    try {
+      const body = new Readable({
+        read() {
+          w.env.db.prepare('UPDATE session SET revoked_at = ?').run(new Date().toISOString())
+          this.push('{}')
+          this.push(null)
+        },
+      })
+      const r = await w.ceo('POST', '/questions', { body, headers: { 'content-type': 'application/json' } })
+      expect(r.statusCode, r.body).toBe(401)
+    } finally {
+      await w.close()
+    }
+  })
 })

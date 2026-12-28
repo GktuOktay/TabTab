@@ -231,13 +231,15 @@ export class MiscService {
   async sendExternalTest(ctx: WriteCtx) {
     const ext = this.d.external
     if (!ext.anyConfigured()) throw new AppError(409, 'not_configured', 'Not configured', 'External notifications are not configured.')
-    const wait = ext.testRetryAfter()
-    if (wait > 0) throw new AppError(429, 'rate_limited', 'Too many requests', 'A test was sent recently; retry later.', {}, { 'retry-after': String(wait) })
-    const results = await ext.runTest()
-    return this.d.uow.writeAsync(ctx, async (tx) => {
-      await tx.audit({ action: 'testExternalNotify', recordType: 'notification', recordId: 'external', after: { results: results.map((r) => ({ target: r.target, ok: r.ok })) }, summary: 'Dış bildirim testi gönderildi' })
-      return { results }
+    // Sınır denetimi, denetim satırı ve teslim satırı tek işlemde; gönderim COMMIT'ten sonra, sonuç teslim satırına yazılır.
+    const opened = await this.d.uow.writeAsync(ctx, async (tx) => {
+      const wait = await ext.testRetryAfter()
+      if (wait > 0) throw new AppError(429, 'rate_limited', 'Too many requests', 'A test was sent recently; retry later.', {}, { 'retry-after': String(wait) })
+      const ids = await ext.openTest()
+      await tx.audit({ action: 'testExternalNotify', recordType: 'notification', recordId: 'external', after: { targets: Object.keys(ids) }, summary: 'Dış bildirim testi istendi' })
+      return ids
     })
+    return { auditId: opened.auditId, value: { results: await ext.runTest(opened.value) } }
   }
 
   async markRead(p: Principal, input: z.infer<typeof MarkReadInput>): Promise<{ count: number }> {

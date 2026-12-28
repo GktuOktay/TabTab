@@ -59,7 +59,7 @@ export class FileStore {
       await db.tx(
         async () => {
           if (await o.isUsed?.(sha)) return
-          // İşlem bu arada geri alındıysa (K3) ya da `isUsed` bir sorgu hatasını yuttuysa burada düşer.
+          // İşlem bu arada kapandıysa ya da `isUsed` bir sorgu hatasını yuttuysa burada düşer.
           await db.get('SELECT 1')
           if (this.holds.has(sha)) return
           this.removeSync(sha)

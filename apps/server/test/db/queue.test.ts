@@ -104,7 +104,7 @@ describe('süre', () => {
     expect(e.mem.lines.map((l) => l.msg)).toContain('write queue refused a write')
     lock.release()
     expect(e.rows()).toEqual([])
-    expect(e.db.pragma('busy_timeout', { simple: true })).toBe(5000)
+    expect(e.db.pragma('busy_timeout', { simple: true })).toBe(0)
   })
 
   it('ilk COMMIT\'ten sonraki yazma 60 sn sınıfındadır ve write_busy dönmez', async () => {

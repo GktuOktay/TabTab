@@ -81,12 +81,13 @@ describe('sorgu ve en dış işlem', () => {
     expect(t.db.inTransaction).toBe(false)
   })
 
-  it('işlem dışı okuma açık işlemin bitmesini bekler', async () => {
+  it('işlem dışı okuma açık işlemi beklemez ve eski değeri görür', async () => {
     let open = (): void => undefined
     // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const read = new Promise<void>((r) => (open = r)).then(() => adb.all('SELECT v FROM t'))
     await sys(() => adb.tx(async () => { await add('a'); open(); for (const v of ['b', 'c', 'd']) await add(v) }))
-    expect(await read).toHaveLength(4)
+    expect(await read).toHaveLength(0)
+    expect(await adb.all('SELECT v FROM t')).toHaveLength(4)
   })
 })
 
@@ -208,11 +209,11 @@ describe('bozuk çerçeve', () => {
     expect(() => assertOutsideTx('git')).not.toThrow()
   })
 
-  it('açık async işlemdeki senkron komut hatası da bozar', async () => {
+  it('açık işlemde yutulan benzersizlik hatası da bozar', async () => {
     await expect(
       sys(() => adb.tx(async () => {
         await add('a')
-        try { t.db.prepare('INSERT INTO t (v) VALUES (?)').run('a') } catch { /* yutuldu */ }
+        await add('a').catch(() => undefined)
       })),
     ).rejects.toEqual(code('tx_aborted'))
     expect(rows()).toEqual([])
@@ -224,7 +225,7 @@ describe('Uow köprüde', () => {
   function uowEnv() {
     const clock = domainClock(fakeClock())
     const ids = ulidIdGen(() => 0)
-    const events = new EventService(t.adb, clock, ids, t.db)
+    const events = new EventService(t.adb, clock, ids)
     const audit = new AuditService({ db: t.adb, clock, ids, spool: new MemoryAnchorSpool() })
     return { events, uow: new Uow(t.adb, audit, memoryLogger().logger, events) }
   }
@@ -266,7 +267,7 @@ describe('readTx', () => {
     expect(await adb.readTx(async () => [await adb.get('SELECT count(*) n FROM t'), await adb.get('SELECT count(*) n FROM t')])).toEqual([{ n: 1 }, { n: 1 }])
     await expect(sys(() => adb.readTx(() => add('b')))).rejects.toEqual(code('write_outside_tx'))
     await expect(sys(() => adb.readTx(() => adb.tx(() => add('b'))))).rejects.toEqual(code('tx_nesting'))
-    await expect(sys(() => adb.readTx(async () => { t.db.prepare("INSERT INTO t (v) VALUES ('c')").run() }))).rejects.toEqual(code('write_outside_tx'))
+    await expect(sys(() => adb.readTx(() => adb.get("INSERT INTO t (v) VALUES ('c') RETURNING v")))).rejects.toEqual(code('write_outside_tx'))
     expect(rows()).toEqual(['a'])
   })
 
@@ -287,7 +288,8 @@ describe('kapanmış işlem', () => {
       await add('a')
       // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       late.push(new Promise((resolve) => setTimeout(() => resolve(add('z').catch((e: unknown) => e)), 5)))
-      late.push(new Promise((resolve) => setImmediate(() => { try { t.db.prepare("INSERT INTO t (v) VALUES ('s')").run(); resolve('yazdı') } catch (e) { resolve(e) } })))
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      late.push(new Promise((resolve) => setImmediate(() => resolve(add('s').catch((e: unknown) => e)))))
       // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       shared = new Promise((r) => setTimeout(r, 5)).then(() => adb.tx(() => add('p'))).catch((e: unknown) => e)
     }))

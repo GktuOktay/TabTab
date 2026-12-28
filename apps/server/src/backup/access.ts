@@ -5,7 +5,6 @@ import { strictIsoMs } from '../audit/verify.js'
 import { DISABLED_HASH } from '../auth/password.js'
 import { SessionService } from '../auth/sessions.js'
 import type { AsyncDb } from '../db/async.js'
-import type { Db } from '../db/connection.js'
 
 // Geri yükleme kapatılmış erişimi geri açmaz (spec 0024). Kapatan bilgi eski veritabanının okunabilen her tablosundan alınır;
 // açık bırakan ya da yerine geçen bilgi yalnız DOĞRULANMIŞ olandan (`loss.ts`). Değerler (özet, sır) yalnız bellekte ve satırdadır.
@@ -95,13 +94,13 @@ export interface AccessSummary {
 }
 
 /** Aday veritabanında uygular; çağıran işlem açmıştır (`restore` denetim kaydıyla aynı işlem). */
-export async function applyAccess(adb: AsyncDb, rawDb: Db, old: OldAccess, o: { verified: boolean; clock: DomainClock }): Promise<AccessSummary> {
+export async function applyAccess(adb: AsyncDb, old: OldAccess, o: { verified: boolean; clock: DomainClock }): Promise<AccessSummary> {
   const now = o.clock.nowIso()
   const at = (v: unknown): string => (typeof v === 'string' && strictIsoMs(v) !== null ? v : now)
   const all = async <T>(sql: string, ...args: unknown[]): Promise<T[]> => (await adb.all(sql, args)) as T[]
   const run = async (sql: string, ...args: unknown[]): Promise<number> => (await adb.run(sql, args)).changes
 
-  const sessionsClosed = await new SessionService(adb, o.clock, undefined, rawDb).revokeAll()
+  const sessionsClosed = await new SessionService(adb, o.clock).revokeAll()
   for (const t of ['password_reset_code', 'enroll_code', 'webauthn_challenge']) await run(`UPDATE ${t} SET used_at = ? WHERE used_at IS NULL`, now)
 
   // Token ve ajanlar. Sayım kümesi değişiklikten ÖNCE alınır.
