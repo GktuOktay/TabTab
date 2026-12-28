@@ -3,6 +3,7 @@ import type { Db } from '../../../src/db/connection.js'
 import { GlossaryService, termKey } from '../../../src/glossary/service.js'
 import { ESORT, MiscRepo } from '../../../src/misc/repo.js'
 import { DSORT, QSORT, QuestionRepo } from '../../../src/questions/repo.js'
+import { asSystem } from '../../helpers.js'
 import { tempDb } from '../testdb.js'
 import { checkInsert, sourceSql } from './kit.js'
 
@@ -84,9 +85,9 @@ describe('T3 ortak SQL: bugünkü sonuçlar', () => {
   it('imleçler yalnız ileri gider; NULL reddedilir', async () => {
     const repo = new QuestionRepo(db)
     const acked: number[] = []
-    for (const n of [5, 3, 5, 9]) acked.push(await repo.ackCursor('a', n))
+    for (const n of [5, 3, 5, 9]) acked.push(await asSystem(() => repo.ackCursor('a', n)))
     expect(acked).toEqual([5, 5, 5, 9])
-    await expect(repo.ackCursor('a', null as unknown as number)).rejects.toThrow(/NOT NULL/)
+    await expect(asSystem(() => repo.ackCursor('a', null as unknown as number))).rejects.toThrow(/NOT NULL/)
 
     const [sql] = sourceSql('chat/service.ts', 'chat_read_cursor')
     const read = (): unknown => (db.prepare('SELECT last_seq AS s FROM chat_read_cursor').get() as { s: unknown }).s
