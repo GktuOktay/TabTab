@@ -70,9 +70,9 @@ export function toDomain(a: SpecAgg): DSpec {
 export type LatestResult = GateResultRow
 
 /** Engel dünyası: spec'in projesindeki işler (+ `implements` ile bağlı olanlar) domain `Issue` biçiminde. */
-export function issueWorld(repo: SpecRepo, spec: SpecRow): Issue[] {
-  const nodes = repo.issueNodes(spec.project_id, spec.id)
-  const impl = repo.implementsMap(nodes.map((n) => n.id))
+export async function issueWorld(repo: Async<SpecRepo>, spec: SpecRow): Promise<Issue[]> {
+  const nodes = await repo.issueNodes(spec.project_id, spec.id)
+  const impl = await repo.implementsMap(nodes.map((n) => n.id))
   return nodes.map(
     (n) =>
       ({
@@ -92,4 +92,4 @@ export function issueWorld(repo: SpecRepo, spec: SpecRow): Issue[] {
   )
 }
 
-export const pendingSignApprovals = (repo: SpecRepo, specId: string): Approval[] => repo.pendingApprovalsOf(specId).map((a) => ({ id: a.id, specId: a.spec_id, type: 'imza', status: 'pending' }) as unknown as Approval)
+export const pendingSignApprovals = async (repo: Async<SpecRepo>, specId: string): Promise<Approval[]> => (await repo.pendingApprovalsOf(specId)).map((a) => ({ id: a.id, specId: a.spec_id, type: 'imza', status: 'pending' }) as unknown as Approval)

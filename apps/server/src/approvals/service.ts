@@ -1,4 +1,4 @@
-import { namedScope } from '../work/named-scope.js'
+import { namedScopeAsync } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateApprovalInput, DecideApprovalInput } from '@tabtab/api-contract'
 import { approveChallenge, checkRequestApproval, keyFor, policyKindFor, routeApproval, sha256Hex, type Approval as DApproval, type PolicyKind, type Principal } from '@tabtab/domain'
@@ -10,15 +10,15 @@ import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import { nextCounterAsync } from '../core/rowops.js'
-import type { AsyncTx, AuditEntry, Tx, Written, WriteCtx } from '../core/tx.js'
+import type { AsyncTx, AuditEntry, Written, WriteCtx } from '../core/tx.js'
 import { asAsync, asyncOf } from '../db/async.js'
 import { AppError } from '../http/problem.js'
-import { actorLabel, auditDiff, mustProject, mustProjectAsync } from '../work/common.js'
+import { actorLabel, auditDiff, guardProjectWriteAsync, mustProjectAsync } from '../work/common.js'
 import { ASORT, type ApprovalRow, type SpecRow } from '../specs/repo.js'
-import { loadAgg, toDomain } from '../specs/model.js'
+import { loadAggAsync, toDomain } from '../specs/model.js'
 import type { SpecService } from '../specs/service.js'
 import { mapApproval } from './mappers.js'
-import { effectivePolicyModeAsync, type PolicyService } from './policy.js'
+import type { PolicyService } from './policy.js'
 
 // Onay ve zarf onayı (T-20; K-11, K-34): imza onayı spec durum makinesinden doğar; zarf onayı (`push`, `deploy`, `silme`)
 // ajan ya da CEO açar. Karar `POST /approvals/{id}/decide`: imza onayı = `SpecService.sign` (tek imza yolu), imza reddi = değişiklik
@@ -29,7 +29,7 @@ const sys = Scope.of({ kind: 'system', job: 'approval' })
 
 type CreateInput = z.infer<typeof CreateApprovalInput>
 
-/* `create` ve `createAsync`'in ortak, veritabanına dokunmayan parçaları. */
+/* `createAsync`'in veritabanına dokunmayan parçaları. */
 
 function assertMayRequest(open: number, by: string, type: CreateInput['type']): void {
   unwrap(checkRequestApproval(Array.from({ length: open }, () => ({ status: 'pending', type: 'push', requestedBy: by }) as unknown as DApproval), by, type))
@@ -97,13 +97,14 @@ export class ApprovalService {
     d.sign.register('approval', (req) => this.signSubject(req))
   }
 
-  private signSubject(req: { subjectId: string; versionN?: number | undefined; bind?: Record<string, unknown> | undefined }) {
-    const ap = this.d.specs.approvalByRef(sys, req.subjectId)
+  private async signSubject(req: { subjectId: string; versionN?: number | undefined; bind?: Record<string, unknown> | undefined }) {
+    const specs = asAsync(this.d.specs)
+    const ap = await specs.approvalByRef(sys, req.subjectId)
     if (!ap) throw notFound()
-    this.d.repo.guardProjectWrite(ap.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
+    await guardProjectWriteAsync(asAsync(this.d.repo), ap.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
     if (ap.status !== 'pending') throw ruleViolation('approval_stale', `${ap.key} zaten karara bağlanmış.`)
     if (ap.type === 'imza') {
-      const spec = ap.spec_id ? this.d.specs.rawSpec(ap.spec_id) : null
+      const spec = ap.spec_id ? await specs.rawSpec(ap.spec_id) : null
       if (!spec) throw notFound()
       return this.specSvc.signSubject(spec.id, req.versionN ?? spec.current_version)
     }
@@ -123,16 +124,16 @@ export class ApprovalService {
 
   /* ===================== okuma ===================== */
 
-  list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Page<ApprovalView> {
+  async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; type?: string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<ApprovalView>> {
     assertCursorShape(q.cursor, orderLen(q.sort, ASORT))
     const { project, ...rest } = q
-    const { scope, ids } = namedScope(this.d.repo, p, project)
-    const page = this.d.specs.listApprovals(scope, { ...rest, projects: ids, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
+    const { scope, ids } = await namedScopeAsync(asAsync(this.d.repo), p, project)
+    const page = await asAsync(this.d.specs).listApprovals(scope, { ...rest, projects: ids, requestedBy: p.kind === 'agent' ? p.agentId : undefined })
     return { ...page, items: page.items.map(mapApproval) }
   }
 
-  get(p: Principal, ref: string): { row: ApprovalRow; body: ApprovalView } {
-    const row = this.d.specs.approvalByRef(Scope.of(p).withArchived(), ref, p.kind === 'agent' ? p.agentId : undefined)
+  async get(p: Principal, ref: string): Promise<{ row: ApprovalRow; body: ApprovalView }> {
+    const row = await asAsync(this.d.specs).approvalByRef(Scope.of(p).withArchived(), ref, p.kind === 'agent' ? p.agentId : undefined)
     if (!row) throw notFound()
     return { row, body: mapApproval(row) }
   }
@@ -140,27 +141,6 @@ export class ApprovalService {
   /* ===================== açma (K-34) ===================== */
 
   /** `extra`: aynı işlemde ek satır yazmak için (örn. git eylemi onayla birlikte atomik doğar). */
-  create(ctx: WriteCtx, input: z.infer<typeof CreateApprovalInput>, extra?: (tx: Tx, row: ApprovalRow) => void, opts?: { policyKind?: PolicyKind }): Written<{ row: ApprovalRow; body: ApprovalView }> {
-    const { specs, repo, clock, ids, notifications } = this.d
-    return this.d.uow.write(ctx, (tx) => {
-      const scope = Scope.of(ctx.principal)
-      const project = mustProject(repo, scope, input.projectId)
-      const by = actorLabel(ctx.principal)
-      assertMayRequest(specs.pendingEnvelopeCount(by), by, input.type)
-      const link = input.specId !== undefined ? linkedSpec(specs.specByRef(scope, input.specId), project.id) : null
-      const now = clock.nowIso()
-      // WP-14: açılırken geçerli politika kipi kayda yazılır (alt sınır domain'de uygulanır). `auto` = onay gerekmez, kayıt hemen `approved`.
-      const { mode } = this.policies.effective(project.id, opts?.policyKind ?? policyKindFor(input.type))
-      const n = repo.nextCounter(project.id, 'approval')
-      const row = newApproval({ id: ids.next('ap'), code: project.code, projectId: project.id, n, by, input, link, mode, now })
-      specs.insertApproval(row)
-      extra?.(tx, row)
-      if (row.status === 'pending') notifications.notify(openedNotice(row))
-      tx.audit(openedAudit(row, input.reversible))
-      return { row, body: mapApproval(row) }
-    })
-  }
-
   async createAsync(ctx: WriteCtx, input: CreateInput, extra?: (tx: AsyncTx, row: ApprovalRow) => Promise<void>, opts?: { policyKind?: PolicyKind }): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
     const { clock, ids, notifications, db } = this.d
     const specs = asAsync(this.d.specs)
@@ -171,7 +151,7 @@ export class ApprovalService {
       assertMayRequest(await specs.pendingEnvelopeCount(by), by, input.type)
       const link = input.specId !== undefined ? linkedSpec(await specs.specByRef(scope, input.specId), project.id) : null
       const now = clock.nowIso()
-      const { mode } = await effectivePolicyModeAsync(asyncOf(db), project.id, opts?.policyKind ?? policyKindFor(input.type))
+      const { mode } = await this.policies.effective(project.id, opts?.policyKind ?? policyKindFor(input.type))
       const n = await nextCounterAsync(asyncOf(db), project.id, 'approval')
       const row = newApproval({ id: ids.next('ap'), code: project.code, projectId: project.id, n, by, input, link, mode, now })
       await specs.insertApproval(row)
@@ -184,7 +164,7 @@ export class ApprovalService {
 
   /** Politikası `auto` olan onay açılışında: yan etkileri (örn. git yürütmesi) satır kalıcı olduktan sonra tetikler. `session`/`webauthn` onaylarda no-op. */
   async settleAuto(approvalId: string): Promise<void> {
-    const ap = this.d.specs.rawApproval(approvalId)
+    const ap = await asAsync(this.d.specs).rawApproval(approvalId)
     if (!ap || ap.auth_mode !== 'auto' || ap.status !== 'approved' || ap.decided_by !== 'policy') return
     await this.runHooks(ap.id, 'approved', ap.key)
   }
@@ -202,27 +182,29 @@ export class ApprovalService {
   /* ===================== karar (K-11) ===================== */
 
   async decide(ctx: WriteCtx, ref: string, input: z.infer<typeof DecideApprovalInput>, match: IfMatch): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
-    const { specs, clock } = this.d
+    const { clock } = this.d
+    const specs = asAsync(this.d.specs)
+    const repo = asAsync(this.d.repo)
     const scope = Scope.of(ctx.principal)
-    const cur = specs.approvalByRef(scope.forWriteGuard(), ref)
+    const cur = await specs.approvalByRef(scope.forWriteGuard(), ref)
     if (!cur) throw notFound()
-    this.d.repo.guardProjectWrite(cur.project_id) // nonce/passkey doğrulamasından önce (K-2)
+    await guardProjectWriteAsync(repo, cur.project_id) // nonce/passkey doğrulamasından önce (K-2)
     assertMatch(match, cur)
-    const spec = cur.spec_id ? specs.rawSpec(cur.spec_id) : null
-    const dspec = spec ? toDomain(loadAgg(specs, spec)) : undefined
+    const spec = cur.spec_id ? await specs.rawSpec(cur.spec_id) : null
+    const dspec = spec ? toDomain(await loadAggAsync(specs, spec)) : undefined
     // ADR-0008: CEO oturumu yeter (`session`); passkey yalnız politika kipi `webauthn` ise şart (domain `webauthn_required` ile reddeder).
     const needPasskey = cur.auth_mode === 'webauthn'
     const route = unwrap(routeApproval(domainApproval(cur), dspec, input.decision, input.note ?? '', ctx.principal, input.assertion !== undefined || !needPasskey))
-    const fresh = (): ApprovalRow => specs.rawApproval(cur.id)!
+    const fresh = async (): Promise<ApprovalRow> => (await specs.rawApproval(cur.id))!
     if (route.route === 'sign') {
       if (input.versionN === undefined || input.bodyHash === undefined) throw validation({ path: input.versionN === undefined ? 'versionN' : 'bodyHash', code: 'required' })
       const w = await this.specSvc.sign(ctx, spec!.id, null, { versionN: input.versionN, bodyHash: input.bodyHash, ...(input.nonce !== undefined ? { nonce: input.nonce } : {}), ...(input.assertion !== undefined ? { assertion: input.assertion } : {}) }, input.note)
-      const row = fresh()
+      const row = await fresh()
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }
     if (route.route === 'request_change') {
       const w = await this.specSvc.requestChange(ctx, spec!.id, { reason: route.reason }, null)
-      const row = fresh()
+      const row = await fresh()
       return { auditId: w.auditId, value: { row, body: mapApproval(row) } }
     }
     // Zarf (push, deploy, silme): CEO oturumu yeter; `webauthn` kipinde onay ve ret passkey ister (challenge karar yönünü de bağlar).
@@ -235,22 +217,24 @@ export class ApprovalService {
       verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'approval', subjectId: cur.id, purpose: 'approve', recompute: (n) => this.challenge(cur, input.decision, n), assertion }),
     })
     const credentialId = proof.method === 'passkey' ? proof.credentialId : null
-    const written = this.d.uow.write(ctx, (tx) => {
+    const written = await this.d.uow.writeAsync(ctx, async (tx) => {
       const now = clock.nowIso()
-      const again = specs.approvalByRef(scope.forWriteGuard(), ref)
+      const again = await specs.approvalByRef(scope.forWriteGuard(), ref)
       if (!again) throw notFound()
-      this.d.repo.guardProjectWrite(again.project_id)
+      await guardProjectWriteAsync(repo, again.project_id)
       assertMatch(match, again)
       if (again.status !== 'pending') throw ruleViolation('approval_stale', `${again.key} zaten karara bağlanmış.`)
-      specs.updateApproval(cur.id, { status: input.decision, decided_by: 'ceo', decided_at: now, decision_note: input.note ?? null, assertion_json: proof.method === 'passkey' ? JSON.stringify(input.assertion) : null }, now)
-      this.d.notifications.markRecordRead('approval', cur.id, ['onay'])
-      tx.audit(
+      // Yazma koşulu: passkey etkin.
+      if (proof.method === 'passkey' && !(await this.d.identity.isKnownCredential(proof.credentialId))) throw new AppError(422, 'assertion_invalid', 'Assertion invalid', 'The passkey assertion could not be verified.')
+      await specs.updateApproval(cur.id, { status: input.decision, decided_by: 'ceo', decided_at: now, decision_note: input.note ?? null, assertion_json: proof.method === 'passkey' ? JSON.stringify(input.assertion) : null }, now, again.version)
+      await this.d.notifications.markRecordReadAsync('approval', cur.id, ['onay'])
+      await tx.audit(
         { action: 'decideApproval', recordType: 'approval', recordId: cur.id, ...auditDiff({ status: 'pending' }, { status: input.decision, noteHash: input.note ? sha256Hex(input.note) : null }), summary: `${cur.key} ${input.decision === 'approved' ? 'onaylandı' : 'reddedildi'} (${cur.type})`, payload: { type: cur.type, authMode: proof.method, credentialId } },
         { anchor: true },
       )
-      const row = fresh()
+      const row = await fresh()
       return { row, body: mapApproval(row) }
-    })
+    }, { critical: true, ...(proof.method === 'passkey' ? { cls: 'guvenlik' as const } : {}) })
     // Onay satırı kalıcı; şimdi (ve yalnız şimdi) yan etkiler. Hata kararı geri almaz, kendi kaydına yazılır.
     await this.runHooks(cur.id, input.decision, cur.key)
     return written

@@ -31,13 +31,13 @@ export interface World extends IssueWorld {
   unsignedKeys: string[]
 }
 
+type WorldOpts = { extraImplementing?: readonly string[]; dropImplementing?: string | null }
+type Ancestors = ReturnType<WorkRepo['ancestorsOf']>
+
 /**
  * `first` ve ebeveyn zinciri için dünya. `first` henüz kaydedilmemiş (oluşturma) ya da değişmiş alanlı (yeni specRef/parentId)
  * bir düğüm olabilir; ebeveyn zinciri `first.parentId`'den DB'den okunur.
  */
-type WorldOpts = { extraImplementing?: readonly string[]; dropImplementing?: string | null }
-type Ancestors = ReturnType<WorkRepo['ancestorsOf']>
-
 export function loadWorld(repo: WorkRepo, first: Node, opts: WorldOpts = {}): World {
   const nodes = chainOf(first, repo.ancestorsOf(first.parentId, 8))
   const impl = repo.implementedBy(nodes.map((n) => n.id))

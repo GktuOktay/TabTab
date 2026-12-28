@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Async } from '../db/async.js'
 import { proofSpecId, type SignatureRow, type SpecRepo } from './repo.js'
 
 // Oturum imzası (ADR-0008): süper adminin giriş oturumuyla attığı imza. Kanıt = imza anındaki oturumun özeti (sha256) +
@@ -14,12 +15,12 @@ export function sessionClientData(sessionHash: string): Buffer {
 }
 
 /** `signatureValid` (oturum): saklanan özet yeniden hesapla eşit + imzalayan kullanıcı (süper admin) hâlâ var. */
-export function sessionSignatureValid(repo: SpecRepo, sig: SignatureRow): boolean {
+export async function sessionSignatureValid(repo: Async<SpecRepo>, sig: SignatureRow): Promise<boolean> {
   try {
     const { sessionHash } = JSON.parse(sig.client_data_json.toString()) as { sessionHash?: string }
     if (typeof sessionHash !== 'string') return false
     const want = sessionDigest({ sessionHash, specId: proofSpecId(sig), versionN: sig.version_n, bodyHash: sig.body_hash, at: sig.at })
-    return want.equals(sig.sig) && repo.adminExists()
+    return want.equals(sig.sig) && (await repo.adminExists())
   } catch {
     return false
   }
