@@ -131,6 +131,22 @@ describe('passkey yazma koşulu', () => {
   })
 })
 
+describe('passkey silme koşulu', () => {
+  it('silme yazılmaz', async () => {
+    const { auth, session } = await e.enroll()
+    e.db.exec("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at) VALUES ('diger', x'00', 0, 'Passkey 2', '2026-01-01')")
+    const remove = await e.signed(session, auth, { subjectType: 'credential', subjectId: 'diger' })
+    const real = e.services.identity.verifyBound.bind(e.services.identity)
+    vi.spyOn(e.services.identity, 'verifyBound').mockImplementationOnce(async (a) => {
+      const r = await real(a)
+      e.db.exec("UPDATE webauthn_credential SET revoked_at = '2026-01-01' WHERE id <> 'diger'")
+      return r
+    })
+    expect((await e.req('DELETE', '/credentials/diger', { session, body: remove })).statusCode).toBe(422)
+    expect(count("webauthn_credential WHERE id = 'diger' AND revoked_at IS NULL")).toBe(1)
+  })
+})
+
 describe('sign_count yalnız ileri gider', () => {
   const login = async (auth: FakeAuthenticator) => {
     const body = await loginBody(auth)
