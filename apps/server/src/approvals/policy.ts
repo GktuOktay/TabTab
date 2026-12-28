@@ -5,6 +5,7 @@ import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
+import type { AsyncDb } from '../db/async.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 import { auditDiff, mustProject } from '../work/common.js'
@@ -25,8 +26,17 @@ const sys = Scope.of({ kind: 'system', job: 'policy' })
 
 /** Bir proje (ya da genel) için etkin politika kipi; hem onay açılışı hem imza ucu (spec_sign) kullanır. */
 export function effectivePolicyMode(db: CoreDeps['db'], projectId: string | null, kind: PolicyKind): { mode: PolicyMode; source: 'default' | 'global' | 'project' } {
-  const get = (scope: string): PolicyMode | undefined => (db.prepare('SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?').get(scope, kind) as { mode: PolicyMode } | undefined)?.mode
+  const get = (scope: string): PolicyMode | undefined => modeOf(db.prepare(MODE_SQL).get(scope, kind))
   return effectiveMode(kind, { global: get(GLOBAL), ...(projectId ? { project: get(projectId) } : {}) })
+}
+
+const MODE_SQL = 'SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?'
+const modeOf = (row: unknown): PolicyMode | undefined => (row as { mode: PolicyMode } | undefined)?.mode
+
+export async function effectivePolicyModeAsync(db: AsyncDb, projectId: string | null, kind: PolicyKind): Promise<{ mode: PolicyMode; source: 'default' | 'global' | 'project' }> {
+  const get = async (scope: string): Promise<PolicyMode | undefined> => modeOf(await db.get(MODE_SQL, [scope, kind]))
+  const global = await get(GLOBAL)
+  return effectiveMode(kind, { global, ...(projectId ? { project: await get(projectId) } : {}) })
 }
 
 export interface PolicyView {

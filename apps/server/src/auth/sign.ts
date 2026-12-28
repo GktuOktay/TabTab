@@ -26,7 +26,7 @@ export interface SignSubject {
   challenge: (nonce: string, bind: Record<string, unknown> | null) => Uint8Array
 }
 
-export type SignSubjectHandler = (req: SignRequest) => SignSubject
+export type SignSubjectHandler = (req: SignRequest) => SignSubject | Promise<SignSubject>
 
 export class SignRegistry {
   private readonly handlers = new Map<string, SignSubjectHandler>()
@@ -36,7 +36,7 @@ export class SignRegistry {
   }
 
   /** Henüz kaydedilmemiş konu (spec, approval: T-20) 404 `not_found`. */
-  resolve(req: SignRequest): SignSubject {
+  async resolve(req: SignRequest): Promise<SignSubject> {
     const h = this.handlers.get(req.subjectType)
     if (!h) throw new AppError(404, 'not_found', 'Not found', 'The subject type is not available.')
     return h(req)

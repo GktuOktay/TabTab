@@ -9,14 +9,16 @@ import { assertMatch, type IfMatch } from '../core/etag.js'
 import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
-import type { Tx, Written, WriteCtx } from '../core/tx.js'
+import { nextCounterAsync } from '../core/rowops.js'
+import type { AsyncTx, AuditEntry, Tx, Written, WriteCtx } from '../core/tx.js'
+import { asAsync, asyncOf } from '../db/async.js'
 import { AppError } from '../http/problem.js'
-import { actorLabel, auditDiff, mustProject } from '../work/common.js'
-import { ASORT, type ApprovalRow } from '../specs/repo.js'
+import { actorLabel, auditDiff, mustProject, mustProjectAsync } from '../work/common.js'
+import { ASORT, type ApprovalRow, type SpecRow } from '../specs/repo.js'
 import { loadAgg, toDomain } from '../specs/model.js'
 import type { SpecService } from '../specs/service.js'
 import { mapApproval } from './mappers.js'
-import type { PolicyService } from './policy.js'
+import { effectivePolicyModeAsync, type PolicyService } from './policy.js'
 
 // Onay ve zarf onayı (T-20; K-11, K-34): imza onayı spec durum makinesinden doğar; zarf onayı (`push`, `deploy`, `silme`)
 // ajan ya da CEO açar. Karar `POST /approvals/{id}/decide`: imza onayı = `SpecService.sign` (tek imza yolu), imza reddi = değişiklik
@@ -24,6 +26,55 @@ import type { PolicyService } from './policy.js'
 
 type ApprovalView = ReturnType<typeof mapApproval>
 const sys = Scope.of({ kind: 'system', job: 'approval' })
+
+type CreateInput = z.infer<typeof CreateApprovalInput>
+
+/* `create` ve `createAsync`'in ortak, veritabanına dokunmayan parçaları. */
+
+function assertMayRequest(open: number, by: string, type: CreateInput['type']): void {
+  unwrap(checkRequestApproval(Array.from({ length: open }, () => ({ status: 'pending', type: 'push', requestedBy: by }) as unknown as DApproval), by, type))
+}
+
+function linkedSpec(spec: SpecRow | null, projectId: string): { specId: string; versionN: number } {
+  if (!spec || spec.project_id !== projectId) throw validation({ path: 'specId', code: 'not_found' })
+  return { specId: spec.id, versionN: spec.current_version }
+}
+
+function newApproval(a: { id: string; code: string; projectId: string; n: number; by: string; input: CreateInput; link: { specId: string; versionN: number } | null; mode: NonNullable<ApprovalRow['auth_mode']>; now: string }): ApprovalRow {
+  const { input, now, by } = a
+  const auto = a.mode === 'auto'
+  return {
+    id: a.id,
+    key: keyFor.approval(a.code, a.n),
+    project_id: a.projectId,
+    phase_id: null,
+    title: `${input.type}: ${input.action.slice(0, 80)}`,
+    status: auto ? 'approved' : 'pending',
+    visibility: 'internal',
+    created_at: now,
+    updated_at: now,
+    version: 1,
+    archived_at: null,
+    created_by: by,
+    type: input.type,
+    action: input.action,
+    impact: input.impact,
+    reversible: input.reversible ? 1 : 0,
+    evidence: JSON.stringify(input.evidence),
+    requested_by: by,
+    spec_id: a.link?.specId ?? null,
+    version_n: a.link?.versionN ?? null,
+    decided_by: auto ? 'policy' : null,
+    decided_at: auto ? now : null,
+    decision_note: auto ? 'Politika: onay gerekmez (otomatik)' : null,
+    assertion_json: null,
+    auth_mode: a.mode,
+  }
+}
+
+const openedNotice = (row: ApprovalRow) => ({ event: 'approval_opened' as const, title: `Onay bekliyor: ${row.title}`, meta: `${row.requested_by} · ${row.key}`, projectId: row.project_id, record: { type: 'approval', id: row.id, visibility: 'internal' as const }, toPath: '/onaylar', internalTitle: true })
+
+const openedAudit = (row: ApprovalRow, reversible: boolean): AuditEntry => ({ action: 'requestApproval', recordType: 'approval', recordId: row.id, ...auditDiff(null, { key: row.key, type: row.type, reversible, specId: row.spec_id, authMode: row.auth_mode }), summary: `Onay istendi: ${row.key} (${row.type}, ${row.auth_mode})` })
 
 const domainApproval = (a: ApprovalRow): DApproval => ({ id: a.id, title: a.title, status: a.status, type: a.type, specId: a.spec_id }) as unknown as DApproval
 
@@ -95,52 +146,38 @@ export class ApprovalService {
       const scope = Scope.of(ctx.principal)
       const project = mustProject(repo, scope, input.projectId)
       const by = actorLabel(ctx.principal)
-      const open = specs.pendingEnvelopeCount(by)
-      unwrap(checkRequestApproval(Array.from({ length: open }, () => ({ status: 'pending', type: 'push', requestedBy: by }) as unknown as DApproval), by, input.type))
-      let specId: string | null = null
-      let versionN: number | null = null
-      if (input.specId !== undefined) {
-        const spec = specs.specByRef(scope, input.specId)
-        if (!spec || spec.project_id !== project.id) throw validation({ path: 'specId', code: 'not_found' })
-        specId = spec.id
-        versionN = spec.current_version
-      }
+      assertMayRequest(specs.pendingEnvelopeCount(by), by, input.type)
+      const link = input.specId !== undefined ? linkedSpec(specs.specByRef(scope, input.specId), project.id) : null
       const now = clock.nowIso()
       // WP-14: açılırken geçerli politika kipi kayda yazılır (alt sınır domain'de uygulanır). `auto` = onay gerekmez, kayıt hemen `approved`.
-      const policy = this.policies.effective(project.id, opts?.policyKind ?? policyKindFor(input.type))
-      const auto = policy.mode === 'auto'
+      const { mode } = this.policies.effective(project.id, opts?.policyKind ?? policyKindFor(input.type))
       const n = repo.nextCounter(project.id, 'approval')
-      const row: ApprovalRow = {
-        id: ids.next('ap'),
-        key: keyFor.approval(project.code, n),
-        project_id: project.id,
-        phase_id: null,
-        title: `${input.type}: ${input.action.slice(0, 80)}`,
-        status: auto ? 'approved' : 'pending',
-        visibility: 'internal',
-        created_at: now,
-        updated_at: now,
-        version: 1,
-        archived_at: null,
-        created_by: by,
-        type: input.type,
-        action: input.action,
-        impact: input.impact,
-        reversible: input.reversible ? 1 : 0,
-        evidence: JSON.stringify(input.evidence),
-        requested_by: by,
-        spec_id: specId,
-        version_n: versionN,
-        decided_by: auto ? 'policy' : null,
-        decided_at: auto ? now : null,
-        decision_note: auto ? 'Politika: onay gerekmez (otomatik)' : null,
-        assertion_json: null,
-        auth_mode: policy.mode,
-      }
+      const row = newApproval({ id: ids.next('ap'), code: project.code, projectId: project.id, n, by, input, link, mode, now })
       specs.insertApproval(row)
       extra?.(tx, row)
-      if (!auto) notifications.notify({ event: 'approval_opened', title: `Onay bekliyor: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'approval', id: row.id, visibility: 'internal' }, toPath: '/onaylar', internalTitle: true })
-      tx.audit({ action: 'requestApproval', recordType: 'approval', recordId: row.id, ...auditDiff(null, { key: row.key, type: row.type, reversible: input.reversible, specId, authMode: policy.mode }), summary: `Onay istendi: ${row.key} (${row.type}, ${policy.mode})` })
+      if (row.status === 'pending') notifications.notify(openedNotice(row))
+      tx.audit(openedAudit(row, input.reversible))
+      return { row, body: mapApproval(row) }
+    })
+  }
+
+  async createAsync(ctx: WriteCtx, input: CreateInput, extra?: (tx: AsyncTx, row: ApprovalRow) => Promise<void>, opts?: { policyKind?: PolicyKind }): Promise<Written<{ row: ApprovalRow; body: ApprovalView }>> {
+    const { clock, ids, notifications, db } = this.d
+    const specs = asAsync(this.d.specs)
+    return this.d.uow.writeAsync(ctx, async (tx) => {
+      const scope = Scope.of(ctx.principal)
+      const project = await mustProjectAsync(asAsync(this.d.repo), scope, input.projectId)
+      const by = actorLabel(ctx.principal)
+      assertMayRequest(await specs.pendingEnvelopeCount(by), by, input.type)
+      const link = input.specId !== undefined ? linkedSpec(await specs.specByRef(scope, input.specId), project.id) : null
+      const now = clock.nowIso()
+      const { mode } = await effectivePolicyModeAsync(asyncOf(db), project.id, opts?.policyKind ?? policyKindFor(input.type))
+      const n = await nextCounterAsync(asyncOf(db), project.id, 'approval')
+      const row = newApproval({ id: ids.next('ap'), code: project.code, projectId: project.id, n, by, input, link, mode, now })
+      await specs.insertApproval(row)
+      await extra?.(tx, row)
+      if (row.status === 'pending') await notifications.notifyAsync(openedNotice(row))
+      await tx.audit(openedAudit(row, input.reversible))
       return { row, body: mapApproval(row) }
     })
   }

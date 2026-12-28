@@ -1,5 +1,6 @@
 import type { ChangeReport, DraftValue, QuestionKind, QuestionTypeSpec, RecommendedValue, TypedValue } from '@tabtab/domain'
 import type { Scope } from '../core/scope.js'
+import type { Async } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
 import { effectiveStatus, type AnswerRow, type DecisionRow, type OptionRow, type QuestionRepo, type QuestionRow } from './repo.js'
@@ -43,22 +44,60 @@ export function mapAnswer(a: AnswerRow, valueJson?: string | null) {
 
 export function mapQuestion(repo: QuestionRepo, work: WorkRepo, scope: Scope, r: QuestionRow) {
   const answer = repo.answerOf(r.id)
+  return questionView(r, {
+    answer,
+    // CEO'nun yarım cevabı yalnız CEO'ya görünür (ajan akışına sızmaz).
+    draft: scope.principal.kind === 'ceo' ? repo.draftOf(r.id) : null,
+    changes: repo.changesOf(r.id),
+    options: repo.optionsOf(r.id),
+    answerValue: answer ? repo.answerValueOf(r.id) : null,
+    comments: work.commentsOf(scope, 'question', r.id),
+    decisionId: repo.decisionIdOf(r.id),
+    roundTitle: r.round_id ? repo.roundTitle(r.project_id, r.round_id) : null,
+  })
+}
+
+export async function mapQuestionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: QuestionRow) {
+  const answer = await repo.answerOf(r.id)
+  return questionView(r, {
+    answer,
+    draft: scope.principal.kind === 'ceo' ? await repo.draftOf(r.id) : null,
+    changes: await repo.changesOf(r.id),
+    options: await repo.optionsOf(r.id),
+    answerValue: answer ? await repo.answerValueOf(r.id) : null,
+    comments: await work.commentsOf(scope, 'question', r.id),
+    decisionId: await repo.decisionIdOf(r.id),
+    roundTitle: r.round_id ? await repo.roundTitle(r.project_id, r.round_id) : null,
+  })
+}
+
+interface QuestionParts {
+  answer: ReturnType<QuestionRepo['answerOf']>
+  draft: ReturnType<QuestionRepo['draftOf']>
+  changes: ReturnType<QuestionRepo['changesOf']>
+  options: OptionRow[]
+  answerValue: ReturnType<QuestionRepo['answerValueOf']>
+  comments: ReturnType<WorkRepo['commentsOf']>
+  decisionId: ReturnType<QuestionRepo['decisionIdOf']>
+  roundTitle: ReturnType<QuestionRepo['roundTitle']>
+}
+
+function questionView(r: QuestionRow, x: QuestionParts) {
+  const { answer, draft } = x
   const recommended = parse<RecommendedValue>(r.recommended_json ?? null)
   const spec = parse<QuestionTypeSpec>(r.spec_json ?? null)
-  // CEO'nun yarım cevabı yalnız CEO'ya görünür (ajan akışına sızmaz).
-  const draft = scope.principal.kind === 'ceo' ? repo.draftOf(r.id) : null
-  const reports: ChangeReport[] = repo.changesOf(r.id).map((c) => ({ id: c.id, by: c.by, at: c.at, summary: c.summary, changes: parse<ChangeReport['changes']>(c.changes_json) ?? [] }))
+  const reports: ChangeReport[] = x.changes.map((c) => ({ id: c.id, by: c.by, at: c.at, summary: c.summary, changes: parse<ChangeReport['changes']>(c.changes_json) ?? [] }))
   return {
     ...base(r),
     status: effectiveStatus(r),
     askedBy: r.asked_by,
     body: r.body,
-    options: repo.optionsOf(r.id).map(mapOption),
+    options: x.options.map(mapOption),
     recommendedOptionId: recommended?.kind === 'single' ? recommended.optionId : (null as string | null),
-    answer: answer ? mapAnswer(answer, repo.answerValueOf(r.id)) : null,
-    comments: work.commentsOf(scope, 'question', r.id).map((c) => ({ ...mapComment(c), visibility: c.visibility })),
+    answer: answer ? mapAnswer(answer, x.answerValue) : null,
+    comments: x.comments.map((c) => ({ ...mapComment(c), visibility: c.visibility })),
     roundId: r.round_id ?? null,
-    decisionId: repo.decisionIdOf(r.id),
+    decisionId: x.decisionId,
     recommendation: r.recommendation,
     source: r.source,
     withdrawnReason: r.withdrawn_reason,
@@ -66,7 +105,7 @@ export function mapQuestion(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
     kind: (r.kind ?? 'single') as QuestionKind,
     ...(spec ? { typeSpec: spec } : {}),
     recommendedValue: recommended,
-    roundTitle: r.round_id ? repo.roundTitle(r.project_id, r.round_id) : null,
+    roundTitle: x.roundTitle,
     draft: draft ? { value: parse<DraftValue>(draft.value_json), comment: draft.comment, at: draft.at } : null,
     ...(reports.length ? { changeReports: reports } : {}),
   }
@@ -82,6 +121,17 @@ export function mapDecision(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
   const options = repo.decisionOptions(r.id)
   const q = r.question_id ? repo.rawQuestion(r.question_id) : null
   const answer = q ? repo.answerOf(q.id) : null
+  return decisionView(r, options, q, answer, work.commentsOf(scope, 'decision', r.id))
+}
+
+export async function mapDecisionAsync(repo: Async<QuestionRepo>, work: Async<WorkRepo>, scope: Scope, r: DecisionRow) {
+  const options = await repo.decisionOptions(r.id)
+  const q = r.question_id ? await repo.rawQuestion(r.question_id) : null
+  const answer = q ? await repo.answerOf(q.id) : null
+  return decisionView(r, options, q, answer, await work.commentsOf(scope, 'decision', r.id))
+}
+
+function decisionView(r: DecisionRow, options: OptionRow[], q: QuestionRow | null, answer: ReturnType<QuestionRepo['answerOf']>, comments: ReturnType<WorkRepo['commentsOf']>) {
   const criteria = options.filter((o) => o.cons !== null).flatMap((o) => [...(o.pros ? [`Artı · ${o.label}: ${o.pros}`] : []), ...(o.cons ? [`Eksi · ${o.label}: ${o.cons}`] : [])])
   return {
     ...base(r),
@@ -97,7 +147,7 @@ export function mapDecision(repo: QuestionRepo, work: WorkRepo, scope: Scope, r:
     supersededBy: r.superseded_by,
     sourceQuestionId: r.question_id,
     sourceQuestionKey: q?.key ?? null,
-    comments: work.commentsOf(scope, 'decision', r.id).map(mapComment),
+    comments: comments.map(mapComment),
     decided: r.decided_source ? { source: r.decided_source, at: r.decided_at ?? null } : null,
     originalTitle: r.original_title ?? null,
   }
