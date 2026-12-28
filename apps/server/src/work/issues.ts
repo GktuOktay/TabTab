@@ -1,4 +1,4 @@
-import { namedScope } from './named-scope.js'
+import { namedScopeAsync } from './named-scope.js'
 import type { z } from 'zod'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
@@ -25,13 +25,15 @@ import { errorToDeny, notFound, unwrap, validation, type FieldErr } from '../cor
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
-import type { Tx, Written, WriteCtx } from '../core/tx.js'
+import type { AsyncTx, Written, WriteCtx } from '../core/tx.js'
+import { nextCounterAsync } from '../core/rowops.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
-import { actorLabel, auditDiff, guardProjectWrite, visibilityFor, mustProject, type WorkDeps } from './common.js'
+import { actorLabel, auditDiff, guardProjectWriteAsync, visibilityFor, mustProjectAsync, type WorkDeps } from './common.js'
 import { IssueMapper, mapComment } from './mappers.js'
-import type { IssueFilter, IssueSortKey } from './repo.js'
+import type { IssueFilter, IssueSortKey, WorkRepo } from './repo.js'
 import type { AuditFeedRow, IssueRow, SpecInfo, StateRow } from './rows.js'
-import { loadWorld, nodeOf, type Node } from './world.js'
+import { loadWorldAsync, nodeOf, type Node } from './world.js'
 
 // İşler (T-17): CRUD, move, bulk, parent, relation, comment, archive, activity, engel alanları.
 // Kurallar domain'dedir (K-2 `canStart`, K-3 `planCreateIssue`, K-20 `changedFields`, K-21, K-22 `planSetParent`, K-23
@@ -39,7 +41,7 @@ import { loadWorld, nodeOf, type Node } from './world.js'
 
 type CreateInput = z.infer<typeof CreateIssueInput>
 type PatchInput = z.infer<typeof IssuePatch>
-type IssueView = ReturnType<IssueMapper['detail']>
+type IssueView = Awaited<ReturnType<IssueMapper['detail']>>
 
 /** `IssuePatch`'in alan adlarıyla (public) normalleştirilmiş güncel durum; değişiklik tespiti bunun üzerinde. */
 interface Fields {
@@ -88,9 +90,17 @@ const cap = (s: string | null, n = 300): string | null => (s === null ? null : s
 export class IssueService {
   constructor(private readonly d: WorkDeps) {}
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private get repo(): Async<WorkRepo> {
+    return asAsync(this.d.repo)
+  }
+
   /* ===================== okuma ===================== */
 
-  list(p: Principal, q: {
+  async list(p: Principal, q: {
     project?: string[] | undefined
     status?: string[] | undefined
     assignee?: string[] | undefined
@@ -109,32 +119,32 @@ export class IssueService {
     archived?: boolean | undefined
     cursor?: string | undefined
     limit?: number | undefined
-  }): Page<ReturnType<IssueMapper['summaries']>[number]> {
+  }): Promise<Page<Awaited<ReturnType<IssueMapper['summaries']>>[number]>> {
     assertCursorShape(q.cursor, q.sort?.length ?? 1)
-    const { scope, ids: projects } = namedScope(this.d.repo, p, q.project)
-    const page = this.d.repo.listIssues(scope, { ...q, projects })
-    return { ...page, items: new IssueMapper(this.d.repo, scope).summaries(page.items) }
+    const { scope, ids: projects } = await namedScopeAsync(this.repo, p, q.project)
+    const page = await this.repo.listIssues(scope, { ...q, projects })
+    return { ...page, items: await new IssueMapper(this.repo, scope).summaries(page.items) }
   }
 
-  get(p: Principal, ref: string): { row: IssueRow; body: IssueView } {
+  async get(p: Principal, ref: string): Promise<{ row: IssueRow; body: IssueView }> {
     const scope = Scope.of(p).withArchived() // kayıt kimliğiyle açma (REQ-4)
-    const row = this.d.repo.issueByRef(scope, ref)
+    const row = await this.repo.issueByRef(scope, ref)
     if (!row) throw notFound()
-    return { row, body: new IssueMapper(this.d.repo, scope).detail(row) }
+    return { row, body: await new IssueMapper(this.repo, scope).detail(row) }
   }
 
   /**
    * Birleşik etkinlik akışı (denetim günlüğü + yorumlar), yeniden eskiye. Kim (CEO/ajan adı), hangi kanaldan (`via`), alan
    * farkları eski → yeni. Müşteri görünümünde denetim satırları iç bilgidir: yalnız müşteriye açık yorumlar döner.
    */
-  feed(p: Principal, ref: string, q: { cursor?: string | undefined; limit?: number | undefined }): Page<ActivityItem> {
+  async feed(p: Principal, ref: string, q: { cursor?: string | undefined; limit?: number | undefined }): Promise<Page<ActivityItem>> {
     const scope = Scope.of(p).withArchived()
     assertCursorShape(q.cursor, 1)
-    const issue = this.d.repo.issueByRef(scope, ref)
+    const issue = await this.repo.issueByRef(scope, ref)
     if (!issue) throw notFound()
-    const comments = this.d.repo.commentsOf(scope, 'issue', issue.id)
-    const audits = scope.customer ? [] : this.d.repo.auditOfIssue(issue.id)
-    const agentNames = this.d.repo.agentNames()
+    const comments = await this.repo.commentsOf(scope, 'issue', issue.id)
+    const audits = scope.customer ? [] : await this.repo.auditOfIssue(issue.id)
+    const agentNames = await this.repo.agentNames()
     const nameOf = (kind: 'ceo' | 'agent' | 'system', id: string): string => (kind === 'ceo' ? 'CEO' : kind === 'agent' ? (agentNames.get(id) ?? id) : id)
     const viaOfComment = new Map<string, AuditFeedRow>()
     const items: ActivityItem[] = []
@@ -184,32 +194,33 @@ export class IssueService {
 
   /* ===================== oluşturma (K-3, K-13) ===================== */
 
-  create(ctx: WriteCtx, input: CreateInput): Written<{ row: IssueRow; body: IssueView & { blockedBy: string[] } }> {
-    const { repo, clock, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async create(ctx: WriteCtx, input: CreateInput): Promise<Written<{ row: IssueRow; body: IssueView & { blockedBy: string[] } }>> {
+    const { repo } = this
+    const { clock, ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const project = mustProject(repo, scope, input.projectId)
+      const project = await mustProjectAsync(repo, scope, input.projectId)
       const visibility = visibilityFor(ctx.principal, input.visibility)
       const errs: FieldErr[] = []
       const wantedSlug: IssueStatus = input.status ?? 'backlog'
-      const wantedState = repo.stateBySlug(project.id, wantedSlug)
+      const wantedState = await repo.stateBySlug(project.id, wantedSlug)
       if (!wantedState) errs.push({ path: 'status', code: 'not_found' })
-      const refs = this.resolveRefs(scope, project.id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
+      const refs = await this.resolveRefs(scope, project.id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
       let parent: IssueRow | null = null
       if (input.parentId !== undefined) {
-        parent = repo.issueByRef(scope, input.parentId)
+        parent = await repo.issueByRef(scope, input.parentId)
         if (!parent) errs.push({ path: 'parentId', code: 'not_found' })
         else if (parent.project_id !== project.id) errs.push({ path: 'parentId', code: 'other_project' })
       }
       if (errs.length) throw validation(...errs)
 
       const id = ids.next('is')
-      const n = repo.nextCounter(project.id, 'issue')
+      const n = await nextCounterAsync(this.db, project.id, 'issue')
       const draft: Node = { id, key: keyFor.issue(project.code, n), status: wantedSlug, parentId: parent?.id ?? null, specRef: refs.spec?.id ?? null, projectId: project.id, blockedBySpecId: null }
       // K-3: imzasız spec'e bağlı iş reddedilmez, `blocked` doğar; önceki (istenen) durum saklanır.
-      const w = loadWorld(repo, draft)
+      const w = await loadWorldAsync(repo, draft)
       const plan = planCreateIssue(w.issue, wantedSlug, w)
-      const state = plan.status === wantedSlug ? wantedState! : repo.stateBySlug(project.id, plan.status)!
+      const state = plan.status === wantedSlug ? wantedState! : (await repo.stateBySlug(project.id, plan.status))!
       const now = clock.nowIso()
       const row: IssueRow = {
         id,
@@ -238,15 +249,15 @@ export class IssueService {
         paused: 0,
         blocked_by_spec_id: plan.blockedBySpecId,
         blocked_prev_status: plan.blockedPrevStatus,
-        sort_key: midKey(repo.maxSortKey(project.id, state.id), ''),
+        sort_key: midKey(await repo.maxSortKey(project.id, state.id), ''),
       }
-      repo.insertIssue(row)
-      repo.setIssueLabels(id, refs.labels)
-      repo.setIssueModules(id, planModuleSet([], refs.moduleIds, input.moduleId) ?? [])
-      if (row.spec_ref) this.link(tx, row.spec_ref, id)
-      this.activity(row, { kind: 'created' }, ctx.principal)
+      await repo.insertIssue(row)
+      await repo.setIssueLabels(id, refs.labels)
+      await repo.setIssueModules(id, planModuleSet([], refs.moduleIds, input.moduleId) ?? [])
+      if (row.spec_ref) await this.link(tx, row.spec_ref, id)
+      await this.activity(row, { kind: 'created' }, ctx.principal)
       const blockedBy = plan.status === 'blocked' && plan.blockedBySpecId ? unsignedBound(w.issue, w.specs, w.issues).map((s) => s.key) : []
-      tx.audit({
+      await tx.audit({
         action: 'createIssue',
         recordType: 'issue',
         recordId: id,
@@ -254,40 +265,40 @@ export class IssueService {
         summary: `İş oluşturuldu: ${row.key}${plan.status !== wantedSlug ? ' (spec imzası bekliyor, blocked)' : ''}`,
         ...(blockedBy.length ? { payload: { blockedBy } } : {}),
       })
-      const fresh = repo.rawIssue(id)!
-      return { row: fresh, body: { ...new IssueMapper(repo, Scope.of(ctx.principal)).detail(fresh), blockedBy } }
+      const fresh = (await repo.rawIssue(id))!
+      return { row: fresh, body: { ...(await new IssueMapper(repo, Scope.of(ctx.principal)).detail(fresh)), blockedBy } }
     })
   }
 
   /* ===================== güncelleme (K-20, K-2) ===================== */
 
-  patch(ctx: WriteCtx, ref: string, input: PatchInput, match: IfMatch): Written<{ row: IssueRow; body: IssueView; changed: string[] }> {
-    return this.d.uow.write(ctx, (tx) => {
+  async patch(ctx: WriteCtx, ref: string, input: PatchInput, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView; changed: string[] }>> {
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = this.d.repo.issueByRef(scope.forWriteGuard(), ref)
+      const cur = await this.repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
-      guardProjectWrite(this.d.repo, cur)
+      await guardProjectWriteAsync(this.repo, cur)
       assertMatch(match, cur)
-      return this.apply(tx, ctx, scope, cur, input, 'updateIssue')
+      return await this.apply(tx, ctx, scope, cur, input, 'updateIssue')
     })
   }
 
-  move(ctx: WriteCtx, ref: string, input: z.infer<typeof MoveIssueInput>, match: IfMatch): Written<{ row: IssueRow; body: IssueView; changed: string[] }> {
-    return this.d.uow.write(ctx, (tx) => {
-      const { repo } = this.d
+  async move(ctx: WriteCtx, ref: string, input: z.infer<typeof MoveIssueInput>, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView; changed: string[] }>> {
+    return this.d.uow.writeAsync(ctx, async (tx) => {
+      const { repo } = this
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
+      const cur = await repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
-      guardProjectWrite(repo, cur)
+      await guardProjectWriteAsync(repo, cur)
       assertMatch(match, cur)
       let stateId: string
       if ('stateId' in input) stateId = input.stateId
       else {
-        const s = repo.stateBySlug(cur.project_id, input.status)
+        const s = await repo.stateBySlug(cur.project_id, input.status)
         if (!s) throw validation({ path: 'status', code: 'not_found' })
         stateId = s.id
       }
-      return this.apply(tx, ctx, scope, cur, { stateId }, 'moveIssue')
+      return await this.apply(tx, ctx, scope, cur, { stateId }, 'moveIssue')
     })
   }
 
@@ -295,20 +306,21 @@ export class IssueService {
    * Ortak güncelleme: doğrulama (K-13), değişiklik tespiti (K-20: değişiklik yoksa yazma/denetim yok), K-2, yazma,
    * etkinlik ve denetim. `moveIssue` ve toplu güncelleme de buradan geçer.
    */
-  private apply(tx: Tx, ctx: WriteCtx, scope: Scope, cur: IssueRow, input: PatchInput, action: string): { row: IssueRow; body: IssueView; changed: string[] } {
-    const { repo, clock } = this.d
+  private async apply(tx: AsyncTx, ctx: WriteCtx, scope: Scope, cur: IssueRow, input: PatchInput, action: string): Promise<{ row: IssueRow; body: IssueView; changed: string[] }> {
+    const { repo } = this
+    const { clock } = this.d
     const mapper = new IssueMapper(repo, scope)
     const errs: FieldErr[] = []
-    const refs = this.resolveRefs(scope, cur.project_id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
+    const refs = await this.resolveRefs(scope, cur.project_id, { labels: input.labels, cycleId: input.cycleId, moduleIds: input.moduleIds, moduleId: input.moduleId, assignee: input.assignee, specRef: input.specRef }, errs)
     let targetState: StateRow | null = null
     if (input.stateId !== undefined) {
-      targetState = repo.stateById(cur.project_id, input.stateId)
+      targetState = await repo.stateById(cur.project_id, input.stateId)
       if (!targetState) errs.push({ path: 'stateId', code: 'not_found' })
     }
     if (errs.length) throw validation(...errs)
 
-    const curLabels = repo.labelIdsOf([cur.id]).get(cur.id) ?? []
-    const curModules = repo.moduleIdsOf([cur.id]).get(cur.id) ?? []
+    const curLabels = (await repo.labelIdsOf([cur.id])).get(cur.id) ?? []
+    const curModules = (await repo.moduleIdsOf([cur.id])).get(cur.id) ?? []
     const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id, sortKey: cur.sort_key }
     const wanted: Partial<Fields> = {}
     if (input.title !== undefined) wanted.title = input.title
@@ -327,20 +339,20 @@ export class IssueService {
     if (input.stateId !== undefined) wanted.stateId = input.stateId
     if (input.position !== undefined) {
       // Kanban yerleşimi: komşuların anahtarları arasında yeni anahtar. Komşu aynı projede olmalı (K-13).
-      const nb = (id: string | null, path: string): string | null => {
+      const nb = async (id: string | null, path: string): Promise<string | null> => {
         if (id === null) return ''
-        const r = repo.issueByRef(scope, id)
+        const r = await repo.issueByRef(scope, id)
         if (!r) errs.push({ path, code: 'not_found' })
         else if (r.project_id !== cur.project_id) errs.push({ path, code: 'other_project' })
         return r ? r.sort_key : null
       }
-      const a = nb(input.position.after, 'position.after')
-      const b = nb(input.position.before, 'position.before')
+      const a = await nb(input.position.after, 'position.after')
+      const b = await nb(input.position.before, 'position.before')
       if (errs.length) throw validation(...errs)
       wanted.sortKey = a !== null && b !== null && (b === '' || a < b) ? midKey(a, b) : midKey(a ?? '', '')
     }
     const changed = changedFields(current, wanted) as Array<keyof Fields>
-    if (!changed.length) return { row: cur, body: mapper.detail(cur), changed: [] }
+    if (!changed.length) return { row: cur, body: await mapper.detail(cur), changed: [] }
 
     // K-2: durum ya da spec bağı değişiyorsa tek kural çalışır (ajan için de).
     const specChanged = changed.includes('specRef')
@@ -348,7 +360,7 @@ export class IssueService {
     let nextSpecRef = cur.spec_ref
     if (specChanged) nextSpecRef = refs.spec?.id ?? null
     if (statusChanged || (specChanged && nextSpecRef !== null)) {
-      const w = loadWorld(repo, { ...nodeOf(cur), specRef: nextSpecRef }, { dropImplementing: specChanged ? cur.spec_ref : null })
+      const w = await loadWorldAsync(repo, { ...nodeOf(cur), specRef: nextSpecRef }, { dropImplementing: specChanged ? cur.spec_ref : null })
       unwrap(canStart(w.issue as never, statusChanged ? targetState!.slug : cur.status, w))
     }
 
@@ -373,14 +385,14 @@ export class IssueService {
       f.blocked_by_spec_id = null
       f.blocked_prev_status = null
     }
-    repo.update('issue', cur.id, f, clock.nowIso())
-    if (changed.includes('labels')) repo.setIssueLabels(cur.id, wanted.labels!)
-    if (changed.includes('moduleIds')) repo.setIssueModules(cur.id, wanted.moduleIds!)
+    await repo.update('issue', cur.id, f, clock.nowIso(), cur.version)
+    if (changed.includes('labels')) await repo.setIssueLabels(cur.id, wanted.labels!)
+    if (changed.includes('moduleIds')) await repo.setIssueModules(cur.id, wanted.moduleIds!)
     if (specChanged) {
-      if (cur.spec_ref) repo.deleteLink2('spec', cur.spec_ref, 'issue', cur.id, 'implements')
-      if (nextSpecRef) this.link(tx, nextSpecRef, cur.id)
+      if (cur.spec_ref) await repo.deleteLink2('spec', cur.spec_ref, 'issue', cur.id, 'implements')
+      if (nextSpecRef) await this.link(tx, nextSpecRef, cur.id)
     }
-    const row = repo.rawIssue(cur.id)!
+    const row = (await repo.rawIssue(cur.id))!
 
     // etkinlik (değişen her alan) + denetim (kısa fark; gövde yerine özeti)
     const before: Record<string, unknown> = {}
@@ -394,17 +406,17 @@ export class IssueService {
       if (k === 'body') {
         before.bodyHash = sha256Hex(current.body)
         after.bodyHash = sha256Hex(wanted.body!)
-        this.activity(row, { kind: 'updated', field: 'body' }, ctx.principal)
+        await this.activity(row, { kind: 'updated', field: 'body' }, ctx.principal)
         continue
       }
       const fromS = k === 'stateId' ? cur.status : this.show(from)
       const toS = k === 'stateId' ? row.status : this.show(to)
       before[field] = fromS
       after[field] = toS
-      this.activity(row, { kind: 'updated', field, from: fromS, to: toS }, ctx.principal)
+      await this.activity(row, { kind: 'updated', field, from: fromS, to: toS }, ctx.principal)
     }
-    tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names } })
-    return { row, body: mapper.detail(row), changed: names }
+    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names } })
+    return { row, body: await mapper.detail(row), changed: names }
   }
 
   private show(v: unknown): string | null {
@@ -415,25 +427,25 @@ export class IssueService {
 
   /* ===================== toplu (K-21) ===================== */
 
-  bulk(ctx: WriteCtx, input: z.infer<typeof BulkIssuesInput>): { written: Written<{ changed: number; results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> }>; skipped: Array<{ id: string; error: AppError }> } {
+  async bulk(ctx: WriteCtx, input: z.infer<typeof BulkIssuesInput>): Promise<{ written: Written<{ changed: number; results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> }>; skipped: Array<{ id: string; error: AppError }> }> {
     const skipped: Array<{ id: string; error: AppError }> = []
-    const written = this.d.uow.write(ctx, (tx) => {
+    const written = await this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
       const results: Array<{ id: string; ok: boolean; error?: { code: string; detail: string } }> = []
       // Arşivli projedeki bir iş tüm isteği 409 ile reddeder (kısmi sonuç yok, K-2); kapsam dışı kimlik yine satır başına 404.
       for (const id of input.ids) {
-        const c = this.d.repo.issueByRef(scope.forWriteGuard(), id)
-        if (c) guardProjectWrite(this.d.repo, c)
+        const c = await this.repo.issueByRef(scope.forWriteGuard(), id)
+        if (c) await guardProjectWriteAsync(this.repo, c)
       }
       let changed = 0
       for (const id of input.ids) {
-        const r = tx.attempt(() => {
-          const cur = this.d.repo.issueByRef(scope, id)
+        const r = await tx.attempt(async () => {
+          const cur = await this.repo.issueByRef(scope, id)
           if (!cur) throw notFound()
           const v = input.ifVersions[id]
           if (v === undefined) throw new AppError(428, 'precondition_required', 'Precondition required', 'ifVersions must contain every id.')
           if (v !== cur.version) throw new AppError(412, 'precondition_failed', 'Precondition failed', 'The record changed; reload and retry.')
-          return this.apply(tx, ctx, scope, cur, input.patch, 'bulkUpdate')
+          return await this.apply(tx, ctx, scope, cur, input.patch, 'bulkUpdate')
         })
         if (r.ok) {
           if (r.value.changed.length) changed++
@@ -451,54 +463,56 @@ export class IssueService {
   }
 
   /** Atlanan kayıtların `denied` satırları (commit sonrası, ayrı işlem; §20.5). */
-  auditSkipped(ctx: WriteCtx, skipped: Array<{ id: string; error: AppError }>): void {
+  async auditSkipped(ctx: WriteCtx, skipped: Array<{ id: string; error: AppError }>): Promise<void> {
     for (const s of skipped) {
       const deny = errorToDeny(s.error)
       if (classifyDenial(deny, { authenticated: true, write: true }) !== 'row') continue
-      this.d.audit.appendDenied({ principal: ctx.principal, action: 'bulkUpdate', recordType: 'issue', recordId: s.id, summary: `bulkUpdate reddedildi: ${s.error.code}`, requestId: ctx.requestId, deny })
+      await this.d.audit.appendDeniedAsync({ principal: ctx.principal, action: 'bulkUpdate', recordType: 'issue', recordId: s.id, summary: `bulkUpdate reddedildi: ${s.error.code}`, requestId: ctx.requestId, deny })
     }
   }
 
   /* ===================== arşiv (K-24) ===================== */
 
-  archive(ctx: WriteCtx, ref: string, match: IfMatch): Written<{ row: IssueRow; body: IssueView }> {
-    const { repo, clock } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async archive(ctx: WriteCtx, ref: string, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView }>> {
+    const { repo } = this
+    const { clock } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
+      const cur = await repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
-      guardProjectWrite(repo, cur)
+      await guardProjectWriteAsync(repo, cur)
       assertMatch(match, cur)
       unwrap(canArchive({ archived: cur.archived_at !== null }))
       const now = clock.nowIso()
-      repo.update('issue', cur.id, { archived_at: now }, now)
-      const row = repo.rawIssue(cur.id)!
-      this.activity(row, { kind: 'archived' }, ctx.principal)
-      tx.audit({ action: 'archiveIssue', recordType: 'issue', recordId: cur.id, ...auditDiff({ archivedAt: null }, { archivedAt: now }), summary: `${cur.key} arşivlendi` })
-      return { row, body: new IssueMapper(repo, scope).detail(row) }
+      await repo.update('issue', cur.id, { archived_at: now }, now, cur.version)
+      const row = (await repo.rawIssue(cur.id))!
+      await this.activity(row, { kind: 'archived' }, ctx.principal)
+      await tx.audit({ action: 'archiveIssue', recordType: 'issue', recordId: cur.id, ...auditDiff({ archivedAt: null }, { archivedAt: now }), summary: `${cur.key} arşivlendi` })
+      return { row, body: await new IssueMapper(repo, scope).detail(row) }
     })
   }
 
   /* ===================== üst iş (K-22) ===================== */
 
-  setParent(ctx: WriteCtx, ref: string, input: z.infer<typeof SetParentInput>, match: IfMatch): Written<{ row: IssueRow; body: IssueView }> {
-    const { repo, clock } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async setParent(ctx: WriteCtx, ref: string, input: z.infer<typeof SetParentInput>, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView }>> {
+    const { repo } = this
+    const { clock } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.issueByRef(scope.forWriteGuard(), ref)
+      const cur = await repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
-      guardProjectWrite(repo, cur)
+      await guardProjectWriteAsync(repo, cur)
       assertMatch(match, cur)
       const mapper = new IssueMapper(repo, scope)
-      if (input.parentId === cur.parent_id) return { row: cur, body: mapper.detail(cur) }
+      if (input.parentId === cur.parent_id) return { row: cur, body: await mapper.detail(cur) }
       let parentRow: IssueRow | null = null
       if (input.parentId !== null) {
-        parentRow = repo.issueByRef(scope, input.parentId)
+        parentRow = await repo.issueByRef(scope, input.parentId)
         if (!parentRow) throw notFound()
       }
       // Dünya: iş (eski ebeveyniyle), yeni ebeveyn ve onun zinciri; döngü ve devralınan spec'ler buradan hesaplanır.
-      const w = loadWorld(repo, nodeOf(cur))
-      const pw = parentRow ? loadWorld(repo, nodeOf(parentRow)) : null
+      const w = await loadWorldAsync(repo, nodeOf(cur))
+      const pw = parentRow ? await loadWorldAsync(repo, nodeOf(parentRow)) : null
       const issues = [...(pw?.issues ?? []), ...w.issues.filter((x) => !(pw?.issues ?? []).some((y) => y.id === x.id))]
       const specs = [...(pw?.specs ?? []), ...w.specs.filter((x) => !(pw?.specs ?? []).some((y) => y.id === x.id))]
       const plan = unwrap(
@@ -506,77 +520,79 @@ export class IssueService {
       )
       const f: Record<string, string | number | null> = { parent_id: input.parentId }
       if (plan.block) {
-        const blocked = repo.stateBySlug(cur.project_id, 'blocked')!
+        const blocked = (await repo.stateBySlug(cur.project_id, 'blocked'))!
         f.status = 'blocked'
         f.state_id = blocked.id
         f.blocked_by_spec_id = plan.block.blockedBySpecId
         f.blocked_prev_status = cur.status
       }
-      repo.update('issue', cur.id, f, clock.nowIso())
-      const row = repo.rawIssue(cur.id)!
-      const fromKey = cur.parent_id ? (repo.rawIssue(cur.parent_id)?.key ?? null) : null
-      this.activity(row, { kind: 'updated', field: 'parentId', from: fromKey, to: parentRow?.key ?? null }, ctx.principal)
-      tx.audit({ action: 'setIssueParent', recordType: 'issue', recordId: cur.id, ...auditDiff({ parentId: cur.parent_id, status: cur.status }, { parentId: row.parent_id, status: row.status }), summary: `${cur.key} üst işi: ${parentRow?.key ?? 'yok'}${plan.block ? ' (spec imzası bekliyor, blocked)' : ''}` })
-      return { row, body: mapper.detail(row) }
+      await repo.update('issue', cur.id, f, clock.nowIso(), cur.version)
+      const row = (await repo.rawIssue(cur.id))!
+      const fromKey = cur.parent_id ? ((await repo.rawIssue(cur.parent_id))?.key ?? null) : null
+      await this.activity(row, { kind: 'updated', field: 'parentId', from: fromKey, to: parentRow?.key ?? null }, ctx.principal)
+      await tx.audit({ action: 'setIssueParent', recordType: 'issue', recordId: cur.id, ...auditDiff({ parentId: cur.parent_id, status: cur.status }, { parentId: row.parent_id, status: row.status }), summary: `${cur.key} üst işi: ${parentRow?.key ?? 'yok'}${plan.block ? ' (spec imzası bekliyor, blocked)' : ''}` })
+      return { row, body: await mapper.detail(row) }
     })
   }
 
   /* ===================== ilişki (K-23) ===================== */
 
-  addRelation(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateRelationInput>): Written<{ type: RelationType; issueId: string }> {
-    const { repo, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async addRelation(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateRelationInput>): Promise<Written<{ type: RelationType; issueId: string }>> {
+    const { repo } = this
+    const { ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const a = repo.issueByRef(scope.forWriteGuard(), ref)
+      const a = await repo.issueByRef(scope.forWriteGuard(), ref)
       if (!a) throw notFound()
-      guardProjectWrite(repo, a)
+      await guardProjectWriteAsync(repo, a)
       // karşı uç arşivli projedeyse de 409 (hangi uç olursa)
-      const bw = repo.issueByRef(scope.forWriteGuard(), input.targetId)
-      if (bw) guardProjectWrite(repo, bw)
-      const b = repo.issueByRef(scope, input.targetId)
+      const bw = await repo.issueByRef(scope.forWriteGuard(), input.targetId)
+      if (bw) await guardProjectWriteAsync(repo, bw)
+      const b = await repo.issueByRef(scope, input.targetId)
       if (b && a.id !== b.id && b.project_id !== a.project_id) throw validation({ path: 'targetId', code: 'other_project' })
-      const plan = unwrap(planRelation({ id: a.id, relations: repo.rawRelationsOf(a.id) as never }, b ? { id: b.id, relations: repo.rawRelationsOf(b.id) as never } : undefined, input.type))
-      repo.insertRelation(ids.next('rl'), a.id, b!.id, input.type)
-      repo.insertRelation(ids.next('rl'), b!.id, a.id, plan.inverse)
-      this.activity(a, { kind: 'relation', field: input.type, to: b!.key }, ctx.principal)
-      this.activity(b!, { kind: 'relation', field: plan.inverse, to: a.key }, ctx.principal)
-      tx.audit({ action: 'addRelation', recordType: 'issue', recordId: a.id, after: JSON.stringify({ type: input.type, target: b!.key }), summary: `${a.key} ${input.type} ${b!.key}` })
+      const plan = unwrap(planRelation({ id: a.id, relations: await repo.rawRelationsOf(a.id) as never }, b ? { id: b.id, relations: await repo.rawRelationsOf(b.id) as never } : undefined, input.type))
+      await repo.insertRelation(ids.next('rl'), a.id, b!.id, input.type)
+      await repo.insertRelation(ids.next('rl'), b!.id, a.id, plan.inverse)
+      await this.activity(a, { kind: 'relation', field: input.type, to: b!.key }, ctx.principal)
+      await this.activity(b!, { kind: 'relation', field: plan.inverse, to: a.key }, ctx.principal)
+      await tx.audit({ action: 'addRelation', recordType: 'issue', recordId: a.id, after: JSON.stringify({ type: input.type, target: b!.key }), summary: `${a.key} ${input.type} ${b!.key}` })
       return { type: input.type, issueId: b!.id }
     })
   }
 
-  removeRelation(ctx: WriteCtx, ref: string, targetRef: string): Written<null> {
-    const { repo } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async removeRelation(ctx: WriteCtx, ref: string, targetRef: string): Promise<Written<null>> {
+    const { repo } = this
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const a = repo.issueByRef(scope.forWriteGuard(), ref)
-      const b = repo.issueByRef(scope.forWriteGuard(), targetRef)
+      const a = await repo.issueByRef(scope.forWriteGuard(), ref)
+      const b = await repo.issueByRef(scope.forWriteGuard(), targetRef)
       if (!a || !b) throw notFound()
-      guardProjectWrite(repo, a)
-      guardProjectWrite(repo, b)
-      if (repo.deleteRelationPair(a.id, b.id) === 0) throw notFound()
-      this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, ctx.principal)
-      this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, ctx.principal)
-      tx.audit({ action: 'removeRelation', recordType: 'issue', recordId: a.id, before: JSON.stringify({ target: b.key }), summary: `${a.key} ilişkisi silindi: ${b.key}` })
+      await guardProjectWriteAsync(repo, a)
+      await guardProjectWriteAsync(repo, b)
+      if (await repo.deleteRelationPair(a.id, b.id) === 0) throw notFound()
+      await this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, ctx.principal)
+      await this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, ctx.principal)
+      await tx.audit({ action: 'removeRelation', recordType: 'issue', recordId: a.id, before: JSON.stringify({ target: b.key }), summary: `${a.key} ilişkisi silindi: ${b.key}` })
       return null
     })
   }
 
   /* ===================== yorum (K-19) ===================== */
 
-  addComment(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateCommentInput>): Written<ReturnType<typeof mapComment>> {
-    const { repo, clock, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async addComment(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateCommentInput>): Promise<Written<ReturnType<typeof mapComment>>> {
+    const { repo } = this
+    const { clock, ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const issue = repo.issueByRef(scope.forWriteGuard(), ref)
+      const issue = await repo.issueByRef(scope.forWriteGuard(), ref)
       if (!issue) throw notFound()
-      guardProjectWrite(repo, issue)
+      await guardProjectWriteAsync(repo, issue)
       // §20.7: ajan yorumu her zaman iç; CEO yorumu kaydın görünürlüğünde, istenirse iç.
       const visibility = ctx.principal.kind === 'agent' || input.visibility === 'internal' ? 'internal' : issue.visibility
       const row = { id: ids.next('cm'), record_type: 'issue', record_id: issue.id, author: actorLabel(ctx.principal), text: input.text, at: clock.nowIso(), visibility } as const
-      repo.insertComment(row)
-      repo.insertActivity({ id: ids.next('ac'), issue_id: issue.id, at: row.at, actor: row.author, kind: 'comment', field: null, from: null, to: null, text: cap(input.text, 200), visibility })
-      tx.audit({ action: 'addIssueComment', recordType: 'issue', recordId: issue.id, after: JSON.stringify({ commentId: row.id, textHash: sha256Hex(input.text) }), summary: `${issue.key} için yorum eklendi` })
+      await repo.insertComment(row)
+      await repo.insertActivity({ id: ids.next('ac'), issue_id: issue.id, at: row.at, actor: row.author, kind: 'comment', field: null, from: null, to: null, text: cap(input.text, 200), visibility })
+      await tx.audit({ action: 'addIssueComment', recordType: 'issue', recordId: issue.id, after: JSON.stringify({ commentId: row.id, textHash: sha256Hex(input.text) }), summary: `${issue.key} için yorum eklendi` })
       return mapComment(row)
     })
   }
@@ -584,23 +600,23 @@ export class IssueService {
   /* ===================== yardımcılar ===================== */
 
   /** Referans doğrulaması (K-13): aynı projede var mı; hata yalnız yol + kod. */
-  private resolveRefs(
+  private async resolveRefs(
     scope: Scope,
     projectId: string,
     r: { labels?: string[] | undefined; cycleId?: string | null | undefined; moduleIds?: string[] | undefined; moduleId?: string | null | undefined; assignee?: string | null | undefined; specRef?: string | null | undefined },
     errs: FieldErr[],
-  ): { labels: string[]; moduleIds: string[]; spec: SpecInfo | null } {
-    const { repo } = this.d
+  ): Promise<{ labels: string[]; moduleIds: string[]; spec: SpecInfo | null }> {
+    const { repo } = this
     const labels = sorted(r.labels ?? [])
-    if (labels.length && repo.labelsInProject(projectId, labels).length !== labels.length) errs.push({ path: 'labels', code: 'not_found' })
-    if (r.cycleId && repo.windowIdsInProject('cycle', projectId, [r.cycleId]).length === 0) errs.push({ path: 'cycleId', code: 'not_found' })
+    if (labels.length && (await repo.labelsInProject(projectId, labels)).length !== labels.length) errs.push({ path: 'labels', code: 'not_found' })
+    if (r.cycleId && (await repo.windowIdsInProject('cycle', projectId, [r.cycleId])).length === 0) errs.push({ path: 'cycleId', code: 'not_found' })
     const moduleIds = ordered(r.moduleIds ?? [])
-    if (moduleIds.length && repo.windowIdsInProject('module', projectId, moduleIds).length !== moduleIds.length) errs.push({ path: 'moduleIds', code: 'not_found' })
-    if (r.moduleId && repo.windowIdsInProject('module', projectId, [r.moduleId]).length === 0) errs.push({ path: 'moduleId', code: 'not_found' })
-    if (r.assignee && r.assignee !== 'ceo' && !repo.agentExists(r.assignee)) errs.push({ path: 'assignee', code: 'not_found' })
+    if (moduleIds.length && (await repo.windowIdsInProject('module', projectId, moduleIds)).length !== moduleIds.length) errs.push({ path: 'moduleIds', code: 'not_found' })
+    if (r.moduleId && (await repo.windowIdsInProject('module', projectId, [r.moduleId])).length === 0) errs.push({ path: 'moduleId', code: 'not_found' })
+    if (r.assignee && r.assignee !== 'ceo' && !await repo.agentExists(r.assignee)) errs.push({ path: 'assignee', code: 'not_found' })
     let spec: SpecInfo | null = null
     if (r.specRef) {
-      spec = repo.specByRef(scope, r.specRef)
+      spec = await repo.specByRef(scope, r.specRef)
       if (!spec || spec.project_id !== projectId) {
         errs.push({ path: 'specRef', code: 'not_found' })
         spec = null
@@ -610,14 +626,14 @@ export class IssueService {
   }
 
   /** Spec → iş `implements` bağı (§20.9 C-19): servis yazar, uç yazmaz; izinli üçlü domain'de doğrulanır. */
-  private link(tx: Tx, specId: string, issueId: string): void {
+  private async link(tx: AsyncTx, specId: string, issueId: string): Promise<void> {
     unwrap(checkLink('spec', 'issue', 'implements'))
-    this.d.repo.insertLink2(this.d.ids.next('lk'), 'spec', specId, 'issue', issueId, 'implements', actorLabel(tx.ctx.principal), this.d.clock.nowIso())
+    await this.repo.insertLink2(this.d.ids.next('lk'), 'spec', specId, 'issue', issueId, 'implements', actorLabel(tx.ctx.principal), this.d.clock.nowIso())
   }
 
   /** Etkinlik görünürlüğü ebeveyn kaydın görünürlüğüdür (yazım anında kopyalanır, §20.7). */
-  private activity(issue: IssueRow, a: { kind: 'created' | 'updated' | 'comment' | 'relation' | 'archived'; field?: string; from?: string | null; to?: string | null }, p: Principal): void {
-    this.d.repo.insertActivity({ id: this.d.ids.next('ac'), issue_id: issue.id, at: this.d.clock.nowIso(), actor: actorLabel(p), kind: a.kind, field: a.field ?? null, from: a.from ?? null, to: a.to ?? null, text: null, visibility: issue.visibility })
+  private async activity(issue: IssueRow, a: { kind: 'created' | 'updated' | 'comment' | 'relation' | 'archived'; field?: string; from?: string | null; to?: string | null }, p: Principal): Promise<void> {
+    await this.repo.insertActivity({ id: this.d.ids.next('ac'), issue_id: issue.id, at: this.d.clock.nowIso(), actor: actorLabel(p), kind: a.kind, field: a.field ?? null, from: a.from ?? null, to: a.to ?? null, text: null, visibility: issue.visibility })
   }
 }
 

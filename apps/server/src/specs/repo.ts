@@ -224,8 +224,9 @@ export class SpecRepo {
       .run(r)
   }
 
-  update(id: string, fields: Record<string, Val>, nowIso: string): void {
-    bumpRow(this.db, 'spec', id, fields, nowIso)
+  /** `expected`: okunan satır sürümü; tutmazsa 409 (spec-0031 Y2). */
+  update(id: string, fields: Record<string, Val>, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, 'spec', id, fields, nowIso, expected)
   }
 
   insertVersion(v: VersionRow): void {
@@ -394,8 +395,8 @@ export class SpecRepo {
       .run({ ...r, auth_mode: r.auth_mode ?? 'session' })
   }
 
-  updateApproval(id: string, fields: Record<string, Val>, nowIso: string): void {
-    bumpRow(this.db, 'approval', id, fields, nowIso)
+  updateApproval(id: string, fields: Record<string, Val>, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, 'approval', id, fields, nowIso, expected)
   }
 
   pendingSignApproval(specId: string): ApprovalRow | null {
@@ -417,12 +418,12 @@ export class SpecRepo {
 
   /* ---------- beklenenler (K-5) ---------- */
 
-  openExpectationsOfIssues(issueIds: readonly string[]): Array<{ id: string; key: string }> {
+  openExpectationsOfIssues(issueIds: readonly string[]): Array<{ id: string; key: string; version: number }> {
     if (!issueIds.length) return []
-    return this.db.prepare(`SELECT id, key FROM expectation WHERE status = 'open' AND issue_id IN (${placeholders(issueIds.length)})`).all(...issueIds) as Array<{ id: string; key: string }>
+    return this.db.prepare(`SELECT id, key, version FROM expectation WHERE status = 'open' AND issue_id IN (${placeholders(issueIds.length)})`).all(...issueIds) as Array<{ id: string; key: string; version: number }>
   }
 
-  closeExpectation(id: string, note: string, nowIso: string): void {
-    bumpRow(this.db, 'expectation', id, { status: 'done', note, done_at: nowIso }, nowIso)
+  closeExpectation(id: string, note: string, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, 'expectation', id, { status: 'done', note, done_at: nowIso }, nowIso, expected)
   }
 }

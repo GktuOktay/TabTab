@@ -5,10 +5,10 @@ import { proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
 import { notFound, unwrap, validation } from '../core/errors.js'
 import { Scope } from '../core/scope.js'
-import type { AsyncDb } from '../db/async.js'
+import { asAsync, asyncOf, type AsyncDb } from '../db/async.js'
 import type { Written, WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
-import { auditDiff, mustProject } from '../work/common.js'
+import { auditDiff, mustProjectAsync } from '../work/common.js'
 
 // Onay politikaları (WP-14, F-111). Politika = hangi eylem türü passkey ister / CEO oturum onayı ister / onaysız geçer. Okuma CEO ve ajanın
 // (ajan salt okur: MCP `get_approval_policy`); değişiklik yalnız CEO + passkey (`setApprovalPolicy` C+W), denetlenir ve çapalanır.
@@ -53,10 +53,10 @@ export interface PolicyView {
 
 export class PolicyService {
   constructor(private readonly d: CoreDeps) {
-    d.sign.register('policy', (req) => {
+    d.sign.register('policy', async (req) => {
       const [scope, kind] = (req.subjectId ?? '').split(':')
       const m = (req.bind as { policyMode?: string } | undefined)?.policyMode
-      if (!scope || !kind || !isPolicyKind(kind) || (scope !== GLOBAL && !this.d.repo.projectIdsByRefs(sys, [scope]).length)) throw notFound()
+      if (!scope || !kind || !isPolicyKind(kind) || (scope !== GLOBAL && !(await asAsync(this.d.repo).projectIdsByRefs(sys, [scope])).length)) throw notFound()
       if (m !== 'webauthn' && m !== 'session' && m !== 'auto' && m !== 'inherit') throw validation({ path: 'bind.policyMode', code: 'required' })
       return {
         subjectId: req.subjectId,
@@ -66,18 +66,22 @@ export class PolicyService {
     })
   }
 
-  private rows(): PolicyRow[] {
-    return this.d.db.prepare('SELECT scope, kind, mode, updated_at FROM approval_policy').all() as PolicyRow[]
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private async rows(): Promise<PolicyRow[]> {
+    return (await this.db.all('SELECT scope, kind, mode, updated_at FROM approval_policy')) as PolicyRow[]
   }
 
   /** Bir proje (ya da genel) için etkin kip. Onay açılırken ve ajan okumasında tek kaynak. */
-  effective(projectId: string | null, kind: PolicyKind): { mode: PolicyMode; source: 'default' | 'global' | 'project' } {
-    return effectivePolicyMode(this.d.db, projectId, kind)
+  async effective(projectId: string | null, kind: PolicyKind): Promise<{ mode: PolicyMode; source: 'default' | 'global' | 'project' }> {
+    return await effectivePolicyModeAsync(this.db, projectId, kind)
   }
 
-  list(p: Principal, projectRef?: string): { projectId: string | null; items: PolicyView[] } {
-    const projectId = projectRef ? mustProject(this.d.repo, Scope.of(p).withArchived(), projectRef, { read: true }).id : null
-    const rows = this.rows()
+  async list(p: Principal, projectRef?: string): Promise<{ projectId: string | null; items: PolicyView[] }> {
+    const projectId = projectRef ? (await mustProjectAsync(asAsync(this.d.repo), Scope.of(p).withArchived(), projectRef, { read: true })).id : null
+    const rows = await this.rows()
     const at = (scope: string, kind: PolicyKind): PolicyRow | undefined => rows.find((r) => r.scope === scope && r.kind === kind)
     const items = POLICY_KINDS.map((kind): PolicyView => {
       const g = at(GLOBAL, kind)
@@ -96,7 +100,7 @@ export class PolicyService {
     if (principal.kind !== 'ceo' || !principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     // spec-0011 (ADR-0010): ajan proje açma kill switch'i yalnız genel olur; proje kapsamı anlamsızdır (proje henüz yok).
     if (kind === 'agent_project_create' && input.project) throw validation({ path: 'project', code: 'global_only' })
-    const project = input.project ? mustProject(this.d.repo, Scope.of(principal), input.project) : null
+    const project = input.project ? await mustProjectAsync(asAsync(this.d.repo), Scope.of(principal), input.project) : null
     if (input.mode !== null) unwrap(checkPolicyChange(kind, input.mode))
     const scope = project ? project.id : GLOBAL
     const modeKey = input.mode ?? 'inherit'
@@ -107,17 +111,19 @@ export class PolicyService {
       nonce: input.nonce,
       verify: (assertion, nonce) => this.d.identity.verifyBound({ sessionId, nonce, subjectType: 'policy', subjectId: `${input.project ?? GLOBAL}:${kind}`, recompute: (n) => policyChallenge({ scope: input.project ?? GLOBAL, kind, mode: modeKey, nonce: n }), assertion }),
     })
-    const w = this.d.uow.write(ctx, (tx) => {
+    const w = await this.d.uow.writeAsync(ctx, async (tx) => {
+      // Yazma koşulu: passkey etkin.
+      if (proof.method === 'passkey' && !(await this.d.identity.isKnownCredential(proof.credentialId))) throw new AppError(422, 'assertion_invalid', 'Assertion invalid', 'The passkey assertion could not be verified.')
       const now = this.d.clock.nowIso()
-      const prev = (this.d.db.prepare('SELECT mode FROM approval_policy WHERE scope = ? AND kind = ?').get(scope, kind) as { mode: PolicyMode } | undefined)?.mode ?? null
-      if (input.mode === null) this.d.db.prepare('DELETE FROM approval_policy WHERE scope = ? AND kind = ?').run(scope, kind)
-      else this.d.db.prepare('INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at').run(scope, kind, input.mode, now, 'ceo')
-      tx.audit(
+      const prev = modeOf(await this.db.get(MODE_SQL, [scope, kind])) ?? null
+      if (input.mode === null) await this.db.run('DELETE FROM approval_policy WHERE scope = ? AND kind = ?', [scope, kind])
+      else await this.db.run('INSERT INTO approval_policy (scope, kind, mode, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope, kind) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at', [scope, kind, input.mode, now, 'ceo'])
+      await tx.audit(
         { action: 'setApprovalPolicy', recordType: 'approval_policy', recordId: `${scope}:${kind}`, ...auditDiff({ mode: prev }, { mode: input.mode }), summary: `Onay politikası: ${kind} ${project ? `(${project.code}) ` : ''}${prev ?? 'varsayılan'} → ${input.mode ?? 'devral'}`, payload: { kind, scope, mode: input.mode, authMethod: proof.method, ...(proof.method === 'passkey' ? { credentialId: proof.credentialId } : {}) } },
         { anchor: true },
       )
-      return this.list(principal, project?.id)
-    })
+      return await this.list(principal, project?.id)
+    }, { critical: true, ...(proof.method === 'passkey' ? { cls: 'guvenlik' as const } : {}) })
     return w
   }
 }

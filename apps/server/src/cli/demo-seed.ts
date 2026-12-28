@@ -95,7 +95,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
 
   // Passkey taklidi: yalnız bu süreçte, yalnız bu servis örneğinde (üretimde bu dosya çalışmaz).
   ;(s.identity as unknown as { verifyBound: () => Promise<{ credentialId: string }> }).verifyBound = async () => ({ credentialId: DEMO_CRED })
-  d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), new Date(t).toISOString())
+  d.db.prepare('INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at, revoked_at) VALUES (?, ?, 0, ?, ?, ?)').run(DEMO_CRED, Buffer.alloc(32), 'demo-örnek-imza', new Date(t).toISOString(), null)
 
   const ceo: Principal = { kind: 'ceo', sessionId: 'demo-seed', customerView: false }
   // Token kimlikleri gerçek biçimde (ULID) olmalı: yanıt sözleşmesi `gateTokens` için ULID ister; aynı ajan+sonek hep aynı kimlik.
@@ -124,16 +124,16 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   at(28)
   for (const p of PROJECTS) {
     tick()
-    const w = s.projects.create(ctx(ceo), { code: p.code, title: p.title, description: p.description, startDate: day(p.start), targetDate: day(p.target), customerName: p.client === 'Dahili' ? '' : p.client, ...(p.customer ? { visibility: 'customer' as const } : {}) })
+    const w = await asCli(() => s.projects.create(ctx(ceo), { code: p.code, title: p.title, description: p.description, startDate: day(p.start), targetDate: day(p.target), customerName: p.client === 'Dahili' ? '' : p.client, ...(p.customer ? { visibility: 'customer' as const } : {}) }))
     const v = w.value
     tick()
-    const cur = s.projects.get(ceo, v.id).row
-    s.projects.patch(ctx(ceo), v.id, { repo: p.repo, color: p.color, tags: p.tags, status: p.status }, m(cur))
-    for (const l of p.links) s.projects.addLink(ctx(ceo), v.id, l)
+    const cur = (await asCli(() => s.projects.get(ceo, v.id))).row
+    await asCli(() => s.projects.patch(ctx(ceo), v.id, { repo: p.repo, color: p.color, tags: p.tags, status: p.status }, m(cur)))
+    for (const l of p.links) await asCli(() => s.projects.addLink(ctx(ceo), v.id, l))
     proj[p.code] = { id: v.id, code: p.code, phaseId: v.activePhaseId as string, labels: Object.fromEntries(v.labels.map((l: { id: string; name: string }) => [l.name, l.id])), cycles: [], modules: [], states: Object.fromEntries(v.states.map((x: { id: string; slug: string }) => [x.slug, x.id])) }
     const cyc = [['Cycle 1', -10, -4], ['Cycle 2', -3, 3], ['Cycle 3', 4, 10]] as const
-    for (const [name, a, b] of cyc) proj[p.code]!.cycles.push(s.projects.createWindow('cycle', ctx(ceo), { projectId: v.id, name, start: day(a), end: day(b), description: '' }).value.id)
-    for (const [name, a, b] of [['Stabilizasyon', -40, 14], ['Sonraki aşama', 15, 75]] as const) proj[p.code]!.modules.push(s.projects.createWindow('module', ctx(ceo), { projectId: v.id, name, start: day(a), end: day(b), description: `${p.title} · ${name}` }).value.id)
+    for (const [name, a, b] of cyc) proj[p.code]!.cycles.push((await asCli(() => s.projects.createWindow('cycle', ctx(ceo), { projectId: v.id, name, start: day(a), end: day(b), description: '' }))).value.id)
+    for (const [name, a, b] of [['Stabilizasyon', -40, 14], ['Sonraki aşama', 15, 75]] as const) proj[p.code]!.modules.push((await asCli(() => s.projects.createWindow('module', ctx(ceo), { projectId: v.id, name, start: day(a), end: day(b), description: `${p.title} · ${name}` }))).value.id)
   }
 
   const P = (code: string) => proj[code]!
@@ -201,26 +201,26 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const decOf = (qi: number): string => accepted.find((x) => x.qi === qi)!.decisionId
   const makeSpec = async (qi: number, title: string, body: string, lane: 1 | 2 | 3, daysAgo: number) => {
     at(daysAgo, 10)
-    const w = await s.specs.createFromDecision(ctx(ceo), decOf(qi), { title, body, lane })
+    const w = await asCli(() => s.specs.createFromDecision(ctx(ceo), decOf(qi), { title, body, lane }))
     return w.value.row
   }
   const gates = async (specId: string, names: GateName[], failFirst?: GateName) => {
     for (const g of names) {
       tick(25)
-      const row = await s.specs.get(ceo, specId)
+      const row = await asCli(() => s.specs.get(ceo, specId))
       const failed = g === failFirst
-      await s.specs.passGate(ctx(agent(g, '-gate')), row.row.id, row.row.current_version, g, failed ? { status: 'failed', findings: [{ severity: 'medium', text: 'Giriş yöntemi cevaplanmadan kabul ölçütleri tamamlanamaz.' }] } : { status: 'passed' })
+      await asCli(() => s.specs.passGate(ctx(agent(g, '-gate')), row.row.id, row.row.current_version, g, failed ? { status: 'failed', findings: [{ severity: 'medium', text: 'Giriş yöntemi cevaplanmadan kabul ölçütleri tamamlanamaz.' }] } : { status: 'passed' }))
     }
   }
   const signSpec = async (specId: string) => {
     tick(30)
-    const g = await s.specs.get(ceo, specId)
-    await s.specs.sign(ctx(ceo), specId, m(g.row), { versionN: g.row.current_version, bodyHash: g.body.bodyHash, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, undefined, { method: 'demo' })
+    const g = await asCli(() => s.specs.get(ceo, specId))
+    await asCli(() => s.specs.sign(ctx(ceo), specId, m(g.row), { versionN: g.row.current_version, bodyHash: g.body.bodyHash, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, undefined, { method: 'demo' }))
   }
   const submit = async (specId: string) => {
     tick(10)
-    const g = await s.specs.get(ceo, specId)
-    await s.specs.submit(ctx(ceo), specId, m(g.row))
+    const g = await asCli(() => s.specs.get(ceo, specId))
+    await asCli(() => s.specs.submit(ctx(ceo), specId, m(g.row)))
   }
 
   // spec-0001 (IAN, lane 1, imzalı), spec-0002 (TTB, lane 2, imzalı), spec-0003 (SRI, lane 2, imzalı)
@@ -243,8 +243,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const s5 = await makeSpec(2, 'Müşteri portalı girişi', B.sr5, 2, 1)
   await submit(s5.id)
   await gates(s5.id, ['spec-critic'], 'spec-critic')
-  s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await s.specs.get(ceo, s3.id)).row))
-  s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await s.specs.get(ceo, s5.id)).row))
+  s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await asCli(() => s.specs.get(ceo, s3.id))).row))
+  s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await asCli(() => s.specs.get(ceo, s5.id))).row))
 
   /* ---------------- işler ---------------- */
   type St = 'backlog' | 'todo' | 'doing' | 'review' | 'done' | 'blocked' | 'canceled'
@@ -285,7 +285,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   for (const i of I) {
     tick(11)
     const pr = P(i.p)
-    const w = s.issues.create(ctx(agent(i.assignee ?? 'business-analyst')), {
+    const w = await asCli(() => s.issues.create(ctx(agent(i.assignee ?? 'business-analyst')), {
       projectId: pr.id,
       title: i.title,
       status: i.status,
@@ -296,18 +296,18 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
       ...(i.due !== undefined ? { due: day(i.due) } : {}),
       ...(i.estimate ? { estimate: i.estimate } : {}),
       ...(i.spec ? { specRef: i.spec } : {}),
-    } as never)
+    } as never))
     issueByTitle[i.title] = { id: w.value.row.id, version: w.value.row.version, key: w.value.row.key }
     if (i.customer) s.misc.setVisibility(ctx(ceo), 'issues', w.value.row.id, 'customer', m(w.value.row))
   }
   const iss = (t: string) => issueByTitle[t]!
   // ilişkiler ve yorumlar
-  s.issues.addRelation(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { type: 'blocks', targetId: iss('Kök dosya sistemini salt okunur yap').id } as never)
-  s.issues.addRelation(ctx(ceo), iss('Giriş ekranı hata durumları').id, { type: 'relates', targetId: iss('Artan bekleme süreli giriş sınırı').id } as never)
+  await asCli(() => s.issues.addRelation(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { type: 'blocks', targetId: iss('Kök dosya sistemini salt okunur yap').id } as never))
+  await asCli(() => s.issues.addRelation(ctx(ceo), iss('Giriş ekranı hata durumları').id, { type: 'relates', targetId: iss('Artan bekleme süreli giriş sınırı').id } as never))
   tick(30)
-  s.issues.addComment(ctx(agent('react-engineer')), iss('Giriş ekranı hata durumları').id, { text: 'Sunucu hata kodları iletiye eşlenecek; 429 için kalan süre gösterilecek.' })
-  s.issues.addComment(ctx(agent('qa-engineer')), iss('Artan bekleme süreli giriş sınırı').id, { text: 'AS-8 için sınır değerleri test planına eklendi.' })
-  s.issues.addComment(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { text: 'Spec imzalanır imzalanmaz başlayın.' })
+  await asCli(() => s.issues.addComment(ctx(agent('react-engineer')), iss('Giriş ekranı hata durumları').id, { text: 'Sunucu hata kodları iletiye eşlenecek; 429 için kalan süre gösterilecek.' }))
+  await asCli(() => s.issues.addComment(ctx(agent('qa-engineer')), iss('Artan bekleme süreli giriş sınırı').id, { text: 'AS-8 için sınır değerleri test planına eklendi.' }))
+  await asCli(() => s.issues.addComment(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { text: 'Spec imzalanır imzalanmaz başlayın.' }))
   s.comments.add(ctx(agent('appsec')), 'spec', s4.id, { text: 'Tüm bulgular kapandı, imzaya hazır.' })
 
   /* ---------------- açık sorular (CEO kutusu) ---------------- */
@@ -328,6 +328,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const dep = await asCli(() => s.approvals.createAsync(ctx(agent('devops-sre')), { projectId: P('TTB').id, type: 'deploy', action: 'Prototipi iç ağdaki test sunucusuna yükle', impact: 'Yalnız iç ağ; geri alınabilir.', reversible: true, evidence: ['Derleme geçti'] } as never))
   tick(30)
   await s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row))
+  // Karar yazımı etkin passkey ister; örnek anahtar tohumlama bitince iptal edilir.
+  d.db.prepare('UPDATE webauthn_credential SET revoked_at = created_at WHERE id = ?').run(DEMO_CRED)
   at(0.1, 16)
   s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never)
   s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never)

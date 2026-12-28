@@ -5,9 +5,12 @@ import { notFound, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { Scope, projectArchivedError } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
+import { nextCounterAsync } from '../core/rowops.js'
+import { asAsync, asyncOf, type Async, type AsyncDb } from '../db/async.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
-import { auditDiff, actorLabel, guardProjectWrite, mustProject, visibilityFor, type WorkDeps } from './common.js'
+import { auditDiff, actorLabel, guardProjectWriteAsync, mustProjectAsync, visibilityFor, type WorkDeps } from './common.js'
 import { mapCycle, mapLabel, mapModule, mapPhase, mapProject, mapProjectDetail, mapState } from './mappers.js'
+import type { WorkRepo } from './repo.js'
 import type { ProjectRow, WindowRow } from './rows.js'
 
 // Projeler, durumlar, etiketler, cycle, modül, faz, proje bağlantıları (T-16; K-13, K-25, K-26, K-27).
@@ -19,35 +22,43 @@ const projectAudit = (p: ProjectRow) => ({ code: p.code, title: p.title, status:
 export class ProjectService {
   constructor(private readonly d: WorkDeps) {}
 
+  private get db(): AsyncDb {
+    return asyncOf(this.d.db)
+  }
+
+  private get repo(): Async<WorkRepo> {
+    return asAsync(this.d.repo)
+  }
+
   /* ---------- okuma ---------- */
 
   /** `includeArchived` yalnız CEO'da etkilidir (ajan/müşteri görünümünde yok sayılır, `withArchived` etkisiz). */
-  list(p: Principal, q: { cursor?: string | undefined; limit?: number | undefined; includeArchived?: boolean | undefined }): Page<ProjectView> {
+  async list(p: Principal, q: { cursor?: string | undefined; limit?: number | undefined; includeArchived?: boolean | undefined }): Promise<Page<ProjectView>> {
     assertCursorShape(q.cursor, 1)
     const scope = q.includeArchived ? Scope.of(p).withArchived() : Scope.of(p)
-    const page = this.d.repo.listProjects(scope, q)
-    return { ...page, items: page.items.map((r) => mapProject(r, this.d.repo.projectLinks(r.id), scope)) }
+    const page = await this.repo.listProjects(scope, q)
+    return { ...page, items: await Promise.all(page.items.map(async (r) => mapProject(r, await this.repo.projectLinks(r.id), scope))) }
   }
 
   /** Tek proje adlandırılarak açılır: CEO arşivliyi de görür; ajan/müşteri 404 (REQ-4, REQ-5). */
-  get(p: Principal, ref: string) {
+  async get(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    const row = mustProject(this.d.repo, scope, ref, { read: true })
-    return { row, body: mapProjectDetail(row, this.d.repo.projectLinks(row.id), scope) }
+    const row = await mustProjectAsync(this.repo, scope, ref, { read: true })
+    return { row, body: mapProjectDetail(row, await this.repo.projectLinks(row.id), scope) }
   }
 
   /** Görünür tüm projelerin durum/etiket/cycle/modülü tek çağrıda (`GET /projects/meta`); kapsam ve görünürlük tek tek uçlarla aynı. */
-  meta(p: Principal) {
+  async meta(p: Principal) {
     const scope = Scope.of(p)
     const out = { states: [] as ReturnType<typeof mapState>[], labels: [] as ReturnType<typeof mapLabel>[], cycles: [] as ReturnType<typeof mapCycle>[], modules: [] as ReturnType<typeof mapModule>[] }
     let cursor: string | undefined
     do {
-      const page = this.d.repo.listProjects(scope, { cursor, limit: 200 })
+      const page = await this.repo.listProjects(scope, { cursor, limit: 200 })
       for (const r of page.items) {
-        out.states.push(...this.d.repo.listStates(scope, r.id).map(mapState))
-        out.labels.push(...this.d.repo.listLabels(scope, r.id).map(mapLabel))
-        out.cycles.push(...this.d.repo.listWindows('cycle', scope, r.id).map(mapCycle))
-        out.modules.push(...this.d.repo.listWindows('module', scope, r.id).map(mapModule))
+        out.states.push(...(await this.repo.listStates(scope, r.id)).map(mapState))
+        out.labels.push(...(await this.repo.listLabels(scope, r.id)).map(mapLabel))
+        out.cycles.push(...(await this.repo.listWindows('cycle', scope, r.id)).map(mapCycle))
+        out.modules.push(...(await this.repo.listWindows('module', scope, r.id)).map(mapModule))
       }
       cursor = page.nextCursor ?? undefined
     } while (cursor)
@@ -55,57 +66,58 @@ export class ProjectService {
   }
 
   /** Arşiv önizlemesi (yalnız CEO; yalnız bilgi): arşivli projede de çalışır. */
-  archivePreview(p: Principal, ref: string) {
-    const project = mustProject(this.d.repo, Scope.of(p).withArchived(), ref, { read: true })
-    return this.d.repo.archiveCounts(project.id)
+  async archivePreview(p: Principal, ref: string) {
+    const project = await mustProjectAsync(this.repo, Scope.of(p).withArchived(), ref, { read: true })
+    return await this.repo.archiveCounts(project.id)
   }
 
-  states(p: Principal, ref: string) {
+  async states(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    return this.d.repo.listStates(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapState)
+    return (await this.repo.listStates(scope, (await mustProjectAsync(this.repo, scope, ref, { read: true })).id)).map(mapState)
   }
 
   /** Kanban WIP sınırı (yalnız CEO; `null` kaldırır). */
-  setStateWip(ctx: WriteCtx, ref: string, stateId: string, wipLimit: number | null): Written<ReturnType<typeof mapState>> {
-    return this.d.uow.write(ctx, (tx) => {
+  async setStateWip(ctx: WriteCtx, ref: string, stateId: string, wipLimit: number | null): Promise<Written<ReturnType<typeof mapState>>> {
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const project = mustProject(this.d.repo, scope, ref)
-      const st = this.d.repo.stateById(project.id, stateId)
+      const project = await mustProjectAsync(this.repo, scope, ref)
+      const st = await this.repo.stateById(project.id, stateId)
       if (!st) throw notFound()
       if ((st.wip_limit ?? null) !== wipLimit) {
-        this.d.repo.setStateWip(st.id, wipLimit)
-        tx.audit({ action: 'updateState', recordType: 'project', recordId: project.id, ...auditDiff({ state: st.slug, wipLimit: st.wip_limit ?? null }, { state: st.slug, wipLimit }), summary: `${project.code} ${st.name} WIP sınırı: ${wipLimit ?? 'yok'}` })
+        await this.repo.setStateWip(st.id, wipLimit)
+        await tx.audit({ action: 'updateState', recordType: 'project', recordId: project.id, ...auditDiff({ state: st.slug, wipLimit: st.wip_limit ?? null }, { state: st.slug, wipLimit }), summary: `${project.code} ${st.name} WIP sınırı: ${wipLimit ?? 'yok'}` })
       }
       return mapState({ ...st, wip_limit: wipLimit })
     })
   }
 
-  labels(p: Principal, ref: string) {
+  async labels(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    return this.d.repo.listLabels(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapLabel)
+    return (await this.repo.listLabels(scope, (await mustProjectAsync(this.repo, scope, ref, { read: true })).id)).map(mapLabel)
   }
 
-  phases(p: Principal, ref: string) {
+  async phases(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    return this.d.repo.listPhases(scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapPhase)
+    return (await this.repo.listPhases(scope, (await mustProjectAsync(this.repo, scope, ref, { read: true })).id)).map(mapPhase)
   }
 
-  cycles(p: Principal, ref: string) {
+  async cycles(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    return this.d.repo.listWindows('cycle', scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapCycle)
+    return (await this.repo.listWindows('cycle', scope, (await mustProjectAsync(this.repo, scope, ref, { read: true })).id)).map(mapCycle)
   }
 
-  modules(p: Principal, ref: string) {
+  async modules(p: Principal, ref: string) {
     const scope = Scope.of(p).withArchived()
-    return this.d.repo.listWindows('module', scope, mustProject(this.d.repo, scope, ref, { read: true }).id).map(mapModule)
+    return (await this.repo.listWindows('module', scope, (await mustProjectAsync(this.repo, scope, ref, { read: true })).id)).map(mapModule)
   }
 
   /* ---------- proje yazma (yalnız CEO, K-27) ---------- */
 
-  create(ctx: WriteCtx, input: z.infer<typeof CreateProjectInput>): Written<ReturnType<typeof this.createdView>> {
-    const { repo, clock, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
-      unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, repo.takenProjectCodes()))
+  async create(ctx: WriteCtx, input: z.infer<typeof CreateProjectInput>): Promise<Written<Awaited<ReturnType<typeof this.createdView>>>> {
+    const { repo } = this
+    const { clock, ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
+      unwrap(checkCreateProject({ code: input.code, title: input.title, startDate: input.startDate, targetDate: input.targetDate }, await repo.takenProjectCodes()))
       const now = clock.nowIso()
       const id = ids.next('pr')
       const row: ProjectRow & { created_by: string } = {
@@ -128,24 +140,24 @@ export class ProjectService {
         archived_at: null,
         created_by: actorLabel(ctx.principal),
       }
-      repo.insertProject(row)
+      await repo.insertProject(row)
       // `scaffoldMissing` (K-27): yedi durum, varsayılan etiketler, ilk faz, sayaçlar.
       const plan = planScaffold(input)
-      repo.initCounters(id, plan.counters)
-      for (const s of plan.states) repo.insertState({ id: ids.next('st'), project_id: id, slug: s.slug, name: s.name, color: s.color, position: s.position })
-      for (const l of plan.labels) repo.insertLabel({ id: ids.next('lb'), project_id: id, name: l.name, color: l.color })
+      await repo.initCounters(id, plan.counters)
+      for (const s of plan.states) await repo.insertState({ id: ids.next('st'), project_id: id, slug: s.slug, name: s.name, color: s.color, position: s.position })
+      for (const l of plan.labels) await repo.insertLabel({ id: ids.next('lb'), project_id: id, name: l.name, color: l.color })
       const phaseId = ids.next('ph')
-      repo.insertPhase({ id: phaseId, key: keyFor.phase(input.code, repo.nextCounter(id, 'phase')), project_id: id, title: plan.phase.title, status: plan.phase.status, visibility: row.visibility, created_at: now, updated_at: now, created_by: actorLabel(ctx.principal), start: plan.phase.start, end: plan.phase.end, progress: 0, customer_summary: '' })
-      repo.setActivePhase(id, phaseId)
-      const created = repo.projectByRef(Scope.of({ kind: 'system', job: 'scaffold' }), id)!
-      tx.audit({ action: 'createProject', recordType: 'project', recordId: id, ...auditDiff(null, projectAudit(created)), summary: `Proje oluşturuldu: ${input.code}` })
-      return this.createdView(created)
+      await repo.insertPhase({ id: phaseId, key: keyFor.phase(input.code, await nextCounterAsync(this.db, id, 'phase')), project_id: id, title: plan.phase.title, status: plan.phase.status, visibility: row.visibility, created_at: now, updated_at: now, created_by: actorLabel(ctx.principal), start: plan.phase.start, end: plan.phase.end, progress: 0, customer_summary: '' })
+      await repo.setActivePhase(id, phaseId)
+      const created = (await repo.projectByRef(Scope.of({ kind: 'system', job: 'scaffold' }), id))!
+      await tx.audit({ action: 'createProject', recordType: 'project', recordId: id, ...auditDiff(null, projectAudit(created)), summary: `Proje oluşturuldu: ${input.code}` })
+      return await this.createdView(created)
     })
   }
 
-  private createdView(row: ProjectRow) {
+  private async createdView(row: ProjectRow) {
     const scope = Scope.of({ kind: 'system', job: 'view' })
-    return { ...mapProject(row, [], scope), states: this.d.repo.listStates(scope, row.id).map(mapState), labels: this.d.repo.listLabels(scope, row.id).map(mapLabel), phases: this.d.repo.listPhases(scope, row.id).map(mapPhase) }
+    return { ...mapProject(row, [], scope), states: (await this.repo.listStates(scope, row.id)).map(mapState), labels: (await this.repo.listLabels(scope, row.id)).map(mapLabel), phases: (await this.repo.listPhases(scope, row.id)).map(mapPhase) }
   }
 
   /**
@@ -154,21 +166,22 @@ export class ProjectService {
    * - arşivli proje: yalnız `{status:'active'}` (denetim `unarchiveProject`, `archived_at` NULL, kira geri gelmez); `{status:'archived'}` = değişiklik ve denetim yok;
    *   başka her şey 409 `project_archived`.
    */
-  patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Written<{ row: ProjectRow; view: ProjectView & { archiveCounts?: ReturnType<WorkDeps['repo']['archiveCounts']> } }> {
-    const { repo, clock } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async patch(ctx: WriteCtx, ref: string, input: z.infer<typeof ProjectPatch>, match: IfMatch): Promise<Written<{ row: ProjectRow; view: ProjectView & { archiveCounts?: ReturnType<WorkDeps['repo']['archiveCounts']> } }>> {
+    const { repo } = this
+    const { clock } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = mustProject(repo, scope, ref, { allowArchived: true })
+      const cur = await mustProjectAsync(repo, scope, ref, { allowArchived: true })
       assertMatch(match, cur)
       const wasArchived = cur.archived_at !== null
       if (wasArchived) {
         const onlyStatus = Object.keys(input).length === 1 && input.status !== undefined
         if (!onlyStatus || (input.status !== 'active' && input.status !== 'archived')) throw projectArchivedError()
-        if (input.status === 'archived') return { row: cur, view: mapProject(cur, repo.projectLinks(cur.id), scope) }
+        if (input.status === 'archived') return { row: cur, view: mapProject(cur, await repo.projectLinks(cur.id), scope) }
       }
       const unarchive = wasArchived && input.status === 'active'
       const archive = !wasArchived && input.status === 'archived' && cur.status !== 'archived'
-      const links = repo.projectLinks(cur.id)
+      const links = await repo.projectLinks(cur.id)
       const current = { title: cur.title, description: cur.description, status: cur.status, startDate: cur.start_date, targetDate: cur.target_date, customerName: cur.customer_name, repo: cur.repo, color: cur.color, tags: JSON.parse(cur.tags) as string[], externalLinks: links.map((l) => ({ label: l.label, url: l.url })) }
       const changed = changedFields(current, input as Partial<typeof current>)
       // Durum ile `archived_at` uyumsuzsa (D-2) arşivden çıkarma yine de uygulanır.
@@ -187,8 +200,8 @@ export class ProjectService {
         f.archived_at = archive ? now : null
       }
       if (archive) {
-        counts = repo.archiveCounts(cur.id)
-        counts.activeClaims = repo.releaseProjectClaims(cur.id, now)
+        counts = await repo.archiveCounts(cur.id)
+        counts.activeClaims = await repo.releaseProjectClaims(cur.id, now)
       }
       if (changed.includes('startDate')) f.start_date = input.startDate!
       if (changed.includes('targetDate')) f.target_date = input.targetDate!
@@ -196,76 +209,77 @@ export class ProjectService {
       if (changed.includes('repo')) f.repo = input.repo!
       if (changed.includes('color')) f.color = input.color!
       if (changed.includes('tags')) f.tags = JSON.stringify(input.tags!)
-      repo.update('project', cur.id, f, now)
+      await repo.update('project', cur.id, f, now, cur.version)
       if (changed.includes('externalLinks')) {
-        repo.deleteAllLinks(cur.id)
-        for (const l of input.externalLinks!) repo.insertLink({ id: this.d.ids.next('pl'), project_id: cur.id, label: l.label, url: l.url })
+        await repo.deleteAllLinks(cur.id)
+        for (const l of input.externalLinks!) await repo.insertLink({ id: this.d.ids.next('pl'), project_id: cur.id, label: l.label, url: l.url })
       }
-      const row = repo.projectByRef(scope.forWriteGuard(), cur.id)!
+      const row = (await repo.projectByRef(scope.forWriteGuard(), cur.id))!
       const action = archive ? 'archiveProject' : unarchive ? 'unarchiveProject' : 'updateProject'
       const summary = archive ? `Proje arşivlendi: ${cur.code}` : unarchive ? `Proje arşivden çıkarıldı: ${cur.code}` : `Proje güncellendi: ${cur.code} (${changed.join(', ')})`
-      tx.audit({ action, recordType: 'project', recordId: cur.id, ...auditDiff(projectAudit(cur), projectAudit(row)), summary, payload: { changed, ...(counts ? { archiveCounts: counts } : {}) } })
-      const view = mapProject(row, repo.projectLinks(row.id), scope)
+      await tx.audit({ action, recordType: 'project', recordId: cur.id, ...auditDiff(projectAudit(cur), projectAudit(row)), summary, payload: { changed, ...(counts ? { archiveCounts: counts } : {}) } })
+      const view = mapProject(row, await repo.projectLinks(row.id), scope)
       return { row, view: counts ? { ...view, archiveCounts: counts } : view }
     })
   }
 
-  addLink(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateProjectLinkInput>): Written<ReturnType<ProjectService['get']>['body']> {
-    const { repo } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async addLink(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateProjectLinkInput>): Promise<Written<Awaited<ReturnType<ProjectService['get']>>['body']>> {
+    const { repo } = this
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const p = mustProject(repo, scope, ref)
+      const p = await mustProjectAsync(repo, scope, ref)
       const id = this.d.ids.next('pl')
-      repo.insertLink({ id, project_id: p.id, label: input.label, url: input.url })
-      tx.audit({ action: 'addProjectLink', recordType: 'project', recordId: p.id, after: JSON.stringify({ label: input.label, url: input.url }), summary: `Proje bağlantısı eklendi: ${p.code}` })
-      return mapProjectDetail(p, repo.projectLinks(p.id), scope)
+      await repo.insertLink({ id, project_id: p.id, label: input.label, url: input.url })
+      await tx.audit({ action: 'addProjectLink', recordType: 'project', recordId: p.id, after: JSON.stringify({ label: input.label, url: input.url }), summary: `Proje bağlantısı eklendi: ${p.code}` })
+      return mapProjectDetail(p, await repo.projectLinks(p.id), scope)
     })
   }
 
-  removeLink(ctx: WriteCtx, ref: string, linkId: string): Written<null> {
-    const { repo } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async removeLink(ctx: WriteCtx, ref: string, linkId: string): Promise<Written<null>> {
+    const { repo } = this
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const p = mustProject(repo, scope, ref)
-      if (repo.deleteLink(p.id, linkId) === 0) throw notFound()
-      tx.audit({ action: 'removeProjectLink', recordType: 'project', recordId: p.id, before: JSON.stringify({ linkId }), summary: `Proje bağlantısı silindi: ${p.code}` })
+      const p = await mustProjectAsync(repo, scope, ref)
+      if (await repo.deleteLink(p.id, linkId) === 0) throw notFound()
+      await tx.audit({ action: 'removeProjectLink', recordType: 'project', recordId: p.id, before: JSON.stringify({ linkId }), summary: `Proje bağlantısı silindi: ${p.code}` })
       return null
     })
   }
 
   /* ---------- etiket (K-26) ---------- */
 
-  createLabel(ctx: WriteCtx, input: z.infer<typeof CreateLabelInput>) {
-    const { repo } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async createLabel(ctx: WriteCtx, input: z.infer<typeof CreateLabelInput>) {
+    const { repo } = this
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const p = mustProject(repo, scope, input.projectId)
-      unwrap(checkLabelName(repo.listLabels(scope, p.id).map((l) => ({ projectId: l.project_id, name: l.name })), p.id, input.name))
+      const p = await mustProjectAsync(repo, scope, input.projectId)
+      unwrap(checkLabelName((await repo.listLabels(scope, p.id)).map((l) => ({ projectId: l.project_id, name: l.name })), p.id, input.name))
       const row = { id: this.d.ids.next('lb'), project_id: p.id, name: input.name, color: input.color }
-      repo.insertLabel(row)
-      tx.audit({ action: 'createLabel', recordType: 'label', recordId: row.id, after: JSON.stringify({ projectId: p.id, name: row.name, color: row.color }), summary: `Etiket oluşturuldu: ${row.name}` })
+      await repo.insertLabel(row)
+      await tx.audit({ action: 'createLabel', recordType: 'label', recordId: row.id, after: JSON.stringify({ projectId: p.id, name: row.name, color: row.color }), summary: `Etiket oluşturuldu: ${row.name}` })
       return mapLabel(row)
     })
   }
 
   /* ---------- cycle ve modül (K-25) ---------- */
 
-  createWindow(kind: 'cycle', ctx: WriteCtx, input: z.infer<typeof CreateCycleInput>): Written<ReturnType<typeof mapCycle>>
-  createWindow(kind: 'module', ctx: WriteCtx, input: z.infer<typeof CreateModuleInput>): Written<ReturnType<typeof mapModule>>
-  createWindow(kind: 'cycle' | 'module', ctx: WriteCtx, input: z.infer<typeof CreateCycleInput> | z.infer<typeof CreateModuleInput>): Written<unknown> {
-    const { repo, clock, ids } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  createWindow(kind: 'cycle', ctx: WriteCtx, input: z.infer<typeof CreateCycleInput>): Promise<Written<ReturnType<typeof mapCycle>>>
+  createWindow(kind: 'module', ctx: WriteCtx, input: z.infer<typeof CreateModuleInput>): Promise<Written<ReturnType<typeof mapModule>>>
+  async createWindow(kind: 'cycle' | 'module', ctx: WriteCtx, input: z.infer<typeof CreateCycleInput> | z.infer<typeof CreateModuleInput>): Promise<Written<unknown>> {
+    const { repo } = this
+    const { clock, ids } = this.d
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const p = mustProject(repo, scope, input.projectId)
+      const p = await mustProjectAsync(repo, scope, input.projectId)
       const mod = input as z.infer<typeof CreateModuleInput>
       const fields: Array<{ path: string; code: string }> = []
-      if (kind === 'module' && mod.phaseId && repo.listPhases(Scope.of({ kind: 'system', job: 'ref' }), p.id).every((f) => f.id !== mod.phaseId)) fields.push({ path: 'phaseId', code: 'not_found' })
-      if (kind === 'module' && mod.lead && mod.lead !== 'ceo' && !repo.agentExists(mod.lead)) fields.push({ path: 'lead', code: 'not_found' })
+      if (kind === 'module' && mod.phaseId && (await repo.listPhases(Scope.of({ kind: 'system', job: 'ref' }), p.id)).every((f) => f.id !== mod.phaseId)) fields.push({ path: 'phaseId', code: 'not_found' })
+      if (kind === 'module' && mod.lead && mod.lead !== 'ceo' && !await repo.agentExists(mod.lead)) fields.push({ path: 'lead', code: 'not_found' })
       if (fields.length) throw validation(...fields)
       const now = clock.nowIso()
       const row: WindowRow & { created_by: string } = {
         id: ids.next(kind === 'cycle' ? 'cy' : 'md'),
-        key: keyFor[kind](p.code, repo.nextCounter(p.id, kind)),
+        key: keyFor[kind](p.code, await nextCounterAsync(this.db, p.id, kind)),
         project_id: p.id,
         phase_id: kind === 'module' ? (mod.phaseId ?? null) : null,
         title: input.name,
@@ -280,22 +294,23 @@ export class ProjectService {
         lead: kind === 'module' ? (mod.lead ?? null) : null,
         created_by: actorLabel(ctx.principal),
       }
-      repo.insertWindow(kind, row)
-      tx.audit({ action: kind === 'cycle' ? 'createCycle' : 'createModule', recordType: kind, recordId: row.id, after: JSON.stringify({ key: row.key, name: row.title, start: row.start, end: row.end }), summary: `${kind === 'cycle' ? 'Cycle' : 'Modül'} oluşturuldu: ${row.key}` })
+      await repo.insertWindow(kind, row)
+      await tx.audit({ action: kind === 'cycle' ? 'createCycle' : 'createModule', recordType: kind, recordId: row.id, after: JSON.stringify({ key: row.key, name: row.title, start: row.start, end: row.end }), summary: `${kind === 'cycle' ? 'Cycle' : 'Modül'} oluşturuldu: ${row.key}` })
       return kind === 'cycle' ? mapCycle(row) : mapModule(row)
     })
   }
 
-  patchWindow(kind: 'cycle', ctx: WriteCtx, id: string, input: z.infer<typeof CyclePatch>, match: IfMatch): Written<{ row: WindowRow; view: ReturnType<typeof mapCycle> }>
-  patchWindow(kind: 'module', ctx: WriteCtx, id: string, input: z.infer<typeof ModulePatch>, match: IfMatch): Written<{ row: WindowRow; view: ReturnType<typeof mapModule> }>
-  patchWindow(kind: 'cycle' | 'module', ctx: WriteCtx, id: string, input: z.infer<typeof CyclePatch> & z.infer<typeof ModulePatch>, match: IfMatch): Written<{ row: WindowRow; view: unknown }> {
-    const { repo, clock } = this.d
+  patchWindow(kind: 'cycle', ctx: WriteCtx, id: string, input: z.infer<typeof CyclePatch>, match: IfMatch): Promise<Written<{ row: WindowRow; view: ReturnType<typeof mapCycle> }>>
+  patchWindow(kind: 'module', ctx: WriteCtx, id: string, input: z.infer<typeof ModulePatch>, match: IfMatch): Promise<Written<{ row: WindowRow; view: ReturnType<typeof mapModule> }>>
+  async patchWindow(kind: 'cycle' | 'module', ctx: WriteCtx, id: string, input: z.infer<typeof CyclePatch> & z.infer<typeof ModulePatch>, match: IfMatch): Promise<Written<{ row: WindowRow; view: unknown }>> {
+    const { repo } = this
+    const { clock } = this.d
     const map = kind === 'cycle' ? mapCycle : mapModule
-    return this.d.uow.write(ctx, (tx) => {
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.windowByRef(kind, scope.forWriteGuard(), id)
+      const cur = await repo.windowByRef(kind, scope.forWriteGuard(), id)
       if (!cur) throw notFound()
-      guardProjectWrite(repo, cur)
+      await guardProjectWriteAsync(repo, cur)
       assertMatch(match, cur)
       const current = { name: cur.title, description: cur.description, start: cur.start, end: cur.end, status: cur.status, phaseId: cur.phase_id, lead: cur.lead ?? null }
       const patch: Record<string, unknown> = { ...input }
@@ -309,31 +324,31 @@ export class ProjectService {
       const end = input.end ?? cur.end
       if (end < start) throw validation({ path: 'end', code: 'range' })
       if (kind === 'module') {
-        if (input.phaseId && repo.listPhases(Scope.of({ kind: 'system', job: 'ref' }), cur.project_id).every((f) => f.id !== input.phaseId)) throw validation({ path: 'phaseId', code: 'not_found' })
-        if (input.lead && input.lead !== 'ceo' && !repo.agentExists(input.lead)) throw validation({ path: 'lead', code: 'not_found' })
+        if (input.phaseId && (await repo.listPhases(Scope.of({ kind: 'system', job: 'ref' }), cur.project_id)).every((f) => f.id !== input.phaseId)) throw validation({ path: 'phaseId', code: 'not_found' })
+        if (input.lead && input.lead !== 'ceo' && !await repo.agentExists(input.lead)) throw validation({ path: 'lead', code: 'not_found' })
       }
       const f: Record<string, string | number | null> = {}
       const m: Record<string, string> = { name: 'title', description: 'description', start: 'start', end: 'end', status: 'status', phaseId: 'phase_id', lead: 'lead' }
       for (const k of changed) f[m[k as string]!] = (patch[k as string] ?? null) as string | null
-      repo.update(kind, cur.id, f, clock.nowIso())
-      const row = repo.windowByRef(kind, scope.forWriteGuard(), cur.id)!
-      tx.audit({ action: kind === 'cycle' ? 'updateCycle' : 'updateModule', recordType: kind, recordId: cur.id, ...auditDiff(Object.fromEntries(changed.map((k) => [k, current[k as keyof typeof current]])), Object.fromEntries(changed.map((k) => [k, patch[k as string]]))), summary: `${cur.key} güncellendi (${changed.join(', ')})`, payload: { changed } })
+      await repo.update(kind, cur.id, f, clock.nowIso(), cur.version)
+      const row = (await repo.windowByRef(kind, scope.forWriteGuard(), cur.id))!
+      await tx.audit({ action: kind === 'cycle' ? 'updateCycle' : 'updateModule', recordType: kind, recordId: cur.id, ...auditDiff(Object.fromEntries(changed.map((k) => [k, current[k as keyof typeof current]])), Object.fromEntries(changed.map((k) => [k, patch[k as string]]))), summary: `${cur.key} güncellendi (${changed.join(', ')})`, payload: { changed } })
       return { row, view: map(row) }
     })
   }
 
   /** Silme yalnız CEO; işler boşta kalır (cycle: FK `SET NULL`, modül: `issue_module` satırları silinir). */
-  deleteWindow(kind: 'cycle' | 'module', ctx: WriteCtx, id: string, match: IfMatch): Written<null> {
-    const { repo } = this.d
-    return this.d.uow.write(ctx, (tx) => {
+  async deleteWindow(kind: 'cycle' | 'module', ctx: WriteCtx, id: string, match: IfMatch): Promise<Written<null>> {
+    const { repo } = this
+    return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
-      const cur = repo.windowByRef(kind, scope.forWriteGuard(), id)
+      const cur = await repo.windowByRef(kind, scope.forWriteGuard(), id)
       if (!cur) throw notFound()
-      guardProjectWrite(repo, cur)
+      await guardProjectWriteAsync(repo, cur)
       assertMatch(match, cur)
-      const affected = kind === 'cycle' ? repo.issuesInCycle(cur.id) : 0
-      repo.deleteWindow(kind, cur.id)
-      tx.audit({ action: kind === 'cycle' ? 'deleteCycle' : 'deleteModule', recordType: kind, recordId: cur.id, before: JSON.stringify({ key: cur.key, name: cur.title }), summary: `${cur.key} silindi`, payload: { unassignedIssues: affected } })
+      const affected = kind === 'cycle' ? await repo.issuesInCycle(cur.id) : 0
+      await repo.deleteWindow(kind, cur.id)
+      await tx.audit({ action: kind === 'cycle' ? 'deleteCycle' : 'deleteModule', recordType: kind, recordId: cur.id, before: JSON.stringify({ key: cur.key, name: cur.title }), summary: `${cur.key} silindi`, payload: { unassignedIssues: affected } })
       return null
     })
   }

@@ -1,8 +1,9 @@
 import type { Scope } from '../core/scope.js'
+import type { Async } from '../db/async.js'
 import type { WorkRepo } from '../work/repo.js'
 import { mapComment } from '../work/mappers.js'
 import { gateIndependence } from '@tabtab/domain'
-import { loadAgg, type SpecAgg } from './model.js'
+import { loadAggAsync, type SpecAgg } from './model.js'
 import { SEVERITY_FROM_DB, type SignatureRow, type SpecRepo, type SpecRow } from './repo.js'
 import { sessionSignatureValid } from './session-proof.js'
 import { webauthnSignatureValid } from './verify.js'
@@ -27,11 +28,11 @@ export interface SignatureView {
 /** API yöntemi: oturum imzası `proof_kind`'dan türetilir (korunan tabloda `method` CHECK'i genişletilemez). */
 export const signatureMethod = (s: Pick<SignatureRow, 'method' | 'proof_kind'>): 'session' | 'passkey' | 'demo' => (s.proof_kind === 'session' ? 'session' : s.method)
 
-export async function signatureView(repo: SpecRepo, agg: SpecAgg, s: SignatureRow): Promise<SignatureView> {
-  const ver = agg.row.current_version === s.version_n ? agg.ver : repo.versionOf(s.spec_id, s.version_n)
+export async function signatureView(repo: Async<SpecRepo>, agg: SpecAgg, s: SignatureRow): Promise<SignatureView> {
+  const ver = agg.row.current_version === s.version_n ? agg.ver : await repo.versionOf(s.spec_id, s.version_n)
   // `signatureValid` = sürüm güncel && özet güncel gövdeyle eşit && WebAuthn kanıtı geçerli (§10.3).
   const fresh = s.revoked_at === null && s.version_n === agg.row.current_version && s.body_hash === agg.ver.body_hash
-  return { by: 'ceo', at: s.at, versionN: s.version_n, method: signatureMethod(s), bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (s.proof_kind === 'session' ? sessionSignatureValid(repo, s) : s.method === 'passkey' && (await webauthnSignatureValid(repo, s))), credentialRevoked: s.proof_kind === 'session' ? false : s.credential_revoked_at !== null, ...importedPart(s) }
+  return { by: 'ceo', at: s.at, versionN: s.version_n, method: signatureMethod(s), bodyHash: s.body_hash, body: ver?.body ?? '', signatureValid: fresh && (s.proof_kind === 'session' ? await sessionSignatureValid(repo, s) : s.method === 'passkey' && (await webauthnSignatureValid(repo, s))), credentialRevoked: s.proof_kind === 'session' ? false : s.credential_revoked_at !== null, ...importedPart(s) }
 }
 
 function importedPart(s: SignatureRow): { imported?: true; importedFrom?: { instanceId: string | null; specId: string | null; at: string } } {
@@ -56,8 +57,8 @@ export function independenceOf(agg: SpecAgg) {
   return { gateTokens, gateAgents, ...gateIndependence({ authorTokenId: agg.ver.author_token_id, gateTokens }) }
 }
 
-export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row: SpecRow) {
-  const agg = loadAgg(repo, row)
+export async function mapSpec(repo: Async<SpecRepo>, work: Async<WorkRepo>, scope: Scope, row: SpecRow) {
+  const agg = await loadAggAsync(repo, row)
   const { gateTokens, gateAgents, level, sharedGates } = independenceOf(agg)
   const history = agg.sigs.filter((s) => s.revoked_at !== null)
   return {
@@ -81,8 +82,8 @@ export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row:
     signatureHistory: await Promise.all(history.map(async (s) => ({ ...(await signatureView(repo, agg, s)), revokedAt: s.revoked_at!, reason: s.revoked_reason ?? '' }))),
     body: agg.ver.body,
     bodyHash: agg.ver.body_hash,
-    versions: repo.versionsOf(row.id).map((v) => ({ n: v.n, label: v.label, at: v.created_at, summary: v.summary })),
-    comments: work.commentsOf(scope, 'spec', row.id).map(mapComment),
+    versions: (await repo.versionsOf(row.id)).map((v) => ({ n: v.n, label: v.label, at: v.created_at, summary: v.summary })),
+    comments: (await work.commentsOf(scope, 'spec', row.id)).map(mapComment),
     author: row.author,
     authorTokenId: agg.ver.author_token_id,
     gateTokens,
@@ -91,7 +92,7 @@ export async function mapSpec(repo: SpecRepo, work: WorkRepo, scope: Scope, row:
     sharedTokenGates: sharedGates,
     decisionId: row.decision_id,
     externalSigned: row.external_status ? { status: row.external_status, source: row.external_source ?? 'bookstack', at: row.external_at ?? null } : null,
-    movedTo: repo.movedTo(row.id),
+    movedTo: await repo.movedTo(row.id),
   }
 }
 

@@ -298,7 +298,7 @@ describe('async ikizler senkron biçimle aynı sonucu verir', () => {
       notification: w.env.db.prepare('SELECT title, meta, to_path, project_id, badge, visibility FROM notification WHERE record_id = ?').all(id),
       audit: w.env.db.prepare('SELECT action, record_type, before, after, summary FROM audit_event WHERE record_id = ?').all(id),
     })
-    const a = approvals.create(ctx, input())
+    const a = await asSystem(() => approvals.createAsync(ctx, input()))
     let inExtra: string | undefined
     const b = await asSystem(() => approvals.createAsync(ctx, input(), async (_tx, row) => { inExtra = row.id }))
     const [ra, rb] = [a.value.row, b.value.row]

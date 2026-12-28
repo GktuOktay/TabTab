@@ -1,5 +1,6 @@
 import { stateGroupOf, type IssueStatus } from '@tabtab/domain'
 import type { Scope } from '../core/scope.js'
+import type { Async } from '../db/async.js'
 import type { WorkRepo } from './repo.js'
 import type { ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, StateRow, WindowRow } from './rows.js'
 
@@ -68,45 +69,45 @@ export const mapModule = (c: WindowRow) => ({ id: c.id, projectId: c.project_id,
 
 export class IssueMapper {
   constructor(
-    private readonly repo: WorkRepo,
+    private readonly repo: Async<WorkRepo>,
     private readonly scope: Scope,
   ) {}
 
   /** Liste satırları (`IssueSummary`): ağır alanlar yok. */
-  summaries(rows: IssueRow[]) {
-    const ctx = this.context(rows)
+  async summaries(rows: IssueRow[]) {
+    const ctx = await this.context(rows)
     return rows.map((r) => this.base(r, ctx))
   }
 
   /** Tek iş (`Issue`): açıklama, ilişki, ref, yorum ve etkinlik dahil. */
-  detail(r: IssueRow) {
-    const ctx = this.context([r])
-    const relations = this.repo.relationsOf(this.scope, r.id).map((x) => ({ type: x.type, issueId: x.issueId }))
+  async detail(r: IssueRow) {
+    const ctx = await this.context([r])
+    const relations = (await this.repo.relationsOf(this.scope, r.id)).map((x) => ({ type: x.type, issueId: x.issueId }))
     const specRefs: Array<{ kind: 'spec'; id: string; label: string }> = []
     const refIds = new Set<string>([...(r.spec_ref ? [r.spec_ref] : []), ...(ctx.implementing.get(r.id) ?? [])])
-    for (const s of this.repo.rawSpecs([...refIds])) if (!this.scope.customer || ctx.visibleSpecs.has(s.id)) specRefs.push({ kind: 'spec', id: s.id, label: s.key })
-    const comments = this.repo.commentsOf(this.scope, 'issue', r.id).map(mapComment)
-    const activity = this.repo.activityOf(this.scope, r.id).map(mapActivity)
+    for (const s of await this.repo.rawSpecs([...refIds])) if (!this.scope.customer || ctx.visibleSpecs.has(s.id)) specRefs.push({ kind: 'spec', id: s.id, label: s.key })
+    const comments = (await this.repo.commentsOf(this.scope, 'issue', r.id)).map(mapComment)
+    const activity = (await this.repo.activityOf(this.scope, r.id)).map(mapActivity)
     return { ...this.base(r, ctx), description: r.body, relations, refs: specRefs, attachments: [] as never[], comments, activity }
   }
 
-  private context(rows: IssueRow[]) {
+  private async context(rows: IssueRow[]) {
     const ids = rows.map((r) => r.id)
     const specIds = [...new Set(rows.flatMap((r) => [r.spec_ref, r.blocked_by_spec_id]).filter((x): x is string => x !== null))]
-    const implementing = this.repo.implementedBy(ids)
+    const implementing = await this.repo.implementedBy(ids)
     const allSpecIds = [...new Set([...specIds, ...[...implementing.values()].flat()])]
     return {
-      labels: this.repo.labelIdsOf(ids),
-      modules: this.repo.moduleIdsOf(ids),
+      labels: await this.repo.labelIdsOf(ids),
+      modules: await this.repo.moduleIdsOf(ids),
       implementing,
-      specs: new Map(this.repo.rawSpecs(allSpecIds).map((s) => [s.id, s])),
-      visibleSpecs: this.repo.visibleSpecIds(this.scope, allSpecIds),
-      commentCounts: this.repo.commentCounts(this.scope, ids),
-      visibleParents: this.repo.visibleIssueIds(this.scope, rows.map((r) => r.parent_id).filter((x): x is string => x !== null)),
+      specs: new Map((await this.repo.rawSpecs(allSpecIds)).map((s) => [s.id, s])),
+      visibleSpecs: await this.repo.visibleSpecIds(this.scope, allSpecIds),
+      commentCounts: await this.repo.commentCounts(this.scope, ids),
+      visibleParents: await this.repo.visibleIssueIds(this.scope, rows.map((r) => r.parent_id).filter((x): x is string => x !== null)),
     }
   }
 
-  private base(r: IssueRow, c: ReturnType<IssueMapper['context']>) {
+  private base(r: IssueRow, c: Awaited<ReturnType<IssueMapper['context']>>) {
     const cust = this.scope.customer
     const spec = r.spec_ref ? c.specs.get(r.spec_ref) : undefined
     const specRef = r.spec_ref === null ? null : cust && !c.visibleSpecs.has(r.spec_ref) ? 'spec_pending' : (spec?.key ?? null)

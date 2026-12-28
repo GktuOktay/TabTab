@@ -4,11 +4,13 @@ import type { AuditService } from '../audit/service.js'
 import { forbidden, notFound } from '../core/errors.js'
 import type { Uow, WriteCtx } from '../core/tx.js'
 import type { Async } from '../db/async.js'
+import type { Db } from '../db/connection.js'
 import { assertProjectRowWritable, Scope } from '../core/scope.js'
 import type { WorkRepo } from './repo.js'
 import type { ProjectRow } from './rows.js'
 
 export interface WorkDeps {
+  db: Db
   repo: WorkRepo
   uow: Uow
   clock: DomainClock
