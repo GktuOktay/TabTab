@@ -1,6 +1,7 @@
 import { isUlid } from '@tabtab/api-contract'
 import type { Visibility } from '@tabtab/domain'
 import type { Db } from '../db/connection.js'
+import { insertOrder } from '../db/dialect.js'
 import { bumpRow } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { neighborIds, runPage, type NeighborIds, type Page } from '../core/paging.js'
@@ -102,8 +103,8 @@ export interface DecisionRow {
   original_title?: string | null
 }
 
-const QSORT = { updated: 'q.updated_at', created: 'q.created_at', name: 'q.title COLLATE NOCASE', key: "printf('%03d', length(q.key)) || q.key" } as const
-const DSORT = { updated: 'd.updated_at', created: 'd.created_at', name: 'd.title COLLATE NOCASE', key: "printf('%03d', length(d.key)) || d.key" } as const
+const QSORT = { updated: 'q.updated_at', created: 'q.created_at', name: 'lower(q.title)', key: 'substr(CAST(1000 + length(q.key) AS TEXT), 2) || q.key' } as const
+const DSORT = { updated: 'd.updated_at', created: 'd.created_at', name: 'lower(d.title)', key: 'substr(CAST(1000 + length(d.key) AS TEXT), 2) || d.key' } as const
 export { QSORT, DSORT }
 
 export class QuestionRepo {
@@ -221,7 +222,7 @@ export class QuestionRepo {
 
   /** Sorudan doğan karar (varsa). */
   decisionIdOf(questionId: string): string | null {
-    return (this.db.prepare('SELECT id FROM decision WHERE question_id = ? ORDER BY rowid LIMIT 1').get(questionId) as { id: string } | undefined)?.id ?? null
+    return (this.db.prepare(`SELECT id FROM decision d WHERE question_id = ? ORDER BY ${insertOrder('d')} LIMIT 1`).get(questionId) as { id: string } | undefined)?.id ?? null
   }
 
   openQuestionCount(scope: Scope): number {
@@ -250,7 +251,7 @@ export class QuestionRepo {
   /* ---------- WP-12: tür, tur, tipli cevap, taslak, değişiklik özeti ---------- */
 
   ensureRound(projectId: string, roundId: string, title: string, by: string, now: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO question_round (project_id, round_id, title, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(projectId, roundId, title, by, now)
+    this.db.prepare('INSERT INTO question_round (project_id, round_id, title, created_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_id, round_id) DO NOTHING').run(projectId, roundId, title, by, now)
   }
 
   roundTitle(projectId: string, roundId: string): string | null {
@@ -297,13 +298,13 @@ export class QuestionRepo {
   }
 
   maxAnswerSeq(): number {
-    return (this.db.prepare('SELECT MAX(COALESCE((SELECT MAX(seq) FROM question_answer), 0), COALESCE((SELECT MAX(seq) FROM question_clarification), 0)) AS m').get() as { m: number }).m
+    return (this.db.prepare('SELECT CASE WHEN a > c THEN a ELSE c END AS m FROM (SELECT COALESCE((SELECT MAX(seq) FROM question_answer), 0) AS a, COALESCE((SELECT MAX(seq) FROM question_clarification), 0) AS c) AS t').get() as { m: number }).m
   }
 
-  /** İmleç yalnız ileri gider (`MAX(last_seq, upTo)`); dönüş yeni değer. */
+  /** İmleç yalnız ileri gider (büyük olan kalır); dönüş yeni değer. */
   ackCursor(agentId: string, upTo: number): number {
     this.db
-      .prepare("INSERT INTO agent_cursor (agent_id, kind, last_seq) VALUES (?, 'answers', ?) ON CONFLICT (agent_id, kind) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)")
+      .prepare("INSERT INTO agent_cursor (agent_id, kind, last_seq) VALUES (?, 'answers', ?) ON CONFLICT (agent_id, kind) DO UPDATE SET last_seq = CASE WHEN excluded.last_seq > agent_cursor.last_seq THEN excluded.last_seq ELSE agent_cursor.last_seq END")
       .run(agentId, upTo)
     return this.agentCursor(agentId)
   }

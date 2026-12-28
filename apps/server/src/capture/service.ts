@@ -4,6 +4,7 @@ import { checkCreateProject, type Principal } from '@tabtab/domain'
 import { effectivePolicyMode } from '../approvals/policy.js'
 import type { ApprovalService } from '../approvals/service.js'
 import type { CoreDeps } from '../core/deps.js'
+import { jsonField } from '../db/dialect.js'
 import { notFound, unwrap } from '../core/errors.js'
 import { Scope, assertProjectRowWritable } from '../core/scope.js'
 import type { Written, WriteCtx } from '../core/tx.js'
@@ -198,7 +199,7 @@ export class CaptureService {
   private noteQuotaExceeded(agentId: string): void {
     try {
       const since = new Date(Date.parse(this.d.clock.nowIso()) - QUOTA_WINDOW_MS).toISOString()
-      const prior = this.d.db.prepare("SELECT 1 FROM audit_event WHERE actor_id = ? AND action = 'agentCreateProject' AND result = 'denied' AND json_extract(payload_json, '$.code') = 'project_quota' AND at > ? LIMIT 1").get(agentId, since)
+      const prior = this.d.db.prepare(`SELECT 1 FROM audit_event WHERE actor_id = ? AND action = 'agentCreateProject' AND result = 'denied' AND ${jsonField('payload_json', '$.code')} = 'project_quota' AND at > ? LIMIT 1`).get(agentId, since)
       if (prior === undefined) this.d.notifications.notify({ event: 'info', title: `Ajan proje kotasını aştı: ${agentId}`, projectId: null, toPath: '/projeler', record: null })
     } catch (e) {
       this.d.logger.warn({ err: e }, 'project quota notification failed')
@@ -296,7 +297,7 @@ export class CaptureService {
 
   /** Test/yönetim için: isteğin durumu. */
   requestStatus(approvalId: string): { status: string; projectId: string | null } | null {
-    return (this.d.db.prepare('SELECT status, project_id AS projectId FROM project_request WHERE approval_id = ?').get(approvalId) as { status: string; projectId: string | null } | undefined) ?? null
+    return (this.d.db.prepare('SELECT status, project_id AS "projectId" FROM project_request WHERE approval_id = ?').get(approvalId) as { status: string; projectId: string | null } | undefined) ?? null
   }
 }
 
