@@ -165,28 +165,28 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   ]
   const decisionIds: Record<string, string> = {}
   const accepted: Array<{ qi: number; decisionId: string; q: QDef }> = []
-  const askQuestion = (q: QDef): { id: string; key: string; row: { id: string; version: number } } => {
-    const w = s.questions.create(ctx(agent(q.by)), { projectId: P(q.code).id, title: q.title, body: q.body, options: q.options, ...(q.rec !== undefined ? { recommendation: String(q.rec) } : {}) } as never)
+  const askQuestion = async (q: QDef): Promise<{ id: string; key: string; row: { id: string; version: number } }> => {
+    const w = await asCli(() => s.questions.create(ctx(agent(q.by)), { projectId: P(q.code).id, title: q.title, body: q.body, options: q.options, ...(q.rec !== undefined ? { recommendation: String(q.rec) } : {}) } as never))
     return { ...w.value.body, row: w.value.row }
   }
   for (const [qi, q] of QS.entries()) {
     at(q.ago, 11)
-    const created = askQuestion(q)
-    if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
+    const created = await askQuestion(q)
+    if (q.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row)))
     tick(40)
-    const detail = s.questions.get(ceo, created.id).body
-    let cur = s.questions.get(ceo, created.id).row
+    const detail = (await asCli(() => s.questions.get(ceo, created.id))).body
+    let cur = (await asCli(() => s.questions.get(ceo, created.id))).row
     const a = q.answer!
     const optionId = a.opt === null ? undefined : (detail.options as Array<{ id: string }>)[a.opt]!.id
-    cur = s.questions.answer(ctx(ceo), created.id, { ...(optionId ? { optionId } : {}), ...(a.custom ? { custom: a.custom } : {}), comment: a.comment }, m(cur)).value.row
+    cur = (await asCli(() => s.questions.answer(ctx(ceo), created.id, { ...(optionId ? { optionId } : {}), ...(a.custom ? { custom: a.custom } : {}), comment: a.comment }, m(cur)))).value.row
     if (!q.decision) continue
     tick(20)
-    const dec = s.questions.toDecision(ctx(ceo), created.id, m(cur)).value
+    const dec = (await asCli(() => s.questions.toDecision(ctx(ceo), created.id, m(cur)))).value
     decisionIds[`${qi}`] = dec.row.id
     if (q.decision === 'accepted') {
       tick(15)
       const chosen = (dec.body.options as Array<{ id: string }>)[a.opt ?? 0]!.id
-      await s.decisions.accept(ctx(ceo), dec.row.id, { optionId: chosen, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION }, m(dec.row))
+      await asCli(() => s.decisions.accept(ctx(ceo), dec.row.id, { optionId: chosen, nonce: FAKE_NONCE, assertion: FAKE_ASSERTION }, m(dec.row)))
       accepted.push({ qi, decisionId: dec.row.id, q })
     }
   }
@@ -245,8 +245,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const s5 = await makeSpec(2, 'Müşteri portalı girişi', B.sr5, 2, 1)
   await submit(s5.id)
   await gates(s5.id, ['spec-critic'], 'spec-critic')
-  s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await asCli(() => s.specs.get(ceo, s3.id))).row))
-  s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await asCli(() => s.specs.get(ceo, s5.id))).row))
+  await asCli(async () => s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await s.specs.get(ceo, s3.id)).row)))
+  await asCli(async () => s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await s.specs.get(ceo, s5.id)).row)))
 
   /* ---------------- işler ---------------- */
   type St = 'backlog' | 'todo' | 'doing' | 'review' | 'done' | 'blocked' | 'canceled'
@@ -300,7 +300,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
       ...(i.spec ? { specRef: i.spec } : {}),
     } as never))
     issueByTitle[i.title] = { id: w.value.row.id, version: w.value.row.version, key: w.value.row.key }
-    if (i.customer) s.misc.setVisibility(ctx(ceo), 'issues', w.value.row.id, 'customer', m(w.value.row))
+    if (i.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'issues', w.value.row.id, 'customer', m(w.value.row)))
   }
   const iss = (t: string) => issueByTitle[t]!
   // ilişkiler ve yorumlar
@@ -310,16 +310,17 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   await asCli(() => s.issues.addComment(ctx(agent('react-engineer')), iss('Giriş ekranı hata durumları').id, { text: 'Sunucu hata kodları iletiye eşlenecek; 429 için kalan süre gösterilecek.' }))
   await asCli(() => s.issues.addComment(ctx(agent('qa-engineer')), iss('Artan bekleme süreli giriş sınırı').id, { text: 'AS-8 için sınır değerleri test planına eklendi.' }))
   await asCli(() => s.issues.addComment(ctx(ceo), iss('Docker soketi yerine izin listeli proxy').id, { text: 'Spec imzalanır imzalanmaz başlayın.' }))
-  s.comments.add(ctx(agent('appsec')), 'spec', s4.id, { text: 'Tüm bulgular kapandı, imzaya hazır.' })
+  await asCli(() => s.comments.add(ctx(agent('appsec')), 'spec', s4.id, { text: 'Tüm bulgular kapandı, imzaya hazır.' }))
 
   /* ---------------- açık sorular (CEO kutusu) ---------------- */
   for (const q of OPEN) {
     at(q.ago, 14)
     tick(3)
-    const created = askQuestion(q)
-    if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
+    const created = await askQuestion(q)
+    if (q.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row)))
   }
-  s.comments.add(ctx(agent('software-architect')), 'question', s.questions.list(ceo, { limit: 200 }).items.find((x) => x.title.startsWith('Ajanların Docker'))!.id, { text: 'Proxy seçeneği ADR-0008 ile uyumlu.' })
+  const proxyQuestion = (await asCli(() => s.questions.list(ceo, { limit: 200 }))).items.find((x) => x.title.startsWith('Ajanların Docker'))!
+  await asCli(() => s.comments.add(ctx(agent('software-architect')), 'question', proxyQuestion.id, { text: 'Proxy seçeneği ADR-0008 ile uyumlu.' }))
 
   /* ---------------- onaylar ve beklenenler ---------------- */
   at(0.3, 15)
@@ -331,12 +332,12 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   tick(30)
   await asCli(() => s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row)))
   at(0.1, 16)
-  s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never)
-  s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never)
+  await asCli(() => s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never))
+  await asCli(() => s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never))
 
   // Topoloji: TabTab'ın kendi sistem haritası (Mimari ekranında "TabTab topolojisi").
   at(0.05, 17)
-  s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' })
+  await asCli(() => s.docs.createDiagram(ctx(ceo), { projectId: P('TTB').id, title: 'TabTab topolojisi', body: tabtabTopology(), summary: 'Şablon: TabTab topolojisi' }))
 
   const count = (sql: string): number => (d.db.prepare(sql).get() as { c: number }).c
   const chain = verifyChain(d.db)

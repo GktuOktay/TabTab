@@ -105,8 +105,8 @@ export class MiscRepo {
       .run(r)
   }
 
-  updateExpectation(id: string, fields: Record<string, string | number | null>, nowIso: string): void {
-    bumpRow(this.db, 'expectation', id, fields, nowIso)
+  updateExpectation(id: string, fields: Record<string, string | number | null>, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, 'expectation', id, fields, nowIso, expected)
   }
 
   openExpectationCount(scope: Scope): number {
@@ -303,9 +303,9 @@ export class MiscRepo {
     return r ?? null
   }
 
-  setVisibility(type: VisibilityType, id: string, visibility: Visibility, nowIso: string): void {
+  setVisibility(type: VisibilityType, id: string, visibility: Visibility, nowIso: string, expected: number | null = null): void {
     const [table] = VISIBILITY_TABLES[type]
-    bumpRow(this.db, table, id, { visibility }, nowIso)
+    bumpRow(this.db, table, id, { visibility }, nowIso, expected)
     if (visibility === 'internal') {
       // Türetilmiş görünürlük ebeveyn değişince güncellenir (§20.7); `customer`'a yükseltmede otomatik yükseltme yok (varsayılan-red).
       const rt = type === 'issues' ? 'issue' : type === 'questions' ? 'question' : type === 'decisions' ? 'decision' : type === 'specs' ? 'spec' : null

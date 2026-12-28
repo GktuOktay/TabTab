@@ -71,7 +71,7 @@ export async function runDocsSync(config: Config, logger: Logger, args: string[]
   }
   const { services, close } = open(config, logger)
   try {
-    const out = services.docs.syncDocuments({ principal: { kind: 'system', job: 'docs-sync' }, requestId: null }, values.project, items)
+    const out = await services.docs.syncDocuments({ principal: { kind: 'system', job: 'docs-sync' }, requestId: null }, values.project, items)
     const c = out.value.counts
     console.warn(`docs-sync ok: ${c.created} yeni, ${c.updated} güncellendi, ${c.unchanged} değişmedi, ${c.conflict} çakışma (öneri açıldı)`)
     return 0

@@ -582,8 +582,7 @@ export class ImportService {
       .map((v) => ({ body: applyRewrites(convert(v), assets?.rewrites), author: `bookstack:${v.created_by ?? 'bilinmiyor'}`.slice(0, 120), at: v.created_at, summary: (v.summary ?? '').slice(0, 500) }))
       .filter((v) => v.body.trim() !== '')
       .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
-    // `syncInTx`'in ikizi yok: iç senkron `write` açık işlemin çerçevesini paylaşır.
-    const { value: res } = this.d.uow.write({ principal: IMPORT_PRINCIPAL, requestId: null }, (stx) => this.docs.syncInTx(stx, project, { sourcePath: `bookstack:page:${page.id}`, sourceSha: sha256(`${page.name}\n${body}`), title: page.name.slice(0, 200) || 'Başlıksız', body, kind: kindOfBook(book.name), book: book.name.slice(0, 120), history }, 'import'))
+    const { value: res } = await this.d.uow.writeAsync({ principal: IMPORT_PRINCIPAL, requestId: null }, (stx) => this.docs.syncInTx(stx, project, { sourcePath: `bookstack:page:${page.id}`, sourceSha: sha256(`${page.name}\n${body}`), title: page.name.slice(0, 200) || 'Başlıksız', body, kind: kindOfBook(book.name), book: book.name.slice(0, 120), history }, 'import'))
     r.documents[res.outcome]++
     if (res.outcome === 'created') {
       r.changes.push(`yeni belge: ${project.code}/${page.name}`)
