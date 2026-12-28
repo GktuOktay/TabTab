@@ -27,7 +27,7 @@ import {
 import { effectivePolicyModeAsync } from '../approvals/policy.js'
 import { assertionMissing, proveStep } from '../core/assertion.js'
 import type { CoreDeps } from '../core/deps.js'
-import { notFound, unwrap, validation } from '../core/errors.js'
+import { notFound, ruleViolation, unwrap, validation } from '../core/errors.js'
 import { assertMatch, type IfMatch } from '../core/etag.js'
 import { orderLen, type ListExtras } from '../core/listfilter.js'
 import { assertCursorShape, type Page } from '../core/paging.js'
