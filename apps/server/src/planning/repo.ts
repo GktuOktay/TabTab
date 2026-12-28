@@ -195,8 +195,8 @@ export class PlanningRepo {
     this.db.prepare(`INSERT INTO ${TABLE[kind]} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(row)
   }
 
-  update(kind: Kind, id: string, fields: Record<string, string | number | null>, nowIso: string): void {
-    bumpRow(this.db, TABLE[kind], id, fields, nowIso)
+  update(kind: Kind, id: string, fields: Record<string, string | number | null>, nowIso: string, expected: number | null = null): void {
+    bumpRow(this.db, TABLE[kind], id, fields, nowIso, expected)
   }
 
   /* ---------- amaç ve ister ---------- */
