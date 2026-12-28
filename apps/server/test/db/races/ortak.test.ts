@@ -158,6 +158,14 @@ describe('çekirdek ikizleri', () => {
     expect((await sys(() => events.since(seen[0]!.id))).events.map((ev) => ev.id)).toEqual(seen.slice(1).map((ev) => ev.id))
   })
 
+  it('çapa gönderimi COMMIT sonrasına kurulur: işlem çapadan sonra sürse de spool\'a gider', async () => {
+    await sys(() => uow.writeAsync({ principal: ceo, requestId: null }, async (tx) => {
+      await tx.audit(entry('a'), { anchor: true })
+      await new Promise((r) => setTimeout(r, 20))
+    }))
+    await until(() => spool.entries.length === 1, 2_000)
+  })
+
   it('writeAsync: hata her şeyi ve olayları geri alır; attempt ve iç içe yazma yalnız kendi kısmını', async () => {
     const boom = new Error('boom')
     const ctx = { principal: ceo, requestId: null }
