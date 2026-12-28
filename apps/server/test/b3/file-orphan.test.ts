@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FileService } from '../../src/files/service.js'
 import { FileStore } from '../../src/files/store.js'
 import { b3Env, JPEG, PNG, type B3Env } from './env.js'
+import { asSystem } from '../helpers.js'
 
 const linkMode = vi.hoisted(() => ({ fail: null as string | null }))
 vi.mock('node:fs/promises', async (orig) => {
@@ -167,12 +168,12 @@ describe('başarısız yükleme', () => {
     await w.ceo('GET', `/files/${sha(PNG)}`)
     const svc = seen[0]
     expect(svc).toBeDefined()
-    const ok = await svc!.ingest({ data: JPEG, name: 'j.jpg', project: a.id, createdBy: 'import' })
+    const ok = await asSystem(() => svc!.ingest({ data: JPEG, name: 'j.jpg', project: a.id, createdBy: 'import' }))
     expect(ok.sha).toBe(sha(JPEG))
     expect(existsSync(pathOf(JPEG))).toBe(true)
     const other = Buffer.concat([PNG, Buffer.from('zz')])
     afterPut(() => archive(a.id))
-    await expect(svc!.ingest({ data: other, name: 'o.png', project: a.id, createdBy: 'import' })).rejects.toBeDefined()
+    await expect(asSystem(() => svc!.ingest({ data: other, name: 'o.png', project: a.id, createdBy: 'import' }))).rejects.toBeDefined()
     expect(existsSync(pathOf(other))).toBe(false)
     expect(existsSync(pathOf(JPEG))).toBe(true)
   })

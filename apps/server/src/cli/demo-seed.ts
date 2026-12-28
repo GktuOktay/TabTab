@@ -172,7 +172,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   for (const [qi, q] of QS.entries()) {
     at(q.ago, 11)
     const created = await askQuestion(q)
-    if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
+    if (q.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row)))
     tick(40)
     const detail = (await asCli(() => s.questions.get(ceo, created.id))).body
     let cur = (await asCli(() => s.questions.get(ceo, created.id))).row
@@ -245,8 +245,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   const s5 = await makeSpec(2, 'Müşteri portalı girişi', B.sr5, 2, 1)
   await submit(s5.id)
   await gates(s5.id, ['spec-critic'], 'spec-critic')
-  s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await s.specs.get(ceo, s3.id)).row))
-  s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await s.specs.get(ceo, s5.id)).row))
+  await asCli(async () => s.misc.setVisibility(ctx(ceo), 'specs', s3.id, 'customer', m((await s.specs.get(ceo, s3.id)).row)))
+  await asCli(async () => s.misc.setVisibility(ctx(ceo), 'specs', s5.id, 'customer', m((await s.specs.get(ceo, s5.id)).row)))
 
   /* ---------------- işler ---------------- */
   type St = 'backlog' | 'todo' | 'doing' | 'review' | 'done' | 'blocked' | 'canceled'
@@ -300,7 +300,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
       ...(i.spec ? { specRef: i.spec } : {}),
     } as never)
     issueByTitle[i.title] = { id: w.value.row.id, version: w.value.row.version, key: w.value.row.key }
-    if (i.customer) s.misc.setVisibility(ctx(ceo), 'issues', w.value.row.id, 'customer', m(w.value.row))
+    if (i.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'issues', w.value.row.id, 'customer', m(w.value.row)))
   }
   const iss = (t: string) => issueByTitle[t]!
   // ilişkiler ve yorumlar
@@ -317,7 +317,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
     at(q.ago, 14)
     tick(3)
     const created = await askQuestion(q)
-    if (q.customer) s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row))
+    if (q.customer) await asCli(() => s.misc.setVisibility(ctx(ceo), 'questions', created.id, 'customer', m(created.row)))
   }
   const proxyQuestion = (await asCli(() => s.questions.list(ceo, { limit: 200 }))).items.find((x) => x.title.startsWith('Ajanların Docker'))!
   await asCli(() => s.comments.add(ctx(agent('software-architect')), 'question', proxyQuestion.id, { text: 'Proxy seçeneği ADR-0008 ile uyumlu.' }))
@@ -332,8 +332,8 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   tick(30)
   await s.approvals.decide(ctx(ceo), dep.value.row.id, { decision: 'approved', note: 'Yayınla.', nonce: FAKE_NONCE, assertion: FAKE_ASSERTION } as never, m(dep.value.row))
   at(0.1, 16)
-  s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never)
-  s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never)
+  await asCli(() => s.misc.createExpectation(ctx(agent('delivery-manager')), { projectId: P('SRI').id, title: 'spec-0004 imzanız bekleniyor', description: 'Docker ve ağ erişimi spec’i tüm kapıları geçti.', how: 'Onaylar ekranından imzalayın.' } as never))
+  await asCli(() => s.misc.createExpectation(ctx(agent('business-analyst')), { projectId: P('SRI').id, title: 'Portal giriş yöntemini seçin', description: 'S-n sorusu cevap bekliyor; spec-0005 buna bağlı.' } as never))
 
   // Topoloji: TabTab'ın kendi sistem haritası (Mimari ekranında "TabTab topolojisi").
   at(0.05, 17)
