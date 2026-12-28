@@ -165,6 +165,16 @@ describe('Y11, Y19, Y21 dosya', () => {
     return { env, p, svc, sha, path, upload }
   }
 
+  it('bayt bırakma başarısız olursa hata günlüğe yazılır, yüklemenin kendi hatası döner', async () => {
+    const { p, svc, sha, upload } = await files()
+    w!.env.db.exec("CREATE TRIGGER t_dosya BEFORE INSERT ON file BEGIN SELECT RAISE(ABORT, 'deneme'); END")
+    const err = new Error('okunamadı')
+    vi.spyOn(svc as never as { isUsed: (s: string) => Promise<boolean> }, 'isUsed').mockRejectedValueOnce(err)
+    const log = vi.spyOn(svc['d'].logger, 'error')
+    await expect(upload(p.id)).rejects.toThrow('deneme')
+    expect(log).toHaveBeenCalledWith({ err, sha }, 'sahipsiz dosya baytı silinemedi')
+  })
+
   it('aynı bayt: yükleme geri alınırken gelen ikinci tutma baytı korur', async () => {
     const { p, svc, sha, path, upload } = await files()
     w!.env.db.exec("CREATE TRIGGER t_dosya BEFORE INSERT ON file BEGIN SELECT RAISE(ABORT, 'deneme'); END")
