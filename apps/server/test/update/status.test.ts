@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { asSystem } from '../helpers.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,8 +43,8 @@ describe('B4 güncelleme durumu (Ayarlar > Güncelleme için GET /system/update)
       expect(s0.policy).toMatchObject({ issuer: 'https://token.actions.githubusercontent.com', workflow: '.github/workflows/release.yml' })
 
       const { UpdateRecordInput } = await import('@tabtab/api-contract')
-      const ok = w.env.services.updates.record(UpdateRecordInput.parse(record()))
-      w.env.services.updates.record(UpdateRecordInput.parse(record({ status: 'rolled_back', reason: 'migration başarısız', finishedAt: '2026-11-18T11:00:00.000Z', toVersion: '3.0.0' })))
+      const ok = await asSystem(() => w.env.services.updates.record(UpdateRecordInput.parse(record())))
+      await asSystem(() => w.env.services.updates.record(UpdateRecordInput.parse(record({ status: 'rolled_back', reason: 'migration başarısız', finishedAt: '2026-11-18T11:00:00.000Z', toVersion: '3.0.0' }))))
       const s1 = body<{ lastRun: { status: string; toVersion: string }; runs: unknown[] }>(await w.ceo('GET', '/system/update'))
       expect(s1.lastRun).toMatchObject({ status: 'rolled_back', toVersion: '3.0.0' })
       expect(s1.runs).toHaveLength(2)
@@ -66,13 +67,13 @@ describe('B4 güncelleme durumu (Ayarlar > Güncelleme için GET /system/update)
     const e = identityEnv()
     try {
       const { session } = await e.enroll()
-      e.services.updates.setMaintenance(true)
+      await asSystem(() => e.services.updates.setMaintenance(true))
       const w = await e.req('POST', '/projects', { session, body: { code: 'SR', title: 'x', startDate: '2026-01-01', targetDate: '2026-12-31' } })
       expect([w.statusCode, problem(w).code, w.headers['retry-after']]).toEqual([503, 'maintenance', '30'])
       expect((await e.req('GET', '/projects', { session })).statusCode).toBe(200)
       expect((await e.app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200)
       expect((await e.req('GET', '/system/update', { session })).json()).toMatchObject({ maintenance: true })
-      e.services.updates.setMaintenance(false)
+      await asSystem(() => e.services.updates.setMaintenance(false))
       expect((await e.req('POST', '/projects', { session, body: { code: 'SR', title: 'x', startDate: '2026-01-01', targetDate: '2026-12-31' } })).statusCode).toBe(201)
       expect(e.auditRows("action = 'setMaintenance'")).toHaveLength(2)
     } finally {

@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { asSystem } from '../helpers.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TOOLS } from '../../src/mcp/tools/index.js'
@@ -76,9 +77,9 @@ describe.each(['/mcp', '/mcp/desk'])('AC-3 ortak denetimler: %s', (path) => {
     expect(denied.s).toMatchObject({ code: 'scope_missing', status: 403 })
     expect(m.env.auditRows("result='denied' AND actor_id='claude-a'")).toHaveLength(1)
     const wc = await connect(w.token)
-    m.env.services.updates.setMaintenance(true)
+    await asSystem(() => m.env.services.updates.setMaintenance(true))
     expect((await call(wc, 'comment', args)).s).toMatchObject({ code: 'maintenance', status: 503 })
-    m.env.services.updates.setMaintenance(false)
+    await asSystem(() => m.env.services.updates.setMaintenance(false))
     expect((await m.ceo('DELETE', `/agents/${a.id}/tokens/${a.tokenId}`, { body: { reason: 'sızdı' } })).statusCode).toBe(204)
     expect((await post(auth)).statusCode).toBe(401)
   })
