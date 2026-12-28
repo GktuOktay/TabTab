@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { assertOutsideTx } from '../db/async.js'
 import type { CiFetcher, RawCheck } from './ports.js'
 
 // GitHub check-runs okuyucusu (WP-11): `gh` aracı yok, yalnız REST + belirteç DOSYASI. Belirteç her çağrıda dosyadan okunur
@@ -35,6 +36,7 @@ export class GithubCiFetcher implements CiFetcher {
   }
 
   async checkRuns(githubRepo: string, sha: string): Promise<RawCheck[]> {
+    assertOutsideTx('github')
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepo) || !/^[0-9a-f]{7,64}$/.test(sha)) throw new Error('geçersiz depo ya da sha')
     const headers: Record<string, string> = { accept: 'application/vnd.github+json', 'user-agent': 'tabtab-ci-poll', 'x-github-api-version': '2022-11-28' }
     const t = this.token()

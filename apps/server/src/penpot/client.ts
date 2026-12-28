@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { assertOutsideTx } from '../db/async.js'
 
 // Penpot API istemcisi (yalnız sunucu): zaman ve boyut sınırlı, yönlendirme izlemez, yalnız yapılandırılmış origin'e gider.
 // Erişim belirteci yalnız `authorization` başlığında Penpot'a gider; ne bir yanıta ne bir günlüğe yazılır.
@@ -55,7 +56,7 @@ const pick = (o: Record<string, unknown> | null, ...keys: string[]): unknown => 
 
 export class PenpotClient {
   constructor(
-    private readonly baseOf: () => string | null,
+    private readonly baseOf: () => Promise<string | null>,
     private readonly fetchFn: FetchFn,
     private readonly token: () => string | null,
   ) {}
@@ -76,6 +77,7 @@ export class PenpotClient {
   }
 
   private async call(base: string, path: string, body: unknown): Promise<unknown | null> {
+    assertOutsideTx('penpot')
     const headers: Record<string, string> = { accept: 'application/json', 'content-type': 'application/json' }
     const t = this.token()
     if (t) headers.authorization = `Token ${t}`
@@ -93,6 +95,7 @@ export class PenpotClient {
   }
 
   private async image(base: string, uri: string): Promise<PenpotMeta['thumb']> {
+    assertOutsideTx('penpot')
     let bytes: Buffer | null
     if (uri.startsWith('data:')) {
       const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(uri)
@@ -113,7 +116,7 @@ export class PenpotClient {
 
   /** Dosya adı, sayfa/pano adı ve küçük resim. Ulaşılamazsa `null` (çağıran "unavailable" yazar). */
   async metadata(fileId: string, pageId: string | null, boardId: string | null): Promise<PenpotMeta | null> {
-    const base = this.baseOf()
+    const base = await this.baseOf()
     if (!base) return null
     try {
       const file = obj(await this.call(base, '/api/rpc/command/get-file', { id: fileId }))

@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { asSystem } from '../helpers.js'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -108,7 +109,7 @@ describe('B4 git okuma (spec-0004 §4)', () => {
     await w.ceo('PUT', `/projects/${a.id}/git`, { body: { repoPath: w.repo('a') } })
     await w.ceo('PUT', `/projects/${b.id}/git`, { body: { repoPath: w.repo('b') } })
     w.env.db.prepare("UPDATE git_connection SET repo_path = ? WHERE project_id = ?").run(join(w.root, 'yok'), b.id)
-    expect(await w.env.services.git.pollAll()).toEqual({ ok: 1, failed: 1 })
+    expect(await asSystem(() => w.env.services.git.pollAll())).toEqual({ ok: 1, failed: 1 })
     expect(w.count('git_commit', 'project_id = ?', a.id)).toBe(1)
   })
 

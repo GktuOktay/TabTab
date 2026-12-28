@@ -169,13 +169,13 @@ describe('git eşitleme: okuma sırasında arşivleme', () => {
   it('yoklama sırasında arşivlenen proje hata değil atlama sayılır (failed 0, skipped); etkin projede aynı yol commit yazar', async () => {
     const { p, reader } = await setup()
     // pozitif kontrol: arşivlenmeden yoklama commit yazar
-    const live = await w.env.services.git.pollAll()
+    const live = await asSystem(() => w.env.services.git.pollAll())
     expect(live).toMatchObject({ ok: 1, failed: 0 })
     expect(commits()).toBeGreaterThan(0)
     const n = commits()
     archivingAfterLog(reader, p.id, true)
     w.env.db.prepare('UPDATE project SET archived_at = NULL WHERE id = ?').run(p.id)
-    const r = await w.env.services.git.pollAll()
+    const r = await asSystem(() => w.env.services.git.pollAll())
     expect(r).toMatchObject({ ok: 0, failed: 0, skipped: [{ projectId: p.id, result: 'skipped:project_archived' }] })
     expect(commits()).toBe(n)
   })

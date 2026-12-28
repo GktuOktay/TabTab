@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { asSystem } from '../helpers.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { aggregateCi, keysIn } from '../../src/git/ci.js'
 import type { CiFetcher, RawCheck } from '../../src/git/ports.js'
@@ -162,7 +163,7 @@ describe('WP-11 CI yoklama (GitHub REST, sahte okuyucu)', () => {
 
     // zamanlanmış iş yolu: pollAll CI'ı da yoklar
     ci.runs.set(real, [{ name: 'build', status: 'in_progress', conclusion: null, url: null }])
-    await w.env.services.git.pollAll()
+    await asSystem(() => w.env.services.git.pollAll())
     expect(body(await w.ceo('GET', `/issues/${i.id}/git`)).ci).toBe('running')
 
     const ag = await w.agent('dev', ['read', 'write:issues'])
