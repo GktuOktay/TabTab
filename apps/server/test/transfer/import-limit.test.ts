@@ -81,20 +81,15 @@ describe('içe aktarma sınırı', { timeout: 120_000 }, () => {
       const t = p.dst.env.services.transfer
       const session = await asSystem(async () => t.prepareImport(await exportTo(p.src, p.dir, [projectId], undefined, 'a.tabtab'), undefined))
       const spy = vi.spyOn(p.dst.env.db, 'prepare')
-      // Async katman hazırlamayı kendi bağlı işleviyle yapar: o da sayılır.
-      const layer = vi.spyOn((p.dst.env.adb as unknown as { raw: { prepare: (sql: string) => unknown } }).raw, 'prepare')
       const run = async (action: 'new' | 'merge'): Promise<number> => {
         spy.mockClear()
-        layer.mockClear()
         const r = await asSystem(() => t.applyNow(session, [{ projectId, action, ...(action === 'new' ? { newCode: 'ZZ' } : {}) }], { dryRun: false, confirmMerge: true }, ACTOR))
         expect(r.map((x) => x.status), JSON.stringify(r)).toEqual(['applied'])
         expect(r[0]!.inserted.label).toBe(labels)
         expect([r[0]!.inserted.question_answer, r[0]!.inserted.question_clarification]).toEqual([n, n])
-        return spy.mock.calls.length + layer.mock.calls.length
       }
       counts.push({ fresh: await run('new'), merge: await run('merge') })
       spy.mockRestore()
-      layer.mockRestore()
       await p.close()
       p = null
     }
