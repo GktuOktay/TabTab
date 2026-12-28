@@ -5,6 +5,7 @@ import { notFound, ruleViolation, unwrap } from '../core/errors.js'
 import type { CoreDeps } from '../core/deps.js'
 import { assertProjectWritable, notArchivedSql, projectArchivedError, Scope } from '../core/scope.js'
 import type { Tx, Written, WriteCtx } from '../core/tx.js'
+import { constraintError } from '../db/dialect.js'
 import { AppError } from '../http/problem.js'
 import type { IssueRow } from '../work/rows.js'
 import { loadWorld, nodeOf } from '../work/world.js'
@@ -114,7 +115,7 @@ export class AgentWorkService {
         ...(db.prepare(`SELECT id, key, project_id, title FROM spec WHERE status = 'awaiting_signature' AND created_by = ? AND archived_at IS NULL AND ${notArchivedSql('project_id')} ORDER BY created_at`).all(a.id) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'signature' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
       ]
       const lastUsed = tokens.map((t) => t.last_used_at).filter((x): x is string => x !== null).sort().pop() ?? null
-      const lastClaim = (db.prepare('SELECT MAX(MAX(heartbeat_at), COALESCE(MAX(released_at), \'\')) AS at FROM issue_claim WHERE agent_id = ?').get(a.id) as { at: string | null }).at || null
+      const lastClaim = (db.prepare('SELECT CASE WHEN MAX(heartbeat_at) < COALESCE(MAX(released_at), \'\') THEN COALESCE(MAX(released_at), \'\') ELSE MAX(heartbeat_at) END AS at FROM issue_claim WHERE agent_id = ?').get(a.id) as { at: string | null }).at || null
       const lastAudit = (db.prepare("SELECT at FROM audit_event WHERE actor_kind = 'agent' AND actor_id = ? AND result = 'ok' ORDER BY seq DESC LIMIT 1").get(a.id) as { at: string } | undefined)?.at ?? null
       const lastActivityAt = [lastUsed, lastClaim, lastAudit].filter((x): x is string => x !== null).sort().pop() ?? null
       const oldest = mine.slice().sort((x, y) => x.heartbeatAt.localeCompare(y.heartbeatAt))[0]
@@ -215,7 +216,7 @@ export class AgentWorkService {
       try {
         this.d.db.prepare('INSERT INTO issue_claim (id, issue_id, agent_id, claimed_at, heartbeat_at, expires_at, ttl_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, issue.id, agentId, now, now, leaseExpiresAt(now, ttl), ttl)
       } catch (e) {
-        if (String((e as { code?: string }).code ?? '').startsWith('SQLITE_CONSTRAINT')) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
+        if (constraintError(e)) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
         throw e
       }
       tx.audit({ action: 'claimIssue', recordType: 'issue_claim', recordId: id, summary: `Kilit alındı: ${issue.key} (${agentId})`, payload: { issueId: issue.id, issueKey: issue.key, ttlSeconds: ttl } })
