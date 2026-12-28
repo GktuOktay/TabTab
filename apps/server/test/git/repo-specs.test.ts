@@ -225,7 +225,9 @@ describe('S-12 repo spec okuma: parça parça, en çok 2 eşzamanlı', () => {
       writeFileSync(wrap, `#!/bin/sh\necho S >> ${log}\nsleep 0.15\ngit "$@"\nrc=$?\necho E >> ${log}\nexit $rc\n`)
       chmodSync(wrap, 0o755)
       const jobs = [
+        // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
         ...Array.from({ length: 4 }, () => readRepoSpecs(repo, 'main', wrap)),
+        // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
         ...Array.from({ length: 2 }, () => readRepoSpecFile(repo, 'main', 'specs/0001-a.md', wrap)),
       ]
       const out = await Promise.all(jobs)

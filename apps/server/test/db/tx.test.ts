@@ -12,7 +12,11 @@ import { tempDb } from './testdb.js'
 // Ek G durum tablosu (spec-0031 R-2): her satırın en az bir sınaması burada.
 
 const SYSTEM: Authority = { kind: 'system', name: 'test' }
-const sys = <R>(fn: () => R): R => runInContext(SYSTEM, fn)
+function sys<R>(fn: () => Promise<R>): Promise<R>
+function sys<R>(fn: () => R): R
+function sys(fn: () => unknown): unknown {
+  return runInContext(SYSTEM, fn)
+}
 const code = (c: string) => expect.objectContaining({ code: c })
 const add = (v: string) => adb.run('INSERT INTO t (v) VALUES (?)', [v])
 
@@ -79,6 +83,7 @@ describe('sorgu ve en dış işlem', () => {
 
   it('işlem dışı okuma açık işlemin bitmesini bekler', async () => {
     let open = (): void => undefined
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const read = new Promise<void>((r) => (open = r)).then(() => adb.all('SELECT v FROM t'))
     await sys(() => adb.tx(async () => { await add('a'); open(); for (const v of ['b', 'c', 'd']) await add(v) }))
     expect(await read).toHaveLength(4)
@@ -128,6 +133,7 @@ describe('iç içe işlem', () => {
     for (const second of [() => adb.tx(async () => undefined), () => add('y')]) {
       await expect(
         sys(() => adb.tx(async () => {
+          // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
           const inner = adb.tx(() => add('x'))
           await expect(second()).rejects.toEqual(code('sibling_savepoint'))
           await inner
@@ -143,6 +149,7 @@ describe('iç içe işlem', () => {
       sys(() => adb.tx(async () => {
         let go = (): void => undefined
         const gate = new Promise<void>((r) => (go = r))
+        // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
         const late = gate.then(() => add('dış'))
         await adb.tx(async () => { go(); await late })
       })),
@@ -153,6 +160,7 @@ describe('iç içe işlem', () => {
 
   it('kapsayan fn biterken ya da düşerken iç tx açıksa geri alma onu bekler, sonuç hatadır', async () => {
     let innerDone = 0
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const inner = (): void => { void adb.tx(async () => { await add('x'); await add('y') }).then(() => innerDone++, () => innerDone++) }
     await expect(sys(() => adb.tx(async () => inner()))).rejects.toEqual(code('tx_aborted'))
     expect(innerDone).toBe(1)
@@ -172,6 +180,7 @@ describe('iç içe işlem', () => {
 describe('bozuk çerçeve', () => {
   it('yutulan veritabanı hatası: sonraki komut ve normal dönüş tx_aborted, cause ilk hata', async () => {
     let first: unknown
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const p = sys(() =>
       adb.tx(async () => {
         await add('a')
@@ -276,8 +285,10 @@ describe('kapanmış işlem', () => {
     let shared: Promise<unknown> | undefined
     await sys(() => adb.tx(async () => {
       await add('a')
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       late.push(new Promise((resolve) => setTimeout(() => resolve(add('z').catch((e: unknown) => e)), 5)))
       late.push(new Promise((resolve) => setImmediate(() => { try { t.db.prepare("INSERT INTO t (v) VALUES ('s')").run(); resolve('yazdı') } catch (e) { resolve(e) } })))
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       shared = new Promise((r) => setTimeout(r, 5)).then(() => adb.tx(() => add('p'))).catch((e: unknown) => e)
     }))
     for (const r of [...(await Promise.all(late)), await shared]) expect(r).toEqual(code('tx_closed'))

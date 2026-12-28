@@ -26,6 +26,7 @@ class Sse {
   private done: Promise<void>
   constructor(res: Response) {
     this.status = res.status
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     this.done = (async () => {
       if (!res.body) return
       const dec = new TextDecoder()

@@ -14,7 +14,7 @@ export function runInWorker<T>(job: JobName, dbPath: string, args: Record<string
     const req: WorkerRequest = { job, dbPath, args }
     const w = new Worker(workerEntryUrl(), { workerData: req })
     const timer = setTimeout(() => {
-      void w.terminate()
+      w.terminate().catch((e: unknown) => console.error(e))
       reject(new Error(`job ${job} timed out`))
     }, timeoutMs)
     let settled = false

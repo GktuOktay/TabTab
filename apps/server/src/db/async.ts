@@ -171,6 +171,8 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 /** Yeni akış açar. `null`: istek bağlamı, yetkisi sonra `declareAuthority` ile bildirilir. */
+export function runInContext<R>(authority: Authority | null, fn: () => Promise<R>, opts?: { signal?: AbortSignal | undefined }): Promise<R>
+export function runInContext<R>(authority: Authority | null, fn: () => R, opts?: { signal?: AbortSignal | undefined }): R
 export function runInContext<R>(authority: Authority | null, fn: () => R, opts: { signal?: AbortSignal | undefined } = {}): R {
   return als.run({ flow: { authority, signal: opts.signal, committed: false }, scope: als.getStore()?.scope ?? null }, fn)
 }
@@ -275,6 +277,7 @@ export class SqliteAsyncDb implements AsyncDb {
   private command(s: Scope, kind: Kind, sql: string, params: Params | undefined): Promise<unknown> {
     this.check(s, false)
     const f = top(s)
+    // eslint-disable-next-line tabtab/promise-handled -- komut sırası: söz çağırana döner, `tail` aynısını zincirler
     const p = s.tail.then(async () => {
       await this.test.delay?.()
       if (s.tx.closed && !this.isOff('K2')) throw this.violation('tx_closed', s)
@@ -286,6 +289,7 @@ export class SqliteAsyncDb implements AsyncDb {
         throw error
       }
     })
+    // eslint-disable-next-line tabtab/promise-handled -- sıra kuyruğu bilerek beklenmez; hata `p` ile çağırana gider
     s.tail = p.then(noop, noop)
     return p
   }
@@ -392,6 +396,7 @@ export class SqliteAsyncDb implements AsyncDb {
   }
 
   private async within<R>(s: Scope, fn: () => Promise<R>): Promise<R> {
+    // eslint-disable-next-line tabtab/promise-handled -- Node `als.run` imzası geneldir; söz çağırana olduğu gibi döner
     if (!this.test.sharedContext) return als.run({ flow: s.flow, scope: s }, fn)
     const before = this.shared
     this.shared = s
@@ -418,6 +423,7 @@ export class SqliteAsyncDb implements AsyncDb {
   }
 
   private scope(tx: Transaction, flow: Flow, parent: Scope | null, aux: boolean, name: string): Scope {
+    // eslint-disable-next-line tabtab/promise-handled -- boş komut kuyruğunun başlangıç değeri
     return { db: this, flow, tx, parent, prev: als.getStore()?.scope ?? null, aux, frames: [frame(name)], child: null, ended: false, tail: Promise.resolve() }
   }
 

@@ -119,7 +119,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: ApiDeps): voi
       }
       if (!gotFile) throw validation({ path: 'file', code: 'required' })
       const s = await wrap(() => transfer.prepareImport(dest, passphrase))
-      return reply.code(201).send({ id: s.id, expiresAt: new Date(s.expiresAt).toISOString(), analysis: s.analysis })
+      return await reply.code(201).send({ id: s.id, expiresAt: new Date(s.expiresAt).toISOString(), analysis: s.analysis })
     } catch (e) {
       await rm(dest, { force: true })
       throw e

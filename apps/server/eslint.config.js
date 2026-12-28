@@ -1,5 +1,6 @@
 import globals from 'globals'
 import { base, boundaries } from '../../eslint.base.js'
+import tabtab from './eslint-rules/index.js'
 
 
 const COOKIE_RULES = [
@@ -13,6 +14,20 @@ const COOKIE_RULES = [
 
 export default [
   ...base({ patterns: boundaries.server, globals: globals.node }),
+  // Spec 0031 Ek D: tür bilgili unutulan `await` kuralları. Başka blok bu adları yinelemez.
+  {
+    files: ['src/**/*.ts', 'test/**/*.ts'],
+    languageOptions: { parserOptions: { project: './tsconfig.lint.json', tsconfigRootDir: import.meta.dirname } },
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+    plugins: { tabtab },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/return-await': ['error', 'error-handling-correctness-only'],
+      'tabtab/promise-handled': 'error',
+      'no-restricted-properties': ['error', { property: 'enterWith', message: 'AsyncLocalStorage.enterWith yasak: als.run kullanın (spec 0031 Ek D).' }],
+    },
+  },
   // Spec 0010 AC-9: çerez verme/silme/okuma tek yerde. Düz yapılandırmada sonraki blok öncekini ezer: `src/work/**` bloğu kuralı yineler.
   {
     files: ['src/**/*.ts'],
@@ -38,7 +53,9 @@ export default [
   {
     files: ['src/work/**/*.ts'],
     ignores: ['src/work/repo.ts'],
+    plugins: { tabtab },
     rules: {
+      'tabtab/no-data-layer-call': 'error',
       'no-restricted-syntax': [
         'error',
         ...COOKIE_RULES,

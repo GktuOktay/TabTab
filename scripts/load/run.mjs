@@ -4,7 +4,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, loadavg, totalmem, platform, release } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { EXIT, REPO, THRESHOLDS, buildChildEnv, cleanup, devLogin, evaluate, exitCode, freePort, makeSandbox, pct, request } from './lib.mjs'
+import { EXIT, REPO, THRESHOLDS, buildChildEnv, cleanup, devLogin, evaluate, exitCode, freePort, makeSandbox, pct, request, writeP95 } from './lib.mjs'
 import { SCALES, seedDatabase } from './seed.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, v] = a.slice(2).split('='); return [k, v ?? '1'] }))
@@ -193,7 +193,7 @@ try {
   }
   const evaluated = evaluate(rows).map((r) => (r.errors > 0 ? { ...r, pass: false } : r))
 
-  // ---- 6. karma koşu (10 istemci; eşiksiz, yalnız rapor) ----
+  // ---- 6. karma koşu (10 istemci; p95 eşiksiz; 5xx çıkış 1) ----
   const mixed = await (async () => {
     const C = 10
     const per = {}
@@ -209,6 +209,7 @@ try {
     const run = async (spec) => {
       if (spec[0] === 'ANSWER') {
         const g = await request(port, 'GET', `/api/v1/questions/${spec[1]}`, auth)
+        if (g.status >= 500) codes[g.status] = (codes[g.status] ?? 0) + 1
         const r = await request(port, 'POST', `/api/v1/questions/${spec[1]}/answer`, { ...auth, body: { optionId: spec[2] }, headers: { 'if-match': g.headers.etag ?? '' } })
         r.ms += g.ms
         return r
@@ -230,12 +231,13 @@ try {
     return { clients: C, seconds: (performance.now() - t0) / 1000, requests: total, rps: total / ((performance.now() - t0) / 1000), p50: pct(all, 0.5), p95: pct(all, 0.95), codes, answersUsed: Math.min(openIdx, meta.open.length), per: Object.fromEntries(Object.entries(per).map(([k, v]) => [k, { n: v.length, p50: pct(v, 0.5), p95: pct(v, 0.95) }])) }
   })()
   say(`karma (10 istemci): ${mixed.requests} istek, ${mixed.rps.toFixed(1)}/sn, p95 ${mixed.p95.toFixed(1)} ms, kodlar ${JSON.stringify(mixed.codes)}`)
+  say(`karma yazma p95: ${writeP95(mixed.per)}`)
   await stopServer()
 
   // ---- 7. karar ve rapor ----
   const endLoad = args['assume-load-per-core'] !== undefined ? Number(args['assume-load-per-core']) : perCore()
   const loadPerCore = Math.max(startLoad, endLoad)
-  code = exitCode({ rows: evaluated, loadPerCore })
+  code = exitCode({ rows: evaluated, loadPerCore, codes: mixed.codes })
   const sh = (a) => { try { return execFileSync('git', a, { cwd: REPO, encoding: 'utf8' }).trim() } catch { return 'bilinmiyor' } }
   const commit = sh(['rev-parse', 'HEAD'])
   const dirty = sh(['status', '--porcelain']) !== ''
@@ -257,9 +259,11 @@ try {
     '|---|---|---|---|---|---|---|---|',
     ...evaluated.map((r) => `| ${r.name} | ${r.threshold ?? '-'} | ${r.n} | ${f(r.p50)} | ${f(r.p95)} | ${r.limit ?? '-'} | ${r.pass === null ? 'eşiksiz' : r.pass ? 'geçti' : 'AŞILDI'} | ${r.errors ? 'hata ' + JSON.stringify(r.codes) : r.capped !== undefined ? 'capped=' + r.capped : r.searches ? r.searches + (r.name.includes('verify') ? ' doğrulama' : ' arama') : ''} |`),
     '',
-    `## Karma koşu (${mixed.clients} istemci, ${mixed.seconds.toFixed(0)} sn; eşiksiz, yalnız rapor)`,
+    `## Karma koşu (${mixed.clients} istemci, ${mixed.seconds.toFixed(0)} sn; p95 eşiksiz, 5xx çıkış 1)`,
     '',
     `${mixed.requests} istek, ${mixed.rps.toFixed(1)} istek/sn, p50 ${f(mixed.p50)} ms, p95 ${f(mixed.p95)} ms, durum kodları ${JSON.stringify(mixed.codes)}; cevaplanan farklı açık soru: ${mixed.answersUsed}.`,
+    '',
+    `Yazma p95: ${writeP95(mixed.per)}.`,
     '',
     '| İşlem | Örnek | p50 ms | p95 ms |',
     '|---|---|---|---|',

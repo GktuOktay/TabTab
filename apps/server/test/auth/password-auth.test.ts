@@ -246,11 +246,13 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     env = identityEnv()
     await env.seedAdmin()
     const ctx = { ip: '127.0.0.1', userAgent: 'x', requestId: 'r' }
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const login = env.services.password.login(ADMIN, null, ctx) // scrypt sürüyor
     env.services.password.issueResetCode()
     await expect(login).rejects.toMatchObject({ status: 401 })
     expect(env.db.prepare('SELECT COUNT(*) c FROM session WHERE revoked_at IS NULL').get()).toEqual({ c: 0 })
     await env.seedAdmin()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const change = env.services.password.changePassword({ currentPassword: ADMIN.password, newPassword: 'yepyeni-parola-55-incir' }, { kind: 'ceo', sessionId: 'x' }, ctx)
     env.services.password.issueResetCode()
     await expect(change).rejects.toMatchObject({ status: 401 })
@@ -264,6 +266,7 @@ describe('parola değiştirme (yeniden doğrulama) ve host CLI sıfırlama', () 
     await env.app.listen({ host: '127.0.0.1', port: 0 })
     const { port } = env.app.server.address() as AddressInfo
     const body = JSON.stringify({ code: 'ZZ', title: 'x', startDate: '2026-01-01', targetDate: '2026-12-31' })
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
     const arrived = once(env.app.server, 'request')
     const parked = request({
       host: '127.0.0.1',

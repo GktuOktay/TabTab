@@ -8,10 +8,9 @@ import { validation } from '../core/errors.js'
 let viz: Promise<Viz> | null = null
 
 export async function renderDot(source: string): Promise<string> {
-  viz ??= instance()
   let raw: string
   try {
-    raw = (await viz).renderString(source, { format: 'svg', engine: 'dot' })
+    raw = (await (viz ??= instance())).renderString(source, { format: 'svg', engine: 'dot' })
   } catch {
     throw validation({ path: 'source', code: 'dot_syntax' })
   }

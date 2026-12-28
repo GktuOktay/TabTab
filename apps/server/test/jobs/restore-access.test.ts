@@ -33,6 +33,7 @@ const PW = { old: ADMIN.password, next: 'yepyeni-parola-55-incir', attacker: 'sa
 const PAST = '2026-11-01T00:00:00.000Z'
 const LATER = '2026-12-01T00:00:00.000Z'
 const hashes = new Map<string, Promise<string>>()
+// eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
 const hashOf = (p: string): Promise<string> => hashes.get(p) ?? hashes.set(p, hashPassword(p)).get(p)!
 
 const cleanups: Array<() => unknown> = []

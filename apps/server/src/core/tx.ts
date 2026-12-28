@@ -90,7 +90,7 @@ export class Uow {
   /** K5: Promise dönen geri çağrı COMMIT'ten sonra yazardı; işlem geri alınır. */
   private settled<T>(value: T): T {
     if (!isThenable(value) || isOff(this.db, 'K5')) return value
-    void value.then(undefined, () => undefined)
+    value.then(undefined, () => undefined)
     throw new DbLayerError('async_callback')
   }
 

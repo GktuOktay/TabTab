@@ -55,10 +55,9 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   /** Süper admini (parola) doğrudan DB'ye yazar (hızlı; HTTP akışı `setupAdmin` ile sınanır). Oturum açmaz. */
   async function seedAdmin(): Promise<void> {
-    adminHash ??= hashPassword(ADMIN.password)
     const now = clock.now().toISOString()
     t.db.prepare("INSERT OR IGNORE INTO ceo_user (id, display_name, created_at) VALUES ('ceo', 'CEO', ?)").run(now)
-    t.db.prepare("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(ADMIN.username, await adminHash, now)
+    t.db.prepare("UPDATE ceo_user SET username = ?, password_hash = ?, password_changed_at = ? WHERE id = 'ceo'").run(ADMIN.username, await (adminHash ??= hashPassword(ADMIN.password)), now)
   }
 
   /** `POST /auth/setup-admin` (HTTP yolu); oturum döner. */

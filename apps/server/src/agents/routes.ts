@@ -80,7 +80,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
     try {
       const out = await agents.createToken(id, body, p, ctxOf(request))
       if (key !== undefined) idempotency.finish(principalKey, key, 201)
-      return reply.code(201).header('cache-control', 'no-store').send(out)
+      return await reply.code(201).header('cache-control', 'no-store').send(out)
     } catch (e) {
       if (key !== undefined) idempotency.finish(principalKey, key, e instanceof AppError ? e.status : 500)
       throw e

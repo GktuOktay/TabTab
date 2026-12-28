@@ -278,6 +278,7 @@ export class MiscService {
     if (!cur) {
       // Satır sayısı koşudan ÖNCE alınır (kayıt yalnız eklenir): işçi (bozulma bulunmadan) bundan az satır doğruladıysa (örn. 0: yanlış/boş veritabanına baktı) "ok" denmez.
       const expected = this.repo.auditCount()
+      // eslint-disable-next-line tabtab/promise-handled -- uçuştaki koşu paylaşılır; aşağıda beklenir
       const run = this.exec<VerifyJobResult>('audit-verify', this.d.db.name, this.d.config.anchorsDir ? { anchorsDir: this.d.config.anchorsDir, ...(this.d.config.anchorSpoolDir ? { spoolDir: this.d.config.anchorSpoolDir } : {}) } : {})
       cur = { run, expected }
       this.verifyRun = cur

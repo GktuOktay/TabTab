@@ -39,8 +39,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
 /** Var olmayan kullanıcıda da aynı işi yapmak için (zamanlama oracle'ı yok). */
 let dummy: Promise<string> | undefined
 export async function dummyVerify(password: string): Promise<void> {
-  dummy ??= hashPassword('tabtab-dummy-password-0000')
-  await verifyPassword(password, await dummy)
+  await verifyPassword(password, await (dummy ??= hashPassword('tabtab-dummy-password-0000')))
 }
 
 const COMMON = new Set([
