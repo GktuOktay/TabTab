@@ -98,10 +98,12 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     const repo = new SpecRepo(w.env.adb)
     await expect(asSystem(() => repo.update(spec.id, {}, '2026-01-01', spec.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
     await expect(asSystem(() => repo.updateApproval(ap.id, {}, '2026-01-01', ap.rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
-    const made = await w.ceo('POST', '/expectations', { body: { projectId, title: 'sürüm koşulu' } })
-    const { id, rowVersion } = body<{ id: string; rowVersion: number }>(made)
-    await expect(asSystem(() => repo.closeExpectation(id, 'x', '2026-01-01', rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
-    await expect(asSystem(() => new MiscRepo(w.env.adb).updateExpectation(id, {}, '2026-01-01', rowVersion + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    const made = await w.ceo('POST', '/expectations', { body: { projectId, title: 'sürüm koşulu', description: 'açıklama' } })
+    expect(made.statusCode, made.body).toBe(201)
+    const { id } = body<{ id: string }>(made)
+    const { version } = w.env.db.prepare('SELECT version FROM expectation WHERE id = ?').get(id) as { version: number }
+    await expect(asSystem(() => repo.closeExpectation(id, 'x', '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
+    await expect(asSystem(() => new MiscRepo(w.env.adb).updateExpectation(id, {}, '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
   })
 
   it('satır sürümü tutmayan iş yazması 409 alır', async () => {
