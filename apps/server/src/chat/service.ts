@@ -190,14 +190,14 @@ export class ChatService {
     const scope = Scope.of(p)
     const w = scope.where({ project: 'p.id', code: 'p.code' }, { isProject: true })
     const projects = db.prepare(`SELECT p.id FROM project p WHERE ${w.sql} AND p.id NOT IN (SELECT project_id FROM chat_channel WHERE kind = 'project')`).all(...w.params) as Array<{ id: string }>
-    const insP = db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'project', ?, NULL, ?)")
+    const insP = db.prepare("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'project', ?, NULL, ?) ON CONFLICT DO NOTHING")
     for (const r of projects) insP.run(ids.next('ch'), r.id, now)
-    if (!db.prepare("SELECT 1 FROM chat_channel WHERE kind = 'general'").get()) db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'general', NULL, NULL, ?)").run(ids.next('ch'), now)
+    if (!db.prepare("SELECT 1 FROM chat_channel WHERE kind = 'general'").get()) db.prepare("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'general', NULL, NULL, ?) ON CONFLICT DO NOTHING").run(ids.next('ch'), now)
     const agents =
       p.kind === 'agent'
         ? [{ id: p.agentId }]
         : (db.prepare("SELECT id FROM agent WHERE id NOT IN (SELECT agent_id FROM chat_channel WHERE kind = 'dm')").all() as Array<{ id: string }>)
-    const insD = db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'dm', NULL, ?, ?)")
+    const insD = db.prepare("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'dm', NULL, ?, ?) ON CONFLICT DO NOTHING")
     for (const a of agents) insD.run(ids.next('ch'), a.id, now)
   }
 
@@ -252,7 +252,7 @@ export class ChatService {
   }
 
   /**
-   * Kayıt sohbeti: kayıt başına tek kanal, yoksa oluşturulur (idempotent; yarışta UNIQUE + OR IGNORE). Kayıt çağıranın kapsamında
+   * Kayıt sohbeti: kayıt başına tek kanal, yoksa oluşturulur (idempotent; yarışta UNIQUE + ON CONFLICT DO NOTHING). Kayıt çağıranın kapsamında
    * görünmüyorsa 404; müşteri görünümü sohbeti hiç görmez. Kanal oluşturma `ensureChannels` gibi denetimsiz konut işlemidir.
    */
   recordChannel(p: Principal, input: { recordType: ChatRecordTypeName; recordId: string }): ChannelView {
@@ -270,7 +270,7 @@ export class ChatService {
     const find = (): ChannelRow | undefined => this.d.db.prepare("SELECT * FROM chat_channel WHERE kind = 'record' AND record_type = ? AND record_id = ?").get(input.recordType, rec.id) as ChannelRow | undefined
     let ch = find()
     if (!ch) {
-      this.d.db.prepare("INSERT OR IGNORE INTO chat_channel (id, kind, project_id, agent_id, created_at, record_type, record_id) VALUES (?, 'record', ?, NULL, ?, ?, ?)").run(this.d.ids.next('ch'), rec.project_id, this.d.clock.nowIso(), input.recordType, rec.id)
+      this.d.db.prepare("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at, record_type, record_id) VALUES (?, 'record', ?, NULL, ?, ?, ?) ON CONFLICT DO NOTHING").run(this.d.ids.next('ch'), rec.project_id, this.d.clock.nowIso(), input.recordType, rec.id)
       ch = find()!
     }
     return this.viewOf(p, ch)
@@ -337,7 +337,7 @@ export class ChatService {
     const ch = this.visibleChannel(p, channelId)
     const target = Math.min(upTo ?? Number.MAX_SAFE_INTEGER, this.maxSeq(ch.id))
     const reader = readerOf(p)
-    this.d.db.prepare('INSERT INTO chat_read_cursor (reader, channel_id, last_seq) VALUES (?, ?, ?) ON CONFLICT (reader, channel_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)').run(reader, ch.id, target)
+    this.d.db.prepare('INSERT INTO chat_read_cursor (reader, channel_id, last_seq) VALUES (?, ?, ?) ON CONFLICT (reader, channel_id) DO UPDATE SET last_seq = CASE WHEN excluded.last_seq > chat_read_cursor.last_seq THEN excluded.last_seq ELSE chat_read_cursor.last_seq END').run(reader, ch.id, target)
     // Diğer sekmeler okunmamış rozetini yenilesin (olay yükü kimlik içerir, metin değil).
     this.d.events.record({ type: 'record.changed', projectId: ch.project_id, payload: { type: 'channel', id: ch.id } })
     return { cursor: this.cursorOf(reader, ch.id), unread: this.unreadOf(p, ch.id) }
@@ -408,8 +408,8 @@ export class ChatService {
       const links = ch.kind === 'project' || ch.kind === 'record' ? this.resolveLinks(ch.project_id!, v.text) : ch.kind === 'general' ? this.resolveLinks(null, v.text) : []
       const id = ids.next('ms')
       const now = clock.nowIso()
-      const info = db.prepare('INSERT INTO chat_message (id, channel_id, author, body, mentions, links, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, ch.id, authorOf(p), v.text, JSON.stringify(mentions), JSON.stringify(links), JSON.stringify(attachments), now)
-      const seq = Number(info.lastInsertRowid)
+      const inserted = db.prepare('INSERT INTO chat_message (id, channel_id, author, body, mentions, links, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq').get(id, ch.id, authorOf(p), v.text, JSON.stringify(mentions), JSON.stringify(links), JSON.stringify(attachments), now) as { seq: number }
+      const { seq } = inserted
       if (opts.source) this.insertSource(id, opts.source, actorLabel(p), now)
       tx.audit({
         action: 'sendMessage',

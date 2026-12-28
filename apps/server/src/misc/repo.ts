@@ -63,7 +63,7 @@ export interface SavedViewRow {
   query: string
   created_at: string
 }
-export const ESORT = { updated: 'e.updated_at', created: 'e.created_at', name: 'e.title COLLATE NOCASE', key: "printf('%03d', length(e.key)) || e.key" } as const
+export const ESORT = { updated: 'e.updated_at', created: 'e.created_at', name: 'lower(e.title)', key: 'substr(CAST(1000 + length(e.key) AS TEXT), 2) || e.key' } as const
 
 export class MiscRepo {
   constructor(private readonly db: Db) {}
@@ -198,7 +198,7 @@ export class MiscRepo {
       sql.push('a.seq > ?')
       params.push(floor)
       const like = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-      sql.push("(a.summary LIKE ? ESCAPE '\\' OR a.action LIKE ? ESCAPE '\\' OR a.record_id LIKE ? ESCAPE '\\' OR a.actor_id LIKE ? ESCAPE '\\')")
+      sql.push("(lower(a.summary) LIKE lower(?) ESCAPE '\\' OR lower(a.action) LIKE lower(?) ESCAPE '\\' OR lower(a.record_id) LIKE lower(?) ESCAPE '\\' OR lower(a.actor_id) LIKE lower(?) ESCAPE '\\')")
       params.push(like, like, like, like)
     }
     // Kayıt yalnız eklenir: zaman sırası zincir sırasıdır (`seq`). `at` indeksi yok, `at` ile sıralamak bütün tabloyu sıralardı.
@@ -299,7 +299,7 @@ export class MiscRepo {
     const w = type === 'projects' ? scope.where({ project: 'n.id', visibility: 'n.visibility', code: 'n.code' }, { isProject: true }) : scope.where({ project: 'n.project_id', visibility: 'n.visibility' })
     const col = isUlid(ref) ? 'n.id' : `n.${keyCol}`
     const proj = type === 'projects' ? 'n.id' : 'n.project_id'
-    const r = this.db.prepare(`SELECT n.id, n.${keyCol} AS key, n.visibility, n.version, ${proj} AS projectId FROM ${table} n WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as { id: string; key: string; visibility: Visibility; version: number; projectId: string } | undefined
+    const r = this.db.prepare(`SELECT n.id, n.${keyCol} AS key, n.visibility, n.version, ${proj} AS "projectId" FROM ${table} n WHERE ${col} = ? AND ${w.sql}`).get(ref, ...w.params) as { id: string; key: string; visibility: Visibility; version: number; projectId: string } | undefined
     return r ?? null
   }
 

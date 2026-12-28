@@ -72,7 +72,7 @@ export class GlossaryService {
     }
     if (q.q) {
       const like = `%${termKey(q.q).replace(/[\\%_]/g, '\\$&')}%`
-      sql.push("(g.term_key LIKE ? ESCAPE '\\' OR lower(g.definition) LIKE ? ESCAPE '\\' OR lower(g.aliases_json) LIKE ? ESCAPE '\\')")
+      sql.push("(lower(g.term_key) LIKE lower(?) ESCAPE '\\' OR lower(g.definition) LIKE lower(?) ESCAPE '\\' OR lower(g.aliases_json) LIKE lower(?) ESCAPE '\\')")
       params.push(like, like, like)
     }
     const rows = this.d.db.prepare(`SELECT g.* FROM glossary_term g WHERE ${sql.join(' AND ')} ORDER BY g.term_key, g.id LIMIT ?`).all(...params, q.limit) as Row[]

@@ -85,7 +85,7 @@ export class PenpotService {
     const scope = mode === 'write' ? Scope.of(p).forWriteGuard() : Scope.of(p).withArchived()
     if (scope.customer) throw notFound()
     if (type === 'chat_message') {
-      const r = this.d.db.prepare('SELECT c.project_id AS projectId FROM chat_message m JOIN chat_channel c ON c.id = m.channel_id WHERE m.id = ?').get(id) as { projectId: string | null } | undefined
+      const r = this.d.db.prepare('SELECT c.project_id AS "projectId" FROM chat_message m JOIN chat_channel c ON c.id = m.channel_id WHERE m.id = ?').get(id) as { projectId: string | null } | undefined
       if (!r) throw notFound()
       // DM (projesiz) yalnız CEO'ya açık.
       if (r.projectId === null) {
@@ -99,7 +99,7 @@ export class PenpotService {
     }
     const table = TABLES[type]
     const w = scope.where({ project: 't.project_id', visibility: 't.visibility' })
-    const r = this.d.db.prepare(`SELECT t.project_id AS projectId FROM ${table} t WHERE t.id = ? AND t.archived_at IS NULL AND ${w.sql}`).get(id, ...w.params) as { projectId: string } | undefined
+    const r = this.d.db.prepare(`SELECT t.project_id AS "projectId" FROM ${table} t WHERE t.id = ? AND t.archived_at IS NULL AND ${w.sql}`).get(id, ...w.params) as { projectId: string } | undefined
     if (!r) throw notFound()
     if (mode === 'write') assertProjectWritable(this.d.db, r.projectId)
     return { projectId: r.projectId }
@@ -108,7 +108,7 @@ export class PenpotService {
   /* ---------- önbellek ---------- */
 
   private metaRow(key: string): MetaRow | null {
-    return (this.d.db.prepare('SELECT cache_key, status, file_name, page_name, board_name, thumb IS NOT NULL AS has_thumb, fetched_at FROM penpot_meta WHERE cache_key = ?').get(key) as MetaRow | undefined) ?? null
+    return (this.d.db.prepare('SELECT cache_key, status, file_name, page_name, board_name, CASE WHEN thumb IS NOT NULL THEN 1 ELSE 0 END AS has_thumb, fetched_at FROM penpot_meta WHERE cache_key = ?').get(key) as MetaRow | undefined) ?? null
   }
 
   private writeMeta(key: string, m: PenpotMeta | null): void {
