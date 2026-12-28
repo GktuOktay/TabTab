@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AsyncDbTestOptions } from '../../../src/db/async.js'
 import { asSystem, later } from '../../helpers.js'
 import { b3Env, JPEG, type B3Env } from '../../b3/env.js'
-import { body, etagOf, workEnv, type WorkEnv } from '../../work/env.js'
+import { etagOf, workEnv, type WorkEnv } from '../../work/env.js'
 import { holdLock, queued, until } from '../testdb.js'
 
 // spec-0031 Ek A: soru, belge, planlama, beklenen ve dosya yarışları (Y2, Y6, Y9, Y11, Y19, Y21). Gecikme ve yazma kilidi ile
@@ -78,6 +78,7 @@ describe('Y6 cevap sırası', () => {
     slow()
     const answer = (q: { id: string }, rowVersion: number) => asSystem(() => s.questions.answer(ctx, q.id, { custom: 'metin' } as never, { id: q.id, rowVersion }))
     // Araya giren ve geri alınan cevaplar da numara harcamaz: numara yazma işleminin içinde alınır.
+    // eslint-disable-next-line tabtab/promise-handled -- söz çağırana döner ve orada beklenir
     const all = await Promise.allSettled(qs.flatMap((q) => [answer(q, q.version + 1), answer(q, q.version)]))
     expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(10)
     const seqs = (w!.env.db.prepare('SELECT seq FROM question_answer ORDER BY seq').all() as Array<{ seq: number }>).map((r) => r.seq)

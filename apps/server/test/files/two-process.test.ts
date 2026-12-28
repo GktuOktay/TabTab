@@ -40,6 +40,7 @@ describe('iki süreç, tek bayt', () => {
       // eslint-disable-next-line tabtab/promise-handled -- bilerek başlatılır, sonra beklenir
       const pending = later(upload).then(() => null, (e: unknown) => e)
       await until(() => existsSync(path) && queued(env.env.adb) >= 1)
+      // eslint-disable-next-line tabtab/promise-handled -- söz çağırana döner ve orada beklenir
       const exited = once(other, 'exit')
       other.stdin.write('sil')
       expect((await exited)[0]).toBe(0)
