@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { later } from '../helpers.js'
 import { body, etagOf, idemKey, problem, workEnv, type WorkEnv } from '../work/env.js'
 import { countRows } from './seed.js'
 
@@ -161,7 +162,7 @@ describe('arka plan: zamanlanmış çalıştırma', () => {
     w.env.db.prepare("UPDATE agent_schedule SET next_run_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(s.id)
     const issues = countRows(w, 'issue')
     const expectations = countRows(w, 'expectation')
-    const r = w.env.services.schedules.tick()
+    const r = await later(() => w.env.services.schedules.tick())
     expect(r).toEqual({ fired: 0, skipped: 1 })
     expect(w.env.db.prepare('SELECT last_result FROM agent_schedule WHERE id = ?').get(s.id)).toEqual({ last_result: 'skipped:project_archived' })
     expect(countRows(w, 'issue')).toBe(issues)

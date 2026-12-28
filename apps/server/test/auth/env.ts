@@ -6,7 +6,7 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { NotificationService } from '../../src/notifications/service.js'
 import { createServices, type ServicesDeps } from '../../src/services.js'
-import { fakeClock, memoryLogger, testConfig } from '../helpers.js'
+import { asSystem, fakeClock, memoryLogger, testConfig } from '../helpers.js'
 import { tempDb } from '../db/testdb.js'
 import { hashPassword } from '../../src/auth/password.js'
 import { FakeAuthenticator } from './fake-authenticator.js'
@@ -74,7 +74,7 @@ export function identityEnv(configOver: Record<string, string> = {}, extra: Pick
 
   /** İlk kurulum: kod → seçenekler → attestation → doğrulama. */
   async function enroll(auth = new FakeAuthenticator({ origin: config.origin, rpId: config.rpId })): Promise<{ auth: FakeAuthenticator; session: Session }> {
-    const { code } = services.codes.issue('enroll')
+    const { code } = await asSystem(() => services.codes.issue('enroll'))
     const o = await req('POST', '/auth/register/options', { body: { enrollCode: code } })
     if (o.statusCode !== 200) throw new Error(`register/options ${o.statusCode}: ${o.body}`)
     const { nonce, options } = o.json() as { nonce: string; options: { challenge: string } }

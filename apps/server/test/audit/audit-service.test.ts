@@ -15,9 +15,9 @@ const env = (o?: Parameters<typeof auditEnv>[0]) => {
 }
 
 describe('T-8 denetim servisi: hash zinciri', () => {
-  it('satırlar zincirlenir; domain verifyAuditChain ve verifyChain aynı sonucu verir', () => {
+  it('satırlar zincirlenir; domain verifyAuditChain ve verifyChain aynı sonucu verir', async () => {
     const e = env()
-    e.write(5)
+    await e.write(5)
     const rows = e.audit.range(0, 100)
     expect(rows).toHaveLength(5)
     expect(rows[0]!.prevHash).toBe(GENESIS_HASH)
@@ -52,11 +52,11 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     expect(verifyChain(e.db).ok).toBe(true)
   })
 
-  it('denied zincire doğru bağlanır (ok + denied karışık)', () => {
+  it('denied zincire doğru bağlanır (ok + denied karışık)', async () => {
     const e = env()
-    e.write(2)
+    await e.write(2)
     e.audit.appendDenied(e.deniedInput())
-    e.write(1)
+    await e.write(1)
     expect(verifyChain(e.db)).toMatchObject({ ok: true, count: 4 })
   })
 
@@ -87,9 +87,9 @@ describe('T-8 denetim servisi: hash zinciri', () => {
     expect(verifyChain(e.db).ok).toBe(true)
   })
 
-  it('tetikleyici redleri: UPDATE/DELETE audit_append_only, yanlış prev_hash audit_chain_break (TR-1..3)', () => {
+  it('tetikleyici redleri: UPDATE/DELETE audit_append_only, yanlış prev_hash audit_chain_break (TR-1..3)', async () => {
     const e = env()
-    e.write(2)
+    await e.write(2)
     const grab = (fn: () => void): unknown => {
       try {
         fn()

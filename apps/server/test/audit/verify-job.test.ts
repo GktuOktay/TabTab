@@ -48,22 +48,22 @@ function runner(e: ReturnType<typeof env>, opts: { exec?: typeof runInline; anch
 describe('KA-16 zincir doğrulama', () => {
   it('artımlı doğrulama kontrol noktasından devam eder; yalnız yeni satırlara bakar', async () => {
     const e = env()
-    e.write(5)
+    await e.write(5)
     const { r } = runner(e)
     const first = (await r.runJob(JOB_AUDIT_INCREMENTAL))!
     expect(first).toMatchObject({ result: 'ok' })
     expect(first.detail).toMatchObject({ verifiedSeq: 5, count: 5 })
-    e.write(3)
+    await e.write(3)
     const second = (await r.runJob(JOB_AUDIT_INCREMENTAL))!
     expect(second.detail).toMatchObject({ verifiedSeq: 8, count: 3 })
   })
 
   it('tetikleyiciler düşürülüp satır değiştirilince: ok:false, brokenAtSeq, job_run failed, urgent bildirim, readyz auditChain=broken', async () => {
     const e = env()
-    e.write(5)
+    await e.write(5)
     const { r, notifications, logs } = runner(e)
     await r.runJob(JOB_AUDIT_INCREMENTAL)
-    e.write(2)
+    await e.write(2)
     e.db.exec('DROP TRIGGER audit_no_update')
     e.db.prepare("UPDATE audit_event SET summary = 'kurcalandı' WHERE seq = 7").run()
     const res = (await r.runJob(JOB_AUDIT_INCREMENTAL))!
@@ -91,7 +91,7 @@ describe('KA-16 zincir doğrulama', () => {
 
   it('worker_threads içinde de aynı sonuç (olay döngüsü dışı)', async () => {
     const e = env()
-    e.write(4)
+    await e.write(4)
     e.db.exec('DROP TRIGGER audit_no_delete')
     e.db.prepare('DELETE FROM audit_event WHERE seq = 2').run()
     const { r } = runner(e, { exec: workerExecutor })
@@ -102,7 +102,7 @@ describe('KA-16 zincir doğrulama', () => {
 
   it('geçmiş satır sessizce değişirse kontrol noktası uyuşmaz (checkpoint_changed)', async () => {
     const e = env()
-    e.write(4)
+    await e.write(4)
     const { r } = runner(e)
     await r.runJob(JOB_AUDIT_INCREMENTAL)
     e.db.exec('DROP TRIGGER audit_no_update')
@@ -113,7 +113,7 @@ describe('KA-16 zincir doğrulama', () => {
 
   it('tam doğrulama kontrol noktası kullanmaz', async () => {
     const e = env()
-    e.write(3)
+    await e.write(3)
     const { r } = runner(e)
     await r.runJob(JOB_AUDIT_INCREMENTAL)
     expect((await r.runJob(JOB_AUDIT_FULL))!.detail).toMatchObject({ count: 3 })
@@ -121,7 +121,7 @@ describe('KA-16 zincir doğrulama', () => {
 
   it('doğrulama olay döngüsünü bloke etmez: worker çalışırken zamanlayıcılar işler', async () => {
     const e = env()
-    e.write(2000)
+    await e.write(2000)
     // Belirlenimci sinyal: worker bitmeden önce ana döngü en az bir tur dönmeli. Zamanlayıcı
     // yarışı yok: setImmediate zinciri her döngü turunda sayar; worker sonucu da ana döngüden
     // mesajla geldiği için döngü bloke olsaydı sayaç 0 kalırdı.
@@ -147,18 +147,18 @@ describe('KA-16 zincir doğrulama', () => {
 describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
   const H = (c: string): string => c.repeat(64)
 
-  it('eşleşen çapalar ok; boş/yok dizin ok', () => {
+  it('eşleşen çapalar ok; boş/yok dizin ok', async () => {
     const e = env()
-    e.write(3)
+    await e.write(3)
     const rows = e.audit.range(0, 10)
     const dir = anchorsDir([`2 ${rows[1]!.hash} 2026-11-18T10:00:00Z sign ev2 2026-11-18T10:00:05Z`, `3 ${rows[2]!.hash} 2026-11-18T11:00:00Z daily ev3 2026-11-18T11:00:05Z`, ''])
     expect(verifyAnchors(e.db, dir)).toMatchObject({ ok: true, checked: 2, lastAnchorSeq: 3 })
     expect(verifyAnchors(e.db, join(dir, 'yok'))).toMatchObject({ ok: true, checked: 0, lastAnchorSeq: null })
   })
 
-  it('hash uyuşmazlığı, DB’den ileri seq (silinmiş kayıt) ve REGRESSION işareti alarm', () => {
+  it('hash uyuşmazlığı, DB’den ileri seq (silinmiş kayıt) ve REGRESSION işareti alarm', async () => {
     const e = env()
-    e.write(3)
+    await e.write(3)
     const rows = e.audit.range(0, 10)
     const dir = anchorsDir([`2 ${H('a')} t sign e2 r`, `9 ${H('b')} t daily e9 r`, `3 ${rows[2]!.hash} t daily e3 r REGRESSION`, 'bozuk satır'])
     const c = verifyAnchors(e.db, dir)
@@ -169,7 +169,7 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
 
   it('iş: çapa uyuşmazlığı zincir sağlam olsa da alarm (audit_alarm urgent)', async () => {
     const e = env()
-    e.write(3)
+    await e.write(3)
     const dir = anchorsDir([`3 ${H('c')} t daily e3 r`])
     const { r, notifications } = runner(e, { anchors: dir })
     const res = (await r.runJob(JOB_AUDIT_INCREMENTAL))!
@@ -178,9 +178,9 @@ describe('KA-16/KA-34 çapa doğrulaması (§20.8-4)', () => {
     expect(notifications.list({ kind: 'ceo' })[0]).toMatchObject({ urgent: true })
   })
 
-  it('kaydı silinmiş DB: çapadaki seq son seq’ten büyük => alarm', () => {
+  it('kaydı silinmiş DB: çapadaki seq son seq’ten büyük => alarm', async () => {
     const e = env()
-    e.write(2)
+    await e.write(2)
     const rows = e.audit.range(0, 10)
     const dir = anchorsDir([`5 ${rows[1]!.hash} t daily e5 r`])
     expect(verifyAnchors(e.db, dir).mismatches[0]).toMatchObject({ kind: 'ahead_of_db', seq: 5 })

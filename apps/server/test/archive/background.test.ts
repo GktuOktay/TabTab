@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Principal } from '@tabtab/domain'
 import { computeDigest } from '../../src/digest/aggregate.js'
 import { weekOf, weekWindow } from '../../src/digest/tz.js'
+import { asSystem } from '../helpers.js'
 import { body, etagOf, workEnv, type WorkEnv } from '../work/env.js'
 import { countRows } from './seed.js'
 
@@ -60,11 +61,11 @@ describe('REQ-3,7 ajan masası ve list_available_work', () => {
   it('uygun iş listesi ve masadaki bekleyenler arşivli projeyi içermez; arşivli işe kilit 409 project_archived', async () => {
     const s = await setup()
     const svc = w.env.services.agentWork
-    expect(svc.listAvailable(DEV).map((a) => a.id)).toContain(s.sa.todo)
-    expect(svc.desk()[0]!.waiting.map((x) => x.id)).toEqual(expect.arrayContaining([s.sa.approval, s.sa.spec]))
+    expect((await asSystem(() => svc.listAvailable(DEV))).map((a) => a.id)).toContain(s.sa.todo)
+    expect((await asSystem(() => svc.desk()))[0]!.waiting.map((x) => x.id)).toEqual(expect.arrayContaining([s.sa.approval, s.sa.spec]))
     await s.archive()
-    expect(svc.listAvailable(DEV).map((a) => a.id)).toEqual([s.sl.todo])
-    const waiting = svc.desk().find((d) => d.agentId === 'dev')!.waiting.map((x) => x.id)
+    expect((await asSystem(() => svc.listAvailable(DEV))).map((a) => a.id)).toEqual([s.sl.todo])
+    const waiting = (await asSystem(() => svc.desk())).find((d) => d.agentId === 'dev')!.waiting.map((x) => x.id)
     expect(waiting).toEqual(expect.arrayContaining([s.sl.approval, s.sl.spec]))
     expect(waiting).not.toContain(s.sa.approval)
     expect(waiting).not.toContain(s.sa.spec)
@@ -72,14 +73,14 @@ describe('REQ-3,7 ajan masası ve list_available_work', () => {
     // Gerçek kilit yolu (`/issues/:id/claim` rotası yoktur: kilit MCP claim_issue -> AgentWorkService.claim). Önce etkin proje (pozitif kontrol), sonra arşivli.
     const dev2 = await w.agent('dev2', ['read', 'write:issues'])
     const ctx = { principal: { kind: 'agent', agentId: 'dev2', tokenId: dev2.tokenId, scopes: ['read', 'write:issues'], projects: '*' } as Principal, requestId: null }
-    const ok = svc.claim(ctx, s.sl.todo)
+    const ok = await asSystem(() => svc.claim(ctx, s.sl.todo))
     expect(ok.value.renewed).toBe(false)
     expect(ok.value.claim.issueId).toBe(s.sl.todo)
-    svc.release(ctx, ok.value.claim.id)
+    await asSystem(() => svc.release(ctx, ok.value.claim.id))
     const claimsBefore = countRows(w, 'issue_claim')
     let err: unknown
     try {
-      svc.claim(ctx, s.sa.todo)
+      await asSystem(() => svc.claim(ctx, s.sa.todo))
     } catch (e) {
       err = e
     }
@@ -92,21 +93,21 @@ describe('REQ-3,7 ajan masası ve list_available_work', () => {
     const svc = w.env.services.agentWork
     const dev2 = await w.agent('dev2', ['read', 'write:issues'])
     const ctx = { principal: { kind: 'agent', agentId: 'dev2', tokenId: dev2.tokenId, scopes: ['read', 'write:issues'], projects: '*' } as Principal, requestId: null }
-    const held = svc.claim(ctx, s.sa.todo).value.claim.id
-    expect(svc.renew(ctx, held).value.claim.id).toBe(held) // pozitif kontrol: etkin projede kalp atışı geçer
+    const held = (await asSystem(() => svc.claim(ctx, s.sa.todo))).value.claim.id
+    expect((await asSystem(() => svc.renew(ctx, held))).value.claim.id).toBe(held) // pozitif kontrol: etkin projede kalp atışı geçer
     await s.archive()
-    const sub = (f: () => unknown): unknown => {
+    const sub = async (f: () => unknown): Promise<unknown> => {
       try {
-        f()
+        await asSystem(f)
       } catch (e) {
         return (e as { status?: number; extra?: { subcode?: string }; detail?: string })
       }
       return null
     }
-    expect(sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'project_archived' }, detail: 'Project is archived; writes are closed until the CEO unarchives it.' })
-    expect(svc.release(ctx, held).value).toEqual({ released: true, alreadyReleased: true }) // idempotent
+    expect(await sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'project_archived' }, detail: 'Project is archived; writes are closed until the CEO unarchives it.' })
+    expect((await asSystem(() => svc.release(ctx, held))).value).toEqual({ released: true, alreadyReleased: true }) // idempotent
     await s.unarchive()
-    expect(sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'lease_expired' } })
+    expect(await sub(() => svc.renew(ctx, held))).toMatchObject({ status: 409, extra: { subcode: 'lease_expired' } })
     expect(w.env.db.prepare('SELECT released_at IS NOT NULL AS r FROM issue_claim WHERE id = ?').get(held)).toEqual({ r: 1 })
   })
 })
@@ -116,18 +117,18 @@ describe('REQ-3 haftalık özet toplulaştırması', () => {
     const s = await setup()
     const now = w.env.clock.now().toISOString()
     const win = weekWindow(weekOf(new Date(now), 'UTC'), 'UTC')
-    const run = () => computeDigest(w.env.db, { win, tz: 'UTC', now })
-    const live0 = run()
+    const run = () => asSystem(() => computeDigest(w.env.db, { win, tz: 'UTC', now }))
+    const live0 = await run()
     expect(live0.waiting.approvals.count).toBe(2)
     await s.archive()
-    const d = run()
+    const d = await run()
     expect(d.waiting.approvals.count).toBe(1)
     expect(d.waiting.approvals.oldest?.projectId).toBe(s.live.id)
     expect(d.stuck.every((x) => x.projectId === s.live.id)).toBe(true)
     expect(d.nextWeek.overdue).toBe(1)
     expect(d.projects.map((p) => p.id)).toEqual([s.live.id])
     await s.unarchive()
-    expect(run().waiting.approvals.count).toBe(2)
+    expect((await run()).waiting.approvals.count).toBe(2)
   })
 })
 
@@ -135,33 +136,33 @@ describe('REQ-16 bildirim', () => {
   it('arşivli proje için yeni bildirim üretilmez; sayaç/liste arşivlide gizli, projesiz kalır; arşivden çıkınca okunmamışlar geri gelir', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    const mk = (title: string, projectId: string | null) => nt.notify({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) })
-    mk('canli', s.live.id)
-    mk('arsiv-once', s.arch.id)
-    mk('projesiz', null)
+    const mk = (title: string, projectId: string | null) => asSystem(() => nt.notify({ event: 'info', title, toPath: '/x', ...(projectId ? { projectId } : {}) }))
+    await mk('canli', s.live.id)
+    await mk('arsiv-once', s.arch.id)
+    await mk('projesiz', null)
     const ceo: Principal = { kind: 'ceo' }
-    expect(nt.counters(ceo).notifications).toBe(3)
+    expect((await asSystem(() => nt.counters(ceo))).notifications).toBe(3)
     await s.archive()
-    mk('arsiv-sonra', s.arch.id)
+    await mk('arsiv-sonra', s.arch.id)
     expect(countRows(w, 'notification', 'title = ?', 'arsiv-sonra')).toBe(0)
-    expect(nt.counters(ceo).notifications).toBe(2)
-    expect(nt.list(ceo).map((x) => x.title).sort()).toEqual(['canli', 'projesiz'])
-    expect(nt.count(ceo)).toBe(2)
-    expect(nt.counters({ kind: 'agent', agentId: 'dev', tokenId: 't', scopes: ['read'], projects: [s.arch.id, s.live.id] }).notifications).toBe(1)
+    expect((await asSystem(() => nt.counters(ceo))).notifications).toBe(2)
+    expect((await asSystem(() => nt.list(ceo))).map((x) => x.title).sort()).toEqual(['canli', 'projesiz'])
+    expect(await asSystem(() => nt.count(ceo))).toBe(2)
+    expect((await asSystem(() => nt.counters({ kind: 'agent', agentId: 'dev', tokenId: 't', scopes: ['read'], projects: [s.arch.id, s.live.id] }))).notifications).toBe(1)
     await s.unarchive()
-    expect(nt.counters(ceo).notifications).toBe(3)
+    expect((await asSystem(() => nt.counters(ceo))).notifications).toBe(3)
     expect(body(await w.ceo('GET', '/notifications?limit=50')).items.map((x: { title: string }) => x.title)).toContain('arsiv-once')
   })
 
   it('tek proje adlandırılıp arşivliyse CEO sayacı gösterir; çok projeli süzgeç gizli kalır', async () => {
     const s = await setup()
     const nt = w.env.services.notifications
-    nt.notify({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id })
+    await asSystem(() => nt.notify({ event: 'info', title: 'a1', toPath: '/x', projectId: s.arch.id }))
     await s.archive()
     const ceo: Principal = { kind: 'ceo' }
-    expect(nt.counters(ceo, [s.arch.id]).notifications).toBe(1)
-    expect(nt.counters(ceo, [s.arch.id, s.live.id]).notifications).toBe(0)
-    expect(nt.counters({ kind: 'ceo', customerView: true }, [s.arch.id]).notifications).toBe(0)
+    expect((await asSystem(() => nt.counters(ceo, [s.arch.id]))).notifications).toBe(1)
+    expect((await asSystem(() => nt.counters(ceo, [s.arch.id, s.live.id]))).notifications).toBe(0)
+    expect((await asSystem(() => nt.counters({ kind: 'ceo', customerView: true }, [s.arch.id]))).notifications).toBe(0)
     const c = await w.ceo('GET', '/dashboard/summary?project=AR')
     expect(c.statusCode, c.body).toBe(200)
     expect(body(c).counts.unreadNotifications).toBe(1)

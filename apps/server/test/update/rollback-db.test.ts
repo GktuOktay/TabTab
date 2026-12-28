@@ -113,10 +113,10 @@ class LocalPorts implements UpdaterPorts {
   }
 }
 
-function setup(extraSql: string) {
+async function setup(extraSql: string) {
   const e = auditEnv({ spool: false })
   cleanups.push(e.cleanup)
-  e.write(5)
+  await e.write(5)
   e.db.prepare("INSERT INTO system_flag (key, value, updated_at) VALUES ('canary', 'veri', 'now')").run()
   e.db.pragma('wal_checkpoint(TRUNCATE)')
   const before = { rows: e.audit.range(0, 100).map((r) => r.hash), applied: (e.db.prepare('SELECT COUNT(*) c FROM schema_migration').get() as { c: number }).c }
@@ -138,7 +138,7 @@ const tableExists = (db: ReturnType<typeof openDatabase>, name: string): boolean
 
 describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4 çıkış ölçütü)', () => {
   it('kasıtlı başarısız migration: rolled_back, tablo/veri/denetim zinciri aynı, geri dönüş anlık görüntüsü silindi, bakım kapalı', async () => {
-    const s = setup('CREATE TABLE half_done (x INTEGER);\nINSERT INTO half_done VALUES (1);\nINSERT INTO table_that_does_not_exist VALUES (1);')
+    const s = await setup('CREATE TABLE half_done (x INTEGER);\nINSERT INTO half_done VALUES (1);\nINSERT INTO table_that_does_not_exist VALUES (1);')
     const r = await s.go()
     expect(r).toMatchObject({ status: 'rolled_back', reason: 'migration başarısız' })
     expect(r.run.steps.find((x) => x.name === 'migrate')).toMatchObject({ ok: false })
@@ -161,7 +161,7 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
   })
 
   it('migration başarılı ama yeni imaj sağlıksız: DB eski şemaya döner (yeni tablo gider), veri ve zincir sağlam', async () => {
-    const s = setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
+    const s = await setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
     s.ports.healthy = false
     const r = await s.go()
     expect(r).toMatchObject({ status: 'rolled_back', reason: 'sağlık denetimi geçmedi' })
@@ -175,7 +175,7 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
   })
 
   it('başarılı güncelleme: yeni şema kalır, veri aynı, bakım kapalı, zincir sağlam', async () => {
-    const s = setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
+    const s = await setup('CREATE TABLE extra_t (x INTEGER);\nINSERT INTO extra_t VALUES (42);')
     const r = await s.go()
     expect(r.status).toBe('succeeded')
     s.inspect((db) => {
@@ -189,7 +189,7 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
   })
 
   it('güncelleme sırasında çapalanmış kayıt varken geri dönüş (yalnız --accept-loss): temiz kabul işareti, çapa denetimi ok, dosyalara dokunulmaz (CB-8, CB-10)', async () => {
-    const s = setup('CREATE TABLE extra_t (x INTEGER);')
+    const s = await setup('CREATE TABLE extra_t (x INTEGER);')
     const [spoolDir, anchorsDir, filesDir] = ['spool', 'anchors', 'files'].map((n) => join(s.e.dir, n)) as [string, string, string]
     for (const d of [spoolDir, anchorsDir, filesDir]) mkdirSync(d)
     writeFileSync(join(filesDir, 'dokunma'), 'x')
@@ -214,7 +214,7 @@ describe('B4 gerçek SQLite ile otomatik geri dönüş: veri kaybı yok (§11 B4
   })
 
   it('spec 0024 AC-12: yeni şemalı doğrulanmış eski veritabanıyla açık token açık, bakımda değişen parola geçerli, kapatılan oturum kapalı kalır', async () => {
-    const s = setup('CREATE TABLE extra_t (x INTEGER); ALTER TABLE agent_token ADD COLUMN extra TEXT;')
+    const s = await setup('CREATE TABLE extra_t (x INTEGER); ALTER TABLE agent_token ADD COLUMN extra TEXT;')
     const [spoolDir, anchorsDir] = ['spool', 'anchors'].map((n) => join(s.e.dir, n)) as [string, string]
     for (const d of [spoolDir, anchorsDir]) mkdirSync(d)
     const at = '2026-11-01T00:00:00.000Z'

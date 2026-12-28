@@ -25,7 +25,7 @@ async function setup() {
   cleanups.push(e.cleanup)
   const backupDir = join(e.dir, 'backups')
   const age = new FakeAge()
-  e.write(5)
+  await e.write(5)
   const bak = await new BackupService({ dbPath: e.path, backupDir, clock: e.clock, encryptor: age, exec: runInline }).run()
   const identity = join(e.dir, 'identity.txt')
   writeFileSync(identity, 'AGE-SECRET-KEY-FAKE')
@@ -61,7 +61,7 @@ async function setup() {
 describe('T-8b geri yükleme (§14.2, B-6)', () => {
   it('çapa yokken geri yükler: yedek seq’ine döner, restore olayı yazar, pre-restore yedek şifreli alınır, zincir sağlam', async () => {
     const s = await setup()
-    s.e.write(3) // yedekten sonra 3 kayıt daha (8 oldu)
+    await s.e.write(3) // yedekten sonra 3 kayıt daha (8 oldu)
     s.e.db.close()
     const r = await restoreBackup(s.deps({ anchorsDir: undefined }))
     expect(r).toMatchObject({ status: 'restored', restoredSeq: 5, lost: 0 })
@@ -77,7 +77,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
 
   it('çapa yedekten ilerideyse: onay ister, HİÇBİR ŞEY değişmez; --accept-loss ile kayıp uyarısı + urgent bildirim', async () => {
     const s = await setup()
-    s.e.write(3)
+    await s.e.write(3)
     const rows = s.e.audit.range(0, 20)
     s.writeAnchors([`8 ${rows[7]!.hash} 2026-11-18T10:00:00Z daily ev8 r`, `5 ${rows[4]!.hash} 2026-11-18T09:00:00Z daily ev5 r`])
     s.e.db.close()
@@ -104,7 +104,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
     s.e.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     const bad = join(s.e.dir, 'bad.db')
     copyFileSync(s.e.path, bad)
-    s.e.write(0)
+    await s.e.write(0)
     s.e.db.close()
     await expect(restoreBackup(s.deps({ file: bad }))).rejects.toMatchObject({ code: 'chain_broken' })
     expect(s.tailSeq()).toBe(5)
@@ -119,7 +119,7 @@ describe('T-8b geri yükleme (§14.2, B-6)', () => {
 
   it('mevcut DB yedeklenemezse (age yok) yıkıcı adım yapılmaz', async () => {
     const s = await setup()
-    s.e.write(2)
+    await s.e.write(2)
     s.e.db.close()
     s.age.fail = null
     const enc = { encrypt: () => Promise.reject(new BackupToolError('age_not_found', 'age yok')) }

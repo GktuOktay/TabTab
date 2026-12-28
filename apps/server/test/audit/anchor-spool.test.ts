@@ -44,7 +44,7 @@ describe('KA-34 çapa spool (§20.8)', () => {
         throw new Error('x')
       })(),
     ).toThrow()
-    e.write(1, 'createIssue')
+    await e.write(1, 'createIssue')
     await tick()
     await tick()
     expect(e.spool!.entries).toHaveLength(0)
@@ -64,10 +64,10 @@ describe('KA-34 çapa spool (§20.8)', () => {
     expect(e.audit.flushAnchors()).toBe(0)
   })
 
-  it('saatlik çapa: son halka kind=daily; boş zincirde yazılmaz; olay olmasa da her saat satır üretir', () => {
+  it('saatlik çapa: son halka kind=daily; boş zincirde yazılmaz; olay olmasa da her saat satır üretir', async () => {
     const e = env()
     expect(e.audit.periodicAnchor()).toBeNull()
-    e.write(3)
+    await e.write(3)
     e.audit.periodicAnchor()
     e.clock.set('2026-11-18T11:00:00.000Z')
     e.audit.periodicAnchor()

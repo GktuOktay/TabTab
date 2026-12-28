@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { expect } from 'vitest'
 import { b3Env, PNG, type B3Env } from '../b3/env.js'
 import { body, etagOf, type Json } from '../records/env.js'
+import { asSystem } from '../helpers.js'
 import { REGISTRY } from '../../src/transfer/registry.js'
 import type { ActorCtx } from '../../src/transfer/service.js'
 
@@ -110,7 +111,7 @@ export function snapshot(w: B3Env, ids: string[] | 'all'): Map<string, Array<Rec
 
 export const exportTo = async (src: B3Env, dir: string, ids: string[] | 'all', pass?: string, name = 'p.tabtab'): Promise<string> => {
   const path = join(dir, name)
-  await src.env.services.transfer.exportToFile(ids, path, pass, ACTOR)
+  await asSystem(() => src.env.services.transfer.exportToFile(ids, path, pass, ACTOR))
   return path
 }
 

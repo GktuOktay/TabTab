@@ -3,7 +3,7 @@ import { domainClock } from '../../src/clock.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
-import { fakeClock } from '../helpers.js'
+import { asSystem, fakeClock } from '../helpers.js'
 import { tempDb } from '../db/testdb.js'
 
 export const CEO: Principal = { kind: 'ceo' }
@@ -16,10 +16,11 @@ export function auditEnv(opts: { spool?: boolean } = {}) {
   const spool = opts.spool === false ? undefined : new MemoryAnchorSpool()
   const audit = new AuditService({ db: t.db, clock: domainClock(clock), ids, ...(spool ? { spool } : {}) })
   /** Tek işlemde n adet `ok` satırı. */
-  const write = (n: number, action = 'createIssue'): void => {
-    t.db.transaction(() => {
-      for (let i = 0; i < n; i++) audit.append({ principal: CEO, action, recordType: 'issue', recordId: `i${i}`, summary: `s${i}` })
-    })()
-  }
+  const write = (n: number, action = 'createIssue'): Promise<void> =>
+    asSystem(() => {
+      t.db.transaction(() => {
+        for (let i = 0; i < n; i++) audit.append({ principal: CEO, action, recordType: 'issue', recordId: `i${i}`, summary: `s${i}` })
+      })()
+    })
   return { ...t, clock, ids, audit, spool, write, deniedInput: (n = 0) => ({ principal: AGENT, action: 'updateIssue', recordType: 'issue', recordId: `x${n}`, summary: 'red', deny: deny('forbidden', 'yetki yok') }) }
 }

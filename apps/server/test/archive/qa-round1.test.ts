@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FileStore } from '../../src/files/store.js'
 import { b3Env, body, PNG, type B3Env } from '../b3/env.js'
 import { gitEnv, type GitEnv } from '../git/helpers.js'
+import { asSystem } from '../helpers.js'
 import { etagOf, idemKey, workEnv, type WorkEnv } from '../work/env.js'
 
 // spec-0018 QA tur 1 (sunucu): bekleme noktasından sonra yazan yollar arşivi yeniden denetler; kayıt yok, 409 project_archived.
@@ -51,7 +52,7 @@ describe('dosya: bayt yazımı sırasında arşivleme', () => {
     racePut(p.id)
     const svc = (w.env as unknown as { services: { files?: { ingest(i: unknown): Promise<unknown> } } }).services.files
     expect(svc, 'ingest servisine erişim').toBeDefined()
-    await expect(svc!.ingest({ data: PNG, name: 'a.png', project: p.id, createdBy: 'import' })).rejects.toMatchObject({ status: 409 })
+    await expect(asSystem(() => svc!.ingest({ data: PNG, name: 'a.png', project: p.id, createdBy: 'import' }))).rejects.toMatchObject({ status: 409 })
     expect(count('SELECT COUNT(*) c FROM file')).toBe(0)
   })
 })
@@ -152,7 +153,7 @@ describe('git eşitleme: okuma sırasında arşivleme', () => {
     const { p, reader } = await setup()
     const before = conn(p.id)
     archivingAfterLog(reader, p.id)
-    await expect(w.env.services.git.syncProject(p.id)).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
+    await expect(asSystem(() => w.env.services.git.syncProject(p.id))).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
     expect(commits()).toBe(0)
     expect(conn(p.id)).toEqual(before)
   })
@@ -161,7 +162,7 @@ describe('git eşitleme: okuma sırasında arşivleme', () => {
     const { p, reader } = await setup()
     const before = conn(p.id)
     archivingAfterLog(reader, p.id, true)
-    await expect(w.env.services.git.syncProject(p.id)).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
+    await expect(asSystem(() => w.env.services.git.syncProject(p.id))).rejects.toMatchObject({ status: 409, extra: { subcode: 'project_archived' } })
     expect(conn(p.id)).toEqual(before)
   })
 
