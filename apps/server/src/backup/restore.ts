@@ -636,7 +636,7 @@ async function prepareCandidate(d: RestoreDeps, c: Candidate, plan: LossPlan, ma
     const audit = new AuditService({ db: adb, clock: d.clock, ids: d.ids, ...(d.logger ? { logger: d.logger } : {}) })
     const notes = new NotificationService(adb, d.clock, d.ids)
     const { row, access } = await adb.tx(async () => {
-      const access = await applyAccess(adb, db, old, { verified, clock: d.clock })
+      const access = await applyAccess(adb, old, { verified, clock: d.clock })
       const r = await audit.appendAsync(
         {
           principal: { kind: 'system', job: 'restore' },

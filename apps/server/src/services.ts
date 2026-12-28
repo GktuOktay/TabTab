@@ -163,7 +163,7 @@ export interface ServicesDeps {
 
 export function createServices(d: ServicesDeps): Services {
   const db = d.adb
-  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.db, d.logger)
+  const sessions = new SessionService(db, d.clock, d.config.sessionIdleMs, d.logger)
   const challenges = new ChallengeService(db, d.clock)
   const codes = new EnrollCodeService(db, d.clock)
   const sign = new SignRegistry()

@@ -154,7 +154,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
         request.principal = { kind: 'ceo', sessionId: sess.idHash, customerView: sess.customerView }
         declareAuthority(
           recheckAuthority('ceo', async () => {
-            if (!s.sessions.streamState(sess.idHash).valid) throw unauthenticated()
+            if (!(await s.sessions.streamState(sess.idHash)).valid) throw unauthenticated()
             if (readsMaintenance) await updates.assertWritable()
           }),
         )
@@ -182,7 +182,7 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   /* ---------- hız sınırı + yetki ---------- */
   app.addHook('preHandler', async (request) => {
     // Gövde, oturum kapatıldıktan (reset-password) sonra da tamamlanabilir: onRequest'teki doğrulama yetmez.
-    if (request.session && !s.sessions.streamState(request.session.idHash).valid) throw unauthenticated()
+    if (request.session && !(await s.sessions.streamState(request.session.idHash)).valid) throw unauthenticated()
     const cfg = request.routeOptions.config
     // Güncelleme sırasında (bakım kipi) yazma durur; oturum/giriş uçları hariç. Okuma çalışır.
     if (isUnsafe(request.method) && !(request.routeOptions.url ?? '').startsWith('/api/v1/auth/')) await updates.assertWritable()
