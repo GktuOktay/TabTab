@@ -4,6 +4,87 @@
     {
       "path": "apps/web/src/features/chat/chat.test.tsx",
       "reason": "Sohbet arayüzü üründen kaldırıldı (7cf1962); test edilen kod artık yok."
+    },
+    {
+      "path": "apps/runner/test/policy.test.ts",
+      "tests": 18,
+      "expects": 53,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/runner/test/runner.test.ts",
+      "tests": 21,
+      "expects": 87,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/server/test/archive/background.test.ts",
+      "tests": 4,
+      "expects": 11,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/server/test/archive/write-matrix.test.ts",
+      "expects": 1,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/server/test/capture/direct.test.ts",
+      "tests": 1,
+      "expects": 4,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/server/test/chat/record-chat.test.ts",
+      "tests": 1,
+      "expects": 2,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/server/test/mcp/agent-kit.test.ts",
+      "tests": 4,
+      "expects": 32,
+      "reason": "spec 0029: ajan kiti ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/server/test/mcp/tool-catalog.test.ts",
+      "expects": 1,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/server/test/runner/question-session.test.ts",
+      "tests": 5,
+      "expects": 16,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/server/test/runner/runner.test.ts",
+      "tests": 13,
+      "expects": 79,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/web/src/data/live.test.tsx",
+      "tests": 2,
+      "expects": 5,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/web/src/features/dashboard/PermissionGuideTab.test.tsx",
+      "expects": 1,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; dosyadaki ona ait denetimler de kalktı."
+    },
+    {
+      "path": "apps/web/src/features/dashboard/agentKit.test.tsx",
+      "tests": 1,
+      "expects": 6,
+      "reason": "spec 0029: ajan kiti ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/web/src/features/work/runner-card.test.tsx",
+      "tests": 7,
+      "expects": 32,
+      "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
     }
   ]
 }
