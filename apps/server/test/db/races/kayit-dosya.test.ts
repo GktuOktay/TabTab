@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, unlinkSync } from 'node:fs'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AsyncDbTestOptions } from '../../../src/db/async.js'
 import { asSystem, later } from '../../helpers.js'
 import { b3Env, JPEG, type B3Env } from '../../b3/env.js'
 import { etagOf, workEnv, type WorkEnv } from '../../work/env.js'
@@ -18,9 +16,6 @@ afterEach(async () => {
   w = undefined
 })
 
-const slow = (): void => {
-  Object.assign(Reflect.get(w!.env.adb, 'test') as AsyncDbTestOptions, { off: ['K2', 'K3'], delay: () => sleep(1) })
-}
 const count = (table: string, where = '1 = 1'): number => (w!.env.db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE ${where}`).get() as { c: number }).c
 const ceo = { kind: 'ceo', sessionId: 's', customerView: false } as const
 const ctx = { principal: ceo, requestId: null }
@@ -75,7 +70,6 @@ describe('Y6 cevap sırası', () => {
     const { p, s } = await setup()
     const qs: Array<{ id: string; version: number }> = []
     for (let i = 0; i < 10; i++) qs.push(await question(s, p.id, `Soru ${i}`))
-    slow()
     const answer = (q: { id: string }, rowVersion: number) => asSystem(() => s.questions.answer(ctx, q.id, { custom: 'metin' } as never, { id: q.id, rowVersion }))
     // Araya giren ve geri alınan cevaplar da numara harcamaz: numara yazma işleminin içinde alınır.
     // eslint-disable-next-line tabtab/promise-handled -- söz çağırana döner ve orada beklenir
@@ -127,7 +121,6 @@ describe('zincir doğrulaması', () => {
 describe('tek işlem sarmalları', () => {
   it('10 eşzamanlı init: tek proje, iki plan belgesi', async () => {
     const env = (w = await workEnv())
-    slow()
     const input = { code: 'IN', title: 'Açılış', startDate: '2026-01-01', targetDate: '2026-12-31', withPlanDocs: true }
     const res = await Promise.allSettled(Array.from({ length: 10 }, () => asSystem(() => env.env.services.capture.init(ctx, input as never))))
     expect(res.map((r) => r.status)).toEqual(Array(10).fill('fulfilled'))
@@ -137,7 +130,6 @@ describe('tek işlem sarmalları', () => {
 
   it('10 eşzamanlı plans.ensure: iki plan belgesi', async () => {
     const { p, s } = await setup()
-    slow()
     const res = await Promise.allSettled(Array.from({ length: 10 }, () => asSystem(() => s.plans.ensure(ctx, p.id))))
     expect(res.map((r) => r.status)).toEqual(Array(10).fill('fulfilled'))
     expect(count('document')).toBe(2)

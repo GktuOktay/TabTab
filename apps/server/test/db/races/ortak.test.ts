@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AuditService } from '../../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../../src/audit/anchor-spool.js'
@@ -13,11 +12,10 @@ import { ulidIdGen } from '../../../src/ids.js'
 import { NotificationService } from '../../../src/notifications/service.js'
 import { fakeClock, memoryLogger } from '../../helpers.js'
 import { identityEnv, type Env } from '../../auth/env.js'
-import { runInContext, type AsyncDbTestOptions } from '../../../src/db/async.js'
+import { runInContext } from '../../../src/db/async.js'
 import { addApiRoutes, anchorsSpooled, holdLock, queued, tempDb, until } from '../testdb.js'
 
 // Y1, REST yolu (spec-0031 Ek A): anahtar önce eklenir; kayıtlı yanıt yetki yeniden doğrulanmadan dönmez.
-// `DB_DELAY=on`: her komutun önüne gerçek bekleme girer. Senkron yol T6b'ye dek aynı bağlantıyı kullandığı için K2 ve K3 kapanır.
 
 let e: Env
 let agent: { token: string }
@@ -31,7 +29,6 @@ const codeOf = (r: { statusCode: number; json: () => unknown }) => [r.statusCode
 
 beforeAll(async () => {
   e = identityEnv()
-  if (process.env.DB_DELAY === 'on') Object.assign(Reflect.get(e.adb, 'test') as AsyncDbTestOptions, { off: ['K2', 'K3'], delay: () => sleep(1) })
   e.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   const config = { action: 'addGlossaryTerm', recordType: 'glossary_term', idem: 'optional' }
   addApiRoutes(e.app, [

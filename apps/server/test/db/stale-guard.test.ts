@@ -53,55 +53,48 @@ describe('bekçi: dışarıda oku, içeride yaz', () => {
     expect(found()).toEqual([])
   })
 
-  it('senkron yol (transaction, BEGIN IMMEDIATE, tek komut): kırmızı; taşınınca yeşil', async () => {
-    const { db } = seeded()
-    const read = () => db.prepare(SELECT).get()
-    const write = () => db.prepare(UPDATE).run(1)
+  it('tek komut ve ayrı işlem: kırmızı; taşınınca yeşil', async () => {
+    const { adb } = seeded()
+    const read = () => adb.get(SELECT)
+    const write = () => adb.run(UPDATE, [1])
     await runInContext(SYSTEM, async function islemle() {
-      read()
-      db.transaction(write).immediate()
+      await read()
+      await adb.tx(write)
     })
     expect(found()).toEqual(['read ornek'])
-    await runInContext(SYSTEM, async () => {
-      read()
-      db.exec('BEGIN IMMEDIATE')
-      write()
-      db.exec('COMMIT')
+    await runInContext(SYSTEM, async function tekKomut() {
+      await read()
+      await write()
     })
     expect(found()).toEqual(['read ornek'])
-    await runInContext(SYSTEM, async () => {
-      read()
-      write()
-    })
-    expect(found()).toEqual(['read ornek'])
-    await runInContext(SYSTEM, async () => {
-      db.transaction(() => {
-        read()
-        write()
-      }).immediate()
-    })
+    await runInContext(SYSTEM, () =>
+      adb.tx(async () => {
+        await read()
+        await write()
+      }),
+    )
     expect(found()).toEqual([])
+    expect(await adb.get(SELECT)).toEqual({ n: 1 })
   })
 
   it('yazmayan işlemdeki okuma dışarıda sayılır; geri alınan işlem ve akışsız kod bulgu vermez', async () => {
-    const { db, adb } = seeded()
+    const { adb } = seeded()
     await runInContext(SYSTEM, async function salt() {
       await adb.readTx(() => adb.get(SELECT))
-      db.transaction(() => db.prepare(SELECT).get())()
-      db.transaction(() => db.prepare(UPDATE).run(2))()
+      await adb.tx(() => adb.run(UPDATE, [2]))
     })
     expect(found()).toEqual(['salt ornek'])
     await runInContext(SYSTEM, async () => {
-      db.prepare(SELECT).get()
-      expect(() =>
-        db.transaction(() => {
-          db.prepare(UPDATE).run(3)
+      await adb.get(SELECT)
+      await expect(
+        adb.tx(async () => {
+          await adb.run(UPDATE, [3])
           throw new Error('geri al')
-        })(),
-      ).toThrow('geri al')
+        }),
+      ).rejects.toThrow('geri al')
     })
-    db.prepare(SELECT).get()
-    db.prepare(UPDATE).run(4)
+    await adb.get(SELECT)
+    await runInContext(SYSTEM, () => adb.run(UPDATE, [4]))
     expect(found()).toEqual([])
   })
 

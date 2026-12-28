@@ -4,14 +4,14 @@ import { AuditService } from '../../src/audit/service.js'
 import { MemoryAnchorSpool } from '../../src/audit/anchor-spool.js'
 import { domainClock } from '../../src/clock.js'
 import { Uow } from '../../src/core/tx.js'
-import { currentAuthority, isOff, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
+import { currentAuthority, runInContext, SqliteAsyncDb, type AsyncDbTestOptions, type BridgeCondition } from '../../src/db/async.js'
 import { EventService } from '../../src/events/service.js'
 import { ulidIdGen } from '../../src/ids.js'
 import { identityEnv } from '../auth/env.js'
 import { fakeClock, memoryLogger } from '../helpers.js'
 import { addApiRoutes, tempDb } from './testdb.js'
 
-// Köprü koşulları K1-K6 (spec-0031 R-2, AC-1): her denetim koşul açıkken geçer, yalnız o koşul kapatılınca kırılır.
+// Kalan köprü koşulları K2, K4, K5, K6 (spec-0031 R-2, AC-1, Ek B): her denetim koşul açıkken geçer, yalnız o koşul kapatılınca kırılır.
 
 function sys<R>(fn: () => Promise<R>): Promise<R>
 function sys<R>(fn: () => R): R
@@ -37,53 +37,27 @@ function env(test: AsyncDbTestOptions = {}) {
     events,
     uow: new Uow(t.adb, audit, memoryLogger().logger, events),
     add: (v: string) => t.adb.run('INSERT INTO t (v) VALUES (?)', [v]),
-    sync: (v: string) => t.db.prepare('INSERT INTO t (v) VALUES (?)').run(v),
     rows: () => (t.db.prepare('SELECT v FROM t ORDER BY id').all() as Array<{ v: string }>).map((r) => r.v),
   }
 }
 type E = ReturnType<typeof env>
 
-const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
-  // Aynı turda başlamış senkron zincir bitmeden BEGIN koşmaz.
-  K1: async (e) => {
-    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const write = sys(() => e.adb.tx(async () => { for (let i = 0; i < 20; i++) await e.add('async') }))
-    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const chain = (async () => { for (let i = 0; i < 20; i++) { await null; e.sync('senkron') } })()
-    await expect(Promise.all([write, chain])).resolves.toBeDefined()
-    expect(e.rows()).toHaveLength(40)
-  },
-  // Başka akışın senkron yazması açık işleme karışmaz.
-  K2: async (e) => {
-    let go = (): void => undefined
-    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const stranger = new Promise<void>((r) => (go = r)).then(() => e.sync('yabancı')).catch((x: unknown) => x)
-    await expect(sys(() => e.adb.tx(async () => { go(); for (let i = 0; i < 5; i++) await e.add('a'); throw new Error('geri') }))).rejects.toThrow('geri')
-    expect(await stranger).toEqual(code('foreign_tx'))
-  },
-  // Veritabanı dışında bir şey bekleyen işlem geri alınır.
-  K3: async (e) => {
-    await expect(sys(() => e.adb.tx(async () => { await e.add('a'); await new Promise((r) => setTimeout(r, 5)) }))).rejects.toEqual(code('tx_crossed'))
-    expect(e.rows()).toEqual([])
-  },
-  // `Uow`, `db.transaction` ve çıplak `BEGIN` açık async işleme katılır.
+const checks: Record<Exclude<BridgeCondition, 'K2'>, (e: E) => Promise<void>> = {
+  // `Uow` açık async işlemi görür: içindeki hata yalnız kendi savepoint'ini geri alır.
   K4: async (e) => {
-    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-    const p = sys(() => e.adb.tx(async () => {
+    let seen: object | null = null
+    await sys(() => e.adb.tx(async () => {
       await e.add('a')
-      await e.uow.writeAsync(ctx, async () => e.sync('b'))
-      e.db.transaction(() => e.sync('c')).immediate()
-      e.db.exec('BEGIN IMMEDIATE')
-      e.sync('d')
-      e.db.exec('ROLLBACK')
+      await e.uow.writeAsync(ctx, async () => { seen = e.adb.bridgedTx(); await e.add('b') })
+      await e.uow.writeAsync(ctx, async () => { await e.add('c'); throw new Error('iç') }).catch(() => undefined)
     }))
-    await expect(p).resolves.toBeUndefined()
-    expect(e.rows()).toEqual(['a', 'b', 'c'])
+    expect(seen).not.toBeNull()
+    expect(e.rows()).toEqual(['a', 'b'])
   },
   // `writeAsync`'e verilen Promise dönmeyen geri çağrı reddedilir, hiçbir şey yazılmaz.
   K5: async (e) => {
     const wrong = e.uow.writeAsync.bind(e.uow) as unknown as (c: typeof ctx, fn: () => void) => Promise<unknown>
-    await expect(sys(() => wrong(ctx, () => { e.sync('a') }))).rejects.toEqual(code('sync_callback'))
+    await expect(sys(() => wrong(ctx, () => undefined))).rejects.toEqual(code('sync_callback'))
     expect(e.rows()).toEqual([])
   },
   // Abone, yayanın akışını ve işlemini devralmaz; yayın en dış COMMIT'ten sonradır.
@@ -97,17 +71,15 @@ const checks: Record<BridgeCondition, (e: E) => Promise<void>> = {
 
 // K2'nin öteki iki reddi ayrı sınanır: tek denetimde toplansa ilk kırılan ötekileri kanıtsız bırakırdı.
 const k2Refusals = {
-  // Kapanmış işlemden kalan akış ne async ne senkron yoldan yazabilir.
+  // Kapanmış işlemden kalan akış yazamaz.
   tx_closed: async (e: E) => {
-    let late: Promise<unknown[]> | undefined
+    let late: Promise<unknown> | undefined
     await sys(() => e.adb.tx(async () => {
       // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
-      late = new Promise((r) => setImmediate(r)).then(() => Promise.all([
-        e.add('async').catch((x: unknown) => x),
-        new Promise((r) => r(e.sync('senkron'))).catch((x: unknown) => x),
-      ]))
+      late = new Promise((r) => setImmediate(r)).then(() => e.add('geç').catch((x: unknown) => x))
     }))
-    expect(await late).toEqual([code('tx_closed'), code('tx_closed')])
+    expect(await late).toEqual(code('tx_closed'))
+    expect(e.rows()).toEqual([])
   },
   // İç işlem açıkken kapsayan bağlamdan komut reddedilir.
   sibling_savepoint: async (e: E) => {
@@ -122,20 +94,24 @@ const k2Refusals = {
   },
 }
 
-/** İşlem, sıradaki iş beklerken (gecikme veritabanı dışı beklemedir, K3 geri alır) kapanır: o iş sonradan koşamaz. */
+/** Sıradaki komutun hemen önünde koşar (test gecikmesi içinden). */
+let beforeCommand: (() => void) | null = null
+/** İşlem, sıradaki iş beklerken kapanır: o iş sonradan koşamaz. */
 const closesWhileQueued = (queue: (e: E) => Promise<unknown>) => async (e: E): Promise<void> => {
   let queued: Promise<unknown> | undefined
   await expect(sys(() => e.adb.tx(async () => {
+    const tx = e.adb.bridgedTx()!
+    beforeCommand = () => (e.adb as unknown as { rollback: (t: object) => void }).rollback(tx)
     // eslint-disable-next-line tabtab/promise-handled -- hata sonuç olarak toplanır
     queued = queue(e).catch((x: unknown) => x)
     await queued
-  }))).rejects.toEqual(code('tx_crossed'))
+  }))).rejects.toThrow('no transaction is active')
   expect(await queued).toEqual(code('tx_closed'))
   // Kapanmış işlemden sonra açılan SAVEPOINT bağlantıda açık işlem bırakırdı.
   expect(e.db.inTransaction).toBe(false)
   expect(e.rows()).toEqual([])
 }
-describe('K1-K6', () => {
+describe('K2, K4-K6', () => {
   it.each(Object.keys(checks) as BridgeCondition[])('%s açıkken geçer, kapalıyken kırılır', async (k) => {
     await checks[k](env())
     const failure = await checks[k](env({ off: [k] })).then(() => null, (x: unknown) => x as Error)
@@ -143,7 +119,14 @@ describe('K1-K6', () => {
   })
 
   // Tablo düz dizi kalır: `scripts/count-tests.ts` yayılmış ya da hesaplanmış tablonun satırlarını sayamaz.
-  const delayed: AsyncDbTestOptions = { delay: () => new Promise<void>((r) => setImmediate(r)) }
+  const delayed: AsyncDbTestOptions = {
+    delay: async () => {
+      await new Promise<void>((r) => setImmediate(r))
+      const run = beforeCommand
+      beforeCommand = null
+      run?.()
+    },
+  }
   it.each([
     ['tx_closed', k2Refusals.tx_closed, {}],
     ['sibling_savepoint', k2Refusals.sibling_savepoint, {}],
@@ -172,7 +155,7 @@ describe('bağlantı bekçisi', () => {
 
   it('bağlantı başına tek örnek; test seçeneği production\'da reddedilir', () => {
     const e = env({ off: ['K6'] })
-    expect(isOff(e.db, 'K6')).toBe(true)
+    expect(e.adb.isOff('K6')).toBe(true)
     expect(() => new SqliteAsyncDb(e.db)).toThrow(/already exists/)
     vi.stubEnv('NODE_ENV', 'production')
     try {
@@ -182,8 +165,32 @@ describe('bağlantı bekçisi', () => {
     }
   })
 
-  it('gecikme eklenince de (K3 kapalı) paralel işlemler doğru sonuç verir', async () => {
-    const e = env({ off: ['K3'], delay: () => new Promise((r) => setImmediate(r)) })
+  it('1 sn\'yi aşan işlem günlüğe yazılır', async () => {
+    const mem = memoryLogger()
+    const t = tempDb({ async: { logger: mem.logger } })
+    open.push(t.cleanup)
+    const slow = vi.spyOn(performance, 'now')
+    slow.mockReturnValueOnce(0).mockReturnValue(1_500)
+    try {
+      await sys(() => t.adb.tx(async () => undefined))
+    } finally {
+      slow.mockRestore()
+    }
+    expect(mem.lines.map((l) => l.msg)).toContain('slow transaction')
+  })
+
+  it('art arda 200 yazma döngüsü sürerken zamanlayıcı koşar', async () => {
+    const e = env()
+    let written = 0
+    let at: number | null = null
+    setTimeout(() => (at = written), 0)
+    for (; written < 200; written++) await sys(() => e.add('x'))
+    expect(at).not.toBeNull()
+    expect(at).toBeLessThan(200)
+  })
+
+  it('gecikme eklenince de paralel işlemler doğru sonuç verir', async () => {
+    const e = env({ delay: () => new Promise((r) => setImmediate(r)) })
     await Promise.all(Array.from({ length: 8 }, (_, i) => sys(() => e.adb.tx(async () => {
       const { n } = (await e.adb.get('SELECT count(*) n FROM t')) as { n: number }
       await e.adb.tx(() => e.add(`${i}:${n}`))
@@ -193,7 +200,7 @@ describe('bağlantı bekçisi', () => {
 })
 
 describe('karışık HTTP yükü', () => {
-  it('senkron modüller ve async rotalar gerçek soket üstünden: kayıp satır ve katman hatası yok', async () => {
+  it('modül ve test rotaları gerçek soket üstünden: kayıp satır ve katman hatası yok', async () => {
     const e = identityEnv({ WRITE_LIMIT_PER_MIN: '100000', READ_LIMIT_PER_MIN: '100000' })
     e.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
     addApiRoutes(e.app, [{
@@ -270,7 +277,7 @@ describe('karışık HTTP yükü', () => {
 })
 
 // İlk gerçek async modül (spec-0031 T1d-3): sözlük akışı, senkron modül istekleriyle aynı anda.
-describe('sözlük HTTP akışı (async), senkron yükle iç içe', () => {
+describe('sözlük HTTP akışı (async), proje yüküyle iç içe', () => {
   it('ekle, listele, güncelle, sil, 404, duplicate, arşiv 409, müşteri boş; satır, denetim ve olay sayıları', async () => {
     const e = identityEnv({ WRITE_LIMIT_PER_MIN: '100000', READ_LIMIT_PER_MIN: '100000' })
     try {
@@ -288,7 +295,7 @@ describe('sözlük HTTP akışı (async), senkron yükle iç içe', () => {
       const audits = () => n("SELECT count(*) n FROM audit_event WHERE record_type = 'glossary_term' AND result = 'ok'")
       const events = () => n("SELECT count(*) n FROM event_log WHERE type = 'record.changed' AND payload_json LIKE '%glossary_term%'")
       let loads = 0
-      /** Sözlük isteği, bir senkron modül okuması ve yazmasıyla birlikte gider. */
+      /** Sözlük isteği, başka bir modülün okuması ve yazmasıyla birlikte gider. */
       const mixed = async <T>(glossary: () => Promise<T>): Promise<T> => {
         const code = `L${String.fromCharCode(65 + loads++)}`
         const [out, read] = await Promise.all([glossary(), req('GET', '/projects'), project(code)])

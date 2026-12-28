@@ -9,9 +9,18 @@ import { migrate } from '../../src/db/migrate.js'
 /** Servisi doğrudan çağıran testlerin yetkisi: `tempDb({ async: { test: { outsideContext: SYSTEM_TEST } } })`. Gerçek uygulamayı kuran yardımcılar vermez. */
 export const SYSTEM_TEST = { kind: 'system', name: 'test' } as const
 
+/** `DB_DELAY=on`: her komuttan önce bir olay döngüsü turu. Başka değer yazım hatasıdır: sessizce gecikmesiz koşmaz. */
+function delayed(): (() => Promise<void>) | undefined {
+  const mode = process.env.DB_DELAY
+  if (!mode) return undefined
+  if (mode !== 'on') throw new Error(`DB_DELAY yalnız 'on' olabilir: ${mode}`)
+  return () => new Promise<void>((r) => setImmediate(r))
+}
+
 /** Veri katmanı. Testler sunucunun durmasını `db.close()` ile anlatır: katmanın açtığı okuma bağlantısı da onunla kapanır. */
 export function testAdb(db: Db, opts?: SqliteAsyncDbOptions): SqliteAsyncDb {
-  const adb = new SqliteAsyncDb(db, opts)
+  const delay = delayed()
+  const adb = new SqliteAsyncDb(db, delay ? { ...opts, test: { delay, ...opts?.test } } : opts)
   const close = db.close.bind(db)
   db.close = () => {
     ;(Reflect.get(adb, 'reader') as { conn: Db } | null)?.conn.close()

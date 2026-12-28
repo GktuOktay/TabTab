@@ -4,9 +4,10 @@ import type { Logger } from 'pino'
 import { AppError } from '../http/problem.js'
 import { openDatabase, type Db } from './connection.js'
 
-// Async veri katmanı (spec-0031 R-2..R-4, Ek G; ADR-0014). Köprü süresince aynı bağlantıyı senkron kod da kullanır:
-//   K1 BEGIN yeni bir `setImmediate` turunda · K2 bekçi (foreign_tx, tx_closed, sibling_savepoint) · K3 `nextTick` nöbetçisi ·
-//   K4 çıplak BEGIN ve `Uow` açık async işlemde savepoint olur · K5 senkron `Uow.write` Promise reddeder · K6 yayın işlem bağlamı dışında.
+// Async veri katmanı (spec-0031 R-2..R-4, Ek G; ADR-0014). İki kalıcı bağlantı: yazma bağlantısına yalnız yazma sırasından ulaşılır,
+// işlem dışı okuma salt okunur bağlantıdan koşar; en dış okuma işlemi kendi salt okunur bağlantısını açar. Kalan koşullar:
+//   K2 kapanmış işlem (`tx_closed`) ve paralel savepoint (`sibling_savepoint`) reddi · K4 `Uow` açık işlemde savepoint olur ·
+//   K5 `Uow.writeAsync` Promise dönmeyen geri çağrıyı reddeder · K6 yayın işlem bağlamı dışında.
 // Hata metinleri sabittir: SQL ve değer taşımaz.
 
 export type Params = readonly unknown[] | Readonly<Record<string, unknown>>
@@ -50,7 +51,7 @@ export type Authority =
   | { kind: 'public'; caller: string; run?: () => Promise<void> }
   | { kind: 'system'; name: string; caller?: string }
 
-export type BridgeCondition = 'K1' | 'K2' | 'K3' | 'K4' | 'K5' | 'K6'
+export type BridgeCondition = 'K2' | 'K4' | 'K5' | 'K6'
 
 /** Yalnız test; NODE_ENV=production iken verilirse kurucu hata fırlatır. */
 export interface AsyncDbTestOptions {
@@ -81,17 +82,14 @@ const READ_BUSY_MS = 200
 const MESSAGES = {
   no_authority: 'write refused: the flow has not declared its authority',
   authority_misuse: 'authority must be declared once per flow, as recheck or public',
-  foreign_tx: 'query refused: another flow has an open transaction',
   tx_closed: 'query refused: its transaction is already closed',
   sibling_savepoint: 'query refused: an inner transaction is open in this scope',
-  tx_crossed: 'transaction rolled back: it waited for something other than the database',
   tx_nesting: 'transaction refused: not allowed inside this transaction',
   tx_aborted: 'transaction rolled back: an earlier error in it was swallowed',
   write_outside_tx: 'write refused: no write transaction is open',
   external_in_tx: 'external call refused inside a transaction',
   queue_timeout: 'write queue wait timed out',
   db_closed: 'query refused: the data layer is closed',
-  async_callback: 'synchronous transaction callback returned a promise',
   sync_callback: 'transaction callback did not return a promise',
 } as const
 export type DbLayerCode = keyof typeof MESSAGES
@@ -116,8 +114,6 @@ interface Flow {
 
 interface Frame {
   name: string
-  /** Çıplak BEGIN'den çevrilmiş savepoint (K4). */
-  bare: boolean
   poison: { error: unknown } | null
   /** En dış COMMIT'ten sonra koşacaklar; çerçeve geri alınırsa düşer (K6). */
   after: Array<() => void>
@@ -137,9 +133,6 @@ interface Transaction {
   readonly: boolean
   critical: boolean
   startedAt: number
-  done: Promise<void>
-  resolveDone: () => void
-  crossed: Promise<never>
 }
 
 interface Scope {
@@ -151,7 +144,7 @@ interface Scope {
   /** Bağlamda bir önceki kapsam (başka bağlantının işlemi olabilir). */
   prev: Scope | null
   aux: boolean
-  frames: [Frame, ...Frame[]]
+  frame: Frame
   child: { done: Promise<void> } | null
   /** `fn` bitti: bu kapsamdan yeni komut alınmaz. */
   ended: boolean
@@ -178,7 +171,7 @@ interface Slot {
 
 /* ---------- izleme kancası (Ek C) ---------- */
 
-/** Yalnız gözler. `tx`: açık yazma işleminin kimliği (yoksa null); ilk `query` başlangıcıdır. `end`: işlem kapanışı (async yolda COMMIT’ten önce, senkron yolda hemen sonra) ya da geri alma. */
+/** Yalnız gözler. `tx`: açık yazma işleminin kimliği (yoksa null); ilk `query` başlangıcıdır. `end`: işlem kapanışı (COMMIT’ten önce) ya da geri alma. */
 export interface Trace {
   query(flow: object | null, sql: string, tx: object | null): void
   end(tx: object, committed: boolean): void
@@ -191,11 +184,9 @@ export function setTrace(t: Trace | null): void {
 const writeTx = (s: Scope | null): Transaction | null => (s && !s.tx.readonly ? s.tx : null)
 
 const als = new AsyncLocalStorage<Store | undefined>()
-const instances = new WeakMap<Db, SqliteAsyncDb>()
+const instances = new WeakSet<Db>()
 
 const noop = (): void => undefined
-const frame = (name: string, bare = false): Frame => ({ name, bare, poison: null, after: [] })
-const top = (s: Scope): Frame => s.frames.at(-1)!
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = noop
   const promise = new Promise<void>((r) => (resolve = r))
@@ -224,31 +215,17 @@ export function assertOutsideTx(name: string): void {
   for (let s = als.getStore()?.scope ?? null; s; s = s.prev) if (!s.tx.closed) throw s.db.violation('external_in_tx', s, { external: name })
 }
 
-/* ---------- senkron yolun köprü yardımcıları ---------- */
-
-export const isOff = (db: Db, k: BridgeCondition): boolean => instances.get(db)?.isOff(k) ?? false
-
-/** Bu akışın açık async işlemi (senkron `Uow` savepoint'e geçsin diye, K4). */
-export const openTransaction = (db: Db): object | null => instances.get(db)?.bridgedTx() ?? null
-
-/** Açık async işlemde `fn`'i en dış COMMIT sonrasına bırakır ve true döner; işlem yoksa false (K6). */
-export const afterCommit = (db: Db, fn: () => void): boolean => instances.get(db)?.afterCommit(fn) ?? false
-
 /** `fn`'i her akış ve işlem bağlamının dışında koşar (K6). */
 export const detached = <R>(db: AsyncDb, fn: () => R): R => (db.isOff('K6') ? fn() : als.run(undefined, fn))
-
-
 
 /* ---------- SQLite uygulaması ---------- */
 
 const TX_CONTROL = /^\s*(BEGIN|COMMIT|END|ROLLBACK\s+TO|ROLLBACK|SAVEPOINT|RELEASE)\b\s*(?:SAVEPOINT\s+)?(\w*)/i
-type Fn = (...a: unknown[]) => unknown
 type Kind = 'get' | 'all' | 'run'
 
 export class SqliteAsyncDb implements AsyncDb {
   /** Katman hatalarının sayısı (dur/devam ölçütü ve günlük için). */
   readonly counts: Partial<Record<DbLayerCode | 'write_busy', number>> = {}
-  private readonly raw: { prepare: (sql: string) => Statement; exec: (sql: string) => void; pragma: (sql: string) => unknown }
   private readonly writer: Link
   private reader: Link | null
   /** Süren en dış okuma işlemleri; her söz bağlantısı kapanınca çözülür. */
@@ -258,7 +235,6 @@ export class SqliteAsyncDb implements AsyncDb {
   private readonly queue: Slot[] = []
   private readonly log: Logger | undefined
   private readonly test: AsyncDbTestOptions
-  private open: Transaction | null = null
   private shared: Scope | null = null
   private closing = false
   private names = 0
@@ -276,10 +252,7 @@ export class SqliteAsyncDb implements AsyncDb {
     // Kilit beklemesi olay döngüsünü durdurmaz: BEGIN hemen döner, yeniden deneme `begin` içindedir.
     conn.pragma('busy_timeout = 0')
     this.test = opts.test ?? {}
-    this.raw = { prepare: conn.prepare.bind(conn) as (sql: string) => Statement, exec: conn.exec.bind(conn), pragma: (sql) => pragma(sql, { simple: true }) }
-    const pragma = conn.pragma.bind(conn)
-    instances.set(conn, this)
-    this.guardConnection()
+    instances.add(conn)
   }
 
   isOff(k: BridgeCondition): boolean {
@@ -319,8 +292,8 @@ export class SqliteAsyncDb implements AsyncDb {
 
   /** İşlem içindeki komut: çağrı sırasıyla koşar, hatası çerçeveyi bozar. */
   private command(s: Scope, kind: Kind, sql: string, params: Params | undefined): Promise<unknown> {
-    this.check(s, false)
-    const f = top(s)
+    this.check(s)
+    const f = s.frame
     // eslint-disable-next-line tabtab/promise-handled -- komut sırası: söz çağırana döner, `tail` aynısını zincirler
     const p = s.tail.then(async () => {
       await this.test.delay?.()
@@ -343,8 +316,7 @@ export class SqliteAsyncDb implements AsyncDb {
     let st = on.statements.get(sql)
     if (!st) {
       if (on.statements.size >= MAX_STATEMENTS) on.statements.clear()
-      // Yazma bağlantısında `prepare` köprü bekçisinden değil, sürücünün kendisinden gelir.
-      on.statements.set(sql, (st = on === this.writer ? this.raw.prepare(sql) : on.conn.prepare(sql)))
+      on.statements.set(sql, (st = on.conn.prepare(sql)))
     }
     if (!write && !st.readonly) throw this.fail('write_outside_tx')
     const args = params === undefined ? [] : [params]
@@ -362,7 +334,7 @@ export class SqliteAsyncDb implements AsyncDb {
   async readTx<R>(fn: () => Promise<R>): Promise<R> {
     const s = this.current()
     if (s) {
-      this.check(s, false)
+      this.check(s)
       return fn()
     }
     const flow = als.getStore()?.flow ?? { authority: null, signal: undefined, committed: false }
@@ -391,24 +363,29 @@ export class SqliteAsyncDb implements AsyncDb {
     if (!flow || !auth) throw this.fail('no_authority')
     const slot = await this.enter(flow, auth, opts)
     try {
-      const tx = await this.begin('BEGIN IMMEDIATE', { readonly: false, critical: opts.critical === true }, () => {
+      const tx = await this.begin({ readonly: false, critical: opts.critical === true }, () => {
         if (slot.expired) throw this.refusal(flow, slot.cls)
       })
       slot.settle()
       // İlk komut yetkidir (R-4): sırada beklerken iptal ya da bakım bu işlemi 0 satırla bitirir.
       const recheck = auth.kind !== 'system' && !opts.aux && (opts.critical || !flow.committed) ? auth.run : undefined
-      return await this.perform(tx, flow, opts.aux === true, async () => {
-        await recheck?.()
-        if (opts.deferForeignKeys) this.raw.pragma('defer_foreign_keys = ON')
-        return fn()
-      })
+      try {
+        return await this.perform(tx, flow, opts.aux === true, async () => {
+          await recheck?.()
+          if (opts.deferForeignKeys) this.conn.pragma('defer_foreign_keys = ON')
+          return fn()
+        })
+      } finally {
+        // COMMIT ya da ROLLBACK sonrası sıra yeri bir olay döngüsü turu sonra bırakılır: kısa yazma döngüsü HTTP'yi aç bırakmaz.
+        await new Promise((r) => setImmediate(r))
+      }
     } finally {
       this.leave(slot)
     }
   }
 
   private async nested<R>(outer: Scope, fn: () => Promise<R>, opts: TxOptions): Promise<R> {
-    this.check(outer, false)
+    this.check(outer)
     if (outer.tx.readonly || (opts.critical && !outer.tx.critical) || (outer.aux && !opts.aux) || opts.deferForeignKeys) throw this.violation('tx_nesting', outer)
     const name = `a${++this.names}`
     const s = this.scope(outer.tx, outer.flow, outer, opts.aux === true, name)
@@ -419,16 +396,17 @@ export class SqliteAsyncDb implements AsyncDb {
       await outer.tail
       await this.test.delay?.()
       if (outer.tx.closed && !this.isOff('K2')) throw this.violation('tx_closed', outer)
-      const before = top(outer)
+      const before = outer.frame
       if (before.poison) throw this.fail('tx_aborted', before.poison.error)
-      outer.tx.link.conn === this.conn ? this.raw.exec(`SAVEPOINT ${name}`) : outer.tx.link.conn.exec(`SAVEPOINT ${name}`)
+      const { conn } = outer.tx.link
+      conn.exec(`SAVEPOINT ${name}`)
       try {
         const value = await this.settle(s, fn)
-        this.raw.exec(`RELEASE ${name}`)
-        before.after.push(...s.frames[0].after)
+        conn.exec(`RELEASE ${name}`)
+        before.after.push(...s.frame.after)
         return value
       } catch (e) {
-        if (!s.tx.closed) this.raw.exec(`ROLLBACK TO ${name}; RELEASE ${name}`)
+        if (!s.tx.closed) conn.exec(`ROLLBACK TO ${name}; RELEASE ${name}`)
         throw e
       }
     } finally {
@@ -450,7 +428,7 @@ export class SqliteAsyncDb implements AsyncDb {
     while (s.child) await s.child.done
     await s.tail
     if ('error' in out) throw out.error
-    const { poison } = top(s)
+    const { poison } = s.frame
     if (poison) throw this.fail('tx_aborted', poison.error)
     return out.value
   }
@@ -470,12 +448,12 @@ export class SqliteAsyncDb implements AsyncDb {
   private async perform<R>(tx: Transaction, flow: Flow, aux: boolean, fn: () => Promise<R>): Promise<R> {
     const s = this.scope(tx, flow, null, aux, 'root')
     try {
-      const value = await Promise.race([this.settle(s, fn), tx.crossed])
+      const value = await this.settle(s, fn)
       if (!tx.readonly) trace?.end(tx, true)
-      this.control_(tx, 'COMMIT')
+      tx.link.conn.exec('COMMIT')
       this.closeTx(tx)
       if (!aux && !tx.readonly) flow.committed = true
-      for (const cb of s.frames[0].after) detached(this, cb)
+      for (const cb of s.frame.after) detached(this, cb)
       return value
     } catch (e) {
       if (!tx.closed) this.rollback(tx)
@@ -485,51 +463,25 @@ export class SqliteAsyncDb implements AsyncDb {
 
   private scope(tx: Transaction, flow: Flow, parent: Scope | null, aux: boolean, name: string): Scope {
     // eslint-disable-next-line tabtab/promise-handled -- boş komut kuyruğunun başlangıç değeri
-    return { db: this, flow, tx, parent, prev: als.getStore()?.scope ?? null, aux, frames: [frame(name)], child: null, ended: false, tail: Promise.resolve() }
-  }
-
-  /** İşlemin bağlantısında işlem komutu (yazma bağlantısında bekçiyi atlar). */
-  private control_(tx: Transaction, sql: string): void {
-    if (tx.link === this.writer) this.raw.exec(sql)
-    else tx.link.conn.exec(sql)
+    return { db: this, flow, tx, parent, prev: als.getStore()?.scope ?? null, aux, frame: { name, poison: null, after: [] }, child: null, ended: false, tail: Promise.resolve() }
   }
 
   private transaction(on: Link, kind: Pick<Transaction, 'readonly' | 'critical'>): Transaction {
-    const { promise, resolve } = deferred()
-    return { ...kind, link: on, closed: false, startedAt: performance.now(), done: promise, resolveDone: resolve, crossed: new Promise<never>(noop) }
+    return { ...kind, link: on, closed: false, startedAt: performance.now() }
   }
 
-  /** İşlemi açar. BEGIN ile `this.open` aynı eşzamanlı adımdadır: arada başka akış koşamaz. */
-  private async begin(sql: string, kind: Pick<Transaction, 'readonly' | 'critical'>, assertAlive: () => void = noop): Promise<Transaction> {
+  /** Yazma işlemini açar; başka süreç kilidi tutuyorsa olay döngüsünü durdurmadan yeniden dener. */
+  private async begin(kind: Pick<Transaction, 'readonly' | 'critical'>, assertAlive: () => void): Promise<Transaction> {
     for (;;) {
-      do {
-        if (this.open) await this.open.done
-        if (!this.isOff('K1')) await new Promise((r) => setImmediate(r))
-      } while (this.open)
       assertAlive()
-      if (this.tryBegin(sql)) break
+      if (this.tryBegin()) return this.transaction(this.writer, kind)
       await new Promise((r) => setTimeout(r, LOCK_RETRY_MS))
     }
-    const tx = this.transaction(this.writer, kind)
-    this.open = tx
-    // K3: mikro görev kuyruğu boşalınca işlem hâlâ açıksa veritabanı dışında bir şey beklenmiştir.
-    if (!this.isOff('K3')) {
-      tx.crossed = new Promise<never>((_, reject) => {
-        process.nextTick(() => {
-          if (tx.closed) return
-          this.rollback(tx)
-          reject(this.fail('tx_crossed'))
-        })
-      })
-      tx.crossed.catch(noop)
-    }
-    return tx
   }
 
-  /** Başka süreç kilidi tutuyorsa false. */
-  private tryBegin(sql: string): boolean {
+  private tryBegin(): boolean {
     try {
-      this.raw.exec(sql)
+      this.conn.exec('BEGIN IMMEDIATE')
       return true
     } catch (e) {
       if (String((e as { code?: unknown }).code).startsWith('SQLITE_BUSY')) return false
@@ -540,7 +492,7 @@ export class SqliteAsyncDb implements AsyncDb {
   private rollback(tx: Transaction): void {
     trace?.end(tx, false)
     try {
-      if (tx.link.conn.inTransaction) this.control_(tx, 'ROLLBACK')
+      if (tx.link.conn.inTransaction) tx.link.conn.exec('ROLLBACK')
     } finally {
       this.closeTx(tx)
     }
@@ -548,9 +500,7 @@ export class SqliteAsyncDb implements AsyncDb {
 
   private closeTx(tx: Transaction): void {
     tx.closed = true
-    if (this.open === tx) this.open = null
     if (this.shared?.tx === tx) this.shared = null
-    tx.resolveDone()
     const ms = Math.round(performance.now() - tx.startedAt)
     if (ms > SLOW_TX_MS) this.log?.warn({ ms }, 'slow transaction')
   }
@@ -625,7 +575,6 @@ export class SqliteAsyncDb implements AsyncDb {
   async close(): Promise<void> {
     this.closing = true
     while (this.queue.length > 0) await this.queue.at(-1)!.left
-    while (this.open) await this.open.done
     while (this.reading.size > 0) await Promise.all(this.reading)
     if (this.ownsReader) this.reader?.conn.close()
     this.closed = true
@@ -653,7 +602,7 @@ export class SqliteAsyncDb implements AsyncDb {
 
   afterCommit(fn: () => void): boolean {
     if (this.isOff('K6') || !this.inTx()) return false
-    top(this.peek()!).after.push(fn)
+    this.peek()!.frame.after.push(fn)
     return true
   }
 
@@ -676,14 +625,13 @@ export class SqliteAsyncDb implements AsyncDb {
     return null
   }
 
-  private check(s: Scope, write: boolean): void {
+  private check(s: Scope): void {
     if (!this.isOff('K2')) {
       if (s.tx.closed || s.ended) throw this.violation('tx_closed', s)
       if (s.child) throw this.violation('sibling_savepoint', s)
     }
-    const { poison } = top(s)
+    const { poison } = s.frame
     if (poison) throw this.fail('tx_aborted', poison.error)
-    if (write && s.tx.readonly) throw this.violation('write_outside_tx', s)
   }
 
   private fail(code: DbLayerCode, cause?: unknown, fields: object = {}): DbLayerError {
@@ -697,134 +645,8 @@ export class SqliteAsyncDb implements AsyncDb {
     const error = this.fail(code, undefined, fields)
     let s: Scope | null = scope
     while (s?.ended) s = s.parent
-    if (s && !s.tx.closed) top(s).poison ??= { error }
+    if (s && !s.tx.closed) s.frame.poison ??= { error }
     return error
-  }
-
-  /* ----- senkron yol bekçisi (K2, K4) ----- */
-
-  private guard(write: boolean): Scope | null {
-    const s = this.peek()
-    if (s && s.flow === this.flowOf(s)) {
-      this.check(s, write)
-      return s.tx.closed ? null : s
-    }
-    if (this.open && !this.isOff('K2')) throw this.fail('foreign_tx')
-    return null
-  }
-
-  private guarded<R>(write: boolean, fn: () => R): R {
-    const s = this.guard(write)
-    if (!s) return fn()
-    const f = top(s)
-    try {
-      return fn()
-    } catch (error) {
-      f.poison ??= { error }
-      throw error
-    }
-  }
-
-  /** Senkron yolun komutu: kendi kapsamı yoksa bağlantının işlemi (çıplak BEGIN, `transaction()`) yazma işlemidir. */
-  private observe(sql: string): void {
-    const s = this.peek()
-    const own = s && s.flow === this.flowOf(s) && !s.tx.closed ? s : null
-    trace?.query(als.getStore()?.flow ?? null, sql, own ? writeTx(own) : this.conn.inTransaction ? this.conn : null)
-  }
-
-  private guardConnection(): void {
-    const { conn, raw } = this
-    const native = conn.transaction.bind(conn) as unknown as (fn: Fn) => Record<string, Fn>
-    const own = conn as unknown as Record<string, unknown>
-
-    own.prepare = (sql: string) => {
-      const st = raw.prepare(sql)
-      const methods = st as unknown as Record<string, Fn>
-      for (const m of ['run', 'get', 'all', 'iterate']) {
-        const call = methods[m]!.bind(st)
-        methods[m] = (...a) =>
-          this.guarded(!st.readonly, () => {
-            if (trace) this.observe(st.source)
-            return call(...a)
-          })
-      }
-      return st
-    }
-
-    const pragma = conn.pragma.bind(conn)
-    own.pragma = (sql: string, o?: Parameters<Db['pragma']>[1]) => this.guarded(false, () => pragma(sql, o))
-
-    own.exec = (sql: string) => {
-      const m = TX_CONTROL.exec(sql)
-      const s = m ? this.peek() : null
-      if (m && s && s.flow === this.flowOf(s) && !s.tx.closed) this.control(s, m[1]!.toUpperCase().replace(/\s+/, ' '), m[2]!, sql)
-      else {
-        const open = conn.inTransaction
-        if (trace && !m) this.observe(sql)
-        this.guarded(true, () => raw.exec(sql))
-        if (open && !conn.inTransaction) trace?.end(conn, !/^\s*ROLLBACK/i.test(sql))
-      }
-      return conn
-    }
-
-    own.transaction = (fn: Fn) => {
-      const plain = native(fn)
-      const wrap = (kind: string): Fn => {
-        const call = plain[kind]!
-        return (...a) => {
-          if (!this.guard(false)) {
-            if (!trace || conn.inTransaction) return call(...a)
-            let committed = false
-            try {
-              const value = call(...a)
-              committed = true
-              return value
-            } finally {
-              trace.end(conn, committed)
-            }
-          }
-          const name = `t${++this.names}`
-          conn.exec(`SAVEPOINT ${name}`)
-          try {
-            const value = fn(...a)
-            if (isThenable(value)) throw new DbLayerError('async_callback')
-            conn.exec(`RELEASE ${name}`)
-            return value
-          } catch (e) {
-            conn.exec(`ROLLBACK TO ${name}`)
-            conn.exec(`RELEASE ${name}`)
-            throw e
-          }
-        }
-      }
-      const kinds = Object.fromEntries(['default', 'deferred', 'immediate', 'exclusive'].map((k) => [k, wrap(k)]))
-      return Object.assign(kinds.default!, kinds, { database: conn })
-    }
-  }
-
-  /** Açık async işlemde senkron işlem komutları: her savepoint kendi çerçevesini açar, çıplak BEGIN savepoint olur. */
-  private control(s: Scope, verb: string, name: string, sql: string): void {
-    const { raw } = this
-    if (verb === 'BEGIN' && this.isOff('K4')) return this.guarded(true, () => raw.exec(sql))
-    if (verb === 'BEGIN' || verb === 'SAVEPOINT') {
-      this.check(s, false)
-      const f = verb === 'BEGIN' ? frame(`b${++this.names}`, true) : frame(name)
-      raw.exec(`SAVEPOINT ${f.name}`)
-      s.frames.push(f)
-      return
-    }
-    const f = top(s)
-    const bare = verb === 'COMMIT' || verb === 'END' || verb === 'ROLLBACK'
-    if (s.frames.length === 1 || f.bare !== bare || (!bare && f.name !== name)) throw this.violation('tx_nesting', s)
-    if (verb === 'ROLLBACK TO' || verb === 'ROLLBACK') {
-      raw.exec(`ROLLBACK TO ${f.name}`)
-      f.poison = null
-      f.after = []
-    } else if (f.poison) throw this.fail('tx_aborted', f.poison.error)
-    if (verb === 'ROLLBACK TO') return
-    raw.exec(`RELEASE ${f.name}`)
-    s.frames.pop()
-    top(s).after.push(...f.after)
   }
 }
 

@@ -209,11 +209,11 @@ describe('bozuk çerçeve', () => {
     expect(() => assertOutsideTx('git')).not.toThrow()
   })
 
-  it('açık async işlemdeki senkron komut hatası da bozar', async () => {
+  it('açık işlemde yutulan benzersizlik hatası da bozar', async () => {
     await expect(
       sys(() => adb.tx(async () => {
         await add('a')
-        try { t.db.prepare('INSERT INTO t (v) VALUES (?)').run('a') } catch { /* yutuldu */ }
+        await add('a').catch(() => undefined)
       })),
     ).rejects.toEqual(code('tx_aborted'))
     expect(rows()).toEqual([])
@@ -267,7 +267,7 @@ describe('readTx', () => {
     expect(await adb.readTx(async () => [await adb.get('SELECT count(*) n FROM t'), await adb.get('SELECT count(*) n FROM t')])).toEqual([{ n: 1 }, { n: 1 }])
     await expect(sys(() => adb.readTx(() => add('b')))).rejects.toEqual(code('write_outside_tx'))
     await expect(sys(() => adb.readTx(() => adb.tx(() => add('b'))))).rejects.toEqual(code('tx_nesting'))
-    await expect(sys(() => adb.readTx(async () => { t.db.prepare("INSERT INTO t (v) VALUES ('c')").run() }))).rejects.toEqual(code('write_outside_tx'))
+    await expect(sys(() => adb.readTx(() => adb.get("INSERT INTO t (v) VALUES ('c') RETURNING v")))).rejects.toEqual(code('write_outside_tx'))
     expect(rows()).toEqual(['a'])
   })
 
@@ -288,7 +288,8 @@ describe('kapanmış işlem', () => {
       await add('a')
       // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       late.push(new Promise((resolve) => setTimeout(() => resolve(add('z').catch((e: unknown) => e)), 5)))
-      late.push(new Promise((resolve) => setImmediate(() => { try { t.db.prepare("INSERT INTO t (v) VALUES ('s')").run(); resolve('yazdı') } catch (e) { resolve(e) } })))
+      // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+      late.push(new Promise((resolve) => setImmediate(() => resolve(add('s').catch((e: unknown) => e)))))
       // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
       shared = new Promise((r) => setTimeout(r, 5)).then(() => adb.tx(() => add('p'))).catch((e: unknown) => e)
     }))

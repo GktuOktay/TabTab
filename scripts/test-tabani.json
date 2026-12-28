@@ -85,6 +85,12 @@
       "tests": 7,
       "expects": 32,
       "reason": "spec 0029: eski çalıştırıcı ürün içinden kaldırıldı; testlediği kod artık yok."
+    },
+    {
+      "path": "apps/server/test/db/bridge.test.ts",
+      "rows": 3,
+      "expects": 2,
+      "reason": "spec 0031 R-8, Ek B: K1, K3 ve foreign_tx köprüyle birlikte kalktı; yalnız onları sınayan satırlar ve senkron yarılar silindi."
     }
   ]
 }
