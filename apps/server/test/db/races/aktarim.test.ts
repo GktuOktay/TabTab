@@ -96,6 +96,21 @@ describe('içe aktarma', () => {
     expect(rows()).toEqual([0, 0])
   })
 
+  it('logosunun baytı ne pakette ne depoda olan yeni proje sürümü hedefteki satırı değiştirmez', async () => {
+    const { env, s, transfer, sess } = await session()
+    const opts = { dryRun: false, confirmMerge: true }
+    const project = () => env.dst.env.db.prepare('SELECT logo_sha, updated_at FROM project WHERE id = ?').get(s.project.id) as object
+    await asSystem(() => transfer.applyNow(sess, [], opts, ACTOR))
+    const before = project()
+    env.src.env.db.prepare('UPDATE project SET logo_sha = ?, updated_at = ? WHERE id = ?').run('a'.repeat(64), '2099-01-01T00:00:00.000Z', s.project.id)
+    const up = `${env.dir}/up2.bin`
+    copyFileSync(await exportTo(env.src, env.dir, [s.project.id as string]), up)
+    const newer = await asSystem(() => transfer.prepareImport(up, undefined))
+    const res = await asSystem(() => transfer.applyNow(newer, [], opts, ACTOR))
+    expect(res.find((g) => g.code === 'SR')).toMatchObject({ status: 'failed', error: expect.stringContaining('depoda yok') })
+    expect(project()).toEqual(before)
+  })
+
   it('kaynakta baytı olmayan dosyanın kaydı yine gelir', async () => {
     const { transfer, sess } = await session((s) => rmSync(p!.src.env.services.files.store.path(s.fileSha)))
     const res = await asSystem(() => transfer.applyNow(sess, [], OPTS, ACTOR))
