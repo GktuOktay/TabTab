@@ -90,7 +90,13 @@ function makeAuth(c: HttpClient): AuthRepo {
       return r.ok ? succeed(r.data.on) : r
     },
     async logout() {
-      const r = await c.request('POST', '/auth/logout', { secret: true, noRedirect: true })
+      const post = () => c.request('POST', '/auth/logout', { secret: true, noRedirect: true })
+      let r = await post()
+      // `noRedirect` istemcinin kendi yenileme adımını kapatır; çıkışta bir kez burada yapılır.
+      if (!r.ok && r.status === 403 && r.code === 'csrf') {
+        await c.fetchMe()
+        r = await post()
+      }
       // Oturum sürüyorsa belirteç de kalır: çıkış yeniden denenebilir.
       if (r.ok || r.code === 'unauthenticated') c.csrf.set(null)
       return r.ok ? succeed(undefined) : r

@@ -119,4 +119,54 @@ describe('VITE_DATA_SOURCE=http uçtan uca', () => {
     expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
     expect(tokens).toEqual(['m'.repeat(32), 'm'.repeat(32)])
   })
+
+  /** `/me` `current` belirtecini verir (null: 503). Çıkış yalnız `accepted` belirteciyle 204 döner. */
+  async function eskimisBelirtecleCikis(current: string | null, accepted: string) {
+    signedIn = true
+    let served: string | null = 'e'.repeat(32)
+    const log: string[] = []
+    server.use(
+      http.get(`${B}/me`, () => {
+        log.push('GET /me')
+        if (!signedIn) return problemResponse(401, 'unauthenticated')
+        return served ? HttpResponse.json({ kind: 'ceo', customerView: false, csrfToken: served }) : problemResponse(503, 'write_busy')
+      }),
+      http.post(`${B}/auth/logout`, ({ request }) => {
+        const token = request.headers.get('x-csrf-token')
+        log.push(`POST ${token}`)
+        if (token !== accepted) return problemResponse(403, 'csrf')
+        signedIn = false
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await mount('/projeler')
+    await screen.findByText('Sunucudan Gelen Proje')
+    served = current
+    log.length = 0
+    await cikisYap()
+    return log
+  }
+
+  it('çıkışta belirteç bir kez yenilenir ve yeni belirteçle giriş ekranı açılır', async () => {
+    const log = await eskimisBelirtecleCikis('y'.repeat(32), 'y'.repeat(32))
+    expect(await screen.findByRole('heading', { name: 'Giriş' })).toBeTruthy()
+    expect(log.slice(0, 3)).toEqual([`POST ${'e'.repeat(32)}`, 'GET /me', `POST ${'y'.repeat(32)}`])
+    expect(log.filter((l) => l.startsWith('POST'))).toHaveLength(2)
+    expect(screen.queryByText('İşlem reddedildi')).toBeNull()
+  })
+
+  it('yeniden deneme de reddedilirse ekran yerinde kalır ve neden gösterilir; en çok iki çıkış isteği gider', async () => {
+    const log = await eskimisBelirtecleCikis('y'.repeat(32), 'z'.repeat(32))
+    expect(await screen.findByText('İşlem reddedildi')).toBeTruthy()
+    expect(screen.getByText('Oturum doğrulaması başarısız; yeniden giriş yapın.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Projeler' })).toBeTruthy()
+    expect(log).toEqual([`POST ${'e'.repeat(32)}`, 'GET /me', `POST ${'y'.repeat(32)}`])
+  })
+
+  it('belirteç yenileme başarısız olsa da çıkış bir kez daha denenir ve sonucu gösterilir', async () => {
+    const log = await eskimisBelirtecleCikis(null, 'y'.repeat(32))
+    expect(await screen.findByText('İşlem reddedildi')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Projeler' })).toBeTruthy()
+    expect(log).toEqual([`POST ${'e'.repeat(32)}`, 'GET /me', `POST ${'e'.repeat(32)}`])
+  })
 })
