@@ -74,8 +74,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.addHook('preClose', async () => {
     for (const res of inFlight) {
       if (!res.headersSent) res.setHeader('connection', 'close')
+      // Akış uçları başlığı sonradan `keep-alive` yazar; bu yüzden bitişte kapatma her yanıta kaydedilir.
       // `inject` ile gelen istekte yuva sahtedir, `end` taşımaz.
-      else res.once('finish', () => (res.req.socket as Partial<Socket>).end?.())
+      res.once('finish', () => (res.req.socket as Partial<Socket>).end?.())
     }
   })
 

@@ -1,7 +1,7 @@
 import { Agent, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { asSystem } from '../helpers.js'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_BUFFERED_EVENTS } from '../../src/events/routes.js'
 import { anchorsSpooled, holdLock, queued, until } from '../db/testdb.js'
 import { body, workEnv, type WorkEnv } from '../work/env.js'
@@ -302,6 +302,41 @@ describe('kapanış', () => {
     } finally {
       agent.destroy()
       for (const a of aborts.splice(0)) a.abort()
+      await closing
+    }
+    expect(ms).toBeLessThan(5_000)
+  }, 20_000)
+
+  it('kapanış başladıktan sonra açılan akış biter ve kapanış 5 sn içinde tamamlanır', async () => {
+    const { cookie } = await setup()
+    const sessions = w.env.services.sessions
+    const real = sessions.streamState.bind(sessions)
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let held = false
+    // İstek, yetki okumasında bekletilir; sunucu dinlemeyi bıraktığında `preClose` bitmiştir.
+    vi.spyOn(sessions, 'streamState').mockImplementationOnce(async (id) => {
+      held = true
+      await gate
+      return real(id)
+    })
+    const agent = new Agent({ keepAlive: true })
+    const stream = new Promise<number>((resolve, reject) => {
+      request(`${base}/api/v1/events`, { agent, headers: cookie }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) }).on('error', reject).end()
+    })
+    await until(() => held, 4_000)
+    let ms = -1
+    const start = Date.now()
+    // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
+    const closing = w.env.app.close().then(() => { ms = Date.now() - start })
+    try {
+      await until(() => !w.env.app.server.listening, 4_000)
+      release()
+      expect(await stream).toBe(200)
+      await until(() => ms >= 0, 5_000)
+    } finally {
+      release()
+      agent.destroy()
       await closing
     }
     expect(ms).toBeLessThan(5_000)
