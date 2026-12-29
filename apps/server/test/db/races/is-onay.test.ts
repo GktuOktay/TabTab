@@ -106,6 +106,12 @@ describe('satır sürümü, sayaç ve sürüm numarası', () => {
     await expect(asSystem(() => new MiscRepo(w.env.adb).updateExpectation(id, {}, '2026-01-01', version + 1))).rejects.toThrow(expect.objectContaining({ status: 409 }))
   })
 
+  it('satır sürümü tutmayan görünürlük yazması 409 alır', async () => {
+    const { id, rowVersion } = await w.issue(projectId)
+    const repo = new MiscRepo(w.env.adb)
+    await expect(asSystem(() => repo.setVisibility('issues', id, 'internal', '2026-01-01', rowVersion + 1))).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
+  })
+
   it('satır sürümü tutmayan iş yazması 409 alır', async () => {
     const made = await w.ceo('POST', '/issues', { body: { projectId, title: 'sürüm koşulu' } })
     const { id, rowVersion } = made.json() as { id: string; rowVersion: number }
