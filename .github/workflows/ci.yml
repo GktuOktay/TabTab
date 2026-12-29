@@ -1,11 +1,9 @@
 name: ci
 
-# Dallar: main, test, dev. Her push ve bu dallara açılan her PR tam CI'dan geçer; dev ilk bütünleştirme dalıdır.
+# Dal: yalnız test. dev'e CI beklenmeden girilir; main'e yalnız test'te CI'ı yeşil olan commit girer.
 on:
   push:
-    branches: [main, test, dev]
-  pull_request:
-    branches: [main, test, dev]
+    branches: [test]
 
 permissions:
   contents: read
