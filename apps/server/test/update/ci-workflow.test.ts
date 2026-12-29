@@ -8,14 +8,13 @@ const ci = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8')
 const release = readFileSync(resolve(ROOT, '.github/workflows/release.yml'), 'utf8')
 
 describe('CB-10 ci.yml', () => {
-  it('push ve pull_request dalları main, test, dev', () => {
-    const matches = ci.match(/^ {4}branches: \[main, test, dev\]$/gm) ?? []
-    expect(matches).toHaveLength(2)
-    expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \[main, test, dev\]\n {2}pull_request:\n {4}branches: \[main, test, dev\]\n/m)
+  it('yalnız test dalına push ile çalışır', () => {
+    expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \[test\]\n\n/m)
+    expect(ci).not.toMatch(/pull_request/)
   })
 
-  it('dal yorumu dev ilk bütünleştirme dalı der', () => {
-    expect(ci).toContain('# Dallar: main, test, dev. Her push ve bu dallara açılan her PR tam CI\'dan geçer; dev ilk bütünleştirme dalıdır.')
+  it('dal yorumu yalnız test der', () => {
+    expect(ci).toContain('# Dal: yalnız test.')
   })
 
   it('permissions yalnız contents: read', () => {
