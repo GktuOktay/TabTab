@@ -19,7 +19,10 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const setup = deps.services.setup
   const claudeConnect = deps.services.claudeConnect
   const closers = new Set<() => void>()
-  app.addHook('onClose', async () => {
+  // `preClose`: açık akış varken sunucu kapanışı bitmez.
+  let closing = false
+  app.addHook('preClose', async () => {
+    closing = true
     for (const c of [...closers]) c()
   })
   const unauthenticated = (): AppError => new AppError(401, 'unauthenticated', 'Unauthenticated', 'Authentication required.')
@@ -143,5 +146,6 @@ export function registerSetupRoutes(app: FastifyInstance, deps: ApiDeps): void {
       finish()
       closers.delete(finish)
     })
+    if (closing) finish()
   })
 }
