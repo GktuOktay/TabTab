@@ -2,7 +2,7 @@ import { request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppError } from '../../src/http/problem.js'
-import { declareAuthority, runInContext, type Authority } from '../../src/db/async.js'
+import { declareAuthority, runInContext, type AsyncDbTestOptions, type Authority } from '../../src/db/async.js'
 import { identityEnv } from '../auth/env.js'
 import { memoryLogger } from '../helpers.js'
 import { addApiRoutes, anchorsSpooled, holdLock, queued, tempDb, until } from './testdb.js'
@@ -16,12 +16,13 @@ const outcome = (p: Promise<unknown>) => p.then(() => 'ok', (e: unknown) => (e a
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   while (cleanups.length) await cleanups.pop()!()
 })
 
-function env() {
+function env(test?: AsyncDbTestOptions) {
   const mem = memoryLogger()
-  const t = tempDb({ async: { logger: mem.logger } })
+  const t = tempDb({ async: { logger: mem.logger, ...(test && { test }) } })
   cleanups.push(t.cleanup)
   t.db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)')
   return { ...t, mem, add: (v: string) => t.adb.run('INSERT INTO t (v) VALUES (?)', [v]), rows: () => (t.db.prepare('SELECT v FROM t ORDER BY id').all() as Array<{ v: string }>).map((r) => r.v) }
@@ -102,6 +103,52 @@ describe('sıra sınırları', () => {
     lock.release()
     await Promise.all(waiting)
     expect(e.rows()).toHaveLength(500)
+  })
+})
+
+describe('olay döngüsü turu', () => {
+  // Komut gecikmesi kendisi tur verir; ölçülen yazmalar arasındaki turdur, bu yüzden `DB_DELAY` burada kapatılır.
+  const noDelay = { delay: async () => undefined }
+  const fakeClock = () => {
+    const clock = { ms: 0 }
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.ms)
+    return clock
+  }
+
+  it('sıradaki kısa yazmaların arasına tur girmez', async () => {
+    const e = env(noDelay)
+    fakeClock()
+    let turned = false
+    setImmediate(() => (turned = true))
+    await Promise.all(['a', 'b', 'c', 'd'].map((v) => runInContext(caller(v), () => e.add(v))))
+    expect(turned).toBe(false)
+    expect(e.rows()).toHaveLength(4)
+  })
+
+  it('kesintisiz yazma zinciri süre doldukça bekleyen geri çağrıya sıra verir', async () => {
+    const e = env(noDelay)
+    const clock = fakeClock()
+    const seen: number[] = []
+    const probe = () => {
+      seen.push(e.rows().length)
+      if (seen.length < 2) setImmediate(probe)
+    }
+    setImmediate(probe)
+    await runInContext(caller('ceo'), async () => {
+      for (let i = 0; i < 12; i++) await e.adb.tx(async () => { clock.ms += 3; await e.add('x') })
+    })
+    expect(seen).toEqual([4, 8])
+  })
+
+  it('işlem sürerken tur döndüyse sonunda yine tur verilir', async () => {
+    const e = env(noDelay)
+    fakeClock()
+    let turned = false
+    await runInContext(caller('ceo'), () => e.adb.tx(async () => {
+      await new Promise((r) => setImmediate(r))
+      setImmediate(() => (turned = true))
+    }))
+    expect(turned).toBe(true)
   })
 })
 
