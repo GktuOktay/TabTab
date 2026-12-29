@@ -28,6 +28,7 @@ function open({ url, headers }: { url: string; headers: Record<string, string> }
   const response = new Promise<IncomingMessage>((resolve, reject) => {
     request(url, { agent, headers }, resolve).on('error', reject).end()
   })
+  // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
   const ended = response.then((res) => new Promise<string>((resolve) => {
     res.setEncoding('utf8').on('data', (c: string) => (body += c)).on('end', () => resolve(body))
   }))
@@ -36,8 +37,10 @@ function open({ url, headers }: { url: string; headers: Record<string, string> }
 
 /** Kapanışı başlatır; `ms` kapanış bitince dolar. */
 function closeApp() {
+  // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
   const state = { ms: -1, done: Promise.resolve() }
   const start = Date.now()
+  // eslint-disable-next-line tabtab/promise-handled -- eşzamanlılık sınaması: bilerek başlatılır, sonra beklenir
   state.done = w.env.app.close().then(() => { state.ms = Date.now() - start })
   return state
 }
