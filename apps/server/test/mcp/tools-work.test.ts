@@ -117,3 +117,22 @@ describe('proje ve iş araçları', () => {
     ])
   })
 })
+
+describe('iş-spec bağı güncelleme kuralı', () => {
+  it('AC-3: update_issue ile bağlı işin bağı kaldırılamaz; her ret denetlenir, token çalışmaya devam eder', async () => {
+    m = await mcpEnv()
+    const p = await m.project('SR')
+    const { spec } = await m.spec(p.id, 1)
+    const i = await m.issue(p.id, { specRef: spec.id })
+    const a = await m.agent('dev-a', ALL_SCOPES)
+    const c = await m.client(a.token)
+    for (let n = 1; n <= 5; n++) {
+      const r = await call(c, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { specRef: null } })
+      expect(r.s, r.text).toMatchObject({ code: 'rule_violation', status: 409, subcode: 'spec_unsigned' })
+    }
+    expect(m.env.auditRows("action='updateIssue' AND result='denied' AND actor_id='dev-a'")).toHaveLength(5)
+    const after = await call(c, 'get_issue', { idOrKey: i.id })
+    expect(after.isError, after.text).toBe(false)
+    expect((await m.ceo('GET', `/issues/${i.id}`)).json()).toMatchObject({ specRef: spec.key, rowVersion: 1 })
+  })
+})
