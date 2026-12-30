@@ -109,11 +109,11 @@ const cap = (s: string | null, n = 300): string | null => (s === null ? null : s
 
 /** Denetim farkı kesilse de kalan alan. */
 const AUDIT_KEEP = ['verifyCmd']
-const auditValue = (v: unknown): unknown => {
-  const s = JSON.stringify(v)
-  return Array.isArray(v) && s.length > 200 ? { count: v.length, sha256: sha256Hex(s) } : v
-}
-/** Denetim: yalnız değişen görev alt alanları; doğrulama komutu üst düzeyde, uzun listeler sayı ve özet. */
+const summarise = (v: unknown): unknown => (Array.isArray(v) ? { count: v.length, sha256: sha256Hex(JSON.stringify(v)) } : v)
+/** Fark sınırını aşan tarafta görev listeleri sayı ve özet olur. */
+const compactTask = (side: Record<string, unknown>): Record<string, unknown> =>
+  side.task ? { ...side, task: Object.fromEntries(Object.entries(side.task as Record<string, unknown>).map(([k, v]) => [k, summarise(v)])) } : side
+/** Denetim: yalnız değişen görev alt alanları; doğrulama komutu üst düzeyde. */
 function auditTask(from: IssueTask | undefined, to: IssueTask | undefined): { before: Record<string, unknown>; after: Record<string, unknown> } {
   const before: Record<string, unknown> = {}
   const after: Record<string, unknown> = {}
@@ -126,8 +126,8 @@ function auditTask(from: IssueTask | undefined, to: IssueTask | undefined): { be
       before.verifyCmd = x
       after.verifyCmd = y
     } else {
-      b[k] = auditValue(x)
-      a[k] = auditValue(y)
+      b[k] = x
+      a[k] = y
     }
   }
   if (Object.keys(a).length) {
@@ -312,7 +312,7 @@ export class IssueService {
         action: 'createIssue',
         recordType: 'issue',
         recordId: id,
-        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body), ...auditTask(undefined, task).after }, AUDIT_KEEP),
+        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body), ...auditTask(undefined, task).after }, AUDIT_KEEP, compactTask),
         summary: `İş oluşturuldu: ${row.key}${plan.status !== wantedSlug ? ' (spec imzası bekliyor, blocked)' : ''}`,
         ...(blockedBy.length ? { payload: { blockedBy } } : {}),
       })
@@ -516,7 +516,7 @@ export class IssueService {
       names.push('addDependsOn' as keyof Fields)
       after.addDependsOn = added.join(',')
     }
-    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after, AUDIT_KEEP), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef, ...startedOver } })
+    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after, AUDIT_KEEP, compactTask), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef, ...startedOver } })
     return { row, body: await mapper.detail(row), changed: names }
   }
 

@@ -23,4 +23,4 @@
 - bağımlılık kilidi kuralları, dört alt kod ve görev alanı, `openDependencies`, `f.locked` sözleşme alanları eklendi
 - açık bağımlılığı olan işi ajan başlatamaz; ilişki eklemede döngü denetlenir; işlere görev alanları eklendi (migration 4100)
 - MCP `update_issue` yaması `addDependsOn` alır; `get_issue` `openDependencies` ve `untrusted.task` döner
-- iş denetim satırı görev alanında yalnız değişen alt alanları tutar ve doğrulama komutunun eski ve yeni değerini her zaman taşır; müşteri görünümü akışı ilişki ve görev satırlarını içermez; okunamayan saklı görevi yalnız CEO değiştirir
+- iş denetim satırı görev alanında yalnız değişen alt alanları tutar ve doğrulama komutunun eski ve yeni değerini taşır (saklı görev okunamıyorsa eski komut bilinmez), görev listelerini tam yazar ve yalnız kayıt tarafı 4 KB sınırını aşarsa listeleri sayı ve özete indirir; müşteri görünümü akışı ilişki ve görev satırlarını içermez; okunamayan saklı görevi yalnız CEO değiştirir

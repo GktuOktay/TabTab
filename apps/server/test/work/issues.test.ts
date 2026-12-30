@@ -1123,7 +1123,8 @@ describe('spec-0043 görev alanları', () => {
 
     const created = await a.req('POST', '/issues', { body: { projectId: p.id, title: 'ajan işi', task: { verifyCmd: 'npm run ilk', ...big } }, headers: { 'idempotency-key': idemKey() } })
     expect(created.statusCode, created.body).toBe(201)
-    expect(sides('createIssue').after).toMatchObject({ verifyCmd: 'npm run ilk', title: 'ajan işi', task: { fileOwnership: { count: 20, sha256: expect.any(String) } } })
+    expect(sides('createIssue').after).toMatchObject({ verifyCmd: 'npm run ilk', title: 'ajan işi', task: { fileOwnership: { count: 20, sha256: expect.any(String) }, checklist: { count: 20 } } })
+    expect(sides('createIssue').after).not.toHaveProperty('truncated')
 
     const id = body(created).id as string
     const stateId = state(p, 'todo')
@@ -1140,6 +1141,35 @@ describe('spec-0043 görev alanları', () => {
     const over = await send(id, { title: '\ud800'.repeat(200), task: { verifyCmd: long } })
     expect(over.statusCode, over.body).toBe(200)
     expect(sides('updateIssue').after).toMatchObject({ truncated: true, verifyCmd: long })
+  })
+
+  it('AC-11: denetim satırı görev listelerini tam yazar; yalnız 4 KB sınırını aşan tarafta sayı ve özet olur', async () => {
+    const { p, a } = await lockEnv()
+    const mid = ['a'.repeat(250), 'b'.repeat(40)]
+    const next = ['c'.repeat(250)]
+    const big = Array.from({ length: 20 }, (_, n) => `${n}`.padEnd(250, 'd'))
+    const summary = { count: 20, sha256: expect.any(String) }
+    const last = (action: string) => {
+      const r = w.env.auditRows(`action='${action}' AND result='ok'`).at(-1)!
+      return { before: JSON.parse(r.before ?? 'null') as Row, after: JSON.parse(r.after ?? 'null') as Row }
+    }
+    const created = await a.req('POST', '/issues', { body: { projectId: p.id, title: 'ajan işi', task: { fileOwnership: mid } }, headers: { 'idempotency-key': idemKey() } })
+    expect(created.statusCode, created.body).toBe(201)
+    expect(last('createIssue').after.task).toEqual({ fileOwnership: mid })
+
+    const id = body(created).id as string
+    const send = async (task: Row) => {
+      const r = await a.req('PATCH', `/issues/${id}`, { body: { task }, headers: { 'if-match': await etag({ id }) } })
+      expect(r.statusCode, r.body).toBe(200)
+      const sides = last('updateIssue')
+      return [sides.before.task, sides.after.task]
+    }
+    expect(await send({ fileOwnership: next })).toEqual([{ fileOwnership: mid }, { fileOwnership: next }])
+    expect(await send({ fileOwnership: null })).toEqual([{ fileOwnership: next }, { fileOwnership: null }])
+    expect(await send({ fileOwnership: ['x'] })).toEqual([{ fileOwnership: null }, { fileOwnership: ['x'] }])
+    expect(await send({ fileOwnership: big })).toEqual([{ fileOwnership: ['x'] }, { fileOwnership: summary }])
+    expect(await send({ fileOwnership: mid })).toEqual([{ fileOwnership: summary }, { fileOwnership: mid }])
+    expect(last('updateIssue').before).not.toHaveProperty('truncated')
   })
 
   it('AC-11: dolu verifyCmd\'i yalnız CEO ve işi açan ajan değiştirir', async () => {
