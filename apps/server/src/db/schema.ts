@@ -85,7 +85,20 @@ export const agent = sqliteTable('agent', {
   displayName: text('display_name').notNull(),
   createdAt: text('created_at').notNull(),
   pausedAt: text('paused_at'),
+  dailyRequestLimit: integer('daily_request_limit'),
+  dailyWriteLimit: integer('daily_write_limit'),
 })
+
+export const agentUsageDay = sqliteTable(
+  'agent_usage_day',
+  {
+    agentId: text('agent_id').notNull().references(() => agent.id),
+    day: text('day').notNull(),
+    requests: integer('requests').notNull().default(0),
+    writes: integer('writes').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.day] })],
+)
 
 export const agentToken = sqliteTable(
   'agent_token',
