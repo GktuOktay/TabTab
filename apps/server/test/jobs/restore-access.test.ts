@@ -609,7 +609,7 @@ describe('spec 0024: bildirim, denetim, sızıntı (AC-11)', () => {
     const passwordHash = (w.env.db.prepare('SELECT password_hash h FROM ceo_user').get() as { h: string }).h
     await w.backup()
     const r = await w.restore({ anchorsDir: join(w.env.dir, 'yok') })
-    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', recoveryState: 'none', webhooksCleared: 1, rulesKept: 0, rulesUnverified: false }
+    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', recoveryState: 'none', webhooksCleared: 1, rulesKept: 0, rulesUnverified: false, specSourcesReset: 0 }
     // Eski veritabanı sağlam ama doğrulanmamış: kurallar okundu, yine de "doğrulanamadı".
     expect(r.access).toEqual({ ...access, rulesUnverified: true })
     expect(row(w.env.path, "SELECT COUNT(*) c FROM agent_token WHERE paused_reason = 'restore_unproven'")).toEqual({ c: 2 })
@@ -701,5 +701,55 @@ describe('spec 0029: runner verisi olan eski veritabanı (AC-11)', () => {
     // Tablolar dokunulmadan kalır.
     expect(row(w.env.path, "SELECT value FROM runner_setting WHERE key = 'enabled'")).toEqual({ value: 'true' })
     await opens(w)
+  })
+})
+
+describe('spec-0046 AC-12: geri yüklemede spec imza kaynağı', () => {
+  const SOURCE = 'SELECT spec_signature_source s FROM project WHERE id = ?'
+  const addProject = (path: string, id: string, code: string): void => run(path, "INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES (?, ?, 'x', '2026-11-01', '2026-12-01', ?, ?)", id, code, PAST, PAST)
+  const setSource = (path: string, id: string, source: 'tabtab' | 'git'): void => run(path, 'UPDATE project SET spec_signature_source = ? WHERE id = ?', source, id)
+  const audited = (path: string): unknown => (JSON.parse(row(path, "SELECT payload_json p FROM audit_event WHERE action = 'restore'")!.p as string) as { access: { specSourcesReset: number } }).access.specSourcesReset
+  const gitBackup = async () => {
+    const w = await world()
+    addProject(w.env.path, 'p1', 'AA')
+    addProject(w.env.path, 'p2', 'BB')
+    setSource(w.env.path, 'p1', 'git')
+    setSource(w.env.path, 'p2', 'git')
+    await w.backup()
+    return w
+  }
+  const sources = (path: string): unknown[] => ['p1', 'p2'].map((id) => row(path, SOURCE, id)!.s)
+
+  it('tabtab\'a dönülmüş proje tabtab kalır, iki tarafta da git olan git kalır; sayı özette ve denetimde yazar, onay kartı açılmaz', async () => {
+    const w = await gitBackup()
+    setSource(w.env.path, 'p1', 'tabtab')
+    const r = await w.restore()
+    expect(sources(w.env.path)).toEqual(['tabtab', 'git'])
+    expect(r.access).toMatchObject({ verified: true, specSourcesReset: 1 })
+    expect(audited(w.env.path)).toBe(1)
+    expect(row(w.env.path, 'SELECT COUNT(*) c FROM approval')).toEqual({ c: 0 })
+  })
+
+  it.each([
+    ['doğrulanmamış', (w: World) => ({ anchorsDir: join(w.env.dir, 'yok') })],
+    ['açılamayan', (w: World) => void garble(w.env.path)],
+    ['sütunu olmayan', (w: World) => void sql(w.env.path, (db) => db.exec('DROP TRIGGER f1_issue_start_guard_insert; DROP TRIGGER f1_issue_start_guard_update; ALTER TABLE project DROP COLUMN spec_signature_source'))],
+    ['olmayan', (w: World) => void remove(w.env.path)],
+  ])('şu anki veritabanı %s ise her proje tabtab olur', async (_n, spoil) => {
+    const w = await gitBackup()
+    w.env.db.close()
+    const over = spoil(w) ?? {}
+    const r = await w.restore(over)
+    expect(sources(w.env.path)).toEqual(['tabtab', 'tabtab'])
+    expect(r.access).toMatchObject({ specSourcesReset: 2 })
+    expect(audited(w.env.path)).toBe(2)
+  })
+
+  it('şu anki veritabanında bulunmayan proje tabtab olur', async () => {
+    const w = await gitBackup()
+    run(w.env.path, "DELETE FROM project WHERE id = 'p2'")
+    const r = await w.restore()
+    expect(sources(w.env.path)).toEqual(['git', 'tabtab'])
+    expect(r.access).toMatchObject({ verified: true, specSourcesReset: 1 })
   })
 })
