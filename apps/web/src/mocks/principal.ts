@@ -1,9 +1,8 @@
 /** Mock oturum kimlikleri. Gerçek Principal'ı kimlik doğrulama katmanı üretir (sunucuda token'dan); mock bunu taklit eder. */
-import type { GateName, Principal, Scope } from '@tabtab/domain'
+import { WORKER_AGENT_SCOPES, type GateName, type Principal, type Scope } from '@tabtab/domain'
 
 export const CEO: Principal = { kind: 'ceo' }
 
-const BASE_SCOPES: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals']
 const GATES: GateName[] = ['spec-critic', 'appsec', 'architecture-board']
 
 /**
@@ -17,7 +16,7 @@ export function mockAgent(agentId: string, opts: { scopes?: Scope[]; projects?: 
     kind: 'agent',
     agentId,
     tokenId: opts.tokenId ?? `tok-${agentId}`,
-    scopes: opts.scopes ?? [...BASE_SCOPES, ...(own ? [`gate:${own}` as Scope] : [])],
+    scopes: opts.scopes ?? [...WORKER_AGENT_SCOPES, ...(own ? [`gate:${own}` as Scope] : [])],
     projects: opts.projects ?? '*',
     via: 'mcp',
   }

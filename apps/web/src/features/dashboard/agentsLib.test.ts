@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CLAUDE_SCOPES } from '../setup/AgentPanel.lib'
+import { WORKER_AGENT_SCOPES } from '@tabtab/domain'
 import { COPY, t } from './copy'
 import { SCOPES, tokenFieldError } from './agentsLib'
 
@@ -8,9 +8,9 @@ describe('spec-0011 AC-1 (web): write:projects kapsamı', () => {
     expect(SCOPES.find((s) => s.value === 'write:projects')?.label).toBe(t('agents.token.scope.projects.label'))
     expect(COPY['agents.token.scope.projects.label']).toBe('Proje açma')
   })
-  it('DEFAULT_CLAUDE_SCOPES write:projects ve gate:* içermez', () => {
-    expect(DEFAULT_CLAUDE_SCOPES).not.toContain('write:projects')
-    expect(DEFAULT_CLAUDE_SCOPES.some((s) => s.startsWith('gate:'))).toBe(false)
+  it('WORKER_AGENT_SCOPES write:projects ve gate:* içermez', () => {
+    expect(WORKER_AGENT_SCOPES).not.toContain('write:projects')
+    expect(WORKER_AGENT_SCOPES.some((s) => s.startsWith('gate:'))).toBe(false)
   })
 })
 
@@ -28,7 +28,7 @@ describe('tokenFieldError: 422 alan eşlemesi', () => {
 })
 
 describe('A-6: mock token oluşturma sunucu kuralıyla 422 döner', () => {
-  it('write:projects + proje listesi -> scopes; > 90 gün -> ttlDays; geçerli -> ok; AGENT_ACTIONS agentCreateProject içerir, BASE_SCOPES write:projects içermez', async () => {
+  it('write:projects + proje listesi -> scopes; > 90 gün -> ttlDays; geçerli -> ok; AGENT_ACTIONS agentCreateProject içerir, çalışan şablonu write:projects içermez', async () => {
     const { createMockRepo } = await import('../../repo/mock')
     const { AGENT_ACTIONS } = await import('../../mocks/store')
     const { mockAgent } = await import('../../mocks/principal')

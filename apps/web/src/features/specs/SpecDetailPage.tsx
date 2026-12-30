@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, PenLine, ShieldAlert } from 'lucide-react'
+import { AGENCY_GATE_AGENT_ID } from '@tabtab/domain'
 import { ArchiveBanner } from '../dashboard/archiveGuard'
 import { useArchivedGuard } from '../dashboard/archiveGuardState'
 import { t } from '../dashboard/copy'
@@ -102,6 +103,7 @@ export function SpecDetailPage() {
                 {w && <small className="subtle" title={`token ${w.tokenId}`}>{w.agent ?? 'ajan'} · {w.prefix}</small>}
                 {w?.shared && <Lozenge tone="warn">Aynı token (KR-1)</Lozenge>}
                 <Lozenge tone={GATE_STATUS[g.status].tone}>{GATE_STATUS[g.status].label}</Lozenge>
+                {w?.agent && w.agent !== AGENCY_GATE_AGENT_ID && <Lozenge tone="warn">Eski kapı yetkisiyle yazıldı</Lozenge>}
               </span>
             </div>
           )

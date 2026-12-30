@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Plug, TriangleAlert } from 'lucide-react'
-import type { Scope } from '@tabtab/domain'
+import { AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type Scope } from '@tabtab/domain'
 import { useAgentAccounts, useAllProjects } from '../../data'
 import { Button, Checkbox, Radio, Select } from '../../ui'
 import { SCOPES, TTL_OPTIONS, TTL_WIZARD, tokenFieldError } from '../dashboard/agentsLib'
 import { t, type CopyKey } from '../dashboard/copy'
 import { CopyBlock, StepFrame, type Ctx } from './panels'
-import { AGENCY_GATE_DEFAULT_SCOPES, AGENCY_GATE_TTL_DAYS, DEFAULT_CLAUDE_SCOPES, agencyGateExpiry, connectErrorText, type ConnectRole } from './AgentPanel.lib'
+import { AGENCY_GATE_TTL_DAYS, agencyGateExpiry, connectErrorText, type ConnectRole } from './AgentPanel.lib'
 import type { ClaudeConnectT } from './setupApi'
 
 const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
@@ -20,7 +20,7 @@ const MAX_REWATCH = 5
  */
 export function AgentPanel({ ctx }: { ctx: Ctx }) {
   const projects = useAllProjects().data
-  const [scopes, setScopes] = useState<Scope[]>(DEFAULT_CLAUDE_SCOPES)
+  const [scopes, setScopes] = useState<Scope[]>(() => [...WORKER_AGENT_SCOPES])
   const [allProjects, setAllProjects] = useState(true)
   const [picked, setPicked] = useState<string[]>([])
   const [ttl, setTtl] = useState(String(TTL_WIZARD))
@@ -38,7 +38,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
   const gateTokens = (accounts.find((a) => a.id === 'agency-gate')?.tokens ?? []).filter((t) => t.revokedAt === null)
   const days = gate ? AGENCY_GATE_TTL_DAYS : Number(ttl)
   const customOk = gate || (scopes.length > 0 && (allProjects || picked.length > 0))
-  const summary = gate ? `Tüm projeler · ${days} gün geçerli · ${AGENCY_GATE_DEFAULT_SCOPES.length} izin` : `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
+  const summary = gate ? `Tüm projeler · ${days} gün geçerli · ${AGENCY_GATE_SCOPES.length} izin` : `${allProjects ? 'Tüm projeler' : `${picked.length} proje`} · ${days === 365 ? '1 yıl' : `${days} gün`} geçerli · ${scopes.length} izin`
 
   useEffect(() => () => stop.current?.(), [])
 
@@ -57,7 +57,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
     setFormErr('')
     setFieldErr(null)
     setMaking(true)
-    const r = await ctx.api.claudeConnect(gate ? { role, scopes: AGENCY_GATE_DEFAULT_SCOPES, projects: '*', ttlDays: AGENCY_GATE_TTL_DAYS } : { scopes, projects: allProjects ? '*' : picked, ttlDays: days })
+    const r = await ctx.api.claudeConnect(gate ? { role, scopes: [...AGENCY_GATE_SCOPES], projects: '*', ttlDays: AGENCY_GATE_TTL_DAYS } : { scopes, projects: allProjects ? '*' : picked, ttlDays: days })
     setMaking(false)
     if (!r.ok) {
       const fe = gate ? null : tokenFieldError(r, scopes)
@@ -90,7 +90,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
           {gate ? (
             <fieldset className="qa-opts">
               <legend className="qa-legend">İzinler (sabit)</legend>
-              {SCOPES.filter((s) => AGENCY_GATE_DEFAULT_SCOPES.includes(s.value)).map((s) => <Checkbox key={s.value} label={s.label} checked disabled onChange={() => undefined} />)}
+              {SCOPES.filter((s) => AGENCY_GATE_SCOPES.includes(s.value)).map((s) => <Checkbox key={s.value} label={s.label} checked disabled onChange={() => undefined} />)}
               <p className="subtle small">Süre {AGENCY_GATE_TTL_DAYS} gün, tüm projeler. Eski anahtar, kurulum onaylanınca iptal edilir.</p>
             </fieldset>
           ) : (

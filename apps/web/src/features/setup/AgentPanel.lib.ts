@@ -1,13 +1,7 @@
-import type { Scope } from '@tabtab/domain'
-import { SCOPES } from '../dashboard/agentsLib'
 
-/** Claude için varsayılan kapsamlar: okuma + tüm yazmalar (kapı kapsamları değil: onlar inceleme ajanlarına aittir; `write:projects` da değil: açıkça verilir, spec-0011 AC-1). */
-export const DEFAULT_CLAUDE_SCOPES: Scope[] = SCOPES.filter((s) => !s.value.startsWith('gate:') && s.value !== 'write:projects').map((s) => s.value)
 export const CLAUDE_AGENT_ID = 'claude-code'
 
 export type ConnectRole = 'claude-code' | 'agency-gate'
-/** `agency-gate` izinleri (sabit liste, REQ-2): kapı izinleri ve `read` kapalı, değiştirilemez. */
-export const AGENCY_GATE_DEFAULT_SCOPES: Scope[] = ['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
 export const AGENCY_GATE_TTL_DAYS = 90
 export const AGENCY_GATE_WARN_DAYS = 14
 

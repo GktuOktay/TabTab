@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, KeyRound, ShieldAlert } from 'lucide-react'
-import type { Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type Scope } from '@tabtab/domain'
 import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '../../data'
 import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag, LoadingState } from '../../ui'
 import { fullDate } from '../../mocks/format'
-import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, tokenFieldError, tokenState } from './agentsLib'
+import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, isLegacyGateToken, tokenFieldError, tokenState } from './agentsLib'
 import { t, type CopyKey } from './copy'
 import './dashboard.css'
 
@@ -110,6 +110,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
           <tbody>
             {agent.tokens.map((t) => {
               const st = tokenState(t)
+              const legacy = isLegacyGateToken(agent.id, t)
               return (
                 <tr key={t.id}>
                   <td><code>{t.prefix}…</code></td>
@@ -117,9 +118,13 @@ function TokenList({ agent }: { agent: AgentAccount }) {
                   <td>{t.projects === '*' ? 'Tümü' : t.projects.length}</td>
                   <td>{fullDate(t.expiresAt)}</td>
                   <td>{t.lastUsedAt ? fullDate(t.lastUsedAt) : '-'}</td>
-                  <td><Lozenge tone={st.tone}>{st.label}</Lozenge></td>
                   <td>
-                    {!t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
+                    <Lozenge tone={st.tone}>{st.label}</Lozenge>
+                    {legacy && <> <Lozenge tone="warn">Eski kapı yetkisi</Lozenge></>}
+                  </td>
+                  <td>
+                    {legacy && t.pausedAt && <Button size="sm" disabled aria-label={`${t.prefix} yeniden etkinleştir`} aria-describedby={`tk-legacy-${t.id}`}>Yeniden etkinleştir</Button>}
+                    {!legacy && !t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
                     {st.label === 'Etkin' && <Button size="sm" variant="danger" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
                     {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`${t.prefix} iptal et`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
                   </td>
@@ -129,6 +134,12 @@ function TokenList({ agent }: { agent: AgentAccount }) {
           </tbody>
         </table>
       </div>
+      {agent.tokens.filter((t) => isLegacyGateToken(agent.id, t)).map((t) => (
+        <p key={t.id} id={`tk-legacy-${t.id}`} className="sp-note">
+          <code>{t.prefix}…</code>{' '}
+          <span>{t.pausedAt ? 'Eski kapı yetkili token yeniden açılamaz. İptal edin ya da yeni token açın.' : 'Kapı yetkisi, token açılışından 90 gün sonra biter. Gerekmiyorsa iptal edin.'}</span>
+        </p>
+      ))}
       <Modal
         open={!!pausing}
         onClose={() => setPausing(null)}
@@ -172,8 +183,16 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [fieldErr, setFieldErr] = useState<{ field: 'scopes' | 'ttlDays'; key: CopyKey } | null>(null)
+  const [scopesErr, setScopesErr] = useState('')
   const [issued, setIssued] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+
+  const gateAgent = agent.id === AGENCY_GATE_AGENT_ID
+  const applyTemplate = () => {
+    setScopes([...(gateAgent ? AGENCY_GATE_SCOPES : WORKER_AGENT_SCOPES)])
+    setScopesErr('')
+    setFieldErr(null)
+  }
 
   const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const days = Number(ttl)
@@ -183,11 +202,14 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
     setBusy(true)
     setError('')
     setFieldErr(null)
+    setScopesErr('')
     const r = await createToken(agent.id, { scopes, projects: all ? '*' : picked, ttlDays: days })
     setBusy(false)
     if (!r.ok) {
-      const fe = tokenFieldError(r, scopes)
+      // "Proje açma" metni kapı ajanına uymaz: onda bu kapsam hiç verilmez.
+      const fe = gateAgent ? null : tokenFieldError(r, scopes)
       if (fe) return setFieldErr(fe)
+      if (r.status === 422 && r.fields?.includes('scopes')) return setScopesErr(r.reason)
       return setError(r.reason)
     }
     setIssued(r.data.token)
@@ -231,14 +253,15 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
       footer={
         <>
           <Button variant="subtle" onClick={onClose} disabled={busy}>Vazgeç</Button>
-          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error || fieldErr ? 'Yeniden dene' : 'Oluştur'}</Button>
+          <Button variant="primary" loading={busy} disabled={!valid} onClick={() => void submit()}>{error || fieldErr || scopesErr ? 'Yeniden dene' : 'Oluştur'}</Button>
         </>
       }
     >
       <div className="u-display-grid_gap-12">
-        <fieldset className="qa-opts">
+        <div><Button size="sm" onClick={applyTemplate}>{gateAgent ? 'Kapı ajanı şablonu' : 'Çalışan ajan şablonu'}</Button></div>
+        <fieldset className="qa-opts" aria-describedby={scopesErr ? 'tk-scopes-err' : undefined}>
           <legend className="qa-legend">Kapsam</legend>
-          {SCOPES.map((s) =>
+          {SCOPES.filter((s) => gateAgent || !s.value.startsWith('gate:')).map((s) =>
             s.value === 'write:projects' ? (
               <div key={s.value}>
                 <Checkbox
@@ -254,6 +277,8 @@ export function TokenModal({ agent, onClose, onIssued }: { agent: AgentAccount; 
               <Checkbox key={s.value} label={s.label} checked={scopes.includes(s.value)} onChange={() => setScopes((cur) => toggle(cur, s.value))} />
             ),
           )}
+          <p className="subtle u-margin-0">{gateAgent ? 'İş ve soru açar, yalnız kendi açtıklarını düzeltir.' : 'Kapı yetkileri yalnız agency-gate kimliğine verilir.'}</p>
+          {scopesErr && <p id="tk-scopes-err" className="qa-error" role="alert">{scopesErr}</p>}
         </fieldset>
         <fieldset className="qa-opts">
           <legend className="qa-legend">Projeler</legend>
