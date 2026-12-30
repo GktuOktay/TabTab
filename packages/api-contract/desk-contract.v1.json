@@ -182,7 +182,7 @@
     {
       "name": "ask_question",
       "title": "Ask the CEO a question",
-      "description": "Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. Always pass the choices in `options`, never only in the body text; the CEO panel offers only `options`. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow. relatedTo (issue, spec or diagram key/id of the same project) links the question to the work it belongs to: ALWAYS set it when the question comes from an issue/spec, because the CEO answer is then processed in the same conversation (session) as that work instead of a new context.",
+      "description": "Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. Always pass the choices in `options`, never only in the body text; the CEO panel offers only `options`. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow. relatedTo (issue, spec or diagram key/id of the same project) links the question to the work it belongs to: ALWAYS set it when the question comes from an issue/spec, because the CEO answer is then processed in the same conversation (session) as that work instead of a new context. warnings lists unmet question rules; in reject mode such a question is refused.",
       "readOnly": false,
       "inputSchema": {
         "type": "object",
@@ -376,6 +376,20 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "recommendation_missing",
+                "source_missing",
+                "rollback_missing",
+                "options_missing",
+                "question_multiple",
+                "question_too_long"
+              ]
+            }
           }
         },
         "required": [
@@ -8958,5 +8972,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "150cab2177d86d376fec8f94d5ee0b926a84c3723b878b7f9d0dd5608851c993"
+  "sha256": "0f80a592035ca6dad04af2d32620cd198dfea6f6909916bdd6a01ec954131035"
 }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { body, etagOf, type Json } from '../records/env.js'
 import { ZipReader } from '../../src/transfer/zip.js'
 import { INSTANCE_GROUP } from '../../src/transfer/importer.js'
-import { ACTOR, exportTo, pair, seed, snapshot, type Pair, type Seed } from './fixture.js'
+import { ACTOR, exportTo, pair, rezip, seed, sha, snapshot, type Pair, type Seed } from './fixture.js'
 
 let p: Pair
 afterEach(async () => p?.close())
@@ -245,5 +245,36 @@ describe('taşıma paketi: gidiş-dönüş (spec-0008)', { timeout: 180_000 }, (
     const row = p.dst.env.db.prepare('SELECT created_by FROM project WHERE id = ?').get(s.project.id as string) as { created_by: string }
     expect(row.created_by).toBe('claude-code')
     expect(p.dst.env.db.prepare("SELECT COUNT(*) AS n FROM approval_policy WHERE kind = 'agent_project_create'").get()).toMatchObject({ n: 0 })
+  })
+})
+
+describe('spec-0042 AC-9: geri dönüş maliyeti pakette', { timeout: 180_000 }, () => {
+  it('korunur; sütunu olmayan eski paket boş değerle alınır; question_rules pakette yoktur', async () => {
+    p = await pair()
+    const s = await seed(p.src)
+    const pid = s.project.id as string
+    p.src.env.db.prepare("UPDATE question SET rollback_cost = 'örnek maliyet' WHERE project_id = ?").run(pid)
+    const costs = (): unknown[] => p.dst.env.db.prepare('SELECT DISTINCT rollback_cost AS c FROM question WHERE project_id = ?').all(pid)
+    const path = await exportTo(p.src, p.dir, [pid])
+
+    const zip = await ZipReader.open(path)
+    const data = Buffer.from((await zip.read('records/question.jsonl')).toString('utf8').replace(/,"rollback_cost":"örnek maliyet"|"rollback_cost":"örnek maliyet",/g, ''))
+    expect(data.toString()).not.toContain('rollback_cost')
+    const manifest = JSON.parse((await zip.read('manifest.json')).toString('utf8')) as { entries: Record<string, { sha256: string; size: number }> }
+    for (const name of Object.keys(manifest.entries)) if (name.endsWith('.jsonl')) expect((await zip.read(name)).toString('utf8'), name).not.toContain('question_rules')
+    manifest.entries['records/question.jsonl'] = { sha256: sha(data), size: data.length }
+    const old = await rezip(path, `${p.dir}/old.tabtab`, (name) => (name === 'manifest.json' ? Buffer.from(JSON.stringify(manifest)) : name === 'records/question.jsonl' ? data : undefined))
+
+    const legacy = await apply(old, [], { dryRun: false, confirmMerge: false })
+    expect(legacy.res.filter((r) => r.status === 'failed'), JSON.stringify(legacy.res)).toEqual([])
+    expect(costs()).toEqual([{ c: null }])
+
+    await p.close()
+    p = await pair()
+    const again = await seed(p.src)
+    p.src.env.db.prepare("UPDATE question SET rollback_cost = 'örnek maliyet'").run()
+    const res = await apply(await exportTo(p.src, p.dir, [again.project.id as string]), [], { dryRun: false, confirmMerge: false })
+    expect(res.res.filter((r) => r.status === 'failed'), JSON.stringify(res.res)).toEqual([])
+    expect(p.dst.env.db.prepare('SELECT DISTINCT rollback_cost AS c FROM question WHERE project_id = ?').all(again.project.id)).toEqual([{ c: 'örnek maliyet' }])
   })
 })

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "toolCount": 69,
-  "sha256": "d4ea41d253c91148ab79c5562e6266b2557f80880d30758c9247bb16aae66677",
-  "totalSchemaBytes": 125999,
+  "sha256": "15729af4c5413f074ce99127c6150aa14530f4137b7a4f390e64bd46bdacb7c4",
+  "totalSchemaBytes": 126261,
   "tools": [
     {
       "name": "ack_answers",
@@ -20,7 +20,7 @@
       "name": "ask_question",
       "readOnly": false,
       "inputSchemaSha": "7b718ef4902aba2b73658db0fbc92d12ef102331f5196e1bb9bfadb06daa2521",
-      "schemaBytes": 3816
+      "schemaBytes": 4078
     },
     {
       "name": "attach_penpot_link",

@@ -309,6 +309,13 @@
       "when": 1763439010000,
       "tag": "3900_agent_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 4000,
+      "version": "6",
+      "when": 1763439011000,
+      "tag": "4000_question_rules",
+      "breakpoints": true
     }
   ]
 }
