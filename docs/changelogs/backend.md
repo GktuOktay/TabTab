@@ -16,3 +16,5 @@
 - günlük ajan sayaçları 90 gün sonra temizlenir; yedekten dönüşte günlük sınırın sıkısı ve bugünün sayacının büyüğü korunur
 - ajan başına günlük yazma sayımı ve sınır dolunca 429 yanıtı eklendi
 - ajan günlük sınırları CEO oturumundan düzenlenir; yüzde 80 ve dolunca bildirim üretilir; ajan görünümü son 7 günün kullanımını verir
+- soru kuralı işlevi, `rollbackCost` ve `questionRules` sözleşme alanları, altı alt kod ve masa sözleşmesi 1.1 eklendi
+- ajan başına soru kuralı kipi (`warn`/`reject`) ve sorularda geri dönüş maliyeti eklendi; migration 4000 sonrası eski sürüm aynı veriyle açılmaz
