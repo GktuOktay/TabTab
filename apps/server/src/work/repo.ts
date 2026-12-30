@@ -542,6 +542,12 @@ export class WorkRepo {
     })
   }
 
+  /** Alt ağaç yüksekliği (alt işi yoksa 0, en çok `depth`); süzgeçsiz: kapsam, arşiv ve durum alt işi dışarıda bırakmaz. */
+  async subtreeHeight(issueId: string, depth: number): Promise<number> {
+    const r = (await this.db.get('WITH RECURSIVE t(id, d) AS (SELECT id, 0 FROM issue WHERE id = ? UNION ALL SELECT i.id, t.d + 1 FROM issue i JOIN t ON i.parent_id = t.id WHERE t.d < ?) SELECT MAX(d) AS h FROM t', [issueId, depth])) as { h: number | null }
+    return r.h ?? 0
+  }
+
   /** Alt işler (ebeveyn değişikliğinde döngü ve derinlik için değil, yalnız sayım). */
   async childCount(issueId: string): Promise<number> {
     return (await this.db.get('SELECT COUNT(*) AS c FROM issue WHERE parent_id = ?', [issueId]) as { c: number }).c

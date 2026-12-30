@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { blockRecord, canArchive, canStart, changedFields, checkLabelName, planBulk, planCreateIssue, planModuleSet, planRelation, planSetParent, unsignedBound } from '../src/index.js'
-import { mkIssue, mkSpec } from './fixtures.js'
+import { blockRecord, canArchive, canRebind, canStart, changedFields, checkLabelName, planBulk, planCreateIssue, planModuleSet, planRelation, planSetParent, unsignedBound } from '../src/index.js'
+import type { Issue, Principal } from '../src/index.js'
+import { agent, CEO, mkIssue, mkSpec } from './fixtures.js'
 
 const unsigned = mkSpec({ id: 'spec-0004', key: 'spec-0004', status: 'awaiting_signature', links: { from: [], to: ['sri-1'] } })
 const signed = mkSpec({ id: 'spec-0003', key: 'spec-0003', status: 'signed' })
@@ -108,5 +109,71 @@ describe('planModuleSet: modül kümesi (sıralı, ilk öğe birincil)', () => {
     expect(planModuleSet(['x'], ['a', 'b'], 'b')).toEqual(['b', 'a'])
     expect(planModuleSet(['x'], ['a'], 'c')).toEqual(['c', 'a'])
     expect(planModuleSet(['x'], ['a', 'b'], null)).toEqual(['a', 'b'])
+  })
+})
+
+describe('iş-spec bağı güncelleme kuralı', () => {
+  const specC = mkSpec({ id: 'spec-0005', key: 'spec-0005', status: 'review' })
+  const specs = [unsigned, signed, specC]
+  const bot = agent('dev-a')
+  const node = (id: string, parentId: string | null = null, specRef: string | null = null): Issue => mkIssue({ id, key: id.toUpperCase(), parentId, specRef })
+  /** `from` altında `n` adımlık zincir: `z1..zn` (zn, `from`'dan n adım aşağıdadır). */
+  const chain = (from: string, n: number): Issue[] => Array.from({ length: n }, (_, k) => node(`z${k + 1}`, k ? `z${k}` : from))
+  const check = (who: Principal, issues: Issue[], id: string, patch: Partial<Issue>, height = 0) => {
+    const prev = issues.find((x) => x.id === id)!
+    const next = { ...prev, ...patch }
+    return canRebind(who, { specs, issues, issue: prev }, { specs, issues: issues.map((x) => (x.id === id ? next : x)), issue: next }, height)
+  }
+  const denied = { ok: false, status: 409, code: 'rule_violation', sub: 'spec_unsigned' }
+  const own = [node('x', null, 'spec-0004')]
+
+  it('kendi bağı: kaldırma ve değiştirme ajan ve sistem için reddedilir, CEO için serbest', () => {
+    for (const specRef of [null, 'spec-0003', 'spec-0005']) {
+      expect(check(bot, own, 'x', { specRef }), String(specRef)).toMatchObject(denied)
+      expect(check({ kind: 'system', job: 'j' }, own, 'x', { specRef }), String(specRef)).toMatchObject(denied)
+      expect(check(CEO, own, 'x', { specRef }).ok, String(specRef)).toBe(true)
+    }
+    const r = check(bot, own, 'x', { specRef: null })
+    expect(r.ok ? '' : r.reason).toMatch(/X .*spec-0004.*yalnız CEO/)
+  })
+
+  it('devralınan bağ: üst işten ayrılma reddedilir, aynı spec\'i taşıyan üst işe geçiş serbest', () => {
+    const issues = [node('p', null, 'spec-0004'), node('q'), node('r', null, 'spec-0004'), node('x', 'p')]
+    expect(check(bot, issues, 'x', { parentId: null })).toMatchObject(denied)
+    expect(check(bot, issues, 'x', { parentId: 'q' })).toMatchObject(denied)
+    expect(check(bot, issues, 'x', { parentId: 'r' }).ok).toBe(true)
+  })
+
+  it.each([
+    ['en derin alt iş 8 adımda kalır', 1, 4, true],
+    ['en derin alt iş 9 adıma çıkar', 1, 5, false],
+    ['ara alt iş sınır dışına çıkar', 5, 6, false],
+  ] as const)('alt ağaç (yükseklik 3): %s', (_ad, from, to, allowed) => {
+    // `x`, A taşıyıcısı `c`'den `n + 1` adım aşağıdadır (`n` = bağlandığı zincir düğümü).
+    const issues = [node('c', null, 'spec-0004'), ...chain('c', 6), node('x', `z${from}`)]
+    expect(check(bot, issues, 'x', { parentId: `z${to}` }, 3).ok).toBe(allowed)
+  })
+
+  it('imzalı bağ kaldırılabilir; imzası düşen spec bağı kaldırılamaz', () => {
+    expect(check(bot, [node('x', null, 'spec-0003')], 'x', { specRef: null }).ok).toBe(true)
+    expect(check(bot, [node('x', null, 'spec-0005')], 'x', { specRef: null })).toMatchObject(denied)
+  })
+
+  it('aynı spec üst işte de bağlıysa kendi bağı kaldırılabilir', () => {
+    const issues = [node('p', null, 'spec-0004'), node('x', 'p', 'spec-0004')]
+    expect(check(bot, issues, 'x', { specRef: null }).ok).toBe(true)
+    expect(check(bot, [issues[0]!, node('x', 'p')], 'x', { parentId: null })).toMatchObject(denied)
+  })
+
+  it('bağı 8 adım yukarıdan da gelen işte kendi bağı, alt iş varken kaldırılamaz', () => {
+    const issues = [node('g', null, 'spec-0004'), ...chain('g', 7), node('x', 'z7', 'spec-0004')]
+    expect(check(bot, issues, 'x', { specRef: null }, 0).ok).toBe(true)
+    expect(check(bot, issues, 'x', { specRef: null }, 1)).toMatchObject(denied)
+  })
+
+  it('iki bağ: kendi bağı da üst iş de ayrı ayrı korunur', () => {
+    const issues = [node('p', null, 'spec-0005'), node('x', 'p', 'spec-0004')]
+    expect(check(bot, issues, 'x', { specRef: null })).toMatchObject(denied)
+    expect(check(bot, issues, 'x', { parentId: null })).toMatchObject(denied)
   })
 })
