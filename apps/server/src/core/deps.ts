@@ -1,5 +1,6 @@
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
+import type { QuotaService } from '../agents/quota.js'
 import type { AuditService } from '../audit/service.js'
 import type { IdentityService } from '../auth/identity.js'
 import type { SignRegistry } from '../auth/sign.js'
@@ -34,4 +35,6 @@ export interface CoreDeps {
   sign: SignRegistry
   /** B2 (spec-0002): olay dağıtıcısı. */
   events: EventService
+  /** spec-0041: ajan günlük kotası. */
+  quota: QuotaService
 }

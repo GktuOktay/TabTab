@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { META_TTL_MS } from '../../src/penpot/service.js'
 import { parsePenpotUrl } from '../../src/penpot/url.js'
 import { mcpEnv, call, type McpEnv } from '../mcp/env.js'
-import { body, problem, workEnv, type WorkEnv } from '../work/env.js'
+import { body, idemKey, problem, workEnv, type WorkEnv } from '../work/env.js'
 
 // WP-9: Penpot bağlantıları. Gerçek Penpot'a HİÇ gidilmez: tüm API çağrıları sahte fetch'e düşer.
 
@@ -155,6 +155,27 @@ describe('Penpot bağlantısı: REST', () => {
     const i2 = await w.issue(p2.id)
     const r2 = await w.ceo('POST', '/penpot/links', { body: { recordType: 'issue', recordId: i2.id, url: URL_OK } })
     expect(body<{ meta: { hasThumbnail: boolean } }>(r2).meta.hasThumbnail).toBe(false)
+  })
+
+  it('yazma kotası doluyken liste eldeki önbelleği döner ve Penpot’a gitmez; kota varsa yeniler', async () => {
+    const fake = fakePenpot()
+    w = await workEnv(cfg, { penpotFetch: fake.fetch })
+    const p = await w.project('PN')
+    const issue = await w.issue(p.id)
+    expect((await w.ceo('POST', '/penpot/links', { body: { recordType: 'issue', recordId: issue.id, url: URL_OK } })).statusCode).toBe(201)
+    const agent = await w.agent('reader-a', ['read', 'write:issues'])
+    const setLimit = async (dailyWriteLimit: number) => expect((await w!.ceo('PATCH', `/agents/${agent.id}`, { body: { dailyWriteLimit } })).statusCode).toBe(200)
+    await setLimit(1)
+    expect((await agent.req('POST', '/issues', { body: { projectId: p.id, title: 'x' }, headers: { 'idempotency-key': idemKey() } })).statusCode).toBe(201)
+    w.env.clock.set(new Date(w.env.clock.now().getTime() + META_TTL_MS + 1000).toISOString())
+    fake.mode.name = 'Yeni ad'
+    const read = async () => body<{ items: Array<{ meta: { fileName: string; stale: boolean } }> }>(await agent.req('GET', `/penpot/links?recordType=issue&recordId=${issue.id}`)).items[0]!.meta
+    const n = fake.calls.length
+    for (let i = 0; i < 2; i++) expect(await read()).toMatchObject({ fileName: 'Müşteri akışı', stale: true })
+    expect(fake.calls.length).toBe(n)
+    await setLimit(2)
+    expect(await read()).toMatchObject({ fileName: 'Yeni ad', stale: false })
+    expect(fake.calls.length).toBeGreaterThan(n)
   })
 
   it('üst veri önbelleği: aynı dosya için ikinci bağlantı ağa gitmez; süre dolunca yenilenir; yenileme başarısızsa eski gösterilir (stale)', async () => {

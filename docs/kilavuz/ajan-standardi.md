@@ -78,7 +78,7 @@ Kurallar:
 
 ### Günlük kota {#gunluk-kota}
 
-CEO her ajan kimliğine iki günlük sınır koyabilir: istek ve yazma. Gün UTC günüdür ve sayaçlar UTC gece yarısında sıfırlanır. Sınır konmamışsa kota yoktur. Sınırları yalnız CEO belirler. Kota token'a değil ajan kimliğine bağlıdır; yeni token kotayı sıfırlamaz.
+CEO her ajan kimliğine iki günlük sınır koyabilir: istek ve yazma. Gün UTC günüdür ve sayaçlar UTC gece yarısında sıfırlanır. Sınır konmamışsa kota yoktur. Sınırları yalnız CEO belirler. Kota token'a değil ajan kimliğine bağlıdır; yeni token kotayı sıfırlamaz. Yalnız yazma sınırı okumaları ve reddedilen çağrıları sınırlamaz; iki sınırı birlikte koyun.
 
 Kota dolunca yanıt `429 rate_limited` olur. Alt kod hangi kotanın dolduğunu söyler:
 

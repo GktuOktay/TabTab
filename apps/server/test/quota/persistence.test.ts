@@ -181,3 +181,13 @@ describe('yazma sayacı ve yeniden açılış', () => {
     expect(writes()).toEqual({ n: 2 })
   })
 })
+
+describe('ajan silme', () => {
+  it('token’ı olmayan ajan sayaç satırlarıyla birlikte silinir', async () => {
+    m = await recEnv()
+    expect((await m.ceo('POST', '/agents', { body: { id: 'bos-ajan', displayName: 'x' } })).statusCode).toBe(201)
+    m.env.db.prepare("INSERT INTO agent_usage_day (agent_id, day, requests) VALUES ('bos-ajan', '2026-11-18', 1)").run()
+    expect((await m.ceo('DELETE', '/agents/bos-ajan')).statusCode).toBe(204)
+    expect(rows()).toEqual([])
+  })
+})

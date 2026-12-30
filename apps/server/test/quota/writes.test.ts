@@ -95,3 +95,35 @@ describe('sayılmayanlar', () => {
     expect(body(await s.a.req('GET', '/projects'))).toBeDefined()
   }, 20_000)
 })
+
+const limit = async (agentId: string, dailyWriteLimit: number): Promise<void> => {
+  expect((await m.ceo('PATCH', `/agents/${agentId}`, { body: { dailyWriteLimit } })).statusCode).toBe(200)
+}
+
+describe('gün sınırı ve toplu gövde', () => {
+  it('yazma sayacı UTC gece yarısında sıfırdan başlar', async () => {
+    const s = await setup()
+    await limit(s.a.id, 1)
+    m.env.clock.set('2026-11-18T23:59:59.999Z')
+    expect((await create(s.a, s.projectId)).statusCode).toBe(201)
+    expect((await create(s.a, s.projectId)).statusCode).toBe(429)
+    m.env.clock.set('2026-11-19T00:00:00.000Z')
+    expect((await create(s.a, s.projectId)).statusCode).toBe(201)
+    expect(m.env.db.prepare('SELECT day, writes FROM agent_usage_day WHERE agent_id = ? ORDER BY day').all(s.a.id)).toEqual([
+      { day: '2026-11-18', writes: 1 },
+      { day: '2026-11-19', writes: 1 },
+    ])
+  })
+
+  it('tek MCP gövdesindeki iki yazma aracı ayrı sayılır; sınırı aşan reddedilir', async () => {
+    const s = await setup()
+    await limit(s.a.id, 1)
+    const comment = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'comment', arguments: { recordType: 'issue', id: s.issueId, text: `yorum ${id}`, idempotencyKey: idem() } } })
+    const res = await m.raw({ authorization: `Bearer ${s.a.token}` }, [comment(1), comment(2)])
+    const text = await res.text()
+    expect(res.status).toBe(200)
+    expect(text.match(/daily_write_quota/g)?.length).toBeGreaterThan(0)
+    expect(writes(s.a.id)).toBe(1)
+    expect(m.env.db.prepare('SELECT COUNT(*) AS n FROM comment WHERE record_id = ?').get(s.issueId)).toEqual({ n: 1 })
+  })
+})
