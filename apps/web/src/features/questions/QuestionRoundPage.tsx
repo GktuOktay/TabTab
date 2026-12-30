@@ -12,6 +12,7 @@ import { useCarrySearch, useRoundQuestions } from './hooks'
 import { keyNumber, QUESTION_STATUS } from './labels'
 import { NotFound } from './Panels'
 import { Prose } from './Prose'
+import { QuestionMarks } from './QuestionMarks'
 import { AnswerInputs, AnswerValue, ChangeReports } from './typed'
 import { hasInput, initialState, isReady, outgoingOf, stateError, toDraft, type InputState } from './answerInput'
 import './questions.css'
@@ -112,6 +113,7 @@ export function QuestionRoundPage() {
                 </h3>
                 <Lozenge tone={st.tone}>{st.label}</Lozenge>
               </div>
+              <QuestionMarks q={q} />
               {openish(q) ? (
                 <>
                   <Prose text={q.body} hideCode={customerView} />

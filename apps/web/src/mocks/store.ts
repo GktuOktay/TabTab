@@ -443,7 +443,8 @@ const seed = (prefs: NotifPrefs = defaultPrefs()): MockData => scaffoldMissing({
   labels: structuredClone(labels),
   cycles: structuredClone(cycles),
   modules: structuredClone(modules),
-  questions: structuredClone(questions),
+  // spec-0042: bir örnek soruda geri dönüş maliyeti yazılıdır.
+  questions: structuredClone(questions).map((q) => (q.id === 's-16' ? { ...q, rollbackCost: 'Yedek hedefini sonradan taşımak yaklaşık bir gün sürer.' } : q)),
   decisions: structuredClone(decisions),
   specs: structuredClone(specs),
   approvals: structuredClone(approvals),

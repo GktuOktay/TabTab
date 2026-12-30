@@ -53,6 +53,13 @@ export const COPY = {
   'agents.quota.invalid': '1 ile 1.000.000 arasında bir tam sayı girin ya da boş bırakın.',
   'agents.quota.save': 'Kaydet',
   'agents.quota.cancel': 'Vazgeç',
+  // spec-0042 §4: ajan soru kuralları.
+  'agents.rules.label': 'Soru kuralları',
+  'agents.rules.warn': 'Uyar: soru açılır, eksikler işaretlenir',
+  'agents.rules.reject': 'Reddet: eksik soru açılmaz',
+  'agents.rules.help': 'Yalnız bu ajanın yeni soruları etkilenir.',
+  'agents.rules.saved': 'Soru kuralı güncellendi.',
+  'agents.rules.failed': 'Soru kuralı kaydedilemedi. Tekrar deneyin.',
 } as const
 
 export type CopyKey = keyof typeof COPY
