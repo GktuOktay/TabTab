@@ -85,16 +85,38 @@ Her token en az `read` ile başlar. Yazma izni ayrıca verilir.
 | Kapsam | İzin verdiği |
 |---|---|
 | `read` | Okuma ve arama |
-| `write:issues` | İş oluşturma, güncelleme, durum değiştirme, iş özeti yazma |
-| `write:questions` | Soru açma |
+| `write:issues` | İş oluşturma, güncelleme, durum değiştirme, iş özeti yazma (`agency-gate` için [dar liste](#agency-gate-eylemler)) |
+| `write:questions` | Soru açma, netleştirme yanıtlama, soru geri çekme |
 | `write:specs` | Spec açma, revize etme, imzaya sunma |
 | `write:comments` | Yorum yazma |
 | `write:docs` | Belge ve diyagram **önerisi** yazma |
 | `write:approvals` | Onay ve git eylemi isteme |
 | `write:projects` | `create_project_direct` ile doğrudan proje açma (ADR-0010). Hiçbir varsayılan listede yok; CEO token oluştururken açıkça seçer, yalnız tüm projeler (`*`) tokenına verilir. Ajan başına 24 saatte 3 proje; kill switch: onay politikası `agent_project_create` |
-| `gate:spec-critic`, `gate:appsec`, `gate:architecture-board` | Kapı sonucunu yazma (yalnız kapı ajanlarına) |
+| `gate:spec-critic`, `gate:appsec`, `gate:architecture-board` | Kapı sonucunu yazma (yalnız `agency-gate` kimliğine verilir) |
 
-Token yalnız seçili projelerdeki kayıtları görür. Kapı ajanına yazma, yazar ajana kapı kapsamı verme.
+Token yalnız seçili projelerdeki kayıtları görür.
+
+### Kapsam şablonları {#sablonlar}
+
+İki hazır şablon vardır. Ayrıca ayar yapman gerekmez.
+
+| Şablon | Kapsamlar |
+|---|---|
+| Çalışan ajan | `read`, `write:issues`, `write:questions`, `write:specs`, `write:comments`, `write:docs`, `write:approvals` |
+| Kapı ajanı (`agency-gate`) | `read`, `write:comments`, `write:questions`, `write:issues`, `gate:spec-critic`, `gate:appsec`, `gate:architecture-board` |
+
+Çalışan ajan şablonunda kapı kapsamı ve `write:projects` yoktur. `gate:` ile başlayan bir kapsam `agency-gate` dışındaki bir kimlik için istenirse istek `422 validation_failed` alır.
+
+### Eski token'lar {#eski-tokenlar}
+
+Güncelleme var olan token'ları değiştirmez ve iptal etmez.
+
+- Daha önce açılmış bir `agency-gate` token'ı `write:issues` ve `write:questions` yetkisini kendiliğinden almaz. Almak için [yeniden bağlan](#agency-gate-yenileme).
+- Kimliği `agency-gate` olmayıp kapı kapsamı taşıyan token'a **eski kapı token'ı** denir:
+  - Kapı yetkisi token açılışından 90 gün sonra düşer. Öteki yetkileri bitiş tarihine kadar çalışır.
+  - Yazdığı kapı sonucu denetim kaydında `legacyGateToken: true` ile işaretlenir. Spec ekranında "Eski kapı yetkisiyle yazıldı" görünür.
+  - Kendi yazdığı spec'in bulgusunu kapatamaz (`403 self_review`).
+  - Kapı yetkisi sürerken duraklatılırsa yeniden etkinleştirilemez (`409 rule_violation`). İptal et ya da yeni token oluştur. 90 gün dolduktan sonra etkinleştirilebilir, kapı yetkisi geri gelmez.
 
 ### Elle kayıt (sertleştirilmiş kurulum) {#claude-mcp-add}
 
@@ -125,14 +147,24 @@ Yedek yol yalnız `headersHelper` çalışmıyorsa: `claude mcp add --transport 
 
 ### Kapı ajanı: `agency-gate` rolü {#agency-gate}
 
-Ayarlar > Ajanlar > **Claude'u bağla**'da rol olarak `agency-gate` seçilirse TabTab, `agency-gate` adlı ayrı bir ajan için token verir (yoksa ajanı oluşturur). Bu kimlik yalnız kapı raporlarını yazar; `claude-code` kimliğinden ayrıdır, böylece bir ajan kendi işini onaylayamaz.
+Ayarlar > Ajanlar > **Claude'u bağla**'da rol olarak `agency-gate` seçilirse TabTab, `agency-gate` adlı ayrı bir ajan için token verir (yoksa ajanı oluşturur). Bu kimlik kapı raporlarını yazar; `claude-code` kimliğinden ayrıdır, böylece bir ajan kendi işini onaylayamaz.
 
-- **Kapsam (sabit):** `read`, `write:comments` ve `gate:<kapı>`. Başka kapsam reddedilir; `read` zorunludur. `claude-code` rolü `gate:*` kapsamı alamaz.
+- **Kapsam:** [kapı ajanı şablonu](#sablonlar) (yedi kapsam). `read` içeren bir alt küme seçilebilir; liste dışındaki kapsam reddedilir. `claude-code` rolü `gate:*` kapsamı alamaz.
 - **Süre:** 1 ile 90 gün; varsayılan 90.
 - **Projeler:** `*`. Yani token sonradan açılan projeler dahil her projenin iç kayıtlarını okuyabilir. Bu bilinçli kabul edildi (iki dokunuşta Pilot B hedefi). Sınırı: süre, yenileme ve aşağıdaki iptal adımları.
 - **Script:** yalnız token dosyasını ve başlık yardımcısını yazar, sonra başarıyı bildirir.
 - **Düz `http`:** loopback dışındaki `http` kaynağında `agency-gate` rolü reddedilir.
 - **Süre uyarısı:** token 14 gün içinde bitecekse Ajan paneli uyarır.
+
+#### Yapabildikleri {#agency-gate-eylemler}
+
+`agency-gate` okur, yorum yazar ve kapı sonucunu yazar (bulgu kapatma dahil). İş ve soru tarafında yalnız şunları yapar:
+
+- **İş açar:** yalnız proje, başlık, metin ve öncelik verilir. İş `backlog` durumunda açılır.
+- **Kendi açtığı işi günceller:** yalnız başlık ve metin.
+- **Soru açar**, kendi sorusunu yanıtlar ve geri çeker (geri çekme REST ve `/mcp` üzerindedir).
+
+Öteki işlemler (iş üstlenme, durum değiştirme, toplu güncelleme, teslim, risk ve ister yazma gibi) `403 scope_missing` alır. Bu kural REST, `/mcp` ve `/mcp/desk` için aynıdır.
 
 #### Yenileme {#agency-gate-yenileme}
 
@@ -165,7 +197,7 @@ Ayarlar > **Bağlanma** aynı adımları elle yapmak isteyenler için komutları
 
 ### Duraklatma ve yenileme {#duraklatma}
 
-- **Duraklat / Devam:** geçici. Duraklatılmış token `401` alır.
+- **Duraklat / Devam:** geçici. Duraklatılmış token `401` alır. [Eski kapı token'ı](#eski-tokenlar) için ayrı kural vardır.
 - **İptal:** kalıcı. Gerekçe yazılır ve denetime işlenir.
 - **Otomatik duraklatma:** aynı token 10 dakikada 5 kez bir CEO eylemini denerse sistem onu duraklatır.
 - **Yenileme:** yeni token oluştur, ajanın token dosyasını güncelle, eskisini iptal et.
@@ -225,7 +257,7 @@ Token başına dakikada 120 istek, bunların 30'u yazma (REST ve MCP aynı saya�
 | Belirti | Neden |
 |---|---|
 | `401 unauthenticated` | Token yok, bozuk, süresi dolmuş, iptal ya da duraklatılmış. Ya da istek izinli kaynaktan gelmiyor. |
-| `403 scope_missing` | Token'da kapsam yok. Yeni token oluştur. |
+| `403 scope_missing` | Token'da kapsam yok; yeni token oluştur. `agency-gate` için işlem [dar listenin](#agency-gate-eylemler) dışındadır. |
 | `403 agent_not_allowed` | Ajan bir CEO eylemini denedi. Denetime yazılır. |
 | `403 self_review` | Kapı ajanı kendi spec'ini inceleyemez. |
 | `403 origin` | `Origin` başlığı `TABTAB_ORIGIN` ile eşleşmiyor. |

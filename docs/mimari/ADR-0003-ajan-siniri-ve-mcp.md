@@ -13,7 +13,7 @@ N-2 ve spec-0004: ajanın DB'ye, koda, sunulan JS'e, Docker'a erişimi olmamalı
 | **Sunucuda MCP (Streamable HTTP, /mcp), aynı domain servisleri, ajan token'ı** | Tek kural yolu, tek dağıtım, sunucu imzalı imajda | MCP istemcisinin HTTP taşımayı desteklemesi gerekir |
 
 ## Karar (öneri)
-MCP sunucusu TabTab imajında, `/mcp` ucunda; yalnız `Bearer tt_agent_…` kabul eder, CEO çerezini kabul etmez; DB bağlantısı açmaz, `domain` servislerini ajan Principal'ı ile çağırır. Token: rastgele 32 bayt, DB'de sha256, kapsam + proje listesi + son kullanma + iptal. Yetki matrisi `domain/authz.ts`'de tek tablo; CEO'ya ait eylemler MCP araç listesinde yok ve sunucuda reddedilir (iki katman). Kapı ajanı kendi yazdığı spec'e kapı sonucu yazamaz. Dağıtım koşulu: TabTab Docker'ı ajan kullanıcısının erişemediği yerde (Q-2).
+MCP sunucusu TabTab imajında, `/mcp` ucunda; yalnız `Bearer tt_agent_…` kabul eder, CEO çerezini kabul etmez; DB bağlantısı açmaz, `domain` servislerini ajan Principal'ı ile çağırır. Token: rastgele 32 bayt, DB'de sha256, kapsam + proje listesi + son kullanma + iptal. Yetki matrisi `domain/authz.ts`'de tek tablo; CEO'ya ait eylemler MCP araç listesinde yok ve sunucuda reddedilir (iki katman). Kapı ajanı kendi yazdığı spec'e kapı sonucu yazamaz. `gate:*` kapsamları yalnız `agency-gate` kimliğine verilir. Dağıtım koşulu: TabTab Docker'ı ajan kullanıcısının erişemediği yerde (Q-2).
 
 ## Sonuçlar
 - Her red `audit_event(result='denied')`.

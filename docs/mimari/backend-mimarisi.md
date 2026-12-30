@@ -217,7 +217,7 @@ Tek işlemde: yeni `spec_version` (n+1), `spec.current_version = n+1`, geçerli 
 | Okuma (internal) | ✓ | ✓ (token projeleri) | ✗ |
 | Okuma (customer görünürlüğü) | ✓ | ✓ | ✓ (yalnız kendi projesi, yalnız `visibility='customer'`; bildirim ve arama da süzülür, F-3) |
 | Soru açma, yorum, iş oluşturma/güncelleme, belge/diyagram yazma, spec taslağı ve revizyonu, sohbet mesajı, döngü/modül | ✓ | ✓ (`AGENT_ACTIONS`, kapsam: `write:issues`, `write:docs`, `write:specs`, `write:questions`, `chat`) | ✗ (B3'te: müşteri sorusu/yorumu, Q-5) |
-| Kapı sonucu yazma | ✓ | ✓ yalnız kapı rolündeki ajan (`gate:spec-critic` vb. kapsamı) ve **yazar ajan kendi spec'ine kapı yazamaz** | ✗ |
+| Kapı sonucu yazma | ✓ | ✓ `gate:*` kapsamlı token; bu kapsamlar yalnız `agency-gate` kimliğine verilir ve **yazar ajan kendi spec'ine kapı yazamaz** | ✗ |
 | Soru cevabı, karar kabul/yerini alma, imza, onay/ret, değişiklik isteği, silme, ayarlar, ajan token yönetimi, proje oluşturma | ✓ | ✗ (her deneme `403 forbidden` + denetim). İstisna (ADR-0010): `agentCreateProject`, kapsam `write:projects`, yalnız `projects: '*'` token, MCP `create_project_direct`; `createProject`/`initProject` CEO eylemi kalır | ✗ |
 | İmza, zarf onayları (push/deploy/silme) | ✓ + WebAuthn | ✗ | ✗ |
 
