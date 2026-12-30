@@ -57,6 +57,12 @@ describe.each(PAGES)('spec-0042 AC-12: %s ekranı', (_name, path) => {
     expect(cost()?.textContent).toBe('Geri dönüş maliyeti: <b>Bir gün</b> **geri**')
   })
 
+  it('hiç şık seçmeyen önerilen değer öneri sayılmaz', () => {
+    add({ ...CLEAN, recommendation: null, recommendedValue: { kind: 'multi', optionIds: [] } })
+    show(path)
+    expect(marks()).toEqual(['Öneri yok'])
+  })
+
   it('netleştirme bekleyen ajan sorusu işaretlenir', () => {
     add({ status: 'clarification_requested' })
     show(path)

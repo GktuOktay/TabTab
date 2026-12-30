@@ -6,3 +6,4 @@
 - proje Git sekmesinin salt okuma notu depo bilgisini anlatır
 - web ajan verisine günlük sınır ve kullanım alanları ile ajan güncelleme çağrısı eklendi; ajan kartı günlük kotayı gösterir ve sınırı düzenletir; `/ayarlar/ajanlar` Ajanlar sekmesini açar
 - soru ayrıntısı ve soru turu ekranlarında kural işaretleri ve geri dönüş maliyeti gösterilir; ajan kartında "Soru kuralları" seçimi vardır
+- şık seçmeyen önerilen değer "Öneri yok" işareti alır; ajan kartı soru kuralı kipini kayıttan sonra sunucudan yeniler

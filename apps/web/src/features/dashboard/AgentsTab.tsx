@@ -77,6 +77,12 @@ function AgentRules({ agent }: { agent: AgentAccount }) {
   // Seçilen değer, liste yeniden okunana kadar eskiye dönmesin diye burada tutulur.
   const [picked, setPicked] = useState<QuestionRules | null>(null)
   const [state, setState] = useState<'idle' | 'busy' | 'saved' | 'failed'>('idle')
+  // Yenilenen ajan gelince sunucudaki değer gösterilir.
+  const [seen, setSeen] = useState(agent.questionRules)
+  if (seen !== agent.questionRules) {
+    setSeen(agent.questionRules)
+    setPicked(null)
+  }
 
   const save = async (questionRules: QuestionRules) => {
     setPicked(questionRules)
@@ -100,7 +106,7 @@ function AgentRules({ agent }: { agent: AgentAccount }) {
         ]}
       />
       {state === 'saved' && <p className="subtle u-margin-0" role="status">{t('agents.rules.saved')}</p>}
-      {state === 'failed' && <p className="qa-error" role="alert">{t('agents.rules.failed')}</p>}
+      {state === 'failed' && <div className="dash-warn" role="alert">{t('agents.rules.failed')}</div>}
     </div>
   )
 }

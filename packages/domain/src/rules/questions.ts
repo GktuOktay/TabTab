@@ -134,11 +134,18 @@ export interface QuestionRuleInput {
   recommendation?: string | null | undefined
   source?: string | null | undefined
   rollbackCost?: string | null | undefined
-  /** `recommended` gönderildi (ekranda: önerilen değer ya da şık var). */
+  /** `recommendsSomething(recommended)` (ekranda: önerilen değer ya da şık var). */
   hasRecommended: boolean
   /** `kind` açıkça `single` gönderildi (ekran her zaman `false` verir). */
   explicitSingle: boolean
   optionCount: number
+}
+
+/** Önerilen değer öneri sayılır mı: şık listesiyse (girdide `options`, saklananda `optionIds`) en az bir şık ister. */
+export function recommendsSomething(v: object | null | undefined): boolean {
+  if (!v) return false
+  const list = 'options' in v ? v.options : 'optionIds' in v ? v.optionIds : undefined
+  return !Array.isArray(list) || list.length > 0
 }
 
 const blank = (v: string | null | undefined): boolean => !v?.trim()
