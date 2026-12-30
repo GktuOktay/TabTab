@@ -116,7 +116,7 @@ describe('setup: Claude tek tık bağlantı', () => {
 
 /* ---------- agency-gate kimliği (WP-2: AC-1..13) ---------- */
 
-const GATE_ALLOW = ['gate:appsec', 'gate:architecture-board', 'gate:spec-critic', 'read', 'write:comments']
+const GATE_ALLOW = ['gate:appsec', 'gate:architecture-board', 'gate:spec-critic', 'read', 'write:comments', 'write:issues', 'write:questions']
 const DAY = 86_400_000
 type W = Awaited<ReturnType<typeof workEnv>>
 type ConnectOut = { agentId: string; tokenId: string; command: string; expiresAt: string }
@@ -141,13 +141,12 @@ const revokedAudits = (w: W) => w.env.auditRows("action = 'agentTokenRevoked'")
 
 describe('setup: agency-gate kimliği (Connect rolü, izin listesi, döndürme)', () => {
   it('AC-5: izin listesinin kapı kısmı GATE_NAMES ile aynı', async () => {
-    const { AGENCY_GATE_SCOPES } = await import('../../src/agents/service.js')
-    const { GATE_NAMES } = await import('@tabtab/domain')
+    const { AGENCY_GATE_SCOPES, GATE_NAMES } = await import('@tabtab/domain')
     expect(AGENCY_GATE_SCOPES.filter((s) => s.startsWith('gate:'))).toEqual(GATE_NAMES.map((g) => `gate:${g}`))
     expect([...AGENCY_GATE_SCOPES].sort()).toEqual(GATE_ALLOW)
   })
 
-  it('AC-1: rol agency-gate → beş izin, 90 gün, tüm projeler (sonraki dahil); denetimde token değeri yok', async () => {
+  it('AC-1: rol agency-gate → yedi izin, 90 gün, tüm projeler (sonraki dahil); denetimde token değeri yok', async () => {
     const w = await workEnv()
     try {
       const out = await issueGate(w)
@@ -219,9 +218,9 @@ describe('setup: agency-gate kimliği (Connect rolü, izin listesi, döndürme)'
     const w = await workEnv()
     try {
       const out = body<ConnectOut>(await w.ceo('POST', '/setup/claude-connect', { body: {} }))
-      const { ALL_SCOPES } = await import('../../src/agents/service.js')
+      const { WORKER_AGENT_SCOPES } = await import('@tabtab/domain')
       const tok = (await tokensOf(w, 'claude-code')).find((t) => t.id === out.tokenId)!
-      expect([...tok.scopes].sort()).toEqual(ALL_SCOPES.filter((s) => !s.startsWith('gate:') && s !== 'write:projects').sort())
+      expect([...tok.scopes].sort()).toEqual([...WORKER_AGENT_SCOPES].sort())
       for (const role of [undefined, 'claude-code']) {
         const r = await w.ceo('POST', '/setup/claude-connect', { body: { ...(role ? { role } : {}), scopes: ['read', 'gate:appsec'] } })
         expect(r.statusCode).toBe(422)

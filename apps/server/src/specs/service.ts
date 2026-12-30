@@ -2,6 +2,7 @@ import { namedScopeAsync } from '../work/named-scope.js'
 import type { z } from 'zod'
 import type { CreateSpecFromDecisionInput, GateResultInput, ReviseSpecInput, SetLaneInput, SignSpecInput } from '@tabtab/api-contract'
 import {
+  AGENCY_GATE_AGENT_ID,
   buildSpecFromDecision,
   canSign,
   checkLink,
@@ -34,7 +35,6 @@ import { assertCursorShape, type Page } from '../core/paging.js'
 import { Scope } from '../core/scope.js'
 import { nextCounterAsync } from '../core/rowops.js'
 import type { Written, WriteCtx } from '../core/tx.js'
-import { AGENCY_GATE_AGENT_ID } from '../agents/service.js'
 import { AppError, denyToError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync } from '../work/common.js'
 import { diffLines, type DiffLine } from './diff.js'
@@ -357,7 +357,7 @@ export class SpecService {
         recordId: cur.id,
         ...auditDiff({ [gate]: plan.previous, status: cur.status }, { [gate]: input.status, status: plan.status }),
         summary: `${cur.key} ${gate}: ${input.status}${plan.complete ? ' (imza bekliyor)' : ''}`,
-        payload: { versionN: cur.current_version, findings: (input.findings ?? []).length, ...(input.reportSha256 ? { reportSha256: input.reportSha256 } : {}), ...(ap ? { approval: ap.key } : {}) },
+        payload: { versionN: cur.current_version, findings: (input.findings ?? []).length, ...(input.reportSha256 ? { reportSha256: input.reportSha256 } : {}), ...(ctx.principal.kind === 'agent' && !isAgencyGate ? { legacyGateToken: true } : {}), ...(ap ? { approval: ap.key } : {}) },
       })
       return (await specs.rawSpec(cur.id))!
     })
@@ -375,6 +375,10 @@ export class SpecService {
       const agg = await loadAggAsync(specs, cur)
       const f = agg.findings.find((x) => x.id === findingId)
       if (f) authorizeGate(f.gate, cur.project_id)
+      // spec-0040 REQ-9: agency-gate dışındaki kapı tokenı kendi yazdığı spec'in bulgusunu kapatamaz.
+      const p = ctx.principal
+      if (p.kind === 'agent' && p.agentId !== AGENCY_GATE_AGENT_ID && (cur.author === p.agentId || agg.ver.author === p.agentId || agg.ver.author_token_id === p.tokenId))
+        throw new AppError(403, 'self_review', 'Forbidden', `${p.agentId} yazdığı ${cur.key} için bulgu kapatamaz.`)
       const dom = toDomain(agg)
       // Önceki sürüm bulgusu güncel sürümde kapatılamaz (§20.1): bulunamayan gibi `wrong_stage`.
       if (f && f.version_n !== cur.current_version) throw new AppError(409, 'rule_violation', 'Rule violation', 'The finding belongs to a previous version.', { subcode: 'wrong_stage' })

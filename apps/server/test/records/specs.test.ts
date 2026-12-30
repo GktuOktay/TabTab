@@ -13,8 +13,8 @@ const BODY = '## Amaç\n\nÖrnek.\n\n## Kabul\n\n1. KA-1'
 async function agentSpec(lane: 1 | 2 | 3 = 2) {
   const p = await w.project()
   const writer = await w.agent('spec-writer', ['read', 'write:specs'])
-  const critic = await w.agent('spec-critic', ['read', 'gate:spec-critic'])
-  const appsec = await w.agent('appsec', ['read', 'gate:appsec'])
+  const critic = await w.legacyAgent('spec-critic', ['read', 'gate:spec-critic'])
+  const appsec = await w.legacyAgent('appsec', ['read', 'gate:appsec'])
   const d = await w.decision(p.id)
   const r = await writer.req('POST', `/decisions/${d.id}:create-spec`, { body: { lane, body: BODY } })
   expect(r.statusCode, r.body).toBe(201)
@@ -130,7 +130,7 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
     const r2 = await w.gate(appsec, spec.id, 'appsec')
     expect(body(r2).spec).toMatchObject({ status: 'awaiting_signature', rowVersion: 4 })
     expect(row('approval', "spec_id = ?", spec.id)).toMatchObject({ status: 'pending', type: 'imza' })
-    const nr = await w.agent('arch', ['read', 'gate:architecture-board'])
+    const nr = await w.legacyAgent('arch', ['read', 'gate:architecture-board'])
     const notRequired = await w.gate(nr, spec.id, 'architecture-board')
     expect([notRequired.statusCode, problem(notRequired).code]).toEqual([409, 'rule_violation']) // aşama: awaiting_signature artık kapı kabul etmez
     expect(problem(notRequired).subcode).toBe('wrong_stage')
@@ -139,7 +139,7 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
   it('K-8: yazar kendi spec\'ine kapı yazamaz (self_review, ajan ve CEO); K-7: passed bulgu taşıyamaz, failed bulgu ister; gerekmeyen kapı 422; taslakta 409 wrong_stage', async () => {
     w = await recEnv()
     const { writer, critic, spec, etag } = await agentSpec(2)
-    const self = await w.agent('spec-writer-gate', ['read', 'write:specs', 'gate:spec-critic']) // farklı ajan: kendi yazdığı değil
+    const self = await w.legacyAgent('spec-writer-gate', ['read', 'write:specs', 'gate:spec-critic']) // farklı ajan: kendi yazdığı değil
     const draft = await w.gate(critic, spec.id, 'spec-critic')
     expect([draft.statusCode, problem(draft).subcode]).toEqual([409, 'wrong_stage'])
     await writer.req('POST', `/specs/${spec.id}:submit`, { headers: { 'if-match': etag } })
@@ -149,7 +149,7 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
     void self
     expect((await w.gate(critic, spec.id, 'spec-critic', 1, 'passed', [{ severity: 'low', text: 'x' }])).statusCode).toBe(422)
     expect((await w.gate(critic, spec.id, 'spec-critic', 1, 'failed')).statusCode).toBe(422)
-    const nr = await w.agent('arch', ['read', 'gate:architecture-board'])
+    const nr = await w.legacyAgent('arch', ['read', 'gate:architecture-board'])
     const na = await w.gate(nr, spec.id, 'architecture-board')
     expect([na.statusCode, problem(na).code, problem(na).errors![0]!.message]).toEqual([422, 'validation_failed', 'not_required'])
     // CEO kapı yazabilir (insan kapısı) ama CEO'nun yazdığı spec'e yazamaz
@@ -165,7 +165,7 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
   it('yazar ajan kapı kapsamı alsa da kendi spec\'inde self_review; sürümü revize eden ajan da kapı yazamaz', async () => {
     w = await recEnv()
     const p = await w.project()
-    const both = await w.agent('writer-critic', ['read', 'write:specs', 'gate:spec-critic'])
+    const both = await w.legacyAgent('writer-critic', ['read', 'write:specs', 'gate:spec-critic'])
     const d = await w.decision(p.id)
     const sp = body(await both.req('POST', `/decisions/${d.id}:create-spec`, { body: { lane: 2, body: BODY } }))
     const g0 = await both.req('GET', `/specs/${sp.id}`)
@@ -173,7 +173,7 @@ describe('T-19 kapı sonucu (K-7, K-8, K-12) ve bulgu', () => {
     const r = await w.gate(both, sp.id, 'spec-critic')
     expect([r.statusCode, problem(r).code]).toEqual([403, 'self_review'])
     // başka ajan sürüm 2'yi yazar; sürümü yazan ajan kapı yazamaz (K-8 genişlemesi), önceki yazar yine yazamaz
-    const rev = await w.agent('reviser', ['read', 'write:specs', 'gate:spec-critic'])
+    const rev = await w.legacyAgent('reviser', ['read', 'write:specs', 'gate:spec-critic'])
     const cur = await rev.req('GET', `/specs/${sp.id}`)
     const v2 = await rev.req('POST', `/specs/${sp.id}/versions`, { body: { body: `${BODY}\n2. KA-2`, note: 'ek madde' }, headers: { 'if-match': etagOf(cur) } })
     expect(v2.statusCode, v2.body).toBe(201)

@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const OPENAPI = require('../../../../packages/api-contract/openapi.json') as any
 
-export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+export const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:docs', 'write:approvals']
 
 export interface World {
   w: B3Env
