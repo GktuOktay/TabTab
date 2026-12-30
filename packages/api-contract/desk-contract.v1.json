@@ -2800,6 +2800,27 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "openDependencies": {
+                "type": "object",
+                "properties": {
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hidden": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "keys",
+                  "hidden"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -2899,6 +2920,14 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "task": {
+                "description": "Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
               }
             },
             "required": [
@@ -8638,6 +8667,17 @@
                   "type": "string"
                 },
                 "additionalProperties": {}
+              },
+              "addDependsOn": {
+                "description": "Adds blocked_by dependencies (issue ids or keys).",
+                "minItems": 1,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               }
             },
             "additionalProperties": false
@@ -8992,5 +9032,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "d9ae4a365eee21b4f64182ea5224d4931029298a7e9cefbd6abfb6636c23deb6"
+  "sha256": "12f1e34e81653235bea41e5cb3debe8ec633da65c2de70d5c8fe35feeb5086d6"
 }

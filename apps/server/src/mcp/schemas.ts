@@ -16,6 +16,8 @@ const IdemKey = z
   .describe('Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result.')
 const Version = z.number().int().min(0).describe('Row version (ifRowVersion) read from the record.')
 const OptIdem = { idempotencyKey: IdemKey.optional() }
+// spec-0043 §7: araç listesi bütçesi için ayrıntısız nesne; işleyici REST şemasıyla (`IssueTaskInput`) denetler.
+const ToolTask = z.record(S, z.unknown()).optional().describe('Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.')
 const ReqIdem = { idempotencyKey: IdemKey }
 
 const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), nextCursor: S.nullable(), total: z.number().int() }).strict()
@@ -112,6 +114,7 @@ export const GetIssueOutput = z
         archived: z.boolean(),
         createdAt: S,
         updatedAt: S,
+        openDependencies: z.object({ keys: z.array(S), hidden: z.number().int() }).strict().optional(),
       })
       .strict(),
     /** Satır sürümü; `update_issue`/`move_issue` `ifRowVersion` olarak geri verir (C-16). */
@@ -123,13 +126,11 @@ export const GetIssueOutput = z
         title: S,
         description: S,
         comments: z.array(z.object({ id: S, author: S, text: S, at: S }).strict()),
+        task: ToolTask,
       })
       .strict(),
   })
   .strict()
-
-// spec-0043 §7: araç listesi bütçesi için ayrıntısız nesne; işleyici REST şemasıyla (`IssueTaskInput`) denetler.
-const ToolTask = z.record(S, z.unknown()).optional().describe('Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.')
 
 export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ task: ToolTask, ...ReqIdem, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
 export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blockedBy: z.array(S), version: z.number().int() }).strict()
@@ -137,7 +138,8 @@ export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blocke
 // `update_issue` yaması durum alanını taşımaz (durum geçişi `move_issue`, K-2); `stateId` de yoktur.
 const { stateId: _stateId, ...patchShape } = IssuePatch.shape
 void _stateId
-const ToolIssuePatch = z.strictObject({ ...patchShape, task: ToolTask }).refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
+const AddDependsOn = z.array(Id).min(1).max(20).optional().describe('Adds blocked_by dependencies (issue ids or keys).')
+const ToolIssuePatch = z.strictObject({ ...patchShape, task: ToolTask, addDependsOn: AddDependsOn }).refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
 export const UpdateIssueInput = z.object({ id: Id, ifRowVersion: Version, patch: ToolIssuePatch, ...OptIdem }).strict()
 export const UpdateIssueOutput = z.object({ id: S, version: z.number().int(), changed: z.array(S) }).strict()
 
