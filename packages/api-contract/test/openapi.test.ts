@@ -61,7 +61,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ] as Array<[string, string]>),
       ['post', '/documents:sync'], ['get', '/documents/{id}/comments'], ['post', '/documents/{id}/comments'], ['get', '/diagrams/{id}/pins'], ['post', '/diagrams/{id}/pins'],
       // WP-14: onay politikaları
-      ['get', '/approval-policies'], ['put', '/approval-policies/{kind}'],
+      ['get', '/approval-policies'], ['put', '/approval-policies/{kind}'], ['get', '/projects/{id}/signature-source'], ['put', '/projects/{id}/signature-source'],
       // WP-6: iğne konuşması ve CEO işareti
       ['get', '/diagram-templates'], ['post', '/diagrams:from-template'], ['post', '/diagrams:from-compose'], ['get', '/diagrams/{id}/pin-threads'], ['post', '/diagrams/{id}/pins/{pid}/messages'], ['get', '/diagrams/{id}/marks'], ['post', '/diagrams/{id}/marks'],
       // WP-5: belge editörü

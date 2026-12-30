@@ -73,7 +73,9 @@
     "git_not_connected",
     "git_ref_missing",
     "git_read_failed",
-    "project_archived"
+    "project_archived",
+    "signature_source_git",
+    "signature_source_pending"
   ],
   "tools": [
     {
@@ -8944,5 +8946,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "9e6135ccb7e85536b0a6e94506ce1e190e8ff729d2d177d5f89b96f4c284ab57"
+  "sha256": "be84e00100203b12d8b4d45eb44848fc738b8416192bb51c77b0e0707b85ac69"
 }

@@ -159,7 +159,9 @@
               "git_not_connected",
               "git_ref_missing",
               "git_read_failed",
-              "project_archived"
+              "project_archived",
+              "signature_source_git",
+              "signature_source_pending"
             ]
           },
           "detail": {
@@ -1256,7 +1258,8 @@
               "decision",
               "credential",
               "token",
-              "policy"
+              "policy",
+              "signature_source"
             ]
           },
           "subjectId": {
@@ -1425,6 +1428,22 @@
                 },
                 "required": [
                   "policyMode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "signatureSource": {
+                    "type": "string",
+                    "enum": [
+                      "tabtab",
+                      "git"
+                    ]
+                  }
+                },
+                "required": [
+                  "signatureSource"
                 ],
                 "additionalProperties": false
               }
@@ -5574,6 +5593,13 @@
             "type": "string",
             "minLength": 1
           },
+          "signatureSource": {
+            "type": "string",
+            "enum": [
+              "tabtab",
+              "git"
+            ]
+          },
           "authorTokenId": {
             "type": [
               "string",
@@ -6259,6 +6285,62 @@
         "required": [
           "reason",
           "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "SignatureSourceState": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "tabtab",
+              "git"
+            ]
+          },
+          "pendingApprovals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "awaitingSpecs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "affectedIssues": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "source",
+          "pendingApprovals",
+          "awaitingSpecs",
+          "affectedIssues"
+        ],
+        "additionalProperties": false
+      },
+      "SetSignatureSourceInput": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "tabtab",
+              "git"
+            ]
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "assertion": {
+            "$ref": "#/components/schemas/AssertionResponse"
+          }
+        },
+        "required": [
+          "source"
         ],
         "additionalProperties": false
       },
@@ -27452,6 +27534,18 @@
             "schema": {
               "type": "string",
               "enum": [
+                "tabtab",
+                "git"
+              ]
+            },
+            "required": false,
+            "name": "signatureSource",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "true",
                 "false"
               ]
@@ -28357,6 +28451,195 @@
             }
           },
           "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/signature-source": {
+      "get": {
+        "tags": [
+          "specs"
+        ],
+        "summary": "İmza kaynağı",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureSourceState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "specs"
+        ],
+        "summary": "İmza kaynağını değiştir",
+        "description": "Yalnız CEO. `spec_sign` politikası `webauthn` ise passkey ister (`/sign/options` subjectType `signature_source`). Aynı değer olay üretmez.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSignatureSourceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureSourceState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

@@ -1,3 +1,4 @@
+import { awaitsTabtabSql } from '../specs/repo.js'
 import type { Principal } from '@tabtab/domain'
 import type { z } from 'zod'
 import type { DecisionNeighborsQuery, QuestionNeighborsQuery } from '@tabtab/api-contract'
@@ -65,7 +66,7 @@ export class SummaryService {
     }
     await put("SELECT i.project_id AS pid, COUNT(*) AS c FROM issue i WHERE i.archived_at IS NULL AND i.status NOT IN ('done','canceled') AND {w} GROUP BY i.project_id", 'i', (it, r) => (it.openIssues = r.c!))
     await put("SELECT q.project_id AS pid, COUNT(*) AS c FROM question q WHERE q.status = 'open' AND q.archived_at IS NULL AND {w} GROUP BY q.project_id", 'q', (it, r) => (it.questions = r.c!))
-    await put("SELECT s.project_id AS pid, COUNT(*) AS c FROM spec s WHERE s.status = 'awaiting_signature' AND s.archived_at IS NULL AND {w} GROUP BY s.project_id", 's', (it, r) => (it.signatures = r.c!))
+    await put(`SELECT s.project_id AS pid, COUNT(*) AS c FROM spec s WHERE s.status = 'awaiting_signature' AND s.archived_at IS NULL AND ${awaitsTabtabSql('s.project_id')} AND {w} GROUP BY s.project_id`, 's', (it, r) => (it.signatures = r.c!))
     await put("SELECT a.project_id AS pid, COUNT(*) AS c FROM approval a WHERE a.status = 'pending' AND a.archived_at IS NULL AND {w} GROUP BY a.project_id", 'a', (it, r) => (it.approvals = r.c!))
     await put("SELECT k.project_id AS pid, COUNT(*) AS c, MAX(k.probability * k.impact) AS m FROM risk k WHERE k.status <> 'closed' AND k.archived_at IS NULL AND {w} GROUP BY k.project_id", 'k', (it, r) => {
       it.riskCount = r.c!

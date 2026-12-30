@@ -24,6 +24,8 @@ export interface ProjectRow {
   created_by?: string
   /** B3: logo dosyasının sha256'sı (`file` satırı kapsam denetimi yapar). */
   logo_sha?: string | null
+  /** spec-0046: imza kaynağı; proje yanıtına eklenmez. */
+  spec_signature_source?: SignatureSource
 }
 
 export interface LinkRow {

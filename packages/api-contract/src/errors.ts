@@ -45,6 +45,8 @@ export const RULE_VIOLATION_SUBCODES = [
   'git_ref_missing',
   'git_read_failed',
   'project_archived',
+  'signature_source_git',
+  'signature_source_pending',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]

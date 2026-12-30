@@ -1,3 +1,4 @@
+import { awaitsTabtabSql } from '../specs/repo.js'
 import { isUlid } from '@tabtab/api-contract'
 import { type AsyncDb } from '../db/async.js'
 import { addExtras } from '../core/listfilter.js'
@@ -135,7 +136,7 @@ export class WorkRepo {
     const [openQuestions, pendingApprovals, pendingSignatures, activeClaims] = await this.db.readTx(() => Promise.all([
       one("SELECT COUNT(*) AS c FROM question WHERE project_id = ? AND status = 'open' AND archived_at IS NULL"),
       one("SELECT COUNT(*) AS c FROM approval WHERE project_id = ? AND status = 'pending' AND archived_at IS NULL"),
-      one("SELECT COUNT(*) AS c FROM spec WHERE project_id = ? AND status = 'awaiting_signature' AND archived_at IS NULL"),
+      one(`SELECT COUNT(*) AS c FROM spec WHERE project_id = ? AND status = 'awaiting_signature' AND archived_at IS NULL AND ${awaitsTabtabSql('spec.project_id')}`),
       one('SELECT COUNT(*) AS c FROM issue_claim WHERE released_at IS NULL AND issue_id IN (SELECT id FROM issue WHERE project_id = ?)'),
     ]))
     return { openQuestions, pendingApprovals, pendingSignatures, activeClaims }

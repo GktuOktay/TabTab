@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AddGateInput, CloseFindingInput, GateName, GateResultInput, ListSpecsQuery, RejectSpecInput, RequestChangeInput, ReviseSpecInput, SetLaneInput, SignSpecInput } from '@tabtab/api-contract'
+import { AddGateInput, CloseFindingInput, GateName, GateResultInput, ListSpecsQuery, RejectSpecInput, RequestChangeInput, ReviseSpecInput, SetLaneInput, SetSignatureSourceInput, SignSpecInput } from '@tabtab/api-contract'
 import { authorize, type GateName as Gate } from '@tabtab/domain'
 import { ifMatchOf, setEtag } from '../core/etag.js'
 import { assertCursorShape } from '../core/paging.js'
@@ -11,15 +11,21 @@ import { audited, KEY, param, principalOf, query, READ, writeCtx } from '../http
 // Spec, kapı, imza (spec-0001 §8.2 "Spec, kapı, imza"; T-19, T-20). Kapı uçları ajan kapsamını (`gate:<ad>`) handler'da
 // `authorize` ile denetler (kapı adı yoldadır); denetim `config.action` ile error handler'da yazılır.
 
+const PROJ = '[A-Za-z0-9]{2,26}'
 const GATES = 'spec-critic|appsec|architecture-board'
 
 export function registerSpecRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const specs = deps.services.specs
 
+  /* ----- imza kaynağı (spec-0046) ----- */
+  const source = deps.services.signatureSource
+  app.get(`/projects/:id(${PROJ})/signature-source`, { config: { action: 'readSignatureSource', recordType: 'project', hiddenInCustomerView: true } }, async (request) => await source.get(principalOf(request), param(request)))
+  app.put(`/projects/:id(${PROJ})/signature-source`, { config: { action: 'setSignatureSource', recordType: 'project', hiddenInCustomerView: true } }, async (request, reply) => audited(reply, await source.set(writeCtx(request), param(request), parse(SetSignatureSourceInput, request.body))))
+
   app.get('/specs', { config: READ('spec') }, async (request) => {
     assertCursorShape(query(request).cursor)
     const v = parse(ListSpecsQuery, request.query)
-    return await specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), q: v['f.q'], from: v.from, to: v.to, openFindings: v['f.openFindings'], sort: v.sort, cursor: v.cursor, limit: v.limit })
+    return await specs.list(principalOf(request), { project: v.project, status: v['f.status'], lane: v['f.lane']?.map(Number), q: v['f.q'], from: v.from, to: v.to, openFindings: v['f.openFindings'], signatureSource: v.signatureSource, sort: v.sort, cursor: v.cursor, limit: v.limit })
   })
 
   app.get(`/specs/:id(${KEY})`, { config: READ('spec') }, async (request, reply) => {

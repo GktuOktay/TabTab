@@ -60,6 +60,8 @@ export type RuleSub =
   | 'claim_unavailable'
   | 'lease_expired'
   | 'project_archived'
+  | 'signature_source_git'
+  | 'signature_source_pending'
 
 /** Alan hatası: değer yok, yalnız yol ve kod (denetim `payload_json` için güvenli). */
 export interface FieldIssue {

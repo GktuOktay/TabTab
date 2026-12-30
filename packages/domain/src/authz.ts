@@ -59,6 +59,9 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   requestApproval: A('write:approvals'),
   /** WP-14: onay politikasını yalnız CEO değiştirir (oturum yeter, ADR-0008); ajan yalnız okur (`readRecords`). */
   setApprovalPolicy: C({ webauthn: true }),
+  // spec-0046: projenin imza kaynağı; okuma ve değişiklik yalnız CEO.
+  readSignatureSource: C({ mutating: false, audited: false }),
+  setSignatureSource: C({ webauthn: true }),
   setLane: C(),
   addGate: A('write:specs'),
   // işler
