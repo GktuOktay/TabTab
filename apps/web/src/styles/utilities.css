@@ -6,6 +6,8 @@
 .u-display-block{display:block !important}
 .u-display-contents{display:contents !important}
 .u-display-flex_gap-12_flex-wrap-wrap_align-items-center{display:flex !important;gap:12px !important;flex-wrap:wrap !important;align-items:center !important}
+.u-display-flex_gap-8{display:flex !important;gap:8px !important}
+.u-display-flex_gap-8_align-items-center_flex-wrap-wrap{display:flex !important;gap:8px !important;align-items:center !important;flex-wrap:wrap !important}
 .u-display-flex_gap-8_align-items-center_margin-8-0_flex-wrap-wrap{display:flex !important;gap:8px !important;align-items:center !important;margin:8px 0 !important;flex-wrap:wrap !important}
 .u-display-flex_justify-content-space-between_margin-bottom-4{display:flex !important;justify-content:space-between !important;margin-bottom:4px !important}
 .u-display-grid_gap-12{display:grid !important;gap:12px !important}

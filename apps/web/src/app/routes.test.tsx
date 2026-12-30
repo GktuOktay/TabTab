@@ -47,6 +47,7 @@ const LEGACY: Array<[string, string, string]> = [
   ['/p/sr/ozet', '/projeler/sr', ''],
   ['/p/sr/amac', '/projeler/sr', 't=amac'],
   ['/p/sr', '/projeler/sr', ''],
+  ['/ayarlar/ajanlar', '/ayarlar', 't=ajanlar'],
 ]
 
 const renderAt = (path: string) =>

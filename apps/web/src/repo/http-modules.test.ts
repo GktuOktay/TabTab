@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { encodeCursor } from '@tabtab/api-contract'
 import { createHttpRepo } from './http'
+import { createMockRepo } from './mock'
 import { toIssuePatch } from './http-modules'
 import { QUESTION_STATUS_FROM_API } from './http-map'
 import { createCsrfStore } from './http-client'
@@ -574,5 +575,39 @@ describe('HttpRepo ajanlar ve token', () => {
     expect(paused).toEqual({ reason: 'şüpheli' })
     expect((await repo.agents.resumeToken('backend-engineer', tok.id)).ok).toBe(true)
     expect((await repo.agents.create('qa-agent', 'QA')).ok).toBe(true)
+  })
+})
+
+describe('spec-0041 AC-15: ajan günlük sınırları', () => {
+  const usage = [{ day: '2026-12-30', requests: 340, writes: 25 }]
+  const view = { id: 'claude-code', displayName: 'Claude', pausedAt: null, tokens: [], dailyRequestLimit: null, dailyWriteLimit: 2000, usage }
+
+  it('liste sınır ve kullanımı taşır; güncelleme PATCH ile gider, null sınırı kaldırır', async () => {
+    let sent: unknown
+    server.use(
+      http.get(`${B}/agents`, () => HttpResponse.json([view])),
+      http.patch(`${B}/agents/claude-code`, async ({ request }) => ((sent = await request.json()), HttpResponse.json(view))),
+    )
+    const repo = make()
+    const l = await repo.agents.list()
+    expect(l.ok && l.data[0]).toMatchObject({ dailyRequestLimit: null, dailyWriteLimit: 2000, usage })
+    const r = await repo.agents.update('claude-code', { dailyRequestLimit: null, dailyWriteLimit: 2000 })
+    expect(r.ok && r.data.dailyWriteLimit).toBe(2000)
+    expect(sent).toEqual({ dailyRequestLimit: null, dailyWriteLimit: 2000 })
+  })
+
+  it('mock: ajanlar sınırsız başlar; sınır yazılır ve kaldırılır', async () => {
+    const { agents } = createMockRepo()
+    const first = await agents.list()
+    if (!first.ok) throw new Error(first.reason)
+    const id = first.data[0]!.id
+    expect(first.data[0]).toMatchObject({ dailyRequestLimit: null, dailyWriteLimit: null, usage: [] })
+    const read = async () => {
+      const r = await agents.list()
+      return r.ok ? r.data.find((a) => a.id === id) : undefined
+    }
+    await agents.update(id, { dailyRequestLimit: 10, dailyWriteLimit: 5 })
+    await agents.update(id, { dailyWriteLimit: null })
+    expect(await read()).toMatchObject({ dailyRequestLimit: 10, dailyWriteLimit: null })
   })
 })

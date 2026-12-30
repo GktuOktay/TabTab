@@ -516,6 +516,9 @@ export function makeAgents(c: HttpClient): AgentsRepo {
     displayName: a.displayName,
     pausedAt: a.pausedAt,
     tokens: a.tokens.map((t) => ({ ...t, pausedAt: t.pausedAt ?? null })),
+    dailyRequestLimit: a.dailyRequestLimit,
+    dailyWriteLimit: a.dailyWriteLimit,
+    usage: a.usage,
   })
   return {
     async list() {
@@ -524,6 +527,10 @@ export function makeAgents(c: HttpClient): AgentsRepo {
     },
     async create(id, displayName) {
       const r = await c.request('POST', '/agents', { body: { id, displayName }, schema: AgentView })
+      return r.ok ? succeed(toAccount(r.data)) : r
+    },
+    async update(agentId, patch) {
+      const r = await c.request('PATCH', `/agents/${enc(agentId)}`, { body: patch, schema: AgentView })
       return r.ok ? succeed(toAccount(r.data)) : r
     },
     async createToken(agentId, req) {
