@@ -93,6 +93,37 @@ Kota dolunca yanıt `429 rate_limited` olur. Alt kod hangi kotanın dolduğunu s
 - Toplu düzenleme (`:bulk`) tek yazma sayılır ve en çok 100 iş değiştirir.
 - Bir MCP gövdesindeki her ileti bir istektir. İleti sayısı kalan istek hakkını aşarsa gövdenin tamamı reddedilir.
 
+### Kuyruktan gönderim {#kuyruk}
+
+Sunucuya ulaşamayan istemci yazmayı kendi kuyruğunda tutup sonra gönderebilir. `queuedAt` isteğe bağlıdır, UTC ISO 8601 (`Z`) biçimindedir ve yalnız yedi araçta vardır: `ask_question`, `create_issue`, `create_delivery`, `create_report`, `create_risk`, `comment`, `save_work_summary`. `queuedAt` taşıyan çağrı `idempotencyKey` de taşır.
+
+İstemci sözleşmesi:
+
+1. Her satıra ilk denemeden önce bir anahtar üretilir ve satırla saklanır; `comment` ve `save_work_summary` de gönderir.
+2. `queuedAt` ilk deneme anı ya da öncesidir ve sunucu saatine göredir: istemci, sunucudan aldığı son yanıtın `Date` başlığı ile kendi saati arasındaki farkı uygular. Tekrarlarda değişmez.
+3. `queuedAt` yalnız `tools/list` girdisinde alan görünüyorsa gönderilir; eski sunucu bilinmeyen alanı reddeder.
+4. Tekrar aynı anahtar ve aynı alanlarla yapılır.
+5. Retler:
+   `429`, `409 idempotency_in_flight`, `503` ve `5xx` sonra denenir. `401` token yenilenince denenir. `idempotency_in_flight` bir günü geçerse kullanıcıya gösterilir.
+   Öteki retler (`-32602`, alt kodsuz `422 validation_failed`, `queue_*`, `422 idempotency_mismatch`, `403`, `404`, `409 rule_violation`, `409 idempotent_replay_secret`) kalıcıdır: satır ayrılır, sıradakine geçilir. Satır yeni anahtarla ya da `queuedAt` çıkarılarak kendiliğinden gönderilmez.
+   `409 idempotent_replay_secret` alan satır kullanıcıya da gösterilir.
+   `-32602` alan istemci `tools/list`'i yeniden okur. `queuedAt` artık yoksa (sunucu eski sürüme dönmüş) satırı ayırmaz, bekletir ve kullanıcıya gösterir.
+
+Süreler:
+
+- Ajanın tekrar anahtarı 15 gün saklanır. 24 saatten eski ve 8.192 karakterden büyük saklı yanıtın gövdesi silinir; aynı çağrı `409 idempotent_replay_secret` alır ve yeni kayıt açılmaz.
+- Saklı anahtarı olmayan satırda `queuedAt` en çok 14 gün eski, en çok 5 dakika ileride olabilir.
+- Tekrar yanıtı ilk gönderimdeki durumun kopyasıdır; güncel durum için kaydı okuyun.
+
+`queuedAt` için kalıcı ret alt kodları (`422 validation_failed` altında):
+
+| Alt kod | Koşul |
+|---|---|
+| `queue_key_missing` | `queuedAt` var, `idempotencyKey` yok. |
+| `queue_time_invalid` | `queuedAt` sunucu saatinden 5 dakikadan fazla ileride (istemci saati yanlış). |
+| `queue_line_expired` | `queuedAt` 14 günden eski ve saklı anahtar yok. |
+| `queue_line_stale` | Aynı öğede daha yeni bir çalışma özeti var; eskisi üstüne yazılmaz. |
+
 ## 3. Kayıt türü karar tablosu {#tablo}
 
 Aynı bilgiyi iki yere yazma. İlk sütundaki duruma uyan **tek** satırı seç.
