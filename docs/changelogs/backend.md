@@ -28,3 +28,4 @@
 - kuyruktan gelen ajan satırları için isteğe bağlı `queuedAt`, kalıcı ret alt kodları ve denetim işareti eklendi
 - kuyruktan gelen çalışma özeti daha yeni özetin üstüne yazmaz (`queue_line_stale`); `GET /audit` işaretli satırda `queuedAt` döner
 - saklı yanıtı verilemeyen tekrar isteğinin hata metni önce kaydın okunmasını söyler
+- birleştirme içe aktarması başlama kuralını yazılan tüm işlerde bağlarla birlikte denetler; kılavuz cümlesi ve iki küçük tutarlılık testi

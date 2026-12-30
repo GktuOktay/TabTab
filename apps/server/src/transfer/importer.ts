@@ -541,7 +541,6 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
   // Yeni projede reddedilmiş spec, bağlı işler eklenene dek `draft` durur; durumu en son yazılır.
   const rejected: string[] = []
   const writtenIssues: string[] = []
-  const insertedIssues: string[] = []
 
   // Birleştirme: sürümlü gövdelerde iki taraf da değişmişse (aynı n, farklı özet) o kayıt yerel kalır.
   const conflictRoots = new Set<string>()
@@ -605,10 +604,7 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
         }
         await db.run(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, values)
         bump(res.inserted, spec.table)
-        if (spec.table === 'issue') {
-          writtenIssues.push(String(row.id))
-          insertedIssues.push(String(row.id))
-        }
+        if (spec.table === 'issue') writtenIssues.push(String(row.id))
       }
 
       if (spec.table === 'project') {
@@ -681,13 +677,10 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
   if (fresh) {
     const back = await db.run("UPDATE project SET spec_signature_source = 'tabtab' WHERE id = ? AND spec_signature_source = 'git'", [res.projectId])
     if (back.changes !== 1) throw new TransferError('integrity', 'Projenin imza kaynağı geri çevrilemedi; aktarım geri alındı.')
-  } else if (projectRow) {
-    // REQ-10: `implements` bağı işten sonra yazılır; yerel `tabtab` projede eklenen işlerin başlama kuralı bağlarla birlikte yeniden denetlenir
+  } else {
+    // REQ-10: `implements` bağı işten sonra yazılır; yazılan tüm işlerin başlama kuralı bağlarla birlikte yeniden denetlenir
     // (değeri değiştirmeyen güncelleme başlama tetikleyicisini çalıştırır).
-    await db.run(
-      `UPDATE issue SET status = status WHERE id IN ${inList('?')} AND EXISTS (SELECT 1 FROM project p WHERE p.id = ? AND p.spec_signature_source = 'tabtab')`,
-      [JSON.stringify(insertedIssues), res.projectId],
-    )
+    await db.run(`UPDATE issue SET status = status WHERE id IN ${inList('?')}`, [JSON.stringify(writtenIssues)])
   }
   const unsigned = await db.get(
     `SELECT COUNT(*) c FROM issue i WHERE i.id IN ${inList('?')} AND i.status IN ('todo','doing','review','done') AND EXISTS (

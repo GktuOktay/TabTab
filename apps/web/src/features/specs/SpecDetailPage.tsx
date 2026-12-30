@@ -37,11 +37,11 @@ export function SpecDetailPage() {
   const [params] = useSearchParams()
   const autoSign = useRef(params.get('imzala') === '1')
   useEffect(() => {
-    if (autoSign.current && spec && awaitsTabtab(spec) && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')) {
+    if (autoSign.current && !customerView && spec && awaitsTabtab(spec) && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')) {
       autoSign.current = false
       setModal('sign')
     }
-  }, [spec])
+  }, [spec, customerView])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
 
