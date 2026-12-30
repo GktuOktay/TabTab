@@ -295,7 +295,7 @@ Görünürlük süzmesi sorguya her zaman sunucuda eklenir; istemci parametresiy
 - `PATCH`, `:eylem` ve `DELETE` uçlarında `If-Match` zorunlu (`428` yoksa); uyuşmazsa `412` ve güncel kayıt gövdede.
 - Spec imzası ayrıca `body_hash` eşleşmesi ister (5.1).
 - Toplu işlem (`:bulk`) kayıt başına sonuç döner (`207`-benzeri `{ results: [{id, ok, error?}] }`), tümü-ya-da-hiç değildir; ön yüzdeki `bulkUpdate` sayısı bununla hesaplanır.
-- Yazma istekleri `Idempotency-Key` başlığını kabul eder (24 sa); ajan yeniden denemeleri çift kayıt üretmez.
+- Yazma istekleri `Idempotency-Key` başlığını kabul eder; ajan yeniden denemeleri çift kayıt üretmez. Tekrar anahtarı ajan için 15 gün, diğerleri için 24 saat saklanır; 24 saatten eski, 8.192 karakterden büyük ajan yanıtının gövdesi silinir (anahtar kalır, tekrar `409 idempotent_replay_secret` alır).
 
 ## 8. MCP araç listesi
 
