@@ -100,6 +100,19 @@ describe('HttpRepo issues', () => {
     expect(r.ok && 'rowVersion' in r.data[0]!).toBe(false)
   })
 
+  it('spec-0043: openDependencies ve task korunur, f.locked sorguya gider', async () => {
+    const extra = { openDependencies: { keys: ['SR-9'], hidden: 1 } }
+    let locked: string | null = null
+    server.use(
+      http.get(`${B}/issues`, ({ request }) => ((locked = new URL(request.url).searchParams.get('f.locked')), HttpResponse.json(page([issueSummary(ID.i1, extra)])))),
+      http.get(`${B}/issues/${ID.i1}`, () => HttpResponse.json(issueFull(ID.i1, { ...extra, task: { taskCode: 'T-1' } }))),
+    )
+    const r = await make().issues.page({ 'f.locked': 'true' }, undefined, 10)
+    expect(locked).toBe('true')
+    expect(r.ok && r.data.items[0]).toMatchObject(extra)
+    expect(await make().issues.get(ID.i1)).toMatchObject({ ok: true, data: { ...extra, task: { taskCode: 'T-1' } } })
+  })
+
   it('create: ön yüz alanları REST gövdesine eşlenir (assignees[0], labelIds -> labels, moduleId -> moduleIds)', async () => {
     let body: Record<string, unknown> = {}
     server.use(http.post(`${B}/issues`, async ({ request }) => ((body = (await request.json()) as Record<string, unknown>), HttpResponse.json({ ...issueFull(ID.i1), blockedBy: [] }, { status: 201 }))))

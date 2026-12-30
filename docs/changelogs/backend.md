@@ -20,3 +20,6 @@
 - ajan başına soru kuralı kipi (`warn`/`reject`) ve sorularda geri dönüş maliyeti eklendi; migration 4000 sonrası eski sürüm aynı veriyle açılmaz
 - token'ı olmayan ajan silinince günlük sayaçları da silinir; yazma kotası doluyken Penpot önbelleği yenilenmez, eldeki kopya döner
 - soru kuralı reddi tekrar anahtarında saklanmaz, düzeltilmiş istek aynı anahtarla geçer; şık seçmeyen `recommended` öneri sayılmaz
+- bağımlılık kilidi kuralları, dört alt kod ve görev alanı, `openDependencies`, `f.locked` sözleşme alanları eklendi
+- açık bağımlılığı olan işi ajan başlatamaz; ilişki eklemede döngü denetlenir; işlere görev alanları eklendi (migration 4100)
+- MCP `update_issue` yaması `addDependsOn` alır; `get_issue` `openDependencies` ve `untrusted.task` döner

@@ -1,26 +1,29 @@
 import { ArchiveBanner } from '../dashboard/archiveGuard'
 import { useArchivedGuard } from '../dashboard/archiveGuardState'
-import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, buttonClass, LoadingState } from '../../ui'
+import { Button, DetailLayout, EmptyState, PageHeader, RelativeTime, Segmented, buttonClass, LoadingState, Input, Select } from '../../ui'
 import { useScopedTo } from '../../mocks/scope'
 import { commitsOfIssue, isVisible, pullRequestsOfIssue } from '../../mocks/selectors'
-import { useCustomerView, useGit, useIssue, useSubIssues } from '../../data'
+import { useActions, useCustomerView, useGit, useIssue, useSubIssues } from '../../data'
 import type { Issue, IssueRef, RelationType } from '@tabtab/domain'
 import { IssueEditor } from './IssueEditor'
 import { PenpotLinks } from '../penpot/PenpotLinks'
 import { useCtxForProject } from './hooks'
 import { KeyLine, PropertyPanel } from './panels'
-import { PRIORITY_LABEL, personOf, subCounts, type Ctx } from './model'
+import { PRIORITY_LABEL, dep, personOf, subCounts, type Ctx } from './model'
 import { StateChip } from './pickers'
 import { ClaimBadge } from '../work/ClaimBadge'
-import { DATA_SOURCE } from '../../repo'
+import { DATA_SOURCE, repo, type Result } from '../../repo'
+import { PROJECT_ARCHIVED_TEXT, RELATION_CYCLE_TEXT, RELATION_FORBIDDEN_TEXT, RULE_FALLBACK_TEXT } from '../../repo/messages'
 import { useIssueActivity } from '../../data/activity'
 import './issues.css'
 import { dyn, pc } from '../../ui/dyn'
 
-const REL_LABEL: Record<RelationType, string> = { blocks: 'Engelliyor', blocked_by: 'Engellenen', relates: 'İlgili', duplicate: 'Kopya' }
+const REL_KEY = { blocked_by: 'blockedBy', blocks: 'blocks', relates: 'relates', duplicate: 'duplicate' } as const
+const REL_TYPES = Object.keys(REL_KEY) as RelationType[]
+const REL_LABEL = Object.fromEntries(REL_TYPES.map((t) => [t, dep(`issue.relations.type.${REL_KEY[t]}`)])) as Record<RelationType, string>
 const REF_ROUTE: Record<IssueRef['kind'], string> = { spec: '/specler', question: '/sorular', decision: '/kararlar', delivery: '/teslimler', doc: '/belgeler' }
 const REF_KIND: Record<IssueRef['kind'], string> = { spec: 'Spec', question: 'Soru', decision: 'Karar', delivery: 'Teslim', doc: 'Belge' }
 
@@ -69,6 +72,7 @@ export function IssueDetailPage() {
   const customer = useCustomerView()
   const to = useScopedTo()
   if (status === 'loading') return <LoadingState />
+  if (status === 'error' && !issue) return <LoadError />
   if (!issue || issue.archived || !isVisible(issue, { customerView: customer })) {
     return (
       <>
@@ -78,6 +82,19 @@ export function IssueDetailPage() {
     )
   }
   return <Detail issue={issue} customer={customer} />
+}
+
+/** Yalnız http modunda görülür (mock okuması hata vermez). */
+function LoadError() {
+  const qc = useQueryClient()
+  return (
+    <div role="alert">
+      <EmptyState
+        title={dep('issue.load.error')}
+        action={<Button aria-label={dep('issue.load.retry.a11y')} onClick={() => void qc.refetchQueries({ type: 'active' })}>{dep('issue.load.retry')}</Button>}
+      />
+    </div>
+  )
 }
 
 function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
@@ -100,12 +117,14 @@ function Detail({ issue, customer }: { issue: Issue; customer: boolean }) {
       comments={!customer ? <Activity issue={issue} ctx={ctx} /> : undefined}
     >
       <h2 className="is-titleinput big">{issue.title}</h2>
+      {!customer && <DependencyBand issue={issue} />}
       <section className="is-sec" aria-label="Açıklama">
         <h2 className="is-h3">Açıklama</h2>
         <IssueEditor value={issue.description} />
       </section>
       <SubIssues parent={issue} subs={subsAll} ctx={ctx} />
-      {!customer && <Relations issue={issue} />}
+      {!customer && <TaskDetails task={issue.task} />}
+      {!customer && <Relations issue={issue} readOnly={guard.archived} />}
       <PenpotLinks recordType="issue" recordId={issue.id} hidden={customer} readOnly={guard.archived} />
     </DetailLayout>
     </>
@@ -133,27 +152,192 @@ function SubIssues({ parent, subs, ctx }: { parent: Issue; subs: Issue[]; ctx: C
   )
 }
 
-function RelationRow({ rel }: { rel: Issue['relations'][number] }) {
+/** spec-0043: açık bağımlılık uyarısı; `done` ve `canceled` işte yoktur. */
+function DependencyBand({ issue }: { issue: Issue }) {
+  const open = issue.openDependencies
+  if (!open || (!open.keys.length && !open.hidden) || issue.status === 'done' || issue.status === 'canceled') return null
+  const started = issue.status === 'doing' || issue.status === 'review'
+  return (
+    <div className="is-depband" role="status">
+      <strong>{dep(started ? 'issue.dependency.band.started' : 'issue.dependency.band.notStarted')}</strong>
+      {open.keys.length > 0 ? (
+        <span>
+          <span>{dep('issue.dependency.band.list', { keys: open.keys.join(', ') })}</span>
+          {open.hidden > 0 && (
+            <>
+              {' '}
+              <span aria-hidden="true">{dep('issue.dependency.band.hiddenCount', { count: open.hidden })}</span>
+              <span className="sr-only">{dep('issue.dependency.band.hiddenCount.a11y', { count: open.hidden })}</span>
+            </>
+          )}
+        </span>
+      ) : (
+        <span>{dep('issue.dependency.band.hiddenOnly', { count: open.hidden })}</span>
+      )}
+    </div>
+  )
+}
+
+/** spec-0043: görev alanları salt okunur düz metindir; boş alan çizilmez. */
+function TaskDetails({ task }: { task: Issue['task'] }) {
+  const text = (label: string, value: string | undefined, hint?: string) =>
+    value ? (
+      <>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+        {hint && <dd className="subtle small">{hint}</dd>}
+      </>
+    ) : null
+  const list = (label: string, items: string[] | undefined) =>
+    items?.length ? (
+      <>
+        <dt>{label}</dt>
+        <dd>
+          <ul>
+            {items.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </dd>
+      </>
+    ) : null
+  const rows = [
+    text(dep('issue.task.code'), task?.taskCode),
+    list(dep('issue.task.files'), task?.fileOwnership),
+    list(dep('issue.task.skills'), task?.skillsRequired),
+    task?.checklist?.length ? (
+      <>
+        <dt>{dep('issue.task.checklist')}</dt>
+        {(['dor', 'dod'] as const).map((kind) => {
+          const items = task.checklist!.filter((c) => c.kind === kind)
+          if (!items.length) return null
+          return (
+            <dd key={kind}>
+              <span className="subtle small">{dep(`issue.task.checklist.${kind}`)}</span>
+              <ul>
+                {items.map((c, i) => (
+                  <li key={i}>
+                    <span>{c.text}</span> <span className={`loz ${c.done ? 'done' : 'def'}`}>{dep(c.done ? 'issue.task.checklist.done' : 'issue.task.checklist.open')}</span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          )
+        })}
+      </>
+    ) : null,
+    text(dep('issue.task.verifyCmd'), task?.verifyCmd, dep('issue.task.verifyCmd.hint')),
+    list(dep('issue.task.deliverables'), task?.deliverableRefs),
+  ]
+  return (
+    <section className="is-sec" aria-label={dep('issue.task.title')}>
+      <h2 className="is-h3">{dep('issue.task.title')}</h2>
+      {rows.some(Boolean) ? (
+        <dl className="is-task">
+          {rows.map((r, i) => (
+            <div key={i}>{r}</div>
+          ))}
+        </dl>
+      ) : (
+        <p className="subtle">{dep('issue.task.empty')}</p>
+      )}
+    </section>
+  )
+}
+
+function RelationRow({ rel, busy, onRemove }: { rel: Issue['relations'][number]; busy: boolean; onRemove: ((key: string) => void) | undefined }) {
   const t = useIssue(rel.issueId).data
+  const key = t?.key ?? rel.issueId
   return (
     <li className="is-row">
       <span className="loz def">{REL_LABEL[rel.type]}</span>
       <span className="is-key">{t?.key}</span>
       <Link className="is-title" to={`/isler/${rel.issueId}`}>{t?.title ?? rel.issueId}</Link>
+      {onRemove && (
+        <Button size="sm" variant="subtle" disabled={busy} aria-label={busy ? dep('issue.relations.remove.busy.a11y') : dep('issue.relations.remove.button.a11y', { type: REL_LABEL[rel.type], key })} onClick={() => onRemove(key)}>
+          {dep(busy ? 'issue.relations.remove.busy' : 'issue.relations.remove.button')}
+        </Button>
+      )}
     </li>
   )
 }
 
-function Relations({ issue }: { issue: Issue }) {
+/** `Result` alt kod taşımaz: neden, kod ve `messageFor` metninden ayrılır. */
+function relationError(r: Extract<Result<unknown>, { ok: false }>, fallback: 'addFailed' | 'removeFailed') {
+  if (r.reason === PROJECT_ARCHIVED_TEXT) return dep('issue.relations.error.archived')
+  if (r.status === 403 || r.reason === RELATION_FORBIDDEN_TEXT) return dep('issue.relations.error.forbidden')
+  if (fallback === 'addFailed') {
+    if (r.reason === RELATION_CYCLE_TEXT) return dep('issue.relations.error.cycle')
+    if (r.code === 'rule_violation' && r.reason === RULE_FALLBACK_TEXT) return dep('issue.relations.error.exists')
+    if (r.code === 'not_found') return dep('issue.relations.error.notFound')
+  }
+  return dep(`issue.relations.error.${fallback}`)
+}
+
+function Relations({ issue, readOnly }: { issue: Issue; readOnly: boolean }) {
+  const { addRelation, removeRelation } = useActions()
+  const [type, setType] = useState<RelationType>('blocked_by')
+  const [target, setTarget] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [announce, setAnnounce] = useState('')
+  const typeRef = useRef<HTMLDivElement>(null)
+
+  const run = async (id: string, work: () => Promise<string | undefined>) => {
+    setBusy(id)
+    setError('')
+    setAnnounce('')
+    const failed = await work()
+    if (failed) setError(failed)
+    setBusy(null)
+  }
+  const add = (e: FormEvent) => {
+    e.preventDefault()
+    if (busy) return
+    const key = target.trim().toUpperCase()
+    if (!key) return setError(dep('issue.relations.error.emptyKey'))
+    void run('add', async () => {
+      const found = await repo.issues.get(key)
+      if (!found.ok) return relationError(found, 'addFailed')
+      if (found.data.id === issue.id) return dep('issue.relations.error.self')
+      if (found.data.projectId !== issue.projectId) return dep('issue.relations.error.otherProject')
+      const r = await addRelation(issue.id, type, found.data.id)
+      if (!r.ok) return relationError(r, 'addFailed')
+      setTarget('')
+      setAnnounce(dep('issue.relations.add.announce', { key: found.data.key }))
+    })
+  }
+  const remove = (targetId: string, key: string) =>
+    void run(targetId, async () => {
+      const r = await removeRelation(issue.id, targetId)
+      if (!r.ok) return relationError(r, 'removeFailed')
+      setAnnounce(dep('issue.relations.remove.announce', { key }))
+      // Kaldırılan satırın düğmesiyle odak kaybolmasın.
+      typeRef.current?.querySelector('select')?.focus()
+    })
+
   return (
-    <section className="is-sec" aria-label="İlişkiler">
-      <h2 className="is-h3">İlişkiler</h2>
-      {issue.relations.length === 0 && <p className="subtle">İlişki yok.</p>}
+    <section className="is-sec" aria-label={dep('issue.relations.title')}>
+      <h2 className="is-h3">{dep('issue.relations.title')}</h2>
+      {issue.relations.length === 0 && <p className="subtle">{dep('issue.relations.empty')}</p>}
       <ul className="is-rows">
         {issue.relations.map((r) => (
-          <RelationRow key={r.issueId} rel={r} />
+          <RelationRow key={`${r.type}-${r.issueId}`} rel={r} busy={busy === r.issueId} onRemove={readOnly ? undefined : (key) => !busy && remove(r.issueId, key)} />
         ))}
       </ul>
+      {!readOnly && (
+        <form className="is-reladd" onSubmit={add} noValidate>
+          <div ref={typeRef}>
+            <Select label={dep('issue.relations.add.type')} help={dep(`issue.relations.typeHint.${REL_KEY[type]}`)} value={type} onChange={(e) => setType(e.target.value as RelationType)} options={REL_TYPES.map((t) => ({ value: t, label: REL_LABEL[t] }))} />
+          </div>
+          <Input label={dep('issue.relations.add.target')} aria-label={dep('issue.relations.add.target.a11y')} placeholder={dep('issue.relations.add.placeholder')} value={target} onChange={(e) => setTarget(e.target.value)} />
+          <Button type="submit" disabled={busy === 'add'} aria-label={dep(busy === 'add' ? 'issue.relations.add.busy.a11y' : 'issue.relations.add.button.a11y')}>
+            {dep(busy === 'add' ? 'issue.relations.add.busy' : 'issue.relations.add.button')}
+          </Button>
+        </form>
+      )}
+      {error && <p className="is-relerr" role="alert">{error}</p>}
+      <p className="sr-only" aria-live="polite">{announce}</p>
     </section>
   )
 }

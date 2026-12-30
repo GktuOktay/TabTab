@@ -5,7 +5,8 @@ import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, DEFAULT_NOTIFY_PREFS, gateInd
 import { isLegacyGateToken } from '../features/dashboard/agentsLib'
 import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
-import { useStore } from '../mocks/store'
+import { dependencyRefusal, useStore } from '../mocks/store'
+import { RELATION_CYCLE_TEXT, RULE_FALLBACK_TEXT } from './messages'
 import { applyAuditParams } from './auditParams'
 import { ulid } from './ulid'
 import { fail, succeed, type AgentAccount, type AgentToken, type ArchivePreview, type Project, type Repo, type SavedViewInfo, type SpecView } from './types'
@@ -99,7 +100,8 @@ export function createMockRepo(): Repo {
       page: UNSUPPORTED,
       list: async () => succeed(st().issues),
       get: async (id) => {
-        const i = st().issues.find((x) => x.id === id)
+        // Sunucu gibi kimlik ya da anahtar.
+        const i = st().issues.find((x) => x.id === id || x.key === id)
         return i ? succeed(i) : NOT_FOUND('İş')
       },
       meta: async () => succeed({ states: st().issueStates, labels: st().labels, cycles: st().cycles, modules: st().modules }),
@@ -123,7 +125,15 @@ export function createMockRepo(): Repo {
         const i = st().issues.find((x) => x.id === id)
         return ok && i ? succeed(i) : FORBIDDEN()
       },
-      addRelation: async (id, type, target) => (st().addRelation(id, type, target) ? succeed(null) : FORBIDDEN()),
+      addRelation: async (id, type, target) => {
+        const a = st().issues.find((x) => x.id === id)
+        const b = st().issues.find((x) => x.id === target)
+        const cycle = a && b ? dependencyRefusal(st().issues, a, b, type) : null
+        const exists = a?.relations.some((r) => r.issueId === target && r.type === type)
+        if (st().addRelation(id, type, target)) return succeed(null)
+        if (cycle) return fail('rule_violation', RELATION_CYCLE_TEXT, 409)
+        return exists ? fail('rule_violation', RULE_FALLBACK_TEXT, 409) : FORBIDDEN()
+      },
       removeRelation: async (id, target) => (st().removeRelation(id, target) ? succeed(null) : FORBIDDEN()),
       addComment: async (id, text) => (st().addIssueComment(id, text) ? succeed(null) : FORBIDDEN()),
     },

@@ -3,6 +3,12 @@ import type { Problem } from '@tabtab/api-contract'
 /** Tam liste sınırı aşıldı (`fetchAll`; REQ-13): sessizce kesmek yerine hata. */
 export const LIST_TRUNCATED_TEXT = 'Liste çok büyük; tamamı yüklenemedi. Süzgeç kullanın.'
 
+/** spec-0043: ilişki ekleme ekranı bu metinlerden nedeni ayırır (`Result` alt kod taşımaz). */
+export const RELATION_CYCLE_TEXT = 'Eklenemedi: bu ilişki döngü oluşturur, işler dönüp birbirini bekler.'
+export const RELATION_FORBIDDEN_TEXT = 'Bu ilişkiyi değiştirme yetkiniz yok.'
+export const RULE_FALLBACK_TEXT = 'İşlem kurallara aykırı; reddedildi.'
+export const PROJECT_ARCHIVED_TEXT = 'Proje arşivde; değişiklik yapılamaz. Önce arşivden çıkarın.'
+
 /** Hata kodu -> kullanıcıya gösterilen Türkçe mesaj (§20.6). Sunucu `detail`'i gösterilmez (iç ayrıntı sızmasın). */
 const BY_CODE: Record<string, string> = {
   unauthenticated: 'Oturum açmanız gerekiyor.',
@@ -50,7 +56,9 @@ const BY_SUBCODE: Record<string, string> = {
   open_findings: 'Açık bulgular var.',
   wrong_stage: 'Kayıt bu aşamada bu işleme uygun değil.',
   already_signed: 'Zaten imzalanmış.',
-  project_archived: 'Proje arşivde; değişiklik yapılamaz. Önce arşivden çıkarın.',
+  project_archived: PROJECT_ARCHIVED_TEXT,
+  cycle_in_dependency: RELATION_CYCLE_TEXT,
+  dependency_protected: RELATION_FORBIDDEN_TEXT,
   approval_stale: 'Onay eskimiş; yeniden isteyin.',
   too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
   signature_source_pending: 'Ayar değiştirilemedi. Bekleyen spec imza onayı var. Önce onaylar ekranında sonuçlandırın.',
@@ -84,7 +92,7 @@ export function messageFor(status: number, p: Pick<Problem, 'code' | 'subcode'> 
     if (git) return git
     const field = p.errors?.map((e) => BY_FIELD[e.message]).find(Boolean)
     if (field) return field
-    if (p.code === 'rule_violation') return (p.subcode && BY_SUBCODE[p.subcode]) || 'İşlem kurallara aykırı; reddedildi.'
+    if (p.code === 'rule_violation') return (p.subcode && BY_SUBCODE[p.subcode]) || RULE_FALLBACK_TEXT
     if (p.code === 'version_conflict') return BY_CODE.precondition_failed!
     if (status === 403 && !BY_CODE[p.code]) return 'İşlem reddedildi.'
     const m = BY_CODE[p.code]

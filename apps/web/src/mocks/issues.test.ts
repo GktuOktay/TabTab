@@ -206,3 +206,26 @@ describe('iş eylemleri', () => {
     expect(st().scope).toEqual([])
   })
 })
+
+describe('spec-0043: mock bağımlılık', () => {
+  beforeEach(() => st().resetMock())
+  const id = (key: string) => key.toLowerCase()
+
+  it('seed işleri açık bağımlılığı ve görev alanı örneğini taşır', () => {
+    expect(issue('sri-51').openDependencies).toEqual({ keys: ['SRI-48'], hidden: 0 })
+    expect(issue('sri-48').openDependencies).toBeUndefined()
+    expect(issue('sri-51').task?.taskCode).toBeTruthy()
+  })
+
+  it('bağımlılık done olunca ya da ilişki kalkınca özet kalkar', () => {
+    useStore.setState((s) => ({ issues: s.issues.map((x) => (x.id === id('SRI-48') ? { ...x, status: 'done' as const } : x)) }))
+    expect(issue('sri-51').openDependencies).toBeUndefined()
+    st().removeRelation('sri-45', 'sri-44')
+    expect(issue('sri-45').openDependencies).toBeUndefined()
+  })
+
+  it('zincir döngüsü reddedilir', () => {
+    expect(st().addRelation(id('SRI-48'), 'blocked_by', id('SRI-60'))).toBe(false)
+    expect(st().addRelation(id('SRI-60'), 'blocks', id('SRI-48'))).toBe(false)
+  })
+})

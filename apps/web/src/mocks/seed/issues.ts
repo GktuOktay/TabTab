@@ -300,4 +300,36 @@ for (const [a, type, b] of RELATIONS) {
   y.relations.push({ type: INVERSE[type], issueId: x.id })
 }
 
-export const issues: Issue[] = built
+/** spec-0043: sunucunun `openDependencies` özeti (hedefi okunamayan bağımlılık yalnız sayılır). Değişen yoksa aynı diziyi döndürür. */
+export function withOpenDependencies(all: Issue[]): Issue[] {
+  const byId = new Map(all.map((x) => [x.id, x]))
+  let changed = false
+  const next = all.map((x) => {
+    const open = x.relations.filter((r) => r.type === 'blocked_by' && byId.get(r.issueId)?.status !== 'done').map((r) => byId.get(r.issueId)?.key)
+    const keys = open.filter((k): k is string => k !== undefined)
+    const summary = open.length ? { keys, hidden: open.length - keys.length } : undefined
+    if (JSON.stringify(summary) === JSON.stringify(x.openDependencies)) return x
+    changed = true
+    const { openDependencies: _old, ...rest } = x
+    void _old
+    return summary ? { ...rest, openDependencies: summary } : rest
+  })
+  return changed ? next : all
+}
+
+const sample = byKey.get('SRI-51')
+if (sample) {
+  sample.task = {
+    taskCode: 'F1-T04',
+    verifyCmd: 'npm test -w apps/web',
+    fileOwnership: ['apps/web/src/features/issues'],
+    skillsRequired: ['react', 'typescript'],
+    checklist: [
+      { kind: 'dor', text: 'Spec imzalı', done: true },
+      { kind: 'dod', text: 'Testler geçti', done: false },
+    ],
+    deliverableRefs: ['Ekran ve testler'],
+  }
+}
+
+export const issues: Issue[] = withOpenDependencies(built)

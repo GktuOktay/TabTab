@@ -117,6 +117,8 @@ import {
   planModuleSet,
   planReject,
   planRelation,
+  planDependencyPair,
+  cycleInDependency,
   planRequestChange,
   planRevise,
   planSetParent,
@@ -133,7 +135,7 @@ import { agents } from './seed/core'
 import { goals, phases, projects, workPackages } from './seed/core'
 import { CEO, actorOf, mockAgent } from './principal'
 import { PROJECT_COLORS, clearSavedProjects, isLogoDataUrl, loadSavedProjects, saveProjects, shortOf, slugify } from './projects'
-import { cycles, issueStates, issues, labels, modules } from './seed/issues'
+import { cycles, issueStates, issues, labels, modules, withOpenDependencies } from './seed/issues'
 import { decisions, questions } from './seed/questions'
 import { approvals, specs } from './seed/specs'
 import { deliveries, docs, expectations, reports, requirements, risks } from './seed/misc'
@@ -618,6 +620,23 @@ function log(p: Principal, action: string, recordType: string, recordId: string,
 const ok = (p: Principal, action: string, recordType: string, recordId: string, summary: string, before: string | null = null, after: string | null = null) => log(p, action, recordType, recordId, 'başarılı', summary, before, after)
 
 /** Reddedilen eylem: denetim kaydı ("reddedildi") + hata flag'i. */
+/** spec-0043: çiftte ters yönde bağımlılık ya da zincirde döngü. */
+export function dependencyRefusal(all: Issue[], a: Issue, b: Issue, type: RelationType) {
+  if (a.id === b.id || (type !== 'blocks' && type !== 'blocked_by')) return null
+  const pair = planDependencyPair(a, b.id, type)
+  if (!pair.ok) return pair
+  const [dependent, on] = type === 'blocked_by' ? [a, b] : [b, a]
+  const seen = new Set<string>()
+  const queue = [on.id]
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    if (next === dependent.id) return cycleInDependency()
+    if (seen.has(next)) continue
+    seen.add(next)
+    queue.push(...(all.find((x) => x.id === next)?.relations.filter((r) => r.type === 'blocked_by').map((r) => r.issueId) ?? []))
+  }
+  return null
+}
+
 function deny(p: Principal, action: string, recordType: string, recordId: string, reason: string): false {
   log(p, action, recordType, recordId, 'reddedildi', reason)
   pushFlag({ channel: 'hata', title: 'İşlem reddedildi', description: reason })
@@ -1593,7 +1612,12 @@ export const useStore = create<MockStore>()((set, get) => ({
     const a = s.issues.find((x) => x.id === id)
     const b = s.issues.find((x) => x.id === targetId)
     if (!a) return false
-    const plan = planRelation(a, b, type)
+    const refusal = b && dependencyRefusal(s.issues, a, b, type)
+    if (refusal) return deny(p, 'addRelation', 'issue', id, refusal.reason)
+    // spec-0043: bağımlılık, çiftteki `relates` / `duplicate` ilişkisinin yerine geçer.
+    const replaced = b && (type === 'blocks' || type === 'blocked_by') && a.relations.some((r) => r.issueId === targetId && (r.type === 'relates' || r.type === 'duplicate'))
+    const without = (i: Issue, other: string) => (replaced ? i.relations.filter((r) => r.issueId !== other) : i.relations)
+    const plan = planRelation({ id: a.id, relations: without(a, targetId) }, b, type)
     if (!plan.ok || !b) return deny(p, 'addRelation', 'issue', id, plan.ok ? 'İlişkili iş bulunamadı.' : plan.reason)
     const inverse = plan.inverse
     const at = nowIso()
@@ -1602,9 +1626,9 @@ export const useStore = create<MockStore>()((set, get) => ({
     set((st) => ({
       issues: st.issues.map((x) =>
         x.id === id
-          ? { ...x, updatedAt: at, relations: [...x.relations, { type, issueId: targetId }], activity: [...x.activity, act(b, type)] }
+          ? { ...x, updatedAt: at, relations: [...without(x, targetId), { type, issueId: targetId }], activity: [...x.activity, act(b, type)] }
           : x.id === targetId
-            ? { ...x, updatedAt: at, relations: [...x.relations, { type: inverse, issueId: id }], activity: [...x.activity, act(a, inverse)] }
+            ? { ...x, updatedAt: at, relations: [...without(x, id), { type: inverse, issueId: id }], activity: [...x.activity, act(a, inverse)] }
             : x,
       ),
     }))
@@ -1905,3 +1929,10 @@ export const useStore = create<MockStore>()((set, get) => ({
     set({ ...seed(), scope: [], activeProjectId: 'sr', customerView: false, typing: null })
   },
 }))
+
+// spec-0043: hangi yoldan değişirse değişsin `openDependencies` güncel kalır (aynı dizi dönünce durur).
+useStore.subscribe((s, prev) => {
+  if (s.issues === prev.issues) return
+  const next = withOpenDependencies(s.issues)
+  if (next !== s.issues) useStore.setState({ issues: next })
+})

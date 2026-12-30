@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { Approval, Decision, DraftValue, Expectation, Project, Question, Report, TypedValue } from '@tabtab/domain'
+import type { Approval, Decision, DraftValue, Expectation, Project, Question, RelationType, Report, TypedValue } from '@tabtab/domain'
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type ArchiveResult, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
@@ -13,6 +13,9 @@ const INLINE = new Set(['webauthn_cancelled', 'webauthn_failed', 'webauthn_exist
 
 /** Yazma eylemleri (mutasyon + ilgili sorguların geçersiz kılınması). Hepsi `Result` döner; hata flag'i http modunda burada üretilir (mock'ta store üretir). */
 export interface Actions {
+  /** spec-0043: hata iş sayfasında satır içi gösterilir; flag çıkmaz. */
+  addRelation(id: string, type: RelationType, targetId: string): Promise<Result<null>>
+  removeRelation(id: string, targetId: string): Promise<Result<null>>
   createProject(input: ProjectInput): Promise<Result<Project>>
   updateProject(id: string, patch: Partial<ProjectInput>): Promise<Result<Project>>
   archiveProject(id: string): Promise<Result<ArchiveResult>>
@@ -44,15 +47,22 @@ export interface Actions {
 /** Geriye uyum: yalnız proje eylemleri. */
 export type ProjectActions = Pick<Actions, 'createProject' | 'updateProject'>
 
-function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): Actions {
+interface AfterOpts {
+  all?: boolean
+  quiet?: boolean
+}
+
+function build(after: (r: Result<unknown>, opts?: AfterOpts) => void): Actions {
   const w =
-    <A extends unknown[], T>(fn: (...a: A) => Promise<Result<T>>, opts?: { all?: boolean }) =>
+    <A extends unknown[], T>(fn: (...a: A) => Promise<Result<T>>, opts?: AfterOpts) =>
     async (...a: A): Promise<Result<T>> => {
       const r = await fn(...a)
       after(r, opts)
       return r
     }
   return {
+    addRelation: w((id: string, type: RelationType, target: string) => repo.issues.addRelation(id, type, target), { quiet: true }),
+    removeRelation: w((id: string, target: string) => repo.issues.removeRelation(id, target), { quiet: true }),
     createProject: w((i: ProjectInput) => repo.projects.create(i)),
     updateProject: w((id: string, p: Partial<ProjectInput>) => repo.projects.update(id, p)),
     archiveProject: w((id: string) => repo.projects.archive(id), { all: true }),
@@ -83,9 +93,9 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
 
 /** http: yazma sonrası (başarı ya da çakışma) sorguları yenile; hata flag'i. `412` önbelleği zaten eskidir: yenilemek şart. */
 function httpAfter(qc: QueryClient) {
-  return (r: Result<unknown>, opts?: { all?: boolean }) => {
+  return (r: Result<unknown>, opts?: AfterOpts) => {
     void qc.invalidateQueries({ predicate: (q) => opts?.all || q.queryKey[0] !== keys.me[0] })
-    if (!r.ok && r.status !== 401 && !INLINE.has(r.code)) pushFlag({ channel: 'hata', title: 'İşlem reddedildi', description: r.reason })
+    if (!r.ok && !opts?.quiet && r.status !== 401 && !INLINE.has(r.code)) pushFlag({ channel: 'hata', title: 'İşlem reddedildi', description: r.reason })
   }
 }
 
