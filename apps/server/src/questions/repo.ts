@@ -44,6 +44,7 @@ export interface QuestionRow {
   parent_kind?: string | null
   parent_id?: string | null
   origin_session_key?: string | null
+  rollback_cost?: string | null
 }
 
 /** API durumu: `open` + netleştirme bekliyor = `clarification_requested`. */
@@ -180,8 +181,8 @@ export class QuestionRepo {
   }
 
   async insertQuestion(r: QuestionRow): Promise<void> {
-    await this.db.run(`INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification, kind, spec_json, recommended_json, round_id, parent_kind, parent_id, origin_session_key)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification, @kind, @spec_json, @recommended_json, @round_id, @parent_kind, @parent_id, @origin_session_key)`, { kind: 'single', spec_json: null, recommended_json: null, round_id: null, parent_kind: null, parent_id: null, origin_session_key: null, ...r })
+    await this.db.run(`INSERT INTO question (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, body, asked_by, recommendation, source, message_id, withdrawn_reason, clarification, kind, spec_json, recommended_json, round_id, parent_kind, parent_id, origin_session_key, rollback_cost)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @body, @asked_by, @recommendation, @source, @message_id, @withdrawn_reason, @clarification, @kind, @spec_json, @recommended_json, @round_id, @parent_kind, @parent_id, @origin_session_key, @rollback_cost)`, { kind: 'single', spec_json: null, recommended_json: null, round_id: null, parent_kind: null, parent_id: null, origin_session_key: null, rollback_cost: null, ...r })
   }
 
   async insertOption(id: string, questionId: string, o: { label: string; pros?: string | undefined; cons?: string | undefined; diagram?: { diagramId: string; nodeIds: string[] } | undefined }, position: number): Promise<void> {

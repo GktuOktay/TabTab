@@ -112,7 +112,7 @@ Spec'i sen imzalamadan önce inceleyen ajanlardır: `spec-critic`, `appsec`, `ar
 
 ### Ajan "429 rate_limited" alıyor. {#hiz-siniri}
 
-Ajan çok istek atmış. Dakikada en çok 120 isteği vardır. Biraz bekleyince düzelir.
+Ajan çok istek atmış. Dakikada en çok 120 isteği vardır. Biraz bekleyince düzelir. Yanıtta `daily_request_quota` ya da `daily_write_quota` alt kodu varsa sebep dakikalık sınır değil [günlük kotadır](/yardim/ajan-standardi#gunluk-kota); UTC gece yarısında yenilenir.
 
 ### Sohbet nerede? {#sohbet}
 
