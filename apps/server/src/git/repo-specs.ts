@@ -123,10 +123,12 @@ async function withReadSlot<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function meta(text: string): { title: string | null; status: string | null; key: string | null } {
-  const t = /^# +(.+?)\s*$/m.exec(text)
-  const s = /^- Status:[ \t]*(.*?)\s*$/m.exec(text)
-  const status = s?.[1] ? s[1] : null
-  return { title: t ? t[1]!.slice(0, 200) : null, status: status !== null && status.length <= 40 ? status : null, key: t ? titleKey(t[1]!) : null }
+  // Satır bütün yakalanır, sondaki boşluk sonra kırpılır: süre satır uzunluğuyla doğrusal kalır.
+  const t = /^# +([^ \n\r\u2028\u2029].*)$/m.exec(text)
+  const s = /^- Status:[ \t]*(.*)$/m.exec(text)
+  const title = t ? t[1]!.trimEnd() : null
+  const status = s?.[1]!.trimEnd() || null
+  return { title: title === null ? null : title.slice(0, 200), status: status !== null && status.length <= 40 ? status : null, key: title === null ? null : titleKey(title) }
 }
 
 type SigBody = { spec: string; sha256: string } | null

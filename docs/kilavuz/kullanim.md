@@ -89,6 +89,8 @@ Geçmeden önce kontrol et:
 2. Penceredeki sayıları oku: açılacak imza kartı ve etkilenen süren iş.
 3. Yine **TabTab imzasına dön** de.
 
+Dönmeden önce başlamış işlerin hâlâ doğru spec'e bağlı olduğunu denetle: git kaynağındayken değiştirilen bağlar eski hâline dönmez. Değişikliğin eski ve yeni spec'i denetim kaydında yazar.
+
 "İmza bekliyor" spec'ler için imza kartı açılır. Süren işler yerinde kalır ama spec imzalanana kadar ilerlemez. Git bağlantısı kaldırılmış olsa da dönebilirsin.
 
 Yalnız bu ayar sorun çıkarırsa **TabTab**'a dön, sürümü geri alma. TabTab'ın eski sürümüne dönmenin tek yolu güncelleme öncesi yedeği geri yüklemektir; sonraki kayıtlar kaybolur.

@@ -683,6 +683,7 @@ function accessNote(a: AccessSummary) {
     a.passkeysUnverified > 0 ? `${a.passkeysUnverified} passkey doğrulanamadı` : '',
     a.webhooksCleared > 0 ? `${a.webhooksCleared} webhook sırrı silindi` : '',
     a.rulesUnverified ? 'onay kuralları doğrulanamadı' : '',
+    a.limitsUnverified ? 'sınırlar doğrulanamadı' : '',
   ].filter(Boolean)
   return { event: 'audit_alarm' as const, title: `Geri yükleme: oturumlar kapatıldı, ${a.tokensPaused} token duraklatıldı`, meta: meta.join(' · '), toPath: '/ayarlar/ajanlar', record: null }
 }

@@ -14,7 +14,7 @@ Git'te imzalanan spec TabTab'da ikinci kez imza istiyor. TabTab git imzasını k
 - `git` projesinde TabTab imza almaz ve imzasız spec'e bağlı işi durdurmaz. CEO'nun reddettiği spec iki kipte de durdurur.
 - Git durumu yalnız bilgidir ve hiçbir kilidi açmaz.
 - Belirleyici olan spec'in projesidir.
-- Kural domain'de tek yüklemde ve veritabanı tetikleyicilerinde (SQLite, PostgreSQL) uygulanır.
+- Kural domain'de tek yüklemde ve SQLite veritabanı tetikleyicilerinde uygulanır. PostgreSQL karşılığı o veritabanı motorunun işiyle gelir.
 
 **Aktarma:** yeni proje her zaman `tabtab` olur; başlamış işler aynı işlem içindeki geçici `git` değeriyle aktarılır. Birleştirmede yerel ayar geçerlidir. Yedekten dönüşte `git` yalnız iki tarafta da `git` ise kalır.
 

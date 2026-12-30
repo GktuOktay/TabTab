@@ -172,3 +172,28 @@ describe('spec-0046 AC-8: git projesinde reddedilmiş spec', () => {
     refused(await move(issue.id, 'todo'))
   })
 })
+
+describe('spec-0046 REQ-9: reddedilmiş spec, geçerli imza satırı olsa da durdurur', () => {
+  it.each([
+    ['tabtab', 'spec_ref'],
+    ['tabtab', 'implements'],
+    ['git', 'spec_ref'],
+    ['git', 'implements'],
+  ] as const)('%s kipi, %s bağı: API ve doğrudan yazım', async (source, kind) => {
+    const { gitP, tabP } = await setup()
+    const p = source === 'git' ? gitP : tabP
+    const sp = await newSpec(p.id)
+    const issue = await bound(p.id, sp.id, kind)
+    const n = ++linkNo
+    m.env.db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at) VALUES ('session', x'', 0, 'x', 'x') ON CONFLICT (id) DO NOTHING").run()
+    m.env.db
+      .prepare(`INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method, proof_kind)
+        SELECT ?, s.id, s.current_version, v.body_hash, 'session', x'', x'', x'00', ?, 'localhost', 'http://localhost', 'x', 'passkey', 'session'
+        FROM spec s JOIN spec_version v ON v.spec_id = s.id AND v.n = s.current_version WHERE s.id = ?`)
+      .run(`sg-${n}`, `nonce-${n}`, sp.id)
+    m.env.db.prepare("UPDATE spec SET status = 'rejected' WHERE id = ?").run(sp.id)
+    refused(await move(issue.id, 'todo'))
+    expect(dbMove(issue.id, 'todo')).toThrow(/spec_unsigned/)
+    expect(dbInsert(issue.id, sp.id, kind)).toThrow(/spec_unsigned/)
+  })
+})

@@ -163,6 +163,7 @@ function reportAccess(a: AccessSummary): void {
   if (a.rulesKept > 0) console.warn(`${a.rulesKept} onay kuralı şu anki daha sıkı haliyle korundu.`)
   if (a.rulesUnverified) console.warn('UYARI: Onay kuralları doğrulanamadı; "Devam" demeden önce gözden geçirin.')
   if (a.specSourcesReset > 0) console.warn(`UYARI: ${a.specSourcesReset} projede spec imza kaynağı tabtab'a döndü; onay kartı açılmadı, bekleyen spec'i spec ekranından imzalayın.`)
+  if (a.limitsUnverified) console.warn('UYARI: Günlük sınırlar doğrulanamadı; yedekteki sınırlar geçerli.')
   console.warn('Onaylar, spec imzaları, git bağlantıları ve zamanlanmış işler yedekteki haline döndü; gözden geçirin.')
 }
 
