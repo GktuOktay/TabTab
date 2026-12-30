@@ -99,10 +99,11 @@ export const getIssue = defineTool({
           archived: b.archived,
           createdAt: b.createdAt,
           updatedAt: b.updatedAt,
+          openDependencies: b.openDependencies,
         },
         version: row.version,
         activity: b.activity,
-        untrusted: { title: b.title, description: b.description, comments: b.comments },
+        untrusted: { title: b.title, description: b.description, comments: b.comments, task: b.task && { ...b.task } },
       },
       summary: `${b.key}: ${b.status}`,
     }

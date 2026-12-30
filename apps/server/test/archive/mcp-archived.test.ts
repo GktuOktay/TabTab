@@ -128,5 +128,13 @@ describe('AC-5 MCP: arşivli projede yazma araçları', () => {
     expect([out.isError, out.s.code], `${name} kapsam dışı: ${out.text}`).toEqual([true, 'not_found'])
     expect(diffSnap(after, snapshot(W.w)).filter((d) => !/^(audit_event|audit_chain|idempotency)/.test(d))).toEqual([])
   })
-})
 
+  it('spec-0043: update_issue addDependsOn arşivli projede ilişki yazmaz', async () => {
+    const { inC } = await pairFor(names.length + 10)
+    const target = W.ids.issue2!
+    const before = snapshot(W.w)
+    const r = await call(inC, 'update_issue', { id: W.ids.issue, ifRowVersion: rv('issue', W.ids.issue!), patch: { addDependsOn: [target] } })
+    expect([r.isError, r.s.subcode], r.text).toEqual([true, 'project_archived'])
+    expect(diffSnap(before, snapshot(W.w)).filter((d) => !/^(audit_event|audit_chain|idempotency)/.test(d))).toEqual([])
+  })
+})

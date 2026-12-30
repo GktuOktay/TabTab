@@ -103,6 +103,24 @@ describe('spec-0043: görev alanı sözleşmesi', () => {
   })
 })
 
+describe('spec-0043: bağımlılık sözleşmesi', () => {
+  type Schema = { type?: string; properties?: Record<string, Schema>; description?: string; required?: string[]; minItems?: number; maxItems?: number }
+  const tool = (name: string): { inputSchema: Schema; outputSchema: Schema } => (JSON.parse(committed()) as { tools: Array<{ name: string; inputSchema: Schema; outputSchema: Schema }> }).tools.find((t) => t.name === name)!
+
+  it('AC-15: addDependsOn, openDependencies ve untrusted.task yalnız isteğe bağlı eklemedir', () => {
+    const patch = tool('update_issue').inputSchema.properties!.patch!
+    expect(patch.properties!.addDependsOn).toMatchObject({ type: 'array', minItems: 1, maxItems: 20 })
+    expect(patch.required ?? []).not.toContain('addDependsOn')
+    const out = tool('get_issue').outputSchema.properties!
+    const issue = out.issue!
+    expect(Object.keys(issue.properties!.openDependencies!.properties!)).toEqual(['keys', 'hidden'])
+    expect(issue.required).not.toContain('openDependencies')
+    const untrusted = out.untrusted!
+    for (const f of ['taskCode', 'verifyCmd', 'fileOwnership', 'skillsRequired', 'checklist', 'deliverableRefs']) expect(untrusted.properties!.task!.description).toContain(f)
+    expect(untrusted.required).not.toContain('task')
+  })
+})
+
 describe('AC-6 ve AC-8 denetim işlevi', () => {
   let manifest: ToolsManifest
   let dir: string
