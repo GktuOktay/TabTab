@@ -423,7 +423,9 @@ export class IssueService {
       after[field] = toS
       await this.activity(row, { kind: 'updated', field, from: fromS, to: toS }, ctx.principal)
     }
-    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names } })
+    const specKey = async (id: string | null): Promise<string | null> => (id ? ((await repo.rawSpecs([id]))[0]?.key ?? null) : null)
+    const specRef = specChanged ? { specRef: { from: await specKey(cur.spec_ref), to: await specKey(nextSpecRef) } } : {}
+    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef } })
     return { row, body: await mapper.detail(row), changed: names }
   }
 

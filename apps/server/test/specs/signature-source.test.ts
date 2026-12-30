@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { anchorsSpooled } from '../db/testdb.js'
 import { ALL_SCOPES, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem } from '../work/env.js'
@@ -295,3 +295,66 @@ describe('spec-0046 AC-9: git\'ten tabtab\'a dönüş', () => {
     expect(yes.statusCode, yes.body).toBe(200)
   })
 })
+
+describe('spec-0046 REQ-2: koşullar yazma işleminin içinde yeniden denetlenir', () => {
+  const inner = () => (m.env.services.signatureSource as unknown as { d: { uow: { writeAsync: (...a: unknown[]) => Promise<unknown> }; identity: { isKnownCredential: (id: string) => Promise<boolean> } } }).d
+  /** `change`, ön denetim geçtikten sonra ve yazma işlemi başlamadan uygulanır. */
+  function between(change: () => unknown): void {
+    const { uow } = inner()
+    const real = uow.writeAsync.bind(uow)
+    vi.spyOn(uow, 'writeAsync').mockImplementationOnce(async (...a) => {
+      await change()
+      return real(...a)
+    })
+  }
+  const run = (q: string, ...args: unknown[]) => void m.env.db.prepare(q).run(...args)
+  const webauthn = async (projectId: string) => expect((await m.ceo('PUT', '/approval-policies/spec_sign', { body: { mode: 'webauthn', project: projectId } })).statusCode).toBe(200)
+
+  it.each([
+    ['politika sıkılaştı', 403, 'webauthn_required', (id: string) => webauthn(id)],
+    ['bekleyen imza onayı oluştu', 409, 'signature_source_pending', (id: string) => submitted(id)],
+    ['git bağlantısı kaldırıldı', 409, 'git_not_connected', (id: string) => run('DELETE FROM git_connection WHERE project_id = ?', id)],
+    ['proje arşivlendi', 409, 'project_archived', (id: string) => run("UPDATE project SET archived_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", id)],
+    ['oturum iptal edildi', 401, 'unauthenticated', () => run("UPDATE session SET revoked_at = '2026-01-01T00:00:00.000Z'")],
+  ])('%s: %i %s, ayar değişmez', async (_name, status, code, change) => {
+    const p = await setup()
+    between(() => change(p.id))
+    const r = await put(p.id, 'git')
+    const got = problem(r) as { code: string; subcode?: string }
+    expect([r.statusCode, got.subcode ?? got.code], r.body).toEqual([status, code])
+    expect(stored(p.id)).toBe('tabtab')
+    expect(events()).toHaveLength(0)
+  })
+
+  it('passkey istek ile yazma arasında iptal edildi: 422', async () => {
+    const p = await setup()
+    await webauthn(p.id)
+    const proof = await m.signedFor({ subjectType: 'signature_source', subjectId: p.id, bind: { signatureSource: 'git' } })
+    vi.spyOn(inner().identity, 'isKnownCredential').mockResolvedValueOnce(false)
+    const r = await put(p.id, 'git', proof)
+    expect([r.statusCode, problem(r).code], r.body).toEqual([422, 'assertion_invalid'])
+    expect(stored(p.id)).toBe('tabtab')
+    expect(events()).toHaveLength(0)
+  })
+})
+
+describe('spec-0046 REQ-2: müşteri görünümü', () => {
+  it('spec yanıtı imza kaynağını taşımaz ve süzgeç ajandaki gibi reddedilir', async () => {
+    const p = await setup()
+    const sp = await newSpec(p.id)
+    run_("UPDATE spec SET visibility = 'customer' WHERE id = ?", sp.id)
+    run_("UPDATE project SET visibility = 'customer' WHERE id = ?", p.id)
+    run_('UPDATE session SET customer_view = 1')
+    const one = await m.ceo('GET', `/specs/${sp.id}`)
+    expect(one.statusCode, one.body).toBe(200)
+    expect(body(one)).not.toHaveProperty('signatureSource')
+    const items = body(await m.ceo('GET', '/specs')).items as object[]
+    expect(items).toHaveLength(1)
+    expect(items.some((x) => 'signatureSource' in x)).toBe(false)
+    for (const s of ['git', 'tabtab']) {
+      const r = await m.ceo('GET', `/specs?signatureSource=${s}`)
+      expect([r.statusCode, problem(r).code], r.body).toEqual([403, 'agent_not_allowed'])
+    }
+  })
+})
+const run_ = (q: string, ...args: unknown[]) => void m.env.db.prepare(q).run(...args)
