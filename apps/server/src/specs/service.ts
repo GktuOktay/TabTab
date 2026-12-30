@@ -526,7 +526,7 @@ export class SpecService {
         if (i.specRef) boundSpecIds.add(i.specRef)
         for (const s of impl.get(i.id) ?? []) boundSpecIds.add(s)
       }
-      const worldSpecs = (await repo.rawSpecs([...boundSpecIds])).map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : 'review', links: { from: [], to: [] } }) as unknown as DSpec)
+      const worldSpecs = (await repo.rawSpecs([...boundSpecIds])).map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : s.status === 'rejected' ? 'rejected' : 'review', signatureSource: s.signature_source, links: { from: [], to: [] } }) as unknown as DSpec)
       const plan = planSign(dom, { specs: worldSpecs, issues, approvals: await pendingSignApprovals(specs, cur.id) }, now, proof.method)
       const sigId = ids.next('sg')
       // İmza satırı önce (TR-6: `todo|doing|review|done`'a dönen işler imzalı spec ister).

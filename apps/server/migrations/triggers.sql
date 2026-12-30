@@ -66,20 +66,25 @@ END;
 
 -- TR-6 (F-1 yedek): imzasız spec'e (spec_ref ya da implements bağı) bağlı iş başlangıç durumuna alınamaz.
 -- "İmzalı" = iptal edilmemiş imza, version_n = spec.current_version ve body_hash güncel spec_version ile eşit.
+-- spec-0046: spec'in projesinin imza kaynağı `git` ise ve spec reddedilmemişse imza aranmaz.
 CREATE TRIGGER f1_issue_start_guard_insert BEFORE INSERT ON issue
 WHEN NEW.status IN ('todo','doing','review','done') AND (
   (NEW.spec_ref IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM spec s
       JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
       JOIN signature sg ON sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL
-    WHERE s.id = NEW.spec_ref))
+    WHERE s.id = NEW.spec_ref) AND NOT EXISTS (
+    SELECT 1 FROM spec s JOIN project p ON p.id = s.project_id
+    WHERE s.id = NEW.spec_ref AND p.spec_signature_source = 'git' AND s.status <> 'rejected'))
   OR EXISTS (
     SELECT 1 FROM record_link rl
     WHERE rl.kind = 'implements' AND rl.to_type = 'issue' AND rl.to_id = NEW.id AND NOT EXISTS (
       SELECT 1 FROM spec s
         JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
         JOIN signature sg ON sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL
-      WHERE s.id = rl.from_id))
+      WHERE s.id = rl.from_id) AND NOT EXISTS (
+      SELECT 1 FROM spec s JOIN project p ON p.id = s.project_id
+      WHERE s.id = rl.from_id AND p.spec_signature_source = 'git' AND s.status <> 'rejected'))
 )
 BEGIN
   SELECT RAISE(ABORT, 'spec_unsigned');
@@ -91,14 +96,18 @@ WHEN NEW.status IN ('todo','doing','review','done') AND (
     SELECT 1 FROM spec s
       JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
       JOIN signature sg ON sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL
-    WHERE s.id = NEW.spec_ref))
+    WHERE s.id = NEW.spec_ref) AND NOT EXISTS (
+    SELECT 1 FROM spec s JOIN project p ON p.id = s.project_id
+    WHERE s.id = NEW.spec_ref AND p.spec_signature_source = 'git' AND s.status <> 'rejected'))
   OR EXISTS (
     SELECT 1 FROM record_link rl
     WHERE rl.kind = 'implements' AND rl.to_type = 'issue' AND rl.to_id = NEW.id AND NOT EXISTS (
       SELECT 1 FROM spec s
         JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
         JOIN signature sg ON sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL
-      WHERE s.id = rl.from_id))
+      WHERE s.id = rl.from_id) AND NOT EXISTS (
+      SELECT 1 FROM spec s JOIN project p ON p.id = s.project_id
+      WHERE s.id = rl.from_id AND p.spec_signature_source = 'git' AND s.status <> 'rejected'))
 )
 BEGIN
   SELECT RAISE(ABORT, 'spec_unsigned');

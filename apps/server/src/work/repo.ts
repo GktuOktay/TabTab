@@ -555,6 +555,7 @@ export class WorkRepo {
 }
 
 const SPEC_SELECT = `SELECT s.id, s.key, s.project_id, s.status, s.visibility,
+  (SELECT p.spec_signature_source FROM project p WHERE p.id = s.project_id) AS signature_source,
   CASE WHEN EXISTS (SELECT 1 FROM signature sg JOIN spec_version sv ON sv.spec_id = s.id AND sv.n = s.current_version
           WHERE sg.spec_id = s.id AND sg.version_n = s.current_version AND sg.body_hash = sv.body_hash AND sg.revoked_at IS NULL) THEN 1 ELSE 0 END AS signed
   FROM spec s`

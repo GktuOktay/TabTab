@@ -39,7 +39,8 @@ describe('B3 migration', () => {
     writeFileSync(join(src, 'meta', '_journal.json'), JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx < 100) }))
     // eski triggers.sql: B3 tetikleyicileri henüz yok
     const trig = readFileSync(join(src, 'triggers.sql'), 'utf8')
-    writeFileSync(join(src, 'triggers.sql'), trig.slice(0, trig.indexOf('-- TR-B3-1')))
+    // Eski sürümün başlatma tetikleyicileri sonraki migration'ların sütunlarını bilmez.
+    writeFileSync(join(src, 'triggers.sql'), trig.slice(0, trig.indexOf('-- TR-B3-1')).replace(/CREATE TRIGGER f1_issue_start_guard[\s\S]*?END;\n/g, ''))
 
     const t = tempDb({ migrated: false })
     cleanups.push(t.cleanup)

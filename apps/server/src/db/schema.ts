@@ -218,3 +218,26 @@ export const notification = sqliteTable(
   },
   (t) => [index('notification_read_created_idx').on(t.readAt, t.createdAt), index('notification_project_idx').on(t.projectId)],
 )
+
+export const project = sqliteTable('project', {
+  id: text('id').primaryKey(),
+  code: text('code').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  status: text('status', { enum: ['active', 'paused', 'done', 'archived'] }).notNull().default('active'),
+  startDate: text('start_date').notNull(),
+  targetDate: text('target_date').notNull(),
+  activePhaseId: text('active_phase_id'),
+  visibility: text('visibility', { enum: ['internal', 'customer'] }).notNull().default('internal'),
+  customerName: text('customer_name').notNull().default(''),
+  color: text('color').notNull().default('#6366f1'),
+  repo: text('repo').notNull().default(''),
+  tags: text('tags').notNull().default('[]'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  version: integer('version').notNull().default(1),
+  archivedAt: text('archived_at'),
+  createdBy: text('created_by').notNull().default('ceo'),
+  logoSha: text('logo_sha'),
+  specSignatureSource: text('spec_signature_source', { enum: ['tabtab', 'git'] }).notNull().default('tabtab'),
+})

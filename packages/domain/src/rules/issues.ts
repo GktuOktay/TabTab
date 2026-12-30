@@ -2,7 +2,7 @@
  * İş kuralları: K-2, K-3, K-20..K-26 ve engel kaydı (§20.2). Saf: durum parametre olarak gelir, plan döner.
  */
 import { deny, ok, violation, type Result } from '../result.js'
-import type { Issue, IssueStatus, Principal, RelationType, Spec } from '../types.js'
+import type { Issue, IssueStatus, Principal, RelationType, SignatureSourced, Spec } from '../types.js'
 
 /** İmzasız spec varken bu durum gruplarına geçilemez (K-2). Backlog, Engelli ve İptal serbesttir. */
 export const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing', 'review', 'done'])
@@ -10,7 +10,7 @@ export const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing'
 /** Devralma derinliği sınırı (§20.2). */
 export const MAX_PARENT_DEPTH = 8
 
-type SpecLinks = Pick<Spec, 'id' | 'key' | 'status' | 'links'>
+type SpecLinks = Pick<Spec, 'id' | 'key' | 'status' | 'links'> & SignatureSourced
 type IssueLinks = Pick<Issue, 'id' | 'parentId' | 'specRef' | 'refs' | 'links'>
 
 /** Spec bu işe doğrudan bağlı mı: spec.links.to, iş.specRef, iş.links.from ya da spec türünde ref (`implements`). */
@@ -37,9 +37,12 @@ export function boundSpecs<S extends SpecLinks>(issue: IssueLinks, specs: Readon
   return specs.filter((sp) => chain.some((t) => isDirectlyLinked(sp, t as Issue)))
 }
 
-/** Bağlı ve imzalı olmayan spec'ler. `signedIds`: bu işlemde imzalanmış sayılacak spec'ler (imza planı için). */
+/** Spec işi durduruyor mu: imzasızsa; imza kaynağı `git` olan spec yalnız reddedilmişse (spec-0046 REQ-8, REQ-9). */
+export const blocksStart = (sp: Pick<Spec, 'status'> & SignatureSourced): boolean => sp.status !== 'signed' && (sp.signatureSource !== 'git' || sp.status === 'rejected')
+
+/** Bağlı ve işi durduran (imzalı olmayan) spec'ler. `signedIds`: bu işlemde imzalanmış sayılacak spec'ler (imza planı için). */
 export function unsignedBound<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>, signedIds: ReadonlyArray<string> = [], depth?: number): S[] {
-  return boundSpecs(issue, specs, issues, depth).filter((sp) => sp.status !== 'signed' && !signedIds.includes(sp.id))
+  return boundSpecs(issue, specs, issues, depth).filter((sp) => blocksStart(sp) && !signedIds.includes(sp.id))
 }
 
 export interface IssueWorld {
@@ -60,7 +63,7 @@ export function canStart(issue: Pick<Issue, 'id' | 'key' | 'status' | 'parentId'
   }
   if (issue.status === 'blocked' && target !== 'blocked' && target !== 'canceled' && issue.blockedBySpecId) {
     const sp = w.specs.find((x) => x.id === issue.blockedBySpecId)
-    if (sp && sp.status !== 'signed') return violation('spec_unsigned', `${issue.key} ${sp.key} imzasız olduğu için engelli; elle açılamaz.`)
+    if (sp && blocksStart(sp)) return violation('spec_unsigned', `${issue.key} ${sp.key} imzasız olduğu için engelli; elle açılamaz.`)
   }
   return ok()
 }

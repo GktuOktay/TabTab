@@ -1,4 +1,4 @@
-import type { Issue, IssueStatus, IssueWorld, Spec } from '@tabtab/domain'
+import type { Issue, IssueStatus, IssueWorld, SignatureSourced, Spec } from '@tabtab/domain'
 import type { WorkRepo } from './repo.js'
 import type { IssueRow } from './rows.js'
 
@@ -20,7 +20,7 @@ export interface Node {
 export const nodeOf = (r: IssueRow): Node => ({ id: r.id, key: r.key, status: r.status, parentId: r.parent_id, specRef: r.spec_ref, projectId: r.project_id, blockedBySpecId: r.blocked_by_spec_id })
 
 type DomainIssueNode = Node & Pick<Issue, 'refs' | 'links'>
-type DomainSpecNode = Pick<Spec, 'id' | 'key' | 'status' | 'links'>
+type DomainSpecNode = Pick<Spec, 'id' | 'key' | 'status' | 'links'> & SignatureSourced
 
 export interface World extends IssueWorld {
   issue: DomainIssueNode
@@ -62,7 +62,7 @@ function linkedSpecIds(nodes: Node[], impl: Map<string, string[]>, opts: WorldOp
 function worldOf(first: Node, nodes: Node[], impl: Map<string, string[]>, specInfos: Awaited<ReturnType<WorkRepo['rawSpecs']>>, opts: WorldOpts): World {
   const extraImplementing = opts.extraImplementing ?? []
   const issues: DomainIssueNode[] = nodes.map((n) => ({ ...n, refs: [], links: { from: [...new Set([...(impl.get(n.id) ?? []), ...(n.id === first.id ? extraImplementing : [])])], to: [] } }))
-  const specs: DomainSpecNode[] = specInfos.map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : s.status === 'signed' ? 'review' : (s.status as Spec['status']), links: { from: [], to: [] } }))
+  const specs: DomainSpecNode[] = specInfos.map((s) => ({ id: s.id, key: s.key, status: s.signed ? 'signed' : s.status === 'signed' ? 'review' : (s.status as Spec['status']), signatureSource: s.signature_source, links: { from: [], to: [] } }))
   const unsigned = specInfos.filter((s) => !s.signed).map((s) => s.key)
   return { issue: issues[0]!, specs, issues, unsignedKeys: unsigned }
 }

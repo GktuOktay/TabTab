@@ -331,6 +331,14 @@ export interface RevokedSignature extends SpecSignature {
   reason: string
 }
 
+/** Spec'in projesinin imza kaynağı (spec-0046 REQ-1). */
+export type SignatureSource = 'tabtab' | 'git'
+
+/** Kural girdisi; yoksa `tabtab`. API yanıtının parçası olmadığı için `Spec`'ten ayrıdır. */
+export interface SignatureSourced {
+  signatureSource?: SignatureSource
+}
+
 export interface Spec extends BaseRecord {
   status: 'draft' | 'review' | 'awaiting_signature' | 'signed' | 'changes_requested' | 'rejected'
   version: string
