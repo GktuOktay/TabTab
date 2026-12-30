@@ -38,6 +38,45 @@ describe('temizlik işi (§13)', () => {
   })
 })
 
+describe('temizlik işi: ajan tekrar anahtarı ömrü (spec-0044 AC-1)', () => {
+  // NOW 2026-11-18T12:00: 24 saat önce 11-17T12:00, 15 gün önce 11-03T12:00.
+  const OVER_DAY = '2026-11-17T11:59:59.000Z'
+  const seed = () => {
+    const { db, path } = mk()
+    const add = db.prepare("INSERT INTO idempotency_key (principal_key, key, request_hash, status_code, response_json, created_at) VALUES (?, ?, 'h', 201, ?, ?)")
+    const rows = () => db.prepare('SELECT key, response_json IS NULL AS emptied FROM idempotency_key ORDER BY key').all() as Array<{ key: string; emptied: number }>
+    return { path, add, rows }
+  }
+
+  it('15 günlük (tam) ajan anahtarı kalır, 15 gün + 1 saniyelik silinir; CEO ve sistem anahtarı 24 saatten sonra silinir', () => {
+    const { path, add, rows } = seed()
+    add.run('agent:a1', 'agent-15d', 'r', '2026-11-03T12:00:00.000Z')
+    add.run('agent:a1', 'agent-15d-1s', 'r', '2026-11-03T11:59:59.000Z')
+    add.run('ceo', 'ceo-24h', 'r', '2026-11-17T12:00:00.000Z')
+    add.run('ceo', 'ceo-old', 'r', OVER_DAY)
+    add.run('system:job', 'system-old', 'r', OVER_DAY)
+
+    expect(cleanupJob(path, { nowIso: NOW }).idempotencyKeys).toBe(3)
+    expect(rows().map((r) => r.key)).toEqual(['agent-15d', 'ceo-24h'])
+  })
+
+  it('24 saatten eski, 8.192 karakterden büyük ajan yanıtının gövdesi silinir, anahtar kalır', () => {
+    const { path, add, rows } = seed()
+    add.run('agent:a1', 'big-old', 'x'.repeat(8193), OVER_DAY)
+    add.run('agent:a1', 'limit-old', 'x'.repeat(8192), OVER_DAY)
+    add.run('agent:a1', 'big-24h', 'x'.repeat(8193), '2026-11-17T12:00:00.000Z')
+    add.run('ceo', 'ceo-big-24h', 'x'.repeat(8193), '2026-11-17T12:00:00.000Z')
+
+    expect(cleanupJob(path, { nowIso: NOW }).idempotencyKeys).toBe(0)
+    expect(rows()).toEqual([
+      { key: 'big-24h', emptied: 0 },
+      { key: 'big-old', emptied: 1 },
+      { key: 'ceo-big-24h', emptied: 0 },
+      { key: 'limit-old', emptied: 0 },
+    ])
+  })
+})
+
 describe('temizlik işi: günlük ajan sayaçları (spec-0041 REQ-14, AC-13)', () => {
   it('90 günden eski sayaç silinir, 90 günlük olan kalır; gün sınırı UTC', () => {
     const { db, path } = mk()
