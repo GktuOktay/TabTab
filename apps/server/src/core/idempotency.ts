@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { canonicalJson, sha256Hex, type Clock as DomainClock, type Principal } from '@tabtab/domain'
+import { canonicalJson, QUESTION_RULE_CODES, sha256Hex, type Clock as DomainClock, type Principal } from '@tabtab/domain'
 import { IDEMPOTENCY_KEY_RE } from '../idempotency.js'
 import { currentAuthority, type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
@@ -11,6 +11,7 @@ import { AppError } from '../http/problem.js'
 //   aynı anahtar + aynı gövde, sürüyor         -> 409 idempotency_in_flight
 //   aynı anahtar + farklı gövde                -> 422 idempotency_mismatch
 //   saklanan: 2xx, 409 rule_violation, 422; 5xx, 401, 429 ve diğerleri saklanmaz (kayıt silinir, istemci yeniden dener)
+//   soru kuralı reddi (422, alt kod `QUESTION_RULE_CODES`) saklanmaz: düzeltilmiş gövde aynı anahtarla geçer (spec-0042 AC-5)
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -84,15 +85,14 @@ export class IdempotencyStore {
 
   private storable(status: number, body: string): boolean {
     if (status >= 200 && status < 300) return true
-    if (status === 422) return true
-    if (status === 409) {
-      try {
-        return (JSON.parse(body) as { code?: string }).code === 'rule_violation'
-      } catch {
-        return false
-      }
+    if (status !== 409 && status !== 422) return false
+    let problem: { code?: string; subcode?: string } = {}
+    try {
+      problem = JSON.parse(body) as typeof problem
+    } catch {
+      // gövde okunamadı: 422 saklanır, 409 saklanmaz
     }
-    return false
+    return status === 409 ? problem.code === 'rule_violation' : !(QUESTION_RULE_CODES as readonly string[]).includes(problem.subcode ?? '')
   }
 }
 

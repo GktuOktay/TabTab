@@ -1,4 +1,4 @@
-import { isAgentQuestion, questionRuleViolations, type Question, type QuestionRuleCode } from '@tabtab/domain'
+import { isAgentQuestion, questionRuleViolations, recommendsSomething, type Question, type QuestionRuleCode } from '@tabtab/domain'
 import { useCustomerView } from '../../data'
 import { Lozenge } from '../../ui'
 
@@ -16,7 +16,7 @@ export function QuestionMarks({ q }: { q: Question }) {
   if (customerView) return null
   const marked = isAgentQuestion(q.askedBy) && (q.status === 'open' || q.status === 'clarification_requested')
   const codes = marked
-    ? questionRuleViolations({ ...q, hasRecommended: q.recommendedOptionId !== null || q.recommendedValue != null, explicitSingle: false, optionCount: q.options.length }).filter((c) => c !== 'options_missing')
+    ? questionRuleViolations({ ...q, hasRecommended: q.recommendedOptionId !== null || recommendsSomething(q.recommendedValue), explicitSingle: false, optionCount: q.options.length }).filter((c) => c !== 'options_missing')
     : []
   const cost = q.rollbackCost?.trim()
   return (
