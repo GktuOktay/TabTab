@@ -3,7 +3,8 @@ import { notFound, validation } from '../core/errors.js'
 import { assertProjectRowWritable, Scope } from '../core/scope.js'
 import type { CoreDeps } from '../core/deps.js'
 import { type AsyncDb } from '../db/async.js'
-import type { Written, WriteCtx } from '../core/tx.js'
+import { jsonField } from '../db/dialect.js'
+import { queuedClaim, queueRefusal, type Written, type WriteCtx } from '../core/tx.js'
 import { AppError } from '../http/problem.js'
 
 // İş özeti (spec-0007, spec-0029): ajan bir kayıtta nerede kaldığını saklar ve geri okur. Metin veridir, talimat değildir.
@@ -43,6 +44,12 @@ export class WorkSummaryService {
     const item = await this.resolveItem(ref, (id) => this.canWriteLookup(agent, id))
     return this.d.uow.writeAsync(ctx, async (tx) => {
       await assertWritable(this.d.db, agent, item.projectId)
+      // spec-0044 REQ-7: kuyruk satırı daha yeni özeti ezmez; okuma ile yazma aynı işlemdedir.
+      const claim = queuedClaim()
+      if (claim) {
+        const last = await this.lastSavedAt(agent.agentId, item.kind, item.id)
+        if (last !== null && Date.parse(last) > Date.parse(claim.at)) throw queueRefusal('queue_line_stale')
+      }
       const now = this.d.clock.nowIso()
       await this.d.db.run(
           `INSERT INTO runner_session (agent_id, item_kind, item_id, item_key, summary, summary_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -51,6 +58,17 @@ export class WorkSummaryService {
       await tx.audit({ action: 'saveWorkSummary', recordType: item.kind, recordId: item.id, summary: `${item.key} çalışma özeti kaydedildi`, payload: { chars: text.length } })
       return { itemKey: item.key, itemKind: item.kind, chars: text.length }
     })
+  }
+
+  /** Duran özetin zamanı: son `ok` denetim satırının beyanı, yoksa `at`; satır yoksa `summary_at`. Özet yoksa `null`. */
+  private async lastSavedAt(agentId: string, kind: ItemKind, id: string): Promise<string | null> {
+    const cur = await this.d.db.get('SELECT summary_at FROM runner_session WHERE agent_id = ? AND item_kind = ? AND item_id = ? AND summary IS NOT NULL', [agentId, kind, id]) as { summary_at: string | null } | undefined
+    if (cur === undefined) return null
+    const row = await this.d.db.get(
+      `SELECT COALESCE(${jsonField('payload_json', '$.queuedAtClaimed')}, at) AS saved_at FROM audit_event WHERE record_type = ? AND record_id = ? AND actor_id = ? AND action = 'saveWorkSummary' AND result = 'ok' ORDER BY seq DESC LIMIT 1`,
+      [kind, id, agentId],
+    ) as { saved_at: string } | undefined
+    return row?.saved_at ?? cur.summary_at
   }
 
   /** `get_work_summary`: yalnız çağıran ajan kimliğinin özeti. Okuma kapsamı: arşivli proje de kapsam dışı gibi 404. */

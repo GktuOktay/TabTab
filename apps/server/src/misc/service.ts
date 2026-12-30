@@ -431,4 +431,4 @@ export class MiscService {
 export type SavedViewView = { id: string; list: string; label: string; query: string; createdAt: string }
 export const mapSavedView = (r: SavedViewRow): SavedViewView => ({ id: r.id, list: r.list, label: r.label, query: r.query, createdAt: r.created_at })
 
-export const mapAudit = (a: AuditRow) => ({ seq: a.seq, at: a.at, actor: a.actor_id, action: a.action, recordType: a.record_type, recordId: a.record_id, summary: a.summary, result: a.result, reason: a.reason })
+export const mapAudit = (a: AuditRow) => ({ seq: a.seq, at: a.at, actor: a.actor_id, action: a.action, recordType: a.record_type, recordId: a.record_id, summary: a.summary, result: a.result, reason: a.reason, ...(a.queued_at === null ? {} : { queuedAt: a.queued_at }) })

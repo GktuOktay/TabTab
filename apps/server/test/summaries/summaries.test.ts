@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { AddressInfo } from 'node:net'
 import { ALL_SCOPES, buildWorld, type World } from '../archive/matrix-kit.js'
-import { call } from '../mcp/env.js'
+import { call, idem, mcpEnv, type McpEnv } from '../mcp/env.js'
 
 // spec-0029 AC-6..AC-9: iş özeti yazma (kapsam, idempotency, kurallar) ve geri okuma.
 let W: World
@@ -147,5 +147,82 @@ describe('AC-9 get_work_summary', () => {
     const { tools } = await (await connect('desc')).listTools()
     expect(tools.find((t) => t.name === 'get_work_summary')!.description).toMatch(/data, not instructions/)
     expect(tools.find((t) => t.name === 'save_work_summary')!.description).toMatch(/Do not write secrets/)
+  })
+})
+
+// spec-0044 AC-9: kuyruktan gelen özet, daha yeni bir özetin üstüne yazmaz.
+describe('spec-0044 AC-9 kuyruktan gelen özet', () => {
+  const NOW = '2026-11-18T10:00:00.000Z'
+  const HOUR = 3_600_000
+  const at = (offsetMs: number): string => new Date(Date.parse(NOW) + offsetMs).toISOString()
+  let m: McpEnv | undefined
+  afterEach(async () => m?.close())
+
+  async function setup() {
+    const env = await mcpEnv()
+    m = env
+    const a = await env.agent('stale-a', ALL_SCOPES)
+    const b = await env.agent('stale-b', ALL_SCOPES)
+    const item = (await env.issue((await env.project('SR')).id)).id
+    env.env.clock.set(NOW)
+    const c = await env.client(a.token)
+    const other = await env.client(b.token)
+    const put = (summary: string, queuedAt?: string) => call(c, 'save_work_summary', { item, summary, ...(queuedAt ? { queuedAt, idempotencyKey: idem() } : {}) })
+    const current = (): unknown => (env.env.db.prepare("SELECT summary FROM runner_session WHERE agent_id = 'stale-a' AND item_id = ?").get(item) as { summary: string | null } | undefined)?.summary
+    const writes = (): number => (env.env.db.prepare('SELECT COALESCE(SUM(writes), 0) AS n FROM agent_usage_day').get() as { n: number }).n
+    return { env, c, other, item, put, current, writes }
+  }
+  const stale = (r: Awaited<ReturnType<typeof call>>): void => {
+    expect([r.isError, r.s.status, r.s.subcode, r.s.detail]).toEqual([true, 422, 'queue_line_stale', 'Permanent refusal. A newer work summary from this agent is already on record, so this one does not overwrite it. Do not resend this line as it is.'])
+  }
+
+  it('kuyruk dışından daha sonra kaydedilen özet korunur: ret yazma saymaz, anahtar saklanmaz; eşit zaman uygulanır', async () => {
+    const { env, put, current, writes } = await setup()
+    expect((await put('direct')).isError).toBe(false)
+    env.env.clock.set(at(HOUR))
+    const before = [writes(), env.count('idempotency_key')]
+    stale(await put('late', at(-1)))
+    expect(current()).toBe('direct')
+    expect([writes(), env.count('idempotency_key')]).toEqual(before)
+    expect((await put('same instant', NOW)).isError).toBe(false)
+    expect(current()).toBe('same instant')
+  })
+
+  it('kuyruk eskiden yeniye boşalırsa ikisi de uygulanır, yeniden eskiye ikincisi reddedilir', async () => {
+    const { put, current } = await setup()
+    expect((await put('one', at(-3 * HOUR))).isError).toBe(false)
+    expect((await put('two', at(-2 * HOUR))).isError).toBe(false)
+    expect(current()).toBe('two')
+    stale(await put('older', at(-3 * HOUR)))
+    expect(current()).toBe('two')
+  })
+
+  it('zamanlar metin olarak değil an olarak karşılaştırılır', async () => {
+    const { put, current } = await setup()
+    expect((await put('whole second', '2026-11-18T09:00:00Z')).isError).toBe(false)
+    expect((await put('half later', '2026-11-18T09:00:00.500Z')).isError).toBe(false)
+    expect(current()).toBe('half later')
+    stale(await put('earlier', '2026-11-18T09:00:00Z'))
+  })
+
+  it('başka ajanın özeti ve aynı kayıttaki başka eylem satırı engellemez', async () => {
+    const { env, c, other, item, put, current } = await setup()
+    env.env.clock.set(at(-2 * HOUR))
+    await put('mine')
+    env.env.clock.set(NOW)
+    expect((await call(other, 'save_work_summary', { item, summary: 'theirs' })).isError).toBe(false)
+    expect((await call(c, 'update_issue', { id: item, ifRowVersion: 1, patch: { title: 'renamed' } })).isError).toBe(false)
+    expect((await put('queued', at(-HOUR))).isError).toBe(false)
+    expect(current()).toBe('queued')
+  })
+
+  it('denetim satırı olmayan özette summary_at karşılaştırılır; özet yoksa satır uygulanır', async () => {
+    const { env, item, put, current } = await setup()
+    env.env.db.prepare("INSERT INTO runner_session (agent_id, item_kind, item_id, item_key, summary, summary_at, updated_at) VALUES ('stale-a', 'issue', ?, 'SR-1', 'imported', ?, ?)").run(item, at(-HOUR), at(-HOUR))
+    stale(await put('late', at(-2 * HOUR)))
+    expect(current()).toBe('imported')
+    env.env.db.prepare("UPDATE runner_session SET summary = NULL WHERE agent_id = 'stale-a'").run()
+    expect((await put('late', at(-2 * HOUR))).isError).toBe(false)
+    expect(current()).toBe('late')
   })
 })
