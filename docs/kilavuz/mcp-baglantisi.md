@@ -253,11 +253,13 @@ Her ajanın bir kipi vardır; kipi yalnız CEO, Ayarlar > **Ajanlar** kartından
 - `warn` (varsayılan): eksik soru açılır; yanıttaki `warnings` alanı uyulmayan kuralları sırayla listeler.
 - `reject`: eksik soru açılmaz. Yanıt `422 validation_failed` olur, alt kod sıradaki ilk ihlaldir, `title` tüm kodları sayar. Soruyu düzeltip aynı `idempotencyKey` ile yeniden gönderebilirsin.
 
-Kurallar ajanın soru açtığı her yolda geçerlidir (MCP, REST, sohbetten dönüştürme); CEO'nun sorularına uygulanmaz.
+Kurallar ajanın soru açtığı her yolda geçerlidir (MCP, REST, sohbetten dönüştürme); CEO'nun sorularına uygulanmaz. `warnings` yalnız MCP yanıtındadır; REST başarı yanıtı bu alanı taşımaz. Sohbetten dönüştürme `rollbackCost` almadığı için `reject` kipindeki ajanda her zaman reddedilir.
+
+Eski bir yedeği geri yüklerseniz kip de yedekteki değerine döner; geri yüklemeden sonra ajan kartlarından denetleyin.
 
 | Kod | İhlal |
 |---|---|
-| `recommendation_missing` | `recommendation` ve `recommended` alanlarının ikisi de yok |
+| `recommendation_missing` | `recommendation` yok ve `recommended` de yok ya da hiçbir şık seçmiyor |
 | `source_missing` | `source` yok |
 | `rollback_missing` | `rollbackCost` yok |
 | `options_missing` | `kind: single` açıkça gönderilmiş ve 2'den az şık var |

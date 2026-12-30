@@ -25,6 +25,7 @@ import {
   decideChallenge,
   keyFor,
   questionRuleViolations,
+  recommendsSomething,
   sha256Hex,
   type Principal,
   type Question as DQuestion,
@@ -185,7 +186,7 @@ export class QuestionService {
    */
   private async ruleWarnings(p: Principal, input: z.infer<typeof CreateQuestionInput>, optionCount: number): Promise<QuestionRuleCode[]> {
     if (p.kind !== 'agent') return []
-    const broken = questionRuleViolations({ ...input, hasRecommended: input.recommended !== undefined, explicitSingle: input.kind === 'single', optionCount })
+    const broken = questionRuleViolations({ ...input, hasRecommended: recommendsSomething(input.recommended), explicitSingle: input.kind === 'single', optionCount })
     if (!broken.length) return broken
     const agent = (await this.d.db.get('SELECT question_rules FROM agent WHERE id = ?', [p.agentId])) as { question_rules: string } | undefined
     if (agent?.question_rules !== 'reject') return broken

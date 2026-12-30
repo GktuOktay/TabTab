@@ -66,6 +66,21 @@ describe('spec-0042 AC-13: ajan kartında soru kuralları', () => {
     expect(select().disabled).toBe(false)
   })
 
+  it('kayıttan sonra başka yerde değişen kip karta yansır', async () => {
+    updateAgent.mockResolvedValue({ ok: true, data: acc({ questionRules: 'reject' }) })
+    const view = show(acc())
+    const refresh = (questionRules: 'warn' | 'reject') => {
+      data.agents = [acc({ questionRules })]
+      view.rerender(<MemoryRouter><AgentsTab /></MemoryRouter>)
+    }
+    pick('reject')
+    await screen.findByRole('status')
+    refresh('reject')
+    expect(select().value).toBe('reject')
+    refresh('warn')
+    expect(select().value).toBe('warn')
+  })
+
   it('hatada eski değer seçili kalır, hata metni duyurulur, yeniden denenebilir', async () => {
     updateAgent.mockResolvedValueOnce({ ok: false, code: 'internal', reason: 'x', status: 500 })
     show(acc({ questionRules: 'reject' }))

@@ -142,6 +142,70 @@ describe('spec-0042: reject kipi', () => {
     expect(ceo.statusCode, ceo.body).toBe(201)
   })
 
+  it('REST: kural reddinden sonra aynı anahtarla düzeltilmiş istek açılır ve tek soru oluşur', async () => {
+    const { p, a } = await setup()
+    await mode('reject')
+    const key = keyed()
+    const send = (over: Record<string, unknown>) => a.req('POST', '/questions', { body: { projectId: p.id, ...over }, ...key })
+    for (const r of [await send({ title: 'Örnek soru?' }), await send({ title: 'Örnek soru?' })]) {
+      expect(r.statusCode, r.body).toBe(422)
+      expect(body<Json>(r).subcode).toBe('recommendation_missing')
+      expect(r.headers['idempotency-replayed']).toBeUndefined()
+    }
+    const fixed = await send(GOOD)
+    expect(fixed.statusCode, fixed.body).toBe(201)
+    const replay = await send(GOOD)
+    expect(replay.headers['idempotency-replayed']).toBe('true')
+    expect(body<Json>(replay)).toEqual(body<Json>(fixed))
+    expect(m.count('question')).toBe(1)
+  })
+
+  it('REST: girdi doğrulaması 422 yanıtı anahtarda saklı kalır', async () => {
+    const { p, a } = await setup()
+    const key = keyed()
+    const send = (over: Record<string, unknown>) => a.req('POST', '/questions', { body: { projectId: p.id, ...over }, ...key })
+    expect((await send({ ...GOOD, title: '' })).statusCode).toBe(422)
+    expect((await send({ ...GOOD, title: '' })).headers['idempotency-replayed']).toBe('true')
+    expect(body<Json>(await send(GOOD)).code).toBe('idempotency_mismatch')
+  })
+
+  it('sohbetten dönüştürme: kural reddi anahtarda saklanmaz; aynı istek yeniden değerlendirilir ve tek soru açar', async () => {
+    const { p, a } = await setup()
+    const chans = body<{ items: Array<{ id: string; projectId: string | null }> }>(await a.req('GET', '/chat/channels')).items
+    const ch = chans.find((x) => x.projectId === p.id)!
+    const msg = body<Json>(await a.req('POST', `/chat/channels/${ch.id}/messages`, { body: { text: 'örnek' }, ...keyed() }))
+    await mode('reject')
+    const key = keyed()
+    const send = () => a.req('POST', `/chat/messages/${String(msg.id)}:convert`, { body: { to: 'question', title: 'Örnek soru?' }, ...key })
+    expect((await send()).statusCode).toBe(422)
+    expect((await send()).headers['idempotency-replayed']).toBeUndefined()
+    await mode('warn')
+    const ok = await send()
+    expect(ok.statusCode, ok.body).toBe(201)
+    expect((await send()).headers['idempotency-replayed']).toBe('true')
+    expect(m.count('question')).toBe(1)
+  })
+
+  it('yalnız recommended gönderilmesi öneri sayılır; yes false de öneridir', async () => {
+    const { ask } = await setup()
+    await mode('reject')
+    const only = { title: 'Örnek soru?', source: 'örnek kaynak', rollbackCost: 'düşük' }
+    const pick = await ask({ ...only, options: [{ label: 'A' }, { label: 'B' }], recommended: { options: [0] } })
+    expect(pick.isError, JSON.stringify(pick.s)).toBe(false)
+    expect(pick.s.warnings).toBeUndefined()
+    const no = await ask({ ...only, kind: 'yesno', recommended: { yes: false } })
+    expect(no.isError, JSON.stringify(no.s)).toBe(false)
+  })
+
+  it('hiç şık seçmeyen recommended öneri sayılmaz', async () => {
+    const { ask } = await setup()
+    const empty = { title: 'Örnek soru?', source: 'örnek kaynak', rollbackCost: 'düşük', kind: 'multi', spec: { min: 0 }, options: [{ label: 'A' }, { label: 'B' }], recommended: { options: [] } }
+    expect((await ask(empty)).s).toMatchObject({ warnings: ['recommendation_missing'] })
+    await mode('reject')
+    expect((await ask(empty)).isError).toBe(true)
+    expect(m.count('question')).toBe(1)
+  })
+
   it('reply_to_question davranışı değişmez: öneriyi boşaltan yanıt kabul edilir', async () => {
     const { c, ask } = await setup()
     await mode('reject')
