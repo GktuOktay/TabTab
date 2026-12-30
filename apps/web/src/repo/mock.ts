@@ -1,3 +1,5 @@
+import { createMockSignatureSource } from '../mocks/signatureSource'
+import { awaitsTabtab } from '../features/specs/signHelpers'
 import type { AuditEvent, NotifyPrefsValue, Spec } from '@tabtab/domain'
 import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, DEFAULT_NOTIFY_PREFS, gateIndependence, hashBody, normalizePrefs } from '@tabtab/domain'
 import { isLegacyGateToken } from '../features/dashboard/agentsLib'
@@ -31,12 +33,14 @@ export function createMockRepo(): Repo {
   const archiveCountsOf = (projectId: string): ArchivePreview => ({
     openQuestions: st().questions.filter((q) => q.projectId === projectId && q.status === 'open').length,
     pendingApprovals: st().approvals.filter((a) => a.projectId === projectId && a.status === 'pending').length,
-    pendingSignatures: st().specs.filter((x) => x.projectId === projectId && x.status === 'awaiting_signature').length,
+    pendingSignatures: st().specs.filter((x) => x.projectId === projectId && awaitsTabtab(x)).length,
     activeClaims: 0,
   })
   const tokens = new Map<string, AgentToken[]>()
   let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
   let savedViews: SavedViewInfo[] = []
+
+  const signature = createMockSignatureSource()
 
   return {
     auth: {
@@ -180,6 +184,7 @@ export function createMockRepo(): Repo {
       comment: async (id, text) => (st().addComment('decision', id, text) ? succeed(null) : FORBIDDEN()),
     },
     specs: {
+      ...signature,
       page: UNSUPPORTED,
       list: async () => succeed(st().specs.map(toSpecView)),
       get: async (id) => {

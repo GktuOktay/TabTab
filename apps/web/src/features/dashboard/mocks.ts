@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useProjectsSummary, useAllProjects, useApprovals, usePlanRecords, useCustomerView, useDashSummary, useExpectations, useIssues, useNotifications, useQuestions, useSpecs } from '../../data'
 import { DATA_SOURCE, type DashProjectStat, type DashSummary } from '../../repo'
 import { visibleRecords } from '../../mocks/selectors'
+import { awaitsTabtab } from '../specs/signHelpers'
 import { useScope } from '../../mocks/scope'
 import type { AppNotification, Approval, Delivery, Expectation, Issue, Project, Question, Risk } from '@tabtab/domain'
 
@@ -145,7 +146,7 @@ function useMockProjectStats(projects: Project[]): Record<string, ProjectStats> 
         progress: phase?.progress ?? 0,
         openIssues: mine(issues).filter((i) => !i.archived && i.status !== 'done' && i.status !== 'canceled').length,
         questions: mine(questions).filter((q) => q.status === 'open').length,
-        signatures: mine(specs).filter((x) => x.status === 'awaiting_signature').length,
+        signatures: mine(specs).filter(awaitsTabtab).length,
         approvals: mine(approvals).filter((a) => a.status === 'pending').length,
         riskCount: rk.length,
         maxRisk,

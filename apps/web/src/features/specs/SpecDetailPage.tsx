@@ -13,7 +13,8 @@ import { Button, Card, DetailLayout, EmptyState, Lozenge, ProjectBadge, Relative
 import { GATE_STATUS, ISSUE_STATUS, SEVERITY, SPEC_STATUS, changedBlocks, diffLines, useSpecsLocal } from './mocks'
 import { useSpecRelated } from './useSpecRelated'
 import { ReasonModal, SignModal, SpecStepper } from './parts'
-import { gateWriters } from './signHelpers'
+import { awaitsTabtab, gateWriters } from './signHelpers'
+import { SpecGitCard } from './SpecGitCard'
 import { SpecBody } from './SpecBody'
 import { ExternalSignedBadge } from './externalSigned'
 import { externalLabel } from './externalLabel'
@@ -36,7 +37,7 @@ export function SpecDetailPage() {
   const [params] = useSearchParams()
   const autoSign = useRef(params.get('imzala') === '1')
   useEffect(() => {
-    if (autoSign.current && spec && spec.status === 'awaiting_signature' && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')) {
+    if (autoSign.current && spec && awaitsTabtab(spec) && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')) {
       autoSign.current = false
       setModal('sign')
     }
@@ -76,6 +77,7 @@ export function SpecDetailPage() {
   const sigInvalid = spec.signature !== null && spec.signatureValid === false && !sampleSig
   const signed = spec.status === 'signed'
   const changedAfterSign = changedBlocks(spec.signature?.body, spec.body).size
+  const gitSigned = spec.signatureSource === 'git'
   const canSign = spec.status === 'awaiting_signature' && openFindings.length === 0 && spec.gates.every((g) => g.status === 'passed' || g.status === 'na')
   const optList = versions.map((v) => ({ value: v.version, label: `v${v.version} · ${v.summary}` }))
 
@@ -153,17 +155,22 @@ export function SpecDetailPage() {
           </>
         ) : (
           <div className="sp-acts">
-            <Button variant="warn" disabled={!canSign || guard.archived} aria-describedby={guard.bannerId} onClick={() => setModal('sign')}>
-              <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
-              İmzala
-            </Button>
+            {gitSigned ? (
+              <p className="sp-note u-margin-top-0">Bu projede imza git'te atılır.</p>
+            ) : (
+              <Button variant="warn" disabled={!canSign || guard.archived} aria-describedby={guard.bannerId} onClick={() => setModal('sign')}>
+                <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
+                İmzala
+              </Button>
+            )}
             <Button onClick={() => setModal('change')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Değişiklik iste</Button>
             <Button variant="danger" onClick={() => setModal('reject')} disabled={spec.status === 'rejected' || guard.archived} aria-describedby={guard.bannerId}>Reddet</Button>
-            {!canSign && spec.status !== 'rejected' && <p className="sp-note">İmza için spec "İmza bekliyor" aşamasında, tüm kapılar geçmiş ve açık bulgu 0 olmalı.</p>}
-            <p className="sp-note">İmza yalnız sizin oturumunuzla atılır; ajan imzalayamaz.</p>
+            {!gitSigned && !canSign && spec.status !== 'rejected' && <p className="sp-note">İmza için spec "İmza bekliyor" aşamasında, tüm kapılar geçmiş ve açık bulgu 0 olmalı.</p>}
+            {!gitSigned && <p className="sp-note">İmza yalnız sizin oturumunuzla atılır; ajan imzalayamaz.</p>}
           </div>
         )}
       </Card>
+      <SpecGitCard spec={spec} />
     </div>
   )
 
@@ -252,9 +259,9 @@ export function SpecDetailPage() {
           </TabPanel>
         </div>
       </DetailLayout>
-      <SignModal spec={spec} open={modal === 'sign'} onClose={() => setModal(null)} />
+      <SignModal spec={spec} open={modal === 'sign' && !gitSigned} onClose={() => setModal(null)} />
       <ReasonModal open={modal === 'change'} onClose={() => setModal(null)} title="Değişiklik iste" label="Gerekçe" help="business-analyst yeni sürümü bu gerekçeye göre hazırlar." confirmLabel="Değişiklik iste" onSubmit={(r) => requestChange(spec.id, r)} />
-      <ReasonModal open={modal === 'reject'} onClose={() => setModal(null)} title={`${spec.key} reddedilsin mi?`} label="Gerekçe" confirmLabel="Reddet" tone="danger" onSubmit={(r) => reject(spec.id, r)} />
+      <ReasonModal open={modal === 'reject'} onClose={() => setModal(null)} title={`${spec.key} reddedilsin mi?`} label="Gerekçe" help={gitSigned ? 'Süren iş yerinde kalır, ilerletilemez.' : undefined} confirmLabel="Reddet" tone="danger" onSubmit={(r) => reject(spec.id, r)} />
     </>
   )
 }

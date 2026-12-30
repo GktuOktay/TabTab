@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useGit } from '../../data/git'
 import { DATA_SOURCE } from '../../repo'
 import { textForCode } from '../../repo/messages'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Select, type LozengeTone, LoadingState } from '../../ui'
 import { gitApi, type GitActionT, type GitApi, type GitBranchT, type GitCommitT, type GitConnectionT, type GitPullT } from './gitApi'
 import { RepoSpecs } from './RepoSpecs'
+import { SignatureSourceCard } from './SignatureSourceCard'
 import '../dashboard/dashboard.css'
 
 const ACTION_TONE: Record<GitActionT['status'], LozengeTone> = { requested: 'warn', approved: 'prog', rejected: 'err', running: 'prog', succeeded: 'done', failed: 'err' }
@@ -27,6 +29,11 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
   const [busy, setBusy] = useState(false)
   const [secret, setSecret] = useState('')
   const [form, setForm] = useState({ repoPath: '', mode: 'poll' as 'poll' | 'webhook', isProduct: false })
+
+  // spec-0046: imza kaynağı kartı bağlantı durumunu bu sekmeden alır (undefined = okunuyor, null = bilinmiyor).
+  const repositories = useGit().repositories
+  const connected = a ? (data ? !!data.conn : error ? null : undefined) : repositories.some((r) => r.kind === 'project' && r.projectId === projectId)
+  const sourceCard = <SignatureSourceCard projectId={projectId} connected={connected} />
 
   const [tick, setTick] = useState(0)
   const reload = () => setTick((t) => t + 1)
@@ -51,9 +58,13 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
     }
   }, [a, projectId, tick])
 
-  if (!a) return <EmptyState title="Git bağlantısı yalnız sunucu modunda" description="Bu sekme gerçek sunucuya bağlıyken çalışır." />
-  if (error) return <div className="dash-warn" role="alert">{error}</div>
-  if (!data) return <LoadingState />
+  if (!a || error || !data)
+    return (
+      <div className="dash-grid">
+        {sourceCard}
+        {!a ? <EmptyState title="Git bağlantısı yalnız sunucu modunda" description="Bu sekme gerçek sunucuya bağlıyken çalışır." /> : error ? <div className="dash-warn" role="alert">{error}</div> : <LoadingState />}
+      </div>
+    )
 
   const connect = async () => {
     setBusy(true)
@@ -76,6 +87,7 @@ export function GitTab({ projectId, api }: { projectId: string; api?: GitApi }) 
       <p className="subtle u-margin-0">
         Bu görünüm yalnız okur. Push, merge, etiket ve deploy yalnız ajanın isteğiyle başlar ve sizin onayınızla (oturum; politika isterse passkey) yürür; bekleyenler <Link to="/onaylar">Onaylar</Link> ekranındadır.
       </p>
+      {sourceCard}
       {!data.conn ? (
         <Card aria-labelledby="git-connect">
           <h2 id="git-connect" className="dash-card-h u-font-size-14">Depo bağla</h2>

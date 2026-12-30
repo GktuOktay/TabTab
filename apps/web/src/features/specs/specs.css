@@ -130,3 +130,6 @@
 
 .rp-viz{max-width:420px;margin:12px 0 0}
 .rp-filters{display:flex;gap:8px;flex-wrap:wrap}
+.sp-git{margin:8px 0 0;font-size:13px;display:grid;gap:4px}
+.sp-git dt{color:var(--text-subtle)}
+.sp-git dd{margin:0;overflow-wrap:anywhere}

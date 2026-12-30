@@ -23,11 +23,13 @@ export interface ModalProps {
   closeButton?: boolean
   /** Odak ilk bu öğeye gelsin (varsayılan: ilk odaklanabilir). */
   initialFocus?: () => HTMLElement | null
+  /** Gövde metninin kimliği (`aria-describedby`). */
+  describedBy?: string
   children: ReactNode
 }
 
 /** Odağı tutan, Esc ve arka plana tıklamayla kapanan iletişim kutusu. Modal üstüne modal açılmaz. */
-export function Modal({ open, onClose, title, size = 'sm', icon: Icon, iconColor, footer, closeButton, initialFocus, children }: ModalProps) {
+export function Modal({ open, onClose, title, size = 'sm', icon: Icon, iconColor, footer, closeButton, initialFocus, describedBy, children }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
   useFocusTrap(ref, open, initialFocus)
@@ -40,7 +42,7 @@ export function Modal({ open, onClose, title, size = 'sm', icon: Icon, iconColor
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div ref={ref} className={`modal ${size === 'sm' ? 'mw-sm' : 'mw-md'}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={ref} className={`modal ${size === 'sm' ? 'mw-sm' : 'mw-md'}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <header>
           {Icon && <Icon className={cx('i', iconColor && 'dv-c')} size={20} strokeWidth={1.75} ref={dyn({ '--dv-c': iconColor })} aria-hidden="true" />}
           <h2 id={titleId} className="u-flex-1">
@@ -81,6 +83,7 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({ open, onClose, onConfirm, title, description, confirmLabel, cancelLabel = 'Vazgeç', tone = 'primary', typeToConfirm, confirmIcon, extraAction }: ConfirmDialogProps) {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
+  const descriptionId = useId()
   const locked = typeToConfirm !== undefined && typed !== typeToConfirm
   const run = async () => {
     setBusy(true)
@@ -101,6 +104,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
       onClose={close}
       title={title}
       size="sm"
+      describedBy={descriptionId}
       icon={tone === 'danger' ? TriangleIcon : undefined}
       iconColor="var(--danger)"
       footer={
@@ -117,7 +121,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
       }
     >
       <div className="u-display-grid_gap-12">
-        <div className="subtle">{description}</div>
+        <div id={descriptionId} className="subtle">{description}</div>
         {typeToConfirm !== undefined && (
           <Input
             label={`Onaylamak için "${typeToConfirm}" yazın`}

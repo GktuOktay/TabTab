@@ -33,6 +33,8 @@ import {
   Question as QuestionSchema,
   QuestionPage,
   SignOptionsResponse,
+  SignatureSourceState,
+  SpecGitSignature,
   SignSpecResponse,
   Spec as SpecSchema,
   SpecPage,
@@ -83,7 +85,7 @@ export async function fetchPage<T, U>(c: HttpClient, path: string, schema: Schem
 
 /* ---------- imza / onay kanıtı: oturum (varsayılan) ya da isteğe bağlı passkey (ADR-0008) ---------- */
 
-type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy' | 'credential'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
+type SignBody = { subjectType: 'spec' | 'approval' | 'decision' | 'token' | 'policy' | 'credential' | 'signature_source'; subjectId: string; versionN?: number; bind?: Record<string, unknown> }
 export type Assertion = Awaited<ReturnType<typeof webauthnGet>>
 
 /**
@@ -370,7 +372,14 @@ const staleSpec = () => fail('stale_spec', 'Spec metni değişti; güncel hali y
 
 export function makeSpecs(c: HttpClient): SpecsRepo {
   const res = (id: string) => ({ resource: `/specs/${enc(id)}` })
+  const sourcePath = (projectId: string) => `/projects/${enc(projectId)}/signature-source`
   return {
+    signatureSource: (projectId) => c.request('GET', sourcePath(projectId), { schema: SignatureSourceState }),
+    setSignatureSource: (projectId, source) =>
+      withStepUp(c, { subjectType: 'signature_source', subjectId: projectId, bind: { signatureSource: source } }, (proof) =>
+        c.request('PUT', sourcePath(projectId), { body: { source, ...(proof ?? {}) }, schema: SignatureSourceState, secret: true }),
+      ),
+    gitSignature: (specId) => c.request('GET', `/specs/${enc(specId)}/git-signature`, { schema: SpecGitSignature }),
     list: () => fetchAll(c, '/specs', SpecPage, toSpec),
     page: (params, cursor, limit) => fetchPage(c, '/specs', SpecPage, toSpec, params, cursor, limit),
     async get(id) {
