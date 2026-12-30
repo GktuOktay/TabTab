@@ -223,7 +223,9 @@ export class PenpotService {
     const stale = rows.filter((_, i) => !fresh[i])
     const seen = new Set<string>()
     const todo = stale.filter((r) => !seen.has(cacheKey(r)) && seen.add(cacheKey(r))).slice(0, MAX_REFRESH_PER_LIST)
-    await Promise.all(todo.map((r) => this.refresh(r).catch(() => undefined)))
+    // Yenileme bir yazmadır: ajanın yazma kotası doluysa Penpot'a gidilmez, eldeki kopya döner.
+    const full = todo.length > 0 && p.kind === 'agent' && (await this.d.quota.assertWriteLeft(p.agentId).then(() => false, () => true))
+    if (!full) await Promise.all(todo.map((r) => this.refresh(r).catch(() => undefined)))
     return Promise.all(rows.map((r) => this.view(r)))
   }
 

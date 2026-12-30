@@ -140,7 +140,7 @@ Müşteriye ekran gösterirken sol menünün altındaki **Müşteri görünümü
 
 ## :settings: Ayarlar ve güvenlik {#ayarlar}
 
-**Ayarlar > Ajanlar**'da her ajan için **Sınırları düzenle** ile **Günlük istek sınırı** ve **Günlük yazma sınırı** verilir; boş bırakırsanız sınır olmaz. `claude-code` ajanına sınırı, masa istemcisi `rate_limited` yanıtını "sonra dene" saydıktan sonra koyun.
+**Ayarlar > Ajanlar**'da her ajan için **Sınırları düzenle** ile **Günlük istek sınırı** ve **Günlük yazma sınırı** verilir; boş bırakırsanız sınır olmaz. Yalnız yazma sınırı okumaları ve reddedilen çağrıları sınırlamaz; iki sınırı birlikte koyun. `claude-code` ajanına sınırı, masa istemcisi `rate_limited` yanıtını "sonra dene" saydıktan sonra koyun.
 
 Ajan eklemek ve token için bkz. [API anahtarları](/yardim/api-anahtarlari). Passkey zorunlu değildir.
 

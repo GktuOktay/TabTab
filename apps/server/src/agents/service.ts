@@ -283,6 +283,8 @@ export class AgentService {
       if (!(await this.exists(id))) throw notFound()
       const n = ((await this.d.db.get('SELECT COUNT(*) AS c FROM agent_token WHERE agent_id = ?', [id])) as { c: number }).c
       if (n > 0) throw new AppError(409, 'rule_violation', 'Agent has tokens', 'An agent with token history cannot be deleted; pause it instead.')
+      // Bellekte sayacı olamaz: istek yalnız token'la sayılır, token satırı silinmez.
+      await this.d.db.run('DELETE FROM agent_usage_day WHERE agent_id = ?', [id])
       await this.d.db.run('DELETE FROM agent WHERE id = ?', [id])
       await this.d.audit.appendAsync({ principal, action: 'agentDeleted', recordType: 'agent', recordId: id, summary: `Ajan silindi: ${id}`, requestId: ctx.requestId })
     })

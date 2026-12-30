@@ -185,7 +185,7 @@ export function createServices(d: ServicesDeps): Services {
   d.notifications.setExternal(external)
   const uow = new Uow(db, d.audit, d.logger, events)
   const work = { db: db, repo, uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit }
-  const core: CoreDeps = { db, dbPath: d.db.name, config: d.config, repo, questions: new QuestionRepo(db), specs: new SpecRepo(db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, external, identity, sign, events }
+  const core: CoreDeps = { db, dbPath: d.db.name, config: d.config, repo, questions: new QuestionRepo(db), specs: new SpecRepo(db), uow, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, external, identity, sign, events, quota }
   const specs = new SpecService(core)
   const policies = new PolicyService(core)
   const approvals = new ApprovalService(core, specs, policies)

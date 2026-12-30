@@ -18,3 +18,4 @@
 - ajan günlük sınırları CEO oturumundan düzenlenir; yüzde 80 ve dolunca bildirim üretilir; ajan görünümü son 7 günün kullanımını verir
 - soru kuralı işlevi, `rollbackCost` ve `questionRules` sözleşme alanları, altı alt kod ve masa sözleşmesi 1.1 eklendi
 - ajan başına soru kuralı kipi (`warn`/`reject`) ve sorularda geri dönüş maliyeti eklendi; migration 4000 sonrası eski sürüm aynı veriyle açılmaz
+- token'ı olmayan ajan silinince günlük sayaçları da silinir; yazma kotası doluyken Penpot önbelleği yenilenmez, eldeki kopya döner
