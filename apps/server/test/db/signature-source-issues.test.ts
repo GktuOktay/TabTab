@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { Scope } from '../../src/core/scope.js'
+import { WorkRepo } from '../../src/work/repo.js'
 import { ALL_SCOPES, call, mcpEnv, type McpEnv } from '../mcp/env.js'
 import { body, etagOf, problem, type Issue } from '../work/env.js'
 
@@ -53,6 +55,16 @@ async function reject(specId: string): Promise<void> {
 const revise = async (specId: string) => {
   const { etag } = await m.getSpec(specId)
   return m.ceoMatch('POST', `/specs/${specId}/versions`, etag, { body: 'Yeni gövde', note: 'v2' })
+}
+/** Güncel sürüme oturum imzası satırı yazar. */
+function signRow(specId: string): void {
+  const n = ++linkNo
+  m.env.db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at) VALUES ('session', x'', 0, 'x', 'x') ON CONFLICT (id) DO NOTHING").run()
+  m.env.db
+    .prepare(`INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method, proof_kind)
+      SELECT ?, s.id, s.current_version, v.body_hash, 'session', x'', x'', x'00', ?, 'localhost', 'http://localhost', 'x', 'passkey', 'session'
+      FROM spec s JOIN spec_version v ON v.spec_id = s.id AND v.n = s.current_version WHERE s.id = ?`)
+    .run(`sg-${n}`, `nonce-${n}`, specId)
 }
 const refused = (r: { statusCode: number; json(): unknown; body: string }) => expect((r.json() as { subcode?: string }).subcode, r.body).toBe('spec_unsigned')
 
@@ -184,16 +196,23 @@ describe('spec-0046 REQ-9: reddedilmiş spec, geçerli imza satırı olsa da dur
     const p = source === 'git' ? gitP : tabP
     const sp = await newSpec(p.id)
     const issue = await bound(p.id, sp.id, kind)
-    const n = ++linkNo
-    m.env.db.prepare("INSERT INTO webauthn_credential (id, public_key, sign_count, label, created_at) VALUES ('session', x'', 0, 'x', 'x') ON CONFLICT (id) DO NOTHING").run()
-    m.env.db
-      .prepare(`INSERT INTO signature (id, spec_id, version_n, body_hash, credential_id, authenticator_data, client_data_json, sig, nonce, rp_id, origin, at, method, proof_kind)
-        SELECT ?, s.id, s.current_version, v.body_hash, 'session', x'', x'', x'00', ?, 'localhost', 'http://localhost', 'x', 'passkey', 'session'
-        FROM spec s JOIN spec_version v ON v.spec_id = s.id AND v.n = s.current_version WHERE s.id = ?`)
-      .run(`sg-${n}`, `nonce-${n}`, sp.id)
+    signRow(sp.id)
     m.env.db.prepare("UPDATE spec SET status = 'rejected' WHERE id = ?").run(sp.id)
     refused(await move(issue.id, 'todo'))
     expect(dbMove(issue.id, 'todo')).toThrow(/spec_unsigned/)
     expect(dbInsert(issue.id, sp.id, kind)).toThrow(/spec_unsigned/)
+  })
+})
+
+describe('spec-0049 CB-4: depo okuması', () => {
+  it('K-5 reddedilmiş spec imzalı satırla signed=false', async () => {
+    const { tabP } = await setup()
+    const sp = await newSpec(tabP.id)
+    signRow(sp.id)
+    const repo = new WorkRepo(m.env.adb)
+    const read = async () => [(await repo.rawSpecs([sp.id]))[0]?.signed, (await repo.specByRef(Scope.of({ kind: 'ceo' }), sp.key))?.signed]
+    expect(await read()).toEqual([true, true])
+    m.env.db.prepare("UPDATE spec SET status = 'rejected' WHERE id = ?").run(sp.id)
+    expect(await read()).toEqual([false, false])
   })
 })

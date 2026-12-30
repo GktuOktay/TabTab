@@ -69,12 +69,11 @@ async function gitProject() {
 }
 
 /** `records/project.jsonl` içindeki satırları değiştirir; manifest özeti yenilenir. */
-async function rewriteProject(path: string, f: (row: Record<string, unknown>) => void): Promise<string> {
+async function rewriteProject(path: string, f: (row: Record<string, unknown>) => void | 'drop'): Promise<string> {
   const zip = await ZipReader.open(path)
   const data = Buffer.from((await zip.read('records/project.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => {
     const row = JSON.parse(l) as Record<string, unknown>
-    f(row)
-    return `${JSON.stringify(row)}\n`
+    return f(row) === 'drop' ? '' : `${JSON.stringify(row)}\n`
   }).join(''))
   const manifest = JSON.parse((await zip.read('manifest.json')).toString('utf8')) as { entries: Record<string, { sha256: string; size: number }> }
   manifest.entries['records/project.jsonl'] = { sha256: sha(data), size: data.length }
@@ -224,3 +223,50 @@ describe('spec-0046 REQ-10: birleştirmede yalnız `implements` bağıyla gelen 
   })
 })
 
+
+describe('spec-0049 J-1: birleştirmede başlama kuralı yazılan tüm işlerde bağlarla birlikte geçerlidir', { timeout: 180_000 }, () => {
+  const link = (w: B3Env, specId: string, issueId: string): void => void w.env.db.prepare("INSERT INTO record_link (id, from_type, from_id, to_type, to_id, kind, created_by, created_at) VALUES (?, 'spec', ?, 'issue', ?, 'implements', 'ceo', '2027-01-01T00:00:00.000Z')").run(`lnk-${++n}`, specId, issueId)
+
+  /** İki kurulumda da bağsız duran iş, pakette yalnız `implements` bağıyla başlamış gelir. */
+  async function existingIncoming() {
+    const s = await shared()
+    const made = await w0(p.src, s.id)
+    expect(await load(await pack(s.id))).toMatchObject({ status: 'applied' })
+    setSource(p.src, s.id, 'git')
+    link(p.src, s.spec.id, made)
+    await moved(p.src, made, 'todo', 'doing')
+    later(p.src, 'issue', made)
+    return { ...s, made }
+  }
+  const w0 = async (w: B3Env, pid: string): Promise<string> => {
+    const r = await w.ceo('POST', '/issues', { body: { projectId: pid, title: 'bağsız' } })
+    expect(r.statusCode, r.body).toBe(201)
+    return body<Json>(r).id
+  }
+  const expectDropped = async (path: string, made: string): Promise<void> => {
+    expect(await load(path)).toMatchObject({ status: 'failed', error: expect.stringContaining('spec_unsigned') })
+    expect(all(p.dst, 'SELECT status FROM issue WHERE id = ?', made)).toEqual([{ status: 'backlog' }])
+  }
+
+  it('K-1 var olan bağsız iş yalnız implements ile gelirse grup düşer', async () => {
+    const s = await existingIncoming()
+    await expectDropped(await pack(s.id), s.made)
+  })
+
+  it('K-1 proje satırı olmayan pakette de düşer', async () => {
+    const s = await existingIncoming()
+    await expectDropped(await rewriteProject(await pack(s.id), () => 'drop'), s.made)
+  })
+
+  it('K-2 yerel git, reddedilmiş spec, yalnız implements: grup düşer', async () => {
+    const s = await shared()
+    setSource(p.dst, s.id, 'git')
+    await reject(p.dst, s.spec.id)
+    setSource(p.src, s.id, 'git')
+    const made = await issueFor(p.src, s.id, 'yeni', s.spec.id)
+    await moved(p.src, made, 'todo', 'doing')
+    p.src.env.db.prepare('UPDATE issue SET spec_ref = NULL WHERE id = ?').run(made)
+    expect(await load(await pack(s.id))).toMatchObject({ status: 'failed', error: expect.stringContaining('spec_unsigned') })
+    expect(all(p.dst, 'SELECT id FROM issue WHERE id = ?', made)).toEqual([])
+  })
+})

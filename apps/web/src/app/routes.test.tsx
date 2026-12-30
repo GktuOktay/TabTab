@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { AppTree } from './App'
 import { AppRoutes } from './routes'
 import { useStore } from '../mocks/store'
 
@@ -48,6 +49,7 @@ const LEGACY: Array<[string, string, string]> = [
   ['/p/sr/amac', '/projeler/sr', 't=amac'],
   ['/p/sr', '/projeler/sr', ''],
   ['/ayarlar/ajanlar', '/ayarlar', 't=ajanlar'],
+  ['/ayarlar/sistem', '/baslangic', 's=yedek'],
 ]
 
 const renderAt = (path: string) =>
@@ -99,6 +101,18 @@ describe('rotalar', () => {
   it('eski adreste olmayan bölüm bulunamadı gösterir', async () => {
     renderAt('/p/sr/yok')
     expect((await screen.findAllByText('Sayfa bulunamadı')).length).toBeGreaterThan(0)
+  })
+
+  it('eski sistem adresi yedek ekranını açar', async () => {
+    render(
+      <MemoryRouter initialEntries={['/ayarlar/sistem']}>
+        <AppTree />
+        <Where />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/baslangic?s=yedek'))
+    expect(await screen.findByRole('heading', { name: /[Yy]edek/ }, { timeout: 4000 })).toBeTruthy()
+    expect(screen.queryByText('Sayfa bulunamadı')).toBeNull()
   })
 
   it('/projeler/:projectId olmayan projede "Proje bulunamadı" gösterir', async () => {

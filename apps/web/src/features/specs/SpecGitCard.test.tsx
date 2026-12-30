@@ -126,4 +126,11 @@ describe('spec sayfası, imza kaynağı git', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reddet' }))
     expect(within(screen.getByRole('dialog')).queryByText('Süren iş yerinde kalır, ilerletilemez.')).toBeNull()
   })
+
+  it('müşteri görünümünde ?imzala=1 pencereyi açmaz', () => {
+    useStore.setState((s) => ({ customerView: true, specs: s.specs.map((x) => (x.id === 'spec-0004' ? { ...x, visibility: 'customer' as const } : x)) }))
+    show('spec-0004', '?imzala=1')
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

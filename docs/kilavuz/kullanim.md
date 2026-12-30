@@ -89,7 +89,7 @@ Geçmeden önce kontrol et:
 2. Penceredeki sayıları oku: açılacak imza kartı ve etkilenen süren iş.
 3. Yine **TabTab imzasına dön** de.
 
-Dönmeden önce başlamış işlerin hâlâ doğru spec'e bağlı olduğunu denetle: git kaynağındayken değiştirilen bağlar eski hâline dönmez. Değişikliğin eski ve yeni spec'i denetim kaydında yazar.
+Dönmeden önce başlamış işlerin hâlâ doğru spec'e bağlı olduğunu denetle: git kaynağındayken değiştirilen bağlar eski hâline dönmez. Ajan bir işin spec bağını değiştirirse eski ve yeni spec anahtarı denetim kaydının ayrıntı verisinde saklanır; denetim ekranında görünmez. Birleştirme içe aktarmasında iş başına kayıt yoktur, yalnız aktarımın kaydı yazılır.
 
 "İmza bekliyor" spec'ler için imza kartı açılır. Süren işler yerinde kalır ama spec imzalanana kadar ilerlemez. Git bağlantısı kaldırılmış olsa da dönebilirsin.
 
