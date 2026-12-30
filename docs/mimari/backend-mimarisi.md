@@ -196,6 +196,8 @@ Kural **hedef duruma** bağlanır, mevcut duruma değil:
 
 `assertIssueTransition(issue, target)`: `issue.spec_ref` varsa ve o spec'in geçerli imzası (iptal edilmemiş, `body_hash` güncel sürümle eşleşen) yoksa `target ∈ {todo, doing, review, done}` → `409 rule_violation: spec_unsigned`. `backlog`, `blocked`, `canceled` serbesttir.
 
+İmza kaynağı `git` olan projelerde bu kural ADR-0015 ile değişir (reddedilmiş spec yine durdurur).
+
 Bu fonksiyon `createIssue`, `updateIssue`, `moveIssue`, `bulkUpdate`, `setTaskStatus`, `setIssueParent` (ebeveynden spec devralınıyorsa) yollarının **hepsinde** tek kapıdan çağrılır. Ek güvence: SQLite tetikleyicisi `issue.status` güncellemesinde aynı koşulu kontrol eder (kodda atlanan yol olsa bile).
 
 ### 5.3 `reviseSpec` (F-2)

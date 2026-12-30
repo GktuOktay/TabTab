@@ -70,7 +70,7 @@ Ajanlar sayfasındaki durum yalnız kilit ile kalp atışından hesaplanır; "ç
 
 Kurallar:
 
-- **Çalışmadan önce `claim_issue`.** İş `todo`, engelsiz (imzasız spec'e bağlı değil) ve kimsede değil olmalı; varsayılan sınır ajan başına bir kilittir. `claim_issue` iş durumunu değiştirmez; sonra `move_issue` çağır.
+- **Çalışmadan önce `claim_issue`.** İş `todo`, engelsiz (imzasız spec'e bağlı değil) ve kimsede değil olmalı; varsayılan sınır ajan başına bir kilittir. `claim_issue` iş durumunu değiştirmez; sonra `move_issue` çağır. İmza kaynağı `git` olan projede imzasız spec işi engellemez; [deponun kuralları geçerlidir](#git).
 - **Kira (`ttlSeconds`) 60 ile 3600 sn, varsayılan 900.** Durum "Takıldı"ya kira süresinin **yarısında** döner, bu yüzden `renew_claim`'i süre dolmadan değil, **yarısı dolmadan** çağır (varsayılanda en geç 7 dakikada bir). Uzun bir komutun (derleme, test) öncesinde uzat; ya da başta daha büyük `ttlSeconds` iste.
 - Kira düşerse (`lease_expired`) iş başkasına açılır: işi `list_available_work` içinde "resume" olarak bulup yeniden `claim_issue` al.
 - **Bitirince ya da bırakınca `release_claim`** (not isteğe bağlı). Kilit tutup boşta bekleme; CEO cevabı gerekiyorsa soruyu aç, kilidi bırak ya da kısa tut.
@@ -168,7 +168,7 @@ Tek yol: **soru → CEO cevabı (karar) → ADR belgesi**.
 ## Sonuçlar  (neyi değiştirir, neyi etkiler, geri alma)
 ```
 
-3. Karar bir spec'e dönüşecekse ardından `create_spec_from_decision`; spec imzasını CEO atar, imzasız spec'e bağlı iş engelli kalır.
+3. Karar bir spec'e dönüşecekse ardından `create_spec_from_decision`; spec imzasını CEO atar, imzasız spec'e bağlı iş engelli kalır (imza kaynağı `git` olan proje hariç, bkz. [Git ve onaylar](#git)).
 4. Yorum ya da commit mesajı karar kaydı sayılmaz. TabTab reposunun kendi `docs/mimari/ADR-*.md` dosyaları geliştirme geleneğidir; TabTab içindeki bir proje için ADR her zaman belge kaydıdır.
 
 ### 4.4 Oturum özeti {#ozet}
@@ -211,6 +211,7 @@ Hiçbir ajan şunları yapmaz, denemez, araç arayıp bulmaya çalışmaz; denem
 - Git dışı riskli iş (silme, dış sistem, veri taşıma): **`request_approval`**; `specId` varsa bağla.
 - Teslim hazırsa `create_delivery` (PR, CI sonucu, iş anahtarları); sonra `move_issue` review.
 - İmzasız spec yüzünden engelli işe başlama; spec imzalanana dek bekle ve gerekirse tek `ask_question` aç.
+- **İmza kaynağı `git` olan proje:** TabTab imza istemez, spec `signed` olmaz ve iş bu yüzden engellenmez. Bu izin değildir: deponun kuralları geçerlidir (imza dosyası, kancalar). Git'te imzasız spec'in kodunu yazma. Reddedilmiş spec işi yine durdurur. Kaynağı REST `GET /specs/{id}` yanıtındaki `signatureSource` alanı gösterir; MCP `get_spec` bu alanı vermez.
 
 ## 7. Bildirim görgüsü: CEO'yu ne uyandırır {#bildirim}
 
@@ -237,7 +238,7 @@ Kurallar:
 Oturum başı
 - [ ] `get_context` bir kez alındı; yeni cevaplar/netleştirmeler işlendi
 - [ ] Çalışılacak iş `claim_issue` ile kilitlendi, `move_issue` ile doing
-- [ ] İş imzasız spec'e bağlı değil
+- [ ] İş imzasız spec'e bağlı değil (`git` kaynaklı projede: spec git'te imzalı)
 
 Sırasında
 - [ ] Kalp atışı: `renew_claim` kira süresinin **yarısı dolmadan**

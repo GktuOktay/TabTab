@@ -19,7 +19,7 @@ Adres: `http://localhost:7300`
 | **Proje** | Bir ürün ya da müşteri işi. |
 | **İş** | Yapılacak tek bir görev. |
 | **Soru** | Ajanın sana sorduğu karar sorusu. Şıkları vardır. |
-| **Spec** | Ajanın yazdığı iş planı. Sen imzalamadan iş başlamaz. |
+| **Spec** | Ajanın yazdığı iş planı. Sen imzalamadan iş başlamaz ([git kaynaklı proje](#imza-kaynagi) ayrıdır). |
 | **Onay** | Geri alınamayan bir şey için senin iznin: yayına alma, silme, imza. |
 | **Beklenen** | Yalnız senin yapabileceğin iş. Örneğin bir hesap açmak. |
 
@@ -55,6 +55,43 @@ Adres: `http://localhost:7300`
 4. Açılan pencerede yine **İmzala** de.
 
 > ⚠️ İmza geri alınamaz. Metin sonradan değişirse imza düşer ve ajanın işi yeniden durur.
+
+### Spec imza kaynağı: TabTab mı, git mi? {#imza-kaynagi}
+
+Spec'i git deposunda imzalıyorsan TabTab'ın ikinci kez imza istemesini kapatabilirsin. Ayar her projede ayrıdır, yalnız sen değiştirirsin. Başlangıç değeri **TabTab**'dır.
+
+Yeri: projeyi aç, **Git** sekmesi, **Spec imza kaynağı** kartı.
+
+**Git'e geçmek**
+
+1. **Git imzasına geç**'e bas.
+2. Açılan pencerede yine **Git imzasına geç** de.
+
+Git bağlantısı yoksa, proje arşivdeyse ya da bekleyen spec imza onayı varsa geçemezsin. Bekleyen onayı önce sonuçlandır.
+
+Geçmeden önce kontrol et:
+
+- TabTab güncel sürümde.
+- **Ayarlar > Ajanlar**'da **Eski kapı yetkisi** işaretli etkin token yok. Kalan varsa gerekçesi kayıtlı.
+
+**Git'te ne değişir?**
+
+- TabTab imza istemez. İmzasız spec'e bağlı iş durmaz.
+- Reddettiğin spec'e bağlı iş yine ilerletilemez.
+- Daha önce engellenmiş işler kendiliğinden taşınmaz. Elle ilerletilir.
+- Spec ekranındaki **Git imzası** kartı salt okunurdur. **TabTab git imzasını doğrulamaz.**
+
+> ⚠️ İmza için işi durduran tek şey deponun kancalarıdır. Deponda kanca yoksa hiçbir imza kilidi yoktur.
+
+**TabTab'a dönmek**
+
+1. **TabTab imzasına dön**'e bas.
+2. Penceredeki sayıları oku: açılacak imza kartı ve etkilenen süren iş.
+3. Yine **TabTab imzasına dön** de.
+
+"İmza bekliyor" spec'ler için imza kartı açılır. Süren işler yerinde kalır ama spec imzalanana kadar ilerlemez. Git bağlantısı kaldırılmış olsa da dönebilirsin.
+
+Yalnız bu ayar sorun çıkarırsa **TabTab**'a dön, sürümü geri alma. TabTab'ın eski sürümüne dönmenin tek yolu güncelleme öncesi yedeği geri yüklemektir; sonraki kayıtlar kaybolur.
 
 ## :shield-check: Onaylar {#onaylar}
 

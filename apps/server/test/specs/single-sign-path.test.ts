@@ -21,12 +21,15 @@ describe('spec-0046 AC-15: tek imza yolu', () => {
   it('SpecService.sign iki rotanın yolundan ve demo tohumundan çağrılır', () => {
     expect(hits(/\b(?:specSvc|specs)\.sign\(/g)).toEqual(['approvals/service.ts', 'cli/demo-seed.ts', 'specs/routes.ts'])
     expect(hits(/\bapprovals\.decide\(/g)).toEqual(['approvals/routes.ts', 'cli/demo-seed.ts'])
+    // Değişken adı ne olursa olsun: istek bağlamıyla yapılan her `.sign(` çağrısı.
+    expect(hits(/\.sign\(\s*(?:ctx\b|writeCtx\()/g)).toEqual(['approvals/service.ts', 'cli/demo-seed.ts', 'specs/routes.ts'])
   })
 
   it('iki rota tek kayıt kimliği alır; MCP imza aracı yoktur', () => {
     const routes = files.filter((f) => f.path.endsWith('routes.ts')).map((f) => f.text).join('\n')
     expect(routes.match(/app\.post\(`\/specs\/:id\(\$\{KEY\}\)\/sign`/g)).toHaveLength(1)
     expect(routes.match(/app\.post\(`\/approvals\/:id\(\$\{KEY\}\)\/decide`/g)).toHaveLength(1)
+    expect(hits(/\bname: '[a-z_]*(?:sign_|_sign\b|decide)[a-z_]*'/g).filter((p) => p.startsWith('mcp/'))).toEqual([])
     expect(hits(/\b(?:specs|specSvc)\.sign\b|['"`]sign_spec['"`]|['"`]decide_approval['"`]/g).filter((p) => p.startsWith('mcp/'))).toEqual([])
   })
 })

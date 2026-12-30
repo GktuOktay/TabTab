@@ -84,7 +84,7 @@ describe('0024 geri yükleme rehberi (AC-14)', () => {
   it('başlık çapaları aynı', () => {
     const anchors = (md: string): string => [...md.matchAll(/^#{2,4} .*\{#([\w-]+)\}/gm)].map((m) => m[1]).join(' ')
     expect(anchors(kurulum)).toBe('ozet tek-komut yedek geri-yukleme passkey claude guncelleme eski-token eski-hacimler eski-launchd eski-surum sorun-giderme port gereksinimler yerel-derleme admin mimari colima ca imzali-guncelleme dis-bildirim verify-boundary sorun-giderme-ek')
-    expect(anchors(sss)).toBe('passkey passkey-kayip anahtar-kayip eposta hesap-baskasi ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
+    expect(anchors(sss)).toBe('passkey passkey-kayip anahtar-kayip eposta hesap-baskasi ikinci-passkey kurulum-kodu erisim adres telefon sertifika-uyarisi internet ajanlar git-imzasi ajan-imza guvenilmeyen kilit kapilar token-sizdi hiz-siniri sohbet gorunurluk musteri arama-yok tab-gonderim netlestirme veri veri-konumu yedek-geri tasima guncelleme guncelleme-nasil gecis bookstack penpot sorun bakim pano doctor bildirim-yok')
     expect(anchors(api)).toBe('olusturma saklama dondurme sizdi denetim turler kaynaklar saklama-ayrinti otomatik webhook rest openapi')
   })
 })
