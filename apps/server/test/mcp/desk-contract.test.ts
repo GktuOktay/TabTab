@@ -16,6 +16,8 @@ import { mcpEnv, type McpEnv } from './env.js'
 const api = (f: string): string => fileURLToPath(new URL(`../../../../packages/api-contract/${f}`, import.meta.url))
 const committed = (): string => readFileSync(api('desk-contract.v1.json'), 'utf8')
 
+const tampered = (): string => committed().replace(/"contractVersion": "[^"]*"/, '"contractVersion": "9.9"')
+
 let m: McpEnv | undefined
 afterEach(async () => {
   await m?.close()
@@ -30,7 +32,7 @@ describe('AC-5 sözleşme dosyası', () => {
     const c = JSON.parse(text) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(text).toBe(`${JSON.stringify(c, null, 2)}\n`)
     expect(Object.keys(c)).toEqual(['contractVersion', 'description', 'mcpPath', 'restPaths', 'errorCodes', 'ruleSubcodes', 'tools', 'sha256'])
-    expect(c.contractVersion).toBe('1.0')
+    expect(c.contractVersion).toBe('1.1')
     expect(c.description).toMatch(/minor.*major.*new file name/s)
     expect(c.description).toMatch(/optional retryAfterSeconds.*only on a quota refusal/s)
     expect(c.mcpPath).toBe('/mcp/desk')
@@ -73,7 +75,7 @@ describe('AC-6 ve AC-8 denetim işlevi', () => {
     copyFileSync(api('mcp-tools.json'), out)
     copyFileSync(api('desk-contract.v1.json'), contract)
     expect(await checkManifest(manifest, out)).toEqual([])
-    writeFileSync(contract, committed().replace('1.0', '1.1'))
+    writeFileSync(contract, tampered())
     expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
     rmSync(contract)
     expect(await checkManifest(manifest, out)).toEqual([expect.stringContaining('desk-contract.v1.json')])
@@ -87,7 +89,7 @@ describe('AC-6 ve AC-8 denetim işlevi', () => {
     const check = () => spawnSync(process.execPath, [cli, '--check', out], { encoding: 'utf8' })
     const clean = check()
     expect(clean.status, clean.stderr).toBe(0)
-    writeFileSync(join(dir, 'desk-contract.v1.json'), committed().replace('1.0', '1.1'))
+    writeFileSync(join(dir, 'desk-contract.v1.json'), tampered())
     const stale = check()
     expect(stale.status).not.toBe(0)
     expect(stale.stderr).toContain('desk-contract.v1.json')

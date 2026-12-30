@@ -1,7 +1,7 @@
 /** Soru ve karar kuralları: K-14..K-17, K-15a (spec-0001 §7.2, §20.13). */
 import { deny, ok, violation, type Result } from '../result.js'
 import { AGENCY_GATE_AGENT_ID } from '../token-profiles.js'
-import type { Decision, Principal, Question } from '../types.js'
+import type { Decision, Principal, Question, QuestionRuleCode } from '../types.js'
 
 const actorOf = (p: Principal): string => (p.kind === 'ceo' ? 'ceo' : p.kind === 'agent' ? p.agentId : `system:${p.job}`)
 
@@ -124,3 +124,37 @@ export function canSupersede(d: Pick<Decision, 'key' | 'status'> | undefined, in
   if (!input.title.trim()) return deny('validation_failed', 'Başlık boş olamaz.', { fields: [{ path: 'title', code: 'required' }] })
   return ok()
 }
+
+/** spec-0042 §3: kural kodları; `warnings[]` ve alt kod bu sırayı izler. */
+export const QUESTION_RULE_CODES: readonly QuestionRuleCode[] = ['recommendation_missing', 'source_missing', 'rollback_missing', 'options_missing', 'question_multiple', 'question_too_long']
+
+export interface QuestionRuleInput {
+  title: string
+  body?: string | null | undefined
+  recommendation?: string | null | undefined
+  source?: string | null | undefined
+  rollbackCost?: string | null | undefined
+  /** `recommended` gönderildi (ekranda: önerilen değer ya da şık var). */
+  hasRecommended: boolean
+  /** `kind` açıkça `single` gönderildi (ekran her zaman `false` verir). */
+  explicitSingle: boolean
+  optionCount: number
+}
+
+const blank = (v: string | null | undefined): boolean => !v?.trim()
+
+/** İhlal edilen kurallar, sabit sırada. Biçimi denetler, içeriği değil. */
+export function questionRuleViolations(q: QuestionRuleInput): QuestionRuleCode[] {
+  const broken: Record<QuestionRuleCode, boolean> = {
+    recommendation_missing: blank(q.recommendation) && !q.hasRecommended,
+    source_missing: blank(q.source),
+    rollback_missing: blank(q.rollbackCost),
+    options_missing: q.explicitSingle && q.optionCount < 2,
+    question_multiple: q.title.split('?').length > 2,
+    question_too_long: (q.body ?? '').split(/\r?\n/).filter((l) => !blank(l)).length > 8,
+  }
+  return QUESTION_RULE_CODES.filter((c) => broken[c])
+}
+
+/** spec-0042 §4: ajan sorusu (`askedBy`: CEO `ceo`, sistem ve içe aktarma `system:<iş>`, ajan kendi kimliği). */
+export const isAgentQuestion = (askedBy: string): boolean => askedBy !== 'ceo' && !askedBy.startsWith('system:')

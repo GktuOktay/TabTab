@@ -27,6 +27,7 @@ export const Question = z
     decisionId: Ulid.nullable(),
     recommendation: z.string().nullable().optional(),
     source: z.string().nullable().optional(),
+    rollbackCost: z.string().nullable().optional(),
     withdrawnReason: z.string().nullable().optional(),
     answerSeq: z.number().int().min(1).optional(),
     /** WP-12: soru türü (eksikse `single`), sınırlar, önerilen değer, tur başlığı, CEO taslağı, "cevabınla değiştirdim" kayıtları. */
