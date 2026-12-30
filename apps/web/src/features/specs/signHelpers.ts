@@ -1,4 +1,4 @@
-import type { GateName } from '@tabtab/domain'
+import type { GateName, SignatureSourced, Spec } from '@tabtab/domain'
 import type { SpecView } from '../../repo'
 
 /** İmza ekranında kapı yazarı: token önekinden ajan ve token bulunur (yalnız http'de token vardır). */
@@ -40,3 +40,6 @@ export function gateReportHash(g: { reportSha256?: string | null }): { prefix: s
   const h = g.reportSha256
   return typeof h === 'string' && h.length > 0 ? { prefix: h.slice(0, 12), missing: false } : { prefix: null, missing: true }
 }
+
+/** TabTab imzası bekleyen spec (spec-0046 REQ-7): `git` kaynaklı projenin spec'i sayılmaz; alan yoksa `tabtab`. */
+export const awaitsTabtab = (s: Pick<Spec, 'status'> & SignatureSourced): boolean => s.status === 'awaiting_signature' && s.signatureSource !== 'git'

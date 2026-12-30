@@ -1,4 +1,5 @@
-import type { Agent, Delivery, Spec, Task, WorkPackage } from '@tabtab/domain'
+import { blocksStart, type Agent, type Delivery, type SignatureSourced, type Spec, type Task, type WorkPackage } from '@tabtab/domain'
+import { awaitsTabtab } from '../specs/signHelpers'
 
 export const PRIORITY_LABEL: Record<Task['priority'], string> = { none: 'Yok', low: 'Düşük', medium: 'Orta', high: 'Yüksek', urgent: 'Acil' }
 
@@ -50,10 +51,10 @@ export interface StageInfo {
   doneCount: number
 }
 
-function specStage(spec: Spec): StageId {
+function specStage(spec: Spec & SignatureSourced): StageId {
   if (spec.status === 'draft') return 'spec'
   if (spec.status === 'review' || spec.status === 'changes_requested' || spec.status === 'rejected') return 'kapilar'
-  if (spec.status === 'awaiting_signature') return 'imza'
+  if (spec.status === 'awaiting_signature') return awaitsTabtab(spec) ? 'imza' : 'gelistirme'
   return 'gelistirme'
 }
 
@@ -91,7 +92,7 @@ export function stageOf(wp: WorkPackage, tasks: Task[], specs: Spec[], deliverie
         if (REQUIRED_GATES[sp.lane].includes(g.name) && (g.status === 'pending' || g.status === 'failed')) skipped.push(`${g.name} kapısı (${sp.key})`)
       }
     }
-    if (workStarted && sp.status !== 'signed') skipped.push(`imza (${sp.key})`)
+    if (workStarted && blocksStart(sp)) skipped.push(`imza (${sp.key})`)
   }
   return { stage, lane, skipped, taskCount: mine.length, doneCount }
 }

@@ -53,6 +53,8 @@ const BY_SUBCODE: Record<string, string> = {
   project_archived: 'Proje arşivde; değişiklik yapılamaz. Önce arşivden çıkarın.',
   approval_stale: 'Onay eskimiş; yeniden isteyin.',
   too_many_pending: 'Bekleyen kayıt sayısı sınırda.',
+  signature_source_pending: 'Ayar değiştirilemedi. Bekleyen spec imza onayı var. Önce onaylar ekranında sonuçlandırın.',
+  signature_source_git: "Bu projede spec imzası git'te atılır. İşlem yapılmadı.",
 }
 
 /** `422 validation_failed` altında dosya yükleme alan kodları (spec-0003 §5). */

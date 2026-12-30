@@ -1,3 +1,4 @@
+import type { SignatureSourceState, SpecGitSignature, z } from '@tabtab/api-contract'
 import type {
   AppNotification,
   Approval,
@@ -24,6 +25,7 @@ import type {
   Requirement,
   Risk,
   Scope,
+  SignatureSource,
   Spec,
   WorkPackage,
   DraftValue,
@@ -194,6 +196,8 @@ export interface SpecView extends Spec {
   bodyHash: string | null
   /** Sunucunun imza doğrulaması (`signatureValid`); mock'ta null. */
   signatureValid: boolean | null
+  /** Projenin imza kaynağı; yalnız CEO oturumuna döner, yoksa `tabtab`. */
+  signatureSource?: SignatureSource
   versions: Array<{ version: string; at: string; summary: string; n: number }>
 }
 
@@ -207,7 +211,14 @@ export interface SignOutcome {
   unblocked: string[]
 }
 
+/** spec-0046: projenin imza kaynağı ve sayıları; spec'in git imza durumu (salt okunur). */
+export type SignatureSourceView = z.infer<typeof SignatureSourceState>
+export type SpecGitSignatureView = z.infer<typeof SpecGitSignature>
+
 export interface SpecsRepo {
+  signatureSource(projectId: string): Promise<Result<SignatureSourceView>>
+  setSignatureSource(projectId: string, source: SignatureSource): Promise<Result<SignatureSourceView>>
+  gitSignature(specId: string): Promise<Result<SpecGitSignatureView>>
   page: PageFn<SpecView>
   list(): Promise<Result<SpecView[]>>
   get(id: string): Promise<Result<SpecView>>
