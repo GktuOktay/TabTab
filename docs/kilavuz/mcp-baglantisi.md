@@ -250,7 +250,7 @@ Kullanıcıların ya da ajanların yazdığı serbest metin `untrusted` alanınd
 
 ### Hız sınırları {#hiz-siniri}
 
-Token başına dakikada 120 istek, bunların 30'u yazma (REST ve MCP aynı sayaçta). Aşılınca `429 rate_limited` ve `Retry-After` döner.
+Token başına dakikada 120 istek, bunların 30'u yazma (REST ve MCP aynı sayaçta). Aşılınca `429 rate_limited` ve `Retry-After` döner. Bu dakikalık sınırdır; ayrıca ajan kimliği başına, alt kodla (`daily_request_quota`, `daily_write_quota`) ayırt edilen [günlük kota](/yardim/ajan-standardi#gunluk-kota) vardır.
 
 ### Hata kodları {#hata-kodlari}
 
@@ -265,7 +265,7 @@ Token başına dakikada 120 istek, bunların 30'u yazma (REST ve MCP aynı saya�
 | `421 bad_host` | `Host` başlığı beklenen adres değil. |
 | `409 version_conflict` | `ifRowVersion` eskimiş. Kaydı yeniden oku. |
 | `422 validation_failed` | Girdi şemaya uymuyor. |
-| `429 rate_limited` | Hız sınırı. |
+| `429 rate_limited` | Alt kod yoksa dakikalık hız sınırı; `daily_request_quota` ya da `daily_write_quota` alt koduyla [günlük kota](/yardim/ajan-standardi#gunluk-kota). |
 | `503 maintenance` | Güncelleme sürüyor. Okuma çalışır. |
 
 Araç hataları `isError: true` ve `{code, title, status, auditId}` ile döner. `auditId` ile Ayarlar > Denetim'de kaydı bulursun.

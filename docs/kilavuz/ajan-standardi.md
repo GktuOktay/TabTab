@@ -76,6 +76,23 @@ Kurallar:
 - **Bitirince ya da bırakınca `release_claim`** (not isteğe bağlı). Kilit tutup boşta bekleme; CEO cevabı gerekiyorsa soruyu aç, kilidi bırak ya da kısa tut.
 - Kilitsiz çalışma yalnız iş-dışı oturumda (soru yanıtlama, belge önerisi) olur; kod ya da iş durumu değişiyorsa kilit şarttır.
 
+### Günlük kota {#gunluk-kota}
+
+CEO her ajan kimliğine iki günlük sınır koyabilir: istek ve yazma. Gün UTC günüdür ve sayaçlar UTC gece yarısında sıfırlanır. Sınır konmamışsa kota yoktur. Sınırları yalnız CEO belirler. Kota token'a değil ajan kimliğine bağlıdır; yeni token kotayı sıfırlamaz.
+
+Kota dolunca yanıt `429 rate_limited` olur. Alt kod hangi kotanın dolduğunu söyler:
+
+| Alt kod | Anlamı |
+|---|---|
+| `daily_request_quota` | Günlük istek kotası doldu. Sonraki güne kadar istekler reddedilir. |
+| `daily_write_quota` | Günlük yazma kotası doldu. Okumalar ve aynı `idempotencyKey` ile saklı yanıtın tekrarı çalışır. `ack_answers` yazma sayılır. |
+
+- Bekleme süresi saniye olarak `Retry-After` başlığındadır. MCP araç hatasında yazma kotası için `retryAfterSeconds` alanı vardır.
+- Alt kodlu 429'da döngüyle yeniden deneme. Süre dolana kadar bekle.
+- Alt kodsuz 429 dakikalık [hız sınırıdır](/yardim/mcp-baglantisi#hiz-siniri); kısa süre sonra geçer.
+- Toplu düzenleme (`:bulk`) tek yazma sayılır ve en çok 100 iş değiştirir.
+- Bir MCP gövdesindeki her ileti bir istektir. İleti sayısı kalan istek hakkını aşarsa gövdenin tamamı reddedilir.
+
 ## 3. Kayıt türü karar tablosu {#tablo}
 
 Aynı bilgiyi iki yere yazma. İlk sütundaki duruma uyan **tek** satırı seç.

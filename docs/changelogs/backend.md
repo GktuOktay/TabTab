@@ -11,3 +11,8 @@
 - birleştirmede eklenen başlamış işlerde imza kuralı `implements` bağlarıyla birlikte uygulanır
 - reddedilmiş spec her iki imza kaynağında işi durdurur
 - spec imza kaynağı alanı ve süzgeci müşteri görünümü dışındaki CEO oturumuna açıktır
+- ajan günlük kotası için sayaç tablosu, sınır sütunları ve sözleşme alanları eklendi; davranış henüz değişmedi
+- ajan başına günlük istek sayımı ve kota reddi eklendi; sohbet kanal listesi var olan kanal için yazma denemiyor
+- günlük ajan sayaçları 90 gün sonra temizlenir; yedekten dönüşte günlük sınırın sıkısı ve bugünün sayacının büyüğü korunur
+- ajan başına günlük yazma sayımı ve sınır dolunca 429 yanıtı eklendi
+- ajan günlük sınırları CEO oturumundan düzenlenir; yüzde 80 ve dolunca bildirim üretilir; ajan görünümü son 7 günün kullanımını verir
