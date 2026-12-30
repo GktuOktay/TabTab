@@ -1,5 +1,6 @@
 /** Soru ve karar kuralları: K-14..K-17, K-15a (spec-0001 §7.2, §20.13). */
 import { deny, ok, violation, type Result } from '../result.js'
+import { AGENCY_GATE_AGENT_ID } from '../token-profiles.js'
 import type { Decision, Principal, Question } from '../types.js'
 
 const actorOf = (p: Principal): string => (p.kind === 'ceo' ? 'ceo' : p.kind === 'agent' ? p.agentId : `system:${p.job}`)
@@ -10,6 +11,10 @@ export interface AnswerInput {
   custom?: string
   comment?: string
 }
+
+/** spec-0040 REQ-5: kapı ajanı yalnız kendi sorusuna dokunur. */
+const isOthersForGateAgent = (q: Pick<Question, 'askedBy'>, p: Principal): boolean => p.kind === 'agent' && p.agentId === AGENCY_GATE_AGENT_ID && q.askedBy !== p.agentId
+const notOwnQuestion = (): Result => deny('scope_missing', 'Kapı ajanı yalnız kendi sorusunu yanıtlayabilir ve geri çekebilir.')
 
 /**
  * K-14: soru yalnız CEO tarafından cevaplanır (oturum yeter, WebAuthn yok). Soru `open` olmalı (`question_closed`).
@@ -37,9 +42,10 @@ export function canRequestClarification(q: Pick<Question, 'key' | 'status'> | un
 }
 
 /** spec-0005 K-14b: ajan netleştirmeyi yorumla yanıtlar; yalnız `clarification_requested` soruya. Soruyu cevaplayamaz/kapatamaz. */
-export function canReplyToQuestion(q: Pick<Question, 'key' | 'status'> | undefined, text: string, p: Principal): Result {
+export function canReplyToQuestion(q: Pick<Question, 'key' | 'status' | 'askedBy'> | undefined, text: string, p: Principal): Result {
   if (p.kind !== 'agent') return deny('agent_not_allowed', 'Netleştirme yanıtı yalnız ajandan gelir (CEO yorum yazar).')
   if (!q) return deny('not_found', 'Soru bulunamadı.')
+  if (isOthersForGateAgent(q, p)) return notOwnQuestion()
   if (q.status !== 'clarification_requested') return violation('wrong_stage', `${q.key} netleştirme beklemiyor.`)
   if (!text.trim()) return deny('validation_failed', 'Yanıt metni boş olamaz.', { fields: [{ path: 'text', code: 'required' }] })
   return ok()
@@ -49,6 +55,7 @@ export function canReplyToQuestion(q: Pick<Question, 'key' | 'status'> | undefin
 export function canWithdraw(q: Pick<Question, 'key' | 'status' | 'askedBy'> | undefined, reason: string, p: Principal): Result {
   if (!q) return deny('not_found', 'Soru bulunamadı.')
   if (p.kind === 'system') return deny('agent_not_allowed', 'Sistem soru geri çekemez.')
+  if (isOthersForGateAgent(q, p)) return notOwnQuestion()
   if (p.kind === 'agent' && q.askedBy !== p.agentId) return deny('agent_not_allowed', `Ajan (${p.agentId}) yalnız kendi sorusunu geri çekebilir.`)
   if (!isOpenish(q.status)) return violation('question_closed', `${q.key} açık değil.`)
   if (!reason.trim()) return deny('validation_failed', 'Geri çekme gerekçesi zorunlu.', { fields: [{ path: 'reason', code: 'required' }] })

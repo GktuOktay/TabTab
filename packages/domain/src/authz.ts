@@ -7,6 +7,7 @@
  */
 import type { GateName, Principal, Scope } from './types.js'
 import { deny, ok, type Result } from './result.js'
+import { AGENCY_GATE_ACTIONS, AGENCY_GATE_AGENT_ID } from './token-profiles.js'
 
 export interface ActionDef {
   /** Ajan yapabilir mi (CEO her zaman yapabilir; sistem principal'ı yalnız `system` işaretli eylemi). */
@@ -265,7 +266,7 @@ export interface AuthzContext {
 }
 
 /**
- * K-1: eylem yetkisi. Sıra: bilinmeyen eylem → müşteri görünümü → principal türü → kapsam → proje → WebAuthn.
+ * K-1: eylem yetkisi. Sıra: bilinmeyen eylem → müşteri görünümü → principal türü → kapı ajanı listesi → kapsam → proje → WebAuthn.
  * Red kodları §20.6: `agent_not_allowed`, `scope_missing`, `not_found` (proje dışı), `webauthn_required`, `customer_view_readonly`, `forbidden`.
  */
 export function authorize(p: Principal, action: string, ctx: AuthzContext = {}): Result {
@@ -279,6 +280,8 @@ export function authorize(p: Principal, action: string, ctx: AuthzContext = {}):
   if (p.kind === 'system') return deny('agent_not_allowed', `Sistem (${p.job}) ${action} eylemini yapamaz.`)
   // ajan
   if (!def.agent) return deny('agent_not_allowed', `Ajan (${p.agentId}) ${action} eylemini yapamaz.`)
+  // spec-0040 REQ-4: `agent_not_allowed` denetiminden sonra; yalnız CEO eylemlerinin yanıtı değişmez.
+  if (p.agentId === AGENCY_GATE_AGENT_ID && !AGENCY_GATE_ACTIONS.has(action)) return deny('scope_missing', `Ajan (${p.agentId}) ${action} eylemini yapamaz.`)
   const need: Scope | undefined = def.scope === 'gate' ? (ctx.gate ? (`gate:${ctx.gate}` as Scope) : undefined) : def.scope
   if (def.scope === 'gate' && !need) return deny('scope_missing', `${action} için kapı belirtilmedi.`)
   if (need && !hasScope(p, need)) return deny('scope_missing', `Ajan (${p.agentId}) ${action} için ${need} kapsamına sahip değil.`)
