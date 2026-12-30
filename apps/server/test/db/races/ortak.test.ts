@@ -46,6 +46,8 @@ beforeAll(async () => {
   agent = (await e.req('POST', '/agents/yaris/tokens', { session, body: { ...grant, ...s } })).json() as typeof agent
   expect((await e.req('GET', '/projects', { headers: { authorization: `Bearer ${agent.token}` } })).statusCode).toBe(200)
   await anchorsSpooled(e.db)
+  // Ajanın ilk sayılan isteği sayaç yazımını arka planda başlatır (spec-0041); testler boş sırayla başlar.
+  await until(() => queued(e.adb) === 0, 4_000)
 })
 afterAll(() => e.close())
 beforeEach(() => {
