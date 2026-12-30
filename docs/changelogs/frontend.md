@@ -11,3 +11,4 @@
 - örnek veri kipinde reddedilen ilişki ekleme yalnız satır içi hata gösterir
 - Denetim sekmesi, kuyruktan gelen satırda "Kuyruktan" etiketini ve ajanın beyan ettiği zamanı gösterir
 - spec metni alanının erişilebilir adı var; proje rozetinin yazı rengi spec ekranında korunur; token iptal düğmesinin adı görünen yazıyla uyumlu; erişilebilirlik taraması token penceresi, ajan adımı ve eski kapı işaretini de kapsar
+- bildirimlerdeki sistem adresi yedek durumu ekranını açar
