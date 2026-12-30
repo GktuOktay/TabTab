@@ -62,7 +62,7 @@ describe('sayaç ve arama sonuçları değişmez (T2)', () => {
   const scope = { where: () => ({ sql: '1 = 1', params: [] }) } as unknown as Scope
   const issues = async (titles: string[]): Promise<void> => {
     for (const [n, title] of titles.entries())
-      await repo.insertIssue({ id: `01JC000000000000000000000${n}`, key: `K-${n}`, project_id: 'p', phase_id: null, title, status: 'todo', visibility: 'internal', created_at: NOW, updated_at: NOW, version: 1, archived_at: null, created_by: 'ceo', sequence: n, body: '', state_id: 's', priority: 'none', assignee: null, cycle_id: null, parent_id: null, spec_ref: null, start_date: null, due: null, estimate: 0, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null, sort_key: 'a' } as unknown as IssueRow)
+      await repo.insertIssue({ id: `01JC000000000000000000000${n}`, key: `K-${n}`, project_id: 'p', phase_id: null, title, status: 'todo', visibility: 'internal', created_at: NOW, updated_at: NOW, version: 1, archived_at: null, created_by: 'ceo', sequence: n, body: '', state_id: 's', priority: 'none', assignee: null, cycle_id: null, parent_id: null, spec_ref: null, start_date: null, due: null, estimate: 0, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null, sort_key: 'a', task_json: null } as unknown as IssueRow)
   }
   const titles = async (f: IssueFilter): Promise<string[]> => (await repo.listIssues(scope, { sort: [{ key: 'name', dir: 'asc' }], ...f })).items.map((i) => i.title)
 

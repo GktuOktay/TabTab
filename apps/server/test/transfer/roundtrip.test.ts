@@ -278,3 +278,17 @@ describe('spec-0042 AC-9: geri dönüş maliyeti pakette', { timeout: 180_000 },
     expect(p.dst.env.db.prepare('SELECT DISTINCT rollback_cost AS c FROM question WHERE project_id = ?').all(again.project.id)).toEqual([{ c: 'örnek maliyet' }])
   })
 })
+
+describe('spec-0043 AC-11: görev alanları pakette', { timeout: 180_000 }, () => {
+  it('dışa ve içe aktarımdan aynen döner', async () => {
+    p = await pair()
+    const s = await seed(p.src)
+    const pid = s.project.id as string
+    const stored = JSON.stringify({ taskCode: 'F1-T01', verifyCmd: 'npm test' })
+    p.src.env.db.prepare('UPDATE issue SET task_json = ? WHERE project_id = ?').run(stored, pid)
+    const path = await exportTo(p.src, p.dir, [pid])
+    const { res } = await apply(path, [], { dryRun: false, confirmMerge: false })
+    expect(res.filter((r) => r.status === 'failed'), JSON.stringify(res)).toEqual([])
+    expect(p.dst.env.db.prepare('SELECT DISTINCT task_json AS t FROM issue WHERE project_id = ?').all(pid)).toEqual([{ t: stored }])
+  })
+})

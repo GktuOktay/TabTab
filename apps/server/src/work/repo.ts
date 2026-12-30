@@ -7,6 +7,7 @@ import { nextCounterAsync, raiseCounterAsync } from '../core/rowops.js'
 import { AppError } from '../http/problem.js'
 import { assertProjectWritableAsync, type Scope } from '../core/scope.js'
 import { insertOrder } from '../db/dialect.js'
+import type { OpenDependencies } from '@tabtab/domain'
 import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow, PhaseRow, ProjectRow, SpecInfo, StateRow, WindowRow } from './rows.js'
 
 // TEK SQL YERİ (T-15, §20.7): çekirdek kaynakların tüm sorguları burada ve `Scope` parametresiyle yazılır; servisler
@@ -16,6 +17,9 @@ import type { AuditFeedRow, ActivityRow, CommentRow, IssueRow, LabelRow, LinkRow
 type Val = string | number | null
 
 const placeholders = (n: number): string => Array.from({ length: n }, () => '?').join(',')
+
+/** spec-0043: `x` işinin açık (durumu `done` olmayan) doğrudan bağımlılığı var mı; görünürlükten bağımsız, kilidin SQL'i. */
+export const openDependencySql = (x: string): string => `EXISTS (SELECT 1 FROM issue_relation r JOIN issue d ON d.id = r.to_id WHERE r.from_id = ${x}.id AND r.type = 'blocked_by' AND d.status <> 'done')`
 
 const PROJECT_COLS = { project: 'p.id', code: 'p.code', visibility: 'p.visibility' }
 const issueCols = { project: 'i.project_id', visibility: 'i.visibility' }
@@ -32,6 +36,8 @@ export interface IssueFilter {
   from?: string | undefined
   to?: string | undefined
   overdue?: boolean | undefined
+  /** spec-0043: yalnız bağımlılık bekleyen açık işler; müşteri görünümünde yok sayılır. */
+  locked?: boolean | undefined
   /** Geciken eşiği (YYYY-MM-DD); verilmezse sunucu günü. */
   today?: string | undefined
   root?: boolean | undefined
@@ -350,6 +356,7 @@ export class WorkRepo {
       sql.push("i.due IS NOT NULL AND i.due < ? AND i.status NOT IN ('done','canceled')")
       params.push(f.today ?? new Date().toISOString().slice(0, 10))
     }
+    if (f.locked && !scope.customer) sql.push(`i.archived_at IS NULL AND i.status NOT IN ('done','canceled') AND ${openDependencySql('i')}`)
     for (const c of f.cond ?? []) {
       const col = c.f === 'title' ? 'i.title' : 'i.key'
       if (c.o === 'equals') sql.push(`lower(${col}) = lower(?)`)
@@ -382,8 +389,8 @@ export class WorkRepo {
   }
 
   async insertIssue(r: IssueRow): Promise<void> {
-    await this.db.run(`INSERT INTO issue (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, sequence, body, state_id, priority, assignee, cycle_id, parent_id, spec_ref, start_date, due, estimate, paused, blocked_by_spec_id, blocked_prev_status, sort_key)
-         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @sequence, @body, @state_id, @priority, @assignee, @cycle_id, @parent_id, @spec_ref, @start_date, @due, @estimate, @paused, @blocked_by_spec_id, @blocked_prev_status, @sort_key)`, { ...r })
+    await this.db.run(`INSERT INTO issue (id, key, project_id, phase_id, title, status, visibility, created_at, updated_at, version, archived_at, created_by, sequence, body, state_id, priority, assignee, cycle_id, parent_id, spec_ref, start_date, due, estimate, paused, blocked_by_spec_id, blocked_prev_status, sort_key, task_json)
+         VALUES (@id, @key, @project_id, @phase_id, @title, @status, @visibility, @created_at, @updated_at, @version, @archived_at, @created_by, @sequence, @body, @state_id, @priority, @assignee, @cycle_id, @parent_id, @spec_ref, @start_date, @due, @estimate, @paused, @blocked_by_spec_id, @blocked_prev_status, @sort_key, @task_json)`, { ...r })
   }
 
   /** İş başına etiket kimlikleri (sıralı). */
@@ -444,6 +451,30 @@ export class WorkRepo {
 
   async deleteRelationPair(a: string, b: string): Promise<number> {
     return (await this.db.run('DELETE FROM issue_relation WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)', [a, b, b, a])).changes
+  }
+
+  /** İş başına açık bağımlılıklar: hepsi sayılır, anahtarı yalnız kapsamda görünenler verir. Açığı olmayan iş haritada yoktur. */
+  async openDependencies(scope: Scope, issueIds: readonly string[]): Promise<Map<string, OpenDependencies>> {
+    const out = new Map<string, OpenDependencies>()
+    if (!issueIds.length) return out
+    const w = scope.withArchived().where({ project: 'd.project_id', visibility: 'd.visibility' })
+    const rows = await this.db.all(`SELECT r.from_id AS "issueId", d.key AS key, CASE WHEN ${w.sql} THEN 1 ELSE 0 END AS seen FROM issue_relation r JOIN issue d ON d.id = r.to_id WHERE r.from_id IN (${placeholders(issueIds.length)}) AND r.type = 'blocked_by' AND d.status <> 'done' ORDER BY r.id`, [...w.params, ...issueIds]) as Array<{ issueId: string; key: string; seen: number }>
+    for (const r of rows) {
+      const o = out.get(r.issueId) ?? { keys: [], hidden: 0 }
+      if (r.seen) o.keys.push(r.key)
+      else o.hidden++
+      out.set(r.issueId, o)
+    }
+    return out
+  }
+
+  async openDependenciesOf(scope: Scope, issueId: string): Promise<OpenDependencies> {
+    return (await this.openDependencies(scope, [issueId])).get(issueId) ?? { keys: [], hidden: 0 }
+  }
+
+  /** `issueId`, `onId`'ye doğrudan ya da zincirle bağımlı mı. `UNION` ziyaret edileni tekrar etmez: döngülü veride de biter. */
+  async dependsOn(issueId: string, onId: string): Promise<boolean> {
+    return await this.db.get(`WITH RECURSIVE dep(id) AS (SELECT CAST(? AS TEXT) UNION SELECT r.to_id FROM issue_relation r JOIN dep ON r.from_id = dep.id WHERE r.type = 'blocked_by') SELECT 1 AS hit FROM dep WHERE id = ?`, [issueId, onId]) !== undefined
   }
 
   async insertActivity(a: ActivityRow): Promise<void> {

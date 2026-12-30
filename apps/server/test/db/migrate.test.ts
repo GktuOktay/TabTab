@@ -289,6 +289,33 @@ describe('T-7 /readyz DB kontrolü', () => {
     expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name='project_code_uq'").get()).toBeDefined()
   })
 
+  it('spec-0043 AC-12: dolu veride issue ve issue_relation satırları aynen kalır, task_json boştur', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const full = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
+    const tag = '4100_issue_task_json'
+    const later = full.entries.map((e) => e.tag).slice(full.entries.findIndex((e) => e.tag === tag))
+    expect(later[0]).toBe(tag)
+    const old = join(dir, 'old')
+    cpSync(DEFAULT_MIGRATIONS_DIR, old, { recursive: true })
+    const j = JSON.parse(readFileSync(join(old, 'meta/_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }
+    j.entries = j.entries.filter((e) => !later.includes(e.tag))
+    writeFileSync(join(old, 'meta/_journal.json'), JSON.stringify(j))
+    for (const t of later) rmSync(join(old, `${t}.sql`))
+    const { db } = mk({ migrated: false })
+    migrate(db, { dir: old })
+    const at = '2026-12-01T00:00:00Z'
+    db.prepare("INSERT INTO project (id, code, title, start_date, target_date, created_at, updated_at) VALUES ('p', 'SR', 'P', '2026-01-01', '2026-12-31', ?, ?)").run(at, at)
+    db.prepare("INSERT INTO issue_state (id, project_id, slug, name, color, position) VALUES ('s', 'p', 'todo', 'todo', '#000000', 1)").run()
+    db.prepare("INSERT INTO issue (id, key, project_id, title, status, created_at, updated_at, created_by, sequence, state_id) VALUES ('i1', 'SR-1', 'p', 'İş', 'todo', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'ceo', 1, 's')").run()
+    db.prepare("INSERT INTO issue (id, key, project_id, title, status, created_at, updated_at, created_by, sequence, state_id) VALUES ('i2', 'SR-2', 'p', 'İş', 'todo', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'ceo', 2, 's')").run()
+    db.prepare("INSERT INTO issue_relation (id, from_id, to_id, type) VALUES ('r1', 'i1', 'i2', 'blocked_by')").run()
+    const before = { issue: db.prepare('SELECT * FROM issue').all() as object[], rel: db.prepare('SELECT * FROM issue_relation').all() }
+    expect(migrate(db).applied).toEqual(later)
+    expect(db.prepare('SELECT * FROM issue').all()).toEqual(before.issue.map((r) => ({ ...r, task_json: null })))
+    expect(db.prepare('SELECT * FROM issue_relation').all()).toEqual(before.rel)
+  })
+
   it('spec-0041 AC-13: eski şemadaki ajanlar taşınır; taşınan ve yeni ajanda iki sınır da boş, sayaç kısıtları geçerli', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))

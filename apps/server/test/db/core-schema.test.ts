@@ -246,3 +246,8 @@ describe('project_counter ve record_link', () => {
     expect(ins).toThrow(/UNIQUE/)
   })
 })
+
+it('spec-0043 AC-12: issue.task_json boş olabilen, varsayılansız metin sütunudur', () => {
+  const { db } = seed()
+  expect((db.pragma('table_info(issue)') as Array<{ name: string }>).find((c) => c.name === 'task_json')).toMatchObject({ type: 'TEXT', notnull: 0, dflt_value: null })
+})
