@@ -1,7 +1,7 @@
 // Taşıma paketi tablo kaydı (spec-0008 §3). Hangi tablonun hangi satırlarının pakete gireceği, sahibinin (proje) nasıl bulunacağı ve
 // içe aktarmada kimlik/anahtar yeniden eşlemesinin hangi sütunlara uygulanacağı burada bildirilir. Paket SQL'e değil bu kayda bağlıdır.
 //
-// DIŞARIDA KALANLAR (asla pakete girmez): `ceo_user` (parola özeti), `session`, `agent`, `agent_token`, `agent_cursor`, `agent_schedule`,
+// DIŞARIDA KALANLAR (asla pakete girmez): `ceo_user` (parola özeti), `session`, `agent`, `agent_token`, `agent_usage_day` (sayaçlar; günlük sınırlar `agent` satırındadır), `agent_cursor`, `agent_schedule`,
 // `webauthn_credential` (yalnız imzaların açık anahtarı imzayla gider), `webauthn_challenge`, `enroll_code`, `password_reset_code`,
 // `git_connection` (webhook gizli anahtarı), `notification`, `notify_*`, `idempotency_key`, `job_run`, `runner_session` ve öteki eski tablolar (spec-0029), `update_run`,
 // `system_flag`, `setup_state`, `approval_policy`, `agent_work_setting`, `issue_claim`, `capture`, `event_log`, `import_map`,
