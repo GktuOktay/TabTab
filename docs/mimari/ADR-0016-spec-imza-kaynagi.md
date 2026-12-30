@@ -1,4 +1,4 @@
-# ADR-0015: Spec imza kaynağı proje ayarıdır
+# ADR-0016: Spec imza kaynağı proje ayarıdır
 
 - Durum: Kabul (Accepted) · Tarih: 2026-12-30
 - İlgili: ADR-0009 (imza kapıları), ADR-0008 (passkey isteğe bağlı, değişmez) · Spec: 0046

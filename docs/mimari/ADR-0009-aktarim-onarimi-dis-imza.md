@@ -12,7 +12,7 @@ Durum: kabul · Bağlam: BookStack aktarımı (spec-0006), imza (ADR-0002, ADR-0
 
 Sonuçlar: "İmza bekleyen" `status = awaiting_signature` süzer; işaret hiç okunmaz, dolayısıyla dış-imzalı spec orada çıkmaz. İmza kapıları (TR-6 `spec_unsigned`: işi başlatma) yalnız gerçek `signature` satırına bakar; dış işaret kapıyı AÇMAZ, iş gerçekten imzalanana kadar bekler. İstenirse spec normal akışla (revize → kapılar → imza) yeniden imzalanır.
 
-İmza kaynağı `git` olan projelerde bu kapı kuralı ADR-0015 ile değişir.
+İmza kaynağı `git` olan projelerde bu kapı kuralı ADR-0016 ile değişir.
 
 **Tür (2).** Spec kitabındaki inceleme sayfaları (eleştiri, görüş, inceleme, tarama, scout, uygulama notu, sapma kaydı, AppSec delta) `report` olur; konu spec'e `record_link` (`reviews`, rapor → spec) ve gövde başında "İlgili spec" satırıyla bağlanır (konu: başlıktaki numara, yoksa gövdenin başındaki ilk `spec-NNNN`). BookStack yorumları rapor gövdesine işlenir (rapor kaydında yorum alanı yok). `spec_version` değişmez ve silinemez olduğundan eski spec silinmez: arşivlenir ve `record_redirect` ile yeni rapora yönlenir; `GET /specs/{eski}` 404 vermez, `movedTo` döner, arayüz "rapora taşındı" gösterir. `import_map` sayfayı artık rapora eşler (`import-verify` tutarlı).
 
