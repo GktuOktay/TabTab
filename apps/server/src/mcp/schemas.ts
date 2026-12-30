@@ -1,4 +1,5 @@
 import { ChangeEntry, CreateIssueInput, CreateQuestionExtra, GateName, IssuePatch, IssueStatus, OptionExtra, QuestionKind, ReportSha256, QuestionTypeSpec, Reason, Title } from '@tabtab/api-contract'
+import { QUESTION_RULE_CODES, type QuestionRuleCode } from '@tabtab/domain'
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../idempotency.js'
 
@@ -161,7 +162,7 @@ export const AskQuestionInput = z
     ...ReqIdem,
   })
   .strict()
-export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int() }).strict()
+export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int(), warnings: z.array(z.enum(QUESTION_RULE_CODES as [QuestionRuleCode, ...QuestionRuleCode[]])).optional() }).strict()
 
 /** Tipli cevabın makine okur biçimi. Serbest metin (`text` türü) burada YOK: `untrusted.text` altındadır. */
 const SafeValue = z.discriminatedUnion('kind', [

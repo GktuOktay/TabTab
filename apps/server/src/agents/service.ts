@@ -1,5 +1,5 @@
 import { Scope as ScopeSchema, AGENT_ID_PATTERN } from '@tabtab/api-contract'
-import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, tokenChallenge, type Clock as DomainClock, type IdGen, type Principal, type ProjectAccess, type Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, diffJson, tokenChallenge, type Clock as DomainClock, type IdGen, type Principal, type ProjectAccess, type QuestionRules, type Scope } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import type { IdentityService, RequestCtx } from '../auth/identity.js'
@@ -86,6 +86,7 @@ export interface AgentView {
   dailyRequestLimit: number | null
   dailyWriteLimit: number | null
   usage: UsageDay[]
+  questionRules: QuestionRules
 }
 
 interface AgentRow {
@@ -94,14 +95,16 @@ interface AgentRow {
   paused_at: string | null
   daily_request_limit: number | null
   daily_write_limit: number | null
+  question_rules: QuestionRules
 }
 
-const SELECT_AGENT = 'SELECT id, display_name, paused_at, daily_request_limit, daily_write_limit FROM agent'
+const SELECT_AGENT = 'SELECT id, display_name, paused_at, daily_request_limit, daily_write_limit, question_rules FROM agent'
 
 export interface AgentPatch {
   displayName?: string | undefined
   dailyRequestLimit?: number | null | undefined
   dailyWriteLimit?: number | null | undefined
+  questionRules?: QuestionRules | undefined
 }
 
 interface TokenRow {
@@ -215,7 +218,7 @@ export class AgentService {
   }
 
   private async view(r: AgentRow): Promise<AgentView> {
-    return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(r.id), dailyRequestLimit: r.daily_request_limit, dailyWriteLimit: r.daily_write_limit, usage: await this.d.quota.usage(r.id) }
+    return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(r.id), dailyRequestLimit: r.daily_request_limit, dailyWriteLimit: r.daily_write_limit, usage: await this.d.quota.usage(r.id), questionRules: r.question_rules }
   }
 
   async list(): Promise<AgentView[]> {
@@ -245,9 +248,9 @@ export class AgentService {
     return this.get(input.id)
   }
 
-  /** Ad ve günlük sınırlar (spec-0041 REQ-12); verilmeyen alan değişmez, `null` sınırı kaldırır. */
+  /** Ad, günlük sınırlar (spec-0041 REQ-12) ve soru kuralı kipi (spec-0042 REQ-5); verilmeyen alan değişmez, `null` sınırı kaldırır. */
   async update(id: string, patch: AgentPatch, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
-    const { displayName, dailyRequestLimit, dailyWriteLimit } = patch
+    const { displayName, dailyRequestLimit, dailyWriteLimit, questionRules } = patch
     const limits = dailyRequestLimit !== undefined || dailyWriteLimit !== undefined
     // Bekleyen istek farkı eski sınırla yazılır; yeni sınır ondan sonra işlenir.
     if (limits) await this.d.quota.settle(id)
@@ -258,6 +261,10 @@ export class AgentService {
         if (displayName !== undefined) {
           await this.d.db.run('UPDATE agent SET display_name = ? WHERE id = ?', [displayName, id])
           await this.d.audit.appendAsync({ principal, action: 'agentRenamed', recordType: 'agent', recordId: id, summary: `Ajan yeniden adlandırıldı: ${id}`, requestId: ctx.requestId })
+        }
+        if (questionRules !== undefined && questionRules !== r.question_rules) {
+          await this.d.db.run('UPDATE agent SET question_rules = ? WHERE id = ?', [questionRules, id])
+          await this.d.audit.appendAsync({ principal, action: 'agentQuestionRulesChanged', recordType: 'agent', recordId: id, summary: `Ajan soru kuralı kipi değişti: ${id}`, requestId: ctx.requestId, ...diffJson({ questionRules: r.question_rules }, { questionRules }) })
         }
         if (!limits) return
         const from = { dailyRequestLimit: r.daily_request_limit, dailyWriteLimit: r.daily_write_limit }

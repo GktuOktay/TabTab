@@ -60,6 +60,17 @@ describe('AC-5 sözleşme dosyası', () => {
   })
 })
 
+describe('spec-0042 AC-10: soru sözleşmesi', () => {
+  it('ask_question: rollbackCost girdide isteğe bağlı, warnings çıktıda isteğe bağlı', () => {
+    const c = JSON.parse(committed()) as { tools: Array<{ name: string; inputSchema: { properties: object; required: string[] }; outputSchema: { properties: object; required: string[] } }> }
+    const t = c.tools.find((x) => x.name === 'ask_question')!
+    expect(Object.keys(t.inputSchema.properties)).toContain('rollbackCost')
+    expect([...t.inputSchema.required].sort()).toEqual(['idempotencyKey', 'projectId', 'title'])
+    expect(Object.keys(t.outputSchema.properties)).toContain('warnings')
+    expect([...t.outputSchema.required].sort()).toEqual(['id', 'key', 'status', 'version'])
+  })
+})
+
 describe('AC-6 ve AC-8 denetim işlevi', () => {
   let manifest: ToolsManifest
   let dir: string

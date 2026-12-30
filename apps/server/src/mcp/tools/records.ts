@@ -45,7 +45,7 @@ export const askQuestion = defineTool({
   name: 'ask_question',
   title: 'Ask the CEO a question',
   description:
-    'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. Always pass the choices in `options`, never only in the body text; the CEO panel offers only `options`. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow. relatedTo (issue, spec or diagram key/id of the same project) links the question to the work it belongs to: ALWAYS set it when the question comes from an issue/spec, because the CEO answer is then processed in the same conversation (session) as that work instead of a new context.',
+    'Opens a question in the CEO inbox (Sorular). idempotencyKey is required. The CEO answers in the UI; read the answer with get_answers_since. Up to 6 options. Always pass the choices in `options`, never only in the body text; the CEO panel offers only `options`. kind: single (default), multi (spec.min/max = how many options), yesno, ranking (all options, CEO orders them), number (spec.min/max/unit/step), date (spec.minDate/maxDate), text. recommended (0-based option indexes, or yes / number / date) makes the CEO UI suggest your pick (Tab accepts it). roundId (+ roundTitle) groups related questions you send together into one question round the CEO answers in one flow. relatedTo (issue, spec or diagram key/id of the same project) links the question to the work it belongs to: ALWAYS set it when the question comes from an issue/spec, because the CEO answer is then processed in the same conversation (session) as that work instead of a new context. warnings lists unmet question rules; in reject mode such a question is refused.',
   input: AskQuestionInput,
   output: AskQuestionOutput,
   action: 'createQuestion',
@@ -56,8 +56,8 @@ export const askQuestion = defineTool({
     const { idempotencyKey: _k, ...rest } = input
     void _k
     const w = await c.services.questions.create(wctx(c), rest as Parameters<typeof c.services.questions.create>[1])
-    const { row, body } = w.value
-    return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version }, summary: `${body.key} opened`, auditId: w.auditId }
+    const { row, body, warnings } = w.value
+    return { value: { id: body.id, key: body.key, status: 'open' as const, version: row.version, ...(warnings.length ? { warnings } : {}) }, summary: `${body.key} opened`, auditId: w.auditId }
   },
 })
 

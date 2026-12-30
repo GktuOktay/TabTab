@@ -87,6 +87,7 @@ export const agent = sqliteTable('agent', {
   pausedAt: text('paused_at'),
   dailyRequestLimit: integer('daily_request_limit'),
   dailyWriteLimit: integer('daily_write_limit'),
+  questionRules: text('question_rules').notNull().default('warn'),
 })
 
 export const agentUsageDay = sqliteTable(

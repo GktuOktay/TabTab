@@ -13,6 +13,7 @@ import {
   validateTypedValue,
   type DraftValue,
   type QuestionKind,
+  type QuestionRuleCode,
   type QuestionTypeSpec,
   type RecommendedValue,
   type TypedValue,
@@ -23,6 +24,7 @@ import {
   checkLink,
   decideChallenge,
   keyFor,
+  questionRuleViolations,
   sha256Hex,
   type Principal,
   type Question as DQuestion,
@@ -111,7 +113,7 @@ export class QuestionService {
 
   /* ===================== açma (K-15) ===================== */
 
-  async create(ctx: WriteCtx, input: z.infer<typeof CreateQuestionInput>): Promise<Written<{ row: QuestionRow; body: { id: string; key: string } }>> {
+  async create(ctx: WriteCtx, input: z.infer<typeof CreateQuestionInput>): Promise<Written<{ row: QuestionRow; body: { id: string; key: string }; warnings: QuestionRuleCode[] }>> {
     const { clock, ids, notifications } = this.d
     const { repo, questions } = this
     return this.d.uow.writeAsync(ctx, async (tx) => {
@@ -125,6 +127,7 @@ export class QuestionService {
       const kind: QuestionKind = input.kind ?? 'single'
       const opts = input.options ?? []
       unwrap(validateQuestionDef(kind, opts.length, input.spec))
+      const warnings = await this.ruleWarnings(ctx.principal, input, opts.length)
       for (const o of opts) if (o.diagram && !await questions.diagramInProject(o.diagram.diagramId, project.id)) throw validation({ path: 'options.diagram', code: 'unknown' })
       const optionIds = opts.map(() => ids.next('qo'))
       let recommended: RecommendedValue | null = null
@@ -156,6 +159,7 @@ export class QuestionService {
         asked_by: by,
         recommendation: input.recommendation ?? null,
         source: input.source ?? null,
+        rollback_cost: input.rollbackCost || null,
         message_id: null,
         withdrawn_reason: null,
         clarification: 0,
@@ -171,8 +175,21 @@ export class QuestionService {
       // K-15: CEO'ya `soru` bildirimi (Sorular kutusu); ajan sorusu `urgent=0`.
       await notifications.notifyAsync({ event: 'question_asked', title: `Yeni soru: ${row.title}`, meta: `${by} · ${row.key}`, projectId: project.id, record: { type: 'question', id, visibility: row.visibility }, toPath: '/sorular', internalTitle: true })
       await tx.audit({ action: 'createQuestion', recordType: 'question', recordId: id, ...auditDiff(null, { key: row.key, title: row.title, askedBy: by, options: opts.length, kind, roundId: input.roundId ?? null }), summary: `Soru açıldı: ${row.key}` })
-      return { row: (await questions.rawQuestion(id))!, body: { id, key: row.key } }
+      return { row: (await questions.rawQuestion(id))!, body: { id, key: row.key }, warnings }
     })
+  }
+
+  /**
+   * spec-0042: yalnız ajan sorusu denetlenir. Kip soruyu yazan işlemin içinde okunur. `reject`te fırlatılan hata işlemi geri alır;
+   * metinler sabittir, ajan girdisi taşımaz.
+   */
+  private async ruleWarnings(p: Principal, input: z.infer<typeof CreateQuestionInput>, optionCount: number): Promise<QuestionRuleCode[]> {
+    if (p.kind !== 'agent') return []
+    const broken = questionRuleViolations({ ...input, hasRecommended: input.recommended !== undefined, explicitSingle: input.kind === 'single', optionCount })
+    if (!broken.length) return broken
+    const agent = (await this.d.db.get('SELECT question_rules FROM agent WHERE id = ?', [p.agentId])) as { question_rules: string } | undefined
+    if (agent?.question_rules !== 'reject') return broken
+    throw new AppError(422, 'validation_failed', `Question rules not met: ${broken.join(', ')}`, 'Question rules not met.', { subcode: broken[0] })
   }
 
   /* ===================== cevap (K-14) ===================== */

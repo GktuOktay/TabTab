@@ -52,7 +52,7 @@ export async function mapQuestionAsync(repo: QuestionRepo, work: WorkRepo, scope
     comments: await work.commentsOf(scope, 'question', r.id),
     decisionId: await repo.decisionIdOf(r.id),
     roundTitle: r.round_id ? await repo.roundTitle(r.project_id, r.round_id) : null,
-  })
+  }, scope.customer)
 }
 
 interface QuestionParts {
@@ -66,7 +66,7 @@ interface QuestionParts {
   roundTitle: Awaited<ReturnType<QuestionRepo['roundTitle']>>
 }
 
-function questionView(r: QuestionRow, x: QuestionParts) {
+function questionView(r: QuestionRow, x: QuestionParts, customer: boolean) {
   const { answer, draft } = x
   const recommended = parse<RecommendedValue>(r.recommended_json ?? null)
   const spec = parse<QuestionTypeSpec>(r.spec_json ?? null)
@@ -84,6 +84,8 @@ function questionView(r: QuestionRow, x: QuestionParts) {
     decisionId: x.decisionId,
     recommendation: r.recommendation,
     source: r.source,
+    // spec-0042 AC-8: maliyet metni müşteri görünümüne yazılmaz.
+    ...(customer ? {} : { rollbackCost: r.rollback_cost ?? null }),
     withdrawnReason: r.withdrawn_reason,
     ...(answer ? { answerSeq: answer.seq } : {}),
     kind: (r.kind ?? 'single') as QuestionKind,
