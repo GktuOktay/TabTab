@@ -163,7 +163,13 @@
               "signature_source_git",
               "signature_source_pending",
               "daily_request_quota",
-              "daily_write_quota"
+              "daily_write_quota",
+              "recommendation_missing",
+              "source_missing",
+              "rollback_missing",
+              "options_missing",
+              "question_multiple",
+              "question_too_long"
             ]
           },
           "detail": {
@@ -995,6 +1001,13 @@
               "$ref": "#/components/schemas/AgentUsageDay"
             },
             "maxItems": 7
+          },
+          "questionRules": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "reject"
+            ]
           }
         },
         "required": [
@@ -1158,6 +1171,13 @@
             ],
             "minimum": 1,
             "maximum": 1000000
+          },
+          "questionRules": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "reject"
+            ]
           }
         },
         "additionalProperties": false
@@ -4031,6 +4051,12 @@
               "null"
             ]
           },
+          "rollbackCost": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "withdrawnReason": {
             "type": [
               "string",
@@ -4868,6 +4894,10 @@
           "source": {
             "type": "string",
             "maxLength": 200
+          },
+          "rollbackCost": {
+            "type": "string",
+            "maxLength": 500
           },
           "kind": {
             "$ref": "#/components/schemas/QuestionKind"

@@ -49,6 +49,13 @@ export const RULE_VIOLATION_SUBCODES = [
   'signature_source_pending',
   'daily_request_quota',
   'daily_write_quota',
+  // spec-0042: soru kuralları; `422 validation_failed` ile gelir.
+  'recommendation_missing',
+  'source_missing',
+  'rollback_missing',
+  'options_missing',
+  'question_multiple',
+  'question_too_long',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]
@@ -68,7 +75,7 @@ export const ProblemFieldError = z.strictObject({ path: z.string(), message: z.s
 
 /**
  * RFC 9457 application/problem+json (§8.1). `type` = `urn:tabtab:problem:<code>`.
- * `subcode`: `409 rule_violation` alt kodu (§20.6) ve `502 upstream_error` için `git_read_failed`. Müşteri görünümünde recordId/auditId taşınmaz (B-7).
+ * `subcode`: `409 rule_violation` alt kodu (§20.6) `502 upstream_error` için `git_read_failed` ve `422 validation_failed` için soru kuralı kodları (spec-0042). Müşteri görünümünde recordId/auditId taşınmaz (B-7).
  */
 export const Problem = z
   .strictObject({
