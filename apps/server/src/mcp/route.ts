@@ -35,6 +35,9 @@ declare module 'fastify' {
   }
 }
 
+/** Kotada her ileti bir istektir; boş ya da SDK'nın reddettiği uzunlukta (100+) gövde 1 sayılır. */
+const messageCount = (body: unknown): number => (Array.isArray(body) && body.length >= 1 && body.length <= 100 ? body.length : 1)
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /** `Host` başlığından ad (port ve köşeli IPv6 işlenir). */
@@ -123,6 +126,8 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
 
     app.post(path, async (request, reply) => {
       const principal = request.mcpPrincipal!
+      // Yanıt devralınmadan: kota reddi ve okuma hatası olağan problem+json yanıtıdır.
+      if (principal.kind === 'agent') await services.quota.count(principal.agentId, messageCount(request.body))
       const writeLimit = async (): Promise<void> => {
         if (principal.kind === 'agent') await tokenWriteLimit(request, `tokw:${principal.tokenId}`)
       }

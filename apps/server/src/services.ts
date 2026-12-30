@@ -1,5 +1,6 @@
 import type { Clock as DomainClock, IdGen } from '@tabtab/domain'
 import type { Logger } from 'pino'
+import { QuotaService } from './agents/quota.js'
 import { AgentService } from './agents/service.js'
 import { AgentWorkService } from './agentwork/service.js'
 import { WorkSummaryService } from './summaries/service.js'
@@ -78,6 +79,8 @@ export interface Services {
   /** ADR-0008: parola girişi, süper admin, kilit, parola değiştirme/sıfırlama. */
   password: PasswordAuthService
   agents: AgentService
+  /** spec-0041: ajan başına günlük kota */
+  quota: QuotaService
   idempotency: SecretIdempotency
   /** Genel Idempotency matrisi (T-15). */
   idem: IdempotencyStore
@@ -208,6 +211,7 @@ export function createServices(d: ServicesDeps): Services {
     identity,
     password,
     agents,
+    quota: new QuotaService({ db, clock: d.clock, logger: d.logger }),
     idempotency: new SecretIdempotency(db, d.clock),
     idem: new IdempotencyStore(db, d.clock),
     uow,
