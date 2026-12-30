@@ -1,4 +1,4 @@
-import type { Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, type Scope } from '@tabtab/domain'
 import type { AgentToken } from '../../repo'
 import { t, type CopyKey } from './copy'
 
@@ -30,6 +30,13 @@ export const tokenState = (t: AgentToken, now = Date.now()): { label: string; to
   if (t.pausedAt) return { label: 'Duraklatıldı', tone: 'warn' }
   return { label: 'Etkin', tone: 'done' }
 }
+
+/**
+ * spec-0040 §4.2 "eski kapı tokenı": kimlik `agency-gate` değil, `gate:*` kapsamı var, iptal edilmemiş ve bitmemiş.
+ * Sunucu geçerli kapsamları döner: kapı yetkisi düşen token `gate:*` taşımaz, ayrıca yaş hesabı gerekmez.
+ */
+export const isLegacyGateToken = (agentId: string, t: AgentToken, now = Date.now()): boolean =>
+  agentId !== AGENCY_GATE_AGENT_ID && !t.revokedAt && new Date(t.expiresAt).getTime() > now && t.scopes.some((s) => s.startsWith('gate:'))
 
 /** Panoya kopyalar; yoksa (izin/protokol) kullanıcıya elle seçmesini söyler. */
 export async function copyText(text: string): Promise<boolean> {

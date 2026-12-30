@@ -14,7 +14,8 @@ import { SetupGate } from './SetupGate'
 import { t } from '../dashboard/copy'
 import { SetupResumeCard } from './SetupResumeCard'
 import { SetupWizard } from './SetupWizard'
-import { agencyGateExpiry, AGENCY_GATE_DEFAULT_SCOPES } from './AgentPanel.lib'
+import { agencyGateExpiry } from './AgentPanel.lib'
+import { AGENCY_GATE_SCOPES } from '@tabtab/domain'
 import { createMockSetupApi, type SetupApi, type SetupEnvironmentT, type SetupStatusT } from './setupApi'
 import { SETUP_DONE_KEY } from './setupText'
 
@@ -609,10 +610,10 @@ describe('Ajan paneli: agency-gate (AC-12 UI, AC-18)', () => {
     renderWizard(a, '/baslangic?s=ajan')
     fireEvent.click(await screen.findByRole('radio', { name: /Agency gate/ }))
   }
-  it('varsayilan: bes izin, kapi izinleri kapali (tiklanamaz), TTL 90', async () => {
-    expect(AGENCY_GATE_DEFAULT_SCOPES).toEqual(['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board'])
+  it('varsayilan: yedi izin, kapi izinleri kapali (tiklanamaz), TTL 90', async () => {
+    expect(AGENCY_GATE_SCOPES).toEqual(['read', 'write:comments', 'write:questions', 'write:issues', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board'])
     await pick(api())
-    expect(screen.getByText(/Tüm projeler · 90 gün geçerli · 5 izin/)).toBeTruthy()
+    expect(screen.getByText(/Tüm projeler · 90 gün geçerli · 7 izin/)).toBeTruthy()
     for (const n of [/Kapı: appsec/, /Kapı: spec-critic/, /Kapı: architecture-board/]) expect((screen.getByRole('checkbox', { name: n }) as HTMLInputElement).disabled).toBe(true)
   })
   it('baglan: role agency-gate, 90 gun, tum projeler; basari: komut + kod suresi, token degeri yok', async () => {
@@ -620,7 +621,7 @@ describe('Ajan paneli: agency-gate (AC-12 UI, AC-18)', () => {
     await pick(api({ claudeConnect }))
     fireEvent.click(screen.getByRole('button', { name: /Agency gate'i bağla/ }))
     expect(await screen.findByText(/agency-gate-install/)).toBeTruthy()
-    expect(claudeConnect.mock.calls[0]![0]).toMatchObject({ role: 'agency-gate', projects: '*', ttlDays: 90, scopes: AGENCY_GATE_DEFAULT_SCOPES })
+    expect(claudeConnect.mock.calls[0]![0]).toMatchObject({ role: 'agency-gate', projects: '*', ttlDays: 90, scopes: AGENCY_GATE_SCOPES })
     expect(screen.getByText(/10 dakika/)).toBeTruthy()
     expect(screen.queryByText(/tt_agent_/)).toBeNull()
   })

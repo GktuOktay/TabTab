@@ -1,5 +1,6 @@
 import type { AuditEvent, NotifyPrefsValue, Spec } from '@tabtab/domain'
-import { DEFAULT_NOTIFY_PREFS, gateIndependence, hashBody, normalizePrefs } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, DEFAULT_NOTIFY_PREFS, gateIndependence, hashBody, normalizePrefs } from '@tabtab/domain'
+import { isLegacyGateToken } from '../features/dashboard/agentsLib'
 import { versionBody } from '../features/specs/mocks'
 import { computeCounts } from '../mocks/selectors'
 import { useStore } from '../mocks/store'
@@ -312,6 +313,12 @@ export function createMockRepo(): Repo {
           if (req.projects !== '*') return fail('validation_failed', 'Doğrulama başarısız.', 422, ['scopes'])
           if (req.ttlDays > 90) return fail('validation_failed', 'Doğrulama başarısız.', 422, ['ttlDays'])
         }
+        // spec-0040 REQ-1, REQ-2: kapı kapsamı yalnız agency-gate kimliğine; onun listesi `read` içeren alt kümedir ve en çok 90 gündür.
+        const gateAgent = agentId === AGENCY_GATE_AGENT_ID
+        if (gateAgent ? !req.scopes.includes('read') || req.scopes.some((s) => !AGENCY_GATE_SCOPES.includes(s)) : req.scopes.some((s) => s.startsWith('gate:'))) {
+          return fail('validation_failed', 'Doğrulama başarısız.', 422, ['scopes'])
+        }
+        if (gateAgent && req.ttlDays > 90) return fail('validation_failed', 'Doğrulama başarısız.', 422, ['ttlDays'])
         const id = ulid()
         const exp = new Date(Date.now() + req.ttlDays * 86_400_000).toISOString()
         const t: AgentToken = { id, prefix: `tt_agent_${id.slice(0, 6)}`, scopes: req.scopes, projects: req.projects, expiresAt: exp, lastUsedAt: null, revokedAt: null, pausedAt: null }
@@ -327,6 +334,8 @@ export function createMockRepo(): Repo {
         return succeed(null)
       },
       resumeToken: async (agentId, tokenId) => {
+        const old = tokens.get(agentId)?.find((t) => t.id === tokenId)
+        if (old?.pausedAt && isLegacyGateToken(agentId, old)) return fail('rule_violation', 'Eski kapı yetkili token yeniden açılamaz. İptal edin ya da yeni token açın.', 409)
         tokens.set(agentId, (tokens.get(agentId) ?? []).map((t) => (t.id === tokenId ? { ...t, pausedAt: null } : t)))
         return succeed(null)
       },
