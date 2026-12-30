@@ -35,7 +35,7 @@ async function writer() {
   return { first: first.token, second: body<{ token: string }>(r).token }
 }
 
-type Reply = { ok: boolean; code: unknown; id: unknown }
+type Reply = { ok: boolean; code: unknown; id: unknown; detail?: unknown }
 type Send = (token: string, over?: Record<string, unknown>) => Promise<Reply>
 const KEY = 'retention-key-12345678'
 const channels: Array<[string, Send]> = [
@@ -50,7 +50,7 @@ const channels: Array<[string, Send]> = [
     'REST',
     async (token, over = {}) => {
       const r = await m.env.req('POST', '/issues', { headers: { authorization: `Bearer ${token}`, 'idempotency-key': KEY }, body: { projectId, title: 'x', ...over } })
-      return { ok: r.statusCode === 201, code: problem(r).code, id: body(r).id }
+      return { ok: r.statusCode === 201, code: problem(r).code, id: body(r).id, detail: problem(r).detail }
     },
   ],
 ]
@@ -95,6 +95,8 @@ describe('büyük ajan yanıtı (AC-1)', () => {
 
     cleanupAt(DAY + 1000)
     expect(await send(first, big)).toMatchObject({ ok: false, code: 'idempotent_replay_secret' })
+    const rest = await channels[1]![1](first, big)
+    expect(rest.detail).toBe('This response cannot be replayed. The first request was processed; read the record before sending it again.')
     expect(issues()).toBe(before + 1)
     expect(m.count('idempotency_key', 'key = ?', KEY)).toBe(1)
   })

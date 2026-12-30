@@ -159,6 +159,18 @@ describe('AC-7: denetim işareti', () => {
     expect(Object.keys(rest).length === 0 ? null : JSON.stringify(rest)).toBe(plain!.payload_json)
   })
 
+  it('beyanı kabul edilmiş çağrı sonradan reddedilirse denied satırı beyan taşımaz', async () => {
+    const s = await setup()
+    const summary = { item: s.issueId, summary: 'x' }
+    expect((await call(s.c, 'save_work_summary', summary)).isError).toBe(false)
+    expect((await call(s.c, 'save_work_summary', { ...summary, idempotencyKey: idem(), queuedAt: at(-DAY) })).s.subcode).toBe('queue_line_stale')
+    m.env.db.prepare("UPDATE project SET archived_at = ?, status = 'archived' WHERE id = ?").run(NOW, s.projectId)
+    expect((await call(s.c, 'create_issue', { projectId: s.projectId, title: 'x', idempotencyKey: idem(), queuedAt: at(0) })).s.subcode).toBe('project_archived')
+    const denied = m.env.auditRows("result = 'denied'")
+    expect(denied.map((r) => (JSON.parse(r.payload_json) as { code?: string }).code)).toEqual(['queue_line_stale', 'project_archived'])
+    expect(denied.map(claimOf)).toEqual([undefined, undefined])
+  })
+
   it('aynı gövdedeki queuedAt’siz ikinci çağrının satırında beyan yok', async () => {
     const s = await setup()
     const before = okRows().length
@@ -223,5 +235,14 @@ describe('AC-10: kota', () => {
     refused(await call(s.c, 'create_issue', { ...args, idempotencyKey: idem(), queuedAt: at(DAY) }), 'queue_time_invalid')
     refused(await call(s.c, 'create_issue', { ...args, idempotencyKey: idem(), queuedAt: at(-15 * DAY) }), 'queue_line_expired')
     expect(writes()).toBe(zero + 1)
+  })
+
+  it('yazma kotası doluyken süresi geçmiş satır 429 değil queue_line_expired alır', async () => {
+    const s = await setup()
+    m.env.db.prepare('UPDATE agent SET daily_write_limit = 1 WHERE id = ?').run(s.a.id)
+    const args = { projectId: s.projectId, title: 'full' }
+    expect((await call(s.c, 'create_issue', { ...args, idempotencyKey: idem() })).isError).toBe(false)
+    expect((await call(s.c, 'create_issue', { ...args, idempotencyKey: idem() })).s.subcode).toBe('daily_write_quota')
+    refused(await call(s.c, 'create_issue', { ...args, idempotencyKey: idem(), queuedAt: at(-15 * DAY) }), 'queue_line_expired')
   })
 })
