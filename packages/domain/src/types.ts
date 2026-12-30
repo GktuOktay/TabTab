@@ -753,6 +753,8 @@ export interface AuditEvent {
   before: string | null
   after: string | null
   result: AuditResult
+  /** Ajanın beyan ettiği kuyruk zamanı (spec-0044); `at` sunucu saatidir. */
+  queuedAt?: string
 }
 
 /* ---------- iş (work) ayarları ---------- */

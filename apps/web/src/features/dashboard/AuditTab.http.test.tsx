@@ -27,6 +27,7 @@ interface Row {
   summary: string
   result: 'ok' | 'denied'
   reason: string | null
+  queuedAt?: string
 }
 const ACTIONS = ['signSpec', 'passGate', 'moveIssue']
 const mk = (n: number): Row => ({
@@ -312,5 +313,31 @@ describe('denetim sekmesi (http): zincir doğrulama satırı', () => {
     expect(await screen.findByText('Doğrulama yapılamadı.')).toBeTruthy()
     expect(screen.queryByText(/uyuşmazlığı/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Doğrulamayı yeniden dene' })).toBeTruthy()
+  })
+})
+
+describe('denetim sekmesi (http): kuyruk işareti (spec-0044 AC-13)', () => {
+  it('işaretli satır "Eylem" hücresinde etiketi ve beyan zamanını gösterir; "Zaman" sunucu zamanıdır; işaretsiz satırda ikisi de yok', async () => {
+    const at = '2026-12-20T09:30:00.000Z'
+    const queuedAt = '2026-12-18T07:05:00.000Z'
+    data = [{ ...mk(2), at, queuedAt }, mk(1)]
+    await mount()
+    await waitFor(() => expect(rowsOf()).toBe(2))
+    const [, marked, plain] = within(screen.getByRole('table', { name: 'Denetim kaydı' })).getAllByRole('row')
+    const { fullDate, timeOfDay } = await import('../../mocks/format')
+    const when = `${fullDate(queuedAt)} ${timeOfDay(queuedAt)}`
+    const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`td[data-label="${label}"]`)!
+
+    const action = cell(marked!, 'Eylem')
+    expect(action.textContent).toContain(mk(2).action)
+    expect(within(action).getByText('Kuyruktan').getAttribute('aria-hidden')).toBe('true')
+    expect(within(action).getByText('Kuyruktan gelen satır').className).toBe('sr-only')
+    expect(within(action).getByText(`Ajanın beyanı: ${when}`).getAttribute('aria-hidden')).toBe('true')
+    expect(within(action).getByText(`Ajanın beyan ettiği zaman: ${when}. Bu sunucu saati değildir.`).className).toBe('sr-only')
+    expect(action.closest('.hide-sm')).toBeNull()
+    expect(cell(marked!, 'Zaman').textContent).toBe(`${fullDate(at)} ${timeOfDay(at)}`)
+
+    expect(cell(plain!, 'Eylem').textContent).toBe(mk(1).action)
+    expect(plain!.textContent).not.toMatch(/Kuyruktan|Ajanın beyan/)
   })
 })

@@ -208,3 +208,11 @@ describe('bildirim ayarı ve flag üretimi', () => {
   })
 })
 
+
+describe('mock denetim kaydı', () => {
+  it('örnek veride tek kuyruk satırı vardır; beyan zamanı sunucu zamanından öncedir', () => {
+    const marked = useStore.getInitialState().audit.filter((a) => a.queuedAt)
+    expect(marked).toHaveLength(1)
+    expect(marked[0]!.queuedAt! < marked[0]!.at).toBe(true)
+  })
+})

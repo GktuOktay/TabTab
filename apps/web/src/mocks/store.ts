@@ -701,6 +701,8 @@ const activitySummary = (acts: IssueActivity[]) => acts.map((a) => `${a.field ??
 
 export const useStore = create<MockStore>()((set, get) => ({
   ...seed(loadPrefs()),
+  // spec-0044: örnek kuyruk satırı yalnız ilk durumda; `resetMock` boş kayda döner.
+  audit: [{ id: 'a-queued', at: '2026-11-03T09:12:00.000Z', actor: 'qa-engineer', action: 'addComment', recordType: 'question', recordId: 's-13', summary: 'Yorum eklendi', before: null, after: null, result: 'başarılı', queuedAt: '2026-11-02T18:40:00.000Z' }],
   scope: [],
   activeProjectId: 'sr',
   customerView: false,

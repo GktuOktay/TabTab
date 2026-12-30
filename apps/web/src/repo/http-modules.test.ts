@@ -513,7 +513,7 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
   it('denetim: sonuç ok/denied -> başarılı/reddedildi; süzgeç sorguda; zincir doğrulama', async () => {
     let auditUrl = ''
     server.use(
-      http.get(`${B}/audit`, ({ request }) => { auditUrl = request.url; return HttpResponse.json(page([{ seq: 7, at: AT, actor: 'ceo', action: 'signSpec', recordType: 'spec', recordId: ID.s1, summary: 'imzalandı', result: 'ok', reason: null }, { seq: 8, at: AT, actor: 'appsec', action: 'passGate', recordType: 'spec', recordId: ID.s1, summary: 'kapı', result: 'denied', reason: 'self_review' }])) }),
+      http.get(`${B}/audit`, ({ request }) => { auditUrl = request.url; return HttpResponse.json(page([{ seq: 7, at: AT, actor: 'ceo', action: 'signSpec', recordType: 'spec', recordId: ID.s1, summary: 'imzalandı', result: 'ok', reason: null, queuedAt: '2026-12-01T08:00:00.000Z' }, { seq: 8, at: AT, actor: 'appsec', action: 'passGate', recordType: 'spec', recordId: ID.s1, summary: 'kapı', result: 'denied', reason: 'self_review' }])) }),
       http.get(`${B}/audit/verify`, () => HttpResponse.json({ ok: false, checked: 8, brokenAtSeq: 5, lastAnchor: null, acceptedLosses: [] })),
     )
     const repo = make()
@@ -521,6 +521,8 @@ describe('HttpRepo beklenenler, bildirimler, denetim, sayaçlar, müşteri gör�
     expect(r.ok && r.data.items.map((e) => e.result)).toEqual(['başarılı', 'reddedildi'])
     expect(r.ok && r.data.items[1]!.summary).toContain('self_review')
     expect(r.ok && r.data.total).toBe(2)
+    expect(r.ok && r.data.items.map((e) => e.queuedAt)).toEqual(['2026-12-01T08:00:00.000Z', undefined])
+    expect(r.ok && 'queuedAt' in r.data.items[1]!).toBe(false)
     expect(auditUrl).toContain('action=signSpec%2CpassGate')
     expect(auditUrl).toContain('sort=at%3Aasc')
     expect(auditUrl).toContain('cursor=2')
