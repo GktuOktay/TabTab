@@ -128,13 +128,16 @@ export const GetIssueOutput = z
   })
   .strict()
 
-export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ ...ReqIdem, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
+// spec-0043 §7: araç listesi bütçesi için ayrıntısız nesne; işleyici REST şemasıyla (`IssueTaskInput`) denetler.
+const ToolTask = z.record(S, z.unknown()).optional().describe('Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.')
+
+export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ task: ToolTask, ...ReqIdem, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
 export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blockedBy: z.array(S), version: z.number().int() }).strict()
 
 // `update_issue` yaması durum alanını taşımaz (durum geçişi `move_issue`, K-2); `stateId` de yoktur.
 const { stateId: _stateId, ...patchShape } = IssuePatch.shape
 void _stateId
-const ToolIssuePatch = z.strictObject(patchShape).refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
+const ToolIssuePatch = z.strictObject({ ...patchShape, task: ToolTask }).refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
 export const UpdateIssueInput = z.object({ id: Id, ifRowVersion: Version, patch: ToolIssuePatch, ...OptIdem }).strict()
 export const UpdateIssueOutput = z.object({ id: S, version: z.number().int(), changed: z.array(S) }).strict()
 

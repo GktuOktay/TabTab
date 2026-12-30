@@ -24,6 +24,9 @@ const SPEC_0031 = { write_busy: 503 }
 // spec-0042: soru kuralları; `422 validation_failed` alt kodları.
 const SPEC_0042 = ['recommendation_missing', 'source_missing', 'rollback_missing', 'options_missing', 'question_multiple', 'question_too_long']
 
+// spec-0043: bağımlılık kilidi ve görev alanları.
+const SPEC_0043 = ['dependency_open', 'cycle_in_dependency', 'dependency_protected', 'verify_cmd_protected']
+
 describe('§20.6 hata kodları', () => {
   it('tablodaki her kod var (+ internal_error)', () => {
     expect([...ERROR_CODES].sort()).toEqual([...SPEC_20_6, ...Object.keys(SPEC_0027), ...Object.keys(SPEC_0031), 'internal_error'].sort())
@@ -46,7 +49,7 @@ describe('§20.6 hata kodları', () => {
   })
   it('rule_violation alt kodları tabloyla aynı', () => {
     expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
-      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed', 'project_archived', 'signature_source_git', 'signature_source_pending', 'daily_request_quota', 'daily_write_quota', ...SPEC_0042].sort(),
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed', 'project_archived', 'signature_source_git', 'signature_source_pending', 'daily_request_quota', 'daily_write_quota', ...SPEC_0042, ...SPEC_0043].sort(),
     )
   })
   it('ErrorCode bilinmeyen kodu reddeder', () => {
@@ -120,5 +123,14 @@ describe('spec-0018: project_archived sözleşmesi', () => {
     expect(ProjectListQuery.parse({ includeArchived: 'false' }).includeArchived).toBe(false)
     expect(ProjectListQuery.parse({}).includeArchived).toBeUndefined()
     expect(ProjectListQuery.safeParse({ includeArchived: 'yes' }).success).toBe(false)
+  })
+})
+
+describe('spec-0043: bağımlılık alt kodları', () => {
+  it('409 rule_violation + alt kod Problem olarak geçerli', () => {
+    for (const subcode of SPEC_0043) {
+      const p = { type: 'urn:tabtab:problem:rule_violation', title: 'x', status: 409, code: 'rule_violation', subcode, detail: 'x' }
+      expect([subcode, Problem.safeParse(p).success]).toEqual([subcode, true])
+    }
   })
 })

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "toolCount": 69,
-  "sha256": "15729af4c5413f074ce99127c6150aa14530f4137b7a4f390e64bd46bdacb7c4",
-  "totalSchemaBytes": 126261,
+  "sha256": "3afbb0a1cc154724012255529217a8a8a24fa2d9ef737c761425e8951e31acc7",
+  "totalSchemaBytes": 126639,
   "tools": [
     {
       "name": "ack_answers",
@@ -67,8 +67,8 @@
     {
       "name": "create_issue",
       "readOnly": false,
-      "inputSchemaSha": "3241b1c2b8d7e97a376f532ff50ee35be46b86beb17f24cb3af33b8e98ac3c6a",
-      "schemaBytes": 2313
+      "inputSchemaSha": "f5f20a02f75d48e448badd6bcc9f5361c24ef2abee1fcdc3e9a53f39e44939c5",
+      "schemaBytes": 2502
     },
     {
       "name": "create_project",
@@ -397,8 +397,8 @@
     {
       "name": "update_issue",
       "readOnly": false,
-      "inputSchemaSha": "cc462b174e08dd9d40c0b22e4e08efb781066537f1a18daf051fede8e618b206",
-      "schemaBytes": 2897
+      "inputSchemaSha": "2771e9c17003c505f5f4e0fb4ae809a06aa68d566cb3314f3988e075ba633d72",
+      "schemaBytes": 3086
     },
     {
       "name": "update_requirement",

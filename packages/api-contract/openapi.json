@@ -164,6 +164,10 @@
               "signature_source_pending",
               "daily_request_quota",
               "daily_write_quota",
+              "dependency_open",
+              "cycle_in_dependency",
+              "dependency_protected",
+              "verify_cmd_protected",
               "recommendation_missing",
               "source_missing",
               "rollback_missing",
@@ -2833,6 +2837,9 @@
           "commentCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "openDependencies": {
+            "$ref": "#/components/schemas/OpenDependencies"
           }
         },
         "required": [
@@ -2861,6 +2868,26 @@
           "sequence",
           "workPackageId",
           "specRef"
+        ],
+        "additionalProperties": false
+      },
+      "OpenDependencies": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hidden": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "keys",
+          "hidden"
         ],
         "additionalProperties": false
       },
@@ -3046,6 +3073,80 @@
           "kind",
           "at"
         ],
+        "additionalProperties": false
+      },
+      "IssueTask": {
+        "type": "object",
+        "properties": {
+          "taskCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "verifyCmd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Tek satır. TabTab çalıştırmaz."
+          },
+          "fileOwnership": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 100
+          },
+          "skillsRequired": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 30
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dor",
+                    "dod"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "done"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "deliverableRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "maxItems": 50
+          }
+        },
         "additionalProperties": false
       },
       "Issue": {
@@ -3283,6 +3384,12 @@
           "commentCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "openDependencies": {
+            "$ref": "#/components/schemas/OpenDependencies"
+          },
+          "task": {
+            "$ref": "#/components/schemas/IssueTask"
           }
         },
         "required": [
@@ -3423,12 +3530,107 @@
               "customer",
               "internal"
             ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/IssueTaskInput"
           }
         },
         "required": [
           "projectId",
           "title"
         ],
+        "additionalProperties": false
+      },
+      "IssueTaskInput": {
+        "type": "object",
+        "properties": {
+          "taskCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "verifyCmd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Tek satır. TabTab çalıştırmaz."
+          },
+          "fileOwnership": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 100
+          },
+          "skillsRequired": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 30
+          },
+          "checklist": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dor",
+                    "dod"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "done"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "deliverableRefs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "maxItems": 50
+          }
+        },
         "additionalProperties": false
       },
       "PatchIssueResponse": {
@@ -3580,6 +3782,9 @@
               "before"
             ],
             "additionalProperties": false
+          },
+          "task": {
+            "$ref": "#/components/schemas/IssueTaskInput"
           }
         },
         "additionalProperties": false
@@ -24219,6 +24424,18 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "f.locked",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "description": "sort=<alan>:<asc|desc>,… ; alanlar: updated, created, priority, due, sequence, name, manual"
             },
             "required": false,
@@ -25197,6 +25414,16 @@
             }
           },
           "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

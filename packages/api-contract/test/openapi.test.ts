@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AgentView, generateOpenApiDocument, ERROR_CODES, UpdateAgentRequest } from '../src/index.js'
+import { AgentView, CreateIssueInput, generateOpenApiDocument, ERROR_CODES, Issue, IssuePatch, IssueSummary, IssueTaskInput, ListIssuesQuery, UpdateAgentRequest } from '../src/index.js'
 
 type Doc = ReturnType<typeof generateOpenApiDocument>
 const doc: Doc = generateOpenApiDocument()
@@ -168,5 +168,85 @@ describe('spec-0041: ajan günlük kotası', () => {
     expect(AgentView.safeParse({ ...base, dailyRequestLimit: 10, dailyWriteLimit: null, usage: [day] }).success).toBe(true)
     expect(AgentView.safeParse({ ...base, usage: Array.from({ length: 8 }, () => day) }).success).toBe(false)
     expect(AgentView.safeParse({ ...base, usage: [{ ...day, writes: -1 }] }).success).toBe(false)
+  })
+})
+
+describe('spec-0043: görev alanları ve bağımlılık sözleşmesi', () => {
+  const s = (n: number) => 'a'.repeat(n)
+  const item = { kind: 'dor', text: s(300), done: false }
+  const many = <T>(n: number, v: T): T[] => Array.from({ length: n }, () => v)
+
+  it('sınır değerleri kabul edilir', () => {
+    const max = { taskCode: s(32), verifyCmd: s(500), fileOwnership: many(100, s(300)), skillsRequired: many(30, s(100)), checklist: many(50, item), deliverableRefs: many(50, s(500)) }
+    expect(IssueTaskInput.parse(max)).toEqual(max)
+  })
+
+  it('null ve boş dizi temizleme için kabul edilir; alanlar isteğe bağlı', () => {
+    const clear = { taskCode: null, verifyCmd: null, fileOwnership: null, skillsRequired: [], checklist: [], deliverableRefs: null }
+    expect(IssueTaskInput.parse(clear)).toEqual(clear)
+    expect(IssueTaskInput.parse({})).toEqual({})
+  })
+
+  it.each([
+    { taskCode: 'a'.repeat(33) },
+    { taskCode: '' },
+    { verifyCmd: 'a'.repeat(501) },
+    { verifyCmd: '' },
+    { verifyCmd: 'npm test\nnpm run x' },
+    { verifyCmd: 'npm test\r' },
+    { verifyCmd: 'npm\ttest' },
+    { verifyCmd: 'npm\u0000' },
+    { verifyCmd: 'npm\u0085' },
+    { verifyCmd: 'npm\u2028x' },
+    { verifyCmd: 'npm\u2029x' },
+    { verifyCmd: 'npm \u202Etest' },
+    { verifyCmd: 'npm \u2066test' },
+    { verifyCmd: 'npm \u200Ftest' },
+    { verifyCmd: 'npm \u061Ctest' },
+    { verifyCmd: 'npm\u200Btest' },
+    { checklist: [{ kind: 'x', text: 'a', done: true }] },
+    { checklist: [{ kind: 'dod', text: 'a' }] },
+    { checklist: [{ kind: 'dod', text: 'a', done: true, x: 1 }] },
+    { fileOwnership: [''] },
+    { x: 1 },
+  ])('reddedilir: %o', (task) => {
+    expect(IssueTaskInput.safeParse(task).success).toBe(false)
+  })
+
+  it('dizi ve öğe sınırlarının bir fazlası reddedilir', () => {
+    const over = [
+      { fileOwnership: many(101, 'a') },
+      { fileOwnership: [s(301)] },
+      { skillsRequired: many(31, 'a') },
+      { skillsRequired: [s(101)] },
+      { checklist: many(51, item) },
+      { checklist: [{ ...item, text: s(301) }] },
+      { deliverableRefs: many(51, 'a') },
+      { deliverableRefs: [s(501)] },
+    ]
+    for (const task of over) expect(IssueTaskInput.safeParse(task).success, Object.keys(task)[0]).toBe(false)
+  })
+
+  it('istekte task isteğe bağlı; yanıtta task yalnız ayrıntıda, openDependencies listede de var', () => {
+    expect(IssuePatch.safeParse({ task: { taskCode: 'T-1' } }).success).toBe(true)
+    expect(CreateIssueInput.safeParse({ projectId: '01J9Z3K8M6Q4W2T7V5X1B0C8DE', title: 't', task: { verifyCmd: 'npm test' } }).success).toBe(true)
+    expect(Object.keys(Issue.shape)).toEqual(expect.arrayContaining(['task', 'openDependencies']))
+    expect(Object.keys(IssueSummary.shape)).toContain('openDependencies')
+    expect(Object.keys(IssueSummary.shape)).not.toContain('task')
+    expect(Issue.shape.openDependencies.safeParse({ keys: ['SR-1'], hidden: 1 }).success).toBe(true)
+    expect(Issue.shape.openDependencies.safeParse({ keys: ['SR-1'] }).success).toBe(false)
+    expect(Issue.shape.task.safeParse({ verifyCmd: null }).success).toBe(false)
+  })
+
+  it('f.locked yalnız true ve false alır', () => {
+    expect(ListIssuesQuery.parse({ 'f.locked': 'true' })['f.locked']).toBe(true)
+    expect(ListIssuesQuery.parse({ 'f.locked': 'false' })['f.locked']).toBe(false)
+    expect(ListIssuesQuery.parse({})['f.locked']).toBeUndefined()
+    expect(ListIssuesQuery.safeParse({ 'f.locked': '1' }).success).toBe(false)
+  })
+
+  it('ilişki silme 409 bildirir', () => {
+    const op = ops.find((o) => o.method === 'delete' && o.path === '/issues/{id}/relations/{targetId}')
+    expect(op?.op.responses['409']).toBeDefined()
   })
 })

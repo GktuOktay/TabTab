@@ -171,6 +171,22 @@ export interface IssueAttachment {
   at: string
 }
 
+/** spec-0043: görev alanları; temizlenen alan bulunmaz. `verifyCmd` hiçbir zaman çalıştırılmaz. */
+export interface IssueTask {
+  taskCode?: string
+  verifyCmd?: string
+  fileOwnership?: string[]
+  skillsRequired?: string[]
+  checklist?: Array<{ kind: 'dor' | 'dod'; text: string; done: boolean }>
+  deliverableRefs?: string[]
+}
+
+/** spec-0043: açık bağımlılıklar; çağıranın göremedikleri yalnız sayılır. */
+export interface OpenDependencies {
+  keys: string[]
+  hidden: number
+}
+
 export interface Issue extends BaseRecord {
   /** Durum kısa adı (stateId ile hep birlikte güncellenir). */
   status: IssueStatus
@@ -212,6 +228,8 @@ export interface Issue extends BaseRecord {
   blockedPrevStatus?: IssueStatus | null
   /** Kanban elle sıra anahtarı (kesirli dizin; sözlük sırası). Sunucu doldurur. */
   sortKey?: string
+  openDependencies?: OpenDependencies
+  task?: IssueTask
 }
 
 /** Geçiş takma adı: eski kodda `Task` yazılan her yer `Issue`dur. */

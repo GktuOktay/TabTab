@@ -1,4 +1,4 @@
-import { IssueSort } from '@tabtab/api-contract'
+import { IssueSort, IssueTaskInput } from '@tabtab/api-contract'
 import type { Page } from '../../core/paging.js'
 import { validation } from '../../core/errors.js'
 import { defineTool, readIfVisibleAsync, type ToolCtx, type ToolDef } from '../registry.js'
@@ -28,6 +28,14 @@ export const wctx = (c: ToolCtx) => ({ principal: c.principal, requestId: c.requ
 export const csv = (v: string | undefined): string[] | undefined => (v === undefined ? undefined : v.split(',').map((x) => x.trim()).filter((x) => x.length > 0))
 
 const MAX_PROJECT_PAGES = 5
+
+/** MCP şemasında `task` ayrıntısızdır: sınırlar burada REST şemasıyla denetlenir (422). */
+function checkTask<T extends { task?: unknown }>({ task, ...rest }: T) {
+  if (task === undefined) return rest
+  const r = IssueTaskInput.safeParse(task)
+  if (!r.success) throw validation(...r.error.issues.map((i) => ({ path: ['task', ...i.path].join('.'), code: i.code })))
+  return { ...rest, task: r.data }
+}
 
 /** Etiket/cycle/modül adları ajan tarafından da yazılabilir: yanıtta yalnız `untrusted` altında döner. */
 const namesOf = (labels: ReadonlyArray<{ id: string; name: string }>, cycles: ReadonlyArray<{ id: string; name: string }>, modules: ReadonlyArray<{ id: string; name: string; lead: string | null }>) => ({
@@ -200,7 +208,7 @@ export const createIssue = defineTool({
   handler: async (c, input) => {
     const { idempotencyKey: _k, ...rest } = input
     void _k
-    const w = await c.services.issues.create(wctx(c), rest)
+    const w = await c.services.issues.create(wctx(c), checkTask(rest))
     const { row, body } = w.value
     return { value: { id: row.id, key: row.key, status: body.status, blockedBy: body.blockedBy, version: row.version }, summary: `${row.key} created (${body.status})`, auditId: w.auditId }
   },
@@ -216,7 +224,8 @@ export const updateIssue = defineTool({
   recordType: 'issue',
   write: true,
   recordId: (i) => i.id,
-  handler: async (c, { id, ifRowVersion, patch }) => {
+  handler: async (c, { id, ifRowVersion, patch: raw }) => {
+    const patch = checkTask(raw)
     const cur = await readIfVisibleAsync(async () => (await c.services.issues.get(c.principal, id)).row)
     const w = await c.services.issues.patch(wctx(c), id, patch, { id: cur?.id ?? id, rowVersion: ifRowVersion })
     const { row, changed } = w.value

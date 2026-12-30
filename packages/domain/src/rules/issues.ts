@@ -1,8 +1,8 @@
 /**
  * İş kuralları: K-2, K-3, K-20..K-26 ve engel kaydı (§20.2). Saf: durum parametre olarak gelir, plan döner.
  */
-import { deny, ok, violation, type Result } from '../result.js'
-import type { Issue, IssueStatus, Principal, RelationType, SignatureSourced, Spec } from '../types.js'
+import { deny, ok, violation, type Deny, type Result } from '../result.js'
+import type { Issue, IssueStatus, OpenDependencies, Principal, RelationType, SignatureSourced, Spec } from '../types.js'
 
 /** İmzasız spec varken bu durum gruplarına geçilemez (K-2). Backlog, Engelli ve İptal serbesttir. */
 export const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing', 'review', 'done'])
@@ -136,6 +136,57 @@ export function planRelation(a: Pick<Issue, 'id' | 'relations'>, b: Pick<Issue, 
   if (a.id === b.id) return deny('validation_failed', 'İş kendisiyle ilişkilendirilemez.', { fields: [{ path: 'targetId', code: 'self' }] })
   if (a.relations.some((r) => r.issueId === b.id)) return deny('rule_violation', 'Bu ilişki zaten var.')
   return ok({ inverse: INVERSE_RELATION[type] })
+}
+
+/* ---------- spec-0043: bağımlılık kilidi ---------- */
+
+/** Başlamış iş kilide takılmaz (REQ-5). */
+export const STARTED_STATUSES: ReadonlySet<IssueStatus> = new Set(['doing', 'review'])
+/** Başlamamış işi (`done` dahil) bu durumlardan birine almak başlangıçtır. */
+export const START_TARGETS: ReadonlySet<IssueStatus> = new Set(['doing', 'review', 'done'])
+
+/** Açık bağımlılık: `done` olmayan; arşiv durumu sonucu değiştirmez (REQ-6). */
+export const isOpenDependency = (status: IssueStatus): boolean => status !== 'done'
+
+const dependencyOpenText = ({ keys, hidden }: OpenDependencies): string => {
+  const known = !keys.length ? `Open dependencies not visible to you: ${hidden}.` : `Open: ${keys.join(', ')}.${hidden ? ` Not visible to you: ${hidden}.` : ''}`
+  return `The issue cannot be started until its dependencies are done. ${known} Pick other work or ask the CEO.`
+}
+
+/** Sahiplenme `target = 'doing'` ile çağırır. `open`: görünen anahtarlar ve görünmeyenlerin sayısı (REQ-11). */
+export function checkDependencyLock(principal: Pick<Principal, 'kind'>, current: IssueStatus, target: IssueStatus | undefined, open: OpenDependencies): Result {
+  if (principal.kind !== 'agent' || !target || target === current || STARTED_STATUSES.has(current) || !START_TARGETS.has(target)) return ok()
+  return open.keys.length || open.hidden ? violation('dependency_open', dependencyOpenText(open)) : ok()
+}
+
+const isDependency = (type: RelationType): boolean => type === 'blocks' || type === 'blocked_by'
+
+export const cycleInDependency = (): Deny => violation('cycle_in_dependency', 'This relation would create a dependency cycle. Nothing was changed.')
+
+export interface DependencyPairPlan {
+  /** `exists`: aynı yönde zaten var (MCP atlar, REST `planRelation` ile reddeder). `replace`: `replaces` silinip eklenir. */
+  action: 'add' | 'exists' | 'replace'
+  replaces: RelationType[]
+}
+
+/** `a`'ya `blocks`/`blocked_by` eklenirken çiftin bugünkü durumu. Zincir döngüsü burada değil, sunucuda SQL ile aranır. */
+export function planDependencyPair(a: Pick<Issue, 'relations'>, bId: string, type: 'blocks' | 'blocked_by'): Result<DependencyPairPlan> {
+  const pair = a.relations.filter((r) => r.issueId === bId).map((r) => r.type)
+  if (pair.includes(INVERSE_RELATION[type])) return cycleInDependency()
+  if (pair.includes(type)) return ok<DependencyPairPlan>({ action: 'exists', replaces: [] })
+  return ok<DependencyPairPlan>({ action: pair.length ? 'replace' : 'add', replaces: pair })
+}
+
+/** REQ-10: bağımlılık ilişkisi taşıyan çifti ajan kaldıramaz. */
+export function canRemoveRelation(principal: Pick<Principal, 'kind'>, a: Pick<Issue, 'relations'>, bId: string): Result {
+  if (principal.kind !== 'agent' || !a.relations.some((r) => r.issueId === bId && isDependency(r.type))) return ok()
+  return violation('dependency_protected', 'Only the CEO can remove a dependency relation. Nothing was changed.')
+}
+
+/** Dolu `verifyCmd`'i yalnız CEO ve işi açan ajan değiştirir ya da temizler. `next`: `undefined` = gönderilmedi, `null` = temizle. */
+export function canChangeVerifyCmd(principal: Principal, creatorId: string | null, current: string | undefined, next: string | null | undefined): Result {
+  if (principal.kind !== 'agent' || !current || next === undefined || next === current || principal.agentId === creatorId) return ok()
+  return violation('verify_cmd_protected', 'This issue already has a verify command. Only the CEO or the agent that created the issue can change or clear it. Nothing was changed.')
 }
 
 /* ---------- modül kümesi (§20.9) ---------- */

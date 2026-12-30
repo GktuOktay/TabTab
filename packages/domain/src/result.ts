@@ -64,6 +64,10 @@ export type RuleSub =
   | 'project_archived'
   | 'signature_source_git'
   | 'signature_source_pending'
+  | 'dependency_open'
+  | 'cycle_in_dependency'
+  | 'dependency_protected'
+  | 'verify_cmd_protected'
   | QuestionRuleCode
 
 /** Alan hatası: değer yok, yalnız yol ve kod (denetim `payload_json` için güvenli). */
