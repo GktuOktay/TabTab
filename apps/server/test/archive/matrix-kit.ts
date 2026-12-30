@@ -145,7 +145,7 @@ export function overrides(W: Pick<World, 'A' | 'ids'>): Over {
 export interface Snap {
   [table: string]: string
 }
-const SKIP_TABLES = /^(audit|idempot|session|rate|schema|sqlite|_)/
+const SKIP_TABLES = /^(agent_usage_day|audit|idempot|session|rate|schema|sqlite|_)/
 export function snapshot(w: B3Env): Snap {
   const out: Snap = {}
   const tables = (w.env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map((t) => t.name)

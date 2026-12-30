@@ -193,10 +193,8 @@ export class ChatService {
     const projects = await db.all(`SELECT p.id FROM project p WHERE ${w.sql} AND p.id NOT IN (SELECT project_id FROM chat_channel WHERE kind = 'project')`, [...w.params]) as Array<{ id: string }>
     for (const r of projects) await db.run("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'project', ?, NULL, ?) ON CONFLICT DO NOTHING", [ids.next('ch'), r.id, now])
     if (!await db.get("SELECT 1 FROM chat_channel WHERE kind = 'general'")) await db.run("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'general', NULL, NULL, ?) ON CONFLICT DO NOTHING", [ids.next('ch'), now])
-    const agents =
-      p.kind === 'agent'
-        ? [{ id: p.agentId }]
-        : (await db.all("SELECT id FROM agent WHERE id NOT IN (SELECT agent_id FROM chat_channel WHERE kind = 'dm')") as Array<{ id: string }>)
+    // Var olan kanala ekleme denenmez: deneme bile yazma işlemi açar (spec-0041 yazma kotası).
+    const agents = await db.all(`SELECT id FROM agent WHERE id NOT IN (SELECT agent_id FROM chat_channel WHERE kind = 'dm')${p.kind === 'agent' ? ' AND id = ?' : ''}`, p.kind === 'agent' ? [p.agentId] : []) as Array<{ id: string }>
     for (const a of agents) await db.run("INSERT INTO chat_channel (id, kind, project_id, agent_id, created_at) VALUES (?, 'dm', NULL, ?, ?) ON CONFLICT DO NOTHING", [ids.next('ch'), a.id, now])
   }
 

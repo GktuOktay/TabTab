@@ -1,4 +1,4 @@
-import type { SignatureSourceState, SpecGitSignature, z } from '@tabtab/api-contract'
+import type { AgentUsageDay, SignatureSourceState, SpecGitSignature, UpdateAgentRequest, z } from '@tabtab/api-contract'
 import type {
   AppNotification,
   Approval,
@@ -340,6 +340,11 @@ export interface AgentAccount {
   displayName: string
   pausedAt: string | null
   tokens: AgentToken[]
+  /** spec-0041: `null` = sınırsız. */
+  dailyRequestLimit?: number | null
+  dailyWriteLimit?: number | null
+  /** Son 7 UTC günü. */
+  usage?: z.infer<typeof AgentUsageDay>[]
 }
 
 export interface TokenRequest {
@@ -351,6 +356,7 @@ export interface TokenRequest {
 export interface AgentsRepo {
   list(): Promise<Result<AgentAccount[]>>
   create(id: string, displayName: string): Promise<Result<AgentAccount>>
+  update(agentId: string, patch: z.infer<typeof UpdateAgentRequest>): Promise<Result<AgentAccount>>
   /** WebAuthn onaylı; düz token yalnız bu dönüşte bulunur. */
   createToken(agentId: string, req: TokenRequest): Promise<Result<{ tokenId: string; token: string }>>
   revokeToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
