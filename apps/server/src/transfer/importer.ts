@@ -484,7 +484,7 @@ async function writeBlobs(env: ApplyEnv, h: BundleHandle, jobs: FileJob[], creat
 
 const SOFT = (spec: TableSpec): ReadonlySet<string> => new Set(spec.softJson ?? [])
 
-async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping, dryRun: boolean): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'>> {
+async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mapping, dryRun: boolean): Promise<Omit<GroupResult, 'files' | 'status' | 'id' | 'code' | 'action'> & { signatureAudit: { bundleSignatureSource: string | null; startedUnsignedIssues: number } }> {
   const db = env.db
   const mode = m.action as 'merge' | 'new'
   const isNew = mode === 'new'
@@ -535,9 +535,24 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
     if (!dryRun && typeof sha === 'string' && !absent.has(sha) && !env.store.has(sha)) throw new TransferError('missing_entry', `Dosya baytı depoda yok: ${sha.slice(0, 12)}…`)
   }
 
+  // spec-0046 REQ-10: bu işlemde eklenecek proje her zaman `tabtab` olur; yerel projede yerel ayar geçerlidir, paketteki değer yazılmaz.
+  const projectRow = g.rows.get('project')?.[0]
+  const fresh = projectRow !== undefined && (isNew || (await db.get('SELECT 1 FROM project WHERE id = ?', [projectRow.id])) === undefined)
+  // Yeni projede reddedilmiş spec, bağlı işler eklenene dek `draft` durur; durumu en son yazılır.
+  const rejected: string[] = []
+  const writtenIssues: string[] = []
+
   // Birleştirme: sürümlü gövdelerde iki taraf da değişmişse (aynı n, farklı özet) o kayıt yerel kalır.
   const conflictRoots = new Set<string>()
   if (!isNew) {
+    // spec-0046 REQ-9: yerelde reddedilmiş spec ve alt kayıtları paketten yazılmaz.
+    for (const r of g.rows.get('spec') ?? []) {
+      const local = await db.get("SELECT key FROM spec WHERE id = ? AND project_id = ? AND status = 'rejected'", [r.id, r.project_id]) as { key: string } | undefined
+      if (local) {
+        res.conflicts.push(`${local.key}: yerelde reddedilmiş; yerel korundu.`)
+        conflictRoots.add(String(r.id))
+      }
+    }
     for (const spec of REGISTRY) {
       if (!spec.versionOf) continue
       for (const r of g.rows.get(spec.table) ?? []) {
@@ -571,7 +586,12 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
         if (rawId) skipped.add(rawId)
         continue
       }
-      const row = transform(spec, raw)
+      let row = transform(spec, raw)
+      if (fresh && spec.table === 'project') row = { ...row, spec_signature_source: 'git' }
+      if (fresh && spec.table === 'spec' && row.status === 'rejected') {
+        rejected.push(String(row.id))
+        row = { ...row, status: 'draft' }
+      }
       const insertCols = Object.keys(row).filter((c) => cols.includes(c) && c !== spec.autoSeq && c !== spec.renumber)
       const vals = (): unknown[] => insertCols.map((c) => row[c])
       const insert = async (): Promise<void> => {
@@ -584,6 +604,7 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
         }
         await db.run(`INSERT INTO ${q(spec.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, values)
         bump(res.inserted, spec.table)
+        if (spec.table === 'issue') writtenIssues.push(String(row.id))
       }
 
       if (spec.table === 'project') {
@@ -636,22 +657,36 @@ async function applyGroupRows(env: ApplyEnv, h: BundleHandle, g: Group, m: Mappi
         const ownerCol = spec.table === 'project' ? null : 'project_id' in local ? 'project_id' : null
         if (ownerCol && local[ownerCol] !== row[ownerCol] && !(local[ownerCol] === null && row[ownerCol] === null)) throw new TransferError('id_collision', `${spec.table}: kimlik başka bir projede kullanılıyor; "yeni proje" seçin.`)
       }
-      const skip = new Set(['version', ...(spec.autoSeq ? [spec.autoSeq] : []), ...(spec.renumber ? [spec.renumber] : [])])
+      const skip = new Set(['version', 'spec_signature_source', ...(spec.autoSeq ? [spec.autoSeq] : []), ...(spec.renumber ? [spec.renumber] : [])])
       if (stable(local, skip) === stable(row, skip)) {
         res.same++
         continue
       }
       if (spec.mutable && typeof row.updated_at === 'string' && typeof local.updated_at === 'string' && row.updated_at > local.updated_at) {
-        const set = insertCols.filter((c) => !ident.includes(c) && c !== 'version')
+        const set = insertCols.filter((c) => !ident.includes(c) && c !== 'version' && c !== 'spec_signature_source')
         needBytes(spec.table, row)
         await db.run(`UPDATE ${q(spec.table)} SET ${[...set.map((c) => `${q(c)} = ?`), ...(cols.includes('version') ? ['"version" = "version" + 1'] : [])].join(', ')} WHERE ${where}`, [...set.map((c) => row[c]), ...ident.map((c) => row[c])])
         bump(res.updated, spec.table)
+        if (spec.table === 'issue') writtenIssues.push(String(row.id))
       } else {
         res.keptLocal++
       }
     }
   }
-  return res
+  for (const id of rejected) await db.run("UPDATE spec SET status = 'rejected' WHERE id = ?", [id])
+  if (fresh) {
+    const back = await db.run("UPDATE project SET spec_signature_source = 'tabtab' WHERE id = ? AND spec_signature_source = 'git'", [res.projectId])
+    if (back.changes !== 1) throw new TransferError('integrity', 'Projenin imza kaynağı geri çevrilemedi; aktarım geri alındı.')
+  }
+  const unsigned = await db.get(
+    `SELECT COUNT(*) c FROM issue i WHERE i.id IN ${inList('?')} AND i.status IN ('todo','doing','review','done') AND EXISTS (
+      SELECT 1 FROM spec s WHERE s.status <> 'signed' AND (s.id = i.spec_ref OR EXISTS (SELECT 1 FROM record_link l WHERE l.from_type = 'spec' AND l.from_id = s.id AND l.to_type = 'issue' AND l.to_id = i.id AND l.kind = 'implements')))`,
+    [JSON.stringify(writtenIssues)],
+  ) as { c: number }
+  return {
+    ...res,
+    signatureAudit: { bundleSignatureSource: projectRow ? String(projectRow.spec_signature_source ?? 'tabtab') : null, startedUnsignedIssues: Number(unsigned.c) },
+  }
 }
 
 async function insertSignature(env: ApplyEnv, h: BundleHandle, spec: TableSpec, row: Row, raw: Row, sigHash: Map<string, string>, bump: (m: Record<string, number>, t: string) => void, res: { inserted: Record<string, number>; keptLocal: number; same: number }, isNew: boolean): Promise<void> {
@@ -730,7 +765,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
             if (m.action === 'new' && (await codeTaken(db, m.newCode!))) throw new TransferError('code_taken', `${m.newCode!} kodu kullanımda.`)
             const local = m.action === 'merge' && g.id !== INSTANCE_GROUP ? g.id : null
             if (await isProjectArchivedAsync(db, local)) throw new TransferError('project_archived', `${g.code ?? g.id}: yerel proje arşivli; önce arşivden çıkarın.`)
-            const r = await applyGroupRows(env, h, g, m, opts.dryRun)
+            const { signatureAudit, ...r } = await applyGroupRows(env, h, g, m, opts.dryRun)
             const isInst = g.id === INSTANCE_GROUP
             await env.audit.appendAsync({
               principal: env.principal,
@@ -753,6 +788,7 @@ export async function applyBundle(env: ApplyEnv, h: BundleHandle, groups: Group[
                 conflicts: r.conflicts.length,
                 sourceAuditEvents: h.manifest.audit.events,
                 sourceAuditSha256: h.manifest.entries['audit/events.jsonl']?.sha256 ?? null,
+                ...signatureAudit,
                 dryRun: opts.dryRun,
               },
             })

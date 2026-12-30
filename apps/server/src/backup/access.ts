@@ -44,6 +44,8 @@ export interface OldAccess {
   git: Map<string, GitRow> | null
   /** `kapsam tür` → kip */
   policies: Map<string, PolicyMode> | null
+  /** Spec imza kaynağı `git` olan projeler (spec-0046 REQ-11). */
+  gitSignedProjects: Set<string> | null
 }
 
 /**
@@ -60,7 +62,9 @@ export function readOldAccess(conn: Database.Database | null): OldAccess {
   }
   const byId = <R extends { id: string }, V>(rows: R[] | null, value: (r: R) => V): Map<string, V> | null => (rows ? new Map(rows.map((r) => [r.id, value(r)])) : null)
   const policies = read<{ scope: string; kind: string; mode: PolicyMode }>('SELECT scope, kind, mode FROM approval_policy')
+  const gitSigned = read<{ id: string }>("SELECT id FROM project WHERE spec_signature_source = 'git'")
   return {
+    gitSignedProjects: gitSigned ? new Set(gitSigned.map((p) => p.id)) : null,
     tokens: byId(read<OldToken>('SELECT id, token_hash, revoked_at, revoked_reason, paused_at, paused_reason FROM agent_token'), (r) => r),
     agents: byId(read<{ id: string; paused_at: string | null }>('SELECT id, paused_at FROM agent'), (r) => r.paused_at),
     passkeys: byId(read<{ id: string; revoked_at: string | null }>('SELECT id, revoked_at FROM webauthn_credential'), (r) => r.revoked_at),
@@ -91,6 +95,8 @@ export interface AccessSummary {
   webhooksCleared: number
   rulesKept: number
   rulesUnverified: boolean
+  /** Spec imza kaynağı `git`ten `tabtab`a dönen proje sayısı (spec-0046 REQ-11). */
+  specSourcesReset: number
 }
 
 /** Aday veritabanında uygular; çağıran işlem açmıştır (`restore` denetim kaydıyla aynı işlem). */
@@ -187,5 +193,12 @@ export async function applyAccess(adb: AsyncDb, old: OldAccess, o: { verified: b
     }
   }
 
-  return { verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, rulesUnverified: !(o.verified && old.policies !== null) }
+  // Proje yalnız yedekte ve doğrulanmış şu anki veritabanında `git` ise `git` kalır. Onay kartı açılmaz.
+  let specSourcesReset = 0
+  for (const { id } of await all<{ id: string }>("SELECT id FROM project WHERE spec_signature_source = 'git'")) {
+    if (o.verified && old.gitSignedProjects?.has(id)) continue
+    specSourcesReset += await run("UPDATE project SET spec_signature_source = 'tabtab' WHERE id = ?", id)
+  }
+
+  return { specSourcesReset, verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, rulesUnverified: !(o.verified && old.policies !== null) }
 }
