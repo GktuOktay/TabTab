@@ -122,11 +122,11 @@ async function withReadSlot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function meta(text: string): { title: string | null; status: string | null } {
+function meta(text: string): { title: string | null; status: string | null; key: string | null } {
   const t = /^# +(.+?)\s*$/m.exec(text)
   const s = /^- Status:[ \t]*(.*?)\s*$/m.exec(text)
   const status = s?.[1] ? s[1] : null
-  return { title: t ? t[1]!.slice(0, 200) : null, status: status !== null && status.length <= 40 ? status : null }
+  return { title: t ? t[1]!.slice(0, 200) : null, status: status !== null && status.length <= 40 ? status : null, key: t ? titleKey(t[1]!) : null }
 }
 
 type SigBody = { spec: string; sha256: string } | null
@@ -157,10 +157,56 @@ function signature(specPath: string, specHash: string | null, sigEntry: Entry | 
 }
 
 export function readRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
-  return withReadSlot(() => listRepoSpecs(repo, branch, bin))
+  return withReadSlot(async () => (await scanRepoSpecs(repo, branch, bin)).list)
 }
 
-async function listRepoSpecs(repo: string, branch: string, bin = 'git'): Promise<RepoSpecList> {
+/* ---------- spec-0046 REQ-12, REQ-13: TabTab spec'ine karşılık gelen depo dosyası ---------- */
+
+export interface RepoSpecMatch {
+  status: 'not_found' | 'ambiguous' | 'read_failed' | 'matched'
+  match: 'content' | 'title' | null
+  path: string | null
+  branch: string
+  commit: string
+  signature: SigState | null
+}
+
+/** Başlık karşılaştırması: baştaki "Spec NNNN:" / "Spec NNNN —" atılır; depo okuyucusunun 200 karakter sınırı iki yana uygulanır. */
+const titleKey = (title: string): string => title.trim().replace(/^Spec \d{4}(?::| —)/, '').trim().slice(0, 200).trim()
+
+/** Taşınan spec: yalnız `specs/done/<ad>.md` için eski yol. */
+function movedFrom(path: string): string | null {
+  const m = /^specs\/done\/([^/]+\.md)$/.exec(path)
+  return m ? `specs/active/${m[1]}` : null
+}
+
+export function findRepoSpec(repo: string, branch: string, spec: { title: string; body: string }, bin = 'git'): Promise<RepoSpecMatch> {
+  return withReadSlot(async () => {
+    const { list, facts } = await scanRepoSpecs(repo, branch, bin, true)
+    const miss = (status: RepoSpecMatch['status']): RepoSpecMatch => ({ status, match: null, path: null, branch: list.branch, commit: list.commit, signature: null })
+    if (list.truncated) return miss('read_failed')
+    const bodyHash = sha256(Buffer.from(spec.body))
+    const title = titleKey(spec.title)
+    let match: 'content' | 'title' = 'content'
+    let found = list.items.filter((i) => facts.get(i.path)?.hash === bodyHash)
+    if (found.length === 0) {
+      match = 'title'
+      found = list.items.filter((i) => title !== '' && facts.get(i.path)?.title === title)
+    }
+    if (found.length === 0) return miss(list.items.some((i) => i.tooLarge) ? 'read_failed' : 'not_found')
+    let pick = found.length === 1 ? found[0] : undefined
+    if (!pick && new Set(found.map((i) => facts.get(i.path)!.hash)).size === 1) {
+      const done = found.filter((i) => i.path.startsWith('specs/done/'))
+      const rest = done.length > 0 ? done : found.filter((i) => i.path.startsWith('specs/active/'))
+      if (rest.length === 1) pick = rest[0]
+    }
+    if (!pick) return miss('ambiguous')
+    return { status: 'matched', match, path: pick.path, branch: list.branch, commit: list.commit, signature: pick.signature.state }
+  })
+}
+
+/** `moved`: kendi yolunda imza dosyası hiç olmayan taşınan spec'in imzası eski yoldan okunur (yalnız tekil spec sorgusu). */
+async function scanRepoSpecs(repo: string, branch: string, bin: string, moved = false): Promise<{ list: RepoSpecList; facts: Map<string, { hash: string; title: string | null }> }> {
   await assertRepoConfig(repo, bin) // S-17: depo spec okuyucusu da yapılandırma izin listesini uygular
   const commit = await resolveCommit(repo, branch, bin)
   const entries = await listTree(repo, commit, bin)
@@ -182,31 +228,36 @@ async function listRepoSpecs(repo: string, branch: string, bin = 'git'): Promise
   const want: Array<{ oid: string; size: number }> = []
   const specOids = new Set<string>()
   const sigOids = new Set<string>()
+  /** İmzanın arandığı yol: kendi yolu; taşınan spec'te kendi imzası hiç yoksa eski yol. */
+  const signedAs = (path: string): string => (moved && !sigs.has(sigPathFor(path)) ? (movedFrom(path) ?? path) : path)
   for (const s of shown) {
     if (s.size <= MAX_SPEC_BYTES) {
       want.push(s)
       specOids.add(s.oid)
     }
-    const g = sigs.get(sigPathFor(s.path))
+    const g = sigs.get(sigPathFor(signedAs(s.path)))
     if (g && g.type === 'blob' && g.mode !== '120000' && g.size <= MAX_SIG_BYTES) {
       want.push(g)
       sigOids.add(g.oid)
     }
   }
   // Her blob okunduğu anda özetlenir (başlık, status, sha256 / imza gövdesi); ham bayt tutulmaz.
-  const specMeta = new Map<string, { title: string | null; status: string | null; hash: string }>()
+  const specMeta = new Map<string, { title: string | null; status: string | null; hash: string; key: string | null }>()
   const sigBody = new Map<string, SigBody>()
   await readBlobs(repo, want, bin, (oid, raw) => {
     if (specOids.has(oid)) specMeta.set(oid, { ...meta(raw.toString('utf8')), hash: sha256(raw) })
     if (sigOids.has(oid)) sigBody.set(oid, parseSig(raw))
   })
+  const facts = new Map<string, { hash: string; title: string | null }>()
   const items = shown.map((s): RepoSpecItem => {
     const tooLarge = s.size > MAX_SPEC_BYTES
     const d = tooLarge ? null : (specMeta.get(s.oid) ?? null)
     const num = /^(\d{4})(?!\d)/.exec(s.path.slice(s.path.lastIndexOf('/') + 1))
-    return { path: s.path, number: num ? Number(num[1]) : null, title: d?.title ?? null, status: d?.status ?? null, sizeBytes: s.size, tooLarge, signature: signature(s.path, d?.hash ?? null, sigs.get(sigPathFor(s.path)), sigBody) }
+    if (d) facts.set(s.path, { hash: d.hash, title: d.key })
+    const at = signedAs(s.path)
+    return { path: s.path, number: num ? Number(num[1]) : null, title: d?.title ?? null, status: d?.status ?? null, sizeBytes: s.size, tooLarge, signature: signature(at, d?.hash ?? null, sigs.get(sigPathFor(at)), sigBody) }
   })
-  return { branch, commit, items, truncated, skipped }
+  return { list: { branch, commit, items, truncated, skipped }, facts }
 }
 
 /** Tek spec dosyası (commit nesnesinden). Çağıran `SPEC_FILE_RE` ve `..` yasağını doğrular; burada bir kez daha. */

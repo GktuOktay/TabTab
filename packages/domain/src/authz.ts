@@ -62,6 +62,7 @@ export const ACTIONS: Readonly<Record<string, ActionDef>> = {
   // spec-0046: projenin imza kaynağı; okuma ve değişiklik yalnız CEO.
   readSignatureSource: C({ mutating: false, audited: false }),
   setSignatureSource: C({ webauthn: true }),
+  readGitSignature: C({ mutating: false, audited: false }),
   setLane: C(),
   addGate: A('write:specs'),
   // işler

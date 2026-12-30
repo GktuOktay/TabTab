@@ -14,7 +14,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, mustProjectAsync } from '../work/common.js'
 import type { ProjectRow } from '../work/rows.js'
 import type { GitExecutor, GitReader } from './ports.js'
-import { readRepoSpecFile, readRepoSpecs, RepoReadError } from './repo-specs.js'
+import { findRepoSpec, readRepoSpecFile, readRepoSpecs, RepoReadError } from './repo-specs.js'
 import { GitRepo, type ActionRow, type ConnectionRow } from './repo.js'
 import { CheckRunPayload, WorkflowRunPayload } from '@tabtab/api-contract'
 import type { GitCiService } from './ci.js'
@@ -163,6 +163,24 @@ export class GitService {
 
   repoSpecFile(p: Principal, ref: string, path: string) {
     return this.fromRepo((repo, branch, bin) => readRepoSpecFile(repo, branch, path, bin), p, ref)
+  }
+
+  /** spec-0046 REQ-12..REQ-14: spec'in depodaki karşılığı; salt okunur. Bağlantı yok ve okuma hatası yanıtın durumudur. */
+  async specSignature(p: Principal, ref: string) {
+    const spec = await this.d.specs.specByRef(Scope.of(p).withArchived(), ref)
+    if (!spec) throw notFound()
+    const source = spec.signature_source ?? 'tabtab'
+    const body = (await this.d.specs.versionOf(spec.id, spec.current_version))!.body
+    const none = { match: null, path: null, branch: null, commit: null, signature: null }
+    try {
+      return { source, ...(await this.fromRepo((repo, branch, bin) => findRepoSpec(repo, branch, { title: spec.title, body }, bin), p, spec.project_id)) }
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e
+      const { subcode } = e.extra as { subcode?: string }
+      if (subcode === 'git_not_connected') return { source, status: 'not_connected' as const, ...none }
+      if (subcode === 'git_read_failed' || subcode === 'git_ref_missing') return { source, status: 'read_failed' as const, ...none }
+      throw e
+    }
   }
 
   /**

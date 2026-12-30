@@ -10472,6 +10472,81 @@
         ],
         "additionalProperties": false
       },
+      "SpecGitSignature": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "tabtab",
+              "git"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_connected",
+              "read_failed",
+              "not_found",
+              "ambiguous",
+              "matched"
+            ]
+          },
+          "match": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "content",
+              "title",
+              null
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "content_matches",
+              "content_changed",
+              "path_mismatch",
+              "unreadable",
+              null
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "status",
+          "match",
+          "path",
+          "branch",
+          "commit",
+          "signature"
+        ],
+        "additionalProperties": false
+      },
       "RepoSpecList": {
         "type": "object",
         "properties": {
@@ -35505,6 +35580,87 @@
             }
           },
           "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/specs/{id}/git-signature": {
+      "get": {
+        "tags": [
+          "git"
+        ],
+        "summary": "Spec'in git imza durumu (salt okunur)",
+        "description": "Yalnız CEO; müşteri görünümünde 404. Bağlantı yok ve okuma hatası 200 içinde `status` alanıdır. İmza TabTab tarafından doğrulanmaz.",
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "ULID",
+              "example": "01J9Z3K8M6Q4W2T7V5X1B0C8DE"
+            },
+            "required": true,
+            "description": "ULID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecGitSignature"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Problem",
             "content": {
               "application/problem+json": {

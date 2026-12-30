@@ -31,6 +31,7 @@ export function registerGitRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get(`${P}/branches`, { config: G('git_branch') }, async (request) => ({ items: await git.branches(principalOf(request), param(request)) }))
   app.get(`${P}/specs`, { config: G('git_spec') }, async (request) => await git.repoSpecs(principalOf(request), param(request)))
   app.get(`${P}/specs/file`, { config: G('git_spec') }, async (request) => await git.repoSpecFile(principalOf(request), param(request), parse(RepoSpecFileQuery, request.query).path))
+  app.get('/specs/:id([A-Za-z0-9-]{1,40})/git-signature', { config: { action: 'readGitSignature', recordType: 'spec', idParam: 'id', hiddenInCustomerView: true } }, async (request) => await git.specSignature(principalOf(request), param(request)))
   app.get(`${P}/pulls`, { config: G('git_pull') }, async (request) => ({ items: await git.pulls(principalOf(request), param(request)) }))
   app.get(`${P}/actions`, { config: G('git_action') }, async (request) => ({ items: await git.actions(principalOf(request), param(request)) }))
   app.post(`${P}/actions`, { config: { action: 'requestGitAction', recordType: 'git_action', idem: 'create' } }, async (request, reply) => {
