@@ -1,5 +1,5 @@
 import { isUlid } from '@tabtab/api-contract'
-import type { Visibility } from '@tabtab/domain'
+import type { SignatureSource, Visibility } from '@tabtab/domain'
 import { type AsyncDb } from '../db/async.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
@@ -13,6 +13,7 @@ import { insertOrder } from '../db/dialect.js'
 type Val = string | number | null
 const SCOLS = { project: 's.project_id', visibility: 's.visibility' }
 const ACOLS = { project: 'a.project_id', visibility: 'a.visibility' }
+const SPEC_SELECT = 'SELECT s.*, (SELECT p.spec_signature_source FROM project p WHERE p.id = s.project_id) AS signature_source FROM spec s'
 
 export type GateKey = 'spec-critic' | 'appsec' | 'architecture-board'
 export type SpecStatusDb = 'draft' | 'review' | 'awaiting_signature' | 'signed' | 'changes_requested' | 'rejected'
@@ -39,6 +40,8 @@ export interface SpecRow {
   external_status?: 'signed' | 'signable' | null
   external_source?: string | null
   external_at?: string | null
+  /** Projeden okunur (`SPEC_SELECT`); `spec` sütunu değildir. */
+  signature_source?: SignatureSource
 }
 
 export interface VersionRow {
@@ -185,11 +188,11 @@ export class SpecRepo {
   async specByRef(scope: Scope, ref: string): Promise<SpecRow | null> {
     const w = scope.where(SCOLS)
     const col = isUlid(ref) ? 's.id' : 's.key'
-    return (await this.db.get(`SELECT s.* FROM spec s WHERE ${col} = ? AND ${w.sql}`, [ref, ...w.params]) as SpecRow | undefined) ?? null
+    return (await this.db.get(`${SPEC_SELECT} WHERE ${col} = ? AND ${w.sql}`, [ref, ...w.params]) as SpecRow | undefined) ?? null
   }
 
   async rawSpec(id: string): Promise<SpecRow | null> {
-    return (await this.db.get('SELECT * FROM spec WHERE id = ?', [id]) as SpecRow | undefined) ?? null
+    return (await this.db.get(`${SPEC_SELECT} WHERE s.id = ?`, [id]) as SpecRow | undefined) ?? null
   }
 
   async listSpecs(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecRow>> {

@@ -5,8 +5,8 @@
 import { hashBody } from '../hash.js'
 import type { IdGen } from '../ports.js'
 import { deny, ok, violation, type Result } from '../result.js'
-import type { Approval, GateIndependence, GateName, Issue, IssueStatus, Principal, Spec, SpecFinding, SpecSignature } from '../types.js'
-import { boundSpecs, unsignedBound } from './issues.js'
+import type { Approval, GateIndependence, GateName, Issue, IssueStatus, Principal, Spec, SpecFinding, SpecSignature, SignatureSourced } from '../types.js'
+import { blocksStart, boundSpecs, unsignedBound } from './issues.js'
 import { validateSpecText } from './validation.js'
 
 export type SpecStatus = Spec['status']
@@ -137,7 +137,7 @@ export interface RevisePlan {
 
 const REVISABLE: ReadonlySet<SpecStatus> = new Set(['draft', 'review', 'changes_requested', 'awaiting_signature', 'signed'])
 
-export function planRevise(sp: Spec, input: ReviseInput, p: Principal, w: { specs: ReadonlyArray<Spec>; issues: ReadonlyArray<Issue>; approvals: ReadonlyArray<Approval> }, at: string): Result<RevisePlan> {
+export function planRevise(sp: Spec & SignatureSourced, input: ReviseInput, p: Principal, w: { specs: ReadonlyArray<Spec>; issues: ReadonlyArray<Issue>; approvals: ReadonlyArray<Approval> }, at: string): Result<RevisePlan> {
   if (p.kind === 'system') return deny('agent_not_allowed', 'Sistem spec yazamaz.')
   if (!REVISABLE.has(sp.status)) return violation('wrong_stage', `${sp.key} "${sp.status}" aşamasında; yeni sürüm açılamaz.`)
   if (!input.body.trim()) return deny('validation_failed', 'Spec metni boş olamaz.', { fields: [{ path: 'body', code: 'required' }] })
@@ -149,7 +149,9 @@ export function planRevise(sp: Spec, input: ReviseInput, p: Principal, w: { spec
   const gates = sp.gates.map((g) => (g.status === 'na' ? g : { ...g, status: 'pending' as const }))
   const status = statusAfterContent({ gates })
   const bound = (t: Issue) => !t.archived && boundSpecs(t, [sp], w.issues).length > 0
-  const reblock = w.issues.filter((t) => bound(t) && ['backlog', 'todo', 'doing', 'review'].includes(t.status)).map((t) => ({ id: t.id, prev: t.status }))
+  // Yeni sürüm işi ancak spec yeni hâliyle işi durduruyorsa engeller (spec-0046 REQ-8).
+  const blocks = blocksStart({ status, signatureSource: sp.signatureSource })
+  const reblock = w.issues.filter((t) => blocks && bound(t) && ['backlog', 'todo', 'doing', 'review'].includes(t.status)).map((t) => ({ id: t.id, prev: t.status }))
   return ok({
     body: text.text,
     note: input.note.trim(),

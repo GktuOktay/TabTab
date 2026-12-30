@@ -88,7 +88,8 @@ describe('spec-0018 AC-11 3601 hizalama (D-2)', () => {
     addProject(db, 'b2', 'active', null)
     const before = db.prepare('SELECT * FROM project ORDER BY id').all()
     migrate(db)
-    expect(db.prepare('SELECT * FROM project ORDER BY id').all()).toEqual(before)
+    // Sonraki migration yalnız varsayılanlı bir sütun ekler.
+    expect(db.prepare('SELECT * FROM project ORDER BY id').all()).toEqual(before.map((r) => ({ ...(r as object), spec_signature_source: 'tabtab' })))
   })
 
   it('boş veritabanı (eski sürümden) hatasız geçer', () => {

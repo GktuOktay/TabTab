@@ -1,4 +1,4 @@
-import { GATE_NAMES, type Approval, type Issue, type Spec as DSpec, type SpecFinding as DFinding } from '@tabtab/domain'
+import { GATE_NAMES, type Approval, type Issue, type Spec as DSpec, type SpecFinding as DFinding, type SignatureSourced } from '@tabtab/domain'
 import { SEVERITY_FROM_DB, type FindingRow, type GateResultRow, type SignatureRow, type SpecRepo, type SpecRow, type VersionRow } from './repo.js'
 
 // Sunucu satırlarından domain kurallarının beklediği şekil (mock `Spec`). Sürüm metni `String(current_version)`:
@@ -31,7 +31,7 @@ function aggOf(row: SpecRow, ver: VersionRow, results: SpecAgg['results'], gateR
 
 const domainFinding = (f: FindingRow): DFinding => ({ id: f.id, gate: f.gate, severity: SEVERITY_FROM_DB[f.severity], text: f.text, open: f.open === 1 })
 
-export function toDomain(a: SpecAgg): DSpec {
+export function toDomain(a: SpecAgg): DSpec & SignatureSourced {
   const gateTokens: NonNullable<DSpec['gateTokens']> = {}
   for (const [g, r] of a.results) if (r.token_id) gateTokens[g] = r.token_id
   return {
@@ -39,6 +39,7 @@ export function toDomain(a: SpecAgg): DSpec {
     key: a.row.key,
     title: a.row.title,
     status: a.row.status,
+    ...(a.row.signature_source ? { signatureSource: a.row.signature_source } : {}),
     phaseId: a.row.phase_id,
     projectId: a.row.project_id,
     visibility: a.row.visibility,

@@ -1,4 +1,4 @@
-import type { IssueStatus, Visibility } from '@tabtab/domain'
+import type { IssueStatus, Visibility, SignatureSource } from '@tabtab/domain'
 
 // Satır tipleri (migration 0003, snake_case). Eşleme `mappers.ts`'dedir.
 
@@ -145,6 +145,8 @@ export interface SpecInfo {
   visibility: Visibility
   /** İptal edilmemiş, güncel sürüm ve güncel gövde özetiyle imza var mı (K-2: sunucuda "imzalı"). */
   signed: boolean
+  /** Spec'in projesinin imza kaynağı. */
+  signature_source: SignatureSource
 }
 
 /** Etkinlik akışı için denetim satırı (yalnız gösterilen sütunlar). */
