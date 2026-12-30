@@ -1,6 +1,6 @@
 import type { Logger } from 'pino'
 import { buildAuditRecord, burstDecision, denialPayload, actorFields, sealAuditRecord, GENESIS_HASH, type AuditInput, type AuditRecord, type Clock as DomainClock, type Deny, type IdGen } from '@tabtab/domain'
-import { detached, runInContext, type AsyncDb } from '../db/async.js'
+import { detached, queuedClaim, runInContext, type AsyncDb } from '../db/async.js'
 import { triggerAbortCode } from '../db/dialect.js'
 import type { AnchorKind, AnchorSpool } from './anchor-spool.js'
 
@@ -28,6 +28,19 @@ export type DeniedInput = Omit<AuditInput, 'result' | 'reason' | 'payload'> & { 
 export { triggerAbortCode }
 
 const noop = (): void => undefined
+
+/** spec-0044: `queuedAtClaimed` yalnız akıştaki beyandan, yalnız beyan eden ajanın satırına yazılır; çağıranınki atılır. */
+function claimedPayload(principal: AuditInput['principal'], payload: unknown): unknown {
+  let own = payload
+  if (own && typeof own === 'object' && 'queuedAtClaimed' in own) {
+    const { queuedAtClaimed: _dropped, ...rest } = own as Record<string, unknown>
+    void _dropped
+    own = Object.keys(rest).length > 0 ? rest : undefined
+  }
+  const claim = queuedClaim()
+  if (!claim || principal.kind !== 'agent' || principal.agentId !== claim.agentId) return own
+  return { ...(own as object | undefined), queuedAtClaimed: claim.at }
+}
 
 interface BurstState {
   windowStart: number
@@ -150,6 +163,11 @@ export class AuditService {
     this.spool = deps.spool
   }
 
+  /** Sunucu saati (denetim satırlarının `at` değeriyle aynı kaynak). */
+  nowMs(): number {
+    return Date.parse(this.clock.nowIso())
+  }
+
   private async insertSealedAsync(rec: AuditRecord): Promise<SealedAudit> {
     const db = this.db
     const prev = ((await db.get(SELECT_TAIL)) as { hash: string } | undefined)?.hash ?? GENESIS_HASH
@@ -166,7 +184,7 @@ export class AuditService {
    */
   async appendAsync(input: Omit<AuditInput, 'result'> & { result?: 'ok' }, opts: { anchor?: boolean } = {}): Promise<SealedAudit> {
     if (!this.db.inTx()) throw new Error('AuditService.appendAsync bir işlem içinde çağrılmalı (§20.5)')
-    const rec = buildAuditRecord({ ...input, result: 'ok' }, this.clock, this.ids)
+    const rec = buildAuditRecord({ ...input, payload: claimedPayload(input.principal, input.payload), result: 'ok' }, this.clock, this.ids)
     const previous = this.chain
     let release = noop
     this.chain = new Promise<void>((r) => (release = r))

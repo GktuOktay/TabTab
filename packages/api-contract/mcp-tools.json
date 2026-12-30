@@ -1,8 +1,8 @@
 {
   "version": 1,
   "toolCount": 69,
-  "sha256": "16d6368bdfe89ec17ff0352b94168eabb56b2a560c277fc377292dfd3d5e5922",
-  "totalSchemaBytes": 127251,
+  "sha256": "916964363a0cb2624c4678f3128f59f55400d9f3fcbe0ee4fd6e72f5855b1c6b",
+  "totalSchemaBytes": 127559,
   "tools": [
     {
       "name": "ack_answers",
@@ -19,8 +19,8 @@
     {
       "name": "ask_question",
       "readOnly": false,
-      "inputSchemaSha": "7b718ef4902aba2b73658db0fbc92d12ef102331f5196e1bb9bfadb06daa2521",
-      "schemaBytes": 4078
+      "inputSchemaSha": "aae264937ee07c7cb1eee38352574bfa00d55e477a63cebcd335365d7c27dd32",
+      "schemaBytes": 4122
     },
     {
       "name": "attach_penpot_link",
@@ -43,14 +43,14 @@
     {
       "name": "comment",
       "readOnly": false,
-      "inputSchemaSha": "2e7963f2eff7326eb355e6c75112b863c47d48ef8e6113740a3eb9b7125b4436",
-      "schemaBytes": 1016
+      "inputSchemaSha": "2693a7873387124c7cc556e5ed232c5f9ca54ccd439f8de26b15efec71f55b07",
+      "schemaBytes": 1060
     },
     {
       "name": "create_delivery",
       "readOnly": false,
-      "inputSchemaSha": "4f5aba6cee35b1676c8319ae813343d9ffdd27e8fe0d237a414648d512f1c4b9",
-      "schemaBytes": 1558
+      "inputSchemaSha": "f43df52dfe4aae971ee3ce533899730596cfd1a4a8af3678f0418375839c4609",
+      "schemaBytes": 1602
     },
     {
       "name": "create_document",
@@ -67,8 +67,8 @@
     {
       "name": "create_issue",
       "readOnly": false,
-      "inputSchemaSha": "f5f20a02f75d48e448badd6bcc9f5361c24ef2abee1fcdc3e9a53f39e44939c5",
-      "schemaBytes": 2502
+      "inputSchemaSha": "5b98f0faec62de85adc988acb94232c0f07f2c977182a17769c8ad30b31db7a0",
+      "schemaBytes": 2546
     },
     {
       "name": "create_project",
@@ -85,8 +85,8 @@
     {
       "name": "create_report",
       "readOnly": false,
-      "inputSchemaSha": "07aca7fab47baa942141b3a8e9aecd19ac86577d631b4ba8772a66d69fff5f4a",
-      "schemaBytes": 1267
+      "inputSchemaSha": "6e7f562932027c7ef55c0f89369aaeca7cb3247ad88315d9e2699cb5e644acd7",
+      "schemaBytes": 1311
     },
     {
       "name": "create_requirement",
@@ -97,8 +97,8 @@
     {
       "name": "create_risk",
       "readOnly": false,
-      "inputSchemaSha": "3d1d084242588d5b9b03e0873ae050730c93d4e5acf06bb4481685d9fedb1f9e",
-      "schemaBytes": 1274
+      "inputSchemaSha": "50bd2fde3d702f232d9af7a245b03372a6feb746001966b56e5a34b1f209d1ea",
+      "schemaBytes": 1318
     },
     {
       "name": "create_spec_from_decision",
@@ -373,8 +373,8 @@
     {
       "name": "save_work_summary",
       "readOnly": false,
-      "inputSchemaSha": "954c9c8ed9e5e54c6d8896c5ad6afd3a16bef35e2fe89338a2c7604847182257",
-      "schemaBytes": 1417
+      "inputSchemaSha": "f676ff81ad5c2006ca129b128373b19032af06c152021e3def2b5d242dc0d157",
+      "schemaBytes": 1461
     },
     {
       "name": "search_records",

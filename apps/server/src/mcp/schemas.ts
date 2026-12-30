@@ -16,6 +16,14 @@ const IdemKey = z
   .describe('Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result.')
 const Version = z.number().int().min(0).describe('Row version (ifRowVersion) read from the record.')
 const OptIdem = { idempotencyKey: IdemKey.optional() }
+// spec-0044 §7: araç listesi bütçesi için kısa şema; biçim (UTC ISO 8601) `refine` ile.
+export const OptQueuedAt = {
+  queuedAt: z
+    .string()
+    .max(30)
+    .refine((v) => z.iso.datetime().safeParse(v).success)
+    .optional(),
+}
 // spec-0043 §7: araç listesi bütçesi için ayrıntısız nesne; işleyici REST şemasıyla (`IssueTaskInput`) denetler.
 const ToolTask = z.record(S, z.unknown()).optional().describe('Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.')
 const ReqIdem = { idempotencyKey: IdemKey }
@@ -132,7 +140,7 @@ export const GetIssueOutput = z
   })
   .strict()
 
-export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ task: ToolTask, ...ReqIdem, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
+export const CreateIssueToolInput = CreateIssueInput.omit({ visibility: true }).extend({ task: ToolTask, ...ReqIdem, ...OptQueuedAt, projectId: Id.regex(/^[0-9A-Za-z]+$/).describe('Project id, code or former code.') }).strict()
 export const CreateIssueToolOutput = z.object({ id: S, key: S, status: S, blockedBy: z.array(S), version: z.number().int() }).strict()
 
 // `update_issue` yaması durum alanını taşımaz (durum geçişi `move_issue`, K-2); `stateId` de yoktur.
@@ -165,6 +173,7 @@ export const AskQuestionInput = z
     source: z.string().max(200).optional(),
     ...CreateQuestionExtra,
     ...ReqIdem,
+    ...OptQueuedAt,
   })
   .strict()
 export const AskQuestionOutput = z.object({ id: S, key: S, status: z.literal('open'), version: z.number().int(), warnings: z.array(z.enum(QUESTION_RULE_CODES as [QuestionRuleCode, ...QuestionRuleCode[]])).optional() }).strict()
@@ -334,7 +343,7 @@ export const CloseFindingToolOutput = z.object({ ok: z.literal(true) }).strict()
 
 /* ----------------------------- yorum, onay ----------------------------- */
 
-export const CommentToolInput = z.object({ recordType: z.enum(['issue', 'question', 'decision', 'spec']), id: Id, text: z.string().trim().min(1).max(5000), ...OptIdem }).strict()
+export const CommentToolInput = z.object({ recordType: z.enum(['issue', 'question', 'decision', 'spec']), id: Id, text: z.string().trim().min(1).max(5000), ...OptIdem, ...OptQueuedAt }).strict()
 export const CommentToolOutput = z.object({ commentId: S }).strict()
 
 export const RequestApprovalToolInput = z
@@ -442,7 +451,7 @@ export const RequestGitActionToolOutput = z.object({ actionId: S, approvalId: S,
 
 // İş özeti (spec-0029)
 const SummaryItem = S.trim().min(1).max(64).describe('Item key or id (issue, question, spec, diagram or approval), e.g. SR-12.')
-export const SaveWorkSummaryInput = z.object({ item: SummaryItem, summary: S.min(1).max(3200), ...OptIdem }).strict()
+export const SaveWorkSummaryInput = z.object({ item: SummaryItem, summary: S.min(1).max(3200), ...OptIdem, ...OptQueuedAt }).strict()
 export const SaveWorkSummaryOutput = z.object({ itemKey: S, itemKind: S, chars: z.number().int() }).strict()
 export const GetWorkSummaryInput = z.object({ item: SummaryItem }).strict()
 export const GetWorkSummaryOutput = z.object({ itemKey: S, itemKind: S, summaryAt: S.nullable(), untrusted: z.object({ summary: S.nullable() }).strict() }).strict()

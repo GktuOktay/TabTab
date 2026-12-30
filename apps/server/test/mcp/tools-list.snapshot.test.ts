@@ -122,4 +122,16 @@ describe('KA-12: tools/list', () => {
     expect(Object.keys(patch.properties)).not.toContain('stateId')
     expect(Object.keys(patch.properties)).toEqual(expect.arrayContaining(['assignee', 'due', 'estimate']))
   })
+
+  it('spec-0044: queuedAt yalnız yedi araçta, isteğe bağlı ve açıklamasız', async () => {
+    m = await mcpEnv()
+    const a = await m.agent('all', ALL_SCOPES)
+    const { tools } = await (await m.client(a.token)).listTools()
+    const withField = tools.filter((t) => 'queuedAt' in (t.inputSchema.properties ?? {}))
+    expect(withField.map((t) => t.name).sort()).toEqual(['ask_question', 'comment', 'create_delivery', 'create_issue', 'create_report', 'create_risk', 'save_work_summary'])
+    for (const t of withField) {
+      expect([t.name, t.inputSchema.properties!.queuedAt]).toEqual([t.name, { type: 'string', maxLength: 30 }])
+      expect([t.name, (t.inputSchema.required ?? []).includes('queuedAt')]).toEqual([t.name, false])
+    }
+  })
 })

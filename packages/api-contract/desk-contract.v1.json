@@ -87,7 +87,11 @@
     "rollback_missing",
     "options_missing",
     "question_multiple",
-    "question_too_long"
+    "question_too_long",
+    "queue_key_missing",
+    "queue_time_invalid",
+    "queue_line_expired",
+    "queue_line_stale"
   ],
   "tools": [
     {
@@ -353,6 +357,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -726,6 +734,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -807,6 +819,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -1105,6 +1121,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -1392,6 +1412,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -1548,6 +1572,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -8173,6 +8201,10 @@
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{8,128}$",
             "description": "Idempotency key (8-128 printable ASCII chars). Retrying with the same key and arguments returns the first result."
+          },
+          "queuedAt": {
+            "type": "string",
+            "maxLength": 30
           }
         },
         "required": [
@@ -9032,5 +9064,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "12f1e34e81653235bea41e5cb3debe8ec633da65c2de70d5c8fe35feeb5086d6"
+  "sha256": "ccc9ae2b1b65004d61255435da87fcac4143c55e7de35308387019f84959abb8"
 }

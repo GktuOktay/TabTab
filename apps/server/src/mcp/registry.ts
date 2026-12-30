@@ -1,10 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { QUEUE_REFUSALS } from '@tabtab/api-contract'
 import { authorize, canonicalJson, classifyDenial, sha256Hex, type Deny, type GateName, type Principal } from '@tabtab/domain'
 import type { z } from 'zod'
 import { principalKeyOf } from '../core/idempotency.js'
 import { errorToDeny } from '../core/errors.js'
-import { deniedInQueue, runInContext, type Authority } from '../core/tx.js'
+import { claimQueuedAt, deniedInQueue, queueRefusal, runInContext, type Authority } from '../core/tx.js'
 import { AppError, denyToError } from '../http/problem.js'
 import type { Services } from '../services.js'
 
@@ -16,6 +17,10 @@ import type { Services } from '../services.js'
 /** Araçlar servisleri yalnız bu görünümle çağırır: karşı taraf senkronken de unutulan `await` türde görünür (spec-0031). */
 export type AsyncServices = { [K in keyof Services]: Services[K] }
 const asyncServices = (s: Services): AsyncServices => s as unknown as AsyncServices
+
+/** spec-0044: `queuedAt` sunucu saatinden en çok bu kadar ileride ve geride olabilir. */
+const QUEUE_AHEAD_MS = 5 * 60_000
+const QUEUE_AGE_MS = 14 * 24 * 3_600_000
 
 export interface ToolCtx {
   principal: Principal
@@ -65,12 +70,12 @@ export interface ErrorPayload extends Record<string, unknown> {
 }
 
 function errorResult(e: AppError, auditId: string | null): CallToolResult {
-  // Ayrıntı genelde ajana verilmez (iç bilgi sızmasın); yalnız `project_archived` alt kodunda bağlayıcı metin (spec-0018 kopya destesi) açılır.
-  const archived = e.extra.subcode === 'project_archived'
-  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}), ...(archived ? { detail: e.detail } : {}) }
+  // Ayrıntı genelde ajana verilmez (iç bilgi sızmasın); yalnız `project_archived` (spec-0018) ve `queue_*` (spec-0044) alt kodlarında bağlayıcı metin açılır.
+  const open = e.extra.subcode === 'project_archived' || Object.hasOwn(QUEUE_REFUSALS, String(e.extra.subcode))
+  const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}), ...(open ? { detail: e.detail } : {}) }
   // spec-0041 REQ-7: REST'in Retry-After başlığının araç sonucundaki karşılığı.
   if (e.extra.subcode === 'daily_write_quota') payload.retryAfterSeconds = Number(e.headers['retry-after'])
-  return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${archived ? e.detail : e.title}` }], structuredContent: payload }
+  return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${open ? e.detail : e.title}` }], structuredContent: payload }
 }
 
 export interface Registrar {
@@ -136,7 +141,8 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
     })
     return errorResult(err, await auditDenied(r, def, rawInput, err))
   }
-  const input = parsed.data
+  // spec-0044: `queuedAt` girdiden ayrılır; istek özetine girmez, işleyiciler görmez.
+  const { queuedAt, ...input } = parsed.data as Record<string, unknown> & { queuedAt?: string }
   const services = asyncServices(r.services)
   let idem: { pk: string; key: string } | null = null
   // Anahtar kapanamazsa sonuç değişmez, anahtar `in_flight` kalır; COMMIT'ten sonra silinmez kuralı `finishAsync`'tedir.
@@ -167,6 +173,14 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
         return { content: [{ type: 'text', text: saved.summary }], structuredContent: saved.value, _meta: { ...(saved.auditId ? { auditId: saved.auditId } : {}), replayed: true } }
       }
       idem = { pk, key }
+    }
+    // spec-0044: saklı yanıt yaş denetiminden önce gelir; ret kayıt açmaz, anahtar saklamaz, yazma saymaz.
+    if (queuedAt !== undefined) {
+      if (!idem) throw queueRefusal('queue_key_missing')
+      const age = r.services.audit.nowMs() - Date.parse(queuedAt)
+      if (age < -QUEUE_AHEAD_MS) throw queueRefusal('queue_time_invalid')
+      if (age > QUEUE_AGE_MS) throw queueRefusal('queue_line_expired')
+      if (r.principal.kind === 'agent') claimQueuedAt(queuedAt, r.principal.agentId)
     }
     // spec-0041: saklı yanıttan sonra; dolu yazma kotasında araç işe başlamaz.
     if (def.write && r.principal.kind === 'agent') await services.quota.assertWriteLeft(r.principal.agentId)

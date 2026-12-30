@@ -250,3 +250,11 @@ describe('spec-0043: görev alanları ve bağımlılık sözleşmesi', () => {
     expect(op?.op.responses['409']).toBeDefined()
   })
 })
+
+describe('spec-0044: denetim satırında kuyruk zamanı', () => {
+  it('AuditEntry.queuedAt isteğe bağlı', () => {
+    const c = JSON.parse(JSON.stringify(doc)).components.schemas as Record<string, { properties: Record<string, unknown>; required: string[] }>
+    expect(Object.keys(c.AuditEntry!.properties)).toContain('queuedAt')
+    expect(c.AuditEntry!.required).not.toContain('queuedAt')
+  })
+})

@@ -115,6 +115,8 @@ interface Flow {
   authority: Authority | null
   signal: AbortSignal | undefined
   committed: boolean
+  /** spec-0044: kuyruktan gelen satırın ajan beyanı zamanı. */
+  queued?: QueuedClaim
 }
 
 interface Frame {
@@ -212,6 +214,17 @@ export function declareAuthority(authority: Authority): void {
   flow.authority = authority
 }
 
+export interface QueuedClaim {
+  at: string
+  agentId: string
+}
+
+/** spec-0044: beyan bu akışa bağlanır; denetim servisi okur. */
+export function claimQueuedAt(at: string, agentId: string): void {
+  const flow = als.getStore()?.flow
+  if (flow) flow.queued = { at, agentId }
+}
+export const queuedClaim = (): QueuedClaim | undefined => als.getStore()?.flow.queued
 export const currentAuthority = (): Authority | null => als.getStore()?.flow.authority ?? null
 export const currentSignal = (): AbortSignal | undefined => als.getStore()?.flow.signal
 
