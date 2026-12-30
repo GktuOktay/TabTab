@@ -136,11 +136,16 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
       }
       reply.removeHeader('www-authenticate')
       request.principal = r.principal
+      const p = r.principal
       declareAuthority(
-        recheckAuthority(principalKeyOf(r.principal), async () => {
-          if (!(await agents.authenticateBearer(bearer, 'rest')).ok) throw unauthenticated()
-          if (readsMaintenance) await updates.assertWritable()
-        }),
+        recheckAuthority(
+          principalKeyOf(p),
+          async () => {
+            if (!(await agents.authenticateBearer(bearer, 'rest')).ok) throw unauthenticated()
+            if (readsMaintenance) await updates.assertWritable()
+          },
+          p.kind === 'agent' ? () => s.quota.charge(p.agentId) : undefined,
+        ),
       )
     } else if (sids.length > 0) {
       // Aynı adı birden çok gönderen istek (gölge çerez, spec 0010 REQ-3a): her değer denenir; tam bir geçerli oturum kazanır.
@@ -257,6 +262,11 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   registerAgentRoutes(app, deps)
   // T-15: genel Idempotency matrisi yetki katmanından sonra, çekirdek kaynak uçlarından önce kayıt edilir.
   registerIdempotency(app, s.idem)
+  // spec-0041: yazma kotası ön denetimi. Idempotency'den sonra: saklı yanıtın tekrarı dolu kotada da döner.
+  app.addHook('preHandler', async (request) => {
+    const p = request.principal
+    if (p?.kind === 'agent' && isUnsafe(request.method)) await s.quota.assertWriteLeft(p.agentId)
+  })
   registerWorkRoutes(app, deps)
   registerQuestionRoutes(app, deps)
   registerSpecRoutes(app, deps)

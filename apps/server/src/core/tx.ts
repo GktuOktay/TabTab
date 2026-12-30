@@ -13,10 +13,12 @@ export { currentSignal, declareAuthority, runInContext, type Authority } from '.
 const queuedDenials = new WeakSet<object>()
 
 /** Yazma sırası gelince yeniden koşan yetki (spec-0031 R-4). Reddi işaretlenir: yazma beklerken düşen istek denetim satırı bırakır (Y13). */
-export function recheckAuthority(caller: string, run: () => void | Promise<void>): Authority {
+export function recheckAuthority(caller: string, run: () => void | Promise<void>, charge?: () => Promise<void>): Authority {
   return {
     kind: 'recheck',
     caller,
+    // `run`'ın dışında: yardımcı işlemdeki yeniden doğrulama sayım yapmaz, kota reddi denetim satırı bırakmaz.
+    ...(charge ? { charge } : {}),
     run: async () => {
       try {
         await run()
