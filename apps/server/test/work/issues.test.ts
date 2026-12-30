@@ -622,3 +622,200 @@ describe('T-17 ajan ve yetki', () => {
     expect(body(await w.ceo('GET', `/issues/${open.id}`)).specRef).toBe(un.key)
   })
 })
+
+describe('iş-spec bağı güncelleme kuralı', () => {
+  type Who = Awaited<ReturnType<WorkEnv['agent']>>
+  type Seen = { id: string; key: string; rowVersion: number; status: string; specRef: string | null; parentId: string | null; title: string }
+  let p: Project
+  let bot: Who
+  const setup = async () => {
+    w = await workEnv()
+    p = await w.project()
+    bot = await w.agent('dev-a', ['read', 'write:issues'])
+  }
+  const read = async (id: string): Promise<Seen> => body<Seen>(await w.ceo('GET', `/issues/${id}`))
+  const snap = async (id: string) => {
+    const i = await read(id)
+    return { specRef: i.specRef, parentId: i.parentId, status: i.status, title: i.title, rowVersion: i.rowVersion, links: w.env.db.prepare("SELECT from_id FROM record_link WHERE to_id = ? AND kind = 'implements'").all(id) }
+  }
+  const match = async (id: string) => ({ 'if-match': `W/"${id}:${(await read(id)).rowVersion}"` })
+  type Change = ['PATCH' | 'POST', '' | ':set-parent' | ':move', Record<string, unknown>]
+  const asAgent = async (id: string, [m, suffix, b]: Change) => bot.req(m, `/issues/${id}${suffix}`, { body: b, headers: await match(id) })
+  const asCeo = async (id: string, [m, suffix, b]: Change) => w.ceo(m, `/issues/${id}${suffix}`, { body: b, headers: await match(id) })
+  const unlink = (extra: Record<string, unknown> = {}): Change => ['PATCH', '', { specRef: null, ...extra }]
+  const relink = (specRef: string): Change => ['PATCH', '', { specRef }]
+  const under = (parentId: string | null): Change => ['POST', ':set-parent', { parentId }]
+  const start = (): Change => ['POST', ':move', { stateId: state(p, 'doing') }]
+  /** Ajan isteği `spec_unsigned` ile döner ve kayıt değişmez. */
+  const rejected = async (id: string, change: Change) => {
+    const before = await snap(id)
+    const r = await asAgent(id, change)
+    expect(r.statusCode, r.body).toBe(409)
+    expect(problem(r).subcode).toBe('spec_unsigned')
+    expect(await snap(id)).toEqual(before)
+    return r
+  }
+  const accepted = async (r: Awaited<ReturnType<typeof asAgent>>) => expect(r.statusCode, r.body).toBe(200)
+  const mk = (over: Record<string, unknown> = {}) => w.issue(p.id, over)
+  /** `from` altında `n` adımlık zincir; dizinin k. öğesi `from`'dan k+1 adım aşağıdadır. */
+  const chain = async (from: string, n: number): Promise<string[]> => {
+    const ids: string[] = []
+    for (let k = 0; k < n; k++) ids.push((await mk({ parentId: ids.at(-1) ?? from })).id)
+    return ids
+  }
+  const deniedRows = (action: string) => w.env.auditRows(`action='${action}' AND result='denied'`)
+
+  it('AC-1/AC-7: bağlı işin bağı ajan isteğiyle kaldırılamaz; CEO kaldırır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    for (const status of ['backlog', 'todo']) {
+      const i = await mk({ status, specRef: a.id })
+      expect(i.status).toBe(status === 'todo' ? 'blocked' : 'backlog')
+      const r = await rejected(i.id, unlink())
+      expect(r.body).toContain(i.key)
+      expect(r.body).toContain(a.key)
+      expect(r.body).toContain('yalnız CEO')
+      await rejected(i.id, start())
+      await accepted(await asCeo(i.id, unlink()))
+    }
+    expect(deniedRows('updateIssue').length).toBeGreaterThanOrEqual(2)
+    for (const extra of [{ stateId: state(p, 'doing') }, { title: 'x' }]) {
+      const i = await mk({ specRef: a.id })
+      await rejected(i.id, unlink(extra))
+      await accepted(await asCeo(i.id, unlink(extra)))
+    }
+  })
+
+  it('AC-2/AC-7: başka spec\'e geçiş (imzalı ya da imzasız) ajan için reddedilir', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const b = mkSpec(p.id, true)
+    const c = mkSpec(p.id, false)
+    for (const to of [b, c]) {
+      const i = await mk({ specRef: a.id })
+      await rejected(i.id, relink(to.id))
+      await accepted(await asCeo(i.id, relink(to.id)))
+      expect((await read(i.id)).specRef).toBe(to.key)
+    }
+  })
+
+  it('AC-4: toplu güncellemede bağlı satır atlanır, bağsız satır bağlanır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const b = mkSpec(p.id, true)
+    const bound = await mk({ specRef: a.id })
+    const free = await mk()
+    const before = await snap(bound.id)
+    const r = await bot.req('POST', '/issues:bulk', { body: { ids: [bound.id, free.id], patch: { specRef: b.id }, ifVersions: { [bound.id]: 1, [free.id]: 1 } } })
+    expect(body(r)).toMatchObject({ changed: 1, results: [{ id: bound.id, ok: false, error: { code: 'spec_unsigned' } }, { id: free.id, ok: true }] })
+    const detail = body(r).results[0].error.detail as string
+    for (const part of [bound.key, a.key, 'yalnız CEO']) expect(detail).toContain(part)
+    expect(await snap(bound.id)).toEqual(before)
+    expect((await read(free.id)).specRef).toBe(b.key)
+    expect(deniedRows('bulkUpdate')).toMatchObject([{ record_id: bound.id }])
+  })
+
+  it('AC-5/AC-7: üst işten devralınan bağ: üst işi kaldırma ya da bağsız üst işe çevirme reddedilir', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const parent = await mk({ specRef: a.id })
+    const other = await mk({ specRef: a.id })
+    const plain = await mk()
+    for (const target of [null, plain.id]) {
+      const child = await mk({ parentId: parent.id })
+      await rejected(child.id, under(target))
+      await accepted(await asCeo(child.id, under(target)))
+    }
+    expect(deniedRows('setIssueParent')).toHaveLength(2)
+    const child = await mk({ parentId: parent.id })
+    await accepted(await asAgent(child.id, under(other.id)))
+  })
+
+  it('AC-6/AC-7: alt ağaç sınır dışında kalacaksa üst iş değişikliği reddedilir', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const carrier = await mk({ specRef: a.id })
+    const line = await chain(carrier.id, 6)
+    /** `x` ve iki kollu alt ağacı (derinlik 1 ve 3). */
+    const tree = async (parentId: string): Promise<string> => {
+      const x = await mk({ parentId })
+      await chain(x.id, 1)
+      await chain(x.id, 3)
+      return x.id
+    }
+    const first = await tree(carrier.id)
+    await rejected(first, under(line[4]!)) // en derin alt iş 9 adımda
+    await accepted(await asAgent(first, under(line[3]!))) // 8 adımda
+    const second = await tree(line[4]!) // taşıyıcıdan 6 adım
+    await rejected(second, under(line[5]!)) // 7 adım: 2 derinliğindeki alt iş sınır dışında kalırdı
+    await accepted(await asCeo(second, under(line[5]!)))
+    await accepted(await asCeo(first, under(line[4]!)))
+  })
+
+  it('AC-8: imzalı bağ kaldırılır; imzası düşen ve yalnız kendi bağından gelen korunur', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const b = mkSpec(p.id, true)
+    const x = await mk({ specRef: b.id })
+    const y = await mk({ specRef: b.id })
+    await accepted(await asAgent(x.id, unlink()))
+    revoke(b.id)
+    await rejected(y.id, unlink())
+    const parent = await mk({ specRef: a.id })
+    const child = await mk({ parentId: parent.id, specRef: a.id })
+    await accepted(await asAgent(child.id, unlink()))
+    await rejected(child.id, under(null))
+  })
+
+  it('AC-9/AC-7: taşınan iş ve alt işi kendi bağına dayanıyorsa bağ kaldırılamaz', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const parent = await mk({ specRef: a.id })
+    const x = await mk({ parentId: parent.id })
+    const top = await mk({ specRef: a.id })
+    const line = await chain(top.id, 7)
+    await accepted(await asAgent(parent.id, under(line[6]!)))
+    await rejected(parent.id, unlink())
+    await rejected(x.id, start())
+    await accepted(await asCeo(parent.id, unlink()))
+  })
+
+  it('AC-10: kendi bağı ve üst işten gelen bağ ayrı ayrı korunur', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const c = mkSpec(p.id, false)
+    const parent = await mk({ specRef: c.id })
+    const i = await mk({ parentId: parent.id, specRef: a.id })
+    await rejected(i.id, unlink())
+    await rejected(i.id, under(null))
+  })
+
+  it('arşivli alt iş de bağ güncelleme kuralında sayılır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const top = await mk({ specRef: a.id })
+    const line = await chain(top.id, 7)
+    const parent = await mk({ parentId: line[6]!, specRef: a.id })
+    const x = await mk({ parentId: parent.id })
+    await accepted(await w.ceo('POST', `/issues/${x.id}:archive`, { headers: await match(x.id) }))
+    await rejected(parent.id, unlink())
+  })
+
+  it('bağ ve durum birlikte değişirken ret nedeni bağ kuralıdır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const c = mkSpec(p.id, false)
+    const i = await mk({ specRef: a.id })
+    const r = await rejected(i.id, ['PATCH', '', { specRef: c.id, stateId: state(p, 'doing') }])
+    expect(r.body).toContain('yalnız CEO')
+  })
+
+  it('CEO bağ ve durumu tek istekte değiştirebilir', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const b = mkSpec(p.id, true)
+    const i = await mk({ specRef: a.id })
+    await accepted(await asCeo(i.id, ['PATCH', '', { specRef: b.id, stateId: state(p, 'doing') }]))
+    expect(await read(i.id)).toMatchObject({ specRef: b.key, status: 'doing' })
+  })
+})
