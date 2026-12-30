@@ -68,9 +68,10 @@ export function redact(value: unknown): unknown {
 
 /**
  * Kısa fark JSON'u (§20.5): yalnız değişen alanlar; `body` gibi büyük alanlar `<alan>Hash` ile yer değiştirir
- * (çağıran `bodyHash` verir). 4 KB'ı aşarsa `{truncated:true, keys:[...]}`. Değişiklik yoksa null.
+ * (çağıran `bodyHash` verir). 4 KB'ı aşarsa `{truncated:true, keys:[...]}`; `keep` alanları (kısa olmalı) kesmede de kalır.
+ * Değişiklik yoksa null.
  */
-export function diffJson(before: Record<string, unknown> | null, after: Record<string, unknown> | null): { before: string | null; after: string | null } {
+export function diffJson(before: Record<string, unknown> | null, after: Record<string, unknown> | null, keep: readonly string[] = []): { before: string | null; after: string | null } {
   const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
   const b: Record<string, unknown> = {}
   const a: Record<string, unknown> = {}
@@ -84,7 +85,9 @@ export function diffJson(before: Record<string, unknown> | null, after: Record<s
   const enc = (o: Record<string, unknown>, other: Record<string, unknown>) => {
     if (!Object.keys(o).length && !Object.keys(other).length) return null
     const s = canonicalJson(redact(o))
-    return s.length > MAX_DIFF_BYTES ? canonicalJson({ truncated: true, keys: Object.keys(o) }) : s
+    if (s.length <= MAX_DIFF_BYTES) return s
+    const kept = Object.fromEntries(keep.filter((k) => k in o).map((k) => [k, o[k]]))
+    return canonicalJson(redact({ ...kept, truncated: true, keys: Object.keys(o) }))
   }
   return { before: enc(b, a), after: enc(a, b) }
 }

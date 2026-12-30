@@ -482,7 +482,8 @@ export class WorkRepo {
   }
 
   async activityOf(scope: Scope, issueId: string): Promise<ActivityRow[]> {
-    const cust = scope.customer ? " AND visibility = 'customer'" : ''
+    // İlişki ve görev satırları iç bilgidir; okurken süzülür (eski satırlar dahil).
+    const cust = scope.customer ? " AND visibility = 'customer' AND kind <> 'relation' AND COALESCE(field, '') <> 'task'" : ''
     return await this.db.all(`SELECT * FROM issue_activity WHERE issue_id = ?${cust} ORDER BY at, id`, [issueId]) as ActivityRow[]
   }
 

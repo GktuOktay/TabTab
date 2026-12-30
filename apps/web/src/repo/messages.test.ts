@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageFor } from './messages'
+import { messageFor, RELATION_FORBIDDEN_TEXT } from './messages'
 import { HttpClient } from './http-client'
 import { problemResponse } from '../test/fixtures'
 
@@ -38,5 +38,11 @@ describe('spec-0027: hata kodları', () => {
   it('403 forbidden ve 503 verify_unavailable metinleri aynı kalır', async () => {
     expect(await viaClient(403, 'forbidden')).toMatchObject({ code: 'forbidden', reason: 'İşlem reddedildi.' })
     expect(await viaClient(503, 'verify_unavailable')).toMatchObject({ code: 'verify_unavailable', reason: 'Sunucu hatası. Yeniden deneyin.' })
+  })
+})
+
+describe('spec-0043: ilişki alt kodu', () => {
+  it('dependency_protected yetki metnini verir', () => {
+    expect(messageFor(409, { code: 'rule_violation', subcode: 'dependency_protected' })).toBe(RELATION_FORBIDDEN_TEXT)
   })
 })

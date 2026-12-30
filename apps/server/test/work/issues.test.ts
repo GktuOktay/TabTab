@@ -1015,6 +1015,13 @@ describe('spec-0043 bağımlılık kilidi', () => {
     const one = await asSystem(() => w.env.services.issues.get(scope, i.id))
     expect(one.body).not.toHaveProperty('task')
     expect(one.body).not.toHaveProperty('openDependencies')
+    // akış: ilişki ve görev satırları müşteri görünümünde yok, CEO görünümünde durur
+    const internal = await w.issue(p.id)
+    await relate(i, internal)
+    await ceoPatch(i, { title: 'yeni', task: { taskCode: 'F2' } })
+    const rows = async (s: typeof scope | { kind: 'ceo'; customerView: false }) => (await asSystem(() => w.env.services.issues.get(s, i.id))).body.activity.map((e) => e.field ?? e.kind)
+    expect(await rows(scope)).toEqual(['created', 'title'])
+    expect(await rows({ kind: 'ceo', customerView: false })).toEqual(expect.arrayContaining(['blocked_by', 'task', 'title']))
   })
 
   it('AC-10: servis yaması addDependsOn\'u tek işlemde yazar; geçersizde hiçbir şey uygulanmaz; yalnız bağımlılık sürüm artırmaz', async () => {
@@ -1077,8 +1084,62 @@ describe('spec-0043 görev alanları', () => {
     for (const bad of [{ taskCode: 'x'.repeat(33) }, { verifyCmd: 'a\nb' }, { verifyCmd: 'a\u202eb' }, { fileOwnership: Array.from({ length: 101 }, () => 'a') }]) {
       expect((await ceoPatch(i, { task: bad })).statusCode, JSON.stringify(bad).slice(0, 40)).toBe(422)
     }
-    w.env.db.prepare("UPDATE issue SET task_json = '{bozuk' WHERE id = ?").run(i.id)
-    expect(await get(i)).not.toHaveProperty('task')
+    // bozuk, sınır dışı ya da yanlış biçimli saklı değer: istek 200 döner, görev boş okunur
+    for (const stored of ['{bozuk', JSON.stringify({ verifyCmd: 'npm test', taskCode: 'x'.repeat(40) }), '["a"]']) {
+      w.env.db.prepare('UPDATE issue SET task_json = ? WHERE id = ?').run(stored, i.id)
+      const detail = await w.ceo('GET', `/issues/${i.id}`)
+      expect(detail.statusCode, stored).toBe(200)
+      expect(body(detail), stored).not.toHaveProperty('task')
+      const list = await w.ceo('GET', '/issues')
+      expect(list.statusCode, stored).toBe(200)
+      expect(body(list).items.map((x: Row) => x.id), stored).toContain(i.id)
+    }
+  })
+
+  it('AC-11: okunamayan saklı görevi ajan değiştiremez, CEO değiştirir', async () => {
+    const { p, a } = await lockEnv()
+    const made = body(await a.req('POST', '/issues', { body: { projectId: p.id, title: 'ajan işi' }, headers: { 'idempotency-key': idemKey() } })) as { id: string }
+    const stored = JSON.stringify({ verifyCmd: 'npm test', taskCode: 'x'.repeat(40) })
+    const read = () => (w.env.db.prepare('SELECT task_json FROM issue WHERE id = ?').get(made.id) as { task_json: string }).task_json
+    w.env.db.prepare('UPDATE issue SET task_json = ? WHERE id = ?').run(stored, made.id)
+    const set = async (task: Row) => a.req('PATCH', `/issues/${made.id}`, { body: { title: 'olmaz', task }, headers: { 'if-match': await etag(made) } })
+    for (const task of [{ verifyCmd: 'npm ci' }, { taskCode: 'F1' }, { verifyCmd: null }]) expect(subcode(await set(task)), JSON.stringify(task)).toEqual([409, 'verify_cmd_protected'])
+    expect(read()).toBe(stored)
+    expect(await get(made)).toMatchObject({ title: 'ajan işi', rowVersion: 1 })
+    expect((await a.req('PATCH', `/issues/${made.id}`, { body: { title: 'başlık serbest' }, headers: { 'if-match': await etag(made) } })).statusCode).toBe(200)
+    expect((await ceoPatch(made, { task: { verifyCmd: 'npm run lint' } })).statusCode).toBe(200)
+    expect(JSON.parse(read())).toEqual({ verifyCmd: 'npm run lint' })
+  })
+
+  it('AC-11: denetim satırı doğrulama komutunun eski ve yeni değerini istek büyüklüğünden bağımsız taşır', async () => {
+    const { p, a } = await lockEnv()
+    const list = Array.from({ length: 20 }, (_, n) => `${n}`.padEnd(250, 'a'))
+    const big = { fileOwnership: list, skillsRequired: list.map((s) => s.slice(0, 60)), deliverableRefs: list, checklist: list.map((text) => ({ kind: 'dod', text, done: false })) }
+    const send = async (id: string, patch: Row) => a.req('PATCH', `/issues/${id}`, { body: patch, headers: { 'if-match': await etag({ id }) } })
+    const sides = (action: string) => {
+      const r = w.env.auditRows(`action='${action}' AND result='ok'`).at(-1)!
+      return { before: JSON.parse(r.before ?? 'null') as Row, after: JSON.parse(r.after ?? 'null') as Row }
+    }
+
+    const created = await a.req('POST', '/issues', { body: { projectId: p.id, title: 'ajan işi', task: { verifyCmd: 'npm run ilk', ...big } }, headers: { 'idempotency-key': idemKey() } })
+    expect(created.statusCode, created.body).toBe(201)
+    expect(sides('createIssue').after).toMatchObject({ verifyCmd: 'npm run ilk', title: 'ajan işi', task: { fileOwnership: { count: 20, sha256: expect.any(String) } } })
+
+    const id = body(created).id as string
+    const stateId = state(p, 'todo')
+    expect((await send(id, { title: 'b'.repeat(200), stateId, task: { verifyCmd: 'npm run iki', fileOwnership: list.slice(1) } })).statusCode).toBe(200)
+    expect(sides('updateIssue')).toMatchObject({ before: { verifyCmd: 'npm run ilk', status: 'backlog' }, after: { verifyCmd: 'npm run iki', status: 'todo', task: { fileOwnership: { count: 19 } } } })
+    // yalnız değişen alt alanlar
+    expect(Object.keys(sides('updateIssue').after.task)).toEqual(['fileOwnership'])
+
+    expect((await send(id, { task: { verifyCmd: null, taskCode: 'F1' } })).statusCode).toBe(200)
+    expect(sides('updateIssue')).toMatchObject({ before: { verifyCmd: 'npm run iki' }, after: { verifyCmd: null, task: { taskCode: 'F1' } } })
+
+    // fark 4 KB sınırını aşsa bile komut kalır (JSON kaçışıyla uzayan metinler)
+    const long = '\ud800'.repeat(500)
+    const over = await send(id, { title: '\ud800'.repeat(200), task: { verifyCmd: long } })
+    expect(over.statusCode, over.body).toBe(200)
+    expect(sides('updateIssue').after).toMatchObject({ truncated: true, verifyCmd: long })
   })
 
   it('AC-11: dolu verifyCmd\'i yalnız CEO ve işi açan ajan değiştirir', async () => {

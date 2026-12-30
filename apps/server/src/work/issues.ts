@@ -41,7 +41,7 @@ import type { AsyncTx, Written, WriteCtx } from '../core/tx.js'
 import { nextCounterAsync } from '../core/rowops.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, visibilityFor, mustProjectAsync, type WorkDeps } from './common.js'
-import { IssueMapper, mapComment, mergeTask, readTask } from './mappers.js'
+import { IssueMapper, isUnreadableTask, mapComment, mergeTask, readTask } from './mappers.js'
 import type { IssueFilter, IssueSortKey, WorkRepo } from './repo.js'
 import type { AuditFeedRow, IssueRow, SpecInfo, StateRow } from './rows.js'
 import { loadWorldAsync, nodeOf, type Node } from './world.js'
@@ -106,6 +106,36 @@ export interface ActivityItem {
 }
 
 const cap = (s: string | null, n = 300): string | null => (s === null ? null : s.length > n ? `${s.slice(0, n)}…` : s)
+
+/** Denetim farkı kesilse de kalan alan. */
+const AUDIT_KEEP = ['verifyCmd']
+const auditValue = (v: unknown): unknown => {
+  const s = JSON.stringify(v)
+  return Array.isArray(v) && s.length > 200 ? { count: v.length, sha256: sha256Hex(s) } : v
+}
+/** Denetim: yalnız değişen görev alt alanları; doğrulama komutu üst düzeyde, uzun listeler sayı ve özet. */
+function auditTask(from: IssueTask | undefined, to: IssueTask | undefined): { before: Record<string, unknown>; after: Record<string, unknown> } {
+  const before: Record<string, unknown> = {}
+  const after: Record<string, unknown> = {}
+  const b: Record<string, unknown> = {}
+  const a: Record<string, unknown> = {}
+  for (const k of new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})]) as Set<keyof IssueTask>) {
+    const [x, y] = [from?.[k] ?? null, to?.[k] ?? null]
+    if (JSON.stringify(x) === JSON.stringify(y)) continue
+    if (k === 'verifyCmd') {
+      before.verifyCmd = x
+      after.verifyCmd = y
+    } else {
+      b[k] = auditValue(x)
+      a[k] = auditValue(y)
+    }
+  }
+  if (Object.keys(a).length) {
+    before.task = b
+    after.task = a
+  }
+  return { before, after }
+}
 
 export class IssueService {
   constructor(private readonly d: WorkDeps) {}
@@ -282,7 +312,7 @@ export class IssueService {
         action: 'createIssue',
         recordType: 'issue',
         recordId: id,
-        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body), ...(task ? { task } : {}) }),
+        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body), ...auditTask(undefined, task).after }, AUDIT_KEEP),
         summary: `İş oluşturuldu: ${row.key}${plan.status !== wantedSlug ? ' (spec imzası bekliyor, blocked)' : ''}`,
         ...(blockedBy.length ? { payload: { blockedBy } } : {}),
       })
@@ -374,7 +404,8 @@ export class IssueService {
     if (input.stateId !== undefined) wanted.stateId = input.stateId
     let nextTask = current.task
     if (input.task !== undefined) {
-      unwrap(canChangeVerifyCmd(ctx.principal, cur.created_by, current.task?.verifyCmd, input.task.verifyCmd))
+      const storedCmd = isUnreadableTask(cur.task_json) ? null : current.task?.verifyCmd
+      unwrap(canChangeVerifyCmd(ctx.principal, cur.created_by, storedCmd, input.task.verifyCmd))
       nextTask = mergeTask(current.task, input.task)
       // `changedFields` `undefined`'ı "gönderilmedi" sayar; temizlenen nesne `null` ile karşılaştırılır.
       wanted.task = (nextTask ?? null) as IssueTask | undefined
@@ -467,8 +498,9 @@ export class IssueService {
         continue
       }
       if (k === 'task') {
-        before.task = from ?? null
-        after.task = to
+        const diff = auditTask(current.task, nextTask)
+        Object.assign(before, diff.before)
+        Object.assign(after, diff.after)
         await this.activity(row, { kind: 'updated', field: 'task' }, ctx.principal)
         continue
       }
@@ -484,7 +516,7 @@ export class IssueService {
       names.push('addDependsOn' as keyof Fields)
       after.addDependsOn = added.join(',')
     }
-    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef, ...startedOver } })
+    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after, AUDIT_KEEP), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef, ...startedOver } })
     return { row, body: await mapper.detail(row), changed: names }
   }
 

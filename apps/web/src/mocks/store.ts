@@ -638,8 +638,14 @@ export function dependencyRefusal(all: Issue[], a: Issue, b: Issue, type: Relati
 }
 
 function deny(p: Principal, action: string, recordType: string, recordId: string, reason: string): false {
-  log(p, action, recordType, recordId, 'reddedildi', reason)
+  quietDeny(p, action, recordType, recordId, reason)
   pushFlag({ channel: 'hata', title: 'İşlem reddedildi', description: reason })
+  return false
+}
+
+/** Yalnız denetime yazar: hatayı ekran satır içinde gösterir (http kipiyle aynı). */
+function quietDeny(p: Principal, action: string, recordType: string, recordId: string, reason: string): false {
+  log(p, action, recordType, recordId, 'reddedildi', reason)
   return false
 }
 
@@ -1613,12 +1619,12 @@ export const useStore = create<MockStore>()((set, get) => ({
     const b = s.issues.find((x) => x.id === targetId)
     if (!a) return false
     const refusal = b && dependencyRefusal(s.issues, a, b, type)
-    if (refusal) return deny(p, 'addRelation', 'issue', id, refusal.reason)
+    if (refusal) return quietDeny(p, 'addRelation', 'issue', id, refusal.reason)
     // spec-0043: bağımlılık, çiftteki `relates` / `duplicate` ilişkisinin yerine geçer.
     const replaced = b && (type === 'blocks' || type === 'blocked_by') && a.relations.some((r) => r.issueId === targetId && (r.type === 'relates' || r.type === 'duplicate'))
     const without = (i: Issue, other: string) => (replaced ? i.relations.filter((r) => r.issueId !== other) : i.relations)
     const plan = planRelation({ id: a.id, relations: without(a, targetId) }, b, type)
-    if (!plan.ok || !b) return deny(p, 'addRelation', 'issue', id, plan.ok ? 'İlişkili iş bulunamadı.' : plan.reason)
+    if (!plan.ok || !b) return quietDeny(p, 'addRelation', 'issue', id, plan.ok ? 'İlişkili iş bulunamadı.' : plan.reason)
     const inverse = plan.inverse
     const at = nowIso()
     const actor = actorOf(p)

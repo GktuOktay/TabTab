@@ -142,3 +142,19 @@ describe('AC-4 kapı ajanı sınırın dışındaki isteklerde scope_missing al�
     expect((await gate.req('GET', `/issues/${own.id}`)).statusCode).toBe(200)
   })
 })
+
+describe('spec-0043 kapı ajanı görev alanı ve bağımlılık yazamaz', () => {
+  it('REST ve MCP: task ve addDependsOn reddedilir, hiçbir şey yazılmaz', async () => {
+    const { p, gate, surfaces } = await setup()
+    const made = body(await post(gate, '/issues', { projectId: p.id, title: 'Kapı işi' }))
+    const other = body(await post(gate, '/issues', { projectId: p.id, title: 'Öteki' }))
+    const before = snapshot()
+    denied(await post(gate, '/issues', { projectId: p.id, title: 'x', task: { verifyCmd: 'npm test' } }))
+    denied(await patch(gate, made.id, { task: { verifyCmd: 'npm test' } }))
+    for (const c of surfaces) {
+      await deniedTool(c, 'create_issue', { projectId: p.id, title: 'x', task: { taskCode: 'F1' }, idempotencyKey: idem() })
+      for (const change of [{ task: { taskCode: 'F1' } }, { addDependsOn: [other.key] }]) await deniedTool(c, 'update_issue', { id: made.id, ifRowVersion: made.rowVersion, patch: change })
+    }
+    expect(snapshot()).toBe(before)
+  })
+})
