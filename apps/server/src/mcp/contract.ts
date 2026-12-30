@@ -46,7 +46,7 @@ export async function generateContract(): Promise<string> {
     }))
     .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
   const body = {
-    contractVersion: '1.0',
+    contractVersion: '1.1',
     description: `TabTab desk contract. ${VERSIONING} ${TOOL_ERRORS}`,
     mcpPath: '/mcp/desk',
     restPaths: ['/api/v1/desk-contract.json'],

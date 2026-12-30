@@ -3,6 +3,8 @@
  * API bunu problem+json'a, MCP araç hatasına çevirir, servis `denied` denetim satırı yazar (§20.5).
  */
 
+import type { QuestionRuleCode } from './types.js'
+
 /** §20.6'daki kod → HTTP durumu. `rule_violation` alt koduyla birlikte kullanılır (`sub`). */
 export const ERROR_STATUS = {
   bad_request: 400,
@@ -41,7 +43,7 @@ export const ERROR_STATUS = {
 
 export type ErrorCode = keyof typeof ERROR_STATUS
 
-/** `409 rule_violation` alt kodları (§20.6). */
+/** `409 rule_violation` alt kodları (§20.6); soru kuralı kodları `422 validation_failed` ile gelir (spec-0042). */
 export type RuleSub =
   | 'spec_unsigned'
   | 'gates_pending'
@@ -62,6 +64,7 @@ export type RuleSub =
   | 'project_archived'
   | 'signature_source_git'
   | 'signature_source_pending'
+  | QuestionRuleCode
 
 /** Alan hatası: değer yok, yalnız yol ve kod (denetim `payload_json` için güvenli). */
 export interface FieldIssue {

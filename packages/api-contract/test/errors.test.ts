@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ArchiveCounts, ERROR_CODES, ERROR_CODES_BY_STATUS, ErrorCode, Problem, ProjectListQuery, ProjectPatched, Project, RULE_VIOLATION_SUBCODES, STATUS_BY_CODE } from '../src/index.js'
+import { AgentView, ArchiveCounts, ERROR_CODES, ERROR_CODES_BY_STATUS, ErrorCode, Problem, ProjectListQuery, ProjectPatched, Project, Question, RULE_VIOLATION_SUBCODES, STATUS_BY_CODE, UpdateAgentRequest } from '../src/index.js'
+import { CreateQuestionExtra } from '../src/questions-extra.js'
 
 // §20.6 tablosundan elle çıkarılmış beklenen küme.
 const SPEC_20_6 = [
@@ -19,6 +20,9 @@ const SPEC_0027 = {
 
 // spec-0031: yazma sırası dolduğunda ya da süresi bittiğinde.
 const SPEC_0031 = { write_busy: 503 }
+
+// spec-0042: soru kuralları; `422 validation_failed` alt kodları.
+const SPEC_0042 = ['recommendation_missing', 'source_missing', 'rollback_missing', 'options_missing', 'question_multiple', 'question_too_long']
 
 describe('§20.6 hata kodları', () => {
   it('tablodaki her kod var (+ internal_error)', () => {
@@ -42,7 +46,7 @@ describe('§20.6 hata kodları', () => {
   })
   it('rule_violation alt kodları tabloyla aynı', () => {
     expect([...RULE_VIOLATION_SUBCODES].sort()).toEqual(
-      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed', 'project_archived', 'signature_source_git', 'signature_source_pending', 'daily_request_quota', 'daily_write_quota'].sort(),
+      ['spec_unsigned', 'gates_pending', 'open_findings', 'wrong_stage', 'already_signed', 'approval_stale', 'question_closed', 'decision_not_accepted', 'same_body', 'cycle_in_parent', 'last_credential', 'too_many_pending', 'claim_conflict', 'claim_limit', 'claim_unavailable', 'lease_expired', 'git_not_connected', 'git_ref_missing', 'git_read_failed', 'project_archived', 'signature_source_git', 'signature_source_pending', 'daily_request_quota', 'daily_write_quota', ...SPEC_0042].sort(),
     )
   })
   it('ErrorCode bilinmeyen kodu reddeder', () => {
@@ -69,6 +73,28 @@ describe('Problem şeması', () => {
     expect(Problem.safeParse({ ...ok, code: 'x' }).success).toBe(false)
     expect(Problem.safeParse({ ...ok, status: 200 }).success).toBe(false)
     expect(Problem.safeParse({ ...ok, subcode: 'nope' }).success).toBe(false)
+  })
+})
+
+describe('spec-0042: soru kuralları sözleşmesi', () => {
+  it('422 validation_failed + alt kod Problem olarak geçerli', () => {
+    for (const subcode of SPEC_0042) {
+      const p = { type: 'urn:tabtab:problem:validation_failed', title: 'x', status: 422, code: 'validation_failed', subcode, detail: 'x' }
+      expect([subcode, Problem.safeParse(p).success]).toEqual([subcode, true])
+    }
+  })
+  it('rollbackCost kırpılır, 500 kabul, 501 ret; isteğe bağlı', () => {
+    expect(CreateQuestionExtra.rollbackCost.parse(` ${'a'.repeat(500)} `)).toBe('a'.repeat(500))
+    expect(CreateQuestionExtra.rollbackCost.safeParse('a'.repeat(501)).success).toBe(false)
+    expect(CreateQuestionExtra.rollbackCost.parse('   ')).toBe('')
+    expect(CreateQuestionExtra.rollbackCost.parse(undefined)).toBeUndefined()
+    expect(Question.shape.rollbackCost.safeParse(null).success).toBe(true)
+  })
+  it('questionRules: yalnız warn ve reject; tek başına PATCH gövdesi olur', () => {
+    expect(UpdateAgentRequest.safeParse({ questionRules: 'reject' }).success).toBe(true)
+    expect(UpdateAgentRequest.safeParse({ questionRules: 'warn' }).success).toBe(true)
+    expect(UpdateAgentRequest.safeParse({ questionRules: 'off' }).success).toBe(false)
+    expect(AgentView.shape.questionRules.safeParse(undefined).success).toBe(true)
   })
 })
 

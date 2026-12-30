@@ -57,6 +57,8 @@ export const RecommendedInput = z
 
 /** `CreateQuestionInput`a eklenen isteğe bağlı alanlar (eksikse tek seçim; eski davranış aynen). */
 export const CreateQuestionExtra = {
+  /** spec-0042: geri dönüş maliyeti; kırpılınca boş kalan `null` saklanır. */
+  rollbackCost: z.string().trim().max(500).optional(),
   kind: QuestionKind.optional(),
   spec: QuestionTypeSpec.optional(),
   recommended: RecommendedInput.optional(),

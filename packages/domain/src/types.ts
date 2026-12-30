@@ -239,6 +239,11 @@ export interface QuestionAnswer {
   value?: TypedValue | undefined
 }
 
+/** spec-0042: soru kuralı ihlal kodları (sıra: `QUESTION_RULE_CODES`). */
+export type QuestionRuleCode = 'recommendation_missing' | 'source_missing' | 'rollback_missing' | 'options_missing' | 'question_multiple' | 'question_too_long'
+/** spec-0042: ajan başına kural kipi. */
+export type QuestionRules = 'warn' | 'reject'
+
 export interface Question extends BaseRecord {
   /**
    * `decided` = sunucudaki `converted` (cevaplanıp karara dönüşmüş; eşleme `QUESTION_STATUS_FROM_API`, §20.9 C-20);
@@ -260,6 +265,8 @@ export interface Question extends BaseRecord {
   /** Sunucu alanları (isteğe bağlı): ajanın serbest metin önerisi, kaynak, geri çekme gerekçesi, cevap sırası. */
   recommendation?: string | null
   source?: string | null
+  /** spec-0042: geri dönüş maliyeti. */
+  rollbackCost?: string | null
   withdrawnReason?: string | null
   answerSeq?: number
   /** WP-12: soru türü (eksikse `single`), türe özgü sınırlar, önerilen değer, tur başlığı, CEO taslağı, "cevabınla değiştirdim" kayıtları. */

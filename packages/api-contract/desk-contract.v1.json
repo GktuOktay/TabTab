@@ -1,5 +1,5 @@
 {
-  "contractVersion": "1.0",
+  "contractVersion": "1.1",
   "description": "TabTab desk contract. Versioning: adding a tool, an optional field or an error code is a minor version; removing or narrowing anything, or adding a required field, is a major version and needs a new file name. Tool errors: structuredContent may carry an optional retryAfterSeconds (integer, at least 1), present only on a quota refusal.",
   "mcpPath": "/mcp/desk",
   "restPaths": [
@@ -77,7 +77,13 @@
     "signature_source_git",
     "signature_source_pending",
     "daily_request_quota",
-    "daily_write_quota"
+    "daily_write_quota",
+    "recommendation_missing",
+    "source_missing",
+    "rollback_missing",
+    "options_missing",
+    "question_multiple",
+    "question_too_long"
   ],
   "tools": [
     {
@@ -252,6 +258,10 @@
           "source": {
             "type": "string",
             "maxLength": 200
+          },
+          "rollbackCost": {
+            "type": "string",
+            "maxLength": 500
           },
           "kind": {
             "type": "string",
@@ -8948,5 +8958,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "0151a7dca6a072cafd91dc61c6ae1dc38339b15feee5c0eb165eda6fda533c14"
+  "sha256": "150cab2177d86d376fec8f94d5ee0b926a84c3723b878b7f9d0dd5608851c993"
 }
