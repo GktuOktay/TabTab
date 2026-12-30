@@ -193,7 +193,7 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/issues/{id}:archive', tag: 'issues', summary: 'İşi arşivle', auth: 'C', ifMatch: true, ok: { 200: iss.Issue }, errors: [403] })
   add({ method: 'post', path: '/issues/{id}:set-parent', tag: 'issues', summary: 'Üst iş ata', auth: 'CA', ifMatch: true, body: iss.SetParentInput, ok: { 200: iss.Issue }, errors: [409] })
   add({ method: 'post', path: '/issues/{id}/relations', tag: 'issues', summary: 'İlişki ekle', auth: 'CA', body: iss.CreateRelationInput, ok: { 201: iss.IssueRelation }, errors: [409] })
-  add({ method: 'delete', path: '/issues/{id}/relations/{targetId}', tag: 'issues', summary: 'İlişki sil', auth: 'CA', params: z.object({ id: Ulid, targetId: Ulid }), ok: { 204: null }, errors: [404] })
+  add({ method: 'delete', path: '/issues/{id}/relations/{targetId}', tag: 'issues', summary: 'İlişki sil', auth: 'CA', params: z.object({ id: Ulid, targetId: Ulid }), ok: { 204: null }, errors: [404, 409] })
   add({ method: 'get', path: '/issues/{id}/activity', tag: 'issues', summary: 'Birleşik etkinlik akışı', auth: 'C', query: iss.ActivityQuery, ok: { 200: iss.ActivityPage }, errors: [404], description: 'Denetim günlüğü + yorumlar, yeniden eskiye: kim (CEO/ajan adı), hangi kanaldan (rest/mcp/job/cli), alan farkları (eski → yeni). İmleç sayfalama.' })
   add({ method: 'post', path: '/issues/{id}/comments', tag: 'issues', summary: 'İşe yorum', auth: 'CA', body: iss.CreateCommentInput, ok: { 201: iss.IssueComment } })
 

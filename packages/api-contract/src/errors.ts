@@ -49,6 +49,11 @@ export const RULE_VIOLATION_SUBCODES = [
   'signature_source_pending',
   'daily_request_quota',
   'daily_write_quota',
+  // spec-0043: bağımlılık kilidi ve görev alanları.
+  'dependency_open',
+  'cycle_in_dependency',
+  'dependency_protected',
+  'verify_cmd_protected',
   // spec-0042: soru kuralları; `422 validation_failed` ile gelir.
   'recommendation_missing',
   'source_missing',

@@ -10,7 +10,7 @@ import { checkManifest, generateManifest } from '../../src/cli/tools-manifest.js
 import type { ToolsManifest } from '../../src/cli/tools-manifest-diff.js'
 import { generateContract } from '../../src/mcp/contract.js'
 import { DESK_TOOL_NAMES } from '../../src/mcp/desk.js'
-import { mcpEnv, type McpEnv } from './env.js'
+import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from './env.js'
 
 // spec-0034 F1-T2: üretilen masa sözleşmesi, REST ucu ve `tools:manifest:check` denetimi.
 const api = (f: string): string => fileURLToPath(new URL(`../../../../packages/api-contract/${f}`, import.meta.url))
@@ -68,6 +68,38 @@ describe('spec-0042 AC-10: soru sözleşmesi', () => {
     expect([...t.inputSchema.required].sort()).toEqual(['idempotencyKey', 'projectId', 'title'])
     expect(Object.keys(t.outputSchema.properties)).toContain('warnings')
     expect([...t.outputSchema.required].sort()).toEqual(['id', 'key', 'status', 'version'])
+  })
+})
+
+describe('spec-0043: görev alanı sözleşmesi', () => {
+  type Schema = { type?: string; properties?: Record<string, Schema>; description?: string; required?: string[] }
+  const inputOf = (name: string): Schema => (JSON.parse(committed()) as { tools: Array<{ name: string; inputSchema: Schema }> }).tools.find((t) => t.name === name)!.inputSchema
+
+  it('task ayrıntısız nesnedir, açıklaması altı alanı sayar, isteğe bağlıdır', () => {
+    const tasks = [inputOf('create_issue').properties!.task!, inputOf('update_issue').properties!.patch!.properties!.task!]
+    for (const t of tasks) {
+      expect(t.type).toBe('object')
+      expect(t.properties ?? {}).toEqual({})
+      for (const f of ['taskCode', 'verifyCmd', 'fileOwnership', 'skillsRequired', 'checklist', 'deliverableRefs']) expect(t.description).toContain(f)
+    }
+    expect(inputOf('create_issue').required).not.toContain('task')
+  })
+
+  it('sunucu task alanını REST şemasıyla denetler (422, iş yazılmaz)', async () => {
+    m = await mcpEnv()
+    const p = await m.project('SR')
+    const a = await m.agent('claude-a', ALL_SCOPES)
+    const c = await m.client(a.token)
+    for (const task of [{ verifyCmd: 'a\nb' }, { taskCode: 'a'.repeat(33) }, { unknown: 1 }]) {
+      const r = await call(c, 'create_issue', { projectId: p.id, title: 'x', task, idempotencyKey: idem() })
+      expect([r.isError, r.s.code]).toEqual([true, 'validation_failed'])
+    }
+    expect((await call(c, 'list_issues')).s.total).toBe(0)
+    const made = await call(c, 'create_issue', { projectId: p.id, title: 'x', task: { verifyCmd: 'npm test' }, idempotencyKey: idem() })
+    expect(made.isError, JSON.stringify(made.s)).toBe(false)
+    const bad = await call(c, 'update_issue', { id: made.s.id, ifRowVersion: made.s.version, patch: { title: 'y', task: { verifyCmd: 'a\u202Eb' } } })
+    expect([bad.isError, bad.s.code]).toEqual([true, 'validation_failed'])
+    expect((await call(c, 'get_issue', { idOrKey: made.s.id })).s.version).toBe(made.s.version)
   })
 })
 

@@ -78,6 +78,10 @@
     "signature_source_pending",
     "daily_request_quota",
     "daily_write_quota",
+    "dependency_open",
+    "cycle_in_dependency",
+    "dependency_protected",
+    "verify_cmd_protected",
     "recommendation_missing",
     "source_missing",
     "rollback_missing",
@@ -1088,6 +1092,14 @@
             "type": "number",
             "minimum": 0,
             "maximum": 10000
+          },
+          "task": {
+            "description": "Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
           },
           "idempotencyKey": {
             "type": "string",
@@ -8618,6 +8630,14 @@
                   "before"
                 ],
                 "additionalProperties": false
+              },
+              "task": {
+                "description": "Fields: taskCode, verifyCmd, fileOwnership, skillsRequired, checklist, deliverableRefs.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
               }
             },
             "additionalProperties": false
@@ -8972,5 +8992,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "0f80a592035ca6dad04af2d32620cd198dfea6f6909916bdd6a01ec954131035"
+  "sha256": "d9ae4a365eee21b4f64182ea5224d4931029298a7e9cefbd6abfb6636c23deb6"
 }

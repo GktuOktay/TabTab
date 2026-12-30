@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blockRecord, canArchive, canRebind, canStart, changedFields, checkLabelName, planBulk, planCreateIssue, planModuleSet, planRelation, planSetParent, unsignedBound } from '../src/index.js'
-import type { Issue, Principal } from '../src/index.js'
+import { blockRecord, canArchive, canChangeVerifyCmd, canRebind, canRemoveRelation, canStart, changedFields, checkDependencyLock, cycleInDependency, isOpenDependency, planDependencyPair, checkLabelName, planBulk, planCreateIssue, planModuleSet, planRelation, planSetParent, unsignedBound } from '../src/index.js'
+import type { Issue, Principal, RelationType } from '../src/index.js'
 import { agent, CEO, mkIssue, mkSpec } from './fixtures.js'
 
 const unsigned = mkSpec({ id: 'spec-0004', key: 'spec-0004', status: 'awaiting_signature', links: { from: [], to: ['sri-1'] } })
@@ -180,5 +180,108 @@ describe('iş-spec bağı güncelleme kuralı', () => {
   it('alt işe zaten ulaşmayan bağ, iş daha yakına taşınırken engel sayılmaz', () => {
     const issues = [node('c', null, 'spec-0004'), ...chain('c', 6), node('x', 'z6')]
     expect(check(bot, issues, 'x', { parentId: 'z5' }, 3).ok).toBe(true)
+  })
+})
+
+describe('spec-0043 bağımlılık kilidi', () => {
+  const bot = agent('claude-a')
+  const open = { keys: ['SR-1'], hidden: 0 }
+  const none = { keys: [], hidden: 0 }
+  const lock = { ok: false, status: 409, code: 'rule_violation', sub: 'dependency_open' }
+
+  it.each([
+    ['backlog', 'doing'],
+    ['backlog', 'review'],
+    ['backlog', 'done'],
+    ['todo', 'doing'],
+    ['todo', 'review'],
+    ['todo', 'done'],
+    ['blocked', 'doing'],
+    ['canceled', 'done'],
+    ['done', 'doing'],
+    ['done', 'review'],
+  ] as const)('ajan başlangıcı reddedilir: %s -> %s', (from, to) => {
+    expect(checkDependencyLock(bot, from, to, open)).toMatchObject(lock)
+    expect(checkDependencyLock(bot, from, to, none).ok).toBe(true)
+    expect(checkDependencyLock(CEO, from, to, open).ok).toBe(true)
+  })
+
+  it.each([
+    ['backlog', 'backlog'],
+    ['backlog', 'todo'],
+    ['todo', 'blocked'],
+    ['todo', 'canceled'],
+    ['done', 'done'],
+    ['done', 'todo'],
+    ['doing', 'doing'],
+    ['doing', 'review'],
+    ['doing', 'done'],
+    ['review', 'doing'],
+    ['review', 'done'],
+  ] as const)('başlangıç sayılmaz: %s -> %s', (from, to) => {
+    expect(checkDependencyLock(bot, from, to, open).ok).toBe(true)
+  })
+
+  it('hedef yoksa kural çalışmaz', () => {
+    expect(checkDependencyLock(bot, 'todo', undefined, open).ok).toBe(true)
+  })
+
+  it('metin: görünen anahtarlar ve görünmeyenlerin sayısı', () => {
+    const reason = (keys: string[], hidden: number) => {
+      const r = checkDependencyLock(bot, 'todo', 'doing', { keys, hidden })
+      return r.ok ? '' : r.reason
+    }
+    expect(reason(['SR-1', 'SR-2'], 0)).toBe('The issue cannot be started until its dependencies are done. Open: SR-1, SR-2. Pick other work or ask the CEO.')
+    expect(reason(['SR-1'], 2)).toBe('The issue cannot be started until its dependencies are done. Open: SR-1. Not visible to you: 2. Pick other work or ask the CEO.')
+    expect(reason([], 3)).toBe('The issue cannot be started until its dependencies are done. Open dependencies not visible to you: 3. Pick other work or ask the CEO.')
+  })
+
+  it('açık bağımlılık yalnız done dışındaki durumdur', () => {
+    for (const s of ['backlog', 'blocked', 'todo', 'doing', 'review', 'canceled'] as const) expect(isOpenDependency(s), s).toBe(true)
+    expect(isOpenDependency('done')).toBe(false)
+  })
+
+  const rel = (...types: RelationType[]) => ({ relations: types.map((type) => ({ type, issueId: 'b' })) })
+  const cycle = { ok: false, status: 409, code: 'rule_violation', sub: 'cycle_in_dependency' }
+
+  it('çift durumları: ekle, atla, döngü, yerine geç', () => {
+    for (const type of ['blocked_by', 'blocks'] as const) {
+      const inverse = type === 'blocks' ? 'blocked_by' : 'blocks'
+      expect(planDependencyPair(rel(), 'b', type)).toEqual({ ok: true, action: 'add', replaces: [] })
+      expect(planDependencyPair(rel(type), 'b', type)).toEqual({ ok: true, action: 'exists', replaces: [] })
+      expect(planDependencyPair(rel(inverse), 'b', type)).toMatchObject(cycle)
+      expect(planDependencyPair(rel('relates', inverse), 'b', type)).toMatchObject(cycle)
+      expect(planDependencyPair(rel('relates'), 'b', type)).toEqual({ ok: true, action: 'replace', replaces: ['relates'] })
+      expect(planDependencyPair(rel('duplicate'), 'b', type)).toEqual({ ok: true, action: 'replace', replaces: ['duplicate'] })
+    }
+    expect(planDependencyPair({ relations: [{ type: 'blocks', issueId: 'c' }] }, 'b', 'blocked_by')).toMatchObject({ action: 'add' })
+  })
+
+  it('döngü metni anahtar taşımaz', () => {
+    expect(cycleInDependency()).toMatchObject({ ...cycle, reason: 'This relation would create a dependency cycle. Nothing was changed.' })
+  })
+
+  it('bağımlılık çiftini ajan kaldıramaz; CEO ve diğer ilişkiler serbest', () => {
+    const protectedDeny = { ok: false, status: 409, code: 'rule_violation', sub: 'dependency_protected', reason: 'Only the CEO can remove a dependency relation. Nothing was changed.' }
+    for (const type of ['blocks', 'blocked_by'] as const) {
+      expect(canRemoveRelation(bot, rel(type), 'b')).toMatchObject(protectedDeny)
+      expect(canRemoveRelation(CEO, rel(type), 'b').ok).toBe(true)
+    }
+    for (const type of ['relates', 'duplicate'] as const) expect(canRemoveRelation(bot, rel(type), 'b').ok).toBe(true)
+    expect(canRemoveRelation(bot, rel('blocks'), 'c').ok).toBe(true)
+  })
+
+  it('dolu verifyCmd: açan ajan ve CEO değiştirir; başka ajan değiştiremez ve temizleyemez', () => {
+    const me = 'claude-a'
+    const deny = { ok: false, status: 409, code: 'rule_violation', sub: 'verify_cmd_protected' }
+    for (const next of ['npm run x', null]) {
+      expect(canChangeVerifyCmd(bot, 'other', 'npm test', next)).toMatchObject(deny)
+      expect(canChangeVerifyCmd(bot, null, 'npm test', next)).toMatchObject(deny)
+      expect(canChangeVerifyCmd(bot, me, 'npm test', next).ok).toBe(true)
+      expect(canChangeVerifyCmd(CEO, 'other', 'npm test', next).ok).toBe(true)
+    }
+    expect(canChangeVerifyCmd(bot, 'other', 'npm test', 'npm test').ok).toBe(true)
+    expect(canChangeVerifyCmd(bot, 'other', 'npm test', undefined).ok).toBe(true)
+    expect(canChangeVerifyCmd(bot, 'other', undefined, 'npm test').ok).toBe(true)
   })
 })

@@ -34,6 +34,34 @@ export const ActivityPage = z.strictObject({ items: z.array(ActivityEntry), next
 export const IssueRef = z.strictObject({ kind: z.enum(['spec', 'question', 'decision', 'delivery', 'doc']), id: z.string(), label: z.string() }).openapi('IssueRef')
 export const IssueAttachment = z.strictObject({ id: z.string(), name: z.string(), size: z.string(), at: z.string() }).openapi('IssueAttachment')
 
+/* ---------- spec-0043: görev alanları ---------- */
+
+/** Tek satır: denetim, yön ve görünmez karakter ile satır ayırıcı yok. */
+const NOT_ONE_LINE = /[\p{Cc}\p{Cf}\u2028\u2029]/u
+const listItem = (max: number) => z.string().min(1).max(max)
+const taskFields = {
+  taskCode: z.string().min(1).max(32),
+  verifyCmd: z.string().min(1).max(500).refine((v) => !NOT_ONE_LINE.test(v), { message: 'tek satır; denetim ve yön karakteri yok' }).openapi({ description: 'Tek satır. TabTab çalıştırmaz.' }),
+  fileOwnership: z.array(listItem(300)).max(100),
+  skillsRequired: z.array(listItem(100)).max(30),
+  checklist: z.array(z.strictObject({ kind: z.enum(['dor', 'dod']), text: listItem(300), done: z.boolean() })).max(50),
+  deliverableRefs: z.array(listItem(500)).max(50),
+}
+export const IssueTask = z.strictObject(taskFields).partial().openapi('IssueTask')
+/** Gönderilen alt alan bütünüyle değişir, gönderilmeyen kalır; `null` ya da boş dizi temizler. */
+export const IssueTaskInput = z
+  .strictObject({
+    taskCode: taskFields.taskCode.nullable(),
+    verifyCmd: taskFields.verifyCmd.nullable(),
+    fileOwnership: taskFields.fileOwnership.nullable(),
+    skillsRequired: taskFields.skillsRequired.nullable(),
+    checklist: taskFields.checklist.nullable(),
+    deliverableRefs: taskFields.deliverableRefs.nullable(),
+  })
+  .partial()
+  .openapi('IssueTaskInput')
+export const OpenDependencies = z.strictObject({ keys: z.array(z.string()), hidden: z.number().int().min(0) }).openapi('OpenDependencies')
+
 /** `status` her zaman `issue_state.slug`, `stateId` ayrı (§20.9). */
 export const Issue = z
   .strictObject({
@@ -70,11 +98,15 @@ export const Issue = z
     sortKey: z.string().optional(),
     /** Yorum sayısı (SQL sayımı; liste satırında yorumlar yokken kartta gösterilir). */
     commentCount: z.number().int().min(0).optional(),
+    /** spec-0043: açık bağımlılıklar; müşteri görünümünde yok. */
+    openDependencies: OpenDependencies.optional(),
+    /** spec-0043: yalnız ayrıntıda; müşteri görünümünde yok. */
+    task: IssueTask.optional(),
   })
   .openapi('Issue')
 
 /** Liste satırı: ağır alanlar (açıklama, ilişki, yorum, etkinlik, ek, ref) yok. */
-export const IssueSummary = Issue.omit({ description: true, relations: true, refs: true, attachments: true, comments: true, activity: true }).openapi('IssueSummary')
+export const IssueSummary = Issue.omit({ description: true, relations: true, refs: true, attachments: true, comments: true, activity: true, task: true }).openapi('IssueSummary')
 
 /* ---------- istekler ---------- */
 
@@ -112,6 +144,7 @@ export const CreateIssueInput = z
     estimate: issueFields.estimate.optional(),
     /** Yalnız CEO için kabul edilir (§20.7). */
     visibility: Visibility.optional(),
+    task: IssueTaskInput.optional(),
   })
   .openapi('CreateIssueInput')
 
@@ -137,6 +170,7 @@ export const IssuePatch = z
     stateId: z.string().min(1),
     /** Kanban yerleşimi: kartın hemen üstündeki / altındaki komşu iş (null = ucu). Sunucu `sortKey`'i üretir. */
     position: z.strictObject({ after: Ulid.nullable(), before: Ulid.nullable() }),
+    task: IssueTaskInput,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: 'en az bir alan' })
@@ -206,6 +240,8 @@ export const ListIssuesQuery = PageQuery.extend({
   'f.parent': Ulid.optional(),
   'f.root': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   'f.cond': IssueConditions.optional(),
+  /** spec-0043: açık bağımlılığı olanlar; müşteri görünümünde yok sayılır. */
+  'f.locked': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   sort: IssueSort.optional(),
   archived: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 }).openapi('ListIssuesQuery')
