@@ -31,6 +31,21 @@ interface GitRow {
   webhook_secret: string | null
 }
 
+interface LimitRow {
+  id: string
+  requests: unknown
+  writes: unknown
+}
+interface UsageRow {
+  agent_id: string
+  day: string
+  requests: unknown
+  writes: unknown
+}
+
+/** Bozuk veritabanından gelen, sütun kuralına uymayan değer yok sayılır: aday dosyadaki CHECK geri yüklemeyi durdurmasın. */
+const intIn = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max
+
 /** null = o tür okunamadı: kanıt yok. */
 export interface OldAccess {
   tokens: Map<string, OldToken> | null
@@ -46,6 +61,9 @@ export interface OldAccess {
   policies: Map<string, PolicyMode> | null
   /** Spec imza kaynağı `git` olan projeler (spec-0046 REQ-11). */
   gitSignedProjects: Set<string> | null
+  /** ajan kimliği → günlük sınırlar (spec-0041 REQ-14) */
+  limits: Map<string, LimitRow> | null
+  usage: UsageRow[] | null
 }
 
 /**
@@ -64,6 +82,9 @@ export function readOldAccess(conn: Database.Database | null): OldAccess {
   const policies = read<{ scope: string; kind: string; mode: PolicyMode }>('SELECT scope, kind, mode FROM approval_policy')
   const gitSigned = read<{ id: string }>("SELECT id FROM project WHERE spec_signature_source = 'git'")
   return {
+    // Ayrı sorgular: eski şemada yoklar; `agents` sorgusuna eklenirse duraklatma bilgisi de kaybolur.
+    limits: byId(read<LimitRow>('SELECT id, daily_request_limit AS requests, daily_write_limit AS writes FROM agent'), (r) => r),
+    usage: read<UsageRow>('SELECT agent_id, day, requests, writes FROM agent_usage_day'),
     gitSignedProjects: gitSigned ? new Set(gitSigned.map((p) => p.id)) : null,
     tokens: byId(read<OldToken>('SELECT id, token_hash, revoked_at, revoked_reason, paused_at, paused_reason FROM agent_token'), (r) => r),
     agents: byId(read<{ id: string; paused_at: string | null }>('SELECT id, paused_at FROM agent'), (r) => r.paused_at),
@@ -97,6 +118,8 @@ export interface AccessSummary {
   rulesUnverified: boolean
   /** Spec imza kaynağı `git`ten `tabtab`a dönen proje sayısı (spec-0046 REQ-11). */
   specSourcesReset: number
+  /** Şu anki günlük sınırlar okunamadı; yedekteki sınırlar uygulandı (spec-0041 REQ-14). */
+  limitsUnverified: boolean
 }
 
 /** Aday veritabanında uygular; çağıran işlem açmıştır (`restore` denetim kaydıyla aynı işlem). */
@@ -200,5 +223,24 @@ export async function applyAccess(adb: AsyncDb, old: OldAccess, o: { verified: b
     specSourcesReset += await run("UPDATE project SET spec_signature_source = 'tabtab' WHERE id = ?", id)
   }
 
-  return { specSourcesReset, verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, rulesUnverified: !(o.verified && old.policies !== null) }
+  // Günlük sınırlarda sıkı olan (boş en gevşek), bugünün sayaçlarında büyük olan kalır. Yalnız geri yüklenen veritabanındaki ajanlar.
+  const agents = new Set((await all<{ id: string }>('SELECT id FROM agent')).map((a) => a.id))
+  for (const id of agents) {
+    const was = old.limits?.get(id)
+    if (intIn(was?.requests, 1, 1_000_000)) await run('UPDATE agent SET daily_request_limit = ? WHERE id = ? AND (daily_request_limit IS NULL OR daily_request_limit > ?)', was.requests, id, was.requests)
+    if (intIn(was?.writes, 1, 1_000_000)) await run('UPDATE agent SET daily_write_limit = ? WHERE id = ? AND (daily_write_limit IS NULL OR daily_write_limit > ?)', was.writes, id, was.writes)
+  }
+  const today = now.slice(0, 10)
+  for (const u of old.usage ?? []) {
+    if (u.day !== today || !agents.has(u.agent_id) || !intIn(u.requests, 0, Number.MAX_SAFE_INTEGER) || !intIn(u.writes, 0, Number.MAX_SAFE_INTEGER)) continue
+    await run(
+      'INSERT INTO agent_usage_day (agent_id, day, requests, writes) VALUES (?, ?, ?, ?) ON CONFLICT (agent_id, day) DO UPDATE SET requests = CASE WHEN excluded.requests > agent_usage_day.requests THEN excluded.requests ELSE agent_usage_day.requests END, writes = CASE WHEN excluded.writes > agent_usage_day.writes THEN excluded.writes ELSE agent_usage_day.writes END',
+      u.agent_id,
+      u.day,
+      u.requests,
+      u.writes,
+    )
+  }
+
+  return { limitsUnverified: old.limits === null, specSourcesReset, verified: o.verified, sessionsClosed, ...tokens, passkeysUnverified, passwordState, passwordSource, recoveryState, webhooksCleared, rulesKept, rulesUnverified: !(o.verified && old.policies !== null) }
 }
