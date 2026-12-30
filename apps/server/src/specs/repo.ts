@@ -15,6 +15,9 @@ const SCOLS = { project: 's.project_id', visibility: 's.visibility' }
 const ACOLS = { project: 'a.project_id', visibility: 'a.visibility' }
 const SPEC_SELECT = 'SELECT s.*, (SELECT p.spec_signature_source FROM project p WHERE p.id = s.project_id) AS signature_source FROM spec s'
 
+/** spec-0046 REQ-7: imzası git'te atılan projenin spec'i TabTab imzası beklemez. */
+export const awaitsTabtabSql = (projectCol: string): string => `NOT EXISTS (SELECT 1 FROM project gp WHERE gp.id = ${projectCol} AND gp.spec_signature_source = 'git')`
+
 export type GateKey = 'spec-critic' | 'appsec' | 'architecture-board'
 export type SpecStatusDb = 'draft' | 'review' | 'awaiting_signature' | 'signed' | 'changes_requested' | 'rejected'
 
@@ -195,7 +198,7 @@ export class SpecRepo {
     return (await this.db.get(`${SPEC_SELECT} WHERE s.id = ?`, [id]) as SpecRow | undefined) ?? null
   }
 
-  async listSpecs(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecRow>> {
+  async listSpecs(scope: Scope, f: ListExtras & { projects?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; signatureSource?: SignatureSource | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecRow>> {
     const w = scope.where(SCOLS)
     // ADR-0009: rapora taşınmış (yönlendirilen) spec listede görünmez; eski adres yine açılır.
     const sql = [w.sql, "NOT EXISTS (SELECT 1 FROM record_redirect rr WHERE rr.from_type = 'spec' AND rr.from_id = s.id)"]
@@ -212,10 +215,14 @@ export class SpecRepo {
       sql.push(`s.lane IN (${placeholders(f.lane.length)})`)
       params.push(...f.lane)
     }
+    if (f.signatureSource) {
+      sql.push('(SELECT p.spec_signature_source FROM project p WHERE p.id = s.project_id) = ?')
+      params.push(f.signatureSource)
+    }
     if (f.openFindings) sql.push('EXISTS (SELECT 1 FROM spec_finding sf WHERE sf.spec_id = s.id AND sf.open = 1)')
     addExtras(sql, params, f, { search: ['s.key', 's.title'], date: 's.updated_at' })
     const keys = orderOf(f.sort, SSORT, [{ expr: 's.updated_at', dir: 'desc' }])
-    return await runPageAsync<SpecRow>({ db: this.db, select: 'SELECT s.* FROM spec s', idExpr: 's.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as SpecRow[] })
+    return await runPageAsync<SpecRow>({ db: this.db, select: 'SELECT s.*, sp.spec_signature_source AS signature_source FROM spec s JOIN project sp ON sp.id = s.project_id', idExpr: 's.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor: f.cursor, limit: f.limit, map: (r) => r as unknown as SpecRow[] })
   }
 
   async insertSpec(r: SpecRow): Promise<void> {

@@ -88,7 +88,7 @@ describe('domain tip eşitliği', () => {
 
   // §20.9: spec `version` -> `versionN` + `versionLabel`; imza `version` -> `versionN` + doğrulama alanları.
   it('Spec farkları', () => {
-    type Keys = 'rowVersion' | 'versionN' | 'versionLabel' | 'bodyHash' | 'versions' | 'signature' | 'signatureHistory'
+    type Keys = 'rowVersion' | 'versionN' | 'versionLabel' | 'bodyHash' | 'versions' | 'signature' | 'signatureHistory' | 'signatureSource' // spec-0046: yalnız yanıtta
     type DKeys = 'links' | 'version' | 'versions' | 'signature' | 'signatureHistory'
     expectTypeOf<Sans<I<typeof C.Spec>, Keys>>().toEqualTypeOf<Sans<D.Spec, DKeys>>()
     expectTypeOf<I<typeof C.Spec>['versionN']>().toEqualTypeOf<number>()

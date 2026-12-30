@@ -23,6 +23,7 @@ import {
   signChallenge,
   type GateName,
   type Principal,
+  type SignatureSource,
   type Spec as DSpec,
 } from '@tabtab/domain'
 import { effectivePolicyModeAsync } from '../approvals/policy.js'
@@ -58,6 +59,8 @@ const ceoSession = (p: Principal): string => {
   return p.sessionId
 }
 
+export const signedInGit = (): AppError => ruleViolation('signature_source_git', "Bu projede spec imzası git'te atılır.")
+
 export interface SignResult {
   row: SpecRow
   signature: SignatureView
@@ -86,6 +89,7 @@ export class SpecService {
     const row = await this.specs.specByRef(sys, ref)
     if (!row) throw notFound()
     await guardProjectWriteAsync(this.repo, row.project_id) // arşivli projede nonce üretilmeden 409 (K-2)
+    if (row.signature_source === 'git') throw signedInGit()
     const agg = await loadAggAsync(this.specs, row)
     const bodyHash = agg.ver.body_hash
     const r = canSign(toDomain(agg), { kind: 'ceo', sessionId: '', customerView: false }, { assertion: true, expectedVersion: String(versionN), expectedBodyHash: versionN === row.current_version ? bodyHash : '' })
@@ -95,11 +99,13 @@ export class SpecService {
 
   /* ===================== okuma ===================== */
 
-  private view(p: Principal, row: SpecRow, scope: Scope = Scope.of(p)): Promise<SpecView> {
-    return mapSpec(this.specs, this.repo, scope, row)
+  private async view(p: Principal, row: SpecRow, scope: Scope = Scope.of(p)): Promise<SpecView & { signatureSource?: SignatureSource }> {
+    const v = await mapSpec(this.specs, this.repo, scope, row)
+    return p.kind === 'ceo' ? { ...v, signatureSource: row.signature_source ?? 'tabtab' } : v
   }
 
-  async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
+  async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; signatureSource?: SignatureSource | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
+    if (q.signatureSource && p.kind !== 'ceo') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only the CEO can perform this action.')
     assertCursorShape(q.cursor, orderLen(q.sort, SSORT))
     const { scope, ids } = await namedScopeAsync(this.repo, p, q.project)
     const page = await this.specs.listSpecs(scope, { ...q, projects: ids })
@@ -215,6 +221,8 @@ export class SpecService {
     const { specs, repo } = this
     if (!needsSignApproval({ id: spec.id }, await pendingSignApprovals(specs, spec.id))) return null
     const project = (await repo.projectByRef(sys, spec.project_id))!
+    // spec-0046 REQ-6: kartın açıldığı tek yer; git kipinde hiçbir yoldan kart açılmaz.
+    if (project.spec_signature_source === 'git') return null
     const now = clock.nowIso()
     const n = await nextCounterAsync(this.d.db, spec.project_id, 'approval')
     const row: ApprovalRow = {
@@ -490,6 +498,7 @@ export class SpecService {
       const cur = await specs.specByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
       await guardProjectWriteAsync(repo, cur.project_id)
+      if (cur.signature_source === 'git') throw signedInGit()
       if (match) assertMatch(match, cur)
       const agg = await loadAggAsync(specs, cur)
       unwrap(canSign(toDomain(agg), ctx.principal, { assertion: true, expectedVersion: String(input.versionN), expectedBodyHash: input.bodyHash }))

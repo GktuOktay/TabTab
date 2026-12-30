@@ -172,10 +172,12 @@ export const SignBind = z.union([
   z.strictObject({ decision: z.enum(['approved', 'rejected']) }),
   /** WP-14: onay politikası değişikliği (`inherit` = proje geçersiz kılmasını kaldır). */
   z.strictObject({ policyMode: z.enum(['webauthn', 'session', 'auto', 'inherit']) }),
+  /** spec-0046: imza kaynağının hedef değeri. */
+  z.strictObject({ signatureSource: z.enum(['tabtab', 'git']) }),
 ])
 export const SignOptionsRequest = z
   .strictObject({
-    subjectType: z.enum(['spec', 'approval', 'decision', 'credential', 'token', 'policy']),
+    subjectType: z.enum(['spec', 'approval', 'decision', 'credential', 'token', 'policy', 'signature_source']),
     subjectId: z.string().min(1).max(128),
     versionN: z.number().int().min(1).optional(),
     bind: SignBind.optional(),

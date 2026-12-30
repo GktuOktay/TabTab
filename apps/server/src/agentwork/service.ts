@@ -1,3 +1,4 @@
+import { awaitsTabtabSql } from '../specs/repo.js'
 import { agentWorkStatus, canStart, claimRefusal, clampTtl, leaseExpiresAt, orderAvailable, tokenState, CLAIM_MAX_ACTIVE_DEFAULT, CLAIM_TTL_DEFAULT_S, type Principal } from '@tabtab/domain'
 import type { AgentDeskItem, AgentWorkSettings, IssueClaim } from '@tabtab/api-contract'
 import type { z } from 'zod'
@@ -122,7 +123,7 @@ export class AgentWorkService {
       const waiting: DeskItem['waiting'] = [
         ...((await db.all(`SELECT id, key, project_id, title FROM question WHERE status = 'open' AND asked_by = ? AND archived_at IS NULL AND ${notArchivedSql('project_id')} ORDER BY created_at`, [a.id])) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'question' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
         ...((await db.all(`SELECT id, key, project_id, title FROM approval WHERE status = 'pending' AND requested_by = ? AND ${notArchivedSql('project_id')} ORDER BY created_at`, [a.id])) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'approval' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
-        ...((await db.all(`SELECT id, key, project_id, title FROM spec WHERE status = 'awaiting_signature' AND created_by = ? AND archived_at IS NULL AND ${notArchivedSql('project_id')} ORDER BY created_at`, [a.id])) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'signature' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
+        ...((await db.all(`SELECT id, key, project_id, title FROM spec WHERE status = 'awaiting_signature' AND created_by = ? AND archived_at IS NULL AND ${awaitsTabtabSql('spec.project_id')} AND ${notArchivedSql('project_id')} ORDER BY created_at`, [a.id])) as Array<{ id: string; key: string; project_id: string; title: string }>).map((r) => ({ kind: 'signature' as const, id: r.id, key: r.key, projectId: r.project_id, untrusted: { title: r.title } })),
       ]
       const lastUsed = tokens.map((t) => t.last_used_at).filter((x): x is string => x !== null).sort().pop() ?? null
       const lastClaim = ((await db.get('SELECT CASE WHEN MAX(heartbeat_at) < COALESCE(MAX(released_at), \'\') THEN COALESCE(MAX(released_at), \'\') ELSE MAX(heartbeat_at) END AS at FROM issue_claim WHERE agent_id = ?', [a.id])) as { at: string | null }).at || null

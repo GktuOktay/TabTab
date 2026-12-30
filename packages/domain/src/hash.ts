@@ -95,6 +95,11 @@ export function policyChallenge(i: { scope: string; kind: string; mode: string; 
   return challengeBytes('tabtab-policy-v1', [i.scope, i.kind, i.mode, i.nonce])
 }
 
+/** İmza kaynağı değişikliği (spec-0046): çözümlenmiş proje kimliği, güncel değer, hedef değer. */
+export function signatureSourceChallenge(i: { projectId: string; from: string; to: string; nonce: string }): Uint8Array {
+  return challengeBytes('tabtab-signature-source-v1', [i.projectId, i.from, i.to, i.nonce])
+}
+
 /** Denetim zinciri: `sha256_hex(prev_hash ‖ canonical_json(olay))` (§6.1; birleştirme ayraçsız, ilk satırda prev = 64 sıfır). */
 export const GENESIS_HASH = '0'.repeat(64)
 export function auditHash(prevHash: string, event: unknown): string {

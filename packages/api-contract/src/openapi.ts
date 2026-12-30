@@ -229,6 +229,8 @@ export function buildRegistry(): OpenAPIRegistry {
   add({ method: 'post', path: '/specs/{id}/sign', tag: 'specs', summary: 'Spec imzala', auth: 'CW', ifMatch: true, body: spc.SignSpecInput, ok: { 200: spc.SignSpecResponse }, errors: [403, 409] })
   add({ method: 'post', path: '/specs/{id}:request-change', tag: 'specs', summary: 'Değişiklik iste', auth: 'C', ifMatch: true, body: spc.RequestChangeInput, ok: { 200: spc.Spec }, errors: [403, 409] })
   add({ method: 'post', path: '/specs/{id}:reject', tag: 'specs', summary: 'Spec\'i kalıcı reddet', auth: 'C', ifMatch: true, body: spc.RejectSpecInput, ok: { 200: spc.Spec }, errors: [403, 409] })
+  add({ method: 'get', path: '/projects/{id}/signature-source', tag: 'specs', summary: 'İmza kaynağı', auth: 'C', ok: { 200: spc.SignatureSourceState }, errors: [403, 404] })
+  add({ method: 'put', path: '/projects/{id}/signature-source', tag: 'specs', summary: 'İmza kaynağını değiştir', auth: 'CW', body: spc.SetSignatureSourceInput, ok: { 200: spc.SignatureSourceState }, errors: [403, 404, 409, 422], description: 'Yalnız CEO. `spec_sign` politikası `webauthn` ise passkey ister (`/sign/options` subjectType `signature_source`). Aynı değer olay üretmez.' })
   add({ method: 'get', path: '/specs/{id}/signatures', tag: 'specs', summary: 'İmza geçmişi', auth: 'C', ok: { 200: z.array(spc.SignatureHistoryItem) } })
 
   /* ---------- onay, beklenen, bildirim, denetim ---------- */

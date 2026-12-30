@@ -37,6 +37,13 @@ export const RevokedSignatureView = SpecSignatureView.extend({ revokedAt: IsoDat
 
 export const SpecVersionSummary = z.strictObject({ n: z.number().int().min(1), label: z.string(), at: IsoDateTime, summary: z.string() }).openapi('SpecVersionSummary')
 
+/** spec-0046: imza TabTab'da mı atılır, git'te mi. */
+export const SignatureSource = z.enum(['tabtab', 'git'])
+export const SignatureSourceState = z
+  .strictObject({ source: SignatureSource, pendingApprovals: z.number().int().min(0), awaitingSpecs: z.number().int().min(0), affectedIssues: z.number().int().min(0) })
+  .openapi('SignatureSourceState')
+export const SetSignatureSourceInput = z.strictObject({ source: SignatureSource, nonce: Nonce.optional(), assertion: AssertionResponse.optional() }).openapi('SetSignatureSourceInput')
+
 export const Spec = z
   .strictObject({
     ...baseShape,
@@ -53,6 +60,8 @@ export const Spec = z
     versions: z.array(SpecVersionSummary),
     comments: z.array(Comment),
     author: Actor.optional(),
+    /** Projenin imza kaynağı; yalnız CEO oturumuna döner. */
+    signatureSource: SignatureSource.optional(),
     authorTokenId: Ulid.nullable().optional(),
     gateTokens: z.partialRecord(GateName, Ulid).optional(),
     decisionId: Ulid.nullable().optional(),
@@ -136,6 +145,8 @@ export const ListSpecsQuery = PageQuery.extend({
   'f.lane': CsvList.pipe(z.array(z.enum(['0', '1', '2', '3']))).optional(),
   /** WP-18: metin arama, `updated_at` aralığı, yalnız açık bulgusu olanlar. */
   ...ListSearch,
+  /** Projenin imza kaynağına göre süzer; yalnız CEO oturumu. */
+  signatureSource: SignatureSource.optional(),
   'f.openFindings': z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   sort: sortOf(SPEC_SORT_KEYS).optional(),
 }).openapi('ListSpecsQuery')

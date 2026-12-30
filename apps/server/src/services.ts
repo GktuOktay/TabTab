@@ -59,6 +59,7 @@ import { CommentService, DecisionService, QuestionService } from './questions/se
 import { QuestionRepo } from './questions/repo.js'
 import { SpecRepo } from './specs/repo.js'
 import { SpecService } from './specs/service.js'
+import { SignatureSourceService } from './specs/source.js'
 import { IssueService } from './work/issues.js'
 import { ProjectService } from './work/projects.js'
 import { WorkRepo } from './work/repo.js'
@@ -88,6 +89,8 @@ export interface Services {
   decisions: DecisionService
   comments: CommentService
   specs: SpecService
+  /** spec-0046: projenin imza kaynağı */
+  signatureSource: SignatureSourceService
   approvals: ApprovalService
   policies: PolicyService
   misc: MiscService
@@ -214,6 +217,7 @@ export function createServices(d: ServicesDeps): Services {
     decisions: new DecisionService(core),
     comments: new CommentService(core),
     specs,
+    signatureSource: new SignatureSourceService(core, specs),
     approvals,
     policies,
     misc,

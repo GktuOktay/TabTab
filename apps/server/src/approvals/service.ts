@@ -15,7 +15,7 @@ import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, mustProjectAsync } from '../work/common.js'
 import { ASORT, type ApprovalRow, type SpecRow } from '../specs/repo.js'
 import { loadAggAsync, toDomain } from '../specs/model.js'
-import type { SpecService } from '../specs/service.js'
+import { signedInGit, type SpecService } from '../specs/service.js'
 import { mapApproval } from './mappers.js'
 import type { PolicyService } from './policy.js'
 
@@ -190,6 +190,7 @@ export class ApprovalService {
     await guardProjectWriteAsync(repo, cur.project_id) // nonce/passkey doğrulamasından önce (K-2)
     assertMatch(match, cur)
     const spec = cur.spec_id ? await specs.rawSpec(cur.spec_id) : null
+    if (cur.type === 'imza' && spec?.signature_source === 'git') throw signedInGit() // karar yönü ne olursa olsun (REQ-6)
     const dspec = spec ? toDomain(await loadAggAsync(specs, spec)) : undefined
     // ADR-0008: CEO oturumu yeter (`session`); passkey yalnız politika kipi `webauthn` ise şart (domain `webauthn_required` ile reddeder).
     const needPasskey = cur.auth_mode === 'webauthn'
