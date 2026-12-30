@@ -66,6 +66,9 @@ describe('T-22 yaşam döngüsü: soru → karar → spec → imza → işler �
     expect(() => w.env.db.prepare("UPDATE issue SET status='doing' WHERE id = ?").run(bl.id)).toThrow() // TR-6
 
     // 4) Gönder, kapılar, imza (K-5): bağlı işler önceki durumlarına döner.
+    // spec-0043 AC-5: açık bağımlılık imzanın `doing`'e döndürmesini engellemez.
+    const prior = body(await mk('backlog'))
+    expect((await w.ceo('POST', `/issues/${dg.id}/relations`, { body: { targetId: prior.id, type: 'blocked_by' } })).statusCode).toBe(201)
     expect((await w.ceoMatch('POST', `/specs/${spec.id}:submit`, (await w.getSpec(spec.id)).etag)).statusCode).toBe(200)
     expect((await w.gate(critic, spec.id, 'spec-critic')).statusCode).toBe(200)
     expect((await w.getSpec(spec.id)).spec.status).toBe('review')
@@ -76,6 +79,7 @@ describe('T-22 yaşam döngüsü: soru → karar → spec → imza → işler �
     expect(issueRow(td.id)).toEqual({ status: 'todo', b: null, p: null })
     expect(issueRow(dg.id)).toEqual({ status: 'doing', b: null, p: null })
     expect(issueRow(bl.id).status).toBe('backlog')
+    expect(body(await w.ceo('GET', `/issues/${dg.id}`)).openDependencies).toEqual({ keys: [prior.key], hidden: 0 })
     const moved = await asker.req('POST', `/issues/${bl.id}:move`, { body: { status: 'doing' }, headers: { 'if-match': etagOf(await w.ceo('GET', `/issues/${bl.id}`)) } })
     expect(moved.statusCode, moved.body).toBe(200)
 

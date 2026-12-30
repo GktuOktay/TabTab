@@ -22,6 +22,20 @@ describe('mapState', () => {
 })
 
 describe('Plane aktarımı', () => {
+  it('spec-0043 AC-7: döngü kapatan bağımlılık yazılmaz, raporda uyarı vardır, doğrulama eksik saymaz', async () => {
+    w = await b3Env()
+    const d = planeDump()
+    const issues = d.projects[0]!.issues!
+    const of = (id: string) => issues.find((i) => i.id === id)!
+    of('i52').relations = { ...of('i52').relations, blocking: ['i54'] }
+    of('i54').relations = { ...of('i54').relations, blocking: ['i51'] }
+    const r = await run(d)
+    expect(r.warnings.filter((x) => x.includes('döngü'))).toHaveLength(1)
+    expect(w.count('issue_relation', "type = 'blocked_by'")).toBe(2)
+    const v = await asSystem(() => verifyPlane(w.env.adb, d, OPTS))
+    expect(v.checks.find((c) => c.name === 'ilişki')).toMatchObject({ ok: true })
+  })
+
   it('proje, durum, etiket, cycle, modül, iş, alt iş, ilişki, yorum taşınır; anahtar, zaman, atanan, sayaç korunur', async () => {
     w = await b3Env()
     const r = await run()

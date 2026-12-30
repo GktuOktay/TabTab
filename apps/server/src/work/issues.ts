@@ -5,6 +5,13 @@ import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelat
 import {
   AGENCY_GATE_AGENT_ID,
   canArchive,
+  canChangeVerifyCmd,
+  canRemoveRelation,
+  checkDependencyLock,
+  cycleInDependency,
+  planDependencyPair,
+  START_TARGETS,
+  STARTED_STATUSES,
   canRebind,
   changedFields,
   planModuleSet,
@@ -21,6 +28,8 @@ import {
   unsignedBound,
   type Issue,
   type IssueStatus,
+  type OpenDependencies,
+  type IssueTask,
   type Principal,
   type RelationType,
 } from '@tabtab/domain'
@@ -32,7 +41,7 @@ import type { AsyncTx, Written, WriteCtx } from '../core/tx.js'
 import { nextCounterAsync } from '../core/rowops.js'
 import { AppError } from '../http/problem.js'
 import { actorLabel, auditDiff, guardProjectWriteAsync, visibilityFor, mustProjectAsync, type WorkDeps } from './common.js'
-import { IssueMapper, mapComment } from './mappers.js'
+import { IssueMapper, mapComment, mergeTask, readTask } from './mappers.js'
 import type { IssueFilter, IssueSortKey, WorkRepo } from './repo.js'
 import type { AuditFeedRow, IssueRow, SpecInfo, StateRow } from './rows.js'
 import { loadWorldAsync, nodeOf, type Node } from './world.js'
@@ -43,6 +52,8 @@ import { loadWorldAsync, nodeOf, type Node } from './world.js'
 
 type CreateInput = z.infer<typeof CreateIssueInput>
 type PatchInput = z.infer<typeof IssuePatch>
+/** `addDependsOn` yalnız servis girdisidir (MCP `update_issue`); REST `IssuePatch` kabul etmez. */
+type ServicePatch = PatchInput & { addDependsOn?: string[] | undefined }
 type IssueView = Awaited<ReturnType<IssueMapper['detail']>>
 
 const GATE_CREATE_FIELDS = new Set(['projectId', 'title', 'body', 'priority'])
@@ -67,6 +78,7 @@ interface Fields {
   specRef: string | null
   stateId: string
   sortKey: string
+  task: IssueTask | undefined
 }
 
 const sorted = (a: readonly string[]): string[] => [...new Set(a)].sort()
@@ -116,6 +128,7 @@ export class IssueService {
     from?: string | undefined
     to?: string | undefined
     overdue?: boolean | undefined
+    locked?: boolean | undefined
     root?: boolean | undefined
     parent?: string | undefined
     cond?: IssueFilter['cond']
@@ -227,6 +240,7 @@ export class IssueService {
       const w = await loadWorldAsync(repo, draft)
       const plan = planCreateIssue(w.issue, wantedSlug, w)
       const state = plan.status === wantedSlug ? wantedState! : (await repo.stateBySlug(project.id, plan.status))!
+      const task = input.task ? mergeTask(undefined, input.task) : undefined
       const now = clock.nowIso()
       const row: IssueRow = {
         id,
@@ -256,6 +270,7 @@ export class IssueService {
         blocked_by_spec_id: plan.blockedBySpecId,
         blocked_prev_status: plan.blockedPrevStatus,
         sort_key: midKey(await repo.maxSortKey(project.id, state.id), ''),
+        task_json: task ? JSON.stringify(task) : null,
       }
       await repo.insertIssue(row)
       await repo.setIssueLabels(id, refs.labels)
@@ -267,7 +282,7 @@ export class IssueService {
         action: 'createIssue',
         recordType: 'issue',
         recordId: id,
-        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body) }),
+        ...auditDiff(null, { key: row.key, projectId: project.id, title: row.title, status: row.status, priority: row.priority, assignee: row.assignee, cycleId: row.cycle_id, parentId: row.parent_id, specRef: row.spec_ref, bodyHash: sha256Hex(row.body), ...(task ? { task } : {}) }),
         summary: `İş oluşturuldu: ${row.key}${plan.status !== wantedSlug ? ' (spec imzası bekliyor, blocked)' : ''}`,
         ...(blockedBy.length ? { payload: { blockedBy } } : {}),
       })
@@ -278,7 +293,7 @@ export class IssueService {
 
   /* ===================== güncelleme (K-20, K-2) ===================== */
 
-  async patch(ctx: WriteCtx, ref: string, input: PatchInput, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView; changed: string[] }>> {
+  async patch(ctx: WriteCtx, ref: string, input: ServicePatch, match: IfMatch): Promise<Written<{ row: IssueRow; body: IssueView; changed: string[] }>> {
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
       const cur = await this.repo.issueByRef(scope.forWriteGuard(), ref)
@@ -314,7 +329,7 @@ export class IssueService {
    * Ortak güncelleme: doğrulama (K-13), değişiklik tespiti (K-20: değişiklik yoksa yazma/denetim yok), K-2, yazma,
    * etkinlik ve denetim. `moveIssue` ve toplu güncelleme de buradan geçer.
    */
-  private async apply(tx: AsyncTx, ctx: WriteCtx, scope: Scope, cur: IssueRow, input: PatchInput, action: string): Promise<{ row: IssueRow; body: IssueView; changed: string[] }> {
+  private async apply(tx: AsyncTx, ctx: WriteCtx, scope: Scope, cur: IssueRow, input: ServicePatch, action: string): Promise<{ row: IssueRow; body: IssueView; changed: string[] }> {
     const { repo } = this
     const { clock } = this.d
     const mapper = new IssueMapper(repo, scope)
@@ -325,11 +340,23 @@ export class IssueService {
       targetState = await repo.stateById(cur.project_id, input.stateId)
       if (!targetState) errs.push({ path: 'stateId', code: 'not_found' })
     }
+    const deps: IssueRow[] = []
+    if (input.addDependsOn) {
+      if (input.addDependsOn.length < 1 || input.addDependsOn.length > 20) errs.push({ path: 'addDependsOn', code: 'out_of_range' })
+      else {
+        for (const [i, target] of input.addDependsOn.entries()) {
+          const b = await repo.issueByRef(scope, target)
+          const code = !b ? 'not_found' : b.id === cur.id ? 'self' : b.project_id !== cur.project_id ? 'other_project' : null
+          if (code) errs.push({ path: `addDependsOn.${i}`, code })
+          else if (!deps.some((d) => d.id === b!.id)) deps.push(b!)
+        }
+      }
+    }
     if (errs.length) throw validation(...errs)
 
     const curLabels = (await repo.labelIdsOf([cur.id])).get(cur.id) ?? []
     const curModules = (await repo.moduleIdsOf([cur.id])).get(cur.id) ?? []
-    const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id, sortKey: cur.sort_key }
+    const current: Fields = { title: cur.title, body: cur.body, priority: cur.priority, assignee: cur.assignee, labels: curLabels, cycleId: cur.cycle_id, moduleIds: curModules, estimate: cur.estimate, startDate: cur.start_date, due: cur.due, paused: cur.paused === 1, specRef: cur.spec_ref, stateId: cur.state_id, sortKey: cur.sort_key, task: readTask(cur.task_json) }
     const wanted: Partial<Fields> = {}
     if (input.title !== undefined) wanted.title = input.title
     if (input.body !== undefined) wanted.body = input.body
@@ -345,6 +372,14 @@ export class IssueService {
     if (input.paused !== undefined) wanted.paused = input.paused
     if (input.specRef !== undefined) wanted.specRef = refs.spec?.id ?? null
     if (input.stateId !== undefined) wanted.stateId = input.stateId
+    let nextTask = current.task
+    if (input.task !== undefined) {
+      unwrap(canChangeVerifyCmd(ctx.principal, cur.created_by, current.task?.verifyCmd, input.task.verifyCmd))
+      nextTask = mergeTask(current.task, input.task)
+      // `changedFields` `undefined`'ı "gönderilmedi" sayar; temizlenen nesne `null` ile karşılaştırılır.
+      wanted.task = (nextTask ?? null) as IssueTask | undefined
+      if (!nextTask && !current.task) delete wanted.task
+    }
     if (input.position !== undefined) {
       // Kanban yerleşimi: komşuların anahtarları arasında yeni anahtar. Komşu aynı projede olmalı (K-13).
       const nb = async (id: string | null, path: string): Promise<string | null> => {
@@ -360,7 +395,13 @@ export class IssueService {
       wanted.sortKey = a !== null && b !== null && (b === '' || a < b) ? midKey(a, b) : midKey(a ?? '', '')
     }
     const changed = changedFields(current, wanted) as Array<keyof Fields>
-    if (!changed.length) return { row: cur, body: await mapper.detail(cur), changed: [] }
+    // Bağımlılıklar kilit denetiminden önce, aynı işlemde yazılır: aşağıdaki herhangi bir ret hepsini geri alır.
+    const added: string[] = []
+    for (const b of deps) if (await this.addDependency(ctx.principal, cur, b, 'blocked_by')) added.push(b.key)
+    if (!changed.length) {
+      if (added.length) await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff({}, { addDependsOn: added.join(',') }), summary: `${cur.key} güncellendi (addDependsOn)`, payload: { changed: ['addDependsOn'] } })
+      return { row: cur, body: await mapper.detail(cur), changed: added.length ? ['addDependsOn'] : [] }
+    }
 
     // K-2: durum ya da spec bağı değişiyorsa tek kural çalışır (ajan için de). Bağ değişiyorsa önce bağ kuralı.
     const specChanged = changed.includes('specRef')
@@ -371,6 +412,13 @@ export class IssueService {
       const w = await loadWorldAsync(repo, { ...nodeOf(cur), specRef: nextSpecRef }, { dropImplementing: specChanged ? cur.spec_ref : null })
       if (specChanged) unwrap(canRebind(ctx.principal, await loadWorldAsync(repo, nodeOf(cur)), w, await repo.subtreeHeight(cur.id, MAX_PARENT_DEPTH)))
       if (statusChanged || nextSpecRef !== null) unwrap(canStart(w.issue as never, statusChanged ? targetState!.slug : cur.status, w))
+    }
+    // spec-0043: kilit yalnız durum değişirken. Ajan reddedilir; CEO başlatır ve açık bağımlılıklar denetim payload'ına yazılır.
+    let startedOver: { openDependencies: OpenDependencies } | undefined
+    if (statusChanged) {
+      const open = await repo.openDependenciesOf(scope, cur.id)
+      unwrap(checkDependencyLock(ctx.principal, cur.status, targetState!.slug, open))
+      if ((open.keys.length || open.hidden) && START_TARGETS.has(targetState!.slug) && !STARTED_STATUSES.has(cur.status)) startedOver = { openDependencies: open }
     }
 
     const f: Record<string, string | number | null> = {}
@@ -386,6 +434,7 @@ export class IssueService {
       else if (k === 'paused') f.paused = wanted.paused ? 1 : 0
       else if (k === 'specRef') f.spec_ref = nextSpecRef
       else if (k === 'sortKey') f.sort_key = wanted.sortKey!
+      else if (k === 'task') f.task_json = nextTask ? JSON.stringify(nextTask) : null
     }
     if (statusChanged) {
       f.state_id = targetState!.id
@@ -417,6 +466,12 @@ export class IssueService {
         await this.activity(row, { kind: 'updated', field: 'body' }, ctx.principal)
         continue
       }
+      if (k === 'task') {
+        before.task = from ?? null
+        after.task = to
+        await this.activity(row, { kind: 'updated', field: 'task' }, ctx.principal)
+        continue
+      }
       const fromS = k === 'stateId' ? cur.status : this.show(from)
       const toS = k === 'stateId' ? row.status : this.show(to)
       before[field] = fromS
@@ -425,7 +480,11 @@ export class IssueService {
     }
     const specKey = async (id: string | null): Promise<string | null> => (id ? ((await repo.rawSpecs([id]))[0]?.key ?? null) : null)
     const specRef = specChanged ? { specRef: { from: await specKey(cur.spec_ref), to: await specKey(nextSpecRef) } } : {}
-    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef } })
+    if (added.length) {
+      names.push('addDependsOn' as keyof Fields)
+      after.addDependsOn = added.join(',')
+    }
+    await tx.audit({ action, recordType: 'issue', recordId: cur.id, ...auditDiff(before, after), summary: `${cur.key} güncellendi (${names.join(', ')})`, payload: { changed: names, ...specRef, ...startedOver } })
     return { row, body: await mapper.detail(row), changed: names }
   }
 
@@ -552,7 +611,6 @@ export class IssueService {
 
   async addRelation(ctx: WriteCtx, ref: string, input: z.infer<typeof CreateRelationInput>): Promise<Written<{ type: RelationType; issueId: string }>> {
     const { repo } = this
-    const { ids } = this.d
     return this.d.uow.writeAsync(ctx, async (tx) => {
       const scope = Scope.of(ctx.principal)
       const a = await repo.issueByRef(scope.forWriteGuard(), ref)
@@ -563,14 +621,42 @@ export class IssueService {
       if (bw) await guardProjectWriteAsync(repo, bw)
       const b = await repo.issueByRef(scope, input.targetId)
       if (b && a.id !== b.id && b.project_id !== a.project_id) throw validation({ path: 'targetId', code: 'other_project' })
-      const plan = unwrap(planRelation({ id: a.id, relations: await repo.rawRelationsOf(a.id) as never }, b ? { id: b.id, relations: await repo.rawRelationsOf(b.id) as never } : undefined, input.type))
-      await repo.insertRelation(ids.next('rl'), a.id, b!.id, input.type)
-      await repo.insertRelation(ids.next('rl'), b!.id, a.id, plan.inverse)
-      await this.activity(a, { kind: 'relation', field: input.type, to: b!.key }, ctx.principal)
-      await this.activity(b!, { kind: 'relation', field: plan.inverse, to: a.key }, ctx.principal)
+      const dependency = input.type === 'blocks' || input.type === 'blocked_by' ? input.type : null
+      // `exists` ve bulunamayan / kendisi hedefi `linkRelation`'daki `planRelation` reddeder.
+      if (!dependency || !b || a.id === b.id || !(await this.addDependency(ctx.principal, a, b, dependency))) await this.linkRelation(ctx.principal, a, b, input.type)
       await tx.audit({ action: 'addRelation', recordType: 'issue', recordId: a.id, after: JSON.stringify({ type: input.type, target: b!.key }), summary: `${a.key} ${input.type} ${b!.key}` })
       return { type: input.type, issueId: b!.id }
     })
+  }
+
+  /** İki yöne satır ve etkinlik. */
+  private async linkRelation(p: Principal, a: IssueRow, b: IssueRow | null, type: RelationType): Promise<void> {
+    const { repo } = this
+    const relations = async (id: string) => (await repo.rawRelationsOf(id)) as never
+    const plan = unwrap(planRelation({ id: a.id, relations: await relations(a.id) }, b ? { id: b.id, relations: await relations(b.id) } : undefined, type))
+    await repo.insertRelation(this.d.ids.next('rl'), a.id, b!.id, type)
+    await repo.insertRelation(this.d.ids.next('rl'), b!.id, a.id, plan.inverse)
+    await this.activity(a, { kind: 'relation', field: type, to: b!.key }, p)
+    await this.activity(b!, { kind: 'relation', field: plan.inverse, to: a.key }, p)
+  }
+
+  /**
+   * spec-0043 §7: döngü denetimi ve ekleme çağıranın yazma işlemindedir. `relates` / `duplicate` yerine geçer. Aynı yönde
+   * bağımlılık varsa hiçbir şey yazmaz ve `false` döner.
+   */
+  private async addDependency(p: Principal, a: IssueRow, b: IssueRow, type: 'blocks' | 'blocked_by'): Promise<boolean> {
+    const { repo } = this
+    const pair = unwrap(planDependencyPair({ relations: (await repo.rawRelationsOf(a.id)) as never }, b.id, type))
+    if (pair.action === 'exists') return false
+    const [dependent, on] = type === 'blocked_by' ? [a, b] : [b, a]
+    if (await repo.dependsOn(on.id, dependent.id)) unwrap(cycleInDependency())
+    if (pair.action === 'replace') {
+      await repo.deleteRelationPair(a.id, b.id)
+      await this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, p)
+      await this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, p)
+    }
+    await this.linkRelation(p, a, b, type)
+    return true
   }
 
   async removeRelation(ctx: WriteCtx, ref: string, targetRef: string): Promise<Written<null>> {
@@ -582,10 +668,13 @@ export class IssueService {
       if (!a || !b) throw notFound()
       await guardProjectWriteAsync(repo, a)
       await guardProjectWriteAsync(repo, b)
+      for (const [from, to] of [[a, b], [b, a]] as const) unwrap(canRemoveRelation(ctx.principal, { relations: (await repo.rawRelationsOf(from.id)) as never }, to.id))
       if (await repo.deleteRelationPair(a.id, b.id) === 0) throw notFound()
-      await this.activity(a, { kind: 'relation', field: 'removed', to: b.key }, ctx.principal)
-      await this.activity(b, { kind: 'relation', field: 'removed', to: a.key }, ctx.principal)
-      await tx.audit({ action: 'removeRelation', recordType: 'issue', recordId: a.id, before: JSON.stringify({ target: b.key }), summary: `${a.key} ilişkisi silindi: ${b.key}` })
+      // Başka projeye giden (yalnız veriden gelebilen) bağın anahtarı akışa yazılmaz: o projeyi göremeyen de okur.
+      const same = a.project_id === b.project_id
+      await this.activity(a, { kind: 'relation', field: 'removed', to: same ? b.key : null }, ctx.principal)
+      await this.activity(b, { kind: 'relation', field: 'removed', to: same ? a.key : null }, ctx.principal)
+      await tx.audit({ action: 'removeRelation', recordType: 'issue', recordId: a.id, ...(same ? { before: JSON.stringify({ target: b.key }) } : {}), summary: `${a.key} ilişkisi silindi${same ? `: ${b.key}` : ''}`, payload: { target: b.key } })
       return null
     })
   }

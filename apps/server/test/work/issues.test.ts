@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Issue as IssueSchema } from '@tabtab/api-contract'
-import { body, etagOf, idemKey, problem, workEnv, type Issue, type Project, type WorkEnv } from './env.js'
+import type { Principal } from '@tabtab/domain'
+import type { LightMyRequestResponse } from 'fastify'
+import { asSystem } from '../helpers.js'
+import { body, etagOf, idemKey, problem, workEnv, type Agent, type Issue, type Project, type WorkEnv } from './env.js'
 
 let w: WorkEnv
 afterEach(async () => w?.close())
@@ -817,5 +820,276 @@ describe('iş-spec bağı güncelleme kuralı', () => {
     const i = await mk({ specRef: a.id })
     await accepted(await asCeo(i.id, ['PATCH', '', { specRef: b.id, stateId: state(p, 'doing') }]))
     expect(await read(i.id)).toMatchObject({ specRef: b.key, status: 'doing' })
+  })
+})
+
+/* ---------- spec-0043: bağımlılık kilidi ve görev alanları ---------- */
+
+type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+const get = async (i: { id: string }): Promise<Row> => body(await w.ceo('GET', `/issues/${i.id}`))
+const etag = async (i: { id: string }): Promise<string> => etagOf(await w.ceo('GET', `/issues/${i.id}`))
+const relate = (a: { id: string }, b: { id: string }, type = 'blocked_by') => w.ceo('POST', `/issues/${a.id}/relations`, { body: { targetId: b.id, type } })
+const ceoPatch = async (i: { id: string }, patch: Row) => w.ceoMatch('PATCH', `/issues/${i.id}`, await etag(i), patch)
+const rawRelation = (a: { id: string }, b: { id: string }, type = 'blocked_by'): void => {
+  const inverse: Record<string, string> = { blocked_by: 'blocks', blocks: 'blocked_by', relates: 'relates' }
+  const ins = w.env.db.prepare('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?)')
+  ins.run(`rl-${Math.random()}`, a.id, b.id, type)
+  ins.run(`rl-${Math.random()}`, b.id, a.id, inverse[type])
+}
+const agentMove = async (a: Agent, i: { id: string }, status: string) => a.req('POST', `/issues/${i.id}:move`, { body: { status }, headers: { 'if-match': await etag(i) } })
+const subcode = (r: LightMyRequestResponse): [number, string | undefined] => [r.statusCode, problem(r).subcode]
+const servicePatch = (principal: Principal, i: { id: string }, patch: Row, rowVersion: number) =>
+  asSystem(() => w.env.services.issues.patch({ principal, requestId: null }, i.id, patch, { id: i.id, rowVersion }))
+
+async function lockEnv() {
+  w = await workEnv()
+  const p = await w.project()
+  const a = await w.agent('dev-a', ['read', 'write:issues'])
+  return { p, a }
+}
+
+describe('spec-0043 bağımlılık kilidi', () => {
+  it('AC-1: ajan kilitli işi güncelleme, taşıma ve toplu yolla başlatamaz; kilitsiz satır uygulanır; öteki geçişler serbest', async () => {
+    const { p } = await lockEnv()
+    const dep = await w.issue(p.id, { title: 'ön koşul' })
+    for (const from of ['backlog', 'todo', 'blocked', 'canceled', 'done']) {
+      const a = await w.agent(`dev-${from}`, ['read', 'write:issues']) // istek sınırı token başınadır
+      const i = await w.issue(p.id, { title: from, status: from })
+      expect((await relate(i, dep)).statusCode).toBe(201)
+      for (const to of ['doing', 'review', 'done']) {
+        if (to === from) continue
+        const moved = await agentMove(a, i, to)
+        expect(subcode(moved), `${from}>${to}`).toEqual([409, 'dependency_open'])
+        expect(body(moved).title).toContain(`Open: ${dep.key}.`)
+        expect(body(moved).title).not.toContain('ön koşul')
+        const patched = await a.req('PATCH', `/issues/${i.id}`, { body: { stateId: state(p, to), title: 'yeni ad' }, headers: { 'if-match': await etag(i) } })
+        expect(subcode(patched), `${from}>${to}`).toEqual([409, 'dependency_open'])
+      }
+      expect(await get(i)).toMatchObject({ status: from, title: from, rowVersion: 1 })
+    }
+    const a = await w.agent('dev-toplu', ['read', 'write:issues'])
+    const locked = await w.issue(p.id, { title: 'kilitli', status: 'todo' })
+    await relate(locked, dep)
+    const free = await w.issue(p.id, { title: 'serbest', status: 'todo' })
+    const bulk = await a.req('POST', '/issues:bulk', { body: { ids: [locked.id, free.id], patch: { stateId: state(p, 'doing') }, ifVersions: { [locked.id]: 1, [free.id]: 1 } } })
+    expect(body(bulk)).toMatchObject({ changed: 1, results: [{ id: locked.id, ok: false, error: { code: 'dependency_open' } }, { id: free.id, ok: true }] })
+    for (const to of ['backlog', 'blocked', 'canceled', 'todo']) expect((await agentMove(a, locked, to)).statusCode, to).toBe(200)
+  })
+
+  it('AC-1: kilitli `done` işte yalnız specRef değişikliği serbest', async () => {
+    const { p, a } = await lockEnv()
+    const dep = await w.issue(p.id)
+    const i = await w.issue(p.id, { status: 'done' })
+    await relate(i, dep)
+    const spec = mkSpec(p.id, true)
+    const r = await a.req('PATCH', `/issues/${i.id}`, { body: { specRef: spec.key }, headers: { 'if-match': await etag(i) } })
+    expect(r.statusCode, r.body).toBe(200)
+  })
+
+  it('AC-3: yalnız `done` kapatır (arşivli de); iptal ve bitmeden arşivli açık; yeniden açılan geri kilitler; dolaylı sayılmaz', async () => {
+    const { p, a } = await lockEnv()
+    const i = await w.issue(p.id, { status: 'todo' })
+    const dep = await w.issue(p.id)
+    const indirect = await w.issue(p.id)
+    await relate(i, dep)
+    await relate(dep, indirect)
+    const open = async () => (await get(i)).openDependencies
+    expect(await open()).toEqual({ keys: [dep.key], hidden: 0 })
+    await ceoPatch(dep, { stateId: state(p, 'done') })
+    expect(await open()).toBeUndefined()
+    expect((await w.ceoMatch('POST', `/issues/${dep.id}:archive`, await etag(dep))).statusCode).toBe(200)
+    expect((await agentMove(a, i, 'doing')).statusCode).toBe(200)
+    const j = await w.issue(p.id, { status: 'todo' })
+    const canceled = await w.issue(p.id, { status: 'canceled' })
+    const archived = await w.issue(p.id)
+    await relate(j, canceled)
+    await relate(j, archived)
+    await w.ceoMatch('POST', `/issues/${archived.id}:archive`, await etag(archived))
+    expect((await get(j)).openDependencies).toEqual({ keys: [canceled.key, archived.key], hidden: 0 })
+    await ceoPatch(canceled, { stateId: state(p, 'done') })
+    expect(subcode(await agentMove(a, j, 'doing'))).toEqual([409, 'dependency_open'])
+  })
+
+  it('AC-5: CEO başlatır; yanıtta openDependencies, denetim payload\'ında anahtarlar; özet ve before/after anahtar taşımaz; ajan bitirir', async () => {
+    const { p, a } = await lockEnv()
+    const dep = await w.issue(p.id)
+    const i = await w.issue(p.id, { status: 'todo', assignee: 'dev-a' })
+    await relate(i, dep)
+    const r = await ceoPatch(i, { stateId: state(p, 'doing') })
+    expect(body(r).issue).toMatchObject({ status: 'doing', openDependencies: { keys: [dep.key], hidden: 0 } })
+    const audit = w.env.auditRows(`action='updateIssue' AND record_id='${i.id}'`)[0]!
+    expect(JSON.parse(audit.payload_json).openDependencies).toEqual({ keys: [dep.key], hidden: 0 })
+    expect(`${audit.summary}${audit.before}${audit.after}`).not.toContain(dep.key)
+    expect((await agentMove(a, i, 'review')).statusCode).toBe(200)
+    expect((await agentMove(a, i, 'done')).statusCode).toBe(200)
+  })
+
+  it('AC-6: 12 halkalı zincirde döngü iki yönden ve ters çiftte reddedilir; elmas kabul edilir', async () => {
+    const { p } = await lockEnv()
+    const chain = []
+    for (let n = 0; n < 12; n++) chain.push(await w.issue(p.id))
+    for (let n = 0; n < 11; n++) expect((await relate(chain[n]!, chain[n + 1]!)).statusCode).toBe(201)
+    const [head, tail] = [chain[0]!, chain[11]!]
+    expect(subcode(await relate(tail, head, 'blocked_by'))).toEqual([409, 'cycle_in_dependency'])
+    expect(subcode(await relate(head, tail, 'blocks'))).toEqual([409, 'cycle_in_dependency'])
+    expect(subcode(await relate(chain[1]!, head))).toEqual([409, 'cycle_in_dependency'])
+    expect(subcode(await relate(head, chain[1]!))).toEqual([409, undefined])
+    const [d, b, c, top] = [await w.issue(p.id), await w.issue(p.id), await w.issue(p.id), await w.issue(p.id)]
+    for (const [x, y] of [[b, top], [c, top], [d, b], [d, c]] as const) expect((await relate(x, y)).statusCode).toBe(201)
+    expect((await relate(d, d)).statusCode).toBe(422)
+  })
+
+  it('AC-7: veriye yazılmış döngüde istekler sonuç döner, üçü de kilitli; CEO ilişkiyi kaldırınca açılır', async () => {
+    const { p, a } = await lockEnv()
+    const [x, y, z] = [await w.issue(p.id, { status: 'todo' }), await w.issue(p.id, { status: 'todo' }), await w.issue(p.id, { status: 'todo' })]
+    rawRelation(x, y)
+    rawRelation(y, z)
+    rawRelation(z, x)
+    for (const i of [x, y, z]) expect(subcode(await agentMove(a, i, 'doing'))).toEqual([409, 'dependency_open'])
+    expect((await relate(await w.issue(p.id), x)).statusCode).toBe(201)
+    const other = await w.issue(p.id)
+    expect((await relate(x, other)).statusCode).toBe(201)
+    expect((await w.ceo('DELETE', `/issues/${x.id}/relations/${y.id}`)).statusCode).toBe(204)
+    expect((await w.ceo('DELETE', `/issues/${x.id}/relations/${other.id}`)).statusCode).toBe(204)
+    expect((await agentMove(a, x, 'doing')).statusCode).toBe(200)
+  })
+
+  it('AC-8: ajan bağımlılık çiftini kaldıramaz, beş rette token durmaz; relates çiftini kaldırır; bağımlılık relates yerine geçer', async () => {
+    const { p, a } = await lockEnv()
+    const [x, y, z] = [await w.issue(p.id), await w.issue(p.id), await w.issue(p.id)]
+    await relate(x, y)
+    rawRelation(x, y, 'relates')
+    for (let n = 0; n < 5; n++) expect(subcode(await a.req('DELETE', `/issues/${x.id}/relations/${y.id}`))).toEqual([409, 'dependency_protected'])
+    expect(subcode(await a.req('DELETE', `/issues/${y.id}/relations/${x.id}`))).toEqual([409, 'dependency_protected'])
+    expect(count('issue_relation')).toBe(4)
+    expect((await relate(x, z, 'relates')).statusCode).toBe(201)
+    expect((await a.req('DELETE', `/issues/${x.id}/relations/${z.id}`)).statusCode).toBe(204)
+    expect((await w.ceo('DELETE', `/issues/${x.id}/relations/${y.id}`)).statusCode).toBe(204)
+    expect(count('issue_relation')).toBe(0)
+
+    await relate(x, z, 'relates')
+    expect((await relate(x, z)).statusCode).toBe(201)
+    expect((await get(x)).relations).toEqual([{ type: 'blocked_by', issueId: z.id }])
+    expect((await get(z)).relations).toEqual([{ type: 'blocks', issueId: x.id }])
+    expect((await get(x)).activity.filter((e: Row) => e.kind === 'relation').map((e: Row) => e.field)).toContain('removed')
+    expect((await relate(x, z, 'relates')).statusCode).toBe(409)
+  })
+
+  it('AC-9: görünmeyen bağımlılık yalnız sayılır; anahtar ve başlık yanıtta, hatada, akışta geçmez', async () => {
+    w = await workEnv()
+    const p = await w.project('SR')
+    const q = await w.project('TT')
+    const a = await w.agent('dar', ['read', 'write:issues'], ['SR'])
+    const i = await w.issue(p.id, { status: 'todo' })
+    const seen = await w.issue(p.id, { title: 'görünen başlık' })
+    const secret = await w.issue(q.id, { title: 'gizli başlık' })
+    rawRelation(i, secret)
+    const only = await agentMove(a, i, 'doing')
+    expect(subcode(only)).toEqual([409, 'dependency_open'])
+    expect(body(only).title).toContain('Open dependencies not visible to you: 1.')
+    await relate(i, seen)
+    const mixed = await agentMove(a, i, 'doing')
+    expect(body(mixed).title).toContain(`Open: ${seen.key}. Not visible to you: 1.`)
+    for (const path of [`/issues/${i.id}`, `/issues/${i.id}/activity`, '/issues']) {
+      const r = await a.req('GET', path)
+      expect(r.body, path).not.toContain(secret.key)
+      expect(r.body, path).not.toContain('gizli başlık')
+    }
+    expect(body(await a.req('GET', `/issues/${i.id}`)).openDependencies).toEqual({ keys: [seen.key], hidden: 1 })
+    expect(`${only.body}${mixed.body}`).not.toContain('başlık')
+    expect((await w.ceo('DELETE', `/issues/${i.id}/relations/${secret.id}`)).statusCode).toBe(204)
+    expect((await a.req('GET', `/issues/${i.id}/activity`)).body).not.toContain(secret.key)
+  })
+
+  it('AC-9: müşteri görünümünde task ve openDependencies yok, f.locked yok sayılır', async () => {
+    w = await workEnv()
+    const p = await w.project('SR', { visibility: 'customer' })
+    const dep = await w.issue(p.id, { visibility: 'customer' })
+    const i = await w.issue(p.id, { visibility: 'customer', task: { taskCode: 'F1' } })
+    await w.issue(p.id, { visibility: 'customer' })
+    await relate(i, dep)
+    const scope = { kind: 'ceo', customerView: true } as const
+    const page = await asSystem(() => w.env.services.issues.list(scope, { locked: true }))
+    expect(page.items).toHaveLength(3)
+    expect(JSON.stringify(page.items)).not.toContain('openDependencies')
+    const one = await asSystem(() => w.env.services.issues.get(scope, i.id))
+    expect(one.body).not.toHaveProperty('task')
+    expect(one.body).not.toHaveProperty('openDependencies')
+  })
+
+  it('AC-10: servis yaması addDependsOn\'u tek işlemde yazar; geçersizde hiçbir şey uygulanmaz; yalnız bağımlılık sürüm artırmaz', async () => {
+    const { p, a } = await lockEnv()
+    const q = await w.project('TT')
+    const [i, x, y] = [await w.issue(p.id), await w.issue(p.id), await w.issue(p.id)]
+    const foreign = await w.issue(q.id)
+    const agent: Principal = { kind: 'agent', agentId: a.id, tokenId: a.tokenId, scopes: ['read', 'write:issues'], projects: '*' }
+    await relate(y, i)
+    for (const bad of [[x.key, i.key], [x.key, 'SR-999'], [x.key, foreign.id], [x.key, y.key], [], Array.from({ length: 21 }, () => x.key)]) {
+      await expect(servicePatch(agent, i, { title: 'olmaz', addDependsOn: bad }, 1), JSON.stringify(bad)).rejects.toBeTruthy()
+    }
+    await expect(servicePatch(agent, i, { addDependsOn: [x.key] }, 9)).rejects.toMatchObject({ status: 412 })
+    expect(await get(i)).toMatchObject({ title: 'İş', rowVersion: 1, relations: [{ type: 'blocks', issueId: y.id }] })
+
+    const only = await servicePatch(agent, i, { addDependsOn: [x.key, x.id] }, 1)
+    expect(only.value.changed).toEqual(['addDependsOn'])
+    expect(only.auditId).toBeTruthy()
+    expect(await get(i)).toMatchObject({ rowVersion: 1, openDependencies: { keys: [x.key], hidden: 0 } })
+    const again = await servicePatch(agent, i, { addDependsOn: [x.key] }, 1)
+    expect(again.value.changed).toEqual([])
+    expect(again.auditId).toBeFalsy()
+    const z = await w.issue(p.id)
+    const both = await servicePatch(agent, i, { title: 'yeni', addDependsOn: [z.key] }, 1)
+    expect(both.value.changed).toEqual(['title', 'addDependsOn'])
+    expect(both.value.row.version).toBe(2)
+    expect((await a.req('PATCH', `/issues/${i.id}`, { body: { addDependsOn: [x.id] }, headers: { 'if-match': await etag(i) } })).statusCode).toBe(422)
+  })
+
+  it('AC-14: f.locked yalnız arşivsiz, bitmemiş ve açık bağımlılığı olan işleri listeler', async () => {
+    const { p } = await lockEnv()
+    const dep = await w.issue(p.id)
+    const locked = await w.issue(p.id, { status: 'doing' })
+    const others = [await w.issue(p.id, { status: 'done' }), await w.issue(p.id, { status: 'canceled' }), await w.issue(p.id)]
+    for (const i of [locked, ...others]) await relate(i, dep)
+    await w.ceoMatch('POST', `/issues/${others[2]!.id}:archive`, await etag(others[2]!))
+    const r = body(await w.ceo('GET', '/issues?f.locked=true&limit=1'))
+    expect(r.items.map((x: Row) => x.key)).toEqual([locked.key])
+    expect(r.items[0].openDependencies).toEqual({ keys: [dep.key], hidden: 0 })
+    expect(r.items[0]).not.toHaveProperty('task')
+    expect(r.nextCursor).toBeNull()
+  })
+})
+
+describe('spec-0043 görev alanları', () => {
+  const full = { taskCode: 'F1-T01', verifyCmd: 'npm test', fileOwnership: ['a.ts'], skillsRequired: ['node'], checklist: [{ kind: 'dod', text: 'test', done: false }], deliverableRefs: ['PR'] }
+
+  it('AC-11: yazılır, okunur, alt alan bazında birleşir, null/boş dizi temizler; sürüm, etkinlik ve denetim', async () => {
+    const { p } = await lockEnv()
+    const i = await w.issue(p.id, { task: full })
+    expect((await get(i)).task).toEqual(full)
+    const r = await ceoPatch(i, { task: { taskCode: null, fileOwnership: [], deliverableRefs: ['PR 2'] } })
+    expect(body(r)).toMatchObject({ changed: ['task'], issue: { rowVersion: 2 } })
+    expect(body(r).issue.task).toEqual({ verifyCmd: 'npm test', skillsRequired: ['node'], checklist: full.checklist, deliverableRefs: ['PR 2'] })
+    expect(body(r).issue.activity.filter((e: Row) => e.field === 'task')).toEqual([expect.not.objectContaining({ to: expect.anything() })])
+    const audit = w.env.auditRows("action='updateIssue'")[0]!
+    expect(audit.before).toContain('F1-T01')
+    expect(audit.after).toContain('PR 2')
+    expect((await w.ceoMatch('PATCH', `/issues/${i.id}`, `W/"${i.id}:1"`, { task: { taskCode: 'x' } })).statusCode).toBe(412)
+    for (const bad of [{ taskCode: 'x'.repeat(33) }, { verifyCmd: 'a\nb' }, { verifyCmd: 'a\u202eb' }, { fileOwnership: Array.from({ length: 101 }, () => 'a') }]) {
+      expect((await ceoPatch(i, { task: bad })).statusCode, JSON.stringify(bad).slice(0, 40)).toBe(422)
+    }
+    w.env.db.prepare("UPDATE issue SET task_json = '{bozuk' WHERE id = ?").run(i.id)
+    expect(await get(i)).not.toHaveProperty('task')
+  })
+
+  it('AC-11: dolu verifyCmd\'i yalnız CEO ve işi açan ajan değiştirir', async () => {
+    const { p, a } = await lockEnv()
+    const other = await w.agent('dev-b', ['read', 'write:issues'])
+    const made = body(await a.req('POST', '/issues', { body: { projectId: p.id, title: 'ajan işi', task: { verifyCmd: 'npm test' } }, headers: { 'idempotency-key': idemKey() } })) as { id: string }
+    const set = async (who: Agent, task: Row) => who.req('PATCH', `/issues/${made.id}`, { body: { task }, headers: { 'if-match': await etag(made) } })
+    for (const task of [{ verifyCmd: 'rm' }, { verifyCmd: null }]) expect(subcode(await set(other, task))).toEqual([409, 'verify_cmd_protected'])
+    expect((await set(other, { verifyCmd: 'npm test', taskCode: 'x' })).statusCode).toBe(200)
+    expect((await set(a, { verifyCmd: 'npm run lint' })).statusCode).toBe(200)
+    expect((await ceoPatch(made, { task: { verifyCmd: null } })).statusCode).toBe(200)
+    expect((await set(other, { verifyCmd: 'npm ci' })).statusCode).toBe(200)
   })
 })

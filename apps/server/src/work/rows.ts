@@ -114,6 +114,7 @@ export interface IssueRow {
   blocked_by_spec_id: string | null
   blocked_prev_status: IssueStatus | null
   sort_key: string
+  task_json: string | null
 }
 
 export interface ActivityRow {

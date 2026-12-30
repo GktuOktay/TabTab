@@ -1,5 +1,6 @@
+import { openDependencySql } from '../work/repo.js'
 import { awaitsTabtabSql } from '../specs/repo.js'
-import { agentWorkStatus, canStart, claimRefusal, clampTtl, leaseExpiresAt, orderAvailable, tokenState, CLAIM_MAX_ACTIVE_DEFAULT, CLAIM_TTL_DEFAULT_S, type Principal } from '@tabtab/domain'
+import { agentWorkStatus, canStart, checkDependencyLock, claimRefusal, clampTtl, leaseExpiresAt, orderAvailable, tokenState, CLAIM_MAX_ACTIVE_DEFAULT, CLAIM_TTL_DEFAULT_S, type Principal } from '@tabtab/domain'
 import type { AgentDeskItem, AgentWorkSettings, IssueClaim } from '@tabtab/api-contract'
 import type { z } from 'zod'
 import { notFound, ruleViolation, unwrap } from '../core/errors.js'
@@ -148,6 +149,7 @@ export class AgentWorkService {
     const rows = (await this.d.db.all(
         `SELECT i.* FROM issue i WHERE ${w.sql} ${proj ? `AND i.project_id IN (${proj.map(() => '?').join(',')})` : ''}
          AND i.archived_at IS NULL AND i.paused = 0
+         AND (i.status = 'doing' OR NOT ${openDependencySql('i')})
          AND ((i.status = 'todo' AND (i.assignee IS NULL OR i.assignee = ?)) OR (i.status = 'doing' AND i.assignee = ?))
          AND NOT EXISTS (SELECT 1 FROM issue_claim c WHERE c.issue_id = i.id AND c.released_at IS NULL AND c.expires_at > ?)
          ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, i.created_at, i.key LIMIT 500`,
@@ -209,15 +211,17 @@ export class AgentWorkService {
       await this.expireIn(tx, { agentId })
       const now = this.d.clock.nowIso()
       const cur = (await this.d.db.get(`${CLAIM_SELECT} WHERE c.issue_id = ? AND c.released_at IS NULL`, [issue.id])) as ClaimRow | undefined
+      if (cur && cur.agent_id !== agentId) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
+      const refusal = cur ? null : claimRefusal({ status: issue.status, assignee: issue.assignee, paused: issue.paused === 1, archived: issue.archived_at !== null }, agentId)
+      if (refusal) throw ruleViolation('claim_unavailable', `The issue cannot be claimed (${refusal}).`)
+      // spec-0043: kira uzatmadan önce de; sahiplenme `doing` hedefli bir başlangıçtır.
+      unwrap(checkDependencyLock(ctx.principal, issue.status, 'doing', await this.repo.openDependenciesOf(scope, issue.id)))
       if (cur) {
-        if (cur.agent_id !== agentId) throw ruleViolation('claim_conflict', 'The issue is already claimed by another agent.')
         // Aynı ajan yeniden alırsa kira uzar (idempotent).
         await this.d.db.run('UPDATE issue_claim SET heartbeat_at = ?, expires_at = ?, ttl_seconds = ? WHERE id = ?', [now, leaseExpiresAt(now, ttl), ttl, cur.id])
         await tx.audit({ action: 'renewClaim', recordType: 'issue_claim', recordId: cur.id, summary: `Kilit uzatıldı: ${issue.key} (${agentId})`, payload: { ttlSeconds: ttl } })
         return { claim: toClaim((await this.rowById(cur.id))!), renewed: true }
       }
-      const refusal = claimRefusal({ status: issue.status, assignee: issue.assignee, paused: issue.paused === 1, archived: issue.archived_at !== null }, agentId)
-      if (refusal) throw ruleViolation('claim_unavailable', `The issue cannot be claimed (${refusal}).`)
       // K-2: imzasız spec'e bağlı iş başlatılamaz (spec_unsigned); kilit de başlangıç sayılır.
       const world = await loadWorldAsync(this.repo, nodeOf(issue))
       unwrap(canStart(world.issue as never, 'doing', world))

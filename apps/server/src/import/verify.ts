@@ -1,4 +1,5 @@
 import { type AsyncDb } from '../db/async.js'
+import { WorkRepo } from '../work/repo.js'
 import { classifyPage, type BsDump } from './bookstack.js'
 import { mapState, type PlDump } from './plane.js'
 
@@ -202,8 +203,11 @@ async function plane(db: AsyncDb, dump: PlDump): Promise<VerifyResult> {
         for (const t of targets) {
           const to = tabId.get(typeof t === 'string' ? t : t.id)
           if (!to) continue
+          const written = await db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [from, to, type])
+          // spec-0043 REQ-9: döngü kapatacağı için yazılmayan bağımlılık eksik değildir.
+          if (!written && (type === 'blocks' || type === 'blocked_by') && (await new WorkRepo(db).dependsOn(...(type === 'blocked_by' ? [to, from] : [from, to]) as [string, string]))) continue
           wantRelations++
-          if (await db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [from, to, type])) haveRelations++
+          if (written) haveRelations++
           else a.miss(`ilişki yok: ${it.id} ${type} ${typeof t === 'string' ? t : t.id}`)
         }
       }

@@ -765,7 +765,7 @@ describe('spec-0041 AC-14: geri yüklemede günlük sınırlar ve sayaçlar', ()
   /** Günlük kota tablosundan önceki şema. */
   const downgrade = (path: string): void =>
     sql(path, (db) =>
-      db.exec("DROP TABLE agent_usage_day; ALTER TABLE agent DROP COLUMN daily_request_limit; ALTER TABLE agent DROP COLUMN daily_write_limit; ALTER TABLE agent DROP COLUMN question_rules; ALTER TABLE question DROP COLUMN rollback_cost; DELETE FROM schema_migration WHERE tag IN ('3900_agent_usage', '4000_question_rules')"),
+      db.exec("DROP TABLE agent_usage_day; ALTER TABLE agent DROP COLUMN daily_request_limit; ALTER TABLE agent DROP COLUMN daily_write_limit; ALTER TABLE agent DROP COLUMN question_rules; ALTER TABLE question DROP COLUMN rollback_cost; ALTER TABLE issue DROP COLUMN task_json; DELETE FROM schema_migration WHERE tag IN ('3900_agent_usage', '4000_question_rules', '4100_issue_task_json')"),
     )
 
   type Pairs = [backup: [number | null, number | null], current: [number | null, number | null], kept: [number | null, number | null]]

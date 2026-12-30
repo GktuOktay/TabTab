@@ -466,7 +466,7 @@ export class PlaneImportService {
     }
     const state = (await repo.stateBySlug(project.id, status))!
     const created = it.created_at ?? this.d.clock.nowIso()
-    const row: IssueRow = { id: ids.next('is'), key, project_id: project.id, phase_id: null, title: mapped.title, status, visibility: 'internal', created_at: created, updated_at: it.updated_at ?? created, version: 1, archived_at: null, created_by: `plane:${this.memberName(members, it.created_by)}`.slice(0, 120), sequence: it.sequence_id, body, state_id: state.id, priority, assignee, cycle_id: cycleId, parent_id: null, spec_ref: null, start_date: mapped.start_date, due: mapped.due, estimate: mapped.estimate, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null, sort_key: `${String(it.sequence_id).padStart(8, '0')}5` }
+    const row: IssueRow = { id: ids.next('is'), key, project_id: project.id, phase_id: null, title: mapped.title, status, visibility: 'internal', created_at: created, updated_at: it.updated_at ?? created, version: 1, archived_at: null, created_by: `plane:${this.memberName(members, it.created_by)}`.slice(0, 120), sequence: it.sequence_id, body, state_id: state.id, priority, assignee, cycle_id: cycleId, parent_id: null, spec_ref: null, start_date: mapped.start_date, due: mapped.due, estimate: mapped.estimate, paused: 0, blocked_by_spec_id: null, blocked_prev_status: null, sort_key: `${String(it.sequence_id).padStart(8, '0')}5`, task_json: null }
     await repo.insertIssue(row)
     await repo.insertActivity({ id: ids.next('ac'), issue_id: row.id, at: created, actor: row.created_by, kind: 'created', field: null, from: null, to: null, text: null, visibility: 'internal' })
     await this.mapSet('issue', it.id, 'issue', row.id, `${srcHash}:${rowHash(row)}`)
@@ -511,6 +511,15 @@ export class PlaneImportService {
         const exists = await this.d.db.get('SELECT 1 FROM issue_relation WHERE from_id = ? AND to_id = ? AND type = ?', [id, to, type])
         const wasImported = await this.mapGet('relation', `${id}:${to}:${type}`)
         if (exists || wasImported) continue
+        // spec-0043 REQ-9: döngü kapatan bağımlılık yazılmaz; aktarım sürer.
+        if (type === 'blocks' || type === 'blocked_by') {
+          const [dependent, on] = type === 'blocked_by' ? [id, to] : [to, id]
+          if (await this.d.repo.dependsOn(on, dependent)) {
+            const message = `${(await this.d.repo.rawIssue(dependent))!.key} <- ${(await this.d.repo.rawIssue(on))!.key}: döngü oluşturacağı için bağımlılık atlandı`
+            if (!r.warnings.includes(message)) r.warnings.push(message)
+            continue
+          }
+        }
         await this.d.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), id, to, type])
         await this.d.db.run('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [this.d.ids.next('rl'), to, id, inverse[type]])
         await this.mapSet('relation', `${id}:${to}:${type}`, 'issue_relation', id)

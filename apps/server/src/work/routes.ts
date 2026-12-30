@@ -179,6 +179,7 @@ export function registerWorkRoutes(app: FastifyInstance, deps: ApiDeps): void {
       from: v.from,
       to: v.to,
       overdue: v['f.overdue'],
+      locked: v['f.locked'],
       root: v['f.root'],
       parent: v['f.parent'],
       cond: v['f.cond'],
