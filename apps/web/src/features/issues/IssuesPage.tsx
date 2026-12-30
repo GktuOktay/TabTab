@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChartColumn } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Issue } from '@tabtab/domain'
+import { isFilterActive } from '../../ui/filter'
 import { Button, CsvExportButton, buttonClass, EmptyState, FilterBar, Input, Modal, PageHeader, Select, SortMenu, filterFromParams, filterToParams, formatSort, useUrlFilter, useUrlSort, type CsvColumn, type FacetDef, type FilterState, type SavedView } from '../../ui'
 import { pushFlag } from '../../ui/flags'
 import { useScope, useScopedTo } from '../../mocks/scope'
@@ -10,7 +11,7 @@ import { useCustomerView } from '../../data'
 import { ListView, type ViewProps } from './cards'
 import { KanbanView } from './kanban/KanbanView'
 import { useDisplay, useIssueCtx, useSavedViews, type SavedIssueView } from './hooks'
-import { GROUP_NAME, GROUP_OPTIONS, LAYOUT_PARAM, PRIORITY_LABEL, PRIORITIES, layoutFromParam, normalizeLayout, peopleOf, type Layout } from './model'
+import { GROUP_NAME, GROUP_OPTIONS, dep, LAYOUT_PARAM, PRIORITY_LABEL, PRIORITIES, layoutFromParam, normalizeLayout, peopleOf, type Layout } from './model'
 import { useIssueRows } from './rows'
 import { LayoutSwitch, ViewMenu } from './panels'
 import { IssueTabs, PeekDrawer } from './shell'
@@ -96,8 +97,12 @@ export function IssuesPage() {
       { key: 'label', label: 'Etiket', options: [...uniq(ctx.labels.map((l) => ({ value: l.name, label: l.name }))), { value: 'none', label: 'Etiketsiz' }] },
       { key: 'cycle', label: 'Cycle', options: ctx.cycles.map((c) => ({ value: c.id, label: ctx.multi ? `${c.name} · ${short(c.projectId)}` : c.name })) },
       { key: 'module', label: 'Modül', options: ctx.modules.map((m) => ({ value: m.id, label: ctx.multi ? `${m.name} · ${short(m.projectId)}` : m.name })) },
-    ].filter((f) => !(customer && f.key === 'assignee'))
+      { key: 'locked', label: dep('issues.filter.locked.label'), options: [{ value: 'true', label: dep('issues.filter.locked.option') }] },
+    ].filter((f) => !(customer && (f.key === 'assignee' || f.key === 'locked')))
   }, [ctx, customer])
+
+  const lockedOnly = !customer && !!filter.facets.locked?.length
+  const lockedEmpty = isFilterActive({ ...filter, facets: { ...filter.facets, locked: [] } }) ? 'issues.filter.locked.emptyCombined' : 'issues.filter.locked.empty'
 
   const views: SavedView[] = [...BUILTIN, ...saved.views.map((v) => ({ id: v.id, label: v.label, state: v.state }))]
   const applyView = (v: SavedIssueView | SavedView) => {
@@ -193,6 +198,8 @@ export function IssuesPage() {
           <EmptyState title="Liste yüklenemedi" description={data.error ?? 'Sunucuya ulaşılamadı.'} />
         ) : data.status === 'loading' && shown.length === 0 ? (
           <p className="subtle" role="status">İşler yükleniyor…</p>
+        ) : shown.length === 0 && lockedOnly ? (
+          <EmptyState title={dep(lockedEmpty)} />
         ) : shown.length === 0 ? (
           <EmptyState title="İş bulunamadı" description="Süzgeci değiştirin." />
         ) : layout === 'list' ? (

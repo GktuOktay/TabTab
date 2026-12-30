@@ -1,4 +1,5 @@
 import type { Agent, Cycle, Issue, IssueState, Label, Module, Priority, Project } from '@tabtab/domain'
+import { RELATION_CYCLE_TEXT, RELATION_FORBIDDEN_TEXT } from '../../repo/messages'
 import { PRIORITY_RANK, type FilterSpec, type SortAccessors } from '../../ui'
 
 export type Layout = 'list' | 'kanban' | 'table' | 'calendar' | 'timeline'
@@ -120,6 +121,7 @@ export function issueSpec(ctx: Ctx, me = 'ceo'): FilterSpec<Issue> {
   return {
     search: (i) => `${i.key} ${i.title}`,
     facets: {
+      locked: (i) => String(isOpen(i) && !i.archived && !!i.openDependencies),
       project: (i) => i.projectId,
       status: (i) => i.status,
       group: (i) => ctx.states.find((x) => x.id === i.stateId)?.group ?? '',
@@ -272,3 +274,70 @@ export interface DisplayLike {
 }
 
 export const PRIORITY_RANKS: Record<Priority, number> = PRIORITY_RANK as Record<Priority, number>
+
+/* ---------- spec-0043: bağımlılık ve görev bilgisi metinleri (kopya destesi docs/kanit/0043-metin.md, anahtarlar birebir) ---------- */
+
+export const DEP_COPY = {
+  'issue.dependency.band.notStarted': 'Bu iş, bitmemiş işleri bekliyor. Ajanlar başlatamaz.',
+  'issue.dependency.band.started': 'Bu iş başlamış. Beklediği işler bitmemiş olsa da ajanlar devam edip bitirebilir.',
+  'issue.dependency.band.list': 'Beklenen işler: {keys}',
+  'issue.dependency.band.hiddenCount': '+{count} iş',
+  'issue.dependency.band.hiddenCount.a11y': '{count} iş daha',
+  'issue.dependency.band.hiddenOnly': 'Göremediğiniz {count} iş bekleniyor.',
+  'issue.relations.title': 'İlişkiler',
+  'issue.relations.empty': 'İlişki yok.',
+  'issue.relations.type.blockedBy': 'Beklediği iş',
+  'issue.relations.type.blocks': 'Bunu bekleyen iş',
+  'issue.relations.type.relates': 'İlgili',
+  'issue.relations.type.duplicate': 'Kopya',
+  'issue.relations.typeHint.blockedBy': 'Bu iş, seçtiğiniz işin bitmesini bekler. Başlamadıysa ajanlar başlatamaz.',
+  'issue.relations.typeHint.blocks': 'Seçtiğiniz iş, bu işin bitmesini bekler. Başlamadıysa ajanlar onu başlatamaz.',
+  'issue.relations.typeHint.relates': 'İki iş birbiriyle ilgili. Hiçbirini engellemez.',
+  'issue.relations.typeHint.duplicate': 'İşlerden biri ötekinin kopyası. Hiçbirini engellemez.',
+  'issue.relations.add.type': 'İlişki türü',
+  'issue.relations.add.target': 'İş anahtarı',
+  'issue.relations.add.target.a11y': 'İlişki kurulacak işin anahtarı',
+  'issue.relations.add.placeholder': 'Örn. ABC-12',
+  'issue.relations.add.button': 'Ekle',
+  'issue.relations.add.button.a11y': 'İlişki ekle',
+  'issue.relations.add.busy': 'Ekleniyor…',
+  'issue.relations.add.busy.a11y': 'İlişki ekleniyor',
+  'issue.relations.add.announce': 'İlişki eklendi: {key}',
+  'issue.relations.remove.button': 'Kaldır',
+  'issue.relations.remove.button.a11y': '{type} ilişkisini kaldır: {key}',
+  'issue.relations.remove.busy': 'Kaldırılıyor…',
+  'issue.relations.remove.busy.a11y': 'İlişki kaldırılıyor',
+  'issue.relations.remove.announce': 'İlişki kaldırıldı: {key}',
+  'issue.relations.error.cycle': RELATION_CYCLE_TEXT,
+  'issue.relations.error.exists': 'Bu ilişki zaten var.',
+  'issue.relations.error.notFound': 'İş bulunamadı. Anahtarı kontrol edin.',
+  'issue.relations.error.otherProject': 'Başka projedeki iş bağlanamaz. Bu projeden bir iş seçin.',
+  'issue.relations.error.self': 'İş kendisiyle ilişkilendirilemez.',
+  'issue.relations.error.emptyKey': 'İş anahtarını yazın.',
+  'issue.relations.error.addFailed': 'İlişki eklenemedi. Bağlantınızı kontrol edip tekrar deneyin.',
+  'issue.relations.error.removeFailed': 'İlişki kaldırılamadı. Sayfayı yenileyip tekrar deneyin.',
+  'issue.relations.error.forbidden': RELATION_FORBIDDEN_TEXT,
+  'issue.relations.error.archived': 'Proje arşivde. Değişiklik için önce arşivden çıkarılmalı.',
+  'issue.load.error': 'İş okunamadı.',
+  'issue.load.retry': 'Yeniden dene',
+  'issue.load.retry.a11y': 'İşi yeniden yükle',
+  'issues.filter.locked.label': 'Bağımlılık',
+  'issues.filter.locked.option': 'Bağımlılık bekleyen',
+  'issues.filter.locked.empty': 'Bağımlılık bekleyen iş yok.',
+  'issues.filter.locked.emptyCombined': 'Bu süzgeçlere uyan, bağımlılık bekleyen iş yok.',
+  'issue.task.title': 'Görev bilgisi',
+  'issue.task.empty': 'Görev bilgisi yok.',
+  'issue.task.code': 'Görev kodu',
+  'issue.task.files': 'Görevin dosyaları',
+  'issue.task.skills': 'Gereken beceriler',
+  'issue.task.checklist': 'Kontrol listesi',
+  'issue.task.checklist.dor': 'Başlamadan önce hazır olmalı',
+  'issue.task.checklist.dod': 'Bitti sayılması için gerekli',
+  'issue.task.checklist.done': 'Tamamlandı',
+  'issue.task.checklist.open': 'Tamamlanmadı',
+  'issue.task.verifyCmd': 'Kontrol komutu',
+  'issue.task.verifyCmd.hint': 'TabTab bu komutu çalıştırmaz.',
+  'issue.task.deliverables': 'Teslim edilecekler',
+} as const
+
+export const dep = (key: keyof typeof DEP_COPY, vars: Record<string, string | number> = {}): string => DEP_COPY[key].replace(/\{(\w+)\}/g, (m, k: string) => String(vars[k] ?? m))

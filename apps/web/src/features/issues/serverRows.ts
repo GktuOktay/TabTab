@@ -56,6 +56,7 @@ export function issueParams(i: IssueQueryInput): Params | null {
     'f.cycle': csv(fac('cycle')),
     'f.module': csv(fac('module')),
     'f.overdue': f.quick.includes('overdue') ? 'true' : undefined,
+    'f.locked': fac('locked').includes('true') ? 'true' : undefined,
     'f.root': i.showSub ? undefined : 'true',
     'f.cond': conds.length ? JSON.stringify(conds) : undefined,
     from,
