@@ -55,7 +55,8 @@ export const LEGACY_GATE_MAX_AGE_DAYS = 90
 
 /** Token'ın şu an geçerli kapsamları; doğrulama, token listesi ve yeniden etkinleştirme bunu kullanır. */
 function effectiveScopes(agentId: string, scopes: Scope[], createdAt: string, now: string): Scope[] {
-  if (agentId === AGENCY_GATE_AGENT_ID || Date.parse(now) - Date.parse(createdAt) < LEGACY_GATE_MAX_AGE_DAYS * 86_400_000) return scopes
+  const age = Date.parse(now) - Date.parse(createdAt) // okunamayan tarih NaN: iki karşılaştırma da false
+  if (agentId === AGENCY_GATE_AGENT_ID || (age >= 0 && age < LEGACY_GATE_MAX_AGE_DAYS * 86_400_000)) return scopes
   return scopes.filter((s) => !isGateScope(s))
 }
 

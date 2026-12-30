@@ -114,6 +114,14 @@ describe('AC-4 kapı ajanı sınırın dışındaki isteklerde scope_missing al�
     expect(snapshot()).toBe(before)
   })
 
+  it('başkasının sorusunu eski If-Match ile geri çekme de scope_missing alır', async () => {
+    const { gate, q } = await fixtures()
+    const before = snapshot()
+    const headers = { 'if-match': `W/"${q.id}:0"`, 'idempotency-key': idemKey() }
+    denied(await gate.req('POST', `/questions/${q.id}:withdraw`, { body: { reason: 'x' }, headers }))
+    expect(snapshot()).toBe(before)
+  })
+
   it('/mcp ve /mcp/desk; art arda retler tokenı duraklatmaz', async () => {
     const { p, gate, mcp, surfaces, own, other, q, extra } = await fixtures()
     const before = snapshot()
