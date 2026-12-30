@@ -163,6 +163,15 @@ describe('AC-10 eski kapı yetkisi açılıştan 90 gün sürer', () => {
     await gate()
   })
 
+  it.each([['ileri tarihli', '2999-01-01T00:00:00.000Z'], ['okunamayan', 'tarih-degil']])('%s açılış zamanı olan tokenda kapı kapsamı geçerli sayılmaz', async (_name, createdAt) => {
+    const { spec } = await setup()
+    const old = await w.legacyAgent('old-critic', SCOPES)
+    w.env.db.prepare('UPDATE agent_token SET created_at = ? WHERE id = ?').run(createdAt, old.tokenId)
+    const r = await w.gate(old, spec, 'spec-critic')
+    expect([r.statusCode, problem(r).code], r.body).toEqual([403, 'scope_missing'])
+    expect((await listed('old-critic')).scopes).toEqual(['read', 'write:comments'])
+  })
+
   it('agency-gate tokenına yaş sınırı bu yolla uygulanmaz', async () => {
     const { spec } = await setup()
     const gate = await w.agent('agency-gate', ['read', 'gate:spec-critic'])

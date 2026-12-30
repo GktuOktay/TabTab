@@ -396,8 +396,8 @@ export class QuestionService {
       const cur = await questions.questionByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
       await guardProjectWriteAsync(repo, cur)
-      assertMatch(match, cur)
       unwrap(canWithdraw(await domainQuestion(this.questions, cur), input.reason, ctx.principal))
+      assertMatch(match, cur)
       await questions.update('question', cur.id, { status: 'withdrawn', withdrawn_reason: input.reason, clarification: 0 }, clock.nowIso(), cur.version)
       await notifications.markRecordReadAsync('question', cur.id, ['soru'])
       const row = (await questions.rawQuestion(cur.id))!

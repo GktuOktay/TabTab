@@ -58,6 +58,15 @@ describe('AC-2 agency-gate şablonu', () => {
     expect(w.count('agent_token')).toBe(0)
   })
 
+  it('tek projeyle sınırlı istek ve meydan okuma projects alanında 422 alır', async () => {
+    w = await recEnv()
+    await newAgent('agency-gate')
+    const g = { ...grant(['read']), projects: [(await w.project()).id] }
+    refused(await post('agency-gate', g), 'projects')
+    refused(await options('agency-gate', g), 'projects')
+    expect(w.count('agent_token')).toBe(0)
+  })
+
   it('çalışan ajan şablonu kabul edilir ve tek tık bağlantının varsayılanıdır', async () => {
     w = await recEnv()
     await newAgent('worker')

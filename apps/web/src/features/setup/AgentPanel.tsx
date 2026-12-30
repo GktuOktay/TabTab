@@ -113,7 +113,7 @@ export function AgentPanel({ ctx }: { ctx: Ctx }) {
               </fieldset>
               <fieldset className="qa-opts">
                 <legend className="qa-legend">İzinler</legend>
-                {SCOPES.map((s) =>
+                {SCOPES.filter((s) => !s.value.startsWith('gate:')).map((s) =>
                   s.value === 'write:projects' ? (
                     <div key={s.value}>
                       <Checkbox

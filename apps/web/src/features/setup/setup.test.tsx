@@ -407,6 +407,14 @@ describe('Sihirbaz', () => {
     expect(document.body.textContent).not.toMatch(/runner|ajan kiti/i)
   })
 
+  it('Özelleştir: Claude Code izin listesinde kapı kapsamı yoktur', async () => {
+    renderWizard(api(), '/baslangic?s=ajan')
+    await screen.findByRole('heading', { name: "Claude'u bağla" })
+    fireEvent.click(screen.getByText('Özelleştir'))
+    expect(screen.getByRole('checkbox', { name: 'Spec yazma' })).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: /^Kapı:/ })).toBeNull()
+  })
+
   it('Özelleştir: süre ve proje kapsamı; seçili projeler boşken bağlama kapalı; sunucu hatası gösterilir', async () => {
     const claudeConnect = vi.fn<SetupApi['claudeConnect']>(() => Promise.resolve({ ok: false as const, code: 'forbidden', reason: 'Yetkiniz yok.', status: 403 }))
     renderWizard(api({ claudeConnect }), '/baslangic?s=ajan')
