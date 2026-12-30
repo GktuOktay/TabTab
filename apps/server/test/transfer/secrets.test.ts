@@ -41,6 +41,20 @@ describe('taşıma paketi: gizli bilgi canary testi (spec-0008 §3.1)', { timeou
     }
   })
 
+  it('ajan günlük sınırları ve sayaçları pakete girmez (spec-0041 AC-14)', async () => {
+    p = await pair()
+    await seed(p.src)
+    const db = p.src.env.db
+    await p.src.agent('sayacli-ajan', ['read'])
+    db.prepare('UPDATE agent SET daily_request_limit = 987654, daily_write_limit = 876543').run()
+    db.prepare("INSERT INTO agent_usage_day (agent_id, day, requests, writes) SELECT id, '2026-11-18', 765432, 654321 FROM agent").run()
+    const z = await ZipReader.open(await exportTo(p.src, p.dir, 'all'))
+    expect(z.has('records/agent_usage_day.jsonl')).toBe(false)
+    let text = ''
+    for (const name of z.entries.keys()) if (!name.startsWith('files/')) text += (await z.read(name)).toString('utf8')
+    for (const value of ['daily_request_limit', 'daily_write_limit', 'agent_usage_day', '987654', '876543', '765432', '654321']) expect(text).not.toContain(value)
+  })
+
   it('onaydaki passkey kanıtı (assertion_json) boşlanır; bekleyen onay pakete girmez', async () => {
     p = await pair()
     const s = await seed(p.src)

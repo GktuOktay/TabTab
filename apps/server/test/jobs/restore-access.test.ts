@@ -609,7 +609,7 @@ describe('spec 0024: bildirim, denetim, sızıntı (AC-11)', () => {
     const passwordHash = (w.env.db.prepare('SELECT password_hash h FROM ceo_user').get() as { h: string }).h
     await w.backup()
     const r = await w.restore({ anchorsDir: join(w.env.dir, 'yok') })
-    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', recoveryState: 'none', webhooksCleared: 1, rulesKept: 0, rulesUnverified: false, specSourcesReset: 0 }
+    const access = { verified: false, sessionsClosed: 2, tokensOpen: 0, tokensRevoked: 0, tokensPaused: 2, tokensUnproven: 2, passkeysUnverified: 1, passwordState: 'unproven', passwordSource: 'backup', recoveryState: 'none', webhooksCleared: 1, rulesKept: 0, rulesUnverified: false, specSourcesReset: 0, limitsUnverified: false }
     // Eski veritabanı sağlam ama doğrulanmamış: kurallar okundu, yine de "doğrulanamadı".
     expect(r.access).toEqual({ ...access, rulesUnverified: true })
     expect(row(w.env.path, "SELECT COUNT(*) c FROM agent_token WHERE paused_reason = 'restore_unproven'")).toEqual({ c: 2 })
@@ -751,5 +751,135 @@ describe('spec-0046 AC-12: geri yüklemede spec imza kaynağı', () => {
     const r = await w.restore()
     expect(sources(w.env.path)).toEqual(['git', 'tabtab'])
     expect(r.access).toMatchObject({ verified: true, specSourcesReset: 1 })
+  })
+})
+
+describe('spec-0041 AC-14: geri yüklemede günlük sınırlar ve sayaçlar', () => {
+  const TODAY = '2026-11-18' // env saati
+  const NOTE = 'sınırlar doğrulanamadı'
+  const limit = (path: string, id: string, requests: number | null, writes: number | null): void => run(path, 'UPDATE agent SET daily_request_limit = ?, daily_write_limit = ? WHERE id = ?', requests, writes, id)
+  const limits = (path: string, id = 'a1'): unknown[] => Object.values(row(path, 'SELECT daily_request_limit, daily_write_limit FROM agent WHERE id = ?', id)!)
+  const use = (path: string, id: string, day: string, requests: number, writes: number): void => run(path, 'INSERT OR REPLACE INTO agent_usage_day (agent_id, day, requests, writes) VALUES (?, ?, ?, ?)', id, day, requests, writes)
+  const usage = (path: string): string[] => rows(path, 'SELECT * FROM agent_usage_day ORDER BY agent_id, day').map((r) => `${String(r.agent_id)} ${String(r.day)} ${String(r.requests)}/${String(r.writes)}`)
+  const meta = (path: string): string[] => String(row(path, "SELECT meta FROM notification WHERE title LIKE 'Geri yükleme: oturumlar kapatıldı%'")!.meta ?? '').split(' · ')
+  /** Günlük kota tablosundan önceki şema. */
+  const downgrade = (path: string): void =>
+    sql(path, (db) =>
+      db.exec("DROP TABLE agent_usage_day; ALTER TABLE agent DROP COLUMN daily_request_limit; ALTER TABLE agent DROP COLUMN daily_write_limit; DELETE FROM schema_migration WHERE tag = '3900_agent_usage'"),
+    )
+
+  type Pairs = [backup: [number | null, number | null], current: [number | null, number | null], kept: [number | null, number | null]]
+  const cases: Array<[name: string, ...Pairs]> = [
+    ['güncel daha sıkı', [100, 50], [10, 5], [10, 5]],
+    ['yedek daha sıkı', [10, 5], [100, 50], [10, 5]],
+    ['güncel boş', [10, 5], [null, null], [10, 5]],
+    ['yedek boş', [null, null], [10, 5], [10, 5]],
+    ['karışık', [10, null], [null, 5], [10, 5]],
+    ['ikisi de boş', [null, null], [null, null], [null, null]],
+  ]
+  it.each(cases)('sınır, %s: sıkı olan kalır', async (_n, backup, current, kept) => {
+    const w = await world()
+    w.agent('a1')
+    limit(w.env.path, 'a1', ...backup)
+    await w.backup()
+    limit(w.env.path, 'a1', ...current)
+    const r = await w.restore()
+    expect(limits(w.env.path)).toEqual(kept)
+    expect(r.access!.limitsUnverified).toBe(false)
+    expect(meta(w.env.path)).not.toContain(NOTE)
+  })
+
+  it('bugünün sayaçlarının büyüğü kalır; tek tarafta olan satır ve ajan', async () => {
+    const w = await world()
+    for (const id of ['a1', 'a2', 'a3', 'a4']) w.agent(id)
+    use(w.env.path, 'a4', TODAY, 2, 30)
+    use(w.env.path, 'a1', TODAY, 10, 1)
+    use(w.env.path, 'a2', TODAY, 7, 7) // yalnız yedekte satırı var
+    use(w.env.path, 'a1', '2026-11-17', 3, 3)
+    await w.backup()
+    use(w.env.path, 'a1', TODAY, 4, 9)
+    use(w.env.path, 'a4', TODAY, 20, 3)
+    run(w.env.path, "DELETE FROM agent_usage_day WHERE agent_id = 'a2'")
+    use(w.env.path, 'a3', TODAY, 5, 2) // satır yalnız güncelde
+    use(w.env.path, 'a1', '2026-11-17', 99, 99) // dün: yedekteki kalır
+    w.agent('yeni') // ajan yalnız güncelde
+    limit(w.env.path, 'yeni', 1, 1)
+    use(w.env.path, 'yeni', TODAY, 8, 8)
+    await w.restore()
+    expect(usage(w.env.path)).toEqual(['a1 2026-11-17 3/3', `a1 ${TODAY} 10/9`, `a2 ${TODAY} 7/7`, `a3 ${TODAY} 5/2`, `a4 ${TODAY} 20/30`])
+    expect(row(w.env.path, "SELECT COUNT(*) c FROM agent WHERE id = 'yeni'")).toEqual({ c: 0 })
+  })
+
+  it.each([
+    ['gün bitmeden', '2026-11-18T23:59:59.999Z', 50],
+    ['gün döndükten sonra', '2026-11-19T00:00:00.000Z', 1],
+  ] as const)('UTC gün sınırı, %s', async (_n, now, expected) => {
+    const w = await world()
+    w.agent('a1')
+    use(w.env.path, 'a1', TODAY, 1, 1)
+    await w.backup()
+    use(w.env.path, 'a1', TODAY, 50, 50)
+    w.env.clock.set(now)
+    await w.restore()
+    expect(usage(w.env.path)).toEqual([`a1 ${TODAY} ${expected}/${expected}`])
+  })
+
+  it('yalnız yedekte olan ajan yedekteki sınırı ve sayacı ile kalır', async () => {
+    const w = await world()
+    w.agent('a1')
+    limit(w.env.path, 'a1', 10, 5)
+    use(w.env.path, 'a1', TODAY, 2, 1)
+    await w.backup()
+    run(w.env.path, 'DELETE FROM agent_usage_day')
+    run(w.env.path, "DELETE FROM agent WHERE id = 'a1'")
+    await w.restore()
+    expect(limits(w.env.path)).toEqual([10, 5])
+    expect(usage(w.env.path)).toEqual([`a1 ${TODAY} 2/1`])
+  })
+
+  it('iki kez geri yükleme sıkı sınırı ve büyük sayacı korur', async () => {
+    const w = await world()
+    w.agent('a1')
+    limit(w.env.path, 'a1', 100, 50)
+    await w.backup()
+    limit(w.env.path, 'a1', 10, 5)
+    use(w.env.path, 'a1', TODAY, 9, 4)
+    await w.restore()
+    await w.restore()
+    expect(limits(w.env.path)).toEqual([10, 5])
+    expect(usage(w.env.path)).toEqual([`a1 ${TODAY} 9/4`])
+  })
+
+  it('tablodan önceki şemayla alınmış yedek açılır; güncel sınır ve sayaç kalır', async () => {
+    const w = await world()
+    w.agent('a1')
+    downgrade(w.env.path)
+    await w.backup()
+    migrate(w.env.db)
+    limit(w.env.path, 'a1', 10, 5)
+    use(w.env.path, 'a1', TODAY, 9, 4)
+    const r = await w.restore()
+    expect(r.access!.limitsUnverified).toBe(false)
+    expect(limits(w.env.path)).toEqual([10, 5])
+    expect(usage(w.env.path)).toEqual([`a1 ${TODAY} 9/4`])
+  })
+
+  it.each([
+    ['eski şemada', (w: World) => downgrade(w.env.path), true],
+    ['açılamıyor', (w: World) => garble(w.env.path), false],
+    ['yok', (w: World) => remove(w.env.path), false],
+  ] as const)('güncel veri %s: yedeğin sınırları uygulanır ve özet bunu yazar', async (_n, spoil, keepsPause) => {
+    const w = await world()
+    w.agent('a1')
+    limit(w.env.path, 'a1', 100, 50)
+    await w.backup()
+    run(w.env.path, 'UPDATE agent SET paused_at = ? WHERE id = ?', LATER, 'a1')
+    w.env.db.close()
+    spoil(w)
+    const r = await w.restore()
+    expect(limits(w.env.path)).toEqual([100, 50])
+    expect(r.access!.limitsUnverified).toBe(true)
+    expect(meta(w.env.path)).toContain(NOTE)
+    expect(row(w.env.path, 'SELECT paused_at FROM agent')).toEqual({ paused_at: keepsPause ? LATER : null })
   })
 })

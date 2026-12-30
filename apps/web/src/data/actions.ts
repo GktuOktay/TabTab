@@ -4,6 +4,7 @@ import type { Approval, Decision, DraftValue, Expectation, Project, Question, Re
 import { pushFlag } from '../ui/flags'
 import type { ProjectInput } from '../mocks/store'
 import { DATA_SOURCE, repo, type AgentAccount, type AnswerInput, type ArchiveResult, type Result, type SignOutcome, type SignShown, type SpecView, type TokenRequest } from '../repo'
+import type { UpdateAgentRequest, z } from '@tabtab/api-contract'
 import { keys } from './keys'
 import { useMockTick } from './records'
 
@@ -33,6 +34,7 @@ export interface Actions {
   setCustomerView(on: boolean): Promise<Result<boolean>>
   markReportRead(id: string): Promise<Result<Report>>
   createAgent(id: string, displayName: string): Promise<Result<AgentAccount>>
+  updateAgent(agentId: string, patch: z.infer<typeof UpdateAgentRequest>): Promise<Result<AgentAccount>>
   createToken(agentId: string, req: TokenRequest): Promise<Result<{ tokenId: string; token: string }>>
   revokeToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
   pauseToken(agentId: string, tokenId: string, reason: string): Promise<Result<null>>
@@ -71,6 +73,7 @@ function build(after: (r: Result<unknown>, opts?: { all?: boolean }) => void): A
     setCustomerView: w((on: boolean) => repo.auth.setCustomerView(on), { all: true }),
     markReportRead: w((id: string) => repo.planning.markReportRead(id)),
     createAgent: w((id: string, name: string) => repo.agents.create(id, name)),
+    updateAgent: w((agent: string, patch: z.infer<typeof UpdateAgentRequest>) => repo.agents.update(agent, patch)),
     createToken: w((agent: string, req: TokenRequest) => repo.agents.createToken(agent, req)),
     revokeToken: w((agent: string, token: string, reason: string) => repo.agents.revokeToken(agent, token, reason)),
     pauseToken: w((agent: string, token: string, reason: string) => repo.agents.pauseToken(agent, token, reason)),

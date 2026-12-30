@@ -193,6 +193,16 @@ const i = fs.readFileSync(a.at(-1)); fs.writeFileSync(v('-o'), a.includes('-d') 
     expect(l.at(-1)).toMatch(/^restore ok: seq=0 lost=0 preRestoreBackup=\S+\.db\.age files=2 written=0 present=0 missing=2$/)
   })
 
+  it('restore: güncel günlük sınırlar okunamazsa özet bunu yazar (spec-0041 AC-14)', () => {
+    const s = setup()
+    expect(run(['backup'], s.env).status).toBe(0)
+    const file = join(s.dir, 'b', readdirSync(join(s.dir, 'b')).find((f) => f.startsWith('daily-'))!)
+    s.q((db) => void db.exec('ALTER TABLE agent DROP COLUMN daily_write_limit'))
+    const r = run(['restore', file, '--identity', join(s.dir, 'key'), '--accept-loss', '--accept-unexplained'], s.env)
+    expect(r.status, r.stderr).toBe(0)
+    expect(lines(r)).toContain('UYARI: Günlük sınırlar doğrulanamadı; yedekteki sınırlar geçerli.')
+  })
+
   it('restore: erişim satırları `restore ok:` öncesinde; sıfırlı durumda yalnız ilk ve son satır; hiçbir çıktıda sır yok (spec 0024 AC-11)', () => {
     const s = setup()
     const secrets = ['ttk_gizli-token-degeri', 'a'.repeat(64), 'b'.repeat(64), 'scrypt$1$1$1$gizlituz$gizliozet', 'gizli-etiket']

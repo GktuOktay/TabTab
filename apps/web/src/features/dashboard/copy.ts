@@ -34,6 +34,25 @@ export const COPY = {
   'search.capped': 'Çok sayıda eşleşme var; en yeni {n} eşleşme arasından sıralandı. Aramayı daraltın.',
   'search.count.capped': '{n}+',
   'archive.link.label': 'Arşiv',
+  // spec-0041 §4: ajan günlük kotası.
+  'agents.quota.today': 'Bugün: {requests} istek, {writes} yazma',
+  'agents.quota.unlimited': '. Günlük sınır yok.',
+  'agents.quota.near': 'Kotaya yaklaştı',
+  'agents.quota.full.requests': 'İstek kotası doldu',
+  'agents.quota.full.writes': 'Yazma kotası doldu',
+  'agents.quota.reset': 'Yenilenme: {time}',
+  'agents.quota.week': 'Son 7 gün',
+  'agents.quota.week.empty': 'Son 7 günde kullanım yok.',
+  'agents.quota.col.day': 'Gün',
+  'agents.quota.col.requests': 'İstek',
+  'agents.quota.col.writes': 'Yazma',
+  'agents.quota.edit': 'Sınırları düzenle',
+  'agents.quota.field.requests': 'Günlük istek sınırı',
+  'agents.quota.field.writes': 'Günlük yazma sınırı',
+  'agents.quota.help': 'Boş bırakırsanız sınır olmaz.',
+  'agents.quota.invalid': '1 ile 1.000.000 arasında bir tam sayı girin ya da boş bırakın.',
+  'agents.quota.save': 'Kaydet',
+  'agents.quota.cancel': 'Vazgeç',
 } as const
 
 export type CopyKey = keyof typeof COPY
