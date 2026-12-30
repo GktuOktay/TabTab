@@ -30,11 +30,27 @@ describe('temizlik işi (§13)', () => {
     ch.run('n2', '2026-11-18T12:01:00.000Z')
     db.prepare("INSERT INTO audit_event (id,at,actor_kind,actor_id,via,action,record_type,record_id,result,summary,prev_hash,hash) VALUES ('a','t','ceo','ceo','rest','x','t','r','ok','s','" + '0'.repeat(64) + "','h')").run()
 
-    expect(cleanupJob(path, { nowIso: NOW })).toEqual({ idempotencyKeys: 1, sessions: 2, challenges: 1, events: 0 })
+    expect(cleanupJob(path, { nowIso: NOW })).toEqual({ idempotencyKeys: 1, sessions: 2, challenges: 1, events: 0, usageDays: 0 })
     expect((db.prepare('SELECT key FROM idempotency_key').all() as Array<{ key: string }>).map((r) => r.key)).toEqual(['fresh'])
     expect((db.prepare('SELECT id_hash FROM session').all() as Array<{ id_hash: string }>).map((r) => r.id_hash)).toEqual(['active'])
     expect((db.prepare('SELECT nonce FROM webauthn_challenge').all() as Array<{ nonce: string }>).map((r) => r.nonce)).toEqual(['n2'])
     expect(db.prepare('SELECT count(*) c FROM audit_event').get()).toEqual({ c: 1 }) // denetime dokunulmaz
+  })
+})
+
+describe('temizlik işi: günlük ajan sayaçları (spec-0041 REQ-14, AC-13)', () => {
+  it('90 günden eski sayaç silinir, 90 günlük olan kalır; gün sınırı UTC', () => {
+    const { db, path } = mk()
+    db.prepare("INSERT INTO agent (id, display_name, created_at) VALUES ('a1', 'a1', 't')").run()
+    const add = db.prepare("INSERT INTO agent_usage_day (agent_id, day, requests, writes) VALUES ('a1', ?, 1, 1)")
+    // NOW 2026-11-18: 90 gün önce 2026-08-20, 91 gün önce 2026-08-19.
+    for (const day of ['2026-08-19', '2026-08-20', '2026-11-18']) add.run(day)
+    const days = () => (db.prepare('SELECT day FROM agent_usage_day ORDER BY day').all() as Array<{ day: string }>).map((r) => r.day)
+
+    expect(cleanupJob(path, { nowIso: '2026-11-18T23:59:59.999Z' }).usageDays).toBe(1)
+    expect(days()).toEqual(['2026-08-20', '2026-11-18'])
+    expect(cleanupJob(path, { nowIso: '2026-11-19T00:00:00.000Z' }).usageDays).toBe(1)
+    expect(days()).toEqual(['2026-11-18'])
   })
 })
 

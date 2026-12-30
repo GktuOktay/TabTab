@@ -50,11 +50,13 @@ export interface CleanupResult {
   challenges: number
   /** SSE olay günlüğü, 7 gün (spec-0002 K-45). */
   events: number
+  /** Ajan günlük sayaçları, 90 gün (spec-0041 REQ-14). */
+  usageDays: number
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** `idempotency_key` 24 sa, süresi geçmiş `session` ve `webauthn_challenge` (§13). Denetim tablosuna dokunmaz. */
+/** `idempotency_key` 24 sa, süresi geçmiş `session` ve `webauthn_challenge` (§13), 90 günden eski ajan sayacı. Denetim tablosuna dokunmaz. */
 export function cleanupJob(dbPath: string, args: { nowIso: string }): CleanupResult {
   const db = openDatabase(dbPath)
   try {
@@ -64,7 +66,9 @@ export function cleanupJob(dbPath: string, args: { nowIso: string }): CleanupRes
       const sess = db.prepare('DELETE FROM session WHERE expires_at < ? OR revoked_at IS NOT NULL AND revoked_at < ?').run(args.nowIso, cutoff).changes
       const ch = db.prepare('DELETE FROM webauthn_challenge WHERE expires_at < ?').run(args.nowIso).changes
       const ev = db.prepare('DELETE FROM event_log WHERE created_at < ?').run(new Date(Date.parse(args.nowIso) - 7 * DAY_MS).toISOString()).changes
-      return { idempotencyKeys: idem, sessions: sess, challenges: ch, events: ev }
+      // `day` UTC `YYYY-AA-GG` metnidir; tam 90 gün önceki gün kalır.
+      const use = db.prepare('DELETE FROM agent_usage_day WHERE day < ?').run(new Date(Date.parse(args.nowIso) - 90 * DAY_MS).toISOString().slice(0, 10)).changes
+      return { idempotencyKeys: idem, sessions: sess, challenges: ch, events: ev, usageDays: use }
     }).immediate()
   } finally {
     db.close()
