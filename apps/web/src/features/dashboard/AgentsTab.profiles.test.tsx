@@ -102,7 +102,7 @@ describe('spec-0040 §4.2: token listesi', () => {
     expect(document.getElementById(b.getAttribute('aria-describedby')!)?.textContent).toContain(CLOSED)
     expect(screen.getByText('Eski kapı yetkisi')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'tt_old devam ettir' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'tt_old iptal et' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'İptal et: tt_old' })).toBeTruthy()
   })
 
   it.each([

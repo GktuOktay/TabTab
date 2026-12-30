@@ -118,6 +118,7 @@ export function AppRoutes() {
         <Route path="ayarlar" element={<SettingsPage />} />
         <Route path="ayarlar/guvenlik" element={<Navigate to="/ayarlar?t=guvenlik" replace />} />
         <Route path="ayarlar/ajanlar" element={<Navigate to="/ayarlar?t=ajanlar" replace />} />
+        <Route path="ayarlar/sistem" element={<Navigate to="/baslangic?s=yedek" replace />} />
         <Route path="p/:projectId/*" element={<LegacyProjectRedirect />} />
         <Route path="yardim" element={<HelpPage />} />
         <Route path="yardim/:slug" element={<HelpPage />} />
