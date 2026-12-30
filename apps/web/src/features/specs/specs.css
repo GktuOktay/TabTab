@@ -19,7 +19,7 @@
 .sp-side .card{padding:16px}
 .sp-side h3{font-size:12px;line-height:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtlest);margin:0 0 8px}
 .sp-kv{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:4px 0;font-size:13px}
-.sp-kv span:first-child{color:var(--text-subtle)}
+.sp-kv > span:first-child{color:var(--text-subtle)}
 .sp-acts{display:grid;gap:8px}
 .sp-acts .btn{width:100%;justify-content:center}
 .sp-note{font-size:12px;line-height:16px;color:var(--text-subtlest);margin:8px 0 0}

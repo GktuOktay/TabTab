@@ -37,6 +37,7 @@ export function SpecBody({ spec, showMeta, readOnly = false }: { spec: Spec; sho
       content: mdToHtml(spec.body),
       editable: false,
       injectCSS: false,
+      editorProps: { attributes: { 'aria-label': 'Spec metni içeriği', 'aria-readonly': 'true' } },
     },
     [spec.body],
   )

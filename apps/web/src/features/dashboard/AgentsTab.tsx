@@ -272,7 +272,7 @@ function TokenList({ agent }: { agent: AgentAccount }) {
                     {legacy && t.pausedAt && <Button size="sm" disabled aria-label={`${t.prefix} yeniden etkinleştir`} aria-describedby={`tk-legacy-${t.id}`}>Yeniden etkinleştir</Button>}
                     {!legacy && !t.revokedAt && t.pausedAt && <Button size="sm" aria-label={`${t.prefix} devam ettir`} onClick={() => void resumeToken(agent.id, t.id)}>Devam</Button>}
                     {st.label === 'Etkin' && <Button size="sm" variant="danger" aria-label={`${t.prefix} duraklat`} onClick={() => { setPausing(t); setPauseReason(''); setPauseErr('') }}>Duraklat</Button>}
-                    {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`${t.prefix} iptal et`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
+                    {!t.revokedAt && <Button size="sm" variant="danger" aria-label={`İptal et: ${t.prefix}`} onClick={() => { setRevoking(t); setReason(''); setErr('') }}>İptal</Button>}
                   </td>
                 </tr>
               )
