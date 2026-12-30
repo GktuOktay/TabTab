@@ -519,6 +519,7 @@ export function makeAgents(c: HttpClient): AgentsRepo {
     dailyRequestLimit: a.dailyRequestLimit,
     dailyWriteLimit: a.dailyWriteLimit,
     usage: a.usage,
+    questionRules: a.questionRules,
   })
   return {
     async list() {

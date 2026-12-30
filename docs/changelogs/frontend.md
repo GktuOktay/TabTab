@@ -5,3 +5,4 @@
 - Proje Git sekmesine spec imza kaynağı ayarı ve spec ekranına salt okunur git imzası kartı eklendi; git kaynaklı projelerin spec'leri imza bekleyen sayaçlarında yer almaz
 - proje Git sekmesinin salt okuma notu depo bilgisini anlatır
 - web ajan verisine günlük sınır ve kullanım alanları ile ajan güncelleme çağrısı eklendi; ajan kartı günlük kotayı gösterir ve sınırı düzenletir; `/ayarlar/ajanlar` Ajanlar sekmesini açar
+- soru ayrıntısı ve soru turu ekranlarında kural işaretleri ve geri dönüş maliyeti gösterilir; ajan kartında "Soru kuralları" seçimi vardır

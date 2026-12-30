@@ -37,7 +37,7 @@ export function createMockRepo(): Repo {
     activeClaims: 0,
   })
   const tokens = new Map<string, AgentToken[]>()
-  const limits = new Map<string, Pick<AgentAccount, 'dailyRequestLimit' | 'dailyWriteLimit'>>()
+  const limits = new Map<string, Pick<AgentAccount, 'dailyRequestLimit' | 'dailyWriteLimit' | 'questionRules'>>()
   const account = (id: string, displayName: string, paused: boolean): AgentAccount => ({ id, displayName, pausedAt: paused ? new Date().toISOString() : null, tokens: tokens.get(id) ?? [], dailyRequestLimit: null, dailyWriteLimit: null, ...limits.get(id), usage: [] })
   let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
   let savedViews: SavedViewInfo[] = []

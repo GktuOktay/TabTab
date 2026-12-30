@@ -30,6 +30,7 @@ import type {
   WorkPackage,
   DraftValue,
   TypedValue,
+  QuestionRules,
 } from '@tabtab/domain'
 import type { AnswerInput, CreateIssueInput, IssuePatch, ProjectInput } from '../mocks/store'
 
@@ -343,6 +344,8 @@ export interface AgentAccount {
   /** spec-0041: `null` = sınırsız. */
   dailyRequestLimit?: number | null
   dailyWriteLimit?: number | null
+  /** spec-0042: alan yoksa `warn`. */
+  questionRules?: QuestionRules | undefined
   /** Son 7 UTC günü. */
   usage?: z.infer<typeof AgentUsageDay>[]
 }

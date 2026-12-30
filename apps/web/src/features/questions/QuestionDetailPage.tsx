@@ -16,6 +16,7 @@ import { useRecordNav } from './rows'
 import { keyNumber, QUESTION_STATUS, TEAM_LABEL } from './labels'
 import { CauseChain, CommentList, NotFound, ProjectLine, RecordNavButtons } from './Panels'
 import { Prose } from './Prose'
+import { QuestionMarks } from './QuestionMarks'
 import { ghostOf } from './recommend'
 import { TypedForm } from './TypedForm'
 import { AnswerValue, ChangeReports, ChoiceRadios, OptionDiagramLink } from './typed'
@@ -316,6 +317,7 @@ export function QuestionDetailPage() {
         links={<CauseChain from={links.from} to={links.to} />}
         comments={<CommentList comments={q.comments} onAdd={(t) => addQuestionComment(q.id, t).then((r) => r.ok)} readOnly={guard.archived} />}
       >
+        <QuestionMarks q={q} />
         <Prose text={q.body} hideCode={customerView} />
         {q.options.length > 0 && (
           <>

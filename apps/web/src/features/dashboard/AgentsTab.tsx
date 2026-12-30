@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, KeyRound, ShieldAlert } from 'lucide-react'
-import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type QuestionRules, type Scope } from '@tabtab/domain'
 import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '../../data'
 import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag, LoadingState } from '../../ui'
@@ -52,6 +52,7 @@ export function AgentsTab() {
             </Button>
           </div>
           <AgentQuota agent={a} />
+          <AgentRules agent={a} />
           <TokenList agent={a} />
         </Card>
       ))}
@@ -66,6 +67,40 @@ export function AgentsTab() {
         </form>
       </Card>
       {makeFor && <TokenModal agent={makeFor} onClose={() => setMakeFor(null)} />}
+    </div>
+  )
+}
+
+/** Soru kuralı kipi (spec-0042 §4). Alan gelmediyse `warn`; hata olursa kayıtlı değer seçili kalır. */
+function AgentRules({ agent }: { agent: AgentAccount }) {
+  const { updateAgent } = useActions()
+  // Seçilen değer, liste yeniden okunana kadar eskiye dönmesin diye burada tutulur.
+  const [picked, setPicked] = useState<QuestionRules | null>(null)
+  const [state, setState] = useState<'idle' | 'busy' | 'saved' | 'failed'>('idle')
+
+  const save = async (questionRules: QuestionRules) => {
+    setPicked(questionRules)
+    setState('busy')
+    const r = await updateAgent(agent.id, { questionRules })
+    if (!r.ok) setPicked(null)
+    setState(r.ok ? 'saved' : 'failed')
+  }
+
+  return (
+    <div className="u-margin-top-12">
+      <Select
+        label={t('agents.rules.label')}
+        help={t('agents.rules.help')}
+        value={picked ?? agent.questionRules ?? 'warn'}
+        disabled={state === 'busy'}
+        onChange={(e) => void save(e.target.value === 'reject' ? 'reject' : 'warn')}
+        options={[
+          { value: 'warn', label: t('agents.rules.warn') },
+          { value: 'reject', label: t('agents.rules.reject') },
+        ]}
+      />
+      {state === 'saved' && <p className="subtle u-margin-0" role="status">{t('agents.rules.saved')}</p>}
+      {state === 'failed' && <p className="qa-error" role="alert">{t('agents.rules.failed')}</p>}
     </div>
   )
 }
