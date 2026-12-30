@@ -173,7 +173,11 @@
               "rollback_missing",
               "options_missing",
               "question_multiple",
-              "question_too_long"
+              "question_too_long",
+              "queue_key_missing",
+              "queue_time_invalid",
+              "queue_line_expired",
+              "queue_line_stale"
             ]
           },
           "detail": {
@@ -9023,6 +9027,11 @@
               "string",
               "null"
             ]
+          },
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Ajanın beyan ettiği kuyruk zamanı; `at` sunucu saatidir."
           }
         },
         "required": [

@@ -23,7 +23,7 @@ export const ERROR_CODES_BY_STATUS = {
 
 export type ErrorStatus = keyof typeof ERROR_CODES_BY_STATUS
 
-/** `409 rule_violation` altında gelen alt kodlar (§20.6). */
+/** `409 rule_violation` ve `422 validation_failed` altında gelen alt kodlar (§20.6). */
 export const RULE_VIOLATION_SUBCODES = [
   'spec_unsigned',
   'gates_pending',
@@ -61,7 +61,21 @@ export const RULE_VIOLATION_SUBCODES = [
   'options_missing',
   'question_multiple',
   'question_too_long',
+  // spec-0044: kuyruktan gelen satırın kalıcı retleri; `422 validation_failed` ile gelir.
+  'queue_key_missing',
+  'queue_time_invalid',
+  'queue_line_expired',
+  'queue_line_stale',
 ] as const
+
+/** spec-0044: `queue_*` retlerinin ajana verilen sabit ayrıntı metni. */
+export const QUEUE_REFUSALS = {
+  queue_key_missing: 'Permanent refusal. queuedAt was sent without an idempotency key. Do not resend this line as it is.',
+  queue_time_invalid: 'Permanent refusal. queuedAt is more than 5 minutes ahead of server time. Do not resend this line as it is.',
+  queue_line_expired: 'Permanent refusal. queuedAt is more than 14 days old and no stored response exists for this key. Do not resend this line as it is.',
+  queue_line_stale: 'Permanent refusal. A newer work summary from this agent is already on record, so this one does not overwrite it. Do not resend this line as it is.',
+} as const satisfies Partial<Record<(typeof RULE_VIOLATION_SUBCODES)[number], string>>
+export type QueueRefusalCode = keyof typeof QUEUE_REFUSALS
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]
 
@@ -80,7 +94,7 @@ export const ProblemFieldError = z.strictObject({ path: z.string(), message: z.s
 
 /**
  * RFC 9457 application/problem+json (§8.1). `type` = `urn:tabtab:problem:<code>`.
- * `subcode`: `409 rule_violation` alt kodu (§20.6), `502 upstream_error` için `git_read_failed` ve `422 validation_failed` için soru kuralı kodları (spec-0042). Müşteri görünümünde recordId/auditId taşınmaz (B-7).
+ * `subcode`: `409 rule_violation` alt kodu (§20.6), `502 upstream_error` için `git_read_failed` ve `422 validation_failed` için soru kuralı (spec-0042) ve kuyruk satırı (spec-0044) kodları. Müşteri görünümünde recordId/auditId taşınmaz (B-7).
  */
 export const Problem = z
   .strictObject({

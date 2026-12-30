@@ -1,4 +1,5 @@
 import type { Logger } from 'pino'
+import { QUEUE_REFUSALS, type QueueRefusalCode } from '@tabtab/api-contract'
 import type { AuditInput, Principal } from '@tabtab/domain'
 import type { AuditService, SealedAudit } from '../audit/service.js'
 import { triggerAbortCode } from '../audit/service.js'
@@ -8,7 +9,10 @@ import { AppError } from '../http/problem.js'
 import { ruleViolation } from './errors.js'
 
 // `src/mcp` veritabanı katmanını içe aktaramaz (§9.1); bağlam ve yetki adlarını buradan alır. Sorgu yüzeyi dışa verilmez.
-export { currentSignal, declareAuthority, runInContext, type Authority } from '../db/async.js'
+export { claimQueuedAt, currentSignal, declareAuthority, queuedClaim, runInContext, type Authority } from '../db/async.js'
+
+/** spec-0044: kuyruk satırının kalıcı reddi; metin sabittir, gönderilen değeri taşımaz. */
+export const queueRefusal = (subcode: QueueRefusalCode): AppError => new AppError(422, 'validation_failed', 'Validation failed', QUEUE_REFUSALS[subcode], { subcode })
 
 const queuedDenials = new WeakSet<object>()
 

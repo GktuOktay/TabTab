@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IDEMPOTENCY_KEY_RE } from '../../idempotency.js'
+import { OptQueuedAt } from '../schemas.js'
 import { defineTool, readIfVisibleAsync, type ToolDef } from '../registry.js'
 import { wctx } from './work.js'
 
@@ -175,7 +176,7 @@ export const createRisk = defineTool({
   name: 'create_risk',
   title: 'Create risk',
   description: 'Records a risk (open) with probability and impact on a 1-5 scale. The record is internal. Keep it current with update_risk. idempotencyKey is required.',
-  input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), probability: z.number().int().min(1).max(5), impact: z.number().int().min(1).max(5), mitigation: z.string().trim().max(5000).optional(), idempotencyKey: IdemKey }).strict(),
+  input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), probability: z.number().int().min(1).max(5), impact: z.number().int().min(1).max(5), mitigation: z.string().trim().max(5000).optional(), idempotencyKey: IdemKey, ...OptQueuedAt }).strict(),
   output: Created,
   action: 'createRisk',
   recordType: 'risk',
@@ -202,6 +203,7 @@ export const createDelivery = defineTool({
       releaseNotes: z.string().trim().max(20_000).optional(),
       issueIds: z.array(Id).max(200).optional(),
       idempotencyKey: IdemKey,
+      ...OptQueuedAt,
     })
     .strict(),
   output: Created,
@@ -219,7 +221,7 @@ export const createReport = defineTool({
   name: 'create_report',
   title: 'Write report',
   description: 'Writes a report to the CEO (unread, internal). Markdown body up to 100000 chars; attachments are short names or links. The CEO marks it read. idempotencyKey is required.',
-  input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), body: z.string().max(100_000), attachments: z.array(z.string().trim().min(1).max(300)).max(20).optional(), idempotencyKey: IdemKey }).strict(),
+  input: z.object({ projectId: Id, title: z.string().trim().min(1).max(200), body: z.string().max(100_000), attachments: z.array(z.string().trim().min(1).max(300)).max(20).optional(), idempotencyKey: IdemKey, ...OptQueuedAt }).strict(),
   output: Created,
   action: 'createReport',
   recordType: 'report',

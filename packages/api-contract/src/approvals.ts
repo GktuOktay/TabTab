@@ -120,6 +120,7 @@ export const AuditEntry = z
     summary: z.string(),
     result: z.enum(['ok', 'denied']),
     reason: z.string().nullable(),
+    queuedAt: IsoDateTime.optional().openapi({ description: 'Ajanın beyan ettiği kuyruk zamanı; `at` sunucu saatidir.' }),
   })
   .openapi('AuditEntry')
 /** `q` yalnız son bu kadar denetim satırında aranır (`seq > MAX(seq) - AUDIT_SEARCH_WINDOW`); ilk kullanıma önce bu pencere sınırlıdır. */

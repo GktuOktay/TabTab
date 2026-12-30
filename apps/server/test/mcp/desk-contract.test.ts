@@ -71,6 +71,35 @@ describe('spec-0042 AC-10: soru sözleşmesi', () => {
   })
 })
 
+describe('spec-0044 AC-11: kuyruk zamanı sözleşmesi', () => {
+  type Tool = { name: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }
+  const tools = (): Tool[] => (JSON.parse(committed()) as { tools: Tool[] }).tools
+  // Zorunlu alan listeleri bu teslimden öncekiyle aynı.
+  const REQUIRED: Record<string, string[]> = {
+    ask_question: ['idempotencyKey', 'projectId', 'title'],
+    comment: ['id', 'recordType', 'text'],
+    create_delivery: ['idempotencyKey', 'projectId', 'title'],
+    create_issue: ['idempotencyKey', 'projectId', 'title'],
+    create_report: ['body', 'idempotencyKey', 'projectId', 'title'],
+    create_risk: ['idempotencyKey', 'impact', 'probability', 'projectId', 'title'],
+    save_work_summary: ['item', 'summary'],
+  }
+
+  it('yalnız yedi araçta, kısa şema ile, isteğe bağlı', () => {
+    const withField = tools().filter((t) => 'queuedAt' in t.inputSchema.properties)
+    expect(withField.map((t) => t.name)).toEqual(Object.keys(REQUIRED).sort())
+    for (const t of withField) {
+      expect([t.name, t.inputSchema.properties.queuedAt]).toEqual([t.name, { type: 'string', maxLength: 30 }])
+      expect([t.name, [...(t.inputSchema.required ?? [])].sort()]).toEqual([t.name, REQUIRED[t.name]])
+    }
+  })
+
+  it('dört queue_* alt kodu ruleSubcodes içinde', () => {
+    const c = JSON.parse(committed()) as { ruleSubcodes: string[] }
+    expect(c.ruleSubcodes).toEqual(expect.arrayContaining(['queue_key_missing', 'queue_time_invalid', 'queue_line_expired', 'queue_line_stale', 'project_archived', 'question_too_long']))
+  })
+})
+
 describe('spec-0043: görev alanı sözleşmesi', () => {
   type Schema = { type?: string; properties?: Record<string, Schema>; description?: string; required?: string[] }
   const inputOf = (name: string): Schema => (JSON.parse(committed()) as { tools: Array<{ name: string; inputSchema: Schema }> }).tools.find((t) => t.name === name)!.inputSchema
