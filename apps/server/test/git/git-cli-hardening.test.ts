@@ -1,10 +1,18 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { hostname, networkInterfaces, tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GitCliExecutor, GitCliReader, isAllowedOriginUrl, UnsafeRepoConfigError, unsafeRepoFindings } from '../../src/git/cli.js'
 import { readRepoSpecFile, readRepoSpecs } from '../../src/git/repo-specs.js'
 import { git } from './helpers.js'
+
+// Arayüz listesi: null iken gerçek `networkInterfaces`; S-22 bloğu sabit liste verir (gerçek adresler test sırasında değişebilir).
+const ifaces = vi.hoisted(() => ({ fake: null as string[] | null }))
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = () => (ifaces.fake ? { test0: ifaces.fake.map((address) => ({ address, family: address.includes(':') ? 'IPv6' : 'IPv4' })) } : actual.networkInterfaces())
+  return { ...actual, networkInterfaces, default: { ...actual, networkInterfaces } }
+})
 
 // WP-7 (AC-29, S-02): her git çağrısı hostile repo yapılandırmasını (hooksPath, sshCommand, fsmonitor) etkisiz bırakır.
 
@@ -461,8 +469,13 @@ describe('QA survivor: tek katman testleri', () => {
 })
 
 describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () => {
-  const own: string[] = []
-  for (const list of Object.values(networkInterfaces())) for (const i of list ?? []) if (i.family === 'IPv4' || i.family === 'IPv6') own.push(i.address)
+  const own = ['192.0.2.10', 'fe80::1c2a:3bff:fe4d:5e6f%en0', '2001:db8::5']
+  beforeEach(() => {
+    ifaces.fake = own
+  })
+  afterAll(() => {
+    ifaces.fake = null
+  })
   const dec = (a: string): string => String(a.split('.').reduce((n, x) => n * 256 + Number(x), 0))
 
   it('IPv4 biçimleri (ssh:// ve scp benzeri): onaltılık, sekizlik, kısa, ondalık, sıfır', () => {
@@ -489,17 +502,30 @@ describe('S-22: inet_aton / IPv6 biçimleri ile bu makineyi gösteren host', () 
 
   it('makinenin kendi arayüz adresleri (IPv4 noktalı/ondalık/onaltılık, IPv6, v4-eşlenmiş) reddedilir', () => {
     const v4 = own.filter((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a))
-    expect(own.length).toBeGreaterThan(0)
+    expect(v4.length).toBe(1)
     for (const a of v4) {
       const hex = '0x' + Number(dec(a)).toString(16)
       for (const h of [a, dec(a), hex, `::ffff:${a}`]) expect(isAllowedOriginUrl(h.includes(':') ? `ssh://[${h}]/r` : `ssh://${h}/r`), h).toBe(false)
     }
-    for (const a of own.filter((x) => x.includes(':'))) expect(isAllowedOriginUrl(`ssh://[${a}]/r`), a).toBe(false)
+    // bölge kimlikli adres hem yazıldığı gibi hem kimliksiz: URL ayrıştırıcısı `%` biçimini zaten reddeder, listeyi kimliksiz yazım sınar
+    for (const a of own.filter((x) => x.includes(':')).flatMap((x) => [x, x.replace(/%.*$/, '')])) {
+      expect(isAllowedOriginUrl(`ssh://[${a}]/r`), a).toBe(false)
+      expect(isAllowedOriginUrl(`https://[${a}]/r`), a).toBe(false)
+    }
+  })
+
+  it('arayüz listesi her çağrıda yeniden okunur', () => {
+    const first = ['ssh://192.0.2.10/r', 'ssh://[2001:db8::5]/r']
+    const second = ['ssh://198.51.100.7/r', 'ssh://[2001:db8::7]/r']
+    for (const u of first) expect(isAllowedOriginUrl(u), u).toBe(false)
+    for (const u of second) expect(isAllowedOriginUrl(u), u).toBe(true)
+    ifaces.fake = ['198.51.100.7', '2001:db8::7']
+    for (const u of second) expect(isAllowedOriginUrl(u), u).toBe(false)
+    for (const u of first) expect(isAllowedOriginUrl(u), u).toBe(true)
   })
 
   it('genel adresler ve geçersiz sayısal biçimler (ad olarak) hâlâ izinli', () => {
     for (const u of ['ssh://8.8.8.8/r', 'ssh://0x08080808/r', 'ssh://[2001:db8::1]/r', 'https://[2001:4860:4860::8888]/r', 'ssh://128.0.0.1/r', 'ssh://0xg.example/r', 'git@8.8.8.8:r', 'ssh://[::ffff:8.8.8.8]/r', 'ssh://[2::2]/r']) {
-      if (own.some((a) => u.includes(a))) continue
       expect(isAllowedOriginUrl(u), u).toBe(true)
     }
   })
