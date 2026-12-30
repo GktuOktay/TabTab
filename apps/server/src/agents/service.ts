@@ -1,5 +1,5 @@
 import { Scope as ScopeSchema, AGENT_ID_PATTERN } from '@tabtab/api-contract'
-import { tokenChallenge, type Clock as DomainClock, type IdGen, type Principal, type ProjectAccess, type Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, tokenChallenge, type Clock as DomainClock, type IdGen, type Principal, type ProjectAccess, type Scope } from '@tabtab/domain'
 import type { Logger } from 'pino'
 import type { AuditService } from '../audit/service.js'
 import type { IdentityService, RequestCtx } from '../auth/identity.js'
@@ -23,12 +23,6 @@ export const TOKEN_MAX_TTL_DAYS = 365
 
 export const ALL_SCOPES: readonly Scope[] = ScopeSchema.options
 
-/**
- * Kapı sonuçlarını yazan ajan kimliği (D-5, REQ-1..3). İzin listesi BİLEREK elle yazılır: yeni bir kapı `GATE_NAMES`'e
- * eklenince birim testi (AC-5) bu liste bilinçli güncellenene kadar düşer. Her token yolu (`createToken`) bu sınırı uygular.
- */
-export const AGENCY_GATE_AGENT_ID = 'agency-gate'
-export const AGENCY_GATE_SCOPES: readonly Scope[] = ['read', 'write:comments', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
 export const AGENCY_GATE_MAX_TTL_DAYS = 90
 /**
  * spec-0011 (ADR-0010): `write:projects` doğrudan proje açma yetkisidir. Yalnız tüm projeleri kapsayan ve en çok 90 gün yaşayan
@@ -44,6 +38,25 @@ const ROTATED_REASONS = new Set(['rotated', 'superseded'])
 export function assertAgencyGateGrant(scopes: readonly string[], ttlDays: number): void {
   if (!scopes.includes('read') || scopes.some((s) => !(AGENCY_GATE_SCOPES as readonly string[]).includes(s))) throw validationFailed('scopes', 'agency-gate scopes must include read and stay within the allow-list')
   if (!Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays > AGENCY_GATE_MAX_TTL_DAYS) throw validationFailed('ttlDays', `ttlDays must be 1..${AGENCY_GATE_MAX_TTL_DAYS} for agency-gate`)
+}
+
+const isGateScope = (s: string): boolean => s.startsWith('gate:')
+
+/** spec-0040 REQ-1/2: kimliğe bağlı verme kuralı; `createToken` ve token meydan okuması aynı işlevden geçer. */
+export function assertAgentGrant(agentId: string, grant: TokenGrant): void {
+  if (agentId === AGENCY_GATE_AGENT_ID) {
+    assertAgencyGateGrant(grant.scopes, grant.ttlDays)
+    if (grant.projects !== '*') throw validationFailed('projects', 'agency-gate tokens cover all projects')
+  } else if (grant.scopes.some(isGateScope)) throw validationFailed('scopes', 'gate scopes are granted to the agency-gate identity')
+}
+
+/** spec-0040 REQ-10: başka kimlikteki kapı kapsamı token açılışından bu kadar gün geçerlidir. */
+export const LEGACY_GATE_MAX_AGE_DAYS = 90
+
+/** Token'ın şu an geçerli kapsamları; doğrulama, token listesi ve yeniden etkinleştirme bunu kullanır. */
+function effectiveScopes(agentId: string, scopes: Scope[], createdAt: string, now: string): Scope[] {
+  if (agentId === AGENCY_GATE_AGENT_ID || Date.parse(now) - Date.parse(createdAt) < LEGACY_GATE_MAX_AGE_DAYS * 86_400_000) return scopes
+  return scopes.filter((s) => !isGateScope(s))
 }
 
 export interface TokenGrant {
@@ -76,6 +89,7 @@ interface TokenRow {
   prefix: string
   scopes: string
   projects: string
+  created_at: string
   expires_at: string
   last_used_at: string | null
   revoked_at: string | null
@@ -145,6 +159,7 @@ export class AgentService {
       if (!(await this.exists(req.subjectId))) throw notFound()
       if (!req.bind) throw validationFailed('bind', 'scopes, projects and ttlDays are required for token challenges')
       const grant = normalizeGrant(req.bind as { scopes: string[]; projects: string[] | '*'; ttlDays: number })
+      assertAgentGrant(req.subjectId, grant)
       return {
         subjectId: req.subjectId,
         bind: { ...grant },
@@ -163,7 +178,7 @@ export class AgentService {
     return {
       id: r.id,
       prefix: r.prefix,
-      scopes: decodeScopes(r.scopes) ?? [],
+      scopes: effectiveScopes(r.agent_id, decodeScopes(r.scopes) ?? [], r.created_at, this.d.clock.nowIso()),
       projects: decodeProjects(r.projects) ?? [],
       expiresAt: r.expires_at,
       lastUsedAt: r.last_used_at,
@@ -173,7 +188,7 @@ export class AgentService {
   }
 
   private async tokensOf(agentId: string): Promise<TokenView[]> {
-    const rows = (await this.d.db.all('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE agent_id = ? ORDER BY created_at DESC, id DESC', [agentId])) as TokenRow[]
+    const rows = (await this.d.db.all('SELECT id, agent_id, prefix, scopes, projects, created_at, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE agent_id = ? ORDER BY created_at DESC, id DESC', [agentId])) as TokenRow[]
     return rows.map((r) => this.tokenView(r))
   }
 
@@ -251,10 +266,7 @@ export class AgentService {
     if (!principal.sessionId) throw new AppError(401, 'unauthenticated', 'Unauthenticated', 'A signed-in session is required.')
     if (!(await this.exists(agentId))) throw notFound()
     const grant = normalizeGrant(input)
-    if (agentId === AGENCY_GATE_AGENT_ID) {
-      assertAgencyGateGrant(grant.scopes, grant.ttlDays)
-      if (grant.projects !== '*') throw validationFailed('projects', 'agency-gate tokens cover all projects')
-    }
+    assertAgentGrant(agentId, grant)
     const sessionId = principal.sessionId
     const proof = await proveStep({
       require: false,
@@ -293,7 +305,7 @@ export class AgentService {
   }
 
   private async tokenOf(agentId: string, tokenId: string): Promise<TokenRow> {
-    const r = (await this.d.db.get('SELECT id, agent_id, prefix, scopes, projects, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE id = ? AND agent_id = ?', [tokenId, agentId])) as TokenRow | undefined
+    const r = (await this.d.db.get('SELECT id, agent_id, prefix, scopes, projects, created_at, expires_at, last_used_at, revoked_at, paused_at FROM agent_token WHERE id = ? AND agent_id = ?', [tokenId, agentId])) as TokenRow | undefined
     if (!r) throw notFound()
     return r
   }
@@ -354,6 +366,9 @@ export class AgentService {
     await this.d.db.tx(async () => {
       const t = await this.tokenOf(agentId, tokenId)
       if (t.revoked_at !== null) throw new AppError(409, 'rule_violation', 'Token revoked', 'A revoked token cannot be resumed.')
+      // spec-0040 REQ-8
+      if (t.paused_at !== null && agentId !== AGENCY_GATE_AGENT_ID && effectiveScopes(agentId, decodeScopes(t.scopes) ?? [], t.created_at, this.d.clock.nowIso()).some(isGateScope))
+        throw new AppError(409, 'rule_violation', 'Gate token', 'A paused token with gate scopes of another identity cannot be resumed; revoke it or create a new one.')
       await this.d.db.run('UPDATE agent_token SET paused_at = NULL, paused_reason = NULL WHERE id = ?', [tokenId])
       await this.d.audit.appendAsync({ principal, action: 'agentTokenResumed', recordType: 'agent_token', recordId: tokenId, summary: `Token devam ettirildi: ${agentId}`, requestId: ctx.requestId, payload: { agentId } })
     })
@@ -367,7 +382,7 @@ export class AgentService {
     const m = TOKEN_RE.exec(raw)
     if (!m) return { ok: false, reason: 'malformed' }
     const r = (await this.d.db.get(
-      `SELECT t.id, t.agent_id, t.scopes, t.projects, t.expires_at, t.last_used_at, t.revoked_at, t.revoked_reason, t.paused_at, a.paused_at AS agent_paused
+      `SELECT t.id, t.agent_id, t.scopes, t.projects, t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.revoked_reason, t.paused_at, a.paused_at AS agent_paused
        FROM agent_token t JOIN agent a ON a.id = t.agent_id WHERE t.token_hash = ?`,
       [sha256Hex(raw)],
     )) as (TokenRow & { agent_paused: string | null; revoked_reason: string | null }) | undefined
@@ -379,9 +394,10 @@ export class AgentService {
     if (r.expires_at <= now) return gate ? { ok: false, reason: 'expired', publicReason: 'expired' } : { ok: false, reason: 'expired' }
     if (r.paused_at !== null) return { ok: false, reason: 'token_paused' }
     if (r.agent_paused !== null) return { ok: false, reason: 'agent_paused' }
-    const scopes = decodeScopes(r.scopes)
+    const granted = decodeScopes(r.scopes)
     const projects = decodeProjects(r.projects)
-    if (!scopes || !projects) return { ok: false, reason: 'corrupt_grant' }
+    if (!granted || !projects) return { ok: false, reason: 'corrupt_grant' }
+    const scopes = effectiveScopes(r.agent_id, granted, r.created_at, now)
     if (r.last_used_at === null || Date.parse(now) - Date.parse(r.last_used_at) >= LAST_USED_EVERY_MS) {
       try {
         await this.d.db.tx(() => this.d.db.run('UPDATE agent_token SET last_used_at = ? WHERE id = ?', [now, r.id]), { aux: true, cls: 'istek' })

@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hashPassword } from '../../../src/auth/password.js'
-import { ALL_SCOPES } from '../../../src/agents/service.js'
+import { WORKER_AGENT_SCOPES as ALL_SCOPES } from '@tabtab/domain'
 import { WebAuthn, type AssertionInput } from '../../../src/auth/webauthn.js'
 import { recheckAuthority, runInContext } from '../../../src/core/tx.js'
 import { AppError } from '../../../src/http/problem.js'
@@ -429,7 +429,7 @@ describe('Y3 ve Y17: ajan yazmaları', () => {
 
   it('sınır 3 iken 10 iş isteyen ajan: 3 aktif kayıt', async () => {
     const p = await m.project('SR')
-    await m.agent('dev-a', ALL_SCOPES)
+    await m.agent('dev-a', [...ALL_SCOPES])
     expect((await m.ceo('PATCH', '/agent-work/settings', { body: { maxActiveClaims: 3 } })).statusCode).toBe(200)
     const issues: string[] = []
     for (let i = 0; i < 10; i++) issues.push((await m.issue(p.id, { title: `iş ${i}`, status: 'todo' })).id)
@@ -442,7 +442,7 @@ describe('Y3 ve Y17: ajan yazmaları', () => {
     const p = await m.project('SR')
     const issue = (await m.issue(p.id, { title: 'tek', status: 'todo' })).id
     const agents = Array.from({ length: 10 }, (_, i) => `dev-${i}`)
-    for (const id of agents) await m.agent(id, ALL_SCOPES)
+    for (const id of agents) await m.agent(id, [...ALL_SCOPES])
     const rs = await Promise.all(agents.map((id) => claim(id, issue)))
     expect(rs.filter((x) => x === 'ok')).toHaveLength(1)
     expect(rs.filter((x) => x === 'rule_violation')).toHaveLength(9)
@@ -450,7 +450,7 @@ describe('Y3 ve Y17: ajan yazmaları', () => {
   })
 
   it('yazma sırası doluyken 5. red: yanıt aynı 403 kalır, sonraki red yine duraklatır', async () => {
-    const { token } = await m.agent('dev-a', ALL_SCOPES)
+    const { token } = await m.agent('dev-a', [...ALL_SCOPES])
     const forbidden = () => m.env.req('GET', '/agents', { headers: { authorization: `Bearer ${token}` } })
     for (let i = 0; i < 4; i++) expect((await forbidden()).statusCode).toBe(403)
     await anchorsSpooled(m.env.db)

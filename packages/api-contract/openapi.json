@@ -43155,7 +43155,7 @@
           "setup"
         ],
         "summary": "Claude'u tek tıkla bağla",
-        "description": "Ajanı (claude-code) ve token'ı oluşturur; düz token dönmez. Yanıttaki komut 10 dk geçerli, tek kullanımlık kodla kurulum betiğini indirir.",
+        "description": "Kapı kapsamları yalnız agency-gate kimliğine verilir; agency-gate yedi kapsamlıdır ve yalnız iş ve soru açar, kendi açtıklarını düzeltir. Ajanı (claude-code) ve token'ı oluşturur; düz token dönmez. Yanıttaki komut 10 dk geçerli, tek kullanımlık kodla kurulum betiğini indirir.",
         "security": [
           {
             "cookieAuth": [],

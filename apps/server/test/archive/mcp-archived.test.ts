@@ -106,6 +106,8 @@ describe('AC-5 MCP: arşivli projede yazma araçları', () => {
   const names = Object.keys(TABLE)
   it.each(names.map((x, i) => [x, i] as const))('%s', async (name, i) => {
     const { inC, outC, claim } = await pairFor(i)
+    // Kapı araçları da arşiv denetimine ulaşsın: kapı kapsamları satıra doğrudan yazılır (spec-0040).
+    W.w.env.db.prepare("UPDATE agent_token SET scopes = json_insert(scopes, '$[#]', 'gate:appsec', '$[#]', 'gate:spec-critic', '$[#]', 'gate:architecture-board') WHERE scopes NOT LIKE '%gate:%'").run()
     const ctx: Ctx = { A: W.A.id, ids: W.ids, claim }
     const def = TOOLS.find((t) => t.name === name)!
     const hasIdem = 'idempotencyKey' in (def.input as unknown as { shape: Record<string, unknown> }).shape

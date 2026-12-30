@@ -1,8 +1,9 @@
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES } from '@tabtab/domain'
 import { createHash, randomBytes } from 'node:crypto'
 import type { z } from 'zod'
 import type { ClaudeConnectInput, ClaudeConnectResult } from '@tabtab/api-contract'
 import type { Clock as DomainClock, Principal } from '@tabtab/domain'
-import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_MAX_TTL_DAYS, AGENCY_GATE_SCOPES, ALL_SCOPES, assertAgencyGateGrant, normalizeGrant, PROJECT_CREATE_SCOPE, type AgentService } from '../agents/service.js'
+import { AGENCY_GATE_MAX_TTL_DAYS, assertAgencyGateGrant, normalizeGrant, type AgentService } from '../agents/service.js'
 import type { RequestCtx } from '../auth/identity.js'
 import { AppError } from '../http/problem.js'
 import type { CeoPrincipal } from '../http/route-kit.js'
@@ -75,7 +76,7 @@ export class ClaudeConnectService {
     } else {
       // REQ-8: kapı izni yalnız ayrı agency-gate kimliğinde (öz-inceleme engeli).
       if (input.scopes?.some((s) => s.startsWith('gate:'))) throw validationFailed('scopes', 'gate scopes need role agency-gate')
-      grant = { scopes: [...(input.scopes ?? ALL_SCOPES.filter((s) => !s.startsWith('gate:') && s !== PROJECT_CREATE_SCOPE))], projects: input.projects ?? '*', ttlDays: input.ttlDays ?? 365 }
+      grant = { scopes: [...(input.scopes ?? WORKER_AGENT_SCOPES)], projects: input.projects ?? '*', ttlDays: input.ttlDays ?? 365 }
     }
     normalizeGrant(grant) // spec-0011: write:projects kuralları ajan satırı yazılmadan önce (AC-2); createToken aynı kuralı yine uygular
     if (!(await this.d.agents.exists(agentId))) {

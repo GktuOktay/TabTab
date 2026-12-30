@@ -5,7 +5,7 @@ import { BODY_V1, BODY_V2, gateAgents, passGates, projectCode } from '../support
 test('KA-6: imza modalı düz metin ve fark gösterir, oturumla imza işleri açar', async ({ ceo, api, origin }) => {
   const code = projectCode('SG')
   const p = await api.project(code)
-  const g = await gateAgents(api, `ka6${Date.now() % 100000}`)
+  const g = await gateAgents(api)
   const spec = await api.spec(p.id, 2, 'İmza senaryosu', BODY_V1)
   const issue = (await api.ok(api.call('POST', '/issues', { body: { projectId: p.id, title: 'Bağlı iş', specRef: spec.id, status: 'todo' } }))).json
   expect(issue.status).toBe('blocked')

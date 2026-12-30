@@ -91,7 +91,7 @@ export const ClaudeConnectRole = z.enum(['claude-code', 'agency-gate']).openapi(
 
 /**
  * Tüm alanlar isteğe bağlı. `claude-code`: boşsa tüm projeler, 365 gün, kapı olmayan tüm izinler; kapı izni 422.
- * `agency-gate`: izinler sabit listenin alt kümesi ve `read` içerir (varsayılan tümü), süre 1..90 (90), projeler `*`; http + loopback dışı origin 422 `insecure_origin`.
+ * `agency-gate`: izinler yedi kapsamlı şablonun alt kümesi ve `read` içerir (varsayılan tümü: read, write:comments, write:questions, write:issues ve üç kapı); bu kimlik yalnız iş ve soru açar, kendi açtıklarını düzeltir, süre 1..90 (90), projeler `*`; http + loopback dışı origin 422 `insecure_origin`.
  */
 export const ClaudeConnectInput = z
   .strictObject({
