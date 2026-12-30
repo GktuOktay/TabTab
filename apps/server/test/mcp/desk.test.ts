@@ -189,3 +189,18 @@ describe('iş-spec bağı güncelleme kuralı (/mcp/desk)', () => {
     expect((await m.ceo('GET', `/issues/${i.id}`)).json()).toMatchObject({ specRef: spec.key, rowVersion: 1 })
   })
 })
+
+describe('spec-0043 bağımlılık kilidi (/mcp/desk)', () => {
+  it('AC-1 ve AC-10: addDependsOn ekler, move_issue kilitli işi başlatmaz', async () => {
+    m = await mcpEnv()
+    const p = await m.project('SR')
+    const dep = await m.issue(p.id)
+    const i = await m.issue(p.id, { status: 'todo' })
+    const c = await desk((await m.agent('dev-a', ALL_SCOPES)).token)
+    const added = await call(c, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { addDependsOn: [dep.key] } })
+    expect(added.s, added.text).toEqual({ id: i.id, version: 1, changed: ['addDependsOn'] })
+    const moved = await call(c, 'move_issue', { id: i.id, ifRowVersion: 1, status: 'doing' })
+    expect(moved.s, moved.text).toMatchObject({ code: 'rule_violation', status: 409, subcode: 'dependency_open' })
+    expect((await call(c, 'get_issue', { idOrKey: i.id })).s).toMatchObject({ version: 1, issue: { status: 'todo', openDependencies: { keys: [dep.key], hidden: 0 } } })
+  })
+})

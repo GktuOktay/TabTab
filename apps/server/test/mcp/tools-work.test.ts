@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { ALL_SCOPES, call, idem, mcpEnv, type McpEnv } from './env.js'
+import { ALL_SCOPES, call, idem, mcpEnv, type Called, type McpEnv } from './env.js'
 
 // İş alanı araçları (§9.2): get_project, list_issues, create_issue, update_issue, move_issue, list_cycles_modules.
 let m: McpEnv
@@ -134,5 +134,112 @@ describe('iş-spec bağı güncelleme kuralı', () => {
     const after = await call(c, 'get_issue', { idOrKey: i.id })
     expect(after.isError, after.text).toBe(false)
     expect((await m.ceo('GET', `/issues/${i.id}`)).json()).toMatchObject({ specRef: spec.key, rowVersion: 1 })
+  })
+})
+
+describe('spec-0043 bağımlılık kilidi ve görev alanları (/mcp)', () => {
+  type Ref = { id: string; key: string }
+  async function env(projects?: string[]) {
+    m = await mcpEnv()
+    const p = await m.project('SR')
+    const a = await m.agent('dev-a', ALL_SCOPES, projects)
+    return { p, a, c: await m.client(a.token) }
+  }
+  const relate = (a: Ref, b: Ref, type = 'blocked_by') => m.ceo('POST', `/issues/${a.id}/relations`, { body: { targetId: b.id, type } })
+  const relations = (from: Ref): Array<{ to_id: string; type: string }> => m.env.db.prepare('SELECT to_id, type FROM issue_relation WHERE from_id = ?').all(from.id) as Array<{ to_id: string; type: string }>
+  const version = (i: Ref): number => (m.env.db.prepare('SELECT version FROM issue WHERE id = ?').get(i.id) as { version: number }).version
+  const refusal = (r: Called): unknown[] => [r.isError, r.s.status, r.s.subcode]
+
+  it('AC-1: move_issue ve claim_issue kilitli işi başlatmaz; durum ve sürüm değişmez', async () => {
+    const { p, c } = await env()
+    const dep = await m.issue(p.id, { title: 'ön koşul' })
+    const i = await m.issue(p.id, { status: 'todo' })
+    expect((await relate(i, dep)).statusCode).toBe(201)
+    for (const status of ['doing', 'review', 'done']) {
+      const r = await call(c, 'move_issue', { id: i.id, ifRowVersion: 1, status })
+      expect(refusal(r), r.text).toEqual([true, 409, 'dependency_open'])
+      expect(r.s.title).toContain(`Open: ${dep.key}.`)
+      expect(r.text).not.toContain('ön koşul')
+    }
+    expect(refusal(await call(c, 'claim_issue', { issue: i.id }))).toEqual([true, 409, 'dependency_open'])
+    expect((await call(c, 'get_issue', { idOrKey: i.id })).s).toMatchObject({ version: 1, issue: { status: 'todo', openDependencies: { keys: [dep.key], hidden: 0 } } })
+    expect((await call(c, 'move_issue', { id: i.id, ifRowVersion: 1, status: 'backlog' })).isError).toBe(false)
+  })
+
+  it('AC-9: kapsam dışı bağımlılık yalnız sayı olarak görünür', async () => {
+    const { p, c } = await env(['SR'])
+    const other = await m.project('OT')
+    const secret = await m.issue(other.id, { title: 'başka projenin işi' })
+    const i = await m.issue(p.id, { status: 'todo' })
+    const ins = m.env.db.prepare('INSERT INTO issue_relation (id, from_id, to_id, type) VALUES (?, ?, ?, ?)')
+    ins.run('rl-1', i.id, secret.id, 'blocked_by')
+    ins.run('rl-2', secret.id, i.id, 'blocks')
+    const got = await call(c, 'get_issue', { idOrKey: i.id })
+    expect(got.s.issue.openDependencies).toEqual({ keys: [], hidden: 1 })
+    const moved = await call(c, 'move_issue', { id: i.id, ifRowVersion: 1, status: 'doing' })
+    expect(refusal(moved)).toEqual([true, 409, 'dependency_open'])
+    expect(moved.s.title).toContain('not visible to you: 1.')
+    for (const seen of [JSON.stringify(got.s), moved.text, JSON.stringify(moved.s)]) {
+      for (const hidden of [secret.key, secret.id, 'başka projenin işi']) expect(seen).not.toContain(hidden)
+    }
+  })
+
+  it('AC-10: addDependsOn kimlik ya da anahtarla ekler; yalnız ilişki sürümü artırmaz; yineleme aynı sonucu döner', async () => {
+    const { p, c } = await env()
+    const [i, d1, d2, rel] = [await m.issue(p.id), await m.issue(p.id), await m.issue(p.id), await m.issue(p.id)]
+    expect((await relate(i, rel, 'relates')).statusCode).toBe(201)
+    const args = { id: i.key, ifRowVersion: 1, patch: { addDependsOn: [d1.id, d2.key, rel.id] }, idempotencyKey: idem() }
+    const first = await call(c, 'update_issue', args)
+    expect(first.s, first.text).toEqual({ id: i.id, version: 1, changed: ['addDependsOn'] })
+    expect(relations(i).map((r) => `${r.type}:${r.to_id}`).sort()).toEqual([d1, d2, rel].map((x) => `blocked_by:${x.id}`).sort())
+    expect(m.env.auditRows("action='updateIssue' AND result='ok' AND actor_id='dev-a'")).toHaveLength(1)
+    expect((await call(c, 'update_issue', args)).s).toEqual(first.s)
+    expect((await call(c, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { addDependsOn: [d1.id] } })).s).toEqual({ id: i.id, version: 1, changed: [] })
+    const both = await call(c, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { title: 'yeni', addDependsOn: [d1.id] } })
+    expect(both.s, both.text).toEqual({ id: i.id, version: 2, changed: ['title'] })
+  })
+
+  it('AC-10: geçersiz hedef, döngü ve eski sürümde yamanın hiçbir alanı uygulanmaz', async () => {
+    const { p, c } = await env()
+    const other = await m.project('OT')
+    const foreign = await m.issue(other.id)
+    const [i, ok, waits] = [await m.issue(p.id), await m.issue(p.id), await m.issue(p.id)]
+    expect((await relate(waits, i)).statusCode).toBe(201)
+    const before = m.count('issue_relation')
+    const send = (target: string, ifRowVersion = 1) => call(c, 'update_issue', { id: i.id, ifRowVersion, patch: { title: 'değişmemeli', addDependsOn: [ok.id, target] } })
+    for (const target of [i.id, 'SR-999', foreign.id]) expect((await send(target)).s, target).toMatchObject({ code: 'validation_failed', status: 422 })
+    expect(refusal(await send(waits.id))).toEqual([true, 409, 'cycle_in_dependency'])
+    expect((await send(ok.id, 0)).s).toMatchObject({ code: 'precondition_failed', status: 412 })
+    for (const addDependsOn of [[], Array.from({ length: 21 }, () => ok.id)]) {
+      const r = await call(c, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { addDependsOn } })
+      expect([r.isError, r.text.includes('-32602')], r.text).toEqual([true, true])
+    }
+    expect([m.count('issue_relation'), version(i)]).toEqual([before, 1])
+    const rest = await m.ceo('PATCH', `/issues/${i.id}`, { body: { addDependsOn: [ok.id] }, headers: { 'if-match': `W/"${i.id}:1"` } })
+    expect(rest.statusCode, rest.body).toBe(422)
+  })
+
+  it('AC-10: write:issues yoksa addDependsOn reddedilir', async () => {
+    const { p } = await env()
+    const [i, d] = [await m.issue(p.id), await m.issue(p.id)]
+    const reader = await m.client((await m.agent('reader', ['read'])).token)
+    const r = await call(reader, 'update_issue', { id: i.id, ifRowVersion: 1, patch: { addDependsOn: [d.id] } })
+    expect(r.s, r.text).toMatchObject({ code: 'scope_missing', status: 403 })
+    expect(m.count('issue_relation')).toBe(0)
+  })
+
+  it('AC-11: görev alanları yazılır, untrusted.task içinde okunur, null temizler; dolu verifyCmd korunur', async () => {
+    const { p, c } = await env()
+    const task = { taskCode: 'F1-T01', verifyCmd: 'npm test', checklist: [{ kind: 'dod', text: 'test', done: false }] }
+    const made = await call(c, 'create_issue', { projectId: p.id, title: 'görevli', task, idempotencyKey: idem() })
+    const got = await call(c, 'get_issue', { idOrKey: made.s.id })
+    expect(got.s.untrusted.task, got.text).toEqual(task)
+    expect(JSON.stringify(got.s.issue)).not.toContain('npm test')
+    const other = await m.client((await m.agent('dev-b', ALL_SCOPES)).token)
+    const denied = await call(other, 'update_issue', { id: made.s.id, ifRowVersion: 1, patch: { task: { verifyCmd: null } } })
+    expect(refusal(denied), denied.text).toEqual([true, 409, 'verify_cmd_protected'])
+    const cleared = await call(c, 'update_issue', { id: made.s.id, ifRowVersion: 1, patch: { task: { taskCode: null, verifyCmd: null, checklist: [] } } })
+    expect(cleared.s, cleared.text).toEqual({ id: made.s.id, version: 2, changed: ['task'] })
+    expect((await call(c, 'get_issue', { idOrKey: made.s.id })).s.untrusted).not.toHaveProperty('task')
   })
 })
