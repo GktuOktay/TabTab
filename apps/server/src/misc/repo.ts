@@ -3,6 +3,7 @@ import { AUDIT_SEARCH_WINDOW, decodeCursor, encodeCursor, isUlid } from '@tabtab
 import { AppError } from '../http/problem.js'
 import type { Visibility } from '@tabtab/domain'
 import { type AsyncDb } from '../db/async.js'
+import { jsonField } from '../db/dialect.js'
 import { bumpRowAsync, placeholders } from '../core/rowops.js'
 import { addExtras, orderOf, type ListExtras } from '../core/listfilter.js'
 import { runPageAsync, type Page } from '../core/paging.js'
@@ -45,6 +46,8 @@ export interface AuditRow {
   result: 'ok' | 'denied'
   reason: string | null
   summary: string
+  /** spec-0044: yükteki `queuedAtClaimed`; yükün kalanı okunmaz. */
+  queued_at: string | null
 }
 
 /** Görünürlük ucunun hedef tabloları (§20.7): URL türü -> tablo ve anahtar sütunu. */
@@ -199,7 +202,7 @@ export class MiscRepo {
     }
     // Kayıt yalnız eklenir: zaman sırası zincir sırasıdır (`seq`). `at` indeksi yok, `at` ile sıralamak bütün tabloyu sıralardı.
     const keys = [{ expr: 'a.seq', dir: f.sort === 'at:asc' ? ('asc' as const) : ('desc' as const) }]
-    const page = await runPageAsync<AuditRow>({ db: this.db, select: 'SELECT a.seq, a.id, a.at, a.actor_id, a.action, a.record_type, a.record_id, a.result, a.reason, a.summary FROM audit_event a', idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor, limit: f.limit, map: (r) => r as unknown as AuditRow[] })
+    const page = await runPageAsync<AuditRow>({ db: this.db, select: `SELECT a.seq, a.id, a.at, a.actor_id, a.action, a.record_type, a.record_id, a.result, a.reason, a.summary, ${jsonField('a.payload_json', '$.queuedAtClaimed')} AS queued_at FROM audit_event a`, idExpr: 'a.id', where: { sql: sql.join(' AND '), params: params as string[] }, keys, cursor, limit: f.limit, map: (r) => r as unknown as AuditRow[] })
     if (page.nextCursor !== null) {
       const d = decodeCursor(page.nextCursor)
       if (d.ok) page.nextCursor = encodeCursor([d.values[0]!, fp, floor ?? 0], d.id)
