@@ -22,7 +22,7 @@ function refuse(found: unknown, requestHash: string): never {
   const row = found as { request_hash: string; status_code: number | null }
   if (row.request_hash !== requestHash) throw new AppError(422, 'idempotency_mismatch', 'Idempotency mismatch', 'The Idempotency-Key was used with a different request.')
   if (row.status_code === null) throw new AppError(409, 'idempotency_in_flight', 'Request in flight', 'The first request is still being processed.')
-  throw new AppError(409, 'idempotent_replay_secret', 'Replay refused', 'This response contains a secret and cannot be replayed; use a new Idempotency-Key.')
+  throw new AppError(409, 'idempotent_replay_secret', 'Replay refused', 'This response contains a secret and cannot be replayed. The first request was processed; read the record before sending it again.')
 }
 
 export class SecretIdempotency {

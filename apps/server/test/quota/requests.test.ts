@@ -177,6 +177,7 @@ describe('istek kotası reddi', () => {
     const a = await setup()
     setLimit(a.id, 1)
     await a.req('GET', '/projects')
+    await m.env.services.quota.settle(a.id) // eşik bildiriminin denetim satırı beklenmeden yazılır
     const rows = m.env.auditRows().length
     for (let i = 0; i < 50; i++) {
       const r = i < 20 ? await a.req('POST', '/agents', { body: { id: 'x', displayName: 'x' } }) : await a.req('GET', '/projects')

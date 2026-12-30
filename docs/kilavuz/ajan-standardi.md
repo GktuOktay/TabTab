@@ -103,11 +103,15 @@ Sunucuya ulaşamayan istemci yazmayı kendi kuyruğunda tutup sonra gönderebili
 2. `queuedAt` ilk deneme anı ya da öncesidir ve sunucu saatine göredir: istemci, sunucudan aldığı son yanıtın `Date` başlığı ile kendi saati arasındaki farkı uygular. Tekrarlarda değişmez.
 3. `queuedAt` yalnız `tools/list` girdisinde alan görünüyorsa gönderilir; eski sunucu bilinmeyen alanı reddeder.
 4. Tekrar aynı anahtar ve aynı alanlarla yapılır.
-5. Retler:
-   `429`, `409 idempotency_in_flight`, `503` ve `5xx` sonra denenir. `401` token yenilenince denenir. `idempotency_in_flight` bir günü geçerse kullanıcıya gösterilir.
-   Öteki retler (`-32602`, alt kodsuz `422 validation_failed`, `queue_*`, `422 idempotency_mismatch`, `403`, `404`, `409 rule_violation`, `409 idempotent_replay_secret`) kalıcıdır: satır ayrılır, sıradakine geçilir. Satır yeni anahtarla ya da `queuedAt` çıkarılarak kendiliğinden gönderilmez.
-   `409 idempotent_replay_secret` alan satır kullanıcıya da gösterilir.
-   `-32602` alan istemci `tools/list`'i yeniden okur. `queuedAt` artık yoksa (sunucu eski sürüme dönmüş) satırı ayırmaz, bekletir ve kullanıcıya gösterir.
+5. Sunucu bir satırı reddederse istemci aşağıdaki tabloya göre davranır.
+
+| Ret | İstemci ne yapar |
+| --- | --- |
+| `429`, `409 idempotency_in_flight`, `503`, `5xx` | Sonra dener. `idempotency_in_flight` bir günü geçerse satırı kullanıcıya gösterir. |
+| `401` | Token yenilenince dener. |
+| `-32602`, alt kodsuz `422 validation_failed`, `queue_*`, `422 idempotency_mismatch`, `403`, `404`, `409 rule_violation`, `409 idempotent_replay_secret` | Ret kalıcıdır: satırı ayırır, sıradakine geçer. Satırı yeni anahtarla ya da `queuedAt` çıkararak kendiliğinden göndermez. |
+| `409 idempotent_replay_secret` | Satırı kullanıcıya da gösterir. |
+| `-32602` | `tools/list`'i yeniden okur. `queuedAt` artık yoksa (sunucu eski sürüme dönmüş) satırı ayırmaz, bekletir ve kullanıcıya gösterir. |
 
 Süreler:
 

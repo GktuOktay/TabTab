@@ -64,7 +64,7 @@ export class IdempotencyStore {
     const row = found as { request_hash: string; status_code: number | null; response_json: string | null }
     if (row.request_hash !== requestHash) throw new AppError(422, 'idempotency_mismatch', 'Idempotency mismatch', 'The Idempotency-Key was used with a different request.')
     if (row.status_code === null) throw new AppError(409, 'idempotency_in_flight', 'Request in flight', 'The first request is still being processed.')
-    if (row.response_json === null) throw new AppError(409, 'idempotent_replay_secret', 'Replay refused', 'This response cannot be replayed; use a new Idempotency-Key.')
+    if (row.response_json === null) throw new AppError(409, 'idempotent_replay_secret', 'Replay refused', 'This response cannot be replayed. The first request was processed; read the record before sending it again.')
     const saved = JSON.parse(row.response_json) as { headers: Record<string, string>; body: string }
     return { status: row.status_code, headers: saved.headers, body: saved.body }
   }

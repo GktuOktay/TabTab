@@ -27,3 +27,4 @@
 - temizlik işi ajan tekrar anahtarını 15 gün tutar; 24 saatten eski, 8.192 karakterden büyük ajan yanıtının gövdesi silinir
 - kuyruktan gelen ajan satırları için isteğe bağlı `queuedAt`, kalıcı ret alt kodları ve denetim işareti eklendi
 - kuyruktan gelen çalışma özeti daha yeni özetin üstüne yazmaz (`queue_line_stale`); `GET /audit` işaretli satırda `queuedAt` döner
+- saklı yanıtı verilemeyen tekrar isteğinin hata metni önce kaydın okunmasını söyler

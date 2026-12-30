@@ -160,6 +160,7 @@ describe('token oluşturma (C+W, §10.4, B-4)', () => {
     const replay = await mkToken(c, 'spec-critic', GRANT, key)
     expect(replay.statusCode).toBe(409)
     expect(problem(replay).code).toBe('idempotent_replay_secret')
+    expect(problem(replay).detail).toBe('This response contains a secret and cannot be replayed. The first request was processed; read the record before sending it again.')
     expect(env.db.prepare('SELECT COUNT(*) c FROM agent_token').get()).toEqual({ c: 1 })
     const diff = await mkToken(c, 'spec-critic', { ...GRANT, ttlDays: 20 }, key)
     expect(diff.statusCode).toBe(422)
