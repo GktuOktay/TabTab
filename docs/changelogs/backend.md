@@ -6,3 +6,8 @@
 - İçe aktarma ve geri yükleme, projenin spec imza kaynağını yerel ve doğrulanmış duruma göre belirliyor
 - Projelere spec imza kaynağı ayarı eklendi; kaynağı git olan projelerde TabTab imza kartı açılmaz ve bu spec'ler imza bekleyen sayılmaz
 - Spec'in depodaki dosyasını ve git imza durumunu salt okunur dönen, yalnız CEO'ya açık bir uç eklendi
+- depo spec başlıkları doğrusal sürede okunur
+- spec bağı değişen işin denetim kaydı eski ve yeni spec anahtarını taşır
+- birleştirmede eklenen başlamış işlerde imza kuralı `implements` bağlarıyla birlikte uygulanır
+- reddedilmiş spec her iki imza kaynağında işi durdurur
+- spec imza kaynağı alanı ve süzgeci müşteri görünümü dışındaki CEO oturumuna açıktır

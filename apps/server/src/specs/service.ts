@@ -67,6 +67,9 @@ export interface SignResult {
   unblocked: string[]
 }
 
+/** İmza kaynağı yalnız müşteri görünümünde olmayan CEO oturumuna döner ve süzülür. */
+const ceoView = (p: Principal): boolean => p.kind === 'ceo' && !p.customerView
+
 export class SpecService {
   constructor(private readonly d: CoreDeps) {
     // `/sign/options` konusu `spec` (§10.3): ön kontrol (aşama, kapılar, bulgu, sürüm güncel) sonra challenge.
@@ -101,11 +104,11 @@ export class SpecService {
 
   private async view(p: Principal, row: SpecRow, scope: Scope = Scope.of(p)): Promise<SpecView & { signatureSource?: SignatureSource }> {
     const v = await mapSpec(this.specs, this.repo, scope, row)
-    return p.kind === 'ceo' ? { ...v, signatureSource: row.signature_source ?? 'tabtab' } : v
+    return ceoView(p) ? { ...v, signatureSource: row.signature_source ?? 'tabtab' } : v
   }
 
   async list(p: Principal, q: ListExtras & { project?: string[] | undefined; status?: string[] | undefined; lane?: number[] | undefined; openFindings?: boolean | undefined; signatureSource?: SignatureSource | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<Page<SpecView>> {
-    if (q.signatureSource && p.kind !== 'ceo') throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only the CEO can perform this action.')
+    if (q.signatureSource && !ceoView(p)) throw new AppError(403, 'agent_not_allowed', 'Forbidden', 'Only the CEO can perform this action.')
     assertCursorShape(q.cursor, orderLen(q.sort, SSORT))
     const { scope, ids } = await namedScopeAsync(this.repo, p, q.project)
     const page = await this.specs.listSpecs(scope, { ...q, projects: ids })

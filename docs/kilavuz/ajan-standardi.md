@@ -211,7 +211,7 @@ Hiçbir ajan şunları yapmaz, denemez, araç arayıp bulmaya çalışmaz; denem
 - Git dışı riskli iş (silme, dış sistem, veri taşıma): **`request_approval`**; `specId` varsa bağla.
 - Teslim hazırsa `create_delivery` (PR, CI sonucu, iş anahtarları); sonra `move_issue` review.
 - İmzasız spec yüzünden engelli işe başlama; spec imzalanana dek bekle ve gerekirse tek `ask_question` aç.
-- **İmza kaynağı `git` olan proje:** TabTab imza istemez, spec `signed` olmaz ve iş bu yüzden engellenmez. Bu izin değildir: deponun kuralları geçerlidir (imza dosyası, kancalar). Git'te imzasız spec'in kodunu yazma. Reddedilmiş spec işi yine durdurur. Kaynağı REST `GET /specs/{id}` yanıtındaki `signatureSource` alanı gösterir; MCP `get_spec` bu alanı vermez.
+- **İmza kaynağı `git` olan proje:** TabTab imza istemez, spec `signed` olmaz ve iş bu yüzden engellenmez. Bu izin değildir: deponun kuralları geçerlidir (imza dosyası, kancalar). Git'te imzasız spec'in kodunu yazma. Reddedilmiş spec işi yine durdurur. Ajan imza kaynağını hiçbir uçtan okuyamaz; projenin kendi kurallarına ya da CEO'nun sözüne dayan. Bilmiyorsan imzasız spec'i engel say ve `ask_question` ile sor.
 
 ## 7. Bildirim görgüsü: CEO'yu ne uyandırır {#bildirim}
 

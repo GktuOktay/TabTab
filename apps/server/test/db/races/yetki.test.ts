@@ -68,6 +68,8 @@ beforeAll(async () => {
   // `last_used_at` ve `last_seen_at` dakikada bir yazılır: kilit tutulurken senkron yazma kalmasın.
   expect((await e.req('GET', '/projects', { headers: bearer() })).statusCode).toBe(200)
   await anchorsSpooled(e.db)
+  // Ajanın ilk sayılan isteği sayaç yazımını arka planda başlatır (spec-0041); testler boş sırayla başlar.
+  await until(() => queued(e.adb) === 0, 4_000)
 })
 afterAll(async () => {
   tools.length = toolCount

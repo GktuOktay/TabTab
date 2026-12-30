@@ -196,3 +196,31 @@ describe('spec-0046 AC-11: birleştirmede yerel ayar geçerlidir', { timeout: 18
     expect(all(p.dst, 'SELECT COUNT(*) c FROM spec_version WHERE spec_id = ?', s.spec.id)).toEqual([{ c: 1 }])
   })
 })
+
+describe('spec-0046 REQ-10: birleştirmede yalnız `implements` bağıyla gelen başlamış iş', { timeout: 180_000 }, () => {
+  async function incoming(kind: 'implements' | 'spec_ref') {
+    const s = await shared()
+    setSource(p.src, s.id, 'git')
+    const made = await issueFor(p.src, s.id, 'yeni', s.spec.id)
+    await moved(p.src, made, 'todo', 'doing')
+    if (kind === 'implements') p.src.env.db.prepare('UPDATE issue SET spec_ref = NULL WHERE id = ?').run(made)
+    return { ...s, made }
+  }
+
+  it.each(['implements', 'spec_ref'] as const)('%s bağı: yerel tabtab projede grup spec_unsigned ile geri alınır', async (kind) => {
+    const s = await incoming(kind)
+    expect(await load(await pack(s.id))).toMatchObject({ status: 'failed', error: expect.stringContaining('spec_unsigned') })
+    expect(all(p.dst, 'SELECT id FROM issue WHERE id = ?', s.made)).toEqual([])
+  })
+
+  it('yerel git projede ve yeni proje olarak aktarmada uygulanır', async () => {
+    const s = await incoming('implements')
+    setSource(p.dst, s.id, 'git')
+    const path = await pack(s.id)
+    expect(await load(path)).toMatchObject({ status: 'applied' })
+    const copy = await load(path, { projectId: s.id, action: 'new', newCode: 'YN' })
+    expect(copy, copy.error).toMatchObject({ status: 'applied' })
+    expect(sourceOf(p.dst, copy.projectId!)).toBe('tabtab')
+  })
+})
+
