@@ -37,6 +37,8 @@ export function createMockRepo(): Repo {
     activeClaims: 0,
   })
   const tokens = new Map<string, AgentToken[]>()
+  const limits = new Map<string, Pick<AgentAccount, 'dailyRequestLimit' | 'dailyWriteLimit'>>()
+  const account = (id: string, displayName: string, paused: boolean): AgentAccount => ({ id, displayName, pausedAt: paused ? new Date().toISOString() : null, tokens: tokens.get(id) ?? [], dailyRequestLimit: null, dailyWriteLimit: null, ...limits.get(id), usage: [] })
   let notifyPrefs: NotifyPrefsValue = DEFAULT_NOTIFY_PREFS
   let savedViews: SavedViewInfo[] = []
 
@@ -310,8 +312,14 @@ export function createMockRepo(): Repo {
     },
     agents: {
       list: async (): Promise<ReturnType<typeof succeed<AgentAccount[]>>> =>
-        succeed(st().agents.map((a) => ({ id: a.id, displayName: a.role, pausedAt: a.paused ? new Date().toISOString() : null, tokens: tokens.get(a.id) ?? [] }))),
+        succeed(st().agents.map((a) => account(a.id, a.role, a.paused))),
       create: async (id, displayName) => succeed({ id, displayName, pausedAt: null, tokens: [] }),
+      update: async (agentId, patch) => {
+        const a = st().agents.find((x) => x.id === agentId)
+        if (!a) return NOT_FOUND('Ajan')
+        limits.set(agentId, { ...limits.get(agentId), ...patch })
+        return succeed(account(a.id, patch.displayName ?? a.role, a.paused))
+      },
       createToken: async (agentId, req) => {
         // Sunucu kuralı (spec-0011 AC-2): write:projects yalnız tüm projeler + en çok 90 gün; ihlal 422 (`scopes` / `ttlDays`).
         if (req.scopes.includes('write:projects')) {

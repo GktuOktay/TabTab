@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, KeyRound, ShieldAlert } from 'lucide-react'
 import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type Scope } from '@tabtab/domain'
 import { useActions, useAgentAccounts, useAllProjects, useCustomerView } from '../../data'
 import type { AgentAccount, AgentToken } from '../../repo'
 import { Button, Card, Checkbox, EmptyState, Input, Lozenge, Modal, Radio, Select, Textarea, pushFlag, LoadingState } from '../../ui'
-import { fullDate } from '../../mocks/format'
+import { fullDate, timeOfDay } from '../../mocks/format'
 import { SCOPES, TTL_DEFAULT, TTL_MAX, TTL_OPTIONS, AGENT_ID, copyText, isLegacyGateToken, tokenFieldError, tokenState } from './agentsLib'
-import { t, type CopyKey } from './copy'
+import { t, tf, type CopyKey } from './copy'
 import './dashboard.css'
 
 /** Ayarlar > Ajanlar (§10.4, T-29): ajan listesi, token oluşturma, iptal, devam. Müşteri görünümünde gizli (sunucu 404). */
@@ -51,6 +51,7 @@ export function AgentsTab() {
               <KeyRound size={14} strokeWidth={1.75} aria-hidden="true" /> Token oluştur
             </Button>
           </div>
+          <AgentQuota agent={a} />
           <TokenList agent={a} />
         </Card>
       ))}
@@ -66,6 +67,110 @@ export function AgentsTab() {
       </Card>
       {makeFor && <TokenModal agent={makeFor} onClose={() => setMakeFor(null)} />}
     </div>
+  )
+}
+
+const num = (n: number) => n.toLocaleString('tr-TR')
+// `day` UTC günüdür; yerel dilime çevrilirse batıda bir gün kayar.
+const utcDay = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/** Günlük kota (spec-0041 §4): bugünün sayacı, durum etiketleri, son 7 gün, sınır penceresi. */
+function AgentQuota({ agent }: { agent: AgentAccount }) {
+  const [editing, setEditing] = useState(false)
+  if (!agent.usage) return null
+  const now = new Date()
+  const today = agent.usage.find((u) => u.day === now.toISOString().slice(0, 10))
+  const counters = [
+    { used: today?.requests ?? 0, limit: agent.dailyRequestLimit ?? null, full: 'agents.quota.full.requests' },
+    { used: today?.writes ?? 0, limit: agent.dailyWriteLimit ?? null, full: 'agents.quota.full.writes' },
+  ] as const
+  const [requests, writes] = counters.map((c) => (c.limit === null ? num(c.used) : `${num(c.used)} / ${num(c.limit)}`))
+  const full = counters.filter((c) => c.limit !== null && c.used >= c.limit)
+  const near = counters.some((c) => c.limit !== null && c.used < c.limit && c.used * 5 >= c.limit * 4)
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
+  const week = agent.usage.filter((u) => u.requests > 0 || u.writes > 0).sort((a, b) => b.day.localeCompare(a.day))
+  return (
+    <div className="u-display-grid_gap-12 u-margin-top-8">
+      <div className="u-display-flex_gap-8_align-items-center_flex-wrap-wrap">
+        <span>
+          {tf('agents.quota.today', { requests, writes })}
+          {counters.every((c) => c.limit === null) && t('agents.quota.unlimited')}
+        </span>
+        {near && <Lozenge tone="warn">{t('agents.quota.near')}</Lozenge>}
+        {full.map((c) => <Lozenge key={c.full} tone="err">{t(c.full)}</Lozenge>)}
+        {full.length > 0 && <span>{tf('agents.quota.reset', { time: timeOfDay(reset.toISOString()) })}</span>}
+        <Button size="sm" onClick={() => setEditing(true)}>{t('agents.quota.edit')}</Button>
+      </div>
+      {week.length === 0 ? (
+        <p className="subtle u-margin-0">{t('agents.quota.week.empty')}</p>
+      ) : (
+        <div className="u-overflow-auto">
+          <table className="dash-mtx">
+            <caption className="subtle">{t('agents.quota.week')}</caption>
+            <thead><tr><th scope="col">{t('agents.quota.col.day')}</th><th scope="col">{t('agents.quota.col.requests')}</th><th scope="col">{t('agents.quota.col.writes')}</th></tr></thead>
+            <tbody>
+              {week.map((u) => <tr key={u.day}><td>{utcDay.format(new Date(u.day))}</td><td>{num(u.requests)}</td><td>{num(u.writes)}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing && <LimitModal agent={agent} onClose={() => setEditing(false)} />}
+    </div>
+  )
+}
+
+/** Boş = sınır yok (`null`); geçersiz = `undefined`. Metin alanı: `type="number"` geçersiz girdiyi boş değere çevirip sınırı kaldırırdı. */
+const parseLimit = (raw: string): number | null | undefined => {
+  const s = raw.trim()
+  if (!s) return null
+  const n = Number(s)
+  return /^\d+$/.test(s) && n >= 1 && n <= 1_000_000 ? n : undefined
+}
+
+function LimitModal({ agent, onClose }: { agent: AgentAccount; onClose: () => void }) {
+  const { updateAgent } = useActions()
+  const formId = useId()
+  const helpId = useId()
+  const [requests, setRequests] = useState(String(agent.dailyRequestLimit ?? ''))
+  const [writes, setWrites] = useState(String(agent.dailyWriteLimit ?? ''))
+  const [checked, setChecked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const fieldErr = (raw: string) => (checked && parseLimit(raw) === undefined ? t('agents.quota.invalid') : undefined)
+
+  const save = async () => {
+    setChecked(true)
+    const dailyRequestLimit = parseLimit(requests)
+    const dailyWriteLimit = parseLimit(writes)
+    if (dailyRequestLimit === undefined || dailyWriteLimit === undefined) return
+    setBusy(true)
+    setError('')
+    const r = await updateAgent(agent.id, { dailyRequestLimit, dailyWriteLimit })
+    setBusy(false)
+    if (!r.ok) return setError(r.reason)
+    onClose()
+  }
+
+  return (
+    <Modal
+      open
+      onClose={busy ? () => undefined : onClose}
+      title={t('agents.quota.edit')}
+      describedBy={helpId}
+      footer={
+        <>
+          <Button variant="subtle" onClick={onClose} disabled={busy}>{t('agents.quota.cancel')}</Button>
+          <Button variant="primary" type="submit" form={formId} loading={busy}>{t('agents.quota.save')}</Button>
+        </>
+      }
+    >
+      <form id={formId} className="u-display-grid_gap-12" onSubmit={(e) => { e.preventDefault(); void save() }} noValidate>
+        <Input label={t('agents.quota.field.requests')} inputMode="numeric" autoComplete="off" value={requests} onChange={(e) => setRequests(e.target.value)} error={fieldErr(requests)} />
+        <Input label={t('agents.quota.field.writes')} inputMode="numeric" autoComplete="off" value={writes} onChange={(e) => setWrites(e.target.value)} error={fieldErr(writes)} />
+        <p id={helpId} className="subtle u-margin-0">{t('agents.quota.help')}</p>
+        {error && <div className="sp-banner warn" role="alert"><span>{error}</span></div>}
+      </form>
+    </Modal>
   )
 }
 
