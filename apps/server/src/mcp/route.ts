@@ -107,11 +107,17 @@ export async function mcpPlugin(app: FastifyInstance, deps: McpDeps): Promise<vo
       throw invalid(r.publicReason)
     }
     request.mcpPrincipal = r.principal
+    const p = r.principal
+    const charge = p.kind === 'agent' ? () => services.quota.charge(p.agentId) : undefined
     const authority = (write: boolean): Authority =>
-      recheckAuthority(principalKeyOf(r.principal), async () => {
-        if (!(await services.agents.authenticateBearer(bearer, 'mcp')).ok) throw invalid()
-        if (write) await services.updates.assertWritable()
-      })
+      recheckAuthority(
+        principalKeyOf(p),
+        async () => {
+          if (!(await services.agents.authenticateBearer(bearer, 'mcp')).ok) throw invalid()
+          if (write) await services.updates.assertWritable()
+        },
+        charge,
+      )
     request.mcpAuthority = authority
     declareAuthority(authority(true))
     reply.header('cache-control', 'no-store')

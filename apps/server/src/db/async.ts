@@ -45,9 +45,12 @@ export interface AsyncDb {
   close(): Promise<void>
 }
 
-/** `caller`: sıra sınırının anahtarı (`ceo`, `agent:<id>`, public'te istemci adresi). `run` reddederse AppError fırlatır. */
+/**
+ * `caller`: sıra sınırının anahtarı (`ceo`, `agent:<id>`, public'te istemci adresi). `run` reddederse AppError fırlatır.
+ * `charge`: akışın yardımcı olmayan ilk işleminde, `run`'dan sonra ve aynı işlemde koşar (spec-0041 yazma sayacı).
+ */
 export type Authority =
-  | { kind: 'recheck'; caller: string; run: () => Promise<void> }
+  | { kind: 'recheck'; caller: string; run: () => Promise<void>; charge?: () => Promise<void> }
   | { kind: 'public'; caller: string; run?: () => Promise<void> }
   | { kind: 'system'; name: string; caller?: string }
 
@@ -377,9 +380,12 @@ export class SqliteAsyncDb implements AsyncDb {
       }
       // İlk komut yetkidir (R-4): sırada beklerken iptal ya da bakım bu işlemi 0 satırla bitirir.
       const recheck = auth.kind !== 'system' && !opts.aux && (opts.critical || !flow.committed) ? auth.run : undefined
+      // Geri alınan işlem sayacı da geri alır; ilk COMMIT'ten sonraki işlem sayılmaz.
+      const charge = auth.kind === 'recheck' && !opts.aux && !flow.committed ? auth.charge : undefined
       try {
         return await this.perform(tx, flow, opts.aux === true, async () => {
           await recheck?.()
+          await charge?.()
           if (opts.deferForeignKeys) this.conn.pragma('defer_foreign_keys = ON')
           return fn()
         })

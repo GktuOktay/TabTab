@@ -3,12 +3,22 @@ import type { Logger } from 'pino'
 import { runInContext, type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 
-// Ajan başına günlük (UTC) istek sayacı (spec-0041). Sayım bellektedir; tabloya fark olarak yazılır. Sunucu tek süreçtir:
-// karşılaştırma ile artırma arasında `await` olmadığı için eşzamanlı çağrılar sınırı aşamaz.
+// Ajan başına günlük (UTC) sayaçlar (spec-0041). İstek sayımı bellektedir; tabloya fark olarak yazılır. Sunucu tek süreçtir:
+// karşılaştırma ile artırma arasında `await` olmadığı için eşzamanlı çağrılar sınırı aşamaz. Yazma sayımı ise yazmanın
+// kendi işlemindedir (`Authority.charge`): tek yazıcı olduğu için iki çağrı aynı değeri göremez.
 
 const FLUSH_EVERY_MS = 60_000
 const DAY_MS = 86_400_000
 const UPSERT = 'INSERT INTO agent_usage_day (agent_id, day, requests) VALUES (?, ?, ?) ON CONFLICT (agent_id, day) DO UPDATE SET requests = agent_usage_day.requests + excluded.requests'
+
+const ADD_WRITE = 'INSERT INTO agent_usage_day (agent_id, day, writes) VALUES (?, ?, 1) ON CONFLICT (agent_id, day) DO UPDATE SET writes = agent_usage_day.writes + 1'
+const WRITE_STATE = 'SELECT a.daily_write_limit AS l, COALESCE(u.writes, 0) AS w FROM agent a LEFT JOIN agent_usage_day u ON u.agent_id = a.id AND u.day = ? WHERE a.id = ?'
+
+/** Kota reddi: sonraki UTC gece yarısına kalan saniyeyle (en az 1). */
+function refusal(kind: 'request' | 'write', nowMs: number): AppError {
+  const retry = Math.max(1, Math.ceil((DAY_MS - (nowMs % DAY_MS)) / 1000))
+  return new AppError(429, 'rate_limited', 'Too many requests', `Daily ${kind} quota is used up; retry after UTC midnight.`, { subcode: `daily_${kind}_quota` }, { 'retry-after': String(retry) })
+}
 
 /** `used`: bellekteki sayı; `saved`: COMMIT olmuş kısmı. */
 interface Counter {
@@ -57,10 +67,27 @@ export class QuotaService {
     // Saat geri gittiyse de yazılır.
     // eslint-disable-next-line tabtab/promise-handled -- tetikleyen çağrı yazımı beklemez; söz reddedilmez, kapanış bekler
     if (since >= FLUSH_EVERY_MS || since < 0 || (!a.failed && (rolled || crossed(c, limit)))) void this.flush(agentId, a)
-    if (refused) {
-      const retry = Math.max(1, Math.ceil((DAY_MS - (now % DAY_MS)) / 1000))
-      throw new AppError(429, 'rate_limited', 'Too many requests', 'Daily request quota is used up; retry after UTC midnight.', { subcode: 'daily_request_quota' }, { 'retry-after': String(retry) })
-    }
+    if (refused) throw refusal('request', now)
+  }
+
+  /** Açık yazma işleminde koşar: yazmayı sayar; sınır aşılıyorsa fırlatır, işlemle birlikte sayım da geri alınır. */
+  async charge(agentId: string): Promise<void> {
+    const now = this.d.clock.nowIso()
+    const day = now.slice(0, 10)
+    await this.d.db.run(ADD_WRITE, [agentId, day])
+    const { l, w } = await this.writeState(agentId, day)
+    if (l !== null && w > l) throw refusal('write', Date.parse(now))
+  }
+
+  /** Ön denetim: kota doluysa yazma işaretli çağrı işe başlamadan reddedilir. Kesin karar `charge`'ındır. */
+  async assertWriteLeft(agentId: string): Promise<void> {
+    const now = this.d.clock.nowIso()
+    const { l, w } = await this.writeState(agentId, now.slice(0, 10))
+    if (l !== null && w >= l) throw refusal('write', Date.parse(now))
+  }
+
+  private async writeState(agentId: string, day: string): Promise<{ l: number | null; w: number }> {
+    return (await this.d.db.get(WRITE_STATE, [day, agentId])) as { l: number | null; w: number }
   }
 
   /** Düzgün kapanış: süren yazım beklenir, kalan fark yazılır. */

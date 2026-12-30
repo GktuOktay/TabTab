@@ -9,9 +9,9 @@ import { NotificationService } from '../../src/notifications/service.js'
 import { createServices } from '../../src/services.js'
 import { testAdb } from '../db/testdb.js'
 import { asSystem, memoryLogger, testConfig } from '../helpers.js'
-import { recEnv, type Agent, type RecEnv } from '../records/env.js'
+import { idemKey, recEnv, type Agent, type RecEnv } from '../records/env.js'
 
-// spec-0041 AC-9, AC-10: fark yazımı, okuma ve yazım hataları, kapanış.
+// spec-0041 AC-9, AC-10: fark yazımı, okuma ve yazım hataları, kapanış (iki sayaç).
 let m: RecEnv
 afterEach(async () => m?.close())
 
@@ -160,5 +160,24 @@ describe('kapanış', () => {
     expect(await stored()).toBe(2)
     await second.app.close()
     await first.app.close()
+  })
+})
+
+describe('yazma sayacı ve yeniden açılış', () => {
+  it('yazma sayacı kapanışla da kapanışsız da eksiksizdir', async () => {
+    m = await recEnv()
+    const a = await m.agent('counter-a', ['read', 'write:issues'])
+    const projectId = (await m.project('SR')).id
+    const write = async (s: ReturnType<typeof server>): Promise<number> =>
+      (await s.app.inject({ method: 'POST', url: '/api/v1/issues', headers: { authorization: `Bearer ${a.token}`, 'idempotency-key': idemKey() }, payload: { projectId, title: 'x' } })).statusCode
+    const writes = (): unknown => m.env.db.prepare('SELECT SUM(writes) AS n FROM agent_usage_day').get()
+    const first = server()
+    expect(await write(first)).toBe(201)
+    const second = server()
+    expect(await write(second)).toBe(201)
+    expect(writes()).toEqual({ n: 2 })
+    await second.app.close()
+    await first.app.close()
+    expect(writes()).toEqual({ n: 2 })
   })
 })

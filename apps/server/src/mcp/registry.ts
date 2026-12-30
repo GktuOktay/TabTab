@@ -68,6 +68,8 @@ function errorResult(e: AppError, auditId: string | null): CallToolResult {
   // Ayrıntı genelde ajana verilmez (iç bilgi sızmasın); yalnız `project_archived` alt kodunda bağlayıcı metin (spec-0018 kopya destesi) açılır.
   const archived = e.extra.subcode === 'project_archived'
   const payload: ErrorPayload = { code: e.code, title: e.title, status: e.status, auditId, ...(typeof e.extra.subcode === 'string' ? { subcode: e.extra.subcode } : {}), ...(archived ? { detail: e.detail } : {}) }
+  // spec-0041 REQ-7: REST'in Retry-After başlığının araç sonucundaki karşılığı.
+  if (e.extra.subcode === 'daily_write_quota') payload.retryAfterSeconds = Number(e.headers['retry-after'])
   return { isError: true, content: [{ type: 'text', text: `${typeof e.extra.subcode === 'string' ? `${e.code}/${e.extra.subcode}` : e.code}: ${archived ? e.detail : e.title}` }], structuredContent: payload }
 }
 
@@ -166,6 +168,8 @@ export async function runTool(r: Registrar, def: ToolDef, rawInput: unknown): Pr
       }
       idem = { pk, key }
     }
+    // spec-0041: saklı yanıttan sonra; dolu yazma kotasında araç işe başlamaz.
+    if (def.write && r.principal.kind === 'agent') await services.quota.assertWriteLeft(r.principal.agentId)
     const ctx: ToolCtx = { principal: r.principal, services, requestId: r.requestId, checkWriteLimit: r.checkWriteLimit, lastAuditId: null }
     const res = await def.handler(ctx, input)
     const out = def.output.parse(res.value)
