@@ -8,6 +8,7 @@ import type { AcceptedLoss } from '../../repo/types'
 import { Button, FilterBar, Lozenge, Skeleton, SortMenu, useUrlFilter, useUrlSort, type FacetDef, type FilterState } from '../../ui'
 import type { SortOption, SortState } from '../../ui'
 import { fullDate, timeOfDay } from '../../mocks/format'
+import { A11Y, t, tf } from './copy'
 
 /** Sunucu yalnız zamana göre sıralar (`sort=at:asc|desc`); başka sütun menüde yok. */
 const AUDIT_SORT: SortOption[] = [{ key: 'at', label: 'Zaman' }]
@@ -98,13 +99,28 @@ const COLS: Array<{ key: string; header: string; small?: boolean }> = [
   { key: 'result', header: 'Sonuç' },
 ]
 
+const when = (iso: string) => `${fullDate(iso)} ${timeOfDay(iso)}`
+
+/** Kuyruktan gelen satır (spec-0044): etiket ve ajanın beyan ettiği zaman; ekran okuyucu ayrı metni okur. */
+function QueuedMark({ at }: { at: string }) {
+  const claimed = when(at)
+  return (
+    <div>
+      <Lozenge><span aria-hidden="true">{t('audit.queued.label')}</span></Lozenge>
+      <span className="sr-only">{A11Y['audit.queued.label']}</span>
+      <div className="subtle small" aria-hidden="true">{tf('audit.queued.claim', { when: claimed })}</div>
+      <span className="sr-only">{A11Y['audit.queued.claim.a11y'].replace('{when}', claimed)}</span>
+    </div>
+  )
+}
+
 function Row({ e }: { e: AuditEvent }) {
   const summary = e.before !== null || e.after !== null ? `${e.summary} (${e.before ?? '—'} → ${e.after ?? '—'})` : e.summary
   return (
     <tr>
-      <td data-label="Zaman">{`${fullDate(e.at)} ${timeOfDay(e.at)}`}</td>
+      <td data-label="Zaman">{when(e.at)}</td>
       <td data-label="Aktör">{e.actor}</td>
-      <td data-label="Eylem">{e.action}</td>
+      <td data-label="Eylem">{e.queuedAt ? <div>{e.action}<QueuedMark at={e.queuedAt} /></div> : e.action}</td>
       <td data-label="Kayıt">{`${e.recordType} · ${e.recordId}`}</td>
       <td data-label="Özet" className="hide-sm">{summary}</td>
       <td data-label="Sonuç"><Lozenge tone={e.result === 'başarılı' ? 'done' : 'err'}>{e.result}</Lozenge></td>

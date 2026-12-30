@@ -119,5 +119,6 @@ export function toAudit(a: C<typeof AuditSchema>): AuditEvent {
     before: null,
     after: null,
     result: a.result === 'ok' ? 'başarılı' : 'reddedildi',
+    ...(a.queuedAt && { queuedAt: a.queuedAt }),
   }
 }

@@ -60,6 +60,9 @@ export const COPY = {
   'agents.rules.help': 'Yalnız bu ajanın yeni soruları etkilenir.',
   'agents.rules.saved': 'Soru kuralı güncellendi.',
   'agents.rules.failed': 'Soru kuralı kaydedilemedi. Tekrar deneyin.',
+  // spec-0044 copy deck (docs/kanit/0044-metin.md).
+  'audit.queued.label': 'Kuyruktan',
+  'audit.queued.claim': 'Ajanın beyanı: {when}',
 } as const
 
 export type CopyKey = keyof typeof COPY
@@ -71,4 +74,6 @@ export const tf = (key: CopyKey, vars: Record<string, string | number>): string 
 export const A11Y = {
   'policies.directCreate.mode.auto': 'Ajanın doğrudan proje açması: açık',
   'policies.directCreate.mode.gated': 'Ajanın doğrudan proje açması: kapalı, ajan yalnız istek açar',
+  'audit.queued.label': 'Kuyruktan gelen satır',
+  'audit.queued.claim.a11y': 'Ajanın beyan ettiği zaman: {when}. Bu sunucu saati değildir.',
 } as const
