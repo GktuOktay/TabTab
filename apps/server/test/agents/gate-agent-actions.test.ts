@@ -29,8 +29,7 @@ const patch = async (a: Agent, id: string, input: unknown) => a.req('PATCH', `/i
 const postMatch = async (a: Agent, id: string, action: string, input: unknown, kind = 'questions') =>
   a.req('POST', `/${kind}/${id}:${action}`, { body: input, headers: { 'if-match': etagOf(await m.ceo('GET', `/${kind}/${id}`)), 'idempotency-key': idemKey() } })
 const snapshot = () => JSON.stringify(['issue', 'question', 'comment', 'issue_claim', 'delivery', 'risk', 'requirement'].map((t) => m.env.db.prepare(`SELECT * FROM ${t}`).all()))
-const denied = async (r: ReturnType<Agent['req']>) => {
-  const x = await r
+const denied = (x: Awaited<ReturnType<Agent['req']>>) => {
   expect([x.statusCode, problem(x).code], x.body).toEqual([403, 'scope_missing'])
 }
 const deniedTool = async (c: Client, name: string, args: Rec) => {
@@ -102,16 +101,16 @@ describe('AC-4 kapı ajanı sınırın dışındaki isteklerde scope_missing al�
   it('REST', async () => {
     const { p, gate, own, other, q, extra } = await fixtures()
     const before = snapshot()
-    for (const x of extra) await denied(post(gate, '/issues', { projectId: p.id, title: 'x', ...x }))
-    await denied(patch(gate, other.id, { title: 'x' }))
-    for (const x of [{ assignee: 'writer' }, { specRef: null }, { priority: 'high' }, { title: 'Benim', paused: true }]) await denied(patch(gate, own.id, x))
-    await denied(postMatch(gate, own.id, 'move', { status: 'doing' }, 'issues'))
-    await denied(post(gate, '/issues:bulk', { ids: [own.id], patch: { title: 'x' }, ifVersions: { [own.id]: 1 } }))
-    await denied(postMatch(gate, q.id, 'reply', { text: 'x' }))
-    await denied(postMatch(gate, q.id, 'withdraw', { reason: 'x' }))
-    await denied(post(gate, '/deliveries', { projectId: p.id, title: 'x' }))
-    await denied(post(gate, '/risks', { projectId: p.id, title: 'x', probability: 1, impact: 1 }))
-    await denied(post(gate, '/requirements', { projectId: p.id, title: 'x' }))
+    for (const x of extra) denied(await post(gate, '/issues', { projectId: p.id, title: 'x', ...x }))
+    denied(await patch(gate, other.id, { title: 'x' }))
+    for (const x of [{ assignee: 'writer' }, { specRef: null }, { priority: 'high' }, { title: 'Benim', paused: true }]) denied(await patch(gate, own.id, x))
+    denied(await postMatch(gate, own.id, 'move', { status: 'doing' }, 'issues'))
+    denied(await post(gate, '/issues:bulk', { ids: [own.id], patch: { title: 'x' }, ifVersions: { [own.id]: 1 } }))
+    denied(await postMatch(gate, q.id, 'reply', { text: 'x' }))
+    denied(await postMatch(gate, q.id, 'withdraw', { reason: 'x' }))
+    denied(await post(gate, '/deliveries', { projectId: p.id, title: 'x' }))
+    denied(await post(gate, '/risks', { projectId: p.id, title: 'x', probability: 1, impact: 1 }))
+    denied(await post(gate, '/requirements', { projectId: p.id, title: 'x' }))
     expect(snapshot()).toBe(before)
   })
 

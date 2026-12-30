@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { body, etagOf, idemKey, recEnv, type Agent, type Json, type RecEnv } from '../records/env.js'
+import { body, idemKey, recEnv, type Agent, type Json, type RecEnv } from '../records/env.js'
 import { problem } from '../work/env.js'
 
 // spec-0040 REQ-7..10: eski kapı tokenı = kimliği agency-gate olmayan, gate:* kapsamlı token.
