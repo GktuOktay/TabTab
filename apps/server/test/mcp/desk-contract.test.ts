@@ -32,10 +32,12 @@ describe('AC-5 sözleşme dosyası', () => {
     expect(Object.keys(c)).toEqual(['contractVersion', 'description', 'mcpPath', 'restPaths', 'errorCodes', 'ruleSubcodes', 'tools', 'sha256'])
     expect(c.contractVersion).toBe('1.0')
     expect(c.description).toMatch(/minor.*major.*new file name/s)
+    expect(c.description).toMatch(/optional retryAfterSeconds.*only on a quota refusal/s)
     expect(c.mcpPath).toBe('/mcp/desk')
     expect(c.restPaths).toEqual(['/api/v1/desk-contract.json'])
     expect(c.errorCodes).toEqual([...ERROR_CODES])
     expect(c.ruleSubcodes).toEqual([...RULE_VIOLATION_SUBCODES])
+    expect(c.ruleSubcodes).toEqual(expect.arrayContaining(['daily_request_quota', 'daily_write_quota']))
     const { sha256, ...rest } = c
     expect(sha256).toBe(sha256Hex(canonicalJson(rest)))
   })

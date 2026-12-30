@@ -1,6 +1,6 @@
 {
   "contractVersion": "1.0",
-  "description": "TabTab desk contract. Versioning: adding a tool, an optional field or an error code is a minor version; removing or narrowing anything, or adding a required field, is a major version and needs a new file name.",
+  "description": "TabTab desk contract. Versioning: adding a tool, an optional field or an error code is a minor version; removing or narrowing anything, or adding a required field, is a major version and needs a new file name. Tool errors: structuredContent may carry an optional retryAfterSeconds (integer, at least 1), present only on a quota refusal.",
   "mcpPath": "/mcp/desk",
   "restPaths": [
     "/api/v1/desk-contract.json"
@@ -75,7 +75,9 @@
     "git_read_failed",
     "project_archived",
     "signature_source_git",
-    "signature_source_pending"
+    "signature_source_pending",
+    "daily_request_quota",
+    "daily_write_quota"
   ],
   "tools": [
     {
@@ -8946,5 +8948,5 @@
       "deprecated": true
     }
   ],
-  "sha256": "be84e00100203b12d8b4d45eb44848fc738b8416192bb51c77b0e0707b85ac69"
+  "sha256": "0151a7dca6a072cafd91dc61c6ae1dc38339b15feee5c0eb165eda6fda533c14"
 }

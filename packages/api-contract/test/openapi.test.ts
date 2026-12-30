@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateOpenApiDocument, ERROR_CODES } from '../src/index.js'
+import { AgentView, generateOpenApiDocument, ERROR_CODES, UpdateAgentRequest } from '../src/index.js'
 
 type Doc = ReturnType<typeof generateOpenApiDocument>
 const doc: Doc = generateOpenApiDocument()
@@ -29,7 +29,7 @@ describe('OpenAPI 3.1 belgesi', () => {
       ['get', '/auth/status'], ['post', '/auth/setup-admin'], ['post', '/auth/login'], ['post', '/auth/password'], ['post', '/auth/password/reset'], ['get', '/auth/recovery-key'], ['post', '/auth/recovery-key'],
       ['post', '/auth/register/options'], ['post', '/auth/register/verify'], ['post', '/auth/login/options'], ['post', '/auth/login/verify'], ['post', '/auth/logout'],
       ['get', '/me'], ['put', '/me/customer-view'], ['get', '/credentials'], ['patch', '/credentials/{id}'], ['delete', '/credentials/{id}'],
-      ['get', '/agents'], ['post', '/agents'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
+      ['get', '/agents'], ['post', '/agents'], ['patch', '/agents/{id}'], ['post', '/agents/{id}/tokens'], ['delete', '/agents/{id}/tokens/{tokenId}'], ['post', '/agents/{id}/tokens/{tokenId}:pause'], ['post', '/agents/{id}/tokens/{tokenId}:resume'], ['post', '/sign/options'],
       ['get', '/projects'], ['post', '/projects'], ['get', '/projects/{id}'], ['get', '/projects/{id}/archive-preview'], ['patch', '/projects/{id}'], ['post', '/projects/{id}/links'], ['delete', '/projects/{id}/links/{linkId}'],
       ['get', '/projects/meta'], ['get', '/projects/{id}/states'], ['get', '/projects/{id}/labels'], ['get', '/projects/{id}/cycles'], ['get', '/projects/{id}/modules'], ['get', '/projects/{id}/phases'],
       ['post', '/labels'], ['post', '/cycles'], ['post', '/modules'], ['patch', '/cycles/{id}'], ['patch', '/modules/{id}'], ['delete', '/cycles/{id}'], ['delete', '/modules/{id}'],
@@ -147,5 +147,26 @@ describe('0021 CB-12/CB-13 sözleşme', () => {
     expect(c.AcceptedLoss!.properties.state!.enum).toEqual(['accepted', 'inactive'])
     for (const k of ['lastKind', 'lastFull', 'fullCount', 'missingFiles', 'problem', 'totalBytes']) expect(c.SetupBackup!.required, k).toContain(k)
     expect(c.SetupBackupTestResult!.properties.code!.enum).toContain('incomplete')
+  })
+})
+
+describe('spec-0041: ajan günlük kotası', () => {
+  it('PATCH /agents/{id} CEO oturumuyla belgelenir', () => {
+    const op = ops.find((o) => o.method === 'patch' && o.path === '/agents/{id}')
+    expect(op?.op.security).toEqual([{ cookieAuth: [], csrfToken: [] }])
+  })
+  it.each([{ displayName: 'A' }, { dailyRequestLimit: 1 }, { dailyWriteLimit: 1_000_000 }, { dailyRequestLimit: null, dailyWriteLimit: null }])('gövde kabul edilir: %o', (body) => {
+    expect(UpdateAgentRequest.safeParse(body).success).toBe(true)
+  })
+  it.each([{}, { dailyWriteLimit: 0 }, { dailyWriteLimit: -1 }, { dailyWriteLimit: 1.5 }, { dailyWriteLimit: '5' }, { dailyRequestLimit: 1_000_001 }, { dailyWriteLimit: 5, x: 1 }])('gövde reddedilir: %o', (body) => {
+    expect(UpdateAgentRequest.safeParse(body).success).toBe(false)
+  })
+  it('AgentView sınır ve kullanım alanları isteğe bağlıdır', () => {
+    const base = { id: 'aa', displayName: 'A', pausedAt: null, tokens: [] }
+    expect(AgentView.safeParse(base).success).toBe(true)
+    const day = { day: '2026-12-30', requests: 2, writes: 0 }
+    expect(AgentView.safeParse({ ...base, dailyRequestLimit: 10, dailyWriteLimit: null, usage: [day] }).success).toBe(true)
+    expect(AgentView.safeParse({ ...base, usage: Array.from({ length: 8 }, () => day) }).success).toBe(false)
+    expect(AgentView.safeParse({ ...base, usage: [{ ...day, writes: -1 }] }).success).toBe(false)
   })
 })

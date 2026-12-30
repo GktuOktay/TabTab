@@ -141,7 +141,26 @@ export const AgentToken = z
     pausedAt: IsoDateTime.nullable().optional(),
   })
   .openapi('AgentToken')
-export const AgentView = z.strictObject({ id: AgentId, displayName: Title, pausedAt: IsoDateTime.nullable(), tokens: z.array(AgentToken) }).openapi('Agent')
+/** spec-0041: günlük istek/yazma sınırı; `null` = sınırsız. */
+const DailyLimit = z.number().int().min(1).max(1_000_000).nullable()
+const UsageCount = z.number().int().min(0)
+export const AgentUsageDay = z.strictObject({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), requests: UsageCount, writes: UsageCount }).openapi('AgentUsageDay')
+export const AgentView = z
+  .strictObject({
+    id: AgentId,
+    displayName: Title,
+    pausedAt: IsoDateTime.nullable(),
+    tokens: z.array(AgentToken),
+    dailyRequestLimit: DailyLimit.optional(),
+    dailyWriteLimit: DailyLimit.optional(),
+    /** Son 7 UTC günü. */
+    usage: z.array(AgentUsageDay).max(7).optional(),
+  })
+  .openapi('Agent')
+export const UpdateAgentRequest = z
+  .strictObject({ displayName: Title.optional(), dailyRequestLimit: DailyLimit.optional(), dailyWriteLimit: DailyLimit.optional() })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'at least one field is required')
+  .openapi('UpdateAgentRequest')
 export const CreateAgentRequest = z.strictObject({ id: AgentId, displayName: Title }).openapi('CreateAgentRequest')
 export const CreateTokenRequest = z
   .strictObject({
