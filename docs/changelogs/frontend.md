@@ -8,3 +8,4 @@
 - soru ayrıntısı ve soru turu ekranlarında kural işaretleri ve geri dönüş maliyeti gösterilir; ajan kartında "Soru kuralları" seçimi vardır
 - şık seçmeyen önerilen değer "Öneri yok" işareti alır; ajan kartı soru kuralı kipini kayıttan sonra sunucudan yeniler
 - iş sayfasına bağımlılık uyarı bandı, ilişki ekleme ve kaldırma ile salt okunur görev bilgisi, iş listesine "Bağımlılık bekleyen" süzgeci eklendi
+- örnek veri kipinde reddedilen ilişki ekleme yalnız satır içi hata gösterir

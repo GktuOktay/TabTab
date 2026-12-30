@@ -80,10 +80,17 @@ export function mergeTask(current: IssueTask | undefined, input: z.infer<typeof 
 
 /** Bozuk ya da sınır dışı saklı değer boş okunur. */
 export function readTask(json: string | null): IssueTask | undefined {
+  const data = parseTask(json)
+  return data ? mergeTask(undefined, data) : undefined
+}
+
+/** Saklı değer var ama okunamıyor. */
+export const isUnreadableTask = (json: string | null): boolean => json !== null && !parseTask(json)
+
+function parseTask(json: string | null) {
   if (json === null) return undefined
   try {
-    const r = IssueTaskSchema.safeParse(JSON.parse(json))
-    return r.success ? mergeTask(undefined, r.data) : undefined
+    return IssueTaskSchema.safeParse(JSON.parse(json)).data
   } catch {
     return undefined
   }

@@ -350,6 +350,8 @@ describe('spec-0043: ilişki ekle ve kaldır', () => {
     add(key)
     await waitFor(() => expect(within(rel()).getByRole('alert').textContent).toBe(text))
     expect(issue(on).relations).toEqual(before)
+    // yalnız satır içi hata: ayrıca bildirim çıkmaz
+    expect(useFlagStore.getState().flags).toEqual([])
   })
 
   it.each([

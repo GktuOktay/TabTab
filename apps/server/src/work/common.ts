@@ -58,8 +58,8 @@ const isProjectRow = (t: ProjectRow | { project_id: string | null } | string | n
 const projectIdOf = (t: { project_id: string | null } | string | null): string | null => (t === null || typeof t === 'string' ? t : t.project_id)
 
 /** Denetim fark metni: değişen alanların kısa JSON'u (≤ 4 KB, §20.5). */
-export function auditDiff(before: Record<string, unknown> | null, after: Record<string, unknown> | null): { before: string | null; after: string | null } {
-  return diffJson(before, after)
+export function auditDiff(before: Record<string, unknown> | null, after: Record<string, unknown> | null, keep: readonly string[] = []): { before: string | null; after: string | null } {
+  return diffJson(before, after, keep)
 }
 
 export type { WriteCtx }

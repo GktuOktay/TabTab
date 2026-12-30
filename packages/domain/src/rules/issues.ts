@@ -184,7 +184,9 @@ export function canRemoveRelation(principal: Pick<Principal, 'kind'>, a: Pick<Is
 }
 
 /** Dolu `verifyCmd`'i yalnız CEO ve işi açan ajan değiştirir ya da temizler. `next`: `undefined` = gönderilmedi, `null` = temizle. */
-export function canChangeVerifyCmd(principal: Principal, creatorId: string | null, current: string | undefined, next: string | null | undefined): Result {
+export function canChangeVerifyCmd(principal: Principal, creatorId: string | null, current: string | null | undefined, next: string | null | undefined): Result {
+  // `null`: saklı görev okunamıyor; görevi yalnız CEO değiştirir.
+  if (current === null && principal.kind !== 'ceo') return violation('verify_cmd_protected', 'The stored task information of this issue cannot be read. Only the CEO can replace it. Nothing was changed.')
   if (principal.kind !== 'agent' || !current || next === undefined || next === current || principal.agentId === creatorId) return ok()
   return violation('verify_cmd_protected', 'This issue already has a verify command. Only the CEO or the agent that created the issue can change or clear it. Nothing was changed.')
 }
