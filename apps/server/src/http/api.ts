@@ -89,6 +89,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
   await app.register(fastifyCookie)
   app.decorateRequest('principal', null)
   app.decorateRequest('session', null)
+  // spec-0041: bekleyen sayaç farkı, `asyncDb.close()`'tan önce koşan bu kancada yazılır.
+  app.addHook('onClose', () => s.quota.close())
   const agents = s.agents
   const sessions = s.sessions
   const updates = s.updates
@@ -195,6 +197,8 @@ export async function apiPlugin(app: FastifyInstance, deps: ApiDeps): Promise<vo
     if (p.kind === 'agent') {
       await tokenLimit(request, `tok:${p.tokenId}`)
       if (isUnsafe(request.method)) await tokenWriteLimit(request, `tokw:${p.tokenId}`)
+      // spec-0041: günlük kota dakikalık sınırdan sonra, yetki kararından önce (reddedilen yetki de istektir).
+      await s.quota.count(p.agentId, 1)
     } else if (p.kind === 'ceo' && p.sessionId) {
       await ceoLimit(request, `sess:${p.sessionId}`)
     }

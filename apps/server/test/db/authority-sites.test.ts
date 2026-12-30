@@ -64,6 +64,7 @@ function sites(file: string, text: string): string[] {
 
 /** `aux aux` iki satırı seçeneği aynen taşıyan katmandır. */
 const EXPECTED = [
+  'src/agents/quota.ts#flush runInContext system:quota',
   'src/audit/service.ts#tick runInContext system:audit',
   'src/backup/restore.ts#restoreBackup runInContext system:restore',
   'src/cli.ts# runInContext system:cli',
@@ -82,6 +83,7 @@ const EXPECTED = [
   'src/http/api.ts#apiPlugin declareAuthority recheckAuthority()',
   'src/http/api.ts#apiPlugin declareAuthority recheckAuthority()',
   'src/mcp/route.ts#mcpPlugin declareAuthority authority()',
+  'src/agents/quota.ts#flush aux true',
   'src/agents/service.ts#authenticateBearer aux true',
   'src/agents/service.ts#noteCeoActionDenied aux true',
   'src/audit/service.ts#appendDeniedAsync aux true',
