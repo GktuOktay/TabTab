@@ -185,12 +185,12 @@ Yapılan: ... | Kalan: ... | Kararlar: ... (anahtarlarla) | Dokunulan dosyalar: 
 
 | | Uygulayıcı ajan | Kapı ajanı (spec-critic, appsec, architecture-board) |
 |---|---|---|
-| Kapsam | `read` + ihtiyaca göre `write:issues`, `write:questions`, `write:comments`, `write:docs`, `write:approvals`, `write:specs` | `read` + **yalnız kendi** `gate:<ad>` kapsamı (+ gerekirse `write:comments`) |
-| Yazabilir | İş, soru, spec taslağı/revizyonu ve `submit_spec`, rapor, belge/diyagram önerisi, risk, teslim, ister, beklenen, onay/git isteği | Kendi kapısının sonucu (`passed`/`failed`), bulgu ve `close_finding` (yalnız kendi açtığı) |
-| Yazamaz | Kapı sonucu | Spec revizyonu, iş, kod, onay isteği; **kendi yazdığı spec'i incelemek** (`self_review`) |
+| Kapsam | `read` + ihtiyaca göre `write:issues`, `write:questions`, `write:comments`, `write:docs`, `write:approvals`, `write:specs` | `agency-gate` kimliği: `read`, `write:comments`, `write:questions`, `write:issues` ve `gate:<ad>` kapsamları |
+| Yazabilir | İş, soru, spec taslağı/revizyonu ve `submit_spec`, rapor, belge/diyagram önerisi, risk, teslim, ister, beklenen, onay/git isteği | Kendi kapısının sonucu (`passed`/`failed`), bulgu ve `close_finding` (yalnız kendi açtığı); yorum; yeni iş (proje, başlık, metin, öncelik) ve soru; kendi açtığı işin başlığı ve metni; kendi sorusuna yanıt ve geri çekme |
+| Yazamaz | Kapı sonucu | Spec revizyonu, iş sahiplenme, iş durumu, başkasının işi ya da sorusu, teslim, risk, ister, kod, onay isteği; **kendi yazdığı spec'i incelemek** (`self_review`) |
 | Çıktı | Kodu ve kayıtları üretir | Bulgu: şiddet + kanıt + öneri; `failed` en az bir bulgu ister, `passed` hiç bulgu ister |
 
-Kapı ajanı yalnız bulgu yazar; düzeltmek uygulayıcının işidir. Uygulayıcıya kapı kapsamı, kapı ajanına yazma kapsamı verilmez. Aynı token birden fazla kapı yazarsa CEO'ya uyarı rozeti çıkar.
+Kapı ajanı bulgu yazar, gerekirse iş ya da soru açar; düzeltmek uygulayıcının işidir. Kapı kapsamı yalnız `agency-gate` kimliğine verilir. Aynı token birden fazla kapı yazarsa CEO'ya uyarı rozeti çıkar.
 
 ### CEO'ya özgü eylemler (yasak liste) {#yasak}
 
