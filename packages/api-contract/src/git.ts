@@ -1,4 +1,5 @@
 import { z, Ulid, IsoDateTime, Actor } from './common.js'
+import { SignatureSource } from './specs.js'
 
 // B4 git bağlantısı (spec-0004 §4). Okuma salt okunurdur; push/merge/tag/deploy yalnız onay (`approval`) üzerinden yürür.
 
@@ -152,3 +153,17 @@ export const RepoSpecList = z
 export const RepoSpecFileQuery = z.strictObject({ path: z.string().max(300).regex(/^specs\/[A-Za-z0-9._/-]+\.md$/).refine((s) => !s.split('/').includes('..'), { message: 'invalid path' }) })
 
 export const RepoSpecFile = z.strictObject({ path: z.string(), commit: z.string(), content: z.string() }).openapi('RepoSpecFile')
+
+/* ---------- spec-0046: tek spec'in git imza durumu (salt okunur; TabTab imzayı doğrulamaz) ---------- */
+
+export const SpecGitSignature = z
+  .strictObject({
+    source: SignatureSource,
+    status: z.enum(['not_connected', 'read_failed', 'not_found', 'ambiguous', 'matched']),
+    match: z.enum(['content', 'title']).nullable(),
+    path: z.string().nullable(),
+    branch: z.string().nullable(),
+    commit: z.string().nullable(),
+    signature: RepoSpecSigState.nullable(),
+  })
+  .openapi('SpecGitSignature')

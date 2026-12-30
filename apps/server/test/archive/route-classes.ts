@@ -290,6 +290,7 @@ export const ROUTE_CLASSES: Readonly<Record<string, readonly [RouteClass, string
   "POST /sign/options": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /specs": ['list', "liste/sayaç/özet/arama: arşivli gizli (T-2 hide-matrix)"],
   "GET /projects/:id/signature-source": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
+  "GET /specs/:id/git-signature": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "PUT /projects/:id/signature-source": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
   "GET /specs/:id": ['single', "tek kayıt/proje: arşivli yalnız CEO ve kimlikle (T-3 explicit-open)"],
   "POST /specs/:id::reject": ['mutation', "yazma: K-2 koruması (T-3 write-matrix)"],
