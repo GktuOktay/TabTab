@@ -55,14 +55,20 @@ export interface CleanupResult {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+/** Ajan tekrar anahtarının ömrü: 14 günlük kuyruk sınırı + 1 gün saat payı (spec-0044 REQ-1). */
+const AGENT_KEY_DAYS = 15
+/** Bundan büyük ajan yanıtı 24 saatten sonra saklanmaz; anahtar kalır, tekrar `409` alır. */
+const AGENT_REPLY_MAX = 8192
 
-/** `idempotency_key` 24 sa, süresi geçmiş `session` ve `webauthn_challenge` (§13), 90 günden eski ajan sayacı. Denetim tablosuna dokunmaz. */
+/** `idempotency_key` 24 sa (ajanınki 15 gün), süresi geçmiş `session` ve `webauthn_challenge` (§13), 90 günden eski ajan sayacı. Denetim tablosuna dokunmaz. */
 export function cleanupJob(dbPath: string, args: { nowIso: string }): CleanupResult {
   const db = openDatabase(dbPath)
   try {
     const cutoff = new Date(Date.parse(args.nowIso) - DAY_MS).toISOString()
     return db.transaction((): CleanupResult => {
-      const idem = db.prepare('DELETE FROM idempotency_key WHERE created_at < ?').run(cutoff).changes
+      const agentCutoff = new Date(Date.parse(args.nowIso) - AGENT_KEY_DAYS * DAY_MS).toISOString()
+      const idem = db.prepare("DELETE FROM idempotency_key WHERE created_at < ? AND (principal_key NOT LIKE 'agent:%' OR created_at < ?)").run(cutoff, agentCutoff).changes
+      db.prepare("UPDATE idempotency_key SET response_json = NULL WHERE principal_key LIKE 'agent:%' AND created_at < ? AND length(response_json) > ?").run(cutoff, AGENT_REPLY_MAX)
       const sess = db.prepare('DELETE FROM session WHERE expires_at < ? OR revoked_at IS NOT NULL AND revoked_at < ?').run(args.nowIso, cutoff).changes
       const ch = db.prepare('DELETE FROM webauthn_challenge WHERE expires_at < ?').run(args.nowIso).changes
       const ev = db.prepare('DELETE FROM event_log WHERE created_at < ?').run(new Date(Date.parse(args.nowIso) - 7 * DAY_MS).toISOString()).changes
