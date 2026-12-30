@@ -49,7 +49,7 @@ describe('ajan CRUD (§8.2)', () => {
     }
     expect((await env.req('POST', '/agents', { session: c.session, body: { id: 'extra-field', displayName: 'x', nope: 1 } })).statusCode).toBe(422)
 
-    expect((await env.req('GET', '/agents', { session: c.session })).json()).toEqual([{ id: 'spec-critic', displayName: 'spec-critic', pausedAt: null, tokens: [] }])
+    expect((await env.req('GET', '/agents', { session: c.session })).json()).toEqual([{ id: 'spec-critic', displayName: 'spec-critic', pausedAt: null, tokens: [], dailyRequestLimit: null, dailyWriteLimit: null, usage: [] }])
     expect((await env.req('PATCH', '/agents/spec-critic', { session: c.session, body: { displayName: 'Spec Eleştirmeni' } })).json()).toMatchObject({ displayName: 'Spec Eleştirmeni' })
     expect((await env.req('POST', '/agents/spec-critic:pause', { session: c.session })).json()).toMatchObject({ pausedAt: expect.any(String) })
     expect((await env.req('POST', '/agents/spec-critic:resume', { session: c.session })).json()).toMatchObject({ pausedAt: null })

@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest } from '@tabtab/api-contract'
-import { z } from 'zod'
+import { CreateAgentRequest, CreateTokenRequest, PauseTokenRequest, RevokeTokenRequest, UpdateAgentRequest } from '@tabtab/api-contract'
 import type { ApiDeps } from '../http/api.js'
 import { AppError } from '../http/problem.js'
 import { ceoOf, ctxOf, parse } from '../http/route-kit.js'
@@ -10,7 +9,6 @@ import { ALL_SCOPES } from './service.js'
 // Ajan ve token uçları (spec-0001 §8.2, §10.4; T-10). Hepsi CEO-only ve müşteri görünümünde 404 (§20.7).
 // Ajan token'ıyla gelen istek yetki matrisinde `403 agent_not_allowed` + denetim `denied` satırı üretir (KA-11).
 
-const RenameAgentRequest = z.strictObject({ displayName: CreateAgentRequest.shape.displayName })
 const hidden = { hiddenInCustomerView: true } as const
 const AGENT_ID_RE = '^[a-z][a-z0-9-]{1,39}'
 const ULID_RE = '^[0-9A-HJKMNP-TV-Z]{26}'
@@ -52,8 +50,8 @@ export function registerAgentRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.patch('/agents/:id', { config: { action: 'updateAgent', recordType: 'agent', ...hidden } }, async (request) => {
     const p = ceoOf(request)
-    const { displayName } = parse(RenameAgentRequest, request.body)
-    return await agents.rename((request.params as { id: string }).id, displayName, p, ctxOf(request))
+    const body = parse(UpdateAgentRequest, request.body)
+    return await agents.update((request.params as { id: string }).id, body, p, ctxOf(request))
   })
 
   app.delete('/agents/:id', { config: { action: 'deleteAgent', recordType: 'agent', ...hidden } }, async (request, reply) => {
