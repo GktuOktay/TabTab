@@ -9,6 +9,7 @@ import type { SignRegistry } from '../auth/sign.js'
 import { type AsyncDb } from '../db/async.js'
 import { AppError } from '../http/problem.js'
 import type { NotificationService } from '../notifications/service.js'
+import type { QuotaService, UsageDay } from './quota.js'
 import { displayPrefix, generateToken, TOKEN_RE } from './token.js'
 
 // Ajan ve token servisi (spec-0001 §6.1, §8.2, §10.4, §20.9; T-10). Düz token yalnız oluşturma yanıtında döner; DB'de
@@ -82,6 +83,25 @@ export interface AgentView {
   displayName: string
   pausedAt: string | null
   tokens: TokenView[]
+  dailyRequestLimit: number | null
+  dailyWriteLimit: number | null
+  usage: UsageDay[]
+}
+
+interface AgentRow {
+  id: string
+  display_name: string
+  paused_at: string | null
+  daily_request_limit: number | null
+  daily_write_limit: number | null
+}
+
+const SELECT_AGENT = 'SELECT id, display_name, paused_at, daily_request_limit, daily_write_limit FROM agent'
+
+export interface AgentPatch {
+  displayName?: string | undefined
+  dailyRequestLimit?: number | null | undefined
+  dailyWriteLimit?: number | null | undefined
 }
 
 interface TokenRow {
@@ -148,6 +168,7 @@ export interface AgentDeps {
   notifications: NotificationService
   identity: IdentityService
   sign: SignRegistry
+  quota: QuotaService
 }
 
 export type BearerResult = { ok: true; principal: Extract<Principal, { kind: 'agent' }> } | { ok: false; reason: string; publicReason?: PublicBearerReason }
@@ -193,20 +214,24 @@ export class AgentService {
     return rows.map((r) => this.tokenView(r))
   }
 
+  private async view(r: AgentRow): Promise<AgentView> {
+    return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(r.id), dailyRequestLimit: r.daily_request_limit, dailyWriteLimit: r.daily_write_limit, usage: await this.d.quota.usage(r.id) }
+  }
+
   async list(): Promise<AgentView[]> {
     return this.d.db.readTx(async () => {
-      const rows = (await this.d.db.all('SELECT id, display_name, paused_at FROM agent ORDER BY created_at, id')) as Array<{ id: string; display_name: string; paused_at: string | null }>
+      const rows = (await this.d.db.all(`${SELECT_AGENT} ORDER BY created_at, id`)) as AgentRow[]
       const out: AgentView[] = []
-      for (const r of rows) out.push({ id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(r.id) })
+      for (const r of rows) out.push(await this.view(r))
       return out
     })
   }
 
   async get(id: string): Promise<AgentView> {
     return this.d.db.readTx(async () => {
-      const r = (await this.d.db.get('SELECT id, display_name, paused_at FROM agent WHERE id = ?', [id])) as { id: string; display_name: string; paused_at: string | null } | undefined
+      const r = (await this.d.db.get(`${SELECT_AGENT} WHERE id = ?`, [id])) as AgentRow | undefined
       if (!r) throw notFound()
-      return { id: r.id, displayName: r.display_name, pausedAt: r.paused_at, tokens: await this.tokensOf(id) }
+      return this.view(r)
     })
   }
 
@@ -220,12 +245,28 @@ export class AgentService {
     return this.get(input.id)
   }
 
-  async rename(id: string, displayName: string, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
-    await this.d.db.tx(async () => {
-      const r = await this.d.db.run('UPDATE agent SET display_name = ? WHERE id = ?', [displayName, id])
-      if (r.changes === 0) throw notFound()
-      await this.d.audit.appendAsync({ principal, action: 'agentRenamed', recordType: 'agent', recordId: id, summary: `Ajan yeniden adlandırıldı: ${id}`, requestId: ctx.requestId })
-    })
+  /** Ad ve günlük sınırlar (spec-0041 REQ-12); verilmeyen alan değişmez, `null` sınırı kaldırır. */
+  async update(id: string, patch: AgentPatch, principal: Principal, ctx: RequestCtx): Promise<AgentView> {
+    const { displayName, dailyRequestLimit, dailyWriteLimit } = patch
+    const limits = dailyRequestLimit !== undefined || dailyWriteLimit !== undefined
+    // Bekleyen istek farkı eski sınırla yazılır; yeni sınır ondan sonra işlenir.
+    if (limits) await this.d.quota.settle(id)
+    await this.d.db.tx(
+      async () => {
+        const r = (await this.d.db.get(`${SELECT_AGENT} WHERE id = ?`, [id])) as AgentRow | undefined
+        if (!r) throw notFound()
+        if (displayName !== undefined) {
+          await this.d.db.run('UPDATE agent SET display_name = ? WHERE id = ?', [displayName, id])
+          await this.d.audit.appendAsync({ principal, action: 'agentRenamed', recordType: 'agent', recordId: id, summary: `Ajan yeniden adlandırıldı: ${id}`, requestId: ctx.requestId })
+        }
+        if (!limits) return
+        const from = { dailyRequestLimit: r.daily_request_limit, dailyWriteLimit: r.daily_write_limit }
+        const to = { dailyRequestLimit: dailyRequestLimit === undefined ? from.dailyRequestLimit : dailyRequestLimit, dailyWriteLimit: dailyWriteLimit === undefined ? from.dailyWriteLimit : dailyWriteLimit }
+        await this.d.db.run('UPDATE agent SET daily_request_limit = ?, daily_write_limit = ? WHERE id = ?', [to.dailyRequestLimit, to.dailyWriteLimit, id])
+        await this.d.audit.appendAsync({ principal, action: 'agentLimitsChanged', recordType: 'agent', recordId: id, summary: `Ajan günlük sınırları değişti: ${id}`, requestId: ctx.requestId, payload: { from, to } })
+      },
+      limits ? { cls: 'guvenlik' } : {},
+    )
     return this.get(id)
   }
 

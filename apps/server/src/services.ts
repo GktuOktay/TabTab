@@ -176,7 +176,8 @@ export function createServices(d: ServicesDeps): Services {
   const webauthn = new WebAuthn({ rpId: d.config.rpId, origin: d.config.origin })
   const identity = new IdentityService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, webauthn, challenges, sessions, codes, sign })
   const password = new PasswordAuthService({ db: db, clock: d.clock, audit: d.audit, notifications: d.notifications, sessions, dataDir: d.config.dataDir })
-  const agents = new AgentService({ db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
+  const quota = new QuotaService({ db, clock: d.clock, logger: d.logger, audit: d.audit, notifications: d.notifications, timezone: d.config.digest.timezone })
+  const agents = new AgentService({ quota, db: db, clock: d.clock, ids: d.ids, logger: d.logger, audit: d.audit, notifications: d.notifications, identity, sign })
   const repo = new WorkRepo(db)
   const events = new EventService(db, d.clock, d.ids)
   d.notifications.setEvents(events)
@@ -211,7 +212,7 @@ export function createServices(d: ServicesDeps): Services {
     identity,
     password,
     agents,
-    quota: new QuotaService({ db, clock: d.clock, logger: d.logger }),
+    quota,
     idempotency: new SecretIdempotency(db, d.clock),
     idem: new IdempotencyStore(db, d.clock),
     uow,
