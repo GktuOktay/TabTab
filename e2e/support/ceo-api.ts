@@ -171,7 +171,9 @@ export class CeoApi {
 
   /** Ajan hesabı + token (oturum onaylı); düz token yalnız bellekte. */
   async agent(id: string, scopes: string[], projects: string[] | '*' = '*') {
-    await this.ok(this.call('POST', '/agents', { body: { id, displayName: id } }))
+    // `agency-gate` tek kimliktir: ikinci çağrı yalnız yeni token açar.
+    const created = this.call('POST', '/agents', { body: { id, displayName: id } })
+    if (id !== 'agency-gate' || (await created).status !== 409) await this.ok(created)
     const grant = { scopes, projects, ttlDays: 14 }
     const s = await this.signed({ subjectType: 'token', subjectId: id, bind: grant })
     const r = await this.ok(this.call('POST', `/agents/${id}/tokens`, { body: { ...grant, ...s } }))

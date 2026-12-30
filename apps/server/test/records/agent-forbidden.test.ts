@@ -7,7 +7,7 @@ afterEach(async () => w?.close())
 
 const ID = '01J9Z3K8M6Q4W2T7V5X1B0C8DE'
 const IF = { 'if-match': `W/"${ID}:1"` }
-const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+const ALL_SCOPES = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals']
 const dummyAssertion = { id: 'AAAA', rawId: 'AAAA', type: 'public-key', response: { clientDataJSON: 'AAAA', authenticatorData: 'AAAA', signature: 'AAAA' } }
 
 interface Case {

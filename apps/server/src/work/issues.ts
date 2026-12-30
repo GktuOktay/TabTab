@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
 import {
+  AGENCY_GATE_AGENT_ID,
   canArchive,
   canRebind,
   changedFields,
@@ -43,6 +44,12 @@ import { loadWorldAsync, nodeOf, type Node } from './world.js'
 type CreateInput = z.infer<typeof CreateIssueInput>
 type PatchInput = z.infer<typeof IssuePatch>
 type IssueView = Awaited<ReturnType<IssueMapper['detail']>>
+
+const GATE_CREATE_FIELDS = new Set(['projectId', 'title', 'body', 'priority'])
+const GATE_UPDATE_FIELDS = new Set(['title', 'body'])
+const isGateAgent = (p: Principal): boolean => p.kind === 'agent' && p.agentId === AGENCY_GATE_AGENT_ID
+const hasOtherField = (input: object, allowed: ReadonlySet<string>): boolean => Object.entries(input).some(([k, v]) => v !== undefined && !allowed.has(k))
+const gateLimit = (): AppError => new AppError(403, 'scope_missing', 'Forbidden', 'agency-gate yalnız iş açar ve kendi açtığı işin başlık ve metnini günceller.')
 
 /** `IssuePatch`'in alan adlarıyla (public) normalleştirilmiş güncel durum; değişiklik tespiti bunun üzerinde. */
 interface Fields {
@@ -195,6 +202,8 @@ export class IssueService {
     const { repo } = this
     const { clock, ids } = this.d
     return this.d.uow.writeAsync(ctx, async (tx) => {
+      // spec-0040 REQ-5: denetim istekte gelen alanlara bakar, sunucu varsayılanlarından önce.
+      if (isGateAgent(ctx.principal) && hasOtherField(input, GATE_CREATE_FIELDS)) throw gateLimit()
       const scope = Scope.of(ctx.principal)
       const project = await mustProjectAsync(repo, scope, input.projectId)
       const visibility = visibilityFor(ctx.principal, input.visibility)
@@ -275,6 +284,8 @@ export class IssueService {
       const cur = await this.repo.issueByRef(scope.forWriteGuard(), ref)
       if (!cur) throw notFound()
       await guardProjectWriteAsync(this.repo, cur)
+      // spec-0040 REQ-5: "değişiklik yok" kısayolundan önce.
+      if (isGateAgent(ctx.principal) && (cur.created_by !== actorLabel(ctx.principal) || hasOtherField(input, GATE_UPDATE_FIELDS))) throw gateLimit()
       assertMatch(match, cur)
       return await this.apply(tx, ctx, scope, cur, input, 'updateIssue')
     })

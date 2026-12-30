@@ -108,10 +108,10 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
   it('gate:appsec kapsamsız ajan appsec kapısını yazamaz (scope_missing, ad "appsec" olsa da); gate:spec-critic kapsamlı `spec-critic-2` geçer; yanlış kapı kapsamı 403', async () => {
     w = await recEnv()
     const { spec } = await lane2()
-    const fake = await w.agent('appsec', ['read', 'gate:spec-critic']) // adı appsec, kapsamı spec-critic
+    const fake = await w.legacyAgent('appsec', ['read', 'gate:spec-critic']) // adı appsec, kapsamı spec-critic
     const r = await w.gate(fake, spec.id, 'appsec')
     expect([r.statusCode, problem(r).code]).toEqual([403, 'scope_missing'])
-    const c2 = await w.agent('spec-critic-2', ['read', 'gate:spec-critic'])
+    const c2 = await w.legacyAgent('spec-critic-2', ['read', 'gate:spec-critic'])
     const ok = await w.gate(c2, spec.id, 'spec-critic')
     expect(ok.statusCode, ok.body).toBe(200)
     expect(w.env.auditRows("action='passGate' AND result='ok'").at(-1)).toMatchObject({ actor_id: 'spec-critic-2' })
@@ -122,14 +122,14 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
   it('spec yazarı ajan kendi spec\'ine kapı yazamaz (self_review, kapsamı olsa da); CEO yazdığı spec\'e de yazamaz; başka ajan yazar', async () => {
     w = await recEnv()
     const p = await w.project('SR')
-    const both = await w.agent('author', ['read', 'write:specs', 'gate:spec-critic'])
+    const both = await w.legacyAgent('author', ['read', 'write:specs', 'gate:spec-critic'])
     const d = await w.decision(p.id)
     const sp = body(await both.req('POST', `/decisions/${d.id}:create-spec`, { body: { lane: 2, body: BODY }, headers: { 'idempotency-key': idemKey() } }))
     await both.req('POST', `/specs/${sp.id}:submit`, { headers: { 'if-match': etagOf(await both.req('GET', `/specs/${sp.id}`)) } })
     const own = await w.gate(both, sp.id, 'spec-critic')
     expect([own.statusCode, problem(own).code]).toEqual([403, 'self_review'])
     expect(w.env.auditRows("result='denied' AND action='passGate'").at(-1)).toMatchObject({ actor_id: 'author', token_id: both.tokenId })
-    const other = await w.agent('other', ['read', 'gate:spec-critic'])
+    const other = await w.legacyAgent('other', ['read', 'gate:spec-critic'])
     expect((await w.gate(other, sp.id, 'spec-critic')).statusCode).toBe(200)
     // CEO kendi spec'ine yazamaz (K-8)
     const { spec: ceoSpec } = await w.spec(p.id, 2)
@@ -141,7 +141,7 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
   it('KA-35: aynı kullanıcıdan farklı token\'larla yazılmış spec ve kapı → gateIndependence=same_os_user ve tek `gateTokenWarning` satırı; aynı token yazarı yok (token ajana bağlı)', async () => {
     w = await recEnv()
     const { spec } = await lane2()
-    const critic = await w.agent('critic', ['read', 'gate:spec-critic'])
+    const critic = await w.legacyAgent('critic', ['read', 'gate:spec-critic'])
     expect((await w.getSpec(spec.id)).spec.gateIndependence).toBe('independent')
     expect((await w.gate(critic, spec.id, 'spec-critic')).statusCode).toBe(200)
     expect((await w.getSpec(spec.id)).spec.gateIndependence).toBe('same_os_user')
@@ -160,7 +160,7 @@ describe('T-22 KA-17: kapı kapsamı ve K-8 (kendi işini doğrulama)', () => {
   it('K-8 ince ayar: kapı bulgusu olmadan failed 422; olmayan spec 404; kapsam kapı başına (appsec kapsamı spec-critic kapısını açmaz)', async () => {
     w = await recEnv()
     const { spec } = await lane2()
-    const sec = await w.agent('sec', ['read', 'gate:appsec'])
+    const sec = await w.legacyAgent('sec', ['read', 'gate:appsec'])
     expect((await w.gate(sec, spec.id, 'spec-critic')).statusCode).toBe(403)
     expect((await w.gate(sec, spec.id, 'appsec', 1, 'failed')).statusCode).toBe(422)
     expect((await w.gate(sec, GHOST, 'appsec')).statusCode).toBe(404)

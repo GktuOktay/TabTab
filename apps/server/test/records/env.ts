@@ -4,6 +4,8 @@ import { body, etagOf, idemKey, workEnv, type Agent, type Project, type WorkEnv 
 // T-18..T-21 contract testleri için ortak kurulum: soru → karar → spec akışı, kapı ajanları, imza yardımcıları.
 
 export { body, etagOf, idemKey }
+/** `agency-gate` sonucunun zorunlu rapor özeti. */
+export const REPORT = 'a'.repeat(64)
 export type { Agent, Project, WorkEnv }
 
 export interface Rec {
@@ -31,12 +33,20 @@ export interface RecEnv extends WorkEnv {
   /** Güncel spec (GET) ve ETag. */
   getSpec(specId: string): Promise<{ spec: Json; etag: string }>
   count(table: string, where?: string, ...args: unknown[]): number
+  /** API'nin vermediği kapsamlı token: satır doğrudan yazılır (spec-0040 REQ-7..10). */
+  legacyAgent(id: string, scopes: string[]): Promise<Agent>
 }
 
 export async function recEnv(configOver: Record<string, string> = {}, extra: Parameters<typeof workEnv>[1] = {}): Promise<RecEnv> {
   const w = (await workEnv(configOver, extra)) as RecEnv
   const ceo = w.ceo
   w.count = (table, where = '1=1', ...args) => (w.env.db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE ${where}`).get(...args) as { c: number }).c
+
+  w.legacyAgent = async (id, scopes) => {
+    const a = await w.agent(id, ['read'], ['*'], 365)
+    w.env.db.prepare('UPDATE agent_token SET scopes = ? WHERE id = ?').run(JSON.stringify(scopes), a.tokenId)
+    return a
+  }
 
   w.signedFor = (subject) => w.env.signed(w.session, w.auth, subject)
 
@@ -75,7 +85,7 @@ export async function recEnv(configOver: Record<string, string> = {}, extra: Par
   }
 
   w.gate = (agent, specId, gate, n = 1, status = 'passed', findings) =>
-    agent.req('PUT', `/specs/${specId}/versions/${n}/gates/${gate}`, { body: { status, ...(findings ? { findings } : {}) } })
+    agent.req('PUT', `/specs/${specId}/versions/${n}/gates/${gate}`, { body: { status, ...(findings ? { findings } : {}), ...(agent.id === 'agency-gate' ? { reportSha256: REPORT } : {}) } })
 
   w.sign = async (specId) => {
     const { spec, etag } = await w.getSpec(specId)

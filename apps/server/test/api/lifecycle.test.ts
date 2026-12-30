@@ -17,8 +17,8 @@ describe('T-22 yaşam döngüsü: soru → karar → spec → imza → işler �
     w = await recEnv()
     const p = await w.project('LC')
     const asker = await w.agent('analyst', ['read', 'write:questions', 'write:specs', 'write:issues'])
-    const critic = await w.agent('spec-critic', ['read', 'gate:spec-critic'])
-    const appsec = await w.agent('appsec', ['read', 'gate:appsec'])
+    const critic = await w.agent('agency-gate', ['read', 'gate:spec-critic', 'gate:appsec'])
+    const appsec = critic
 
     // 1) Ajan soru açar (KA-13): CEO Sorular kutusuna düşer.
     const q = await asker.req('POST', '/questions', { body: { projectId: p.id, title: 'Hangi yöntem?', body: 'Bağlam', options: [{ label: 'A', pros: 'p', cons: 'c' }, { label: 'B', pros: 'p', cons: 'c' }] }, headers: { 'idempotency-key': idemKey() } })

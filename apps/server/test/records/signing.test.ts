@@ -185,7 +185,7 @@ describe('T-20 K-5: imza bağlı engelli işleri açar (KA-4, SP-9)', () => {
     expect(JSON.parse(w.env.auditRows("action='signSpec'")[0]!.payload_json).unblocked).toEqual(expect.arrayContaining([todo.key, doing.key]))
     // spec B imzası kalan işi açar
     await w.submit(specB.id)
-    const g = await w.agent('spec-critic', ['read', 'gate:spec-critic', 'gate:appsec'])
+    const g = await w.agent('agency-gate', ['read', 'gate:spec-critic', 'gate:appsec'])
     await w.gate(g, specB.id, 'spec-critic')
     await w.gate(g, specB.id, 'appsec')
     const rb = await w.sign(specB.id)

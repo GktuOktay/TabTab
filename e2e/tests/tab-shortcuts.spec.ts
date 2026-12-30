@@ -41,7 +41,7 @@ test('Tab: cevap alanında hayalet öneri görünür, Tab kabul eder, yazmak kap
 
 test('Tab: Pano kuyruğunda Tab soruyu önerilen şıkla cevaplar ve sonraki satıra geçer; imza yalnız pencere açar', async ({ ceo, api, origin }) => {
   const p = await api.project(projectCode('TQ'))
-  const g = await gateAgents(api, `tq${Date.now() % 100000}`)
+  const g = await gateAgents(api)
   const spec = await api.spec(p.id, 2, 'Tab imza', BODY_V1)
   await api.submit(spec.id)
   await passGates(origin, spec.id, 1, g.tokens)

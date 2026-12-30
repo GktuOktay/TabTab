@@ -1,5 +1,6 @@
+import { sha256Hex } from '../auth/crypto.js'
 import type { Logger } from 'pino'
-import type { Clock as DomainClock, GateName, Principal, Scope } from '@tabtab/domain'
+import { AGENCY_GATE_AGENT_ID, AGENCY_GATE_SCOPES, WORKER_AGENT_SCOPES, type Clock as DomainClock, type GateName, type Principal, type Scope } from '@tabtab/domain'
 import { AuditService } from '../audit/service.js'
 import type { Clock } from '../clock.js'
 import { domainClock } from '../clock.js'
@@ -64,9 +65,10 @@ const ROLES: Array<[string, string]> = [
   ['delivery-manager', 'Teslimat yöneticisi'],
   ['spec-critic', 'Spec eleştirmeni'],
   ['architecture-board', 'Mimari kurul'],
+  [AGENCY_GATE_AGENT_ID, 'Kapı ajanı'],
 ]
 
-const SCOPES: Scope[] = ['read', 'write:issues', 'write:questions', 'write:specs', 'write:comments', 'write:approvals', 'gate:spec-critic', 'gate:appsec', 'gate:architecture-board']
+const SCOPES: Scope[] = [...WORKER_AGENT_SCOPES]
 
 /** Async yazan çağrı yetkisini kendisi bildirir: tohum HTTP akışı dışında koşar (spec-0031 R-4). */
 const asCli = <R>(fn: () => Promise<R>): Promise<R> => runInContext({ kind: 'system', name: 'cli' }, fn)
@@ -105,7 +107,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
   // Token kimlikleri gerçek biçimde (ULID) olmalı: yanıt sözleşmesi `gateTokens` için ULID ister; aynı ajan+sonek hep aynı kimlik.
   const demoTokens = new Map<string, string>()
   const demoToken = (key: string): string => demoTokens.get(key) ?? (demoTokens.set(key, ids.next('tk')), demoTokens.get(key)!)
-  const agent = (agentId: string, tokenSuffix = ''): Principal => ({ kind: 'agent', agentId, tokenId: demoToken(`${agentId}${tokenSuffix}`), scopes: SCOPES, projects: '*', via: 'rest' })
+  const agent = (agentId: string, tokenSuffix = '', scopes: readonly Scope[] = SCOPES): Principal => ({ kind: 'agent', agentId, tokenId: demoToken(`${agentId}${tokenSuffix}`), scopes: [...scopes], projects: '*', via: 'rest' })
   const ctx = (p: Principal): WriteCtx => ({ principal: p, requestId: null })
   const m = (r: { id: string; version: number }) => ({ id: r.id, rowVersion: r.version })
   const rctx = { requestId: null }
@@ -213,7 +215,7 @@ export async function runDemoSeed(d: DemoSeedDeps): Promise<DemoSeedResult> {
       tick(25)
       const row = await asCli(() => s.specs.get(ceo, specId))
       const failed = g === failFirst
-      await asCli(() => s.specs.passGate(ctx(agent(g, '-gate')), row.row.id, row.row.current_version, g, failed ? { status: 'failed', findings: [{ severity: 'medium', text: 'Giriş yöntemi cevaplanmadan kabul ölçütleri tamamlanamaz.' }] } : { status: 'passed' }))
+      await asCli(() => s.specs.passGate(ctx(agent(AGENCY_GATE_AGENT_ID, `-${g}`, AGENCY_GATE_SCOPES)), row.row.id, row.row.current_version, g, { reportSha256: sha256Hex(`${specId}:${g}`), ...(failed ? { status: 'failed', findings: [{ severity: 'medium', text: 'Giriş yöntemi cevaplanmadan kabul ölçütleri tamamlanamaz.' }] } : { status: 'passed' }) }))
     }
   }
   const signSpec = async (specId: string) => {
