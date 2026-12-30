@@ -789,4 +789,33 @@ describe('iş-spec bağı güncelleme kuralı', () => {
     await rejected(i.id, unlink())
     await rejected(i.id, under(null))
   })
+
+  it('arşivli alt iş de bağ güncelleme kuralında sayılır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const top = await mk({ specRef: a.id })
+    const line = await chain(top.id, 7)
+    const parent = await mk({ parentId: line[6]!, specRef: a.id })
+    const x = await mk({ parentId: parent.id })
+    await accepted(await w.ceo('POST', `/issues/${x.id}:archive`, { headers: await match(x.id) }))
+    await rejected(parent.id, unlink())
+  })
+
+  it('bağ ve durum birlikte değişirken ret nedeni bağ kuralıdır', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const c = mkSpec(p.id, false)
+    const i = await mk({ specRef: a.id })
+    const r = await rejected(i.id, ['PATCH', '', { specRef: c.id, stateId: state(p, 'doing') }])
+    expect(r.body).toContain('yalnız CEO')
+  })
+
+  it('CEO bağ ve durumu tek istekte değiştirebilir', async () => {
+    await setup()
+    const a = mkSpec(p.id, false)
+    const b = mkSpec(p.id, true)
+    const i = await mk({ specRef: a.id })
+    await accepted(await asCeo(i.id, ['PATCH', '', { specRef: b.id, stateId: state(p, 'doing') }]))
+    expect(await read(i.id)).toMatchObject({ specRef: b.key, status: 'doing' })
+  })
 })

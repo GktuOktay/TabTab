@@ -176,4 +176,9 @@ describe('iş-spec bağı güncelleme kuralı', () => {
     expect(check(bot, issues, 'x', { specRef: null })).toMatchObject(denied)
     expect(check(bot, issues, 'x', { parentId: null })).toMatchObject(denied)
   })
+
+  it('alt işe zaten ulaşmayan bağ, iş daha yakına taşınırken engel sayılmaz', () => {
+    const issues = [node('c', null, 'spec-0004'), ...chain('c', 6), node('x', 'z6')]
+    expect(check(bot, issues, 'x', { parentId: 'z5' }, 3).ok).toBe(true)
+  })
 })
