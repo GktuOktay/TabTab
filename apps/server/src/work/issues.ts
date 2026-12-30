@@ -4,11 +4,13 @@ import { decodeCursor, encodeCursor } from '@tabtab/api-contract'
 import type { BulkIssuesInput, CreateCommentInput, CreateIssueInput, CreateRelationInput, IssuePatch, MoveIssueInput, SetParentInput } from '@tabtab/api-contract'
 import {
   canArchive,
+  canRebind,
   changedFields,
   planModuleSet,
   checkLink,
   classifyDenial,
   keyFor,
+  MAX_PARENT_DEPTH,
   midKey,
   planCreateIssue,
   planRelation,
@@ -349,14 +351,15 @@ export class IssueService {
     const changed = changedFields(current, wanted) as Array<keyof Fields>
     if (!changed.length) return { row: cur, body: await mapper.detail(cur), changed: [] }
 
-    // K-2: durum ya da spec bağı değişiyorsa tek kural çalışır (ajan için de).
+    // K-2: durum ya da spec bağı değişiyorsa tek kural çalışır (ajan için de). Bağ değişiyorsa önce bağ kuralı.
     const specChanged = changed.includes('specRef')
     const statusChanged = targetState !== null && targetState.slug !== cur.status
     let nextSpecRef = cur.spec_ref
     if (specChanged) nextSpecRef = refs.spec?.id ?? null
-    if (statusChanged || (specChanged && nextSpecRef !== null)) {
+    if (specChanged || statusChanged) {
       const w = await loadWorldAsync(repo, { ...nodeOf(cur), specRef: nextSpecRef }, { dropImplementing: specChanged ? cur.spec_ref : null })
-      unwrap(canStart(w.issue as never, statusChanged ? targetState!.slug : cur.status, w))
+      if (specChanged) unwrap(canRebind(ctx.principal, await loadWorldAsync(repo, nodeOf(cur)), w, await repo.subtreeHeight(cur.id, MAX_PARENT_DEPTH)))
+      if (statusChanged || nextSpecRef !== null) unwrap(canStart(w.issue as never, statusChanged ? targetState!.slug : cur.status, w))
     }
 
     const f: Record<string, string | number | null> = {}
@@ -380,13 +383,12 @@ export class IssueService {
       f.blocked_by_spec_id = null
       f.blocked_prev_status = null
     }
+    // Eski bağ satırı güncellemeden önce silinir: tetikleyici durum değişimini güncel bağlara göre denetler.
+    if (specChanged && cur.spec_ref) await repo.deleteLink2('spec', cur.spec_ref, 'issue', cur.id, 'implements')
     await repo.update('issue', cur.id, f, clock.nowIso(), cur.version)
     if (changed.includes('labels')) await repo.setIssueLabels(cur.id, wanted.labels!)
     if (changed.includes('moduleIds')) await repo.setIssueModules(cur.id, wanted.moduleIds!)
-    if (specChanged) {
-      if (cur.spec_ref) await repo.deleteLink2('spec', cur.spec_ref, 'issue', cur.id, 'implements')
-      if (nextSpecRef) await this.link(tx, nextSpecRef, cur.id)
-    }
+    if (specChanged && nextSpecRef) await this.link(tx, nextSpecRef, cur.id)
     const row = (await repo.rawIssue(cur.id))!
 
     // etkinlik (değişen her alan) + denetim (kısa fark; gövde yerine özeti)
@@ -513,6 +515,9 @@ export class IssueService {
       const plan = unwrap(
         planSetParent({ ...(w.issue as unknown as Issue), archived: cur.archived_at !== null, projectId: cur.project_id }, input.parentId, { specs, issues: issues as never }),
       )
+      const probe = { ...w.issue, parentId: input.parentId }
+      const next = { issue: probe, specs, issues: issues.map((x) => (x.id === cur.id ? probe : x)) }
+      unwrap(canRebind(ctx.principal, w, next, await repo.subtreeHeight(cur.id, MAX_PARENT_DEPTH)))
       const f: Record<string, string | number | null> = { parent_id: input.parentId }
       if (plan.block) {
         const blocked = (await repo.stateBySlug(cur.project_id, 'blocked'))!

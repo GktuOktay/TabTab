@@ -2,7 +2,7 @@
  * İş kuralları: K-2, K-3, K-20..K-26 ve engel kaydı (§20.2). Saf: durum parametre olarak gelir, plan döner.
  */
 import { deny, ok, violation, type Result } from '../result.js'
-import type { Issue, IssueStatus, RelationType, Spec } from '../types.js'
+import type { Issue, IssueStatus, Principal, RelationType, Spec } from '../types.js'
 
 /** İmzasız spec varken bu durum gruplarına geçilemez (K-2). Backlog, Engelli ve İptal serbesttir. */
 export const START_STATUSES: ReadonlySet<IssueStatus> = new Set(['todo', 'doing', 'review', 'done'])
@@ -17,12 +17,12 @@ type IssueLinks = Pick<Issue, 'id' | 'parentId' | 'specRef' | 'refs' | 'links'>
 export const isDirectlyLinked = (sp: Pick<Spec, 'id' | 'links'>, t: Pick<Issue, 'id' | 'specRef' | 'refs' | 'links'>): boolean =>
   sp.links.to.includes(t.id) || t.links.from.includes(sp.id) || t.specRef?.split(' ')[0] === sp.id || t.refs.some((r) => r.kind === 'spec' && r.id === sp.id)
 
-/** İşin ebeveyn zinciri (kendisi dahil, derinlik <= 8). Döngüde durur. */
-export function ancestorsOf<T extends IssueLinks>(issue: T, issues: ReadonlyArray<IssueLinks>): IssueLinks[] {
+/** İşin ebeveyn zinciri (kendisi dahil, en çok `depth` adım yukarı; 0 yalnız işin kendisi). Döngüde durur. */
+export function ancestorsOf<T extends IssueLinks>(issue: T, issues: ReadonlyArray<IssueLinks>, depth = MAX_PARENT_DEPTH): IssueLinks[] {
   const chain: IssueLinks[] = [issue]
   const seen = new Set([issue.id])
   let cur: IssueLinks | undefined = issue
-  while (chain.length <= MAX_PARENT_DEPTH && cur?.parentId) {
+  while (chain.length <= depth && cur?.parentId) {
     cur = issues.find((x) => x.id === cur?.parentId)
     if (!cur || seen.has(cur.id)) break
     seen.add(cur.id)
@@ -32,14 +32,14 @@ export function ancestorsOf<T extends IssueLinks>(issue: T, issues: ReadonlyArra
 }
 
 /** Bağlı spec kümesi: kendi bağları ∪ ebeveyn zincirindekilerin bağları (§20.2 tek kural). */
-export function boundSpecs<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>): S[] {
-  const chain = ancestorsOf(issue, issues)
+export function boundSpecs<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>, depth?: number): S[] {
+  const chain = ancestorsOf(issue, issues, depth)
   return specs.filter((sp) => chain.some((t) => isDirectlyLinked(sp, t as Issue)))
 }
 
 /** Bağlı ve imzalı olmayan spec'ler. `signedIds`: bu işlemde imzalanmış sayılacak spec'ler (imza planı için). */
-export function unsignedBound<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>, signedIds: ReadonlyArray<string> = []): S[] {
-  return boundSpecs(issue, specs, issues).filter((sp) => sp.status !== 'signed' && !signedIds.includes(sp.id))
+export function unsignedBound<S extends SpecLinks>(issue: IssueLinks, specs: ReadonlyArray<S>, issues: ReadonlyArray<IssueLinks>, signedIds: ReadonlyArray<string> = [], depth?: number): S[] {
+  return boundSpecs(issue, specs, issues, depth).filter((sp) => sp.status !== 'signed' && !signedIds.includes(sp.id))
 }
 
 export interface IssueWorld {
@@ -61,6 +61,21 @@ export function canStart(issue: Pick<Issue, 'id' | 'key' | 'status' | 'parentId'
   if (issue.status === 'blocked' && target !== 'blocked' && target !== 'canceled' && issue.blockedBySpecId) {
     const sp = w.specs.find((x) => x.id === issue.blockedBySpecId)
     if (sp && sp.status !== 'signed') return violation('spec_unsigned', `${issue.key} ${sp.key} imzasız olduğu için engelli; elle açılamaz.`)
+  }
+  return ok()
+}
+
+/**
+ * İş-spec bağı güncelleme kuralı: CEO dışındaki aktörün değişikliğinden sonra, imzasız spec'ler işe bağlı kalmalıdır.
+ * `subtreeHeight`: işin altındaki en derin alt işin uzaklığı; `h` adım alttaki iş bu zinciri `8 - h` adıma kadar görür.
+ */
+export function canRebind(principal: Principal, prev: IssueWorld & { issue: IssueLinks & { key: string } }, next: IssueWorld & { issue: IssueLinks }, subtreeHeight: number): Result {
+  if (principal.kind === 'ceo') return ok()
+  for (let h = 0; h <= subtreeHeight; h++) {
+    const depth = MAX_PARENT_DEPTH - h
+    const kept = new Set(boundSpecs(next.issue, next.specs, next.issues, depth).map((s) => s.id))
+    const lost = unsignedBound(prev.issue, prev.specs, prev.issues, [], depth).filter((s) => !kept.has(s.id))
+    if (lost.length) return violation('spec_unsigned', `${prev.issue.key} imzasız spec'e bağlı (${lost.map((x) => x.key).join(', ')}); bu bağı yalnız CEO değiştirebilir.`)
   }
   return ok()
 }
