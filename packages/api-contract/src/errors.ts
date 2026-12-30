@@ -47,6 +47,8 @@ export const RULE_VIOLATION_SUBCODES = [
   'project_archived',
   'signature_source_git',
   'signature_source_pending',
+  'daily_request_quota',
+  'daily_write_quota',
 ] as const
 
 type AnyCode = (typeof ERROR_CODES_BY_STATUS)[ErrorStatus][number]

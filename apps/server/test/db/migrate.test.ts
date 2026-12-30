@@ -288,4 +288,44 @@ describe('T-7 /readyz DB kontrolü', () => {
     expect(db.pragma('foreign_key_check')).toEqual([])
     expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name='project_code_uq'").get()).toBeDefined()
   })
+
+  it('spec-0041 AC-13: eski şemadaki ajanlar taşınır; taşınan ve yeni ajanda iki sınır da boş, sayaç kısıtları geçerli', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tabtab-mig-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const full = loadMigrationBundle(DEFAULT_MIGRATIONS_DIR)
+    const tag = '3900_agent_usage'
+    const later = full.entries.map((e) => e.tag).slice(full.entries.findIndex((e) => e.tag === tag))
+    expect(later[0]).toBe(tag)
+    const old = join(dir, 'old')
+    cpSync(DEFAULT_MIGRATIONS_DIR, old, { recursive: true })
+    const j = JSON.parse(readFileSync(join(old, 'meta/_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }
+    j.entries = j.entries.filter((e) => !later.includes(e.tag))
+    writeFileSync(join(old, 'meta/_journal.json'), JSON.stringify(j))
+    for (const t of later) rmSync(join(old, `${t}.sql`))
+    const { db } = mk({ migrated: false })
+    migrate(db, { dir: old })
+    const add = (id: string) => db.prepare("INSERT INTO agent (id, display_name, created_at) VALUES (?, 'A', '2026-12-01T00:00:00Z')").run(id)
+    add('eski')
+    expect(migrate(db).applied).toEqual(later)
+    add('yeni')
+    expect(db.prepare('SELECT id, daily_request_limit, daily_write_limit FROM agent ORDER BY id').all()).toEqual([
+      { id: 'eski', daily_request_limit: null, daily_write_limit: null },
+      { id: 'yeni', daily_request_limit: null, daily_write_limit: null },
+    ])
+    db.prepare("INSERT INTO agent_usage_day (agent_id, day) VALUES ('eski', '2026-12-30')").run()
+    expect(db.prepare('SELECT requests, writes FROM agent_usage_day').get()).toEqual({ requests: 0, writes: 0 })
+    const usage = (agent: string, day: string, requests: number, writes: number) => () =>
+      db.prepare('INSERT INTO agent_usage_day (agent_id, day, requests, writes) VALUES (?, ?, ?, ?)').run(agent, day, requests, writes)
+    expect(usage('eski', '2026-12-30', 1, 1)).toThrow(/UNIQUE|PRIMARY/)
+    expect(usage('eski', '2026-12-31', -1, 0)).toThrow(/CHECK/)
+    expect(usage('eski', '2026-12-31', 0, -1)).toThrow(/CHECK/)
+    expect(usage('eski', '31.12.2026', 0, 0)).toThrow(/CHECK/)
+    expect(usage('yok', '2026-12-31', 0, 0)).toThrow(/FOREIGN KEY/)
+    for (const col of ['daily_request_limit', 'daily_write_limit']) {
+      const set = (v: number) => () => db.prepare(`UPDATE agent SET ${col} = ? WHERE id = 'eski'`).run(v)
+      expect(set(0)).toThrow(/CHECK/)
+      expect(set(1_000_001)).toThrow(/CHECK/)
+      set(1_000_000)()
+    }
+  })
 })

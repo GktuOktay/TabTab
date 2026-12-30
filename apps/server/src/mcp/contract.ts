@@ -31,6 +31,7 @@ export async function listToolsInMemory(): Promise<Tool[]> {
 }
 
 const VERSIONING = 'Versioning: adding a tool, an optional field or an error code is a minor version; removing or narrowing anything, or adding a required field, is a major version and needs a new file name.'
+const TOOL_ERRORS = 'Tool errors: structuredContent may carry an optional retryAfterSeconds (integer, at least 1), present only on a quota refusal.'
 
 export async function generateContract(): Promise<string> {
   const tools = (await listToolsInMemory())
@@ -46,7 +47,7 @@ export async function generateContract(): Promise<string> {
     .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
   const body = {
     contractVersion: '1.0',
-    description: `TabTab desk contract. ${VERSIONING}`,
+    description: `TabTab desk contract. ${VERSIONING} ${TOOL_ERRORS}`,
     mcpPath: '/mcp/desk',
     restPaths: ['/api/v1/desk-contract.json'],
     errorCodes: ERROR_CODES,
