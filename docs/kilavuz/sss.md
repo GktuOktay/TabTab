@@ -84,6 +84,10 @@ Hayır. TabTab bilerek yalnız yerel çalışır.
 
 ## :bot: Ajanlar {#ajanlar}
 
+### İmzayı git'te atıyorum, TabTab yine imza istiyor. {#git-imzasi}
+
+Projenin **Git** sekmesinde **Spec imza kaynağı**'nı git'e çevir. TabTab git imzasını doğrulamaz; kilit deponun kancalarına kalır. Ayrıntı: [Spec imza kaynağı](/yardim/kullanim#imza-kaynagi).
+
 ### Ajan neden imzalayamıyor? {#ajan-imza}
 
 İmza, onay, soru cevabı ve karar yalnız senindir. Ajanın bu araçları yoktur. Denerse reddedilir ve kayda geçer.

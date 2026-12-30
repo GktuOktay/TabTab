@@ -42,6 +42,15 @@ Bir projeyi ya da bütün TabTab'ı tek bir `.tabtab` dosyasına alırsın. Dosy
 
 > 💡 İmzalı spec'ler imzalarıyla birlikte gelir. "İçe aktarıldı" diye işaretlenir.
 
+**Spec imza kaynağı** ([nedir?](/yardim/kullanim#imza-kaynagi)):
+
+- Yeni eklenen proje her zaman **TabTab** olur. Paketteki ayar uygulanmaz. Git kaynağını yeniden seçmek istersen projeden seçersin.
+- Var olan projeyle birleştirmede bu bilgisayardaki ayar geçerlidir.
+- Başlamış işler durumlarıyla gelir. İçe aktarma imza kartı açmaz; "İmza bekliyor" spec'i spec ekranından imzalarsın.
+- Birleştirmede proje TabTab kaynaklıysa, imzasız spec'e bağlı başlamış iş o projenin aktarımını durdurur (`spec_unsigned`).
+
+**Yedekten geri yüklemede** bir proje yalnız hem yedekte hem şu anki veritabanında git ise git kalır. Öteki her durumda TabTab'a döner. Kaç projenin değiştiği geri yükleme özetinde yazar.
+
 ## :circle-check: Neler gelir? {#icerik}
 
 - :check: Projeler, işler, sorular, kararlar, spec'ler ve imzalar

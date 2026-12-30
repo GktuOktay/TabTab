@@ -2,3 +2,7 @@
 
 - kapı kapsamı agency-gate kimliğiyle verilir; kapı ajanı yalnız iş ve soru açar, kendi açtıklarını düzeltir
 - soru geri çekmede yetki ve durum kuralı sürüm karşılaştırmasından önce çalışır; eski kapı kapsamının süresi geçerli açılış zamanıyla hesaplanır
+- Projeye spec imza kaynağı ayarı (tabtab | git) veritabanı ve iş kuralı düzeyinde eklendi; varsayılan tabtab
+- İçe aktarma ve geri yükleme, projenin spec imza kaynağını yerel ve doğrulanmış duruma göre belirliyor
+- Projelere spec imza kaynağı ayarı eklendi; kaynağı git olan projelerde TabTab imza kartı açılmaz ve bu spec'ler imza bekleyen sayılmaz
+- Spec'in depodaki dosyasını ve git imza durumunu salt okunur dönen, yalnız CEO'ya açık bir uç eklendi
